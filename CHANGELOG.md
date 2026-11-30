@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [9.5.4] - 2026-12-01
+
 ### Fixed
 
 - Bundle Rebrew 6.96.2: a project inventory's decorated name, a compressed FLIRT signature and an imported project's `jobs` can no longer make the shared worker allocate or start work without bound. This raises the Rebrew floor to 6.96.2.
