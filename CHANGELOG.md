@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Bundle Rebrew 6.96.1 so file identity checks accept unchanged binaries on Windows. This raises the Rebrew floor to 6.96.1.
+
 ## [9.5.2] - 2026-12-01
 
 ### Changed
