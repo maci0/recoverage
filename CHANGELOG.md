@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [9.5.2] - 2026-12-01
+
 ### Changed
 
 - Bundle Rebrew 6.96.0 for shared-worker parser and compile-accounting fixes. Keep coverage plans compatible with the existing dispatch contract.
