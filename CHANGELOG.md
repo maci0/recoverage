@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Bundle Rebrew 6.96.4, which removes the worker-wide decomp.me upload ledger. This raises the Rebrew floor to 6.96.4.
+
 ## [9.5.4] - 2026-12-01
 
 ### Fixed
