@@ -5,6 +5,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Bundle Rebrew 6.96.0 for shared-worker parser and compile-accounting fixes. Keep coverage plans compatible with the existing dispatch contract.
+
+### Security
+
+- Require Rebrew's built-in address-comment pattern when coverage operations read a project directly in a shared worker. (D-engines8-010)
+
 ## [9.5.1] - 2026-11-28
 
 - Upgrade the frontend and Python dependencies and follow the current Rebrew coverage package layout.

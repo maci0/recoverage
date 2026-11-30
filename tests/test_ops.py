@@ -400,6 +400,20 @@ class TestProjectConfinement:
         assert body["error"] == "invalid-request"
         assert "rebrew-project.toml" in body["detail"]
 
+    @pytest.mark.parametrize("scope", ["project", f"targets.{PROJECT}"])
+    def test_direct_path_refuses_custom_address_comments(self, project: Path, scope: str) -> None:
+        config = project / "rebrew-project.toml"
+        with config.open("a", encoding="utf-8") as handle:
+            handle.write(
+                f"\n[{scope}.address_comments]\n"
+                "regex = 'TAG (?P<module>[A-Z]+) (?P<va>0x[0-9]+)'\n"
+                'template = "/* TAG $module $va */"\n'
+            )
+        body = _refusal(_gate(project))
+        assert body["status"] == 400
+        assert body["error"] == "invalid-request"
+        assert "address_comments.regex" in body["detail"]
+
     def test_outside_the_workspace(self, project: Path) -> None:
         other = project.with_name(f"{project.name}-outside")
         other.mkdir()

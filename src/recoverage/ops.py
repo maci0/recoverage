@@ -47,8 +47,10 @@ from typing import Any
 lazy from collections.abc import Callable, Mapping
 
 import typer
+lazy from rebrew.config import worker_address_comments
 lazy from rebrew.coverage.toml import CoverageTomlError
 lazy from rebrew.errors import OpsError as RebrewOpsError
+lazy from rebrew.errors import WorkerAddressCommentPatternError
 lazy from rebrew.ops import RetainedFile as RebrewRetainedFile
 lazy from rebrew.ops import WorkerConfig as RebrewWorkerConfig
 lazy from rebrew.ops import retained_target_snapshot
@@ -402,12 +404,15 @@ def _file_sha256(path: Path) -> str:
 
 def _resolve_target(root: Path, sha256: str) -> str:
     """The target of *root* whose binary hashes to *sha256*."""
+    from rebrew.config import check_project_address_comment_patterns
     from rebrew.workspace import read_config, target_binary, targets_table
 
     wanted = sha256
     if not _SHA256.match(wanted):
         raise _invalid("sha256 must be 64 lowercase hexadecimal characters")
-    for name, entry in targets_table(read_config(root)).items():
+    raw = read_config(root)
+    check_project_address_comment_patterns(raw)
+    for name, entry in targets_table(raw).items():
         binary = target_binary(root, entry)
         if binary is not None and binary.is_file() and _file_sha256(binary) == wanted:
             return name
@@ -544,11 +549,13 @@ def _target_stats(root: Path, target: str, trusted: Any = None) -> dict[str, Any
 
 def coverage_plan(config: WorkerConfig, request: PlanRequest) -> Mapping[str, Any]:
     """List the independently discovered staged coverage inputs, including absences."""
+    from rebrew.config import inventory_path_for, load_config
     from rebrew.coverage.input_contract import (
         CoverageInputError,
-        plan_coverage_config,
+        confined_snapshot_config,
         plan_coverage_readset,
     )
+    from rebrew.source.discovery import iter_headers, iter_sources
 
     if (
         not request.files
@@ -557,11 +564,44 @@ def coverage_plan(config: WorkerConfig, request: PlanRequest) -> Mapping[str, An
     ):
         raise _invalid("coverage plan requires a retained snapshot")
     root = project_root(config, request.project_dir)
+
+    def relative(path: Path | None) -> str:
+        if path is None or path == Path():
+            return ""
+        try:
+            return path.resolve().relative_to(root).as_posix()
+        except ValueError:
+            raise CoverageInputError("coverage config escapes snapshot") from None
+
     try:
-        config_view, sources = plan_coverage_config(root, request.rebrew_target)
+        cfg = load_config(root, target=request.rebrew_target)
+        confined_snapshot_config(cfg, root)
+        config_view = {
+            "target": cfg.target_name,
+            "binary": relative(cfg.target_binary),
+            "reversed_dir": relative(cfg.reversed_dir),
+            "shared_dir": relative(cfg.shared_dir),
+            "inventory": relative(inventory_path_for(cfg.reversed_dir, cfg)),
+            "metadata_dir": relative(cfg.metadata_dir),
+            "compiler_includes": relative(cfg.compiler_includes),
+            "compiler_libs": relative(cfg.compiler_libs),
+            "raw_link": relative(cfg.raw_link),
+            "source_ext": cfg.source_ext,
+            "module": cfg.module,
+            "arch": cfg.arch,
+            "binary_format": cfg.binary_format,
+            "compiler_profile": cfg.compiler_profile,
+            "cflags": cfg.cflags,
+            "base_cflags": cfg.base_cflags,
+            "defines": cfg.defines,
+            "external_libs": cfg.external_libs,
+            "crt_sources": cfg.crt_sources,
+        }
+        sources = {relative(path) for path in iter_sources(cfg.reversed_dir, cfg)}
+        sources.update(relative(path) for path in iter_headers(cfg.reversed_dir, cfg))
         return {
             "readset": plan_coverage_readset(root, request.rebrew_target),
-            "source_paths": sources,
+            "source_paths": sorted(sources, key=lambda path: path.encode("utf-8")),
             "config": config_view,
         }
     except CoverageInputError as exc:
@@ -785,9 +825,12 @@ def _answer(config: WorkerConfig, name: str, body: bytes) -> Mapping[str, Any]:
                         raise ConflictError(str(exc)) from None
             except RebrewOpsError as exc:
                 raise OpsError(str(exc), code=exc.code, status=exc.status) from None
-        return op.run(config, request)
+        with worker_address_comments():
+            return op.run(config, request)
     except OpsError:
         raise
+    except WorkerAddressCommentPatternError as exc:
+        raise _invalid(str(exc)) from None
     except typer.Exit as exc:
         raise OpsError(
             f"recoverage refused {name} (exit {exc.exit_code})", code=ENGINE_ERROR

@@ -16,8 +16,8 @@
 # REBREW_FORCE=1 overwrites a destination checkout that has uncommitted work.
 set -euo pipefail
 
-REBREW_REF="${REBREW_REF:-v6.92.0}"
-REBREW_SHA="${REBREW_SHA:-7f75a135d207563b94ce1f85e19a9a1fafc52a65}"
+REBREW_REF="${REBREW_REF:-v6.96.0}"
+REBREW_SHA="${REBREW_SHA:-c91271c70e3a15cab8e4bd698c48c2650bb05ae6}"
 REBREW_URL="${REBREW_URL:-https://github.com/maci0/rebrew.git}"
 dest="${1:-../rebrew}"
 
