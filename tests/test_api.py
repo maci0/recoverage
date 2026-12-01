@@ -2977,6 +2977,11 @@ class TestSseEvents:
             api._stop_db_watcher()
 
 
+#: How long a watcher test waits for an event before calling the watcher hung. Only an
+#: upper bound: no watcher test waits for time to pass, so a slow runner only waits longer.
+_WATCHER_HANG_BOUND_SECONDS = 30.0
+
+
 def _sequential_snapshot(seq: list[tuple[int, int]]) -> Any:
     """Snapshot stub yielding *seq*'s values in order, then repeating the last."""
     state = {"i": 0}
@@ -3032,16 +3037,20 @@ class TestSseDbWatcher:
         import recoverage.api as api
 
         calls: list[tuple[int, int]] = []
+        broadcast = threading.Event()
+
+        def record(snapshot: tuple[int, int]) -> None:
+            calls.append(snapshot)
+            broadcast.set()
+
         stop, thread, client = _start_watcher(
             api,
             monkeypatch,
             _sequential_snapshot([(111, 1), (111, 1), (222, 2)]),
-            lambda s: calls.append(s),
+            record,
         )
         try:
-            deadline = time.monotonic() + 2
-            while len(calls) < 1 and time.monotonic() < deadline:
-                time.sleep(0.01)
+            assert broadcast.wait(_WATCHER_HANG_BOUND_SECONDS), "the change was never broadcast"
             assert calls == [(222, 2)]
         finally:
             _finish_watcher(api, stop, thread, client)
@@ -3065,7 +3074,9 @@ class TestSseDbWatcher:
 
         stop, thread, client = _start_watcher(api, monkeypatch, snapshot, lambda s: calls.append(s))
         try:
-            assert polled.wait(timeout=2), "the watcher never reached a second poll"
+            assert polled.wait(_WATCHER_HANG_BOUND_SECONDS), (
+                "the watcher never reached a second poll"
+            )
             assert calls == []
         finally:
             _finish_watcher(api, stop, thread, client)
@@ -3090,8 +3101,6 @@ class TestSseDbWatcher:
         timeouts: list[float | None] = []
         idle_entered = threading.Event()
         second_poll = threading.Event()
-        # Only an upper bound for a hung watcher: nothing below waits for time to pass.
-        hang_bound = 30.0
         now = [0.0]
         wake = api._SSE_WATCHER_WAKE
         real_wait = wake.wait
@@ -3123,7 +3132,9 @@ class TestSseDbWatcher:
         result = None
         try:
             api._ensure_db_watcher()
-            assert idle_entered.wait(hang_bound), "watcher did not park with zero clients"
+            assert idle_entered.wait(_WATCHER_HANG_BOUND_SECONDS), (
+                "watcher did not park with zero clients"
+            )
             assert timeouts == [None], timeouts
             time.sleep(0.05)
             assert timeouts == [None], timeouts
@@ -3133,7 +3144,9 @@ class TestSseDbWatcher:
 
             _status, _headers, chunks, result = wsgi_stream("/api/events", max_chunks=1)
             assert chunks == [b": connected\n\n"]
-            assert second_poll.wait(hang_bound), "the first subscriber did not wake the watcher"
+            assert second_poll.wait(_WATCHER_HANG_BOUND_SECONDS), (
+                "the first subscriber did not wake the watcher"
+            )
             assert timeouts[0] is None
             assert timeouts[1] == api._SSE_POLL_INTERVAL_SECONDS
             assert api._SSE_POLL_INTERVAL_SECONDS == 2.0
@@ -3174,20 +3187,24 @@ class TestSseDbWatcher:
         timeouts: list[float | None] = []
         interval_entered = threading.Event()
         interval_returned = threading.Event()
-        elapsed: list[float] = []
+        parked = threading.Event()
+        notified: list[bool] = []
 
         def recording_wait(timeout: float | None = None) -> bool:
             timeouts.append(timeout)
             if timeout is None:
+                if interval_returned.is_set():
+                    parked.set()
                 return bool(real_wait(timeout))
             interval_entered.set()
-            started = time.monotonic()
-            try:
-                return bool(real_wait(timeout))
-            finally:
-                elapsed.append(time.monotonic() - started)
-                interval_returned.set()
+            # No timeout reaches the real wait, and the watcher's clock is frozen
+            # below, so the interval never elapses: only a notify ends this wait.
+            returned = bool(real_wait(None))
+            notified.append(returned)
+            interval_returned.set()
+            return returned
 
+        monkeypatch.setattr(api.clock, "monotonic", lambda: 0.0)
         monkeypatch.setattr(wake, "wait", recording_wait)
         stop = threading.Event()
         outcome: list[bool] = []
@@ -3202,9 +3219,10 @@ class TestSseDbWatcher:
         worker = threading.Thread(target=run, daemon=True)
         try:
             worker.start()
-            assert interval_entered.wait(2), "watcher never reached the interval wait"
-            assert len(timeouts) == 1 and timeouts[0] is not None
-            assert abs(timeouts[0] - api._SSE_POLL_INTERVAL_SECONDS) < 0.05  # type: ignore[operator]
+            assert interval_entered.wait(_WATCHER_HANG_BOUND_SECONDS), (
+                "watcher never reached the interval wait"
+            )
+            assert timeouts == [api._SSE_POLL_INTERVAL_SECONDS], timeouts
             assert api._SSE_POLL_INTERVAL_SECONDS == 2.0
 
             leaving.close()
@@ -3216,20 +3234,14 @@ class TestSseDbWatcher:
                 "closing one stream ended the wait while another client was connected"
             )
 
-            closed_at = time.monotonic()
             staying.close()
-            assert interval_returned.wait(1.0), (
+            assert interval_returned.wait(_WATCHER_HANG_BOUND_SECONDS), (
                 "disconnect left the interval wait running for the rest of the poll"
             )
-            assert time.monotonic() - closed_at < api._SSE_POLL_INTERVAL_SECONDS
-            assert elapsed and elapsed[0] < api._SSE_POLL_INTERVAL_SECONDS
+            assert notified == [True], "the interval wait ended without the disconnect's notify"
             assert worker.is_alive(), "the disconnect was treated as a finished interval"
-            deadline = time.monotonic() + 1.0
-            while len(timeouts) < 2 and time.monotonic() < deadline:
-                time.sleep(0.01)
-            assert len(timeouts) == 2 and timeouts[1] is None, timeouts
-            assert timeouts[0] is not None
-            assert abs(timeouts[0] - api._SSE_POLL_INTERVAL_SECONDS) < 0.05  # type: ignore[operator]
+            assert parked.wait(_WATCHER_HANG_BOUND_SECONDS), "the watcher did not park"
+            assert timeouts == [api._SSE_POLL_INTERVAL_SECONDS, None], timeouts
             assert not errors, errors
         finally:
             stop.set()
