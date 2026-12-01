@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Every CI `uv sync`, `make setup` and `make test-browser` retry a failed sync twice, after 5 s and then 10 s (`.github/actions/uv-sync/uv_sync.sh`). uv reads a release-URL wheel's metadata (python-flirt, the rebrew wheel) with a suffix range request, which GitHub's release storage answers `501 Unsupported client range` with an XHTML page; now and then the bytes uv reads start with that page ("unexpected header (actual: 0x783f3c0a)") and the sync failed without a retry. The lock's hashes still refuse a wrong artifact on every attempt.
+
 ## [9.6.0] - 2026-12-01
 
 ### Changed

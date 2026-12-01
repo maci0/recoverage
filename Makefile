@@ -176,7 +176,7 @@ clone-rebrew:
 	bash tools/ci_clone_rebrew.sh "$(REBREW_DIR)"
 
 setup: ensure-rebrew warn-uv-version
-	uv sync $(UV_SYNC_FLAGS)
+	bash .github/actions/uv-sync/uv_sync.sh $(UV_SYNC_FLAGS)
 
 # The shipped artifact. SOURCE_DATE_EPOCH reaches setuptools (which stamps
 # the wheel from it) and the sdist normalizer, LC_ALL and TZ keep a locale or
@@ -329,7 +329,7 @@ test-one: ensure-rebrew
 # playwright dependency edit skipped `uv lock`, so the browser tests would
 # pass against a package the manifest does not describe.
 test-browser: ensure-rebrew
-	uv sync --locked --extra dev --extra playwright
+	bash .github/actions/uv-sync/uv_sync.sh --locked --extra dev --extra playwright
 	$(UV_RUN) playwright install chromium
 	$(UV_RUN) python -m pytest tests/test_playwright.py -v -rs --tb=short
 
