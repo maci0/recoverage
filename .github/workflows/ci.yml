@@ -65,7 +65,9 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
-      - run: uv sync --locked --extra dev
+      - uses: ./.github/actions/uv-sync
+        with:
+          args: --locked --extra dev
       # The Makefile owns these commands, so the jobs call the targets rather
       # than restating them: `make all` is the local mirror of the pipeline, and
       # a copy of a recipe in two files is a recipe that drifts. UV_RUN is
@@ -121,7 +123,9 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
-      - run: uv sync --locked --extra dev
+      - uses: ./.github/actions/uv-sync
+        with:
+          args: --locked --extra dev
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           # package.json's packageManager field is the bun pin, so CI installs
@@ -202,7 +206,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-      - run: uv sync --locked --extra dev
+      - uses: ./.github/actions/uv-sync
+        with:
+          args: --locked --extra dev
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
@@ -282,7 +288,9 @@ jobs:
         with:
           path: node_modules
           key: bun-${{ runner.os }}-${{ hashFiles('bun.lock', 'package.json') }}
-      - run: uv sync --locked --extra dev
+      - uses: ./.github/actions/uv-sync
+        with:
+          args: --locked --extra dev
       # Nothing else in this workflow builds the artifact, so a wheel missing
       # an asset, a backend that stopped stamping from
       # SOURCE_DATE_EPOCH, or a normalizer that stopped removing the sdist's
@@ -400,7 +408,9 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
-      - run: uv sync --locked --extra dev
+      - uses: ./.github/actions/uv-sync
+        with:
+          args: --locked --extra dev
       - name: Boot dashboard against sample coverage documents and probe it
         run: make smoke
       - name: Negative smoke (corrupt document must degrade, not lie)
