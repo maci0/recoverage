@@ -71,7 +71,12 @@ def _start(
             return proc, int(line.rsplit(":", 1)[1])
         if proc.poll() is not None:
             break
+    # Reaped and closed here, as every caller does on its own exit: left open, the
+    # pipe is finalized in whichever later test runs the collector, and fails that
+    # test with a ResourceWarning (test_potato, Windows run 46577659196).
     proc.kill()
+    proc.wait(timeout=CALL_TIMEOUT)
+    proc.stdout.close()
     raise AssertionError("ops serve did not start")
 
 
