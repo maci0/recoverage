@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [9.6.0] - 2026-12-01
+
 ### Changed
 
 - Bundle Rebrew 6.97.0. The coverage ops stage their snapshots with Rebrew's retained staging, which now refuses a manifest naming a path under `.rebrew/` (400 `invalid-request`): engine state is never staged from a request. This raises the Rebrew floor to 6.97.0.
