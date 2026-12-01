@@ -3094,6 +3094,11 @@ class TestUvSyncRetries:
     """
 
     SCRIPT = _ROOT / ".github" / "actions" / "uv-sync" / "uv_sync.sh"
+    # The stub-driven tests start the script with POSIX-shell stubs for `uv` and `sleep` found
+    # through PATH. On a Windows runner those stubs never ran (resembl run 46573257000, the same
+    # tests: the call log was never written), so they skip there; the `test` job's uv-sync step
+    # runs this script through Git Bash on windows-latest and covers it.
+    STUBS_UNSUPPORTED = sys.platform == "win32"
 
     def _run(
         self, tmp_path: Path, failures: int
@@ -3125,12 +3130,14 @@ class TestUvSyncRetries:
         )
         return result, calls.read_text(encoding="utf-8").splitlines()
 
+    @pytest.mark.skipif(STUBS_UNSUPPORTED, reason="POSIX-shell stubs; Windows sync step covers it")
     def test_a_failed_sync_is_retried_after_a_growing_pause(self, tmp_path: Path) -> None:
         result, calls = self._run(tmp_path, failures=2)
         assert result.returncode == 0, result.stderr
         sync = "uv sync --locked --extra dev"
         assert calls == [sync, "sleep 5", sync, "sleep 10", sync]
 
+    @pytest.mark.skipif(STUBS_UNSUPPORTED, reason="POSIX-shell stubs; Windows sync step covers it")
     def test_a_sync_failing_every_attempt_fails(self, tmp_path: Path) -> None:
         result, calls = self._run(tmp_path, failures=3)
         assert result.returncode == 1
