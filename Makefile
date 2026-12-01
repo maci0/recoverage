@@ -40,12 +40,17 @@ UV_SYNC_FLAGS ?= --locked --extra dev
 
 # Every recipe that runs a tool out of the project environment.  `--extra dev`
 # is what makes the edit-test loop work on a clean clone without `make setup`
-# first: `uv run` syncs the environment from uv.lock either way, and without
+# first: `uv run` installs the environment from uv.lock either way, and without
 # the extra it installs the 30 runtime packages and leaves pytest and ruff
 # missing, so `make test` dies on "No module named pytest" instead of running.
 # Same install as `make setup` and every CI job, so a local pass and a CI pass
-# still mean the same thing.
-UV_RUN := uv run --locked --extra dev
+# still mean the same thing.  `--frozen`, not `--locked`: a `--locked` run
+# re-checks the lock, which revalidates every release-URL artifact (the rebrew
+# wheel, python-flirt) on each call, and GitHub's release storage sometimes
+# answers that with its 501 error page.  The lock check is `make setup`'s
+# (`$(UV_SYNC)`, which retries a failed download), and `make all` runs it first.
+UV_RUN := uv run --frozen --extra dev
+UV_SYNC := bash .github/actions/uv-sync/uv_sync.sh
 
 # Stdlib-only inventory tools need no project environment or dependency sync.
 UV_STDLIB := uv run --no-project
@@ -176,7 +181,7 @@ clone-rebrew:
 	bash tools/ci_clone_rebrew.sh "$(REBREW_DIR)"
 
 setup: ensure-rebrew warn-uv-version
-	bash .github/actions/uv-sync/uv_sync.sh $(UV_SYNC_FLAGS)
+	$(UV_SYNC) $(UV_SYNC_FLAGS)
 
 # The shipped artifact. SOURCE_DATE_EPOCH reaches setuptools (which stamps
 # the wheel from it) and the sdist normalizer, LC_ALL and TZ keep a locale or
@@ -329,7 +334,7 @@ test-one: ensure-rebrew
 # playwright dependency edit skipped `uv lock`, so the browser tests would
 # pass against a package the manifest does not describe.
 test-browser: ensure-rebrew
-	bash .github/actions/uv-sync/uv_sync.sh --locked --extra dev --extra playwright
+	$(UV_SYNC) --locked --extra dev --extra playwright
 	$(UV_RUN) playwright install chromium
 	$(UV_RUN) python -m pytest tests/test_playwright.py -v -rs --tb=short
 
@@ -523,7 +528,7 @@ browser-sbom-spdx:
 # Export the validated lock plus the source tag/commit of its public Rebrew wheel.
 python-sbom: ensure-uv
 	@$(SET_STRICT) \
-	uv export --locked --all-extras --format requirements-txt --hashes; \
+	uv export --frozen --all-extras --format requirements-txt --hashes; \
 	ref=$$(sed -n 's/^REBREW_REF="$${REBREW_REF:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \
 	sha=$$(sed -n 's/^REBREW_SHA="$${REBREW_SHA:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \
 	if [ -z "$$ref" ] || [ -z "$$sha" ]; then \
@@ -545,7 +550,7 @@ license-inventory: ensure-rebrew
 	$(UV_RUN) python tools/license_inventory.py
 
 # Everything CI checks, in one local command, so nothing fails only after push.
-all: format-check lint type-check shell-lint yaml-lint test web-lint typecheck-web \
+all: setup format-check lint type-check shell-lint yaml-lint test web-lint typecheck-web \
 	build check-bundle-clean browser-sbom browser-sbom-spdx python-sbom license-inventory smoke smoke-fail
 	@printf '%s\n' 'all checks passed (CI: lint, web-lint, test, build, smoke)'
 

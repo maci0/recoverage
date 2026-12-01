@@ -225,7 +225,7 @@ jobs:
         env:
           PYTHONHASHSEED: "0"
         run: >-
-          uv run --locked --extra dev python -m pytest tests/ -v
+          uv run --frozen --extra dev python -m pytest tests/ -v
           --ignore=tests/test_playwright.py
 
   build:
@@ -472,8 +472,9 @@ jobs:
       # this built from" that a change to the script would leave disagreeing
       # with the artifact a contributor prints locally. That target is the one
       # recipe here with no `ensure-rebrew` and no `uv run`, so it needs neither
-      # the sibling checkout nor a synced environment: --locked validates uv.lock
-      # against the public dependency without a sibling checkout.
+      # the sibling checkout nor a synced environment: --frozen reads uv.lock as
+      # committed with no network, and every other job's retried --locked sync
+      # (the uv-sync action) is what fails a lock that drifted from pyproject.toml.
       - name: Export hashed dependency inventory
         run: make python-sbom > recoverage-python-sbom.txt && test -s recoverage-python-sbom.txt
       # The export above is the Python half of the tree and the whole of what

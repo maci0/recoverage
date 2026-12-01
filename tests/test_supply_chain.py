@@ -836,35 +836,45 @@ class TestActionsArePinned:
 
 
 class TestEnvironmentInstalls:
-    """Every environment is installed from uv.lock, and the lock is checked.
+    """Every environment is installed from uv.lock, and the lock is checked once, retried.
 
     `--frozen` and `--locked` both refuse to write a new lockfile, which is
     the property the pipeline was built around. Only `--locked` also refuses
     to install a lockfile that no longer matches pyproject.toml: under
-    `--frozen` a dependency edit that skipped `uv lock` installs the old tree
-    and the run is green, so the suite tests a package the manifest does not
-    describe. The one job that may not use it is `sbom`, which is the one job
-    with no sibling checkout to resolve the path dependency against. These
-    read the files rather than running uv, so the check on whether uv.lock is
-    current stays where the hermetic suite does not reach: the pipeline.
+    `--frozen` alone a dependency edit that skipped `uv lock` installs the old
+    tree and the run is green, so the suite tests a package the manifest does
+    not describe. But a `--locked` call re-checks the lock, which revalidates
+    every release-URL artifact (the rebrew wheel, python-flirt), and GitHub's
+    release storage sometimes answers that with its 501 error page. So the lock
+    check is the sync through `uv_sync.sh`, which retries a failed download,
+    and every `uv run` and `uv export` after it reads uv.lock `--frozen`, with
+    no network: each CI job syncs `--locked` through the uv-sync action before
+    it runs anything, and `make all` runs `make setup` first. These read the
+    files rather than running uv, so the check on whether uv.lock is current
+    stays where the hermetic suite does not reach: the pipeline.
     """
 
-    def test_ci_installs_with_locked_not_frozen(self) -> None:
-        commands = [
-            line
-            for line in _CI_YML.read_text(encoding="utf-8").splitlines()
-            if not line.lstrip().startswith("#") and re.search(r"\buv (sync|run|export)\b", line)
-        ]
-        assert commands, "ci.yml runs no uv command; this check would pass vacuously"
-        for line in commands:
-            flags = " ".join(line.split())
-            if "uv export" in flags:
-                continue
-            assert "--locked" in flags, f"ci.yml installs without --locked: {flags}"
-            assert "--frozen" not in flags, f"ci.yml installs with --frozen: {flags}"
+    def test_ci_runs_frozen_after_a_locked_sync(self) -> None:
+        def code(body: str) -> str:
+            return "\n".join(ln for ln in body.splitlines() if not ln.lstrip().startswith("#"))
 
-    def test_the_sbom_export_validates_the_public_lock(self) -> None:
-        """The public dependency resolves without a sibling, so export checks freshness."""
+        jobs = {name: code(body) for name, body in _jobs().items()}
+        running = {name: body for name, body in jobs.items() if re.search(r"\buv run\b", body)}
+        assert running, "ci.yml runs no uv command; this check would pass vacuously"
+        for name, body in running.items():
+            sync = body.find("uses: ./.github/actions/uv-sync")
+            assert sync != -1, f"job {name} runs uv without syncing through the uv-sync action"
+            args = re.search(r"args:\s*(.+)", body[sync:])
+            assert args and "--locked" in args.group(1), f"job {name} syncs without --locked"
+            for line in body[sync:].splitlines():
+                if line.lstrip().startswith("#") or not re.search(r"\buv run\b", line):
+                    continue
+                flags = " ".join(line.split())
+                assert "--frozen" in flags, f"ci.yml job {name} re-checks the lock: {flags}"
+                assert "--locked" not in flags, f"ci.yml job {name} re-checks the lock: {flags}"
+
+    def test_the_sbom_export_reads_the_lock_frozen(self) -> None:
+        """The one export reads uv.lock as committed: no sibling, no network, no re-check."""
         makefile = _MAKEFILE.read_text(encoding="utf-8")
         exports = [
             " ".join(line.split())
@@ -872,7 +882,7 @@ class TestEnvironmentInstalls:
             if re.match(r"\s*uv export\b", line)
         ]
         assert len(exports) == 1, f"expected one uv export, found {exports}"
-        assert "--locked" in exports[0] and "--frozen" not in exports[0], exports[0]
+        assert "--frozen" in exports[0] and "--locked" not in exports[0], exports[0]
         exports_in_ci = [
             " ".join(line.split())
             for line in _CI_YML.read_text(encoding="utf-8").splitlines()
@@ -883,20 +893,27 @@ class TestEnvironmentInstalls:
         )
 
     def test_the_makefile_installs_the_same_way(self) -> None:
-        """`make all` is the local mirror of CI, down to the uv flag."""
+        """`make all` is the local mirror of CI: a locked, retried sync first, then frozen runs."""
         makefile = _MAKEFILE.read_text(encoding="utf-8")
-        for line in ("UV_SYNC_FLAGS ?=", "UV_RUN :="):
-            declaration = re.search(rf"^{re.escape(line)}.*$", makefile, re.MULTILINE)
-            assert declaration, f"Makefile no longer defines {line}"
-            assert "--locked" in declaration.group(0), declaration.group(0)
-            assert "--frozen" not in declaration.group(0), declaration.group(0)
+        flags = re.search(r"^UV_SYNC_FLAGS \?=.*$", makefile, re.MULTILINE)
+        assert flags, "Makefile no longer defines UV_SYNC_FLAGS ?="
+        assert "--locked" in flags.group(0) and "--frozen" not in flags.group(0), flags.group(0)
+        run = re.search(r"^UV_RUN :=.*$", makefile, re.MULTILINE)
+        assert run, "Makefile no longer defines UV_RUN :="
+        assert "--frozen" in run.group(0) and "--locked" not in run.group(0), run.group(0)
+        assert "UV_SYNC := bash .github/actions/uv-sync/uv_sync.sh\n" in makefile
+        setup = r"^setup:.*\n\t\$\(UV_SYNC\) \$\(UV_SYNC_FLAGS\)$"
+        assert re.search(setup, makefile, re.MULTILINE), "make setup no longer runs $(UV_SYNC)"
+        assert re.search(r"^all: setup\b", makefile, re.MULTILINE), (
+            "`make all` no longer checks the lock first, so a drifted pyproject.toml passes it"
+        )
 
     def test_every_makefile_uv_install_is_locked(self) -> None:
-        """A recipe that spells `uv sync` out is covered, not just the two
+        """A recipe that spells a sync out is covered, not just the two
         variables every other recipe reads.
 
-        `test-browser` runs its own `uv sync` for the playwright extra, and
-        the declaration checks above never saw it. A recipe that goes through
+        `test-browser` runs its own sync for the playwright extra, and the
+        declaration checks above never saw it. A recipe that goes through
         `$(UV_SYNC_FLAGS)` or `$(UV_RUN)` is covered by those declarations;
         only a spelled-out invocation needs the flag here.
         """
@@ -906,15 +923,50 @@ class TestEnvironmentInstalls:
             # Anchored at the start of the line: an invocation is what a recipe
             # runs, while `help` and the preflight's `echo` only name one.
             for line in makefile.splitlines()
-            if re.match(r"\s*(uv (sync|run)|bash \S*/uv_sync\.sh)\b", line)
+            if re.match(r"\s*(uv sync|bash \S*/uv_sync\.sh|\$\(UV_SYNC\))", line)
             and "$(UV_SYNC_FLAGS)" not in line
-            and "$(UV_RUN)" not in line
         ]
         assert commands, "Makefile runs no uv command; this check would pass vacuously"
         for line in commands:
             flags = " ".join(line.split())
             assert "--locked" in flags, f"Makefile installs without --locked: {flags}"
             assert "--frozen" not in flags, f"Makefile installs with --frozen: {flags}"
+
+    def test_no_uv_call_resolves_outside_the_retrying_sync(self) -> None:
+        """Only uv_sync.sh resolves; every other uv call reads uv.lock as it is.
+
+        Seen in resembl's Code Coverage run 46577099815:
+        a `uv run --locked` after a retried sync re-checked the lock, re-fetched a
+        release-URL wheel and read GitHub's 501 page. A Makefile recipe,
+        workflow line, package.json script or tools/ shell script that runs
+        `uv run` or `uv export` without `--frozen` (or `--no-project`, which
+        reads no lock), or `uv sync` or `uv lock` itself, is a download no retry
+        covers. `uv build` fetches its build backend from PyPI, not a release
+        URL, and is not matched here.
+        """
+        # An invocation starts a line (after env assignments), a `run:` value or a shell
+        # list; prose that only names a command (help text, an echo) does not match.
+        resolving = re.compile(
+            r"(?:^\s*(?:[A-Z_]+=\S*\s+)*|run:\s*|[;&|]\s*)"
+            r"uv\s+(run|export|sync|lock)\b(?!\s+--(frozen|no-project)\b)"
+        )
+        scripts = json.loads(_PACKAGE_JSON.read_text(encoding="utf-8"))["scripts"]
+        sources = [
+            ("Makefile", _MAKEFILE.read_text(encoding="utf-8").splitlines()),
+            ("ci.yml", _CI_YML.read_text(encoding="utf-8").splitlines()),
+            ("package.json", list(scripts.values())),
+            *(
+                (path.name, path.read_text(encoding="utf-8").splitlines())
+                for path in sorted((_ROOT / "tools").glob("*.sh"))
+            ),
+        ]
+        offending = [
+            f"{name}: {line.strip()}"
+            for name, lines in sources
+            for line in lines
+            if not line.lstrip().startswith("#") and resolving.search(line)
+        ]
+        assert not offending, offending
 
     def test_every_target_that_shells_out_to_uv_says_uv_is_required(self) -> None:
         """A target that runs `uv` itself names uv, or a missing one is `uv: not found`.
@@ -983,7 +1035,7 @@ class TestEnvironmentInstalls:
             if re.match(r"\s*uv export\b", line)
         ]
         assert len(exports) == 1, f"expected one uv export in the Makefile, found {exports}"
-        assert "--locked" in exports[0] and "--frozen" not in exports[0], exports[0]
+        assert "--frozen" in exports[0] and "--locked" not in exports[0], exports[0]
         assert "--all-extras" in exports[0] and "--hashes" in exports[0], exports[0]
         assert re.search(r"^python-sbom:", makefile, re.MULTILINE), (
             "the Makefile no longer defines the target that runs the export"
@@ -1016,8 +1068,8 @@ class TestEnvironmentInstalls:
         assert commands, "package.json runs no uv command; this check would pass vacuously"
         for line in commands:
             flags = " ".join(line.split())
-            assert "--locked" in flags, f"package.json runs uv without --locked: {flags}"
-            assert "--frozen" not in flags, f"package.json runs uv with --frozen: {flags}"
+            assert "--frozen" in flags, f"package.json runs uv without --frozen: {flags}"
+            assert "--locked" not in flags, f"package.json re-checks the lock: {flags}"
             assert "--extra dev" in flags, (
                 f"package.json runs uv without --extra dev, so it re-syncs the "
                 f"environment and uninstalls the dev tools: {flags}"
