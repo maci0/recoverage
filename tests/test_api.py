@@ -3089,7 +3089,10 @@ class TestSseDbWatcher:
         snapshots = {"n": 0}
         timeouts: list[float | None] = []
         idle_entered = threading.Event()
-        interval_seen = threading.Event()
+        second_poll = threading.Event()
+        # Only an upper bound for a hung watcher: nothing below waits for time to pass.
+        hang_bound = 30.0
+        now = [0.0]
         wake = api._SSE_WATCHER_WAKE
         real_wait = wake.wait
 
@@ -3098,21 +3101,21 @@ class TestSseDbWatcher:
             if timeout is None:
                 idle_entered.set()
                 return bool(real_wait(timeout))
-            if not interval_seen.is_set():
-                # Timeout elapsed. One poll follows; further interval waits
-                # park until a subscriber or stop notifies, so the loop
-                # cannot spin on a zero-length fake timeout.
-                interval_seen.set()
+            if len(timeouts) == 2:
+                # The first interval elapses on the watcher's own clock seam,
+                # without real seconds: one poll follows.
+                now[0] += timeout
                 return False
-            # The clock seam recomputes the deadline on each wait; a wait
-            # that returns False with a non-None timeout is an elapsed fake
-            # deadline, so loop until a notify parks it.
-            return False
+            # Later intervals park until stop notifies, so the count stays at two.
+            return bool(real_wait(None))
 
         def snapshot() -> tuple[int, int]:
             snapshots["n"] += 1
+            if snapshots["n"] == 2:
+                second_poll.set()
             return (1, 1)
 
+        monkeypatch.setattr(api.clock, "monotonic", lambda: now[0])
         monkeypatch.setattr(wake, "wait", recording_wait)
         monkeypatch.setattr(api, "_snapshot_db_mtime", snapshot)
         monkeypatch.setattr(api, "_broadcast_db_updated", lambda _snapshot: None)
@@ -3120,7 +3123,7 @@ class TestSseDbWatcher:
         result = None
         try:
             api._ensure_db_watcher()
-            assert idle_entered.wait(2), "watcher did not park with zero clients"
+            assert idle_entered.wait(hang_bound), "watcher did not park with zero clients"
             assert timeouts == [None], timeouts
             time.sleep(0.05)
             assert timeouts == [None], timeouts
@@ -3130,12 +3133,9 @@ class TestSseDbWatcher:
 
             _status, _headers, chunks, result = wsgi_stream("/api/events", max_chunks=1)
             assert chunks == [b": connected\n\n"]
-            deadline = time.monotonic() + 2
-            while snapshots["n"] < 2 and time.monotonic() < deadline:
-                time.sleep(0.01)
+            assert second_poll.wait(hang_bound), "the first subscriber did not wake the watcher"
             assert timeouts[0] is None
-            assert timeouts[1] is not None
-            assert abs(timeouts[1] - api._SSE_POLL_INTERVAL_SECONDS) < 0.05  # type: ignore[operator]
+            assert timeouts[1] == api._SSE_POLL_INTERVAL_SECONDS
             assert api._SSE_POLL_INTERVAL_SECONDS == 2.0
             assert snapshots["n"] == 2
             assert watcher.is_alive()
