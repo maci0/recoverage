@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Correct the 9.5.1 notes, which said only that it upgraded dependencies and followed Rebrew's coverage package layout. 9.5.1 also moved the bundled Rebrew from 6.76.0 to 6.92.0 and raised the Rebrew floor to 6.92.0. Rebrew 6.77.0 to 6.92.0 carry 18 breaking entries across ten releases, 6.80.0 among them (Rebrew's changelog has the details), so 9.5.1 runs beside a Rebrew engine of 6.92.0 or later, not beside 6.76.0. The 9.5.1 section is left as published.
+
 ## [9.5.5] - 2026-12-01
 
 ### Fixed
