@@ -18,8 +18,10 @@ import hashlib
 import importlib.metadata
 import importlib.util
 import json
+import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tomllib
@@ -233,7 +235,8 @@ class TestRbrewPin:
 
     def test_ci_installs_the_public_wheel_without_a_sibling(self) -> None:
         """CI must exercise the same artifact as a normal uv/pip installation."""
-        installing = {n: b for n, b in _jobs().items() if "uv sync" in b}
+        sync_step = "uses: ./.github/actions/uv-sync"
+        installing = {n: b for n, b in _jobs().items() if "uv sync" in b or sync_step in b}
         assert installing, "no CI job runs uv sync"
         for name, body in installing.items():
             assert _SIBLING_ACTION_STEP not in body, f"job {name} still needs a sibling"
@@ -330,10 +333,15 @@ class TestRbrewPin:
         assert not re.search(r"git clone", action), "the action clones rebrew itself"
         for var in _PINS:
             assert var not in action, f".github/actions/sibling-rebrew: {var} is a second pin"
-        other = [p for p in (_ROOT / ".github" / "actions").iterdir() if p.is_dir()]
-        assert [p.name for p in other] == ["sibling-rebrew"], (
-            f"another local action fetches the sibling: {[p.name for p in other]}"
-        )
+        for other in (_ROOT / ".github" / "actions").iterdir():
+            if other.name == "sibling-rebrew" or not other.is_dir():
+                continue
+            text = "".join(f.read_text(encoding="utf-8") for f in sorted(other.iterdir()))
+            assert "ci_clone_rebrew" not in text and not re.search(r"git clone", text), (
+                f"another local action fetches the sibling: {other.name}"
+            )
+            for var in _PINS:
+                assert var not in text, f".github/actions/{other.name}: {var} is a second pin"
 
     def test_makefile_carries_no_pin_of_its_own(self) -> None:
         """The script is the only place the rebrew tag and commit are written.
@@ -898,7 +906,7 @@ class TestEnvironmentInstalls:
             # Anchored at the start of the line: an invocation is what a recipe
             # runs, while `help` and the preflight's `echo` only name one.
             for line in makefile.splitlines()
-            if re.match(r"\s*uv (sync|run)\b", line)
+            if re.match(r"\s*(uv (sync|run)|bash \S*/uv_sync\.sh)\b", line)
             and "$(UV_SYNC_FLAGS)" not in line
             and "$(UV_RUN)" not in line
         ]
@@ -3076,29 +3084,88 @@ class TestNarrowingATestRunReachesPytest:
 
 
 class TestUvSyncRetries:
-    """Every CI sync retries a failed download a bounded number of times, through one action.
+    """Every sync, in CI and in `make`, retries a failed download through uv_sync.sh.
 
-    GitHub's release storage now and then answers a wheel pinned by release URL
-    (python-flirt, the rebrew wheel) with a success status and an XML body, which
-    uv cannot tell from a real failure. The lock's hashes refuse wrong bytes, so a
+    uv reads a release-URL wheel's metadata (python-flirt, the rebrew wheel) with a
+    suffix range request, which GitHub's release storage answers 501 with an XHTML
+    page; now and then the bytes uv then reads start with that page and the sync
+    fails without a retry of its own. The lock's hashes refuse wrong bytes, so a
     retry is safe.
     """
 
-    def test_the_action_retries_with_the_shared_policy(self) -> None:
-        action = (_ROOT / ".github" / "actions" / "uv-sync" / "action.yml").read_text(
-            encoding="utf-8"
-        )
-        for needed in (
-            "MAX_ATTEMPTS=3",
-            "RETRY_BASE_DELAY_SECONDS=5",
-            "for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++))",
-            "sleep $((attempt * RETRY_BASE_DELAY_SECONDS))",
-            'uv sync "${sync_args[@]}"',
-            "UV_SYNC_ARGS: ${{ inputs.args }}",
+    SCRIPT = _ROOT / ".github" / "actions" / "uv-sync" / "uv_sync.sh"
+
+    def _run(
+        self, tmp_path: Path, failures: int
+    ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
+        """The script under a fake ``uv`` failing *failures* times and a ``sleep`` that logs."""
+        calls, count = tmp_path / "calls", tmp_path / "count"
+        count.write_text("0", encoding="utf-8")
+        for name, body in (
+            (
+                "uv",
+                (
+                    f'echo "uv $*" >> "{calls}"\n'
+                    f'n=$(( $(cat "{count}") + 1 )); echo "$n" > "{count}"\n'
+                    f'[ "$n" -gt {failures} ]\n'
+                ),
+            ),
+            ("sleep", f'echo "sleep $*" >> "{calls}"\n'),
         ):
-            assert needed in action, needed
+            fake = tmp_path / name
+            fake.write_text("#!/bin/sh\n" + body, encoding="utf-8")
+            fake.chmod(0o755)
+        result = subprocess.run(
+            ["bash", str(self.SCRIPT), "--locked", "--extra", "dev"],
+            env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}"},
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        return result, calls.read_text(encoding="utf-8").splitlines()
+
+    def test_a_failed_sync_is_retried_after_a_growing_pause(self, tmp_path: Path) -> None:
+        result, calls = self._run(tmp_path, failures=2)
+        assert result.returncode == 0, result.stderr
+        sync = "uv sync --locked --extra dev"
+        assert calls == [sync, "sleep 5", sync, "sleep 10", sync]
+
+    def test_a_sync_failing_every_attempt_fails(self, tmp_path: Path) -> None:
+        result, calls = self._run(tmp_path, failures=3)
+        assert result.returncode == 1
+        assert "uv sync failed after 3 attempts" in result.stderr
+        assert sum(line.startswith("uv sync") for line in calls) == 3
+
+    def test_the_action_runs_the_script(self) -> None:
+        action = (self.SCRIPT.parent / "action.yml").read_text(encoding="utf-8")
+        assert "UV_SYNC_ARGS: ${{ inputs.args }}" in action
+        assert 'bash "${GITHUB_ACTION_PATH}/uv_sync.sh" "${sync_args[@]}"' in action
+        script = self.SCRIPT.read_text(encoding="utf-8")
+        assert "MAX_ATTEMPTS=3" in script and "RETRY_BASE_DELAY_SECONDS=5" in script
 
     def test_every_sync_goes_through_the_action(self) -> None:
         text = _CI_YML.read_text(encoding="utf-8")
         assert not re.search(r"(?m)^\s*(- )?run: uv sync\b", text), "a sync without retries"
         assert "uses: ./.github/actions/uv-sync" in text
+
+    @pytest.mark.skipif(shutil.which("make") is None, reason="make not on PATH")
+    @pytest.mark.parametrize(
+        ("target", "sync"),
+        [
+            ("setup", "--locked --extra dev"),
+            ("test-browser", "--locked --extra dev --extra playwright"),
+        ],
+    )
+    def test_make_syncs_through_the_script(self, target: str, sync: str) -> None:
+        """`make setup`, run by people and landing scripts, meets the same failed download as CI."""
+        commands = subprocess.run(
+            ["make", "-n", target],
+            cwd=_ROOT,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=True,
+        ).stdout.splitlines()
+        assert f"bash .github/actions/uv-sync/uv_sync.sh {sync}" in commands
+        assert not [line for line in commands if line.startswith("uv sync")], commands

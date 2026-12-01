@@ -1,16 +1,8 @@
-# Runs `uv sync` and retries a failed attempt a bounded number of times.
-#
-# GitHub's release-asset storage intermittently answers a request for a
-# wheel pinned by release URL (python-flirt, the rebrew wheel) with a
-# success status and an XML body where the zip should be; uv then fails
-# with "Encountered an unexpected header (actual: 0x783f3c0a, ...)".
-# uv retries a 5xx or a dropped
-# connection, but cannot tell that a success answer carries the wrong bytes.
-# A retry cannot install wrong bytes: uv.lock records every artifact's hash,
-# and `--locked` refuses a lock that does not match pyproject.toml. The
-# policy is three attempts with a pause of 5 s, then 10 s, between them;
-# tests/test_supply_chain.py holds it and that every workflow syncs through
-# this action.
+# Runs `uv sync` through uv_sync.sh beside this file, which retries a failed
+# attempt (three attempts, 5 s then 10 s apart; the script says why).
+# `make setup` and `make test-browser` run the same script, so a contributor's
+# install and CI share one policy; tests/test_supply_chain.py holds it and that
+# every workflow syncs through this action.
 name: uv sync with retries
 description: Run uv sync with the given arguments, retrying a failed attempt.
 
@@ -30,16 +22,5 @@ runs:
         UV_SYNC_ARGS: ${{ inputs.args }}
       run: |
         set -euo pipefail
-        MAX_ATTEMPTS=3
-        RETRY_BASE_DELAY_SECONDS=5
         read -r -a sync_args <<< "${UV_SYNC_ARGS}"
-        for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
-          if uv sync "${sync_args[@]}"; then
-            exit 0
-          fi
-          if ((attempt == MAX_ATTEMPTS)); then
-            echo "uv sync failed after ${attempt} attempts" >&2
-            exit 1
-          fi
-          sleep $((attempt * RETRY_BASE_DELAY_SECONDS))
-        done
+        bash "${GITHUB_ACTION_PATH}/uv_sync.sh" "${sync_args[@]}"
