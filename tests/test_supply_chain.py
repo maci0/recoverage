@@ -3073,3 +3073,32 @@ class TestNarrowingATestRunReachesPytest:
         assert 'FLAGS="-k' in contributing, (
             "CONTRIBUTING no longer shows the FLAGS= spelling that does reach pytest"
         )
+
+
+class TestUvSyncRetries:
+    """Every CI sync retries a failed download a bounded number of times, through one action.
+
+    GitHub's release storage now and then answers a wheel pinned by release URL
+    (python-flirt, the rebrew wheel) with a success status and an XML body, which
+    uv cannot tell from a real failure. The lock's hashes refuse wrong bytes, so a
+    retry is safe.
+    """
+
+    def test_the_action_retries_with_the_shared_policy(self) -> None:
+        action = (_ROOT / ".github" / "actions" / "uv-sync" / "action.yml").read_text(
+            encoding="utf-8"
+        )
+        for needed in (
+            "MAX_ATTEMPTS=3",
+            "RETRY_BASE_DELAY_SECONDS=5",
+            "for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++))",
+            "sleep $((attempt * RETRY_BASE_DELAY_SECONDS))",
+            'uv sync "${sync_args[@]}"',
+            "UV_SYNC_ARGS: ${{ inputs.args }}",
+        ):
+            assert needed in action, needed
+
+    def test_every_sync_goes_through_the_action(self) -> None:
+        text = _CI_YML.read_text(encoding="utf-8")
+        assert not re.search(r"(?m)^\s*(- )?run: uv sync\b", text), "a sync without retries"
+        assert "uses: ./.github/actions/uv-sync" in text
