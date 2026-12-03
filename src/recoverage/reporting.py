@@ -214,8 +214,12 @@ def csv_row(target: str, section: str, sec: Mapping[str, Any]) -> list[Any]:
 
 
 def md_safe(value: str) -> str:
-    """*value* as one Markdown table cell: pipes escaped, line breaks folded."""
-    return value.replace("|", _MD_PIPE).translate(_MD_LINE_BREAKS)
+    """*value* as one Markdown table cell: backslashes and pipes escaped, line breaks folded.
+
+    The backslash first: a value holding `\\|` would otherwise become `\\\\|`, which
+    GFM reads as an escaped backslash followed by a cell break.
+    """
+    return value.replace("\\", "\\\\").replace("|", _MD_PIPE).translate(_MD_LINE_BREAKS)
 
 
 def markdown_lines(stats: Iterable[Mapping[str, Any]]) -> Iterator[str]:

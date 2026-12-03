@@ -3134,6 +3134,19 @@ def test_export_md_rows_match_the_header() -> None:
         assert line.count("|") - 1 == ncols, f"row does not match header: {line}"
 
 
+def test_export_md_escapes_a_backslash_before_a_pipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    r"""A name holding `\|` stays one cell: GFM reads `\\|` as a backslash and a cell break."""
+    directory = _coverage_dir(tmp_path)
+    _write_sections(directory, ["a\\|b"], [("a\\|b", 0, 16, "exact")])
+    monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+    result = runner.invoke(app, ["export", "--format", "md"])
+    assert result.exit_code == 0
+    row = next(ln for ln in result.output.splitlines() if ln.startswith("| a"))
+    assert row.startswith("| a\\\\\\|b | ")
+
+
 # ── stdout encoding ───────────────────────────────────────────────
 
 
