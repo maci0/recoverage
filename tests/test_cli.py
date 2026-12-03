@@ -2040,7 +2040,9 @@ class TestDashboardUrl:
             # destination a browser can be sent to; loopback is the one
             # address all of them accept on.
             ("0.0.0.0", "http://127.0.0.1:8001"),
-            ("::", "http://127.0.0.1:8001"),
+            # The IPv6 wildcard answers on [::1] wherever it binds; 127.0.0.1
+            # reaches it only where the host maps IPv4 onto IPv6 sockets.
+            ("::", "http://[::1]:8001"),
             # An IPv6 literal has to be bracketed or the port is unreadable.
             ("::1", "http://[::1]:8001"),
             # A named interface is that interface, not loopback.

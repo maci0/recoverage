@@ -546,11 +546,10 @@ def bind_names_every_interface(bind: str) -> bool:
 
     :func:`ip_address` answers it by VALUE, which is the only question here:
     neither the all-interfaces IPv4 literal nor the all-interfaces IPv6 one is
-    a destination a URL can name or a browser can be sent to, and neither
-    answers on loopback, so a consumer that needs a connectable address (the
-    browser opener and the opener's probe) asks rather than compares against a
-    second hand-written table of literals that can drift from this module's
-    own reader.
+    a destination a URL can name or a browser can be sent to, so a consumer
+    that needs a connectable address (the browser opener and the opener's
+    probe) asks rather than compares against a second hand-written table of
+    literals that can drift from this module's own reader.
 
     A HOSTNAME is answered False, which is the safe answer: whether a name
     resolves to the unspecified address is not something this process can know

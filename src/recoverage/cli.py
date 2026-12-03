@@ -1115,7 +1115,10 @@ def dashboard_url(bind: str, port: int) -> str:
       port on a host that has neither;
     * a wildcard bind names every interface, so the browser is pointed at
       loopback, the one address each of those listeners does accept on. A host
-      serving a LAN address is then opened through its own 127.0.0.1 copy;
+      serving a LAN address is then opened through its own loopback copy:
+      127.0.0.1 for ``0.0.0.0``, ``[::1]`` for ``::``, because an IPv6
+      wildcard reaches 127.0.0.1 only where the host maps IPv4 onto IPv6
+      sockets (not under ``IPV6_V6ONLY``, the BSD default);
     * any other address names exactly the interface the listener holds, so the
       browser is pointed at THAT address rather than at loopback. ``--bind
       10.0.0.5`` is a server on the LAN interface alone: loopback is another
@@ -1123,7 +1126,7 @@ def dashboard_url(bind: str, port: int) -> str:
       refused from the server it was meant to show.
     """
     if config.bind_names_every_interface(bind):
-        return f"http://127.0.0.1:{port}"
+        return f"http://[::1]:{port}" if ":" in bind else f"http://127.0.0.1:{port}"
     return f"http://[{bind}]:{port}" if ":" in bind else f"http://{bind}:{port}"
 
 
