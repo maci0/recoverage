@@ -21,7 +21,6 @@ lazy import unicodedata
 lazy from collections.abc import Callable, Iterable, Mapping, Sequence
 lazy from heapq import nlargest, nsmallest
 lazy from html import escape as _html_escape
-lazy from pathlib import Path
 lazy from urllib.parse import ParseResult, parse_qs, urlparse
 
 from bottle import HTTPResponse, SimpleTemplate
@@ -43,6 +42,7 @@ from recoverage.server import (
     _format_hex_dump,
     _log_safe,
     _newest_mtime_ns,
+    _project_dir,
     _snapshot_db_mtime,
     _touch,
     app,
@@ -3692,7 +3692,7 @@ def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, 
     # handle_potato's except tuple as a raw 500. Same guard as the summary
     # reads in _compute_section_stats/_build_progress.
     paths = data.get("paths") if isinstance(data, dict) else None
-    c_path = _contained_source_path(Path.cwd().resolve(), paths, target, fn_data.get("files", []))
+    c_path = _contained_source_path(_project_dir(), paths, target, fn_data.get("files", []))
     if c_path is None:
         return None
     try:
@@ -3744,7 +3744,7 @@ def _panel_function_detail(
 
     fn_data = function_json(found_fn)
     _attach_row_documentation(
-        fn_data, target=target, paths=data.get("paths"), project_dir=Path.cwd().resolve()
+        fn_data, target=target, paths=data.get("paths"), project_dir=_project_dir()
     )
     ctx["fn_data"] = fn_data
     _panel_fn_attach_verify(coverage, fn_data)

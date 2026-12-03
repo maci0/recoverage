@@ -3273,6 +3273,49 @@ class TestPathTraversalGuard:
         assert self._read(tmp_path, monkeypatch, "escape/passwd") is None
 
 
+class TestSourceAnchorIsTheProject:
+    """Potato reads C source from the project root, as ``/files`` does, not the cwd."""
+
+    def test_a_server_started_in_a_subdirectory_shows_the_source(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import recoverage.potato as potato_mod
+
+        root = tmp_path / "project"
+        (root / "src" / "T").mkdir(parents=True)
+        (root / "sub").mkdir()
+        (root / "rebrew-project.toml").write_text("[targets.T]\n", encoding="utf-8")
+        (root / "src" / "T" / "func_a.c").write_text("int func_a(void) { return 1; }\n")
+        _write_doc(
+            root,
+            monkeypatch,
+            "T",
+            {
+                ".text": {
+                    "size": 16,
+                    "va": 0x1000,
+                    "cells": [cell(0, 16, "exact", functions=("0x00001000",))],
+                }
+            },
+            functions=[
+                {
+                    "va": 0x1000,
+                    "name": "func_a",
+                    "vaStart": "0x00001000",
+                    "size": 16,
+                    "files": ("func_a.c",),
+                }
+            ],
+        )
+        monkeypatch.setattr(potato_mod, "resolve_targets", lambda: [{"id": "T", "name": "a"}])
+        monkeypatch.chdir(root / "sub")
+        status, headers, body = wsgi_get("/files/T/source/func_a.c")
+        assert status.startswith("200")
+        status, headers, body = wsgi_get("/potato?target=T&section=.text&idx=0")
+        assert status.startswith("200")
+        assert b"C Source (func_a.c)" in decode_body(body, headers)
+
+
 class TestSearchLimit:
     """_search_functions should limit results."""
 
