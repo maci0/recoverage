@@ -11,6 +11,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `POST /api/regen` answers 429 "regeneration already running" with `retry_after` when another recoverage process (a `recoverage regen` cron job) holds the project's regen lock. It answered 400 "This dashboard serves read-only portable snapshots.", the refusal meant for `RECOVERAGE_SNAPSHOTS`.
 - Potato Mode draws the active section tab and the active filter pill in bold again. Since 8.10.0 they printed the literal text `<b>.text</b>` and `<b>All</b>`.
 - Potato Mode reads a function's C source and its row documentation from the project root (`rebrew-project.toml`'s directory), as the API and `/files/<target>/source/` do. A server started from a project subdirectory showed no C source in Potato while `/files` served the file.
+- `RECOVERAGE_TOKEN` and `serve --token` refuse a token holding any of `; , " \ + & # %` at startup (exit 2, the token not echoed). A `;` ended the auth cookie, so the browser was logged in for one page and got 401 on every request after it, and a `+` (common in `openssl rand -base64` output) or `& # %` broke the `?token=` share link. `RECOVERAGE_OPS_TOKEN` travels only in a bearer header and is unchanged.
 
 ## [9.6.1] - 2026-12-02
 

@@ -1101,7 +1101,7 @@ def serve_command(
 
     raw_token = os.environ.get(TOKEN_ENV)
     try:
-        token = validate_token(raw_token, TOKEN_ENV) or ""
+        token = validate_token(raw_token, TOKEN_ENV, share_link=False) or ""
     except ConfigError as exc:
         typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_ERROR) from None

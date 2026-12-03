@@ -569,8 +569,21 @@ def allow_remote() -> bool:
     return _bool_var("RECOVERAGE_ALLOW_REMOTE")
 
 
-def validate_token(value: str | None, name: str = "RECOVERAGE_TOKEN") -> str | None:
+#: Characters a dashboard token cannot hold: a cookie value ends at `;` and
+#: excludes `"` `,` `\\` (RFC 6265 4.1.1), and `+ & # %` change a `?token=`
+#: query value pasted into a share link.
+_SHARE_LINK_BREAKERS: Final = frozenset('";,\\+&#%')
+
+
+def validate_token(
+    value: str | None, name: str = "RECOVERAGE_TOKEN", *, share_link: bool = True
+) -> str | None:
     """Return *value* when a client could actually present it, else raise.
+
+    *share_link* is False for a token that only ever travels in an
+    ``Authorization`` header (the ops token); the dashboard token also rides
+    the ``?token=`` share link and the ``recoverage_token`` cookie, so it may
+    not hold :data:`_SHARE_LINK_BREAKERS`.
 
     The one secret read here, so the error names the problem and never the
     value: a token that cannot travel is still a token in the operator's
@@ -613,6 +626,11 @@ def validate_token(value: str | None, name: str = "RECOVERAGE_TOKEN") -> str | N
             f"{name}: contains a character no request header can carry "
             "(non-ASCII or invisible); use ASCII, so every carrier "
             "spells the same bytes"
+        )
+    if share_link and not _SHARE_LINK_BREAKERS.isdisjoint(value):
+        raise ConfigError(
+            f'{name}: contains one of ; , " \\ + & # %, which end the auth cookie or '
+            "change a ?token= share link; use letters, digits and - . _ ~"
         )
     return value
 

@@ -425,7 +425,11 @@ Default for
 .BR \-\-token .
 Empty means authentication is off. A value carrying surrounding whitespace,
 an interior space or a control character is refused at startup: request headers
-arrive trimmed, so no client could present it.
+arrive trimmed, so no client could present it. So is a value holding any of
+.BR "; , \(dq \e + & # %" ,
+which end the auth cookie or change a
+.B ?token=
+share link.
 .TP
 .B RECOVERAGE_LOG_LEVEL
 Default for

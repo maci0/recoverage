@@ -898,6 +898,42 @@ class TestConfigCommand:
         assert "port=9000" in result.output
         assert "log_level=WARNING" in result.output
 
+    @pytest.mark.parametrize(
+        "raw",
+        ["abc;def", "abc,def", 'abc"def', "abc\\def", "abc+def", "abc&def", "abc#def", "abc%def"],
+    )
+    def test_a_token_a_cookie_or_share_link_breaks_is_refused(
+        self, monkeypatch: pytest.MonkeyPatch, raw: str
+    ) -> None:
+        """A cookie value ends at `;`, and `+ & # %` change a `?token=` query value.
+
+        Such a token logs the browser in for one page (or never): refused at startup,
+        from the environment and from the flag, without echoing it.
+        """
+        from typer.testing import CliRunner
+
+        from recoverage.cli import app
+
+        monkeypatch.setenv("RECOVERAGE_TOKEN", raw)
+        result = CliRunner().invoke(app, ["config"])
+        assert result.exit_code == 2
+        assert "RECOVERAGE_TOKEN" in _plain(result.output)
+        assert raw not in result.output
+        monkeypatch.delenv("RECOVERAGE_TOKEN")
+        result = CliRunner().invoke(app, ["serve", "--no-open", "--token", raw])
+        assert result.exit_code == 2
+        assert "--token" in _plain(result.output)
+
+    def test_a_url_and_cookie_safe_token_is_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from typer.testing import CliRunner
+
+        from recoverage.cli import app
+
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "Ab0-._~/=:!*()'$@?[]^`{|}<>")
+        result = CliRunner().invoke(app, ["config"])
+        assert result.exit_code == 0
+        assert "token=set" in result.output
+
     def test_defaults_when_the_environment_is_empty(self) -> None:
         from typer.testing import CliRunner
 
