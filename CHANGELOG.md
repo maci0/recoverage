@@ -29,6 +29,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A backup retried in the same instant as the one before it (`coverage-<stamp>-2.tar`) counts as the newer archive. Archives were ordered by name, where `-` sorts before `.` and `-10` before `-2`, so `check-backup` verified the older archive and the prune deleted the retry first.
 - Test suite: the event-stream cap test opens real `/api/events` streams instead of copying the handler's check, the silent-peer test watches the server's own handler thread instead of the process-wide thread count, and a regen-lock test that exercised only the test's own lock use is removed.
 - `serve --bind ::` and `recoverage open` with that bind open `http://[::1]:<port>`, which an IPv6 wildcard listener always answers. They opened `http://127.0.0.1:<port>`, which reaches an IPv6 listener only where the host maps IPv4 onto IPv6 sockets; under `IPV6_V6ONLY` (the BSD default) the opener never fired and `open` showed a dead tab.
+- Test suite: the `/bytes` bad-offset cases check the 400 and 422 statuses they list; the expected status shadowed the response status, so the assertion compared the reply with itself.
 
 ## [9.6.1] - 2026-12-02
 

@@ -1450,7 +1450,7 @@ class TestApiBytes:
         assert data["offset"] == 8
 
     @pytest.mark.parametrize(
-        ("query", "status", "code"),
+        ("query", "expected_status", "code"),
         [
             ("offset=-1&size=4", "400", "bad_request"),
             ("offset=abc&size=4", "400", "bad_request"),
@@ -1458,9 +1458,9 @@ class TestApiBytes:
             ("offset=4096&size=4", "422", "unprocessable_entity"),  # >= section size (0x1000)
         ],
     )
-    def test_bad_offset_or_size(self, query: str, status: str, code: str) -> None:
+    def test_bad_offset_or_size(self, query: str, expected_status: str, code: str) -> None:
         status, headers, body = self._get(query)
-        assert status.startswith(status)
+        assert status.startswith(expected_status), status
         data = json.loads(decode_body(body, headers))
         assert data["code"] == code
 
