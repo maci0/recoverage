@@ -329,7 +329,7 @@ def test_a_selected_block_can_be_closed(page: Any):
     # leaves.
     canvas.click(position=corner)
     assert panel_is_open()
-    page.locator(".grid[role=application]").focus()
+    page.locator(".grid[role=region]").focus()
     page.keyboard.press("Escape")
     expect(page.locator("#panel")).to_contain_text("Select a block on the map", timeout=15000)
 
@@ -343,7 +343,7 @@ def test_a_block_panel_states_its_length_in_bytes(page: Any):
     """
     page.goto(f"{BASE_URL}/?section=.text")
     page.wait_for_selector(".grid-canvas")
-    page.locator(".grid[role=application]").focus()
+    page.locator(".grid[role=region]").focus()
     for _ in range(3):
         page.keyboard.press("ArrowRight")
     page.keyboard.press("Enter")
@@ -756,7 +756,7 @@ def test_the_panel_head_appears_with_a_selection(page: Any):
     expect(panel.locator(".panel-head")).to_have_count(0)
     expect(panel.get_by_role("button", name="Copy VA")).to_have_count(0)
 
-    page.locator(".grid[role=application]").focus()
+    page.locator(".grid[role=region]").focus()
     page.keyboard.press("Enter")
     expect(panel.locator(".panel-head")).to_have_count(1, timeout=15000)
     expect(panel).to_have_attribute("aria-labelledby", "panel-title")
@@ -796,9 +796,11 @@ def test_parent_links_accept_names_and_rebrew_addresses(page: Any, parent: str):
     page.route("**/api/targets/*/data?*", parent_cell)
     page.goto(f"{BASE_URL}/?section=.text")
     page.wait_for_selector(".grid-canvas")
-    page.locator(".grid[role=application]").focus()
+    page.locator(".grid[role=region]").focus()
     page.keyboard.press("Enter")
-    link = page.locator("#panel").get_by_role("link", name=parent, exact=True)
+    link = page.locator("#panel").get_by_role(
+        "button", name=f"Jump the map to {parent}", exact=True
+    )
     expect(link).to_be_visible()
     link.click()
     expect(page.locator("#panel .panel-head")).to_contain_text("_func_b")
