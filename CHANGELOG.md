@@ -27,6 +27,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Test suite: the event-stream watcher tests wait on the events they assert instead of sleeping or polling a 2 s deadline, and the `ops serve` tests bind port 0 and read the port the server prints instead of picking a free port another process could take first.
 - `recoverage backup` of a coverage directory that does not exist is refused without creating it. The refusal left an empty directory behind, which the next `recoverage serve` with the same mistyped `RECOVERAGE_SNAPSHOTS` accepted and served as a project with no targets.
 - A backup retried in the same instant as the one before it (`coverage-<stamp>-2.tar`) counts as the newer archive. Archives were ordered by name, where `-` sorts before `.` and `-10` before `-2`, so `check-backup` verified the older archive and the prune deleted the retry first.
+- Test suite: the event-stream cap test opens real `/api/events` streams instead of copying the handler's check, the silent-peer test watches the server's own handler thread instead of the process-wide thread count, and a regen-lock test that exercised only the test's own lock use is removed.
 
 ## [9.6.1] - 2026-12-02
 

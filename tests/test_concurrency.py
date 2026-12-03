@@ -822,32 +822,52 @@ class TestSseCapRefusalLockScope:
         while the check and the reservation stay inside one critical section.
         A herd released at one instant must fill the cap exactly once, or a
         second wave of readers walks in behind a queue the first wave is still
-        holding open.
+        holding open.  Each worker opens a real ``GET /api/events``.
         """
-        import queue
+        from io import BytesIO
+        from wsgiref.util import setup_testing_defaults
 
-        admitted = 0
-        admitted_lock = threading.Lock()
+        from recoverage.webapp import app
+
+        statuses: list[str] = []
+        streams: list[Any] = []
+        seen_lock = threading.Lock()
         # A herd larger than the cap, so the overflow arm is driven too.
         herd = api._SSE_MAX_CLIENTS + WORKERS
 
         def worker(index: int) -> None:
-            nonlocal admitted
+            environ: dict[str, Any] = {}
+            setup_testing_defaults(environ)
+            environ.update(
+                REQUEST_METHOD="GET",
+                PATH_INFO="/api/events",
+                QUERY_STRING="",
+                REMOTE_ADDR="127.0.0.1",
+                CONTENT_LENGTH="0",
+            )
+            environ["wsgi.input"] = BytesIO(b"")
+            status: list[str] = []
+
+            def start_response(line: str, headers: Any, exc_info: Any = None) -> None:
+                status.append(line)
+
+            result = app(environ, start_response)
+            with seen_lock:
+                statuses.append(status[0])
+                streams.append(result)
+
+        try:
+            _in_parallel(worker, herd)
+            assert sum(line.startswith("200") for line in statuses) == api._SSE_MAX_CLIENTS
+            assert sum(line.startswith("503") for line in statuses) == WORKERS
+        finally:
+            for stream in streams:
+                close = getattr(stream, "close", None)  # a 503 body is a plain list
+                if close is not None:
+                    close()
+            api._stop_db_watcher()
             with api._SSE_CLIENTS_LOCK:
-                if len(api._SSE_CLIENTS) < api._SSE_MAX_CLIENTS:
-                    api._SSE_CLIENTS[queue.Queue(maxsize=api._SSE_QUEUE_MAX)] = f"peer-{index}"
-                    local = 1
-                else:
-                    local = 0
-            with admitted_lock:
-                admitted += local
-
-        _in_parallel(worker, herd)
-
-        assert admitted == api._SSE_MAX_CLIENTS
-        assert len(api._SSE_CLIENTS) == api._SSE_MAX_CLIENTS
-        with api._SSE_CLIENTS_LOCK:
-            api._SSE_CLIENTS.clear()
+                api._SSE_CLIENTS.clear()
 
 
 class TestCoverageSourceValidation:
@@ -967,32 +987,3 @@ class TestDataEntryPublication:
             entry = api_mod._DATA_CACHE.get(key)
         assert entry is not None
         assert entry["gzip"] == b"body-a"
-
-
-class TestRegenLastAttemptLock:
-    """The regen cooldown timestamp is read and written under its lock."""
-
-    def test_concurrent_read_write_does_not_tear(self) -> None:
-        import recoverage.api as api_mod
-
-        errors: list[BaseException] = []
-        errors_lock = threading.Lock()
-
-        def churn() -> None:
-            try:
-                for i in range(200):
-                    with api_mod._REGEN_LAST_ATTEMPT_LOCK:
-                        api_mod._regen_last_attempt = float(i)
-                    with api_mod._REGEN_LAST_ATTEMPT_LOCK:
-                        value = api_mod._regen_last_attempt
-                    assert value is None or isinstance(value, float)
-            except BaseException as exc:
-                with errors_lock:
-                    errors.append(exc)
-
-        threads = [threading.Thread(target=churn) for _ in range(4)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-        assert not errors, errors

@@ -581,27 +581,31 @@ class TestClientConnectionDeadline:
         # block_on_close=False keeps a regressed (wedged) handler from turning
         # teardown into a hang; daemon threads die with the test process.
         server.block_on_close = False
+        # The server's own handler thread is watched, not the process-wide
+        # thread count, which any daemon thread another test leaves moves.
+        handlers: list[threading.Thread] = []
+        started = threading.Event()
+        real_request_thread = server.process_request_thread
+
+        def recording_request_thread(request: Any, client_address: Any) -> None:
+            handlers.append(threading.current_thread())
+            started.set()
+            real_request_thread(request, client_address)
+
+        monkeypatch.setattr(server, "process_request_thread", recording_request_thread)
         port = server.server_address[1]
         accept_thread = threading.Thread(target=server.serve_forever, daemon=True)
         accept_thread.start()
         try:
-            baseline = threading.active_count()
             with socket.create_connection(("127.0.0.1", port), timeout=5):
                 # Connected, nothing sent: the handler thread parks in the
                 # request-line read on this connection.
-                spawned = baseline + 1
-                deadline = time.monotonic() + 5
-                while time.monotonic() < deadline and threading.active_count() < spawned:
-                    time.sleep(0.02)
-                assert threading.active_count() >= spawned, (
-                    "handler thread never started for the accepted connection"
-                )
+                assert started.wait(5), "handler thread never started for the accepted connection"
+                (handler,) = handlers
 
                 # The 0.5s deadline must retire that same thread.
-                deadline = time.monotonic() + 10
-                while time.monotonic() < deadline and threading.active_count() > baseline:
-                    time.sleep(0.05)
-                assert threading.active_count() <= baseline, (
+                handler.join(10)
+                assert not handler.is_alive(), (
                     "silent-peer handler thread never released (unbounded thread pinning)"
                 )
         finally:
