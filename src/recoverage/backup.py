@@ -1249,6 +1249,17 @@ def _archive_stamp_instant(name: str) -> datetime | None:
         return None
 
 
+def _archive_retry_number(name: str) -> int:
+    """1 for ``coverage-<stamp>.tar``, *n* for its ``-<n>`` same-instant retry.
+
+    *name* is one :func:`_archive_stamp_instant` accepted.  The number, not the
+    name, orders retries: ``-`` sorts before ``.`` and ``-10`` before ``-2``.
+    """
+    inner = name[len(_ARCHIVE_PREFIX) : -len(_ARCHIVE_SUFFIX)]
+    _stamp_part, dash, number = inner.rpartition("-")
+    return int(number) if dash else 1
+
+
 def _stamped_archives(directory: Path) -> list[tuple[datetime, str, Path]]:
     """Regular stamped archives in *directory*, oldest first by stamped instant."""
     entries = [
@@ -1258,7 +1269,7 @@ def _stamped_archives(directory: Path) -> list[tuple[datetime, str, Path]]:
         and not path.is_symlink()
         and (instant := _archive_stamp_instant(path.name)) is not None
     ]
-    entries.sort(key=lambda pair: (pair[0], pair[1]))
+    entries.sort(key=lambda entry: (entry[0], _archive_retry_number(entry[1])))
     return entries
 
 

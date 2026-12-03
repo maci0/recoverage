@@ -1225,6 +1225,29 @@ class TestBackupFreshness:
         with pytest.raises(BackupError, match="no stamped backup"):
             check_backup_freshness(tmp_path / "empty")
 
+    def test_a_same_instant_retry_is_the_newest_archive(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A retry in the instant of the first write is named `-2` and is the later backup.
+
+        `-` sorts before `.`, so by name the retry ordered before the archive it
+        followed; the monitor then verified the older one.  Here the retry is
+        truncated, so only judging the retry refuses.
+        """
+        db = tmp_path / "db"
+        db.mkdir()
+        build_synthetic_coverage(db)
+        out = tmp_path / "backups"
+        out.mkdir()
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.123456)
+        first = write_backup(db, out).path
+        write_coverage(db, "SECOND", {".text": {"size": 16, "cells": []}})
+        retry = write_backup(db, out).path
+        assert retry.name == first.name.replace(".tar", "-2.tar")
+        retry.write_bytes(retry.read_bytes()[:100])
+        with pytest.raises(BackupError, match="does not verify"):
+            check_backup_freshness(out)
+
     def test_fresh_archive_passes_and_reports_its_age(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

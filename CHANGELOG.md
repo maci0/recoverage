@@ -26,6 +26,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Data Inspector says why it has no readings: "Loading…" while the original binary downloads, the load failure after it failed, and the out-of-range message for a slice outside the file, as the bytes pane does. It said "(uninitialized data: no bytes in the file)" in every case, so a `.data` block read as `.bss` for the whole load.
 - Test suite: the event-stream watcher tests wait on the events they assert instead of sleeping or polling a 2 s deadline, and the `ops serve` tests bind port 0 and read the port the server prints instead of picking a free port another process could take first.
 - `recoverage backup` of a coverage directory that does not exist is refused without creating it. The refusal left an empty directory behind, which the next `recoverage serve` with the same mistyped `RECOVERAGE_SNAPSHOTS` accepted and served as a project with no targets.
+- A backup retried in the same instant as the one before it (`coverage-<stamp>-2.tar`) counts as the newer archive. Archives were ordered by name, where `-` sorts before `.` and `-10` before `-2`, so `check-backup` verified the older archive and the prune deleted the retry first.
 
 ## [9.6.1] - 2026-12-02
 
