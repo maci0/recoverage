@@ -894,19 +894,27 @@ def write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     the default is beside it: an archive inside the tree it archives shares
     its failure domain.
     """
+    if not db_dir.is_dir():
+        # Refused before the lock, which creates the directory: a mistyped
+        # RECOVERAGE_SNAPSHOTS left behind empty is served as a project.
+        raise _nothing_to_back_up(db_dir)
     with _BACKUP_LOCK, _backup_file_lock(db_dir):
         return _write_backup(db_dir, destination)
+
+
+def _nothing_to_back_up(db_dir: Path) -> BackupError:
+    return BackupError(
+        f"no {COVERAGE_GLOB} document in {db_dir}; nothing to back up. "
+        "Run 'rebrew coverage export --output <directory>' first, then select that "
+        "directory with RECOVERAGE_SNAPSHOTS."
+    )
 
 
 def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     documents = _members(db_dir)
     members = documents + _referenced_files(db_dir, documents)
     if not documents:
-        raise BackupError(
-            f"no {COVERAGE_GLOB} document in {db_dir}; nothing to back up. "
-            "Run 'rebrew coverage export --output <directory>' first, then select that "
-            "directory with RECOVERAGE_SNAPSHOTS."
-        )
+        raise _nothing_to_back_up(db_dir)
     # Resolve the destination before writing anything, so a blank backup
     # directory fails before the archive is built.  One instant names both
     # the file and the manifest field inside it, so the two cannot straddle

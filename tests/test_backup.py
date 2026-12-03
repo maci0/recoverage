@@ -171,8 +171,10 @@ class TestWriteBackup:
             write_backup(empty, tmp_path / "snap.tar")
 
     def test_a_missing_directory_is_a_refusal(self, tmp_path: Path) -> None:
+        """Refused without creating it: an empty directory left behind would be served."""
         with pytest.raises(BackupError, match="nothing to back up"):
             write_backup(tmp_path / "absent", tmp_path / "snap.tar")
+        assert not (tmp_path / "absent").exists()
 
     def test_a_symlinked_document_is_refused_before_it_is_read(
         self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
