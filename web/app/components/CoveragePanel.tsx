@@ -87,6 +87,7 @@ const STATUS_INK = new Map<string, string>([
   ["PROVEN", "text-st-proven"],
   ["NEAR", "text-st-near"],
   ["NEAR_MATCH", "text-st-near"],
+  ["NEAR_MATCHING", "text-st-near"],
   ["MATCHING", "text-st-near"],
   ["SIZE_MISMATCH", "text-st-fail"],
   ["STUB", "text-st-stub"],

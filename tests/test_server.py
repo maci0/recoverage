@@ -4483,6 +4483,86 @@ class TestSpaFunctionTypeRows:
         assert "Exported function" in texts
 
 
+class TestSpaStatusChipInk:
+    """The panel's status chip inks the canonical status the server sends.
+
+    The served detail is fed to the shipped `FunctionMeta` under bun and the
+    chip's class is read.  Skipped without bun.
+    """
+
+    def test_a_near_matching_function_takes_the_near_match_ink(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from conftest import decode_body, wsgi_get
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH")
+        directory = coverage_dir(tmp_path)
+        write_coverage(
+            directory,
+            "T",
+            {
+                ".text": {
+                    "va": 0x1000,
+                    "size": 16,
+                    "cells": [cell(0, 16, "near_matching", functions=("0x00001000",))],
+                }
+            },
+            functions=[
+                {
+                    "va": 0x1000,
+                    "name": "near_a",
+                    "vaStart": "0x00001000",
+                    "size": 16,
+                    "status": "NEAR_MATCHING",
+                }
+            ],
+        )
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+        status, headers, body = wsgi_get("/api/targets/T/functions/0x00001000")
+        assert status.startswith("200"), status
+        detail = json.loads(decode_body(body, headers))
+        assert detail["status"] == "NEAR_MATCHING"
+        payload = tmp_path / "detail.json"
+        payload.write_text(json.dumps(detail), encoding="utf-8")
+        driver = (
+            "const { FunctionMeta } = await import("
+            + json.dumps((WEB_APP / "components" / "CoveragePanel.tsx").resolve().as_uri())
+            + ");\n"
+            + "const fn = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+            + "const found = [];\n"
+            + "const walk = (node) => {\n"
+            + "  if (Array.isArray(node)) node.forEach(walk);\n"
+            + '  else if (node !== null && typeof node === "object" && "props" in node) {\n'
+            + "    if (node.props.children === fn.status) found.push(node.props.className);\n"
+            + "    walk(node.props.children);\n"
+            + "  }\n"
+            + "};\n"
+            + 'walk(FunctionMeta({ fn, target: "T", docs: null, onJumpToAddress: () => {} }));\n'
+            + "console.log(JSON.stringify(found));\n"
+        )
+        script = tmp_path / "chip.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [
+                bun,
+                "run",
+                "--tsconfig-override",
+                str(REPO_ROOT / "web" / "tsconfig.json"),
+                str(script),
+                str(payload),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert proc.returncode == 0, f"FunctionMeta harness failed to run: {proc.stderr}"
+        (chip,) = json.loads(proc.stdout)
+        assert "text-st-near" in chip.split(), chip
+
+
 class TestSpaUnreadableListNamesTheTarget:
     """Live unreadable rows share one `file`; the list keys and labels them by target.
 
