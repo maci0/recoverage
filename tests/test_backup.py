@@ -174,6 +174,39 @@ class TestWriteBackup:
         with pytest.raises(BackupError, match="nothing to back up"):
             write_backup(tmp_path / "absent", tmp_path / "snap.tar")
 
+    def test_a_symlinked_document_is_refused_before_it_is_read(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A link to a device or a FIFO would be read unbounded, or block, before the refusal."""
+        outside = tmp_path / "outside.toml"
+        outside.write_text("not a document\n", encoding="utf-8")
+        link = db / "coverage-LINKED.toml"
+        try:
+            link.symlink_to(outside)
+        except OSError:
+            pytest.skip("symlinks unavailable (Windows without developer mode)")
+        read: list[str] = []
+        real_read_bytes = Path.read_bytes
+
+        def read_bytes(self: Path) -> bytes:
+            read.append(self.name)
+            return real_read_bytes(self)
+
+        monkeypatch.setattr(Path, "read_bytes", read_bytes)
+        with pytest.raises(BackupError, match="is a symlink"):
+            write_backup(db, tmp_path / "snap.tar")
+        assert link.name not in read
+
+    def test_a_document_that_is_not_a_regular_file_is_refused_unread(
+        self, db: Path, tmp_path: Path
+    ) -> None:
+        """A FIFO named like a document blocks a read forever; it is refused by its type."""
+        if not hasattr(os, "mkfifo"):
+            pytest.skip("no FIFOs on this platform")
+        os.mkfifo(db / "coverage-PIPE.toml")
+        with pytest.raises(BackupError, match="not a regular file"):
+            write_backup(db, tmp_path / "snap.tar")
+
     def test_the_default_destination_is_outside_the_coverage_directory(
         self, db: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

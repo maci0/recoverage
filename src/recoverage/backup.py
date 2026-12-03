@@ -83,6 +83,7 @@ lazy import io
 lazy import json
 lazy import os
 lazy import shutil
+lazy import stat
 lazy import tempfile
 lazy from collections.abc import Iterator
 lazy from typing import Any, Final
@@ -573,17 +574,24 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
     out: list[tuple[str, bytes]] = []
     seen: dict[str, str] = {}
     for path in sorted(db_dir.glob(COVERAGE_GLOB)):
+        # Refused before the read: a symlinked document must not be followed
+        # out of the coverage directory (a dangling link is refused by name,
+        # not as a read error), and a FIFO or device would block the read or
+        # never end it.
+        if path.is_symlink():
+            raise BackupError(f"coverage document {path} is a symlink; refusing to follow it")
         try:
+            info = path.stat()
+            if not stat.S_ISREG(info.st_mode):
+                raise BackupError(f"coverage document {path} is not a regular file")
+            if info.st_size > _MAX_MEMBER_BYTES:
+                raise BackupError(
+                    f"coverage document {path} holds {info.st_size} bytes, over the "
+                    f"{_MAX_MEMBER_BYTES}-byte limit one member may hold"
+                )
             data = path.read_bytes()
         except OSError as exc:
             raise BackupError(f"cannot read coverage document {path}: {exc}") from exc
-        # A symlinked document must not be followed out of the coverage
-        # directory: read only a regular file, and refuse a link whose
-        # target escapes (or any link at all, since the glob should name
-        # the document itself). ``is_symlink`` first so a dangling link is
-        # refused by name rather than as a read error.
-        if path.is_symlink():
-            raise BackupError(f"coverage document {path} is a symlink; refusing to follow it")
         # Two documents whose names differ only by case are one file on a
         # case-insensitive filesystem (macOS APFS, Windows): the archive is
         # flat, so a second member with the folded name would overwrite the
