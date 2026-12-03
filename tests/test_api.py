@@ -4282,6 +4282,26 @@ class TestOfflineIgnoresConfiguredTargets:
         assert self.NEW_TARGET not in ids
 
 
+class TestUnreadableReasonNamesNoHostPath:
+    """A portable document the server cannot read is named, its absolute path is not."""
+
+    def test_an_unreadable_document_reason_carries_no_absolute_path(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        directory = coverage_dir(tmp_path)
+        write_coverage(directory, "GOOD", {".text": {"size": 16, "cells": [cell(0, 16, "exact")]}})
+        (directory / "coverage-broken.toml").mkdir()
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+        status, headers, body = wsgi_get("/api/targets")
+        assert status.startswith("200")
+        text = decode_body(body, headers).decode()
+        unreadable = json.loads(text)["unreadable"]
+        assert [row["file"] for row in unreadable] == ["coverage-broken.toml"]
+        assert unreadable[0]["error"].startswith("cannot read (")
+        assert str(tmp_path) not in text
+        assert str(tmp_path.resolve()) not in text
+
+
 class TestServeBindGuard:
     """--bind on a non-loopback interface requires --allow-remote."""
 

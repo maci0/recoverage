@@ -442,7 +442,11 @@ def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
     try:
         data = path.read_bytes()
     except OSError as exc:
-        raise CoverageTomlError(f"{path}: cannot read ({exc})") from exc
+        # strerror, not str(exc): the OSError text repeats the absolute path,
+        # and the reason is served (`/api/targets` unreadable[].error).
+        raise CoverageTomlError(
+            f"{path}: cannot read ({exc.strerror or type(exc).__name__})"
+        ) from exc
     digest = hashlib.sha256(data).hexdigest()
     if old is not None and old.digest == digest:
         return replace(old, stat=stat)
