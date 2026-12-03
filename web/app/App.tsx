@@ -1758,19 +1758,22 @@ function describeMapArea(
 
 /** Each unreadable document, by file name, with the reader's error. Both are
  * document text, so they render as text in their own direction. */
-function UnreadableList({
+export function UnreadableList({
   documents,
 }: {
   documents: ReadonlyArray<UnreadableDocument>;
 }): ComponentChildren {
   return (
     <ul className="m-0 flex max-w-prose list-none flex-col gap-1 p-0">
+      {/* Keyed and labelled by target too: in live mode every row's `file` is
+          rebrew-project.toml. */}
       {documents.map((doc) => (
-        <li key={doc.file} className="break-words">
+        <li key={`${doc.file}\n${doc.target}`} className="break-words">
           <code className="font-mono text-micro text-st-fail" dir="auto">
             {doc.file}
-          </code>
-          : <span dir="auto">{doc.error}</span>
+          </code>{" "}
+          (<code className="font-mono text-micro" dir="auto">{doc.target}</code>):{" "}
+          <span dir="auto">{doc.error}</span>
         </li>
       ))}
     </ul>

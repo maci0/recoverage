@@ -21,6 +21,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `recoverage backup` refuses a symlinked `coverage-*.toml` before reading it, and refuses one that is not a regular file (a FIFO or device) or that holds more than the 1 GiB member limit. The document was read in full first, so a link to `/dev/zero` read until memory ran out and a FIFO blocked the backup.
 - A project file under `/src/`, `/original/` or `/files/` has the same Content-Type whether or not it is compressed. Uncompressed answers (a file under 1 KiB, a Range request, a client with no shared encoding, every `.svg`) took the host's guess, so a project `.html` was sent as `text/html` and an `.svg` as `image/svg+xml`; they are `text/plain` now, as the compressed answer already was. The sandboxed Content-Security-Policy on those paths was already in place.
 - `recoverage export --help` says CSV rows end in a line feed on every platform, which is what the export writes; it said they end with the platform's line ending.
+- The dashboard's list of unreadable targets names each row's target and keys rows by file and target. In live mode every row's `file` is `rebrew-project.toml`, so two failing targets gave two rows with one key and no target name.
 
 ## [9.6.1] - 2026-12-02
 

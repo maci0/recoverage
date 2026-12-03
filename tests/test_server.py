@@ -4483,6 +4483,71 @@ class TestSpaFunctionTypeRows:
         assert "Exported function" in texts
 
 
+class TestSpaUnreadableListNamesTheTarget:
+    """Live unreadable rows share one `file`; the list keys and labels them by target.
+
+    The served rows are fed to the shipped `UnreadableList` under bun.  Skipped
+    without bun.
+    """
+
+    @pytest.mark.filterwarnings("ignore::rebrew.config.constants.ConfigWarning")
+    def test_two_failing_live_targets_render_two_rows_naming_them(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from conftest import decode_body, wsgi_get
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH")
+        (tmp_path / "rebrew-project.toml").write_text(
+            '[targets.alpha]\nbinary = "alpha.exe"\n\n[targets.beta]\nbinary = "beta.exe"\n',
+            encoding="utf-8",
+        )
+        monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
+        monkeypatch.chdir(tmp_path)
+        status, headers, body = wsgi_get("/api/targets")
+        assert status.startswith("200"), status
+        unreadable = json.loads(decode_body(body, headers))["unreadable"]
+        assert {row["file"] for row in unreadable} == {"rebrew-project.toml"}
+        payload = tmp_path / "unreadable.json"
+        payload.write_text(json.dumps(unreadable), encoding="utf-8")
+        driver = (
+            "const { UnreadableList } = await import("
+            + json.dumps((WEB_APP / "App.tsx").resolve().as_uri())
+            + ");\n"
+            + "const documents = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+            + "const text = (node) => typeof node === 'string' ? node\n"
+            + "  : Array.isArray(node) ? node.map(text).join('')\n"
+            + "  : node !== null && typeof node === 'object' && 'props' in node\n"
+            + "    ? text(node.props.children) : '';\n"
+            + "const rows = UnreadableList({ documents }).props.children;\n"
+            + "console.log(JSON.stringify(rows.map((row) => [row.key, text(row)])));\n"
+        )
+        script = tmp_path / "unreadable.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [
+                bun,
+                "run",
+                "--tsconfig-override",
+                str(REPO_ROOT / "web" / "tsconfig.json"),
+                str(script),
+                str(payload),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert proc.returncode == 0, f"UnreadableList harness failed to run: {proc.stderr}"
+        rows = json.loads(proc.stdout)
+        assert len({key for key, _text in rows}) == 2, rows
+        assert {("(alpha)" in text, "(beta)" in text) for _key, text in rows} == {
+            (True, False),
+            (False, True),
+        }
+
+
 class TestSpaStateVocabulary:
     """The map's state table must cover every state rebrew can write.
 
