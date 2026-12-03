@@ -17,6 +17,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `/api/health` answers `degraded` for a connection refused at the connection cap only for 60 seconds after the refusal. The lifetime `connections.refused` count was the test, so one burst at the cap left the probe `degraded` until the server restarted. `connections.refused` still reports the lifetime count.
 - The dashboard's detail panel shows "IAT thunk (not reversible)" and "Exported function" again. The server sends Rebrew's `is_thunk`/`is_export` as `0`/`1` and the panel only showed the rows for `true`, so neither ever rendered; Potato Mode showed them.
 - Running the test suite (even `pytest --collect-only`) from a directory other than the checkout no longer deletes the `coverage-*.toml` documents in that directory's `db/`. The suite writes its synthetic documents to the checkout's own gitignored `db/`.
+- The per-snapshot index memo is sized for every index the server builds. The function and global name indices were left out of its bound, so after a name lookup the memo could not hold two snapshots' indices and a superseding build evicted the ones a request was still reading, which were then rebuilt.
 
 ## [9.6.1] - 2026-12-02
 

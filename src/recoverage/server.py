@@ -16,7 +16,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from operator import attrgetter, itemgetter
-from typing import Any, Final, NamedTuple, cast
+from typing import Any, Final, Literal, NamedTuple, cast, get_args
 lazy import gzip
 lazy import hashlib
 lazy import hmac
@@ -3326,7 +3326,7 @@ class NameIndex[NamedRow: (Function, Global)](NamedTuple):
 
 
 def _name_index[NamedRow: (Function, Global)](
-    snap: CoverageSnapshot, kind: str, rows: Sequence[NamedRow]
+    snap: CoverageSnapshot, kind: SnapshotIndexKind, rows: Sequence[NamedRow]
 ) -> NameIndex[NamedRow]:
     """The :class:`NameIndex` over *rows*, memoized per snapshot and kind.
 
@@ -3409,7 +3409,7 @@ _SNAPSHOT_INDEX: dict[tuple[int, str], tuple[CoverageSnapshot, Any]] = {}
 #:
 #: 1. ONE snapshot's whole working set must fit, or the memo misses on every
 #:    pass and the store is pure overhead.  A page that searches, opens a cell
-#:    and hits the batch endpoint touches all six, and the four-entry bound
+#:    and hits the batch endpoint touches every kind, and the four-entry bound
 #:    this replaces evicted the first two on every sweep: the second identical
 #:    pass rebuilt all six, re-folding every row of a 50k-function array each
 #:    time, so the memo cost what it was written to save.  A bound under this
@@ -3420,27 +3420,27 @@ _SNAPSHOT_INDEX: dict[tuple[int, str], tuple[CoverageSnapshot, Any]] = {}
 #:    Entries hold their snapshot, so this is also what bounds how many
 #:    snapshots the process retains.
 #:
-#: Adding a kind without raising this is a silent regression to (1), so the
-#: test that pins the working set (tests/test_server.py,
-#: ``TestSnapshotIndexHoldsOneSnapshotsWorkingSet``) fails instead.
-_SNAPSHOT_INDEX_KINDS = frozenset(
-    {
-        "folded_functions",
-        "folded_globals",
-        "folded_va_functions",
-        "folded_va_globals",
-        "function_rows",
-        "functions_by_status",
-        "globals_by_va",
-        "summary",
-        "verify_by_va",
-    }
-)
+#: The list is the type of the kind parameter, so a call site naming an unlisted
+#: kind fails the type check rather than shrinking the bound below (1).
+SnapshotIndexKind = Literal[
+    "folded_functions",
+    "folded_globals",
+    "folded_va_functions",
+    "folded_va_globals",
+    "function_rows",
+    "functions_by_name",
+    "functions_by_status",
+    "globals_by_name",
+    "globals_by_va",
+    "summary",
+    "verify_by_va",
+]
+_SNAPSHOT_INDEX_KINDS = frozenset(get_args(SnapshotIndexKind))
 _SNAPSHOT_INDEX_MAX = 2 * len(_SNAPSHOT_INDEX_KINDS)
 
 
 def _snapshot_index[IndexT](
-    snap: CoverageSnapshot, kind: str, build: Callable[[], IndexT]
+    snap: CoverageSnapshot, kind: SnapshotIndexKind, build: Callable[[], IndexT]
 ) -> IndexT:
     """The memo for *kind* over *snap*, building it on the first call."""
     key = (id(snap), kind)

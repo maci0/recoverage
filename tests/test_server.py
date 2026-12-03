@@ -56,7 +56,7 @@ from urllib.parse import parse_qs, quote
 import brotli
 import pytest
 import zstandard as zstd
-from conftest import SYNTHETIC_DB_DIR, WSGI_PEER, path_the_filesystem_holds
+from conftest import HAS_DB, SYNTHETIC_DB_DIR, WSGI_PEER, path_the_filesystem_holds
 from coverage_fixture import TOML_VERSION, cell, coverage_dir, known_cell_states, write_coverage
 from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, load_coverage_from
 
@@ -2372,29 +2372,50 @@ class TestSnapshotIndexHoldsOneSnapshotsWorkingSet:
             f"snapshot ({len(kinds)} kinds), so this memo never hits"
         )
 
-    def test_the_bound_covers_every_kind_a_call_site_asks_for(self) -> None:
+    @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
+    def test_the_bound_covers_every_kind_the_routes_ask_for(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """The kind list is the bound's input, so it must not fall behind.
 
         ``_SNAPSHOT_INDEX_MAX`` is derived from ``_SNAPSHOT_INDEX_KINDS`` so
         that adding a kind widens the bound instead of quietly making the memo
-        smaller than its working set.  That only holds while the list names
-        every kind a call site actually asks for, and a new call site is not
-        anywhere near this constant, so the two are read against each other
-        here rather than left to a human to remember.
+        smaller than its working set.  The kinds are recorded from the routes a
+        page, a search, a batch and a name lookup drive, so a kind passed
+        through a variable (the name indices) is seen too.
         """
+        from conftest import require_target, wsgi_get, wsgi_post
+        from coverage_fixture import FUNCTIONS, GLOBALS
+
         import recoverage.server as srv
 
-        package = Path(srv.__file__).parent
-        sources = "\n".join(
-            path.read_text(encoding="utf-8")
-            for path in sorted(package.iterdir())
-            if path.suffix == ".py"
+        asked: set[str] = set()
+        real = srv._snapshot_index
+
+        def recording(snap: Any, kind: Any, build: Any) -> Any:
+            asked.add(kind)
+            return real(snap, kind, build)
+
+        monkeypatch.setattr(srv, "_snapshot_index", recording)
+        target = require_target()
+        function_name, global_name = FUNCTIONS[0]["name"], GLOBALS[0]["name"]
+        for path in (
+            f"/api/targets/{target}/stats",
+            f"/api/targets/{target}/data?section=.text",
+            f"/api/targets/{target}/functions?search=func",
+            f"/api/targets/{target}/functions/{function_name}",
+            f"/api/targets/{target}/functions/{global_name}",
+            f"/potato?target={target}&section=.text&search=func&idx=0",
+        ):
+            status, _headers, _body = wsgi_get(path)
+            assert status.startswith("200"), (path, status)
+        status, _headers, _body = wsgi_post(
+            f"/api/targets/{target}/functions",
+            headers={"Content-Type": "application/json"},
+            body=json.dumps({"vas": [FUNCTIONS[0]["va"], GLOBALS[0]["va"]]}),
         )
-        asked = {
-            m.group(1)
-            for m in re.finditer(r'_snapshot_index\([^)]*?"([a-z_]+)"', sources, re.DOTALL)
-        }
-        assert asked, "the search found no call site, so it is not proving anything"
+        assert status.startswith("200"), status
+        assert {"functions_by_name", "globals_by_name"} <= asked, asked
         missing = asked - set(srv._SNAPSHOT_INDEX_KINDS)
         assert not missing, (
             "these kinds are memoized but absent from _SNAPSHOT_INDEX_KINDS, "
