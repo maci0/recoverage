@@ -21,11 +21,10 @@ import json
 import logging
 import threading
 from collections.abc import Callable, Mapping
-from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import HAS_DB, decode_body, wsgi_get, wsgi_post
+from conftest import HAS_DB, SYNTHETIC_DB_DIR, decode_body, wsgi_get, wsgi_post
 from rebrew.coverage.toml import snapshot_from_document as rebrew_snapshot
 
 from recoverage import api, documents, metrics
@@ -35,7 +34,7 @@ pytestmark = pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage
 
 #: The directory the shared synthetic documents live in, named so a test can
 #: read one back without reaching for a path spelling of its own.
-_DB_DIR = Path.cwd() / "db"
+_DB_DIR = SYNTHETIC_DB_DIR
 
 #: Threads per concurrent test.  Enough for the check-then-act windows to be
 #: reachable on a machine with any parallelism at all, few enough that the

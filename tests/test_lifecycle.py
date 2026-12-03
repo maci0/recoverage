@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import SYNTHETIC_DB_DIR
 
 from recoverage import devserver
 from recoverage.cli import _open_and_reap
@@ -620,7 +621,7 @@ class TestClientConnectionDeadline:
         the deadline.  Driven against the real handler stack, with the
         deadline set well under the heartbeat.
         """
-        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(Path.cwd() / "db"))
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(SYNTHETIC_DB_DIR))
         import threading
         from wsgiref.simple_server import make_server
 
@@ -688,7 +689,7 @@ class TestClientConnectionDeadline:
         Driven over real sockets against the real handler stack, in a burst, so
         the number that has to come back is one a leak would make obvious.
         """
-        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(Path.cwd() / "db"))
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(SYNTHETIC_DB_DIR))
         import threading
         from wsgiref.simple_server import make_server
 

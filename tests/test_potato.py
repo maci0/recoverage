@@ -44,7 +44,14 @@ from typing import Any, ClassVar
 from urllib.parse import quote, unquote, urlparse
 
 import pytest
-from conftest import HAS_DB, decode_body, path_the_filesystem_holds, require_target, wsgi_get
+from conftest import (
+    HAS_DB,
+    SYNTHETIC_DB_DIR,
+    decode_body,
+    path_the_filesystem_holds,
+    require_target,
+    wsgi_get,
+)
 from coverage_fixture import cell, coverage_dir, known_cell_states, write_coverage
 from rebrew.coverage.toml import CoverageSnapshot, load_coverage_from
 
@@ -134,7 +141,7 @@ def _shared_snapshot() -> CoverageSnapshot:
     ``HAS_DB``-gated assertion exercises the same document the render does.
     """
     target = require_target()
-    return load_coverage_from(Path.cwd() / "db", target)
+    return load_coverage_from(SYNTHETIC_DB_DIR, target)
 
 
 @functools.cache
@@ -1044,7 +1051,7 @@ def _find_cell_idx(target: str, section: str, predicate) -> int | None:
     (_render_panel indexes cells[idx]; grid links carry that position), not by a
     stored id — the document has no id column at all.
     """
-    found = load_coverage_from(Path.cwd() / "db", target).sections.get(section)
+    found = load_coverage_from(SYNTHETIC_DB_DIR, target).sections.get(section)
     if found is None:
         return None
     for pos, cell_row in enumerate(found.cells):

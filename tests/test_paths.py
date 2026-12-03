@@ -159,3 +159,36 @@ class TestLiveViewContracts:
         monkeypatch.chdir(tmp_path)
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(portable))
         assert resolve_targets() == [{"id": "offline", "name": "offline"}]
+
+
+class TestTheSuiteLeavesTheWorkingDirectoryAlone:
+    """Collecting the suite writes its synthetic documents under the checkout, not the cwd."""
+
+    def test_a_portable_export_in_the_cwd_survives_collection(self, tmp_path: Path) -> None:
+        import subprocess
+        import sys
+
+        export = tmp_path / "db"
+        export.mkdir()
+        (export / "coverage-GAME.toml").write_text("operator data\n", encoding="utf-8")
+        tests_dir = Path(__file__).resolve().parent
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "--collect-only",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                str(tests_dir / "test_paths.py"),
+            ],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert sorted(p.name for p in export.iterdir()) == ["coverage-GAME.toml"]
+        assert (export / "coverage-GAME.toml").read_text(encoding="utf-8") == "operator data\n"

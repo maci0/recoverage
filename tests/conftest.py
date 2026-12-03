@@ -46,7 +46,7 @@ def _clean_recovery_env(monkeypatch: pytest.MonkeyPatch, request: pytest.Fixture
         and HAS_DB
         and "TestLiveRefresh" not in request.node.nodeid
     ):
-        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(_DB_DIR))
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(SYNTHETIC_DB_DIR))
 
 
 @pytest.fixture(autouse=True)
@@ -147,8 +147,13 @@ def _isolated_document_cache(
 # ``tools/_serve_harness`` imports for the same set without this module's
 # pytest wiring or its import-time write.
 
-_DB_DIR = Path.cwd() / "db"
-_DB_FILE = _DB_DIR / f"coverage-{TARGET}.toml"
+#: Under the checkout (gitignored), never the working directory: the build
+#: below deletes every ``coverage-*.toml`` it finds there first, and a suite
+#: run from a directory holding a portable export destroyed it.
+SYNTHETIC_DB_DIR = (
+    next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file()) / "db"
+)
+_DB_FILE = SYNTHETIC_DB_DIR / f"coverage-{TARGET}.toml"
 
 
 # Build the synthetic documents only when we are NOT inside a real rebrew
@@ -165,7 +170,7 @@ _DB_FILE = _DB_DIR / f"coverage-{TARGET}.toml"
 _IN_REAL_PROJECT = (Path.cwd() / "rebrew-project.toml").exists()
 
 if not _IN_REAL_PROJECT:
-    build_synthetic_coverage(_DB_DIR)
+    build_synthetic_coverage(SYNTHETIC_DB_DIR)
 
 HAS_DB = _DB_FILE.exists() and not _IN_REAL_PROJECT
 
@@ -298,7 +303,7 @@ def require_target() -> str:
     """
     target = get_first_target()
     if not target:
-        pytest.fail(f"no coverage target resolved from {Path.cwd() / 'db'}")
+        pytest.fail(f"no coverage target resolved from {SYNTHETIC_DB_DIR}")
     return target
 
 

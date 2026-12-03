@@ -56,7 +56,7 @@ from urllib.parse import parse_qs, quote
 import brotli
 import pytest
 import zstandard as zstd
-from conftest import WSGI_PEER, path_the_filesystem_holds
+from conftest import SYNTHETIC_DB_DIR, WSGI_PEER, path_the_filesystem_holds
 from coverage_fixture import TOML_VERSION, cell, coverage_dir, known_cell_states, write_coverage
 from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, load_coverage_from
 
@@ -468,8 +468,7 @@ class TestPathHelpers:
         and names the directory that file used to live in, so every consumer
         that wants "where does the coverage live" still has one answer.
         """
-        assert coverage_source().name == "db"
-        assert coverage_source().parent == Path.cwd()
+        assert coverage_source() == SYNTHETIC_DB_DIR
 
     def test_find_dll_path_none_for_unconfigured_target(self) -> None:
         """A target with no [targets.<tid>].binary must return None, not a

@@ -16,6 +16,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The Markdown export (`recoverage export --format md` and the ops `coverage_export` `md` format) escapes a backslash as well as a pipe. A section or target name holding `\|` was written as `\\|`, which a GFM reader takes as an escaped backslash and a cell break, shifting the row one column.
 - `/api/health` answers `degraded` for a connection refused at the connection cap only for 60 seconds after the refusal. The lifetime `connections.refused` count was the test, so one burst at the cap left the probe `degraded` until the server restarted. `connections.refused` still reports the lifetime count.
 - The dashboard's detail panel shows "IAT thunk (not reversible)" and "Exported function" again. The server sends Rebrew's `is_thunk`/`is_export` as `0`/`1` and the panel only showed the rows for `true`, so neither ever rendered; Potato Mode showed them.
+- Running the test suite (even `pytest --collect-only`) from a directory other than the checkout no longer deletes the `coverage-*.toml` documents in that directory's `db/`. The suite writes its synthetic documents to the checkout's own gitignored `db/`.
 
 ## [9.6.1] - 2026-12-02
 

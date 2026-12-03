@@ -7,6 +7,7 @@ import re
 from pathlib import Path, PurePosixPath
 
 import pytest
+from conftest import SYNTHETIC_DB_DIR
 
 from recoverage import config
 
@@ -595,7 +596,7 @@ class TestTransportBounds:
         from recoverage.cli import app as cli_app
         from recoverage.server import app as server_app
 
-        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(Path.cwd() / "db"))
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(SYNTHETIC_DB_DIR))
         monkeypatch.setenv("RECOVERAGE_MAX_CONNECTIONS", "7")
         monkeypatch.setenv("RECOVERAGE_CLIENT_TIMEOUT", "300")
         monkeypatch.setattr("recoverage.api._ensure_db_watcher", lambda: None)
