@@ -6543,6 +6543,25 @@ class TestRepoFileCompression:
         assert headers["Vary"] == "Accept-Encoding"
         assert decode_body(wire, headers) == body, "the compressed body is not the file"
 
+    @pytest.mark.parametrize(
+        ("name", "headers"),
+        [
+            ("x.html", _ACCEPT_ALL_ENCODINGS),
+            ("x.html", {}),
+            ("x.svg", _ACCEPT_ALL_ENCODINGS),
+            ("x.xhtml", {}),
+        ],
+    )
+    def test_a_document_file_is_inert_text_on_every_arm(
+        self, tmp_path: Path, monkeypatch: Any, name: str, headers: dict[str, str]
+    ) -> None:
+        """A project .html/.svg the browser would render is text/plain, compressed or not."""
+        src = self._project(tmp_path, monkeypatch)
+        (src / name).write_text("<script>alert(1)</script>\n", encoding="utf-8")
+        status, response_headers, _body = wsgi_get(f"/src/demo/{name}", headers)
+        assert status.startswith("200"), status
+        assert response_headers["Content-Type"].startswith("text/plain"), response_headers
+
     def test_revalidating_a_text_file_answers_304_with_no_body(
         self, tmp_path: Path, monkeypatch: Any
     ) -> None:

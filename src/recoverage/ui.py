@@ -550,12 +550,18 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
     # three of them: the file is not one it can compress, it is too small to
     # bother, or it vanished between the resolve and the read.  One call, so
     # the root and the escaping are spelled once.
+    suffix = candidate.suffix.lower()
+
     def _uncompressed() -> HTTPResponse:
+        # A text or document suffix keeps the type the compressed arm sends;
+        # bottle's guess would serve .html/.svg as a renderable document.
+        if suffix in _REPO_COMPRESSIBLE or suffix in _REPO_DOCUMENT_SUFFIXES:
+            return static_file(filepath, root=str(root), mimetype=_repo_file_type(suffix))
         return static_file(filepath, root=str(root))
 
     accept_encoding = _header("Accept-Encoding", "")
     if (
-        candidate.suffix.lower() not in _REPO_COMPRESSIBLE
+        suffix not in _REPO_COMPRESSIBLE
         or not static_variant_key(accept_encoding)
         # A Range request asks for a window of the file ON DISK, which a
         # compressed representation cannot describe; bottle answers it.
@@ -592,7 +598,7 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
     return _finalized(
         response,
         body,
-        _repo_file_type(candidate.suffix.lower()),
+        _repo_file_type(suffix),
         encoding,
         ETag=etag,
         Cache_Control=CACHE_REVALIDATE,
@@ -609,8 +615,8 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
 #: gives it the dashboard origin.  ``_INERT_CSP`` in server.py is the second
 #: layer (opaque origin, no scripts), but a precise type must not reintroduce
 #: the document interpretation that hardening exists to neutralise.  Such a
-#: file is served as inert text; a reader who needs the document reads the
-#: bytes, not the rendering.
+#: file is served as inert text on both arms of :func:`_serve_repo_file`; a
+#: reader who needs the document reads the bytes, not the rendering.
 _REPO_EXACT_TYPES = {
     ".css": "text/css; charset=utf-8",
     ".csv": "text/csv; charset=utf-8",
@@ -619,6 +625,10 @@ _REPO_EXACT_TYPES = {
     ".map": "application/json; charset=utf-8",
     ".toml": "application/toml; charset=utf-8",
 }
+
+#: Document suffixes outside :data:`_REPO_COMPRESSIBLE` that a browser renders
+#: with the type bottle would guess for them; served as text like the rest.
+_REPO_DOCUMENT_SUFFIXES = frozenset({".htm", ".svg", ".xht", ".xhtml"})
 
 
 def _repo_file_type(suffix: str) -> str:
