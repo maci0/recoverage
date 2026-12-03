@@ -9,6 +9,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The cross-process backup/restore lock is exclusive again. The holder removed the lock file after releasing it, so a `recoverage restore` already waiting on the old file and a new `recoverage backup` that created a fresh one both ran at once. The holder now removes the file while it still holds the lock, and a waiter that acquires a removed file opens the path again.
 - `POST /api/regen` answers 429 "regeneration already running" with `retry_after` when another recoverage process (a `recoverage regen` cron job) holds the project's regen lock. It answered 400 "This dashboard serves read-only portable snapshots.", the refusal meant for `RECOVERAGE_SNAPSHOTS`.
+- Potato Mode draws the active section tab and the active filter pill in bold again. Since 8.10.0 they printed the literal text `<b>.text</b>` and `<b>All</b>`.
 
 ## [9.6.1] - 2026-12-02
 

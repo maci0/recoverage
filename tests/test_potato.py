@@ -4912,6 +4912,30 @@ class TestRenderedPageNamesAndStates:
         monkeypatch.setattr(potato_mod, "resolve_targets", lambda: [{"id": "T", "name": "a"}])
         return render_potato_url(f"/potato?target=T&section=.text{query}")
 
+    def test_the_active_tab_and_pill_are_bold_not_escaped_tags(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The active label is drawn bold; its name is escaped, the tags are not."""
+        import recoverage.potato as potato_mod
+
+        _write_doc(
+            tmp_path,
+            monkeypatch,
+            "T",
+            {
+                ".text": {"size": 32, "va": 0x1000, "cells": [cell(0, 32, "exact")]},
+                "<i>x": {"size": 16, "va": 0x2000, "cells": [cell(0, 16, "data")]},
+            },
+            functions=[{"va": 0x1000, "name": "sub_401000", "vaStart": "0x1000", "size": 32}],
+        )
+        monkeypatch.setattr(potato_mod, "resolve_targets", lambda: [{"id": "T", "name": "a"}])
+        status, headers, body = wsgi_get("/potato?target=T&section=%3Ci%3Ex")
+        assert status.startswith("200")
+        html = decode_body(body, headers).decode()
+        assert "<b>&lt;i&gt;x</b>" in html
+        assert "<b>All</b>" in html
+        assert "&lt;b&gt;" not in html
+
     def test_states_use_the_dashboards_words(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
