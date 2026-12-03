@@ -316,6 +316,67 @@ class TestWriteBackup:
         assert results[0] == results[1]
         assert len(list(out.glob("coverage-*.tar"))) == 1
 
+    @pytest.mark.skipif(os.name != "posix", reason="flock is the POSIX arm of the lock")
+    def test_a_waiter_that_takes_the_lock_still_excludes_a_newcomer(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A backup that waited on the lock file still holds the file a new process opens.
+
+        Each thread stands in for a process: the in-process lock is replaced, so only
+        the lock file orders them.  A holds; B opens the lock file and blocks on it;
+        A finishes.  While B is inside, a newcomer's flock on the lock path must fail.
+        """
+        import contextlib
+        import fcntl
+        import threading
+
+        monkeypatch.setattr(backup, "_BACKUP_LOCK", contextlib.nullcontext())
+        real_flock = fcntl.flock
+        b_waits = threading.Event()
+
+        def flock(fd: int, operation: int) -> None:
+            if threading.current_thread().name == "B" and operation == fcntl.LOCK_EX:
+                b_waits.set()
+            real_flock(fd, operation)
+
+        monkeypatch.setattr(fcntl, "flock", flock)
+        real_members = backup._members
+        a_inside, release_a = threading.Event(), threading.Event()
+        b_inside, release_b = threading.Event(), threading.Event()
+        gates = {"A": (a_inside, release_a), "B": (b_inside, release_b)}
+
+        def members(directory: Path) -> list[tuple[str, bytes]]:
+            entered, release = gates[threading.current_thread().name]
+            entered.set()
+            release.wait()
+            return real_members(directory)
+
+        monkeypatch.setattr(backup, "_members", members)
+
+        def run(name: str) -> None:
+            out = tmp_path / f"out-{name}"
+            out.mkdir()
+            write_backup(db, out)
+
+        a = threading.Thread(target=run, args=("A",), name="A")
+        b = threading.Thread(target=run, args=("B",), name="B")
+        a.start()
+        a_inside.wait()
+        b.start()
+        b_waits.wait()
+        release_a.set()
+        a.join()
+        b_inside.wait()
+        try:
+            with (
+                (db / backup._BACKUP_LOCK_NAME).open("a+") as newcomer,
+                pytest.raises(BlockingIOError),
+            ):
+                real_flock(newcomer.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            release_b.set()
+            b.join()
+
 
 class TestVerifyBackup:
     """Restore runs this first, so every refusal is made before a write."""

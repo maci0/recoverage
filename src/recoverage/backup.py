@@ -154,45 +154,64 @@ def _backup_file_lock(db_dir: Path) -> Iterator[None]:
     mid-write — it waits for that write, then finds the identical archive
     its dedup check names.  The lock is the open descriptor, so a crash
     releases it and the retry proceeds.
+
+    The lock file is removed when the holder leaves (a stray one breaks the
+    restore no-op/rollback exact-contents invariant and a later prune).  On
+    POSIX the holder unlinks it while still holding the flock, and a waiter
+    that then acquires the unlinked inode sees the path no longer names it and
+    opens the path again, so it queues behind whoever created the new file.
+    On Windows the file is removed after close; the removal fails while any
+    other process has it open, so a waiter's file is never pulled from it.
     """
     db_dir.mkdir(parents=True, exist_ok=True)
     lock_path = db_dir / _BACKUP_LOCK_NAME
-    handle = lock_path.open("a+")
-    try:
-        if os.name == "posix":
-            import fcntl
+    if os.name == "posix":
+        import fcntl
 
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-        else:
-            import msvcrt
-
-            while True:
+        while True:
+            handle = lock_path.open("a+")
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                held = os.fstat(handle.fileno())
                 try:
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]
-                    break
-                except OSError:
-                    clock.sleep(0.05)  # device lock is poll-based on Windows
+                    current = lock_path.stat()
+                except FileNotFoundError:
+                    current = None
+            except BaseException:
+                handle.close()
+                raise
+            if current is not None and os.path.samestat(current, held):
+                break
+            handle.close()  # the holder before us unlinked this inode
         try:
             yield
         finally:
-            if os.name == "posix":
-                import fcntl
-
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            else:
-                import msvcrt
-
+            try:
                 with contextlib.suppress(OSError):
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
+                    lock_path.unlink()
+            finally:
+                handle.close()  # closing the descriptor releases the flock
+        return
+
+    import msvcrt
+
+    handle = lock_path.open("a+")
+    try:
+        while True:
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]
+                break
+            except OSError:
+                clock.sleep(0.05)  # device lock is poll-based on Windows
+        try:
+            yield
+        finally:
+            with contextlib.suppress(OSError):
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
     finally:
         handle.close()
-        # Best-effort cleanup: the lock file is not a document, but a stray
-        # per coverage directory breaks the restore no-op/rollback exact-
-        # contents invariant and a later prune.  Removing it after the
-        # advisory lock is released is safe: the in-process lock serializes
-        # this process, and a racing cross-process opener that already
-        # opened the old inode simply recreates one on its next run; a
-        # failed unlink (another holder raced us) leaves it for next time.
+        # Fails while another process holds the file open (Windows opens
+        # files without delete sharing), which leaves it for the last holder.
         with contextlib.suppress(OSError):
             lock_path.unlink()
 
