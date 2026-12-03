@@ -328,7 +328,11 @@ class TestWriteBackup:
         assert again.members == first.members
 
     def test_two_concurrent_backups_converge_to_one_archive(self, db: Path, tmp_path: Path) -> None:
-        """A second execution under concurrent back-to-back runs creates no extra archive."""
+        """A second execution under concurrent back-to-back runs creates no extra archive.
+
+        Both threads share the in-process lock; the cross-process lock file is
+        contended in ``test_a_waiter_that_takes_the_lock_still_excludes_a_newcomer``.
+        """
         import threading
 
         out = tmp_path / "out"

@@ -24,6 +24,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The dashboard's list of unreadable targets names each row's target and keys rows by file and target. In live mode every row's `file` is `rebrew-project.toml`, so two failing targets gave two rows with one key and no target name.
 - The detail panel's status chip draws `NEAR_MATCHING`, the status the server sends for a near match, in the near-match colour the map, the filter pills and Potato use; it was drawn in the muted ink.
 - The Data Inspector says why it has no readings: "Loading…" while the original binary downloads, the load failure after it failed, and the out-of-range message for a slice outside the file, as the bytes pane does. It said "(uninitialized data: no bytes in the file)" in every case, so a `.data` block read as `.bss` for the whole load.
+- Test suite: the event-stream watcher tests wait on the events they assert instead of sleeping or polling a 2 s deadline, and the `ops serve` tests bind port 0 and read the port the server prints instead of picking a free port another process could take first.
 
 ## [9.6.1] - 2026-12-02
 

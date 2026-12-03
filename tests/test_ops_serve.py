@@ -5,7 +5,6 @@ import importlib.util
 import json
 import os
 import secrets
-import socket
 import subprocess
 import sys
 import threading
@@ -29,12 +28,6 @@ SPAN_KIND_SERVER = 2  # OTLP SpanKind
 CALL_TIMEOUT = 60.0
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 def _start(
     workspace: Path,
     store: Path,
@@ -42,7 +35,6 @@ def _start(
     extra_env: dict[str, str] | None = None,
     stderr: Any = subprocess.DEVNULL,
 ) -> tuple[subprocess.Popen[str], int]:
-    port = _free_port()  # the server's Host allow-list names the port it was asked for
     env = {**os.environ, "RECOVERAGE_OPS_TOKEN": token, **(extra_env or {})}
     proc = subprocess.Popen(
         [
@@ -52,7 +44,7 @@ def _start(
             "ops",
             "serve",
             "--port",
-            str(port),
+            "0",  # the server allow-lists the port it bound and prints it
             "--workspace",
             str(workspace),
             "--filestore",

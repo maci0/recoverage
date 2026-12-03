@@ -3154,8 +3154,8 @@ class TestSseDbWatcher:
             assert idle_entered.wait(_WATCHER_HANG_BOUND_SECONDS), (
                 "watcher did not park with zero clients"
             )
-            assert timeouts == [None], timeouts
-            time.sleep(0.05)
+            # A wait with no timeout returns only on a notify, and nothing has
+            # subscribed, so the watcher stays parked.
             assert timeouts == [None], timeouts
             assert snapshots["n"] == 1
             watcher = api._DB_WATCHER_THREAD
@@ -3223,8 +3223,16 @@ class TestSseDbWatcher:
             interval_returned.set()
             return returned
 
+        notifies: list[int] = []
+        real_notify_all = wake.notify_all
+
+        def recording_notify_all() -> None:
+            notifies.append(1)
+            real_notify_all()
+
         monkeypatch.setattr(api.clock, "monotonic", lambda: 0.0)
         monkeypatch.setattr(wake, "wait", recording_wait)
+        monkeypatch.setattr(wake, "notify_all", recording_notify_all)
         stop = threading.Event()
         outcome: list[bool] = []
         errors: list[BaseException] = []
@@ -3248,8 +3256,8 @@ class TestSseDbWatcher:
             with api._SSE_CLIENTS_LOCK:
                 assert staying_q in api._SSE_CLIENTS
                 assert leaving_q not in api._SSE_CLIENTS
-            time.sleep(0.1)
-            assert not interval_returned.is_set(), (
+            # close() runs on this thread, so a notify it sent is already recorded.
+            assert notifies == [], (
                 "closing one stream ended the wait while another client was connected"
             )
 
@@ -3258,6 +3266,7 @@ class TestSseDbWatcher:
                 "disconnect left the interval wait running for the rest of the poll"
             )
             assert notified == [True], "the interval wait ended without the disconnect's notify"
+            assert notifies == [1], "the spy did not see the last disconnect's notify"
             assert worker.is_alive(), "the disconnect was treated as a finished interval"
             assert parked.wait(_WATCHER_HANG_BOUND_SECONDS), "the watcher did not park"
             assert timeouts == [api._SSE_POLL_INTERVAL_SECONDS, None], timeouts
@@ -6115,11 +6124,14 @@ class TestDbWatcherResilience:
         import recoverage.api as api
 
         calls: list[tuple[int, int]] = []
+        second_delivered = threading.Event()
 
         def flaky_broadcast(snapshot: tuple[int, int]) -> None:
             calls.append(snapshot)
             if len(calls) == 1:
                 raise RuntimeError("boom")
+            if len(calls) == 2:
+                second_delivered.set()
 
         stop, thread, client = _start_watcher(
             api,
@@ -6128,9 +6140,9 @@ class TestDbWatcherResilience:
             flaky_broadcast,
         )
         try:
-            deadline = time.monotonic() + 2
-            while len(calls) < 2 and time.monotonic() < deadline:
-                time.sleep(0.01)
+            assert second_delivered.wait(_WATCHER_HANG_BOUND_SECONDS), (
+                "the watcher stopped delivering after a broadcast raised"
+            )
             # First broadcast raised; the loop kept polling and delivered the
             # next change instead of dying silently.
             assert calls == [(222, 2), (333, 3)]
