@@ -1693,6 +1693,25 @@ class TestRegenFailureMapping:
         assert data["error"] == "Regenerate unavailable"
         assert "read-only portable snapshots" in data["detail"]
 
+    def test_a_regen_running_in_another_process_is_429_busy(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A live project whose regen lock another process holds is busy, not portable."""
+        import recoverage.api as api
+        from recoverage.regen import _project_lock
+
+        monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
+        monkeypatch.setattr(api, "_project_dir", lambda: tmp_path)
+        api._regen_last_attempt = None
+        with _project_lock(tmp_path):
+            status, headers, body = wsgi_request("POST", "/api/regen", remote_addr="127.0.0.1")
+        assert status.startswith("429")
+        data = json.loads(decode_body(body, headers))
+        assert data["error"] == "Rate limited: regeneration already running"
+        assert data["detail"] == "another recoverage process is regenerating this project"
+        assert data["retry_after"] == int(api._REGEN_COOLDOWN_SECONDS)
+        assert dict(headers)["Retry-After"] == str(int(api._REGEN_COOLDOWN_SECONDS))
+
 
 class TestRegenIdempotencyKey:
     """POST /api/regen dedups a retry that carries a completed key.

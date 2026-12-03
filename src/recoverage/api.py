@@ -77,6 +77,7 @@ lazy from recoverage.disasm import (
     get_disassembly,
 )
 lazy from recoverage.regen import (
+    RegenBusyError,
     RegenError,
     run_regen,
 )
@@ -3321,6 +3322,19 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
                 extra=_metrics.regen_log_fields("rejected", elapsed),
             )
             _metrics.REGEN.finish(None, elapsed * 1000.0)
+            if isinstance(e, RegenBusyError):
+                # Another process holds the project's regen lock: the same
+                # busy answer the in-process lock gives, with a fixed detail
+                # (the exception's message names the project path).
+                return _json_err(
+                    429,
+                    {
+                        "error": "Rate limited: regeneration already running",
+                        "detail": "another recoverage process is regenerating this project",
+                        "retry_after": int(_REGEN_COOLDOWN_SECONDS),
+                    },
+                    Retry_After=str(int(_REGEN_COOLDOWN_SECONDS)),
+                )
             return _json_err(
                 400,
                 {
