@@ -4483,6 +4483,55 @@ class TestSpaFunctionTypeRows:
         assert "Exported function" in texts
 
 
+class TestSpaDataInspectorSaysWhyItIsEmpty:
+    """An empty Data Inspector says what the bytes pane says, not always "uninitialized".
+
+    The selection hook leaves the inspector empty while the binary downloads,
+    after the download failed, for a slice outside the file, and for `.bss`;
+    the bytes pane already carries the message for each.  Skipped without bun.
+    """
+
+    def test_the_inspector_shows_the_bytes_panes_message(self, tmp_path: Path) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH")
+        assert "<DataInspector items={panes.inspector} missing={panes.bytes} />" in _web(
+            "components/CoveragePanel.tsx"
+        ), "the panel does not hand the inspector the bytes pane's message"
+        driver = (
+            "const { DataInspector } = await import("
+            + json.dumps((WEB_APP / "components" / "DataInspector.tsx").resolve().as_uri())
+            + ");\n"
+            + "const { MSG } = await import("
+            + json.dumps((WEB_APP / "lib" / "format.ts").resolve().as_uri())
+            + ");\n"
+            + "const messages = [MSG.LOADING, MSG.BYTES_LOAD_FAILED,\n"
+            + "  MSG.BYTES_FAILED, MSG.BYTES_BSS];\n"
+            + "const render = (missing) =>\n"
+            + "  DataInspector({ items: null, missing }).props.children;\n"
+            + "const shown = messages.map((missing) => [missing, render(missing)]);\n"
+            + "console.log(JSON.stringify(shown));\n"
+        )
+        script = tmp_path / "inspector.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [
+                bun,
+                "run",
+                "--tsconfig-override",
+                str(REPO_ROOT / "web" / "tsconfig.json"),
+                str(script),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert proc.returncode == 0, f"DataInspector harness failed to run: {proc.stderr}"
+        for missing, shown in json.loads(proc.stdout):
+            assert shown == missing
+
+
 class TestSpaStatusChipInk:
     """The panel's status chip inks the canonical status the server sends.
 

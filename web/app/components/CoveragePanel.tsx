@@ -656,7 +656,7 @@ export function CoveragePanel({
                     </Button>
                   </div>
                 </div>
-                <DataInspector items={panes.inspector} />
+                <DataInspector items={panes.inspector} missing={panes.bytes} />
               </section>
             )}
             <CodeSection
