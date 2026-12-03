@@ -3134,6 +3134,15 @@ def test_export_md_rows_match_the_header() -> None:
         assert line.count("|") - 1 == ncols, f"row does not match header: {line}"
 
 
+def test_export_help_names_the_line_ending_the_csv_writes() -> None:
+    """The CSV arm writes a fixed LF (`reporting.csv_text`), not the platform's ending."""
+    result = runner.invoke(app, ["export", "--help"], env={"COLUMNS": "200"})
+    assert result.exit_code == 0
+    text = " ".join(result.output.split())
+    assert "platform's line ending" not in text
+    assert "rows end in a line feed on every platform" in text
+
+
 def test_export_md_escapes_a_backslash_before_a_pipe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

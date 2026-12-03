@@ -2155,9 +2155,10 @@ def export(
     """Export coverage data to stdout.
 
     JSON verbatim. CSV cells that start with a spreadsheet formula or
-    control character are prefixed with an apostrophe, rows end with the
-    platform's line ending, and a line break inside a cell is written as the
-    document spells it. Markdown cells escape pipes and newlines.
+    control character are prefixed with an apostrophe, rows end in a line
+    feed on every platform, and a line break inside a cell is written as the
+    document spells it. Markdown cells escape backslashes and pipes and fold
+    line breaks.
 
     The rows are the only thing on stdout, so a redirect or a pipe gets
     clean data. Exits 1 when the coverage source holds no document or
