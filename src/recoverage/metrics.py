@@ -23,6 +23,8 @@ lazy import threading
 lazy from heapq import nsmallest
 lazy from typing import Any, Final, Literal
 
+lazy from recoverage import clock
+
 #: A request slower than this is counted separately and logged at WARNING.
 #: Above the slowest cold-start read the dashboard makes, far below anything
 #: an operator would call a hang.
@@ -610,6 +612,11 @@ class AuthStats:
 #: The registry the auth gate updates and /api/health reads.
 AUTH = AuthStats()
 
+#: How long one refusal at the connection cap keeps ``/api/health`` degraded.
+#: ``refused`` is a lifetime count, so judging it alone left one burst
+#: degrading every probe until restart.
+REFUSAL_WINDOW_SECONDS: Final = 60.0
+
 
 class ConnectionStats:
     """Admission gauge for the connection cap, plus the refusals it has made.
@@ -629,6 +636,7 @@ class ConnectionStats:
         self._open = 0
         self._max = 0
         self._refused = 0
+        self._last_refused: float | None = None
 
     def set_limit(self, limit: int) -> None:
         """Record the cap this process enforces, before the first accept.
@@ -651,6 +659,7 @@ class ConnectionStats:
         with self._lock:
             if self._open >= limit:
                 self._refused += 1
+                self._last_refused = clock.monotonic()
                 return False
             self._open += 1
             self._max = limit
@@ -677,6 +686,12 @@ class ConnectionStats:
                 "refused": self._refused,
             }
 
+    def refused_recently(self) -> bool:
+        """Whether the cap refused a connection in the last :data:`REFUSAL_WINDOW_SECONDS`."""
+        with self._lock:
+            last = self._last_refused
+        return last is not None and clock.monotonic() - last <= REFUSAL_WINDOW_SECONDS
+
     def reset(self) -> None:
         """Zero the lifetime refusal count and the cap.
 
@@ -689,6 +704,7 @@ class ConnectionStats:
         with self._lock:
             self._max = 0
             self._refused = 0
+            self._last_refused = None
 
 
 #: The admission registry ``devserver`` updates and /api/health reads.

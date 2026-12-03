@@ -1618,14 +1618,16 @@ def handle_api_health() -> bytes:
         # every page still renders: healthy-looking, silently stale.
         reasons.append("the DB watcher is not running while event-stream clients are connected")
     connections = _metrics.CONNECTIONS.snapshot()
-    if connections["refused"]:
+    if _metrics.CONNECTIONS.refused_recently():
         # Refusals are the same condition /api/events reports, at the wider
         # cap: every new request is answered 503 while the connections already
         # open keep rendering, so a probe reading only the documents and the
-        # streams called that healthy.
+        # streams called that healthy.  Judged over a window, not the lifetime
+        # count, for the reason the auth arm below gives.
         reasons.append(
             f"{connections['refused']} connections refused at the "
-            f"{connections['max']}-connection cap"
+            f"{connections['max']}-connection cap, the latest within "
+            f"{_metrics.REFUSAL_WINDOW_SECONDS:.0f}s"
         )
     # A peer the token gate has locked out is guessing, and it is the only
     # condition below that says the server is under attack rather than

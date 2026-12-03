@@ -6046,6 +6046,26 @@ class TestHealthConnectionCap:
             metrics.CONNECTIONS.release()
             metrics.CONNECTIONS.reset()
 
+    def test_a_refusal_older_than_the_window_leaves_health_healthy(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One burst at the cap degrades the probe for the window, not until restart."""
+        from recoverage import metrics
+
+        now = [1000.0]
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+        assert metrics.CONNECTIONS.admit(1) is True
+        assert metrics.CONNECTIONS.admit(1) is False, "the cap did not refuse"
+        metrics.CONNECTIONS.release()
+        status, headers, body = wsgi_get("/api/health")
+        assert json.loads(decode_body(body, headers))["status"] == "degraded"
+        now[0] += metrics.REFUSAL_WINDOW_SECONDS + 1
+        status, headers, body = wsgi_get("/api/health")
+        assert status.startswith("200"), status
+        data = json.loads(decode_body(body, headers))
+        assert data["connections"]["refused"] == 1
+        assert data["status"] == "healthy", data
+
 
 class TestSseClientCap:
     def test_excess_clients_get_503(self) -> None:
