@@ -15,6 +15,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A portable coverage document the server cannot read is reported as `cannot read (<reason>)` without its absolute path. `/api/targets` `unreadable[].error` and Potato's 503 and no-data pages served the full `OSError` text, which names the file's absolute path, to any reader; the server log still names it.
 - The Markdown export (`recoverage export --format md` and the ops `coverage_export` `md` format) escapes a backslash as well as a pipe. A section or target name holding `\|` was written as `\\|`, which a GFM reader takes as an escaped backslash and a cell break, shifting the row one column.
 - `/api/health` answers `degraded` for a connection refused at the connection cap only for 60 seconds after the refusal. The lifetime `connections.refused` count was the test, so one burst at the cap left the probe `degraded` until the server restarted. `connections.refused` still reports the lifetime count.
+- The dashboard's detail panel shows "IAT thunk (not reversible)" and "Exported function" again. The server sends Rebrew's `is_thunk`/`is_export` as `0`/`1` and the panel only showed the rows for `true`, so neither ever rendered; Potato Mode showed them.
 
 ## [9.6.1] - 2026-12-02
 

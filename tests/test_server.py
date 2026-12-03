@@ -4384,6 +4384,85 @@ class TestSpaCarriesNoStockTailwindUtilities:
         assert missing == [], "color utilities no token publishes:\n  " + "\n  ".join(missing)
 
 
+class TestSpaFunctionTypeRows:
+    """The detail panel's thunk and export rows render for the flags the server sends.
+
+    Behaviour, not spelling: the served function detail is fed to the shipped
+    `FunctionMeta` under bun and the rendered text is read.  Skipped without bun.
+    """
+
+    def test_a_served_thunk_and_export_render_their_rows(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from conftest import decode_body, wsgi_get
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH")
+        directory = coverage_dir(tmp_path)
+        write_coverage(
+            directory,
+            "T",
+            {
+                ".text": {
+                    "va": 0x1000,
+                    "size": 16,
+                    "cells": [cell(0, 16, "thunk", functions=("0x00001000",))],
+                }
+            },
+            functions=[
+                {
+                    "va": 0x1000,
+                    "name": "thunk_a",
+                    "vaStart": "0x00001000",
+                    "size": 16,
+                    "is_thunk": 1,
+                    "is_export": 1,
+                }
+            ],
+        )
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+        status, headers, body = wsgi_get("/api/targets/T/functions/0x00001000")
+        assert status.startswith("200"), status
+        detail = tmp_path / "detail.json"
+        detail.write_bytes(decode_body(body, headers))
+        driver = (
+            "const { FunctionMeta } = await import("
+            + json.dumps((WEB_APP / "components" / "CoveragePanel.tsx").resolve().as_uri())
+            + ");\n"
+            + "const fn = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+            + "const texts = [];\n"
+            + "const walk = (node) => {\n"
+            + '  if (typeof node === "string") texts.push(node);\n'
+            + "  else if (Array.isArray(node)) node.forEach(walk);\n"
+            + '  else if (node !== null && typeof node === "object" && "props" in node)\n'
+            + "    walk(node.props.children);\n"
+            + "};\n"
+            + 'walk(FunctionMeta({ fn, target: "T", docs: null, onJumpToAddress: () => {} }));\n'
+            + "console.log(JSON.stringify(texts));\n"
+        )
+        script = tmp_path / "meta.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [
+                bun,
+                "run",
+                "--tsconfig-override",
+                str(REPO_ROOT / "web" / "tsconfig.json"),
+                str(script),
+                str(detail),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert proc.returncode == 0, f"FunctionMeta harness failed to run: {proc.stderr}"
+        texts = json.loads(proc.stdout)
+        assert "IAT thunk (not reversible)" in texts
+        assert "Exported function" in texts
+
+
 class TestSpaStateVocabulary:
     """The map's state table must cover every state rebrew can write.
 

@@ -168,7 +168,7 @@ function CodeSection({
   );
 }
 
-function FunctionMeta({
+export function FunctionMeta({
   fn,
   target,
   docs,
@@ -353,8 +353,8 @@ function FunctionMeta({
         </MetaItem>
       )}
       {fnSimilarity === null ? null : <MetaItem label="Similarity">{fnSimilarity}</MetaItem>}
-      {fn.is_thunk === true ? <MetaItem label="Type">IAT thunk (not reversible)</MetaItem> : null}
-      {fn.is_export === true ? <MetaItem label="Type">Exported function</MetaItem> : null}
+      {fn.is_thunk === 1 ? <MetaItem label="Type">IAT thunk (not reversible)</MetaItem> : null}
+      {fn.is_export === 1 ? <MetaItem label="Type">Exported function</MetaItem> : null}
       {sha256 === null ? null : (
         // The row shows enough of the digest to recognise it beside another
         // report, and the rest is one hover away: a digest truncated with no

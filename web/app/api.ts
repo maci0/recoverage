@@ -235,8 +235,9 @@ export type FunctionDetail = {
   list_name?: string | null;
   size_reason?: string | null;
   similarity?: number | null;
-  is_thunk?: boolean;
-  is_export?: boolean;
+  /** rebrew's 0/1 flags (`int(bool(...))` in the coverage document), served as is. */
+  is_thunk?: number;
+  is_export?: number;
   sha256?: string | null;
   files?: Array<string>;
   owners?: Array<string>;
