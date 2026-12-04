@@ -573,6 +573,10 @@ def allow_remote() -> bool:
 #: query value pasted into a share link.
 _SHARE_LINK_BREAKERS: Final = frozenset('";,\\+&#%')
 
+#: Shortest accepted bearer token, dashboard and ops alike.  The failed-token
+#: throttle still compares every guess, so the token's length bounds guessing.
+MIN_TOKEN_BYTES: Final = 32
+
 
 def validate_token(
     value: str | None, name: str = "RECOVERAGE_TOKEN", *, share_link: bool = True
@@ -631,6 +635,9 @@ def validate_token(
             f'{name}: contains one of ; , " \\ + & # %, which end the auth cookie or '
             "change a ?token= share link; use letters, digits and - . _ ~"
         )
+    # ASCII by now, so the length is the byte count.
+    if share_link and len(value) < MIN_TOKEN_BYTES:
+        raise ConfigError(f"{name}: must hold at least {MIN_TOKEN_BYTES} bytes")
     return value
 
 

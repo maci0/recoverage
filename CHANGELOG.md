@@ -8,6 +8,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Breaking
 
 - `summary` in `/api/targets/<target>/stats`, `/data` and the ops `coverage_map`/`coverage_gate` `stats` holds the `.text` figures only. It also carried one entry per non-`.text` section under the section's name, and a section named like a summary key (`coveredBytes`, `textSize`) replaced that figure with an object: `/stats` served it and Potato Mode answered 500. Read a section's figures from `sections[<name>]`.
+- `RECOVERAGE_TOKEN`, `serve --token` and `server.configure_security(auth_token=...)` refuse a token shorter than 32 bytes (exit 2 at startup, the token not echoed), the floor `RECOVERAGE_OPS_TOKEN` already had. The failed-token throttle answers 429 but still checks every guess, so the token's length is what bounds guessing on a remote bind.
 
 ### Changed
 

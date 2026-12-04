@@ -117,6 +117,7 @@ an unknown log level, an empty value where one is required, a bind address no
 resolver can answer (`0.0.0.0 `, `host:8001`), a CORS origin no browser could
 send, a token carrying whitespace a trimmed header could never present or a
 `; , " \ + & # %` that ends the auth cookie or changes a `?token=` link, a
+token shorter than 32 bytes, a
 `RECOVERAGE_SNAPSHOTS` that is a file rather than the portable snapshot directory, or a
 misspelled `RECOVERAGE_*` name (`RECOVERAGE_PRT`) exits 2 with the
 variable named, instead of starting with a default you did not ask for. The

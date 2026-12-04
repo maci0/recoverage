@@ -46,6 +46,18 @@ summary key (`coveredBytes`, `textSize`) used to replace that figure.
 Do: read a section's figures from `sections[<name>]` (`covered_bytes`,
 `coverage_pct`, the per-state counts) in the same response.
 
+### The dashboard token holds at least 32 bytes
+
+Before: any `RECOVERAGE_TOKEN` or `--token` without whitespace, control
+characters or `; , " \ + & # %` was accepted, `a` included.
+
+After: a token shorter than 32 bytes exits 2 at startup (`serve`, `config` and
+every command that reads the environment), and
+`server.configure_security(auth_token=...)` raises `ConfigError`.
+
+Do: generate a longer token, for example `openssl rand -hex 32`, and run
+`recoverage config` before restarting.
+
 ### Deprecated: the module-level security names
 
 Before and now: a WSGI host can configure the mounted app by assigning

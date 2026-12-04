@@ -82,8 +82,8 @@ class TestScalarParsing:
             config.cors_origins()
 
     def test_token_from_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setenv("RECOVERAGE_TOKEN", "s3cret")
-        assert config.token() == "s3cret"
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "s3cret-0123456789abcdef0123456789")
+        assert config.token() == "s3cret-0123456789abcdef0123456789"
 
     def test_empty_token_means_no_token(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """An empty value is a deliberate "off", distinct from never being set."""
@@ -456,12 +456,12 @@ class TestUnknownVars:
 
     def test_known_vars_pass(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RECOVERAGE_PORT", "9000")
-        monkeypatch.setenv("RECOVERAGE_TOKEN", "s3cret")
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "s3cret-0123456789abcdef0123456789")
         # Must not raise: the two KNOWN_VARS the reader set owns pass the gate.
         config.check_unknown_vars()
         # And the values the gate let through are the ones the readers see.
         assert config.port() == 9000
-        assert config.token() == "s3cret"
+        assert config.token() == "s3cret-0123456789abcdef0123456789"
 
     def test_unrelated_prefixed_name_is_ignored(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("NOT_RECOVERY_X", "1")
@@ -717,10 +717,10 @@ class TestConfigureSecurityValidatesLikeTheCli:
         server.configure_security(
             cors_enabled=True,
             cors_allowed_origins=["http://localhost:5173"],
-            auth_token="s3cret",
+            auth_token="s3cret-0123456789abcdef0123456789",
         )
         assert server.CORS_ALLOWED_ORIGINS == ["http://localhost:5173"]
-        assert server._auth_token_matches("s3cret")
+        assert server._auth_token_matches("s3cret-0123456789abcdef0123456789")
 
 
 class TestServeResolution:
@@ -747,7 +747,7 @@ class TestServeResolution:
         monkeypatch.setenv("RECOVERAGE_ALLOW_REMOTE", "true")
         monkeypatch.setenv("RECOVERAGE_CORS", "true")
         monkeypatch.setenv("RECOVERAGE_CORS_ORIGIN", "http://a.test")
-        monkeypatch.setenv("RECOVERAGE_TOKEN", "env-token")
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "env-token-0123456789abcdef01234567")
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(tmp_path))
         monkeypatch.setenv("RECOVERAGE_LOG_LEVEL", "WARNING")
         resolved = _resolve_serve_config()
@@ -756,7 +756,7 @@ class TestServeResolution:
         assert resolved.allow_remote is True
         assert resolved.cors is True
         assert resolved.cors_origins == ["http://a.test"]
-        assert resolved.token == "env-token"
+        assert resolved.token == "env-token-0123456789abcdef01234567"
         assert resolved.snapshots == tmp_path
         assert resolved.log_level == logging.WARNING
 
@@ -765,11 +765,13 @@ class TestServeResolution:
 
         monkeypatch.setenv("RECOVERAGE_PORT", "9001")
         monkeypatch.setenv("RECOVERAGE_BIND", "0.0.0.0")
-        monkeypatch.setenv("RECOVERAGE_TOKEN", "env-token")
-        resolved = _resolve_serve_config(port=8500, bind="127.0.0.1", token="flag-token")
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "env-token-0123456789abcdef01234567")
+        resolved = _resolve_serve_config(
+            port=8500, bind="127.0.0.1", token="flag-token-0123456789abcdef0123456"
+        )
         assert resolved.port == 8500
         assert resolved.bind == "127.0.0.1"
-        assert resolved.token == "flag-token"
+        assert resolved.token == "flag-token-0123456789abcdef0123456"
 
     def test_log_level_flag_beats_environment(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from recoverage.cli import _resolve_serve_config
@@ -930,7 +932,34 @@ class TestConfigCommand:
 
         from recoverage.cli import app
 
-        monkeypatch.setenv("RECOVERAGE_TOKEN", "Ab0-._~/=:!*()'$@?[]^`{|}<>")
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "Ab0-._~/=:!*()'$@?[]^`{|}<>" + "x" * 5)
+        result = CliRunner().invoke(app, ["config"])
+        assert result.exit_code == 0
+        assert "token=set" in result.output
+
+    def test_a_token_under_32_bytes_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The dashboard token's length is what bounds guessing (D-engines10-728).
+
+        The failed-token throttle answers 429 but still compares every guess, so a
+        short token on a remote bind is guessable at wire speed. The floor is the ops
+        token's, 32 bytes, refused at startup from the environment and the flag.
+        """
+        from typer.testing import CliRunner
+
+        from recoverage.cli import app
+
+        short = "Ab0" * 10 + "x"
+        monkeypatch.setenv("RECOVERAGE_TOKEN", short)
+        result = CliRunner().invoke(app, ["config"])
+        assert result.exit_code == 2
+        assert "RECOVERAGE_TOKEN" in _plain(result.output)
+        assert "32 bytes" in _plain(result.output)
+        assert short not in result.output
+        monkeypatch.delenv("RECOVERAGE_TOKEN")
+        result = CliRunner().invoke(app, ["serve", "--no-open", "--token", "a"])
+        assert result.exit_code == 2
+        assert "--token" in _plain(result.output)
+        monkeypatch.setenv("RECOVERAGE_TOKEN", short + "y")
         result = CliRunner().invoke(app, ["config"])
         assert result.exit_code == 0
         assert "token=set" in result.output
@@ -950,11 +979,11 @@ class TestConfigCommand:
 
         from recoverage.cli import app
 
-        monkeypatch.setenv("RECOVERAGE_TOKEN", "s3cret-value")
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "s3cret-value-0123456789abcdef01234")
         result = CliRunner().invoke(app, ["config"])
         assert result.exit_code == 0
         assert "token=set" in result.output
-        assert "s3cret-value" not in result.output
+        assert "s3cret-value-0123456789abcdef01234" not in result.output
 
     def test_json_output_is_the_same_object(self, monkeypatch: pytest.MonkeyPatch) -> None:
         import json
@@ -1122,7 +1151,7 @@ class TestConfigCommand:
 
         monkeypatch.setenv("RECOVERAGE_BIND", "0.0.0.0")
         monkeypatch.setenv("RECOVERAGE_ALLOW_REMOTE", "1")
-        monkeypatch.setenv("RECOVERAGE_TOKEN", "test-token-1234567890")
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "test-token-1234567890-abcdefghijkl")
         result = CliRunner().invoke(app, ["config", "--json"])
         assert result.exit_code == 0
         assert "allow-remote" not in result.output

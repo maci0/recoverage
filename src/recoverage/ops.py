@@ -56,6 +56,7 @@ lazy from rebrew.ops import WorkerConfig as RebrewWorkerConfig
 lazy from rebrew.ops import retained_target_snapshot
 lazy from rebrew.workspace import CONFIG_NAME
 
+from recoverage import config as _config
 from recoverage.config import RecoError, json_depth_exceeds
 lazy from recoverage import metrics, reporting
 lazy from recoverage._paths import project_override
@@ -958,8 +959,9 @@ TOKEN_ENV = "RECOVERAGE_OPS_TOKEN"  # noqa: S105  # a variable name, not a crede
 PORT_ENV = "RECOVERAGE_OPS_PORT"
 HOST_ENV = "RECOVERAGE_OPS_HOST"
 
-#: Shortest accepted bearer token, the length rebrew's server requires.
-MIN_TOKEN_BYTES = 32
+#: Shortest accepted bearer token, the length rebrew's server requires; the
+#: dashboard token takes the same floor (``config.MIN_TOKEN_BYTES``).
+MIN_TOKEN_BYTES = _config.MIN_TOKEN_BYTES
 
 #: ``service.name`` resource attribute of the spans ``serve`` exports.
 OTEL_SERVICE_NAME = "relumea-recoverage"
@@ -1023,7 +1025,6 @@ def serve_command(
     from rebrew import telemetry
 
     from recoverage import __version__
-    from recoverage import config as _config
 
     # Typer/click's INT coercion accepts Unicode digits and ``1_0`` spellings,
     # so parse the concurrency through the same ASCII floor the dashboard
