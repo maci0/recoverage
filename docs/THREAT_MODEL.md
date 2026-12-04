@@ -4,7 +4,7 @@ Scope: the `recoverage` package as shipped (`src/recoverage/`) and the way it is
 started (`recoverage serve` and the sibling commands). Every claim below carries
 a file reference so a later pass can re-verify it. Coverage authority and
 source/refresh boundaries reviewed: 2026-10-16. Last reviewed: 2026-11-09
-Thirteenth pass at HEAD `4592d39` (2026-11-09): the changes between `7621257` and HEAD were re-checked against the model below. `f267142` replaced the four unlocked process-wide security globals with a single `_SECURITY_POLICY` tuple published under `_SECUIRTY_LOCK` (`src/recoverage/server.py`) and read through `_security_snapshot`; `cors_enabled` and `allowed_hosts` are now functions over that snapshot (`src/recoverage/server.py`), so the boundary-8 "without a lock" claim is retired. `7ce74d4` extended `config.validate_token` to refuse non-ASCII and invisible characters via `_HIDDEN_WHITESPACE`/`_carries_hidden` (`src/recoverage/config.py`), closing the partial-credential class `validate_bind` already covered. `4592d39` bounded `/src` and `/original` reads: `ui._serve_repo_file` now reads via `ui._REPO_MAX_COMPRESS`/`_REPO_MIN_COMPRESS` and `ui.load_dll` reuses those bounds (`src/recoverage/ui.py`), retiring the unbounded-read gap on that route. `bc254c0` made `backup.drill_restore` converge on a rerun (`backup._is_converged_drill`, `backup._drill_into`, `src/recoverage/backup.py`) instead of refusing, and `ece8fa8` moved the stored-status fold to `rebrew.coverage_toml.canonical_fn_status` (`src/recoverage/potato.py`), with `canonical_status` in `src/recoverage/server.py`. `a2a36cb` aligned out-of-bounds/oversize API errors with documented codes (`src/recoverage/api.py`). The twelfth pass at HEAD `7621257` (2026-11-09): the changes between
+Thirteenth pass at HEAD `4592d39` (2026-11-09): the changes between `7621257` and HEAD were re-checked against the model below. `f267142` replaced the four unlocked process-wide security globals with a single `_SECURITY_POLICY` tuple published under `_SECURITY_LOCK` (`src/recoverage/server.py`) and read through `_security_snapshot`; `cors_enabled` and `allowed_hosts` are now functions over that snapshot (`src/recoverage/server.py`), so the boundary-8 "without a lock" claim is retired. `7ce74d4` extended `config.validate_token` to refuse non-ASCII and invisible characters via `_HIDDEN_WHITESPACE`/`_carries_hidden` (`src/recoverage/config.py`), closing the partial-credential class `validate_bind` already covered. `4592d39` bounded `/src` and `/original` reads: `ui._serve_repo_file` now reads via `ui._REPO_MAX_COMPRESS`/`_REPO_MIN_COMPRESS` and `ui.load_dll` reuses those bounds (`src/recoverage/ui.py`), retiring the unbounded-read gap on that route. `bc254c0` made `backup.drill_restore` converge on a rerun (`backup._is_converged_drill`, `backup._drill_into`, `src/recoverage/backup.py`) instead of refusing, and `ece8fa8` moved the stored-status fold to `rebrew.coverage_toml.canonical_fn_status` (`src/recoverage/potato.py`), with `canonical_status` in `src/recoverage/server.py`. `a2a36cb` aligned out-of-bounds/oversize API errors with documented codes (`src/recoverage/api.py`). The twelfth pass at HEAD `7621257` (2026-11-09): the changes between
 `9ad3c37` and HEAD were re-checked against the model below. `backup`
 grew the two verify refusals at lines 935 and 962 (a listed coverage
 document carrying a sibling that is a directory, and a member declaring
@@ -421,7 +421,7 @@ Network (all on the single Bottle app, all threaded):
   boundary and threat below, are identical; what changes is who owns four of the
   controls. `server.configure_security(...)` (`src/recoverage/server.py:203`) installs
   the bearer token, the CORS allowlist and the `Host` allowlist into a single
-  `_SECURITY_POLICY` tuple published under `_SECUIRTY_LOCK` and read through
+  `_SECURITY_POLICY` tuple published under `_SECURITY_LOCK` and read through
   `_security_snapshot` (`src/recoverage/server.py`), with `cors_enabled` and
   `allowed_hosts` as functions over that snapshot, and its DEFAULTS are off in every direction: no token,
   no CORS, and `ALLOWED_HOSTS is None`, which is no `Host` validation at all. A host
@@ -932,7 +932,7 @@ One secret exists per surface, and neither is shared with the other.
   in the process table for the life of the process; the environment form is
   visible to anything that can read the parent environment, which is the same
   trust as every other `RECOVERAGE_*` value.
-- **Lives** in `_AUTH_TOKEN`, a module-level string set once by
+- **Lives** in `_SECURITY_POLICY`, the policy tuple set once by
   `server.configure_security` (`src/recoverage/server.py`, assigned at `src/recoverage/server.py`,
   called from `src/recoverage/cli.py`) and held for the process lifetime. It is never
   written to disk by this package. It is echoed in neither direction: a
@@ -949,7 +949,7 @@ One secret exists per surface, and neither is shared with the other.
   protected in transit on a non-loopback bind.
 
 Rotation is a restart: `configure_security` is called once from `serve` and
-nothing reloads `_AUTH_TOKEN` afterwards, so a rotated token is the new
+nothing reloads `_SECURITY_POLICY` afterwards, so a rotated token is the new
 process's, and the old one stays valid until every client has been given the
 new one. The set/unset rendering (`config.active_config`,
 `src/recoverage/config.py`, surfaced by `recoverage config` (`src/recoverage/cli.py`) and by the

@@ -89,7 +89,7 @@ HAS_PYGMENTS = importlib.util.find_spec("pygments") is not None
 
 # CORS — configured once at startup by the CLI before the server starts
 # accepting requests.
-_SECUIRTY_LOCK = threading.Lock()
+_SECURITY_LOCK = threading.Lock()
 
 # (CORS enabled, allowlist, token, Host allowlist).  ONE immutable tuple,
 # replaced by a single assignment under ``_SECURITY_LOCK``, so a reader
@@ -116,7 +116,7 @@ def _security_snapshot() -> tuple[bool, tuple[str, ...], str, frozenset[str] | N
     the snapshot is republished from them so a reader never acts on a torn
     configuration.
     """
-    with _SECUIRTY_LOCK:
+    with _SECURITY_LOCK:
         _reconcile_compat_names_locked()
         return _SECURITY_POLICY
 
@@ -139,7 +139,8 @@ def allowed_hosts() -> frozenset[str] | None:
 # Compatibility views for the module-level policy names tests and WSGI hosts
 # read.  The authoritative state is the immutable ``_SECURITY_POLICY`` tuple
 # above; ``configure_security`` republishes these on every call so a host
-# reading the names sees the current configuration.
+# reading the names sees the current configuration.  Deprecated, removed at the
+# next major: a write to them skips ``configure_security``'s validation.
 CORS_ENABLED: bool = False
 CORS_ALLOWED_ORIGINS: list[str] = []
 ALLOWED_HOSTS: set[str] | None = None
@@ -255,7 +256,7 @@ def configure_security(
         auth_token,
         None if allowed_hosts is None else frozenset(allowed_hosts),
     )
-    with _SECUIRTY_LOCK:
+    with _SECURITY_LOCK:
         _SECURITY_POLICY = policy
         _COMPAT_POLICY = policy
         CORS_ENABLED = cors_enabled

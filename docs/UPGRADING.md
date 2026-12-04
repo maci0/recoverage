@@ -46,6 +46,17 @@ summary key (`coveredBytes`, `textSize`) used to replace that figure.
 Do: read a section's figures from `sections[<name>]` (`covered_bytes`,
 `coverage_pct`, the per-state counts) in the same response.
 
+### Deprecated: the module-level security names
+
+Before and now: a WSGI host can configure the mounted app by assigning
+`recoverage.server.CORS_ENABLED`, `CORS_ALLOWED_ORIGINS`, `ALLOWED_HOSTS` or
+`_AUTH_TOKEN`. Such a write skips the origin normalization and token
+validation `server.configure_security` applies.
+
+Next major: the names are removed.
+
+Do: configure a mounted app with `server.configure_security(...)` only.
+
 ## [9.0.0]
 
 ### A missing or corrupt stored object is a 500, not a 400
