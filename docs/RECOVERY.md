@@ -13,8 +13,7 @@ own version control and backups. `recoverage backup` never backs up that project
 | Data identities and verification evidence | Rebrew data metadata | Restore the canonical project store |
 | Binary, inventory, source and layout evidence | Project | Restore the matching project inputs |
 | Portable `coverage-<target>.toml` exports | Explicit snapshot directory | Verified `recoverage backup` / `restore` |
-| Referenced original binaries named in `metadata.paths` (`originalDll`) | Explicit snapshot directory (must be inside it) | Archived flat beside the documents; `backup` refuses a set whose referenced file is absent, escaping, or name-colliding, because a restore without it serves the map but not `/asm` |
-| Source trees named in `metadata.paths` (`sourceRoot`) | Owning project | **Excluded by design, and a backup refusal rather than an omission:** the archive format carries one flat member per name, so it cannot hold a tree. `backup` refuses a document naming `sourceRoot` (present or absent) rather than archiving around it and restoring a map with no source pane. Back the tree up through its project |
+| Original binary and source tree named in `metadata.paths` (`originalDll`, `sourceRoot`) | Owning project (rebrew writes them as project-relative paths and copies neither into the export; the server resolves them against the project) | **Not archived.** `backup` names each one it left out (`Left out` on stderr, `left_out` in `--json`). Back them up through the project |
 | Parse caches and in-process memos | Recoverage | Rebuilt on demand |
 | Retained ops inputs: staged files, the selected binary, and any temp snapshot a call builds under the ops workspace | `RECOVERAGE_OPS_FILESTORE` / `RECOVERAGE_OPS_WORKSPACE` (`recoverage ops call`/`serve`) | Not covered by `recoverage backup`; the backend that staged them must re-supply unavailable inputs. Keyed objects are checked against the request's SHA-256: missing or mismatched objects refuse the call rather than yielding empty coverage. The backend's retained manifest remains the record. |
 | Retention prune (`_RETENTION_COUNT`) | `recoverage backup` | Deletes archives past 30 only after the new archive verifies **and** the retained edge still verifies (one survivor is enough). A prune that deletes against an unverified edge discards the recovery point for logical corruption discovered later; it skips instead and the freshness monitor surfaces the corruption |
@@ -77,8 +76,8 @@ measured, not assumed: run the drill against a copy of the production-sized
 snapshot, record the elapsed time, and budget that figure plus the time to
 copy the archive from its volume. A portable archive cannot recover project
 inputs it never contained: canonical metadata, source, configuration and
-unreferenced binaries are outside it by design (see below), and a backup
-refuses to claim otherwise.
+binaries are outside it by design (see below), and a backup names the
+`metadata.paths` it left out.
 
 ## Backup schedule
 
@@ -155,22 +154,15 @@ a hypothesis.
 
 ## Recovering without this tool
 
-Archives are POSIX tar files containing flat members: the `coverage-<target>.toml` documents,
-any referenced original binaries (`originalDll`) the documents named, and `manifest.json`.
-They never carry a source tree (`sourceRoot`): a document naming one is a backup refusal,
-so an archive that exists was taken from a set with nothing to exclude. They also flatten
-referenced binaries: a document naming a `metadata.paths` value with a path separator
-(such as `sub/blob.bin`) is archived under its basename (`blob.bin`), and the restore
-places it at the snapshot root. Recreating the original subdirectory by hand is not
-required for `recoverage` readers (the server resolves `originalDll` beside the
-restored documents), but a consumer that opens the value at its original relative path
-must copy the flat member back into that subdirectory first. Extract into an
+Archives are POSIX tar files containing flat members: the `coverage-<target>.toml` documents
+and `manifest.json`. An archive an older release wrote may also hold the original binary a
+document named (`originalDll`), flattened to its basename. Extract into an
 offline snapshot directory. The manifest records each member’s size and
 SHA256; verify those digests before serving restored data.
 
 ## What is deliberately not covered
 
 Recoverage backup excludes canonical project metadata, source (including any
-`metadata.paths.sourceRoot` tree), reference binaries outside the snapshot directory,
+`metadata.paths.sourceRoot` tree), the original binary (`metadata.paths.originalDll`),
 configuration, build output, caches, and the ops filestore/workspace above.
 Back up those through their owning project or backend.

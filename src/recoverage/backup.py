@@ -7,32 +7,15 @@ only their exported facts and evidence, not the original source/binary inputs.
 Preserve old exported history through ``rebrew coverage import-history`` before
 retiring exports. Portable parse caches and process memos are derived data.
 
-A backup also refuses a snapshot set whose documents reference files the
-archive does not carry. A portable export names its original binary in
-``metadata.paths`` (``originalDll``); that input lives outside the
-``coverage-*.toml`` glob, so the glob alone would archive a dashboard that
-renders the map but cannot serve disassembly, with no signal until the
-restore. ``_referenced_files`` collects every referenced path that resolves
-inside the snapshot directory, and ``write_backup`` archives those files
-beside the documents (flat, name-sorted, deduplicated by name);
-``restore_backup`` puts them back with the same all-or-nothing staging. A
-referenced file outside the snapshot directory, or a name collision between
-a document and a referenced file, is a refusal rather than a silent omission:
-the missing piece is named, so the operator copies the input into the export
-or backs the project up through its owners instead of discovering the gap at
-restore time. Files no document references are not archived — archiving the
-whole directory would also carry stray files an operator left there, which a
-restore would then write back as if they were part of the export.
-
-``metadata.paths.sourceRoot`` is the one reference this module refuses
-outright rather than archives: it names a tree, not a file, and the archive
-format carries one flat member per name. Carrying the tree would need member
-names that are paths, which the restore's flat staging cannot hold without
-one member writing over another. So a document naming a ``sourceRoot`` is a
-backup refusal naming it, and the source tree is backed up through its
-owning project like every other input the archive excludes (see
-``docs/RECOVERY.md``); a restore of a portable archive never claims the
-source pane it did not carry.
+An archive carries the ``coverage-*.toml`` documents and nothing else. A
+document's ``metadata.paths`` (``originalDll``, ``sourceRoot``) name the
+project's binary and source tree as project-relative paths; rebrew copies
+neither into the export, and the server resolves them against the project
+(``server._find_dll_path``), so they are backed up through the project's own
+owners (``docs/RECOVERY.md``). :func:`write_backup` never opens them and
+reports each non-empty one in :attr:`BackupInfo.left_out`, which ``recoverage
+backup`` prints. An archive an older release wrote may still hold a referenced
+binary as a member; :func:`restore_backup` puts it back like any member.
 
 Four properties the format has, and why each is here:
 
@@ -75,7 +58,7 @@ import math
 import tarfile
 import threading
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path, PureWindowsPath
 lazy import hashlib
@@ -276,6 +259,9 @@ class BackupInfo:
     created: str
     members: tuple[tuple[str, int, str], ...]
     total_bytes: int
+    #: ``(document, metadata.paths key, path)`` the archive does not carry; set by
+    #: :func:`write_backup` only.
+    left_out: tuple[tuple[str, str, str], ...] = ()
 
 
 def _find_identical_archive(archive_dir: Path, members: list[tuple[str, bytes]]) -> Path | None:
@@ -610,12 +596,10 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
 def _metadata_paths(documents: list[tuple[str, bytes]]) -> list[tuple[str, dict[str, str]]]:
     """Every document's ``metadata.paths`` table, as stored.
 
-    Parsed with the same TOML reader the documents are read with, because a
-    document that does not parse cannot name a file this backup must carry
-    and is refused here rather than silently treated as referencing nothing:
-    a malformed document that verifies as bytes would otherwise archive
-    without the binary it needs. Non-string values are refused for the
-    same reason - the reader that serves them expects a path spelling.
+    A document that does not parse is refused rather than read as naming
+    nothing: the backup would archive it and report no project input left
+    out. Non-string values are refused for the same reason - the reader that
+    serves them expects a path spelling.
     """
     import tomllib
 
@@ -638,95 +622,17 @@ def _metadata_paths(documents: list[tuple[str, bytes]]) -> list[tuple[str, dict[
     return out
 
 
-def _referenced_paths(documents: list[tuple[str, bytes]]) -> list[str]:
-    """Every paths value a document names under its metadata table, as stored."""
-    return [
-        value for _name, paths in _metadata_paths(documents) for value in paths.values() if value
-    ]
+def _left_out(documents: list[tuple[str, bytes]]) -> tuple[tuple[str, str, str], ...]:
+    """``(document, key, path)`` for every non-empty ``metadata.paths`` value.
 
-
-def _source_root_refusal(documents: list[tuple[str, bytes]]) -> None:
-    """Refuse a document naming sourceRoot by key, even when absent/empty.
-
-    sourceRoot names a tree, not a file, and the flat archive cannot carry
-    it; a backup that archives around it would restore the map and silently
-    drop the source pane. The refusal names the exclusion, not "not present".
+    The project's binary and source tree, which the archive does not carry.
     """
-    for _name, paths in _metadata_paths(documents):
-        if "sourceRoot" in paths:
-            raise BackupError(
-                "referenced path 'sourceRoot' names a source tree, which the flat "
-                "archive cannot carry; back the source tree up through its owning "
-                "project instead of the portable snapshot"
-            )
-
-
-def _referenced_files(db_dir: Path, documents: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
-    """Referenced files inside the snapshot directory, as flat name/bytes pairs.
-
-    A referenced path is resolved against db_dir the way the portable
-    reader resolves it (leading slash stripped, then contained under the
-    snapshot directory). What resolves outside, does not exist, is a
-    directory or a symlink is a refusal naming the value: the archive must
-    not claim to carry what it does not. Two referenced files that spell
-    the same member name, or a referenced file whose name collides with a
-    coverage document, is also a refusal - the tar names members once and
-    the restore stages them flat, so a collision would silently keep one.
-
-    One value is refused by name before any of that: ``metadata.paths.
-    sourceRoot``. It names a directory tree, and the tar carries one flat
-    member per file name, so carrying the tree would need path-shaped
-    member names the restore cannot stage without collisions. Refusing it
-    here, rather than failing on ``is_file()`` with "not present", tells the
-    operator the source tree is excluded by design and belongs to the
-    project backup, instead of reading as a missing file they could copy in.
-    The check is on the paths table, not on the resolved tree, so even an
-    empty or absent ``sourceRoot`` refuses: a backup that archives around it
-    would restore the map and silently drop the source pane.
-    """
-    _source_root_refusal(documents)
-    found: dict[str, Path] = {}
-    for ref in _referenced_paths(documents):
-        if "\x00" in ref:
-            raise BackupError(f"referenced path {ref!r} carries a NUL byte")
-        # A portable export is a cross-platform document: a Windows-written
-        # one spells separators as "\\", which is a filename character on
-        # POSIX, so normalize before the host Path parses it (the same
-        # replace _contained_source_path and _stored_names_source apply).
-        relative = Path(ref.replace("\\", "/").removeprefix("/"))
-        if ".." in relative.parts or relative.is_absolute():
-            raise BackupError(
-                f"referenced path {ref!r} escapes the snapshot directory {db_dir}; "
-                "copy it into the export or back the project up through its owners"
-            )
-        candidate = db_dir / relative
-        if candidate.is_symlink():
-            raise BackupError(f"referenced file {candidate} is a symlink; refusing to follow it")
-        if not candidate.is_file():
-            raise BackupError(
-                f"referenced file {candidate} (from {ref!r}) is not present in the "
-                f"snapshot directory {db_dir}; the archive would restore without it"
-            )
-        key = _name_key(candidate.name)
-        if key in found:
-            raise BackupError(
-                f"referenced files {found[key]} and {candidate} share one name; "
-                "the archive names members once and cannot carry both"
-            )
-        found[key] = candidate
-    document_names = {_name_key(name) for name, _data in documents}
-    for name in found:
-        if name in document_names:
-            raise BackupError(
-                f"referenced file {name!r} collides with a coverage document of the same name"
-            )
-    out: list[tuple[str, bytes]] = []
-    for _key, path in sorted(found.items(), key=lambda item: item[1].name):
-        try:
-            out.append((path.name, path.read_bytes()))
-        except OSError as exc:
-            raise BackupError(f"cannot read referenced file {path}: {exc}") from exc
-    return out
+    return tuple(
+        (name, key, value)
+        for name, paths in _metadata_paths(documents)
+        for key, value in sorted(paths.items())
+        if value
+    )
 
 
 def _tar_bytes(members: list[tuple[str, bytes]], manifest: dict[str, Any]) -> bytes:
@@ -911,9 +817,9 @@ def _nothing_to_back_up(db_dir: Path) -> BackupError:
 
 
 def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
-    documents = _members(db_dir)
-    members = documents + _referenced_files(db_dir, documents)
-    if not documents:
+    members = _members(db_dir)
+    left_out = _left_out(members)
+    if not members:
         raise _nothing_to_back_up(db_dir)
     # Resolve the destination before writing anything, so a blank backup
     # directory fails before the archive is built.  One instant names both
@@ -938,7 +844,7 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     if stamped_default:
         found = _find_identical_archive(destination.parent, members)
         if found is not None:
-            return verify_backup(found)
+            return replace(verify_backup(found), left_out=left_out)
     try:
         _atomic_write(destination, blob)
     except BackupError:
@@ -951,7 +857,7 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                 f"cannot read existing backup {destination} to check a repeat: {exc}"
             ) from exc
         if identical:
-            return verify_backup(destination)
+            return replace(verify_backup(destination), left_out=left_out)
         raise
     except OSError as exc:
         raise BackupError(f"cannot write backup {destination}: {exc}") from exc
@@ -973,7 +879,7 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     # so a crash before the new one's directory entry is durable must not
     # have already discarded a previous good backup.
     _prune_old_archives(destination.parent)
-    return info
+    return replace(info, left_out=left_out)
 
 
 def _read_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:

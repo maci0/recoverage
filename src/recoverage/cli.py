@@ -238,19 +238,25 @@ def _write_error(kind: str, message: str, hint: str) -> None:
     sys.stderr.flush()
 
 
-def _archive_json(info: Any) -> str:
-    """The JSON rendering of a verified backup archive."""
-    return _dumps(
-        {
-            "path": str(info.path),
-            "created": info.created,
-            "bytes": info.total_bytes,
-            "members": [
-                {"name": name, "size": size, "sha256": digest}
-                for name, size, digest in info.members
-            ],
-        }
-    )
+def _archive_json(info: Any, *, left_out: bool = False) -> str:
+    """The JSON rendering of a verified backup archive.
+
+    *left_out* adds the project paths a just-written backup did not carry.
+    """
+    payload: dict[str, Any] = {
+        "path": str(info.path),
+        "created": info.created,
+        "bytes": info.total_bytes,
+        "members": [
+            {"name": name, "size": size, "sha256": digest} for name, size, digest in info.members
+        ],
+    }
+    if left_out:
+        payload["left_out"] = [
+            {"document": document, "key": key, "path": path}
+            for document, key, path in info.left_out
+        ]
+    return _dumps(payload)
 
 
 def _dumps(payload: Any) -> str:
@@ -2536,7 +2542,7 @@ def backup(
     except BackupError as exc:
         _fail(f"Error: {exc}", str(exc), 1, as_json)
     if as_json:
-        typer.echo(_archive_json(info))
+        typer.echo(_archive_json(info, left_out=True))
         return
     # The member name is a filename out of the portable snapshot directory and can
     # carry markup characters, so it goes through escape() like every other
@@ -2556,6 +2562,12 @@ def backup(
         fg=typer.colors.GREEN,
         err=True,
     )
+    if info.left_out:
+        from recoverage.server import _log_safe
+
+        # Document-derived text: a path can carry a line break.
+        lines = [f"  {_log_safe(' '.join(row))}" for row in info.left_out]
+        typer.echo("\n".join(["Left out (back these up with the project):", *lines]), err=True)
 
 
 @app.command()

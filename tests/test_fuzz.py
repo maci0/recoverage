@@ -7011,8 +7011,8 @@ class TestReportExportAndGate:
         )
 
 
-class TestReferencedPathsParse:
-    """`backup._referenced_paths` — a document that does not parse is a refusal."""
+class TestLeftOutPathsParse:
+    """`backup._left_out` — a document that does not parse is a refusal."""
 
     def test_a_document_that_does_not_parse_is_a_backup_error(self) -> None:
         from recoverage import backup
@@ -7033,15 +7033,15 @@ class TestReferencedPathsParse:
 
         def check(raw: bytes) -> None:
             try:
-                refs = backup._referenced_paths([("coverage-A.toml", raw)])
+                rows = backup._left_out([("coverage-A.toml", raw)])
             except backup.BackupError:
                 return
             except Exception as exc:  # the contract is BackupError only
                 raise AssertionError(f"{raw[:60]!r}: raised {type(exc).__name__}: {exc}") from exc
-            for ref in refs:
-                # _referenced_paths returns the path spellings as strings.
-                assert isinstance(ref, str), f"{raw[:60]!r}: non-text ref {ref!r}"
-                assert ref, f"{raw[:60]!r}: an empty ref was carried"
+            for _document, _key, path in rows:
+                # _left_out lists non-empty path spellings as strings.
+                assert isinstance(path, str), f"{raw[:60]!r}: non-text path {path!r}"
+                assert path, f"{raw[:60]!r}: an empty path was listed"
 
         _fuzz(
             seeds,

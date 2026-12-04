@@ -1113,102 +1113,100 @@ class TestRestoreBackup:
         assert load_all_coverage_from(db)
 
 
-class TestReferencedFiles:
-    """A portable export's referenced inputs travel with its backup."""
+class TestReferencedInputsStayWithTheProject:
+    """A portable backup carries the export, not the project's binary or sources.
 
-    def _write_with_binary(self, tmp_path: Path, binary_name: str = "game.exe") -> Path:
-        db = tmp_path / "db"
-        db.mkdir()
-        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": binary_name})
-        (db / binary_name).write_bytes(b"binary-bytes")
-        return db
+    rebrew writes `metadata.paths` as project-relative paths (`/original/<bin>`,
+    `/src`) and copies neither input into the export, so the binary and the
+    source tree belong to the project's own backup. The archive holds the
+    documents and names what it left out (D-engines10-722).
+    """
 
-    def test_referenced_binary_is_archived_and_restored(self, tmp_path: Path) -> None:
-        db = self._write_with_binary(tmp_path)
-        archive = tmp_path / "snap.tar"
-        info = write_backup(db, archive)
-        names = [name for name, _s, _d in info.members]
-        assert "game.exe" in names
-        (db / "game.exe").unlink()
-        document = next(db.glob("coverage-*.toml"))
-        document.write_bytes(b"stale")
-        written = restore_backup(archive, db, force=True)
-        names_written = [w.name for w in written]
-        assert "game.exe" in names_written
-        assert (db / "game.exe").read_bytes() == b"binary-bytes"
+    FIXTURES = Path(__file__).parent / "fixtures/coverage"
 
-    def test_missing_referenced_binary_is_a_refusal(self, tmp_path: Path) -> None:
+    def _rebrew_export(self, tmp_path: Path) -> Path:
+        """A real `rebrew coverage export` of a one-target ELF project."""
+        import shutil
+        import subprocess
+        import sys
+
+        project = tmp_path / "project"
+        (project / "original").mkdir(parents=True)
+        (project / "src").mkdir()
+        shutil.copyfile(self.FIXTURES / "comparison-reference.elf", project / "original/sample")
+        (project / "rebrew-project.toml").write_text(
+            '[project]\nname = "candidate"\ndefault_target = "sample"\nshared_dir = ""\n'
+            '[targets.sample]\nbinary = "original/sample"\nformat = "elf"\narch = "x86_64"\n'
+            'reversed_dir = "src"\nmodule = "SAMPLE"\n'
+            '[compiler]\nprofile = "gcc-14.2.0"\ncflags = "-O2"\nbase_cflags = "-c"\n',
+            encoding="utf-8",
+        )
+        rebrew = shutil.which("rebrew", path=str(Path(sys.executable).parent))
+        assert rebrew is not None, "the synced environment has no rebrew console script"
+        exports = tmp_path / "exports"
+        subprocess.run(
+            [rebrew, "coverage", "export", "--output", str(exports)],
+            cwd=project,
+            check=True,
+            capture_output=True,
+            timeout=120,
+        )
+        return exports
+
+    def test_a_real_rebrew_export_backs_up_and_names_what_it_left_out(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        exports = self._rebrew_export(tmp_path)
+        document = exports / "coverage-sample.toml"
+        assert 'originalDll = "/original/sample"' in document.read_text(encoding="utf-8")
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(exports))
+        out = tmp_path / "backups"
+
+        result = runner.invoke(app, ["backup", "--to", f"{out}/"])
+        assert result.exit_code == 0, result.output
+        text = result.output + str(result.stderr or "")
+        assert "Left out (back these up with the project):" in text
+        assert "coverage-sample.toml originalDll /original/sample" in text
+        assert "coverage-sample.toml sourceRoot /src" in text
+
+        result = runner.invoke(app, ["backup", "--json", "--to", f"{out}/"])
+        assert result.exit_code == 0, result.output
+        reply = json.loads(result.stdout)
+        assert [member["name"] for member in reply["members"]] == ["coverage-sample.toml"]
+        assert reply["left_out"] == [
+            {"document": "coverage-sample.toml", "key": "originalDll", "path": "/original/sample"},
+            {"document": "coverage-sample.toml", "key": "sourceRoot", "path": "/src"},
+        ]
+
+    def test_a_binary_inside_the_export_is_not_archived(self, tmp_path: Path) -> None:
         db = tmp_path / "db"
         db.mkdir()
         write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": "game.exe"})
-        with pytest.raises(BackupError, match="not present"):
-            write_backup(db, tmp_path / "snap.tar")
-
-    def test_referenced_path_escaping_the_snapshot_is_a_refusal(self, tmp_path: Path) -> None:
-        db = tmp_path / "db"
-        db.mkdir()
-
-        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": "../game.exe"})
-        with pytest.raises(BackupError, match="escapes the snapshot directory"):
-            write_backup(db, tmp_path / "snap.tar")
-
-    def test_backslash_ref_from_a_windows_written_export_is_archived(self, tmp_path: Path) -> None:
-        # Portable exports are cross-platform documents: a Windows writer
-        # spells separators as "\\", which POSIX Path would read as one
-        # flat filename. Backup must fold it to "/" like the source-root
-        # reader does, or it refuses a binary that is present.
-        db = tmp_path / "db"
-        (db / "binaries").mkdir(parents=True)
-        (db / "binaries" / "game.exe").write_bytes(b"binary-bytes")
-        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": "binaries\\game.exe"})
-        archive = tmp_path / "snap.tar"
-        info = write_backup(db, archive)
-        assert "game.exe" in [name for name, _s, _d in info.members]
-
-    def test_backslash_traversal_ref_is_an_escape_refusal(self, tmp_path: Path) -> None:
-        db = tmp_path / "db"
-        db.mkdir()
-        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": "..\\game.exe"})
-        with pytest.raises(BackupError, match="escapes the snapshot directory"):
-            write_backup(db, tmp_path / "snap.tar")
-
-    def test_a_source_root_tree_is_refused_by_name_not_as_a_missing_file(
-        self, tmp_path: Path
-    ) -> None:
-        # sourceRoot names a tree, which the flat archive cannot carry. The
-        # refusal names the exclusion (back the tree up through its project)
-        # rather than "not present", which would read as a file to copy in.
-        db = tmp_path / "db"
-        (db / "src").mkdir(parents=True)
-        (db / "src" / "a.c").write_text("int x;\n")
-        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"sourceRoot": "src"})
-        with pytest.raises(BackupError, match="source tree"):
-            write_backup(db, tmp_path / "snap.tar")
-
-    def test_a_source_root_refuses_even_when_absent(self, tmp_path: Path) -> None:
-        # A backup that archives around an absent sourceRoot would restore
-        # the map and silently drop the source pane, so the key alone refuses.
-        db = tmp_path / "db"
-        db.mkdir()
-        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"sourceRoot": "src"})
-        with pytest.raises(BackupError, match="source tree"):
-            write_backup(db, tmp_path / "snap.tar")
-
-    def test_an_original_dll_alongside_a_source_root_still_refuses(self, tmp_path: Path) -> None:
-        # The binary is the one reference the archive carries; a document
-        # naming both still refuses on the tree, and writes no archive.
-        db = tmp_path / "db"
-        db.mkdir()
         (db / "game.exe").write_bytes(b"binary-bytes")
-        write_coverage(
-            db,
-            "FAKEDLL",
-            {},
-            functions=[],
-            paths={"originalDll": "game.exe", "sourceRoot": "src"},
-        )
+        info = write_backup(db, tmp_path / "snap.tar")
+        assert [name for name, _s, _d in info.members] == ["coverage-FAKEDLL.toml"]
+        assert info.left_out == (("coverage-FAKEDLL.toml", "originalDll", "game.exe"),)
+
+    def test_a_reference_outside_the_export_is_not_read(self, tmp_path: Path) -> None:
+        """A path the archive does not carry is never opened, so it cannot escape."""
+        db = tmp_path / "db"
+        db.mkdir()
+        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": "../game.exe"})
+        info = write_backup(db, tmp_path / "snap.tar")
+        assert info.left_out == (("coverage-FAKEDLL.toml", "originalDll", "../game.exe"),)
+
+    def test_an_empty_path_is_not_listed(self, tmp_path: Path) -> None:
+        db = tmp_path / "db"
+        db.mkdir()
+        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": "", "sourceRoot": ""})
+        assert write_backup(db, tmp_path / "snap.tar").left_out == ()
+
+    def test_a_document_whose_paths_do_not_parse_is_refused(self, tmp_path: Path) -> None:
+        db = tmp_path / "db"
+        db.mkdir()
+        (db / "coverage-FAKEDLL.toml").write_bytes(b"[metadata]\npaths = 1\n")
         archive = tmp_path / "snap.tar"
-        with pytest.raises(BackupError, match="source tree"):
+        with pytest.raises(BackupError, match="metadata paths is not a table"):
             write_backup(db, archive)
         assert not archive.exists()
 

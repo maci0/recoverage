@@ -13,6 +13,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Bundle Rebrew 6.105.0 (was 6.101.0). This raises the Rebrew floor to 6.105.0.
+- `recoverage backup` archives the `coverage-*.toml` documents only and names the project paths it left out (`metadata.paths` `originalDll` and `sourceRoot`; `Left out` lines on stderr, `left_out` in `--json`). It refused every real `rebrew coverage export`, which always writes `sourceRoot`, and archived a binary from the snapshot directory that the server, which resolves `originalDll` against the project, never served. Back the binary and the sources up through the project.
 
 ### Deprecated
 

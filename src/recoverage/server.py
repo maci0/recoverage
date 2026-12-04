@@ -2345,8 +2345,7 @@ def _find_dll_path(target: str) -> Path | None:
                     extra=request_log_fields(404, target=_log_safe(target)),
                 )
                 return None
-            # Same cross-platform normalization as backup._referenced_files:
-            # a Windows-written portable ref spells "\\", a filename
+            # A Windows-written portable ref spells "\\", a filename
             # character on POSIX, so fold it to "/" before Path parses it.
             relative = Path(binary.replace("\\", "/").removeprefix("/"))
             if not is_plain_relative(relative):
