@@ -592,6 +592,15 @@ def unreadable(db_dir: Path) -> tuple[tuple[str, str, str], ...]:
     return snapshot_set(db_dir)[1]
 
 
+def refused(db_dir: Path) -> frozenset[str]:
+    """Live targets whose failure is a source the person can correct (rebrew ``SourceRefusal``).
+
+    Empty for portable exports: an unreadable document is not a request's to fix.
+    """
+    project = _project_view(db_dir)
+    return project.refused if project is not None else frozenset()
+
+
 def versions(db_dir: Path) -> tuple[tuple[str, str, int], ...]:
     """``(name, version, size)`` for every document in *db_dir*, name-sorted.
 

@@ -506,7 +506,8 @@ A request is refused, with a JSON `{"error", "code", "detail", "status"}` on std
 exit 2, when it is not JSON, repeats a key, names an unknown field, misses a required one, or
 names an op that does not exist. The `code` is the machine-readable key, matching
 the HTTP envelope shape: 400 `invalid-request` (malformed or out-of-workspace
-request), 404 `unknown-op`, `target-not-found` or `coverage-not-found`, 409
+request, or a target source rebrew refuses to read for coverage, named by file and
+line), 404 `unknown-op`, `target-not-found` or `coverage-not-found`, 409
 `coverage-input-invalid` (a retained scoring call whose envelope is missing or no
 longer matches the staged inputs), 413 `invalid-request`, and 500 `engine-error`
 (a failure the worker logs and answers with a fixed detail). A refusal from rebrew's

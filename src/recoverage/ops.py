@@ -425,7 +425,7 @@ def _resolve_target(root: Path, sha256: str) -> str:
 
 def _target_snapshot(root: Path, target: str) -> Any:
     """Load one target, or refuse with the reason it is missing."""
-    from recoverage.documents import load_all, relative_text, unreadable
+    from recoverage.documents import load_all, refused, relative_text, unreadable
 
     # Inside an op the request's project is authoritative: RECOVERAGE_SNAPSHOTS
     # selects the dashboard's portable exports, not this call's project.
@@ -442,6 +442,12 @@ def _target_snapshot(root: Path, target: str) -> Any:
     if snapshot is None:
         for _name, failed_target, reason in failures:
             if failed_target == target:
+                with project_override(root):
+                    correctable = target in refused(root)
+                if correctable:
+                    # rebrew's project_report answers the same view this way: the
+                    # reason names the file and line the person can fix.
+                    raise InvalidRequestError(f"a source cannot be read for coverage: {reason}")
                 raise OpsError(
                     f"coverage document for target {target} is unreadable: {reason}",
                     code=ENGINE_ERROR,
