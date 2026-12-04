@@ -93,7 +93,7 @@ _SECURITY_LOCK = threading.Lock()
 
 # (CORS enabled, allowlist, token, Host allowlist).  ONE immutable tuple,
 # replaced by a single assignment under ``_SECURITY_LOCK``, so a reader
-# taking the four separately (``CORS_ENABLED`` then the allowlist then the
+# taking the four separately (CORS on, then the allowlist, then the
 # token) cannot act on a torn configuration — CORS on with the previous
 # allowlist, or a token from one configuration with another's Host
 # allowlist.  ``configure_security`` is also the public WSGI-mount entry
@@ -110,14 +110,9 @@ def _security_snapshot() -> tuple[bool, tuple[str, ...], str, frozenset[str] | N
     """The current (CORS enabled, origins, token, allowed hosts) as one tuple.
 
     The origins and hosts are immutable tuples/frozensets, so a snapshot can
-    never be mutated by a later ``configure_security``.  Direct assignments
-    to the compatibility names (``CORS_ENABLED = ...``) are reconciled here:
-    a host or test that writes the old names is treated as configuring, and
-    the snapshot is republished from them so a reader never acts on a torn
-    configuration.
+    never be mutated by a later ``configure_security``.
     """
     with _SECURITY_LOCK:
-        _reconcile_compat_names_locked()
         return _SECURITY_POLICY
 
 
@@ -134,38 +129,6 @@ def cors_allowed_origins() -> tuple[str, ...]:
 def allowed_hosts() -> frozenset[str] | None:
     """The Host allowlist, read under the security lock."""
     return _security_snapshot()[3]
-
-
-# Compatibility views for the module-level policy names tests and WSGI hosts
-# read.  The authoritative state is the immutable ``_SECURITY_POLICY`` tuple
-# above; ``configure_security`` republishes these on every call so a host
-# reading the names sees the current configuration.  Deprecated, removed at the
-# next major: a write to them skips ``configure_security``'s validation.
-CORS_ENABLED: bool = False
-CORS_ALLOWED_ORIGINS: list[str] = []
-ALLOWED_HOSTS: set[str] | None = None
-_AUTH_TOKEN: str = ""
-_COMPAT_POLICY: tuple[bool, tuple[str, ...], str, frozenset[str] | None] | None = None
-
-
-def _reconcile_compat_names_locked() -> None:
-    """Republish ``_SECURITY_POLICY`` from the compatibility names if they changed.
-
-    A direct assignment (``srv.CORS_ENABLED = True``) is treated as a
-    configuration.  The caller holds ``_SECURITY_LOCK``; ``configure_security``
-    sets both the tuple and the names together, so the names and the tuple
-    agree and this is a no-op for it.
-    """
-    global _SECURITY_POLICY, _COMPAT_POLICY
-    compat: tuple[bool, tuple[str, ...], str, frozenset[str] | None] = (
-        CORS_ENABLED,
-        tuple(CORS_ALLOWED_ORIGINS),
-        _AUTH_TOKEN,
-        None if ALLOWED_HOSTS is None else frozenset(ALLOWED_HOSTS),
-    )
-    if compat != _COMPAT_POLICY:
-        _SECURITY_POLICY = compat
-        _COMPAT_POLICY = compat
 
 
 # Loopback hostnames, ONE definition shared by the CLI's --bind guard, the
@@ -244,8 +207,7 @@ def configure_security(
                 "browser could send (scheme://host[:port])"
             )
         normalized.append(candidate)
-    global _SECURITY_POLICY, _COMPAT_POLICY, CORS_ENABLED
-    global CORS_ALLOWED_ORIGINS, ALLOWED_HOSTS, _AUTH_TOKEN
+    global _SECURITY_POLICY
     # Only normalized origins reach storage: an unparsable stored value
     # would match every unparsable request Origin and echo itself back as
     # an allow-origin.  The four are published as one tuple so a reader
@@ -258,11 +220,6 @@ def configure_security(
     )
     with _SECURITY_LOCK:
         _SECURITY_POLICY = policy
-        _COMPAT_POLICY = policy
-        CORS_ENABLED = cors_enabled
-        CORS_ALLOWED_ORIGINS = list(normalized)
-        ALLOWED_HOSTS = None if allowed_hosts is None else set(allowed_hosts)
-        _AUTH_TOKEN = auth_token
 
 
 # The settings the process started with, exactly as ``config.active_config``

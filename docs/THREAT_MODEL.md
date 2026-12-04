@@ -424,7 +424,7 @@ Network (all on the single Bottle app, all threaded):
   `_SECURITY_POLICY` tuple published under `_SECURITY_LOCK` and read through
   `_security_snapshot` (`src/recoverage/server.py`), with `cors_enabled` and
   `allowed_hosts` as functions over that snapshot, and its DEFAULTS are off in every direction: no token,
-  no CORS, and `ALLOWED_HOSTS is None`, which is no `Host` validation at all. A host
+  no CORS, and no `Host` allowlist (`allowed_hosts()` is None), which is no `Host` validation at all. A host
   that mounts the app and omits the call serves the whole project to every peer that can
   reach it, because `cli._remote_bind_gate` (`src/recoverage/cli.py`), risk 1's only control
   between a bind address and a published project, goes with the call. The admission cap

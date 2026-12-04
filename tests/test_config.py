@@ -719,7 +719,7 @@ class TestConfigureSecurityValidatesLikeTheCli:
             cors_allowed_origins=["http://localhost:5173"],
             auth_token="s3cret-0123456789abcdef0123456789",
         )
-        assert server.CORS_ALLOWED_ORIGINS == ["http://localhost:5173"]
+        assert server.cors_allowed_origins() == ("http://localhost:5173",)
         assert server._auth_token_matches("s3cret-0123456789abcdef0123456789")
 
 

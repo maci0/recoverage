@@ -57,7 +57,7 @@ def _clean_startup_policy() -> None:
     drives `serve` (the CLI suite does) leaves the process-wide CORS flag, the
     origin allowlist, the bearer token and the Host allowlist installed for the
     rest of the session.  The leak is silent in file order and fatal in any
-    other: with a loopback `ALLOWED_HOSTS` left over, the regen origin
+    other: with a loopback Host allowlist left over, the regen origin
     validation's `Host: box:80` case answers 400 where it means to answer 202.
     `configure_security` with no arguments IS the default state, so one call
     resets all four through the module's own entry point.
@@ -65,6 +65,21 @@ def _clean_startup_policy() -> None:
     from recoverage import server
 
     server.configure_security()
+
+
+def security_policy(
+    *,
+    cors: bool = False,
+    origins: tuple[str, ...] = (),
+    token: str = "",
+    hosts: frozenset[str] | None = None,
+) -> tuple[bool, tuple[str, ...], str, frozenset[str] | None]:
+    """A `server._SECURITY_POLICY` value, for a test that installs one unvalidated.
+
+    `configure_security` refuses a short or malformed token; a test of the
+    comparison itself needs one, so it sets the tuple with monkeypatch.
+    """
+    return (cors, origins, token, hosts)
 
 
 @pytest.fixture(autouse=True)

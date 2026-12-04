@@ -1896,7 +1896,7 @@ class TestServeInstallsTheResolvedOriginList:
             tmp_path,
         )
         assert reported == "http://localhost:5173"
-        assert server.CORS_ALLOWED_ORIGINS == ["http://localhost:5173"]
+        assert server.cors_allowed_origins() == ("http://localhost:5173",)
 
 
 class TestServePortRange:
@@ -2340,12 +2340,12 @@ class TestServeServerWiring:
             ["serve", "--no-open", "--port", "8123", "--cors", "--cors-origin", "http://A.test:80"],
         )
         assert result.exit_code == 0, result.output
-        assert server_mod.CORS_ENABLED is True
+        assert server_mod.cors_enabled() is True
         # The stored entry is compared as a request's Origin is normalized, so
         # it must be the normalized spelling of what the operator wrote: the
         # raw flag spelled `http://A.test:80` matches no request at all, and a
         # browser's Origin for that page is `http://a.test`.
-        assert server_mod.CORS_ALLOWED_ORIGINS == ["http://a.test"]
+        assert server_mod.cors_allowed_origins() == ("http://a.test",)
 
     @pytest.mark.parametrize(
         ("flag", "environment", "expected"),
@@ -2381,7 +2381,7 @@ class TestServeServerWiring:
             monkeypatch.setenv("RECOVERAGE_CORS_ORIGIN", environment)
         result = runner.invoke(app, ["serve", "--no-open", "--port", "8123", *flag])
         assert result.exit_code == 0, result.output
-        assert expected == srv.CORS_ALLOWED_ORIGINS
+        assert expected == list(srv.cors_allowed_origins())
 
     @pytest.mark.parametrize(
         "error", [TimeoutError("timed out"), ConnectionResetError("peer gone")]

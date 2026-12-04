@@ -66,6 +66,7 @@ from conftest import (
     get_first_target,
     path_the_filesystem_holds,
     require_target,
+    security_policy,
     wsgi_get,
     wsgi_post,
     wsgi_request,
@@ -248,7 +249,9 @@ class TestRegenOriginValidation:
         """
         import recoverage.server as server_mod
 
-        monkeypatch.setattr(server_mod, "_AUTH_TOKEN", "unit-test-token")
+        monkeypatch.setattr(
+            server_mod, "_SECURITY_POLICY", security_policy(token="unit-test-token")
+        )
         auth = {"Authorization": "Bearer unit-test-token"}
 
         status, headers, body = wsgi_request(
@@ -3937,7 +3940,9 @@ class TestErrorResponseShape:
         finally:
             api._REGEN_LOCK.release()
 
-        monkeypatch.setattr(server_mod, "_AUTH_TOKEN", "unit-test-token")
+        monkeypatch.setattr(
+            server_mod, "_SECURITY_POLICY", security_policy(token="unit-test-token")
+        )
         bad = {"Authorization": "Bearer wrong", "Accept": "application/json"}
         try:
             for _ in range(server_mod._AUTH_FAIL_MAX):
@@ -4008,7 +4013,7 @@ class TestHostHeaderValidation:
     def _set_allowed(self, value: set[str] | None) -> None:
         import recoverage.server as srv
 
-        srv.ALLOWED_HOSTS = value
+        srv._SECURITY_POLICY = security_policy(hosts=None if value is None else frozenset(value))
 
     def teardown_method(self) -> None:
         self._set_allowed(None)
@@ -4068,7 +4073,7 @@ class TestHostHeaderValidation:
                 assert "\n" not in message
 
     def test_no_validation_when_remote_bind(self) -> None:
-        # --allow-remote binds leave ALLOWED_HOSTS None → any Host passes.
+        # --allow-remote binds leave the Host allowlist None → any Host passes.
         self._set_allowed(None)
         status, _, _ = wsgi_get("/api/health", headers={"Host": "anything.example.com"})
         assert status.startswith("200")
@@ -4080,14 +4085,12 @@ class TestCorsOriginAllowlist:
     def _enable(self, origins: list[str]) -> None:
         import recoverage.server as srv
 
-        srv.CORS_ENABLED = True
-        srv.CORS_ALLOWED_ORIGINS = origins
+        srv._SECURITY_POLICY = security_policy(cors=True, origins=tuple(origins))
 
     def teardown_method(self) -> None:
         import recoverage.server as srv
 
-        srv.CORS_ENABLED = False
-        srv.CORS_ALLOWED_ORIGINS = []
+        srv.configure_security()
 
     def test_allowed_origin_echoed(self) -> None:
         # Origins are matched at scheme://host[:port] granularity, not hostname.
@@ -4202,9 +4205,7 @@ class TestCorsOriginAllowlist:
     def test_preflight_without_cors_flag_has_no_cors_headers(self) -> None:
         """Without --cors the OPTIONS route still exists (no 405) but leaks
         no Access-Control-* headers at all."""
-        import recoverage.server as srv
-
-        srv.CORS_ENABLED = False
+        # The autouse policy reset leaves CORS off.
         status, headers, _ = wsgi_request("OPTIONS", "/api/health")
         assert status.startswith("200")
         assert not any(k.startswith("Access-Control") for k in headers)

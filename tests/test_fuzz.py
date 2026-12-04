@@ -94,6 +94,7 @@ from conftest import (
     decode_body,
     get_first_target,
     path_the_filesystem_holds,
+    security_policy,
     wsgi_request,
 )
 from coverage_fixture import (
@@ -1456,7 +1457,7 @@ class TestOriginNormalization:
         Origin that merely LOOKS like the allowed one (suffix, userinfo,
         prefix) must come back without ``Access-Control-Allow-Origin``.
         """
-        restore = (srv.CORS_ENABLED, list(srv.CORS_ALLOWED_ORIGINS))
+        restore = srv._security_snapshot()
         srv.configure_security(cors_enabled=True, cors_allowed_origins=[_ALLOWED_ORIGIN])
         try:
 
@@ -1488,7 +1489,7 @@ class TestOriginNormalization:
                 label="TestOriginNormalization.test_allowlisted_origin_is_never_echoed_to_another",
             )
         finally:
-            srv.configure_security(cors_enabled=restore[0], cors_allowed_origins=restore[1])
+            srv._SECURITY_POLICY = restore
 
 
 class TestPeerAddressClassification:
@@ -1892,7 +1893,7 @@ class TestAuthCredentialPresentation:
 
     @pytest.fixture(autouse=True)
     def _token_gate(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", _AUTH_TOKEN)
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token=_AUTH_TOKEN))
         yield
         srv._clear_auth_failures(WSGI_PEER)
 

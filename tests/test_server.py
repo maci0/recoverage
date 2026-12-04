@@ -56,7 +56,13 @@ from urllib.parse import parse_qs, quote
 import brotli
 import pytest
 import zstandard as zstd
-from conftest import HAS_DB, SYNTHETIC_DB_DIR, WSGI_PEER, path_the_filesystem_holds
+from conftest import (
+    HAS_DB,
+    SYNTHETIC_DB_DIR,
+    WSGI_PEER,
+    path_the_filesystem_holds,
+    security_policy,
+)
 from coverage_fixture import TOML_VERSION, cell, coverage_dir, known_cell_states, write_coverage
 from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, load_coverage_from
 
@@ -1739,20 +1745,20 @@ class TestAuthTokenMatches:
     def test_correct_token_accepted(self, monkeypatch: Any) -> None:
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "hunter2")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token="hunter2"))
         assert srv._auth_token_matches("hunter2") is True
 
     def test_wrong_token_rejected(self, monkeypatch: Any) -> None:
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "hunter2")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token="hunter2"))
         assert srv._auth_token_matches("hunter3") is False
 
     def test_empty_config_token_never_matches(self, monkeypatch: Any) -> None:
         """No --token configured means the helper must not authenticate."""
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token=""))
         assert srv._auth_token_matches("") is False
 
     def test_surrogate_credential_is_a_mismatch_not_a_crash(self, monkeypatch: Any) -> None:
@@ -1764,14 +1770,14 @@ class TestAuthTokenMatches:
         """
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "hunter2")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token="hunter2"))
         assert srv._auth_token_matches("hunter\udcff") is False
 
     def test_surrogate_token_matches_its_own_byte(self, monkeypatch: Any) -> None:
         """A configured token holding a non-UTF-8 byte matches that byte."""
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "hunter\udcff")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token="hunter\udcff"))
         assert srv._auth_token_matches("hunter\udcff") is True
         assert srv._auth_token_matches("hunterÿ") is False
 
@@ -1783,7 +1789,7 @@ class TestTokenAuthEndpoint:
     def _token(self, monkeypatch: Any) -> None:
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "unit-test-token")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token="unit-test-token"))
         yield
         srv._clear_auth_failures(WSGI_PEER)
 
@@ -1972,21 +1978,18 @@ class TestTokenAuthEndpoint:
         assert "recoverage_token=" in cookie
         assert "HttpOnly" in cookie
 
-    def test_potato_without_a_token_sets_no_cookie(self) -> None:
+    def test_potato_without_a_token_sets_no_cookie(self, monkeypatch: Any) -> None:
         """Cookie-setting is a no-op on an unauthenticated request, so a
         browser that visits /potato with no --token in play never gets one."""
         from conftest import wsgi_get
 
         import recoverage.server as srv
 
-        original = srv._AUTH_TOKEN
-        srv._AUTH_TOKEN = ""
-        try:
-            status, headers, _ = wsgi_get("/potato?target=FAKEDLL&token=anything")
-            assert status.startswith("200")
-            assert "Set-Cookie" not in headers
-        finally:
-            srv._AUTH_TOKEN = original
+        # The class fixture installs a token; this test runs without one.
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy())
+        status, headers, _ = wsgi_get("/potato?target=FAKEDLL&token=anything")
+        assert status.startswith("200")
+        assert "Set-Cookie" not in headers
 
 
 def _concrete_path(rule: str) -> str:
@@ -2022,7 +2025,7 @@ class TestEveryRouteIsBehindTheTokenGate:
     def _token(self, monkeypatch: Any) -> None:
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "unit-test-token")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token="unit-test-token"))
         yield
         srv._clear_auth_failures(WSGI_PEER)
 
@@ -2158,9 +2161,11 @@ class TestCorsPreflightBypassesTheTokenGate:
     def _cors(self, monkeypatch: Any) -> None:
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "unit-test-token")
-        monkeypatch.setattr(srv, "CORS_ENABLED", True)
-        monkeypatch.setattr(srv, "CORS_ALLOWED_ORIGINS", ["http://localhost:5173"])
+        monkeypatch.setattr(
+            srv,
+            "_SECURITY_POLICY",
+            security_policy(cors=True, origins=("http://localhost:5173",), token="unit-test-token"),
+        )
         yield
         srv._clear_auth_failures(WSGI_PEER)
 
@@ -2260,7 +2265,7 @@ class TestAuthFailureLimiter:
 
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "tok")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token="tok"))
         try:
             for _ in range(srv._AUTH_FAIL_MAX):
                 srv._auth_throttle(WSGI_PEER, time.monotonic(), reserve_slot=True)
@@ -2895,7 +2900,7 @@ class TestTransportSecurityFollowsTheConnection:
     def _token(self, monkeypatch: Any) -> None:
         import recoverage.server as srv
 
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "unit-test-token")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token="unit-test-token"))
         yield
         srv._clear_auth_failures(WSGI_PEER)
 
@@ -7021,7 +7026,7 @@ class TestClockSeam:
             return api._json_ok({"ok": True})
 
         monkeypatch.setattr(api, "_do_regen", run)
-        monkeypatch.setattr(srv, "_AUTH_TOKEN", "tok")
+        monkeypatch.setattr(srv, "_SECURITY_POLICY", security_policy(token="tok"))
         api._REGEN_COMPLETED_KEYS.clear()
 
         def post(**extra: str) -> tuple[str, dict[str, str], bytes]:

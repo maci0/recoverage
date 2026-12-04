@@ -58,16 +58,19 @@ every command that reads the environment), and
 Do: generate a longer token, for example `openssl rand -hex 32`, and run
 `recoverage config` before restarting.
 
-### Deprecated: the module-level security names
+### The module-level security names are removed
 
-Before and now: a WSGI host can configure the mounted app by assigning
+Before: a WSGI host could configure the mounted app by assigning
 `recoverage.server.CORS_ENABLED`, `CORS_ALLOWED_ORIGINS`, `ALLOWED_HOSTS` or
-`_AUTH_TOKEN`. Such a write skips the origin normalization and token
-validation `server.configure_security` applies.
+`_AUTH_TOKEN`, skipping the origin normalization and token validation
+`server.configure_security` applies.
 
-Next major: the names are removed.
+After: the names do not exist; importing one raises `ImportError`, and an
+assignment configures nothing.
 
-Do: configure a mounted app with `server.configure_security(...)` only.
+Do: configure a mounted app with `server.configure_security(...)`, and read
+the policy with `server.cors_enabled()`, `server.cors_allowed_origins()` and
+`server.allowed_hosts()`.
 
 ## [9.0.0]
 

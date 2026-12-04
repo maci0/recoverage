@@ -17,7 +17,7 @@ from typing import ClassVar
 from unittest.mock import patch
 
 import pytest
-from conftest import wsgi_get, wsgi_request
+from conftest import security_policy, wsgi_get, wsgi_request
 
 from recoverage import api as _api
 from recoverage import clock, metrics, server
@@ -430,7 +430,7 @@ class TestAuthCounters:
 
     @pytest.fixture(autouse=True)
     def _token(self, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-        monkeypatch.setattr(server, "_AUTH_TOKEN", "unit-test-token")
+        monkeypatch.setattr(server, "_SECURITY_POLICY", security_policy(token="unit-test-token"))
         metrics.AUTH.reset()
         # The connection cap is a lifetime refusal counter that feeds the
         # status, and an earlier test's refusals would hold this one at

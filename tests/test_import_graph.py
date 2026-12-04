@@ -274,17 +274,8 @@ def test_an_unconfigured_mount_is_the_documented_posture() -> None:
     posture. If the defaults ever tighten, this fails and the prose is what has
     to change — an app whose default silently became remote-safe would not be
     wrong, but the paragraph would be.
-
-    The three globals are saved and put back rather than left behind: they are
-    process-wide state every other test in the suite reads.
     """
-    names = ("ALLOWED_HOSTS", "CORS_ENABLED", "CORS_ALLOWED_ORIGINS")
-    saved = {name: getattr(server, name) for name in names}
-    try:
-        server.configure_security()
-        assert server.ALLOWED_HOSTS is None, "an unset Host allowlist means no Host validation"
-        assert server.CORS_ENABLED is False
-        assert server.CORS_ALLOWED_ORIGINS == []
-    finally:
-        for name, value in saved.items():
-            setattr(server, name, value)
+    server.configure_security()
+    assert server.allowed_hosts() is None, "an unset Host allowlist means no Host validation"
+    assert server.cors_enabled() is False
+    assert server.cors_allowed_origins() == ()
