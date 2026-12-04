@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [10.0.0] - 2026-12-04
+
 ### Breaking
 
 - `summary` in `/api/targets/<target>/stats`, `/data` and the ops `coverage_map`/`coverage_gate` `stats` holds the `.text` figures only. It also carried one entry per non-`.text` section under the section's name, and a section named like a summary key (`coveredBytes`, `textSize`) replaced that figure with an object: `/stats` served it and Potato Mode answered 500. Read a section's figures from `sections[<name>]`.

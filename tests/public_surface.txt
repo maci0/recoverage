@@ -116,14 +116,11 @@ recoverage.potato::clear_cells_cache
 recoverage.potato::handle_potato
 recoverage.potato::render_potato
 recoverage.regen::run_regen
-recoverage.server::ALLOWED_HOSTS
 recoverage.server::AUTH_COOKIE_NAME
 recoverage.server::BROTLI_DYNAMIC_QUALITY
 recoverage.server::BROTLI_STATIC_QUALITY
 recoverage.server::CACHE_NO_STORE
 recoverage.server::CACHE_REVALIDATE
-recoverage.server::CORS_ALLOWED_ORIGINS
-recoverage.server::CORS_ENABLED
 recoverage.server::DATA_MARKER_TYPES
 recoverage.server::DLL_DATA
 recoverage.server::DLL_LOCK

@@ -32,7 +32,7 @@ recoverage config --json   # the same object, for a script to diff
 So a deployment that upgrades onto a raised floor finds out here rather than at
 the next restart.
 
-## [Unreleased]
+## [10.0.0]
 
 ### `summary` holds the `.text` figures only
 
