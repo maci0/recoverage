@@ -53,8 +53,8 @@ export type SectionStats = CellBucket & {
   size_bytes: number;
 };
 
-/** The `.text` grid block of `/stats`'s `summary`, plus one entry per non-`.text`
- * section keyed by the section name (`server._section_summary`). */
+/** `/stats`'s `summary`: the `.text` grid figures (`server._summary`). Per-section
+ * figures are `sections`. */
 export type SummaryBlock = {
   totalFunctions: number;
   matchedFunctions: number;
@@ -70,28 +70,9 @@ export type SummaryBlock = {
   textSize: number;
 };
 
-export type SectionSummary = {
-  exactMatches: number;
-  relocMatches: number;
-  nearMatchCount: number;
-  stubCount: number;
-  paddingCount: number;
-  exactBytes: number;
-  relocBytes: number;
-  nearMatchBytes: number;
-  stubBytes: number;
-  paddingBytes: number;
-  otherBytes: number;
-  coveredBytes: number;
-  totalFunctions: number;
-  size: number | null;
-};
-
 export type StatsPayload = {
   target: string;
-  /** The fixed keys, and one `SectionSummary` per non-`.text` section, named
-   * by the section. */
-  summary: SummaryBlock & Record<string, number | SectionSummary>;
+  summary: SummaryBlock;
   sections: Record<string, SectionStats>;
   /** Function counts by rebrew's status vocabulary (`server._section_stats`),
    * which is the same vocabulary `?status=` filters on. */

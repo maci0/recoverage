@@ -1739,7 +1739,7 @@ def _bucket_row(section: Any) -> dict[str, Any]:
 
 
 def _section_summary(section: Any) -> dict[str, Any]:
-    """One section's entry in the ``summary`` blob :func:`_summary` rebuilds.
+    """One non-``.text`` section's figures, in the keys of :func:`_summary`, for Potato.
 
     Rebuilt rather than read, because the TOML format stores facts: every field
     here is a count or a byte sum over the section's own cells, which is
@@ -1788,11 +1788,11 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
     """The ``summary`` blob, rebuilt from the snapshot.
 
     The TOML writer stores the facts and drops the blob, because every number
-    in it is a pure function of the cells and functions beside it.  The top
-    level is the grid summary (the
-    ``.text`` fallback the SPA and Potato read) and the section entries are
-    :func:`_section_summary`, so a client sees the keys and the values it always
-    did.
+    in it is a pure function of the cells and functions beside it.  It holds
+    the ``.text`` grid figures only: section names come from the binary, so an
+    entry per section under its own name could collide with a key here
+    (D-engines10-701).  Per-section figures are ``/stats`` ``sections``; Potato
+    builds :func:`_section_summary` for the section it draws.
 
     The `.text` byte figures are read off the section rather than recomputed
     here: ``Section.__post_init__`` already folds the cells into ``buckets`` and
@@ -1817,7 +1817,7 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
         text_buckets: Mapping[str, int] = text.buckets if text is not None else {}
         covered = text.covered_bytes if text is not None else 0
         matched = sum(count for status, count in by_status.items() if status in MATCHED_STATUSES)
-        summary: dict[str, Any] = {
+        return {
             "totalFunctions": stats["total"],
             "matchedFunctions": matched,
             "exactMatches": by_status.get("EXACT", 0),
@@ -1831,10 +1831,6 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
             "coveragePercent": coverage_pct(covered, text_size),
             "textSize": text_size,
         }
-        for name, section in snap.sections.items():
-            if name != ".text":
-                summary[name] = _section_summary(section)
-        return summary
 
     return _snapshot_index(snap, "summary", build)
 

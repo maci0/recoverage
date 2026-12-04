@@ -241,7 +241,7 @@ def test_section_stats_pct_rounds_like_api(tmp_path: Path, monkeypatch: pytest.M
         },
     )
     sections = {".text": {"size": 1330}}
-    data = {"summary": {".text": {"coveredBytes": 1329}}}
+    data = {"summary": {"coveredBytes": 1329}}
     stats = _compute_section_stats(snap, sections, data)
     assert stats[".text"]["pct"] == round(1329 / 1330 * 100, 2)
     assert stats[".text"]["pct"] != int(1329 / 1330 * 100)
@@ -351,7 +351,7 @@ def test_progress_bar_segments_share_one_denominator():
         "coveredBytes": 90000,
     }
     text_sec = {"name": ".text", "va": 4096, "size": 100000}
-    data = {"summary": {".text": text_summary}}
+    data = {"summary": text_summary}
     progress = _build_progress(".text", text_sec, data, {".text": text_sec})
     segments = dict(progress["segments"])
     assert segments["exact"] == 50.0
@@ -373,8 +373,8 @@ def test_progress_bar_segments_share_one_denominator():
         "paddingBytes": 2000,
         "coveredBytes": 6000,
     }
-    data_sec = {"name": ".data", "va": 8192, "size": 10000}
-    data = {"summary": {".data": data_summary}}
+    data_sec = {"name": ".data", "va": 8192, "size": 10000, "summary": data_summary}
+    data = {"summary": {}}
     progress = _build_progress(".data", data_sec, data, {".data": data_sec})
     segments = dict(progress["segments"])
     assert segments["exact"] == 40.0
@@ -3992,8 +3992,8 @@ class TestSectionDataCacheInvalidation:
         snap = self._snapshot(tmp_path, monkeypatch)
         potato.clear_cells_cache()
         try:
-            _sections, data = _load_section_data(snap, snap=srv._snapshot_db_mtime())
-            assert data["summary"][".rdata"]["totalFunctions"] == 2
+            sections, _data = _load_section_data(snap, snap=srv._snapshot_db_mtime())
+            assert sections[".rdata"]["summary"]["totalFunctions"] == 2
             assert len(potato._SECTION_DATA_CACHE) == 1
 
             # The rebuild adds a .rdata cell, which is the only input
@@ -4025,8 +4025,8 @@ class TestSectionDataCacheInvalidation:
                     },
                 },
             )
-            _sections2, data2 = _load_section_data(fresh, snap=srv._snapshot_db_mtime())
-            assert data2["summary"][".rdata"]["totalFunctions"] == 3, (
+            sections2, _data2 = _load_section_data(fresh, snap=srv._snapshot_db_mtime())
+            assert sections2[".rdata"]["summary"]["totalFunctions"] == 3, (
                 "the memo served the previous build's cell count"
             )
             assert len(potato._SECTION_DATA_CACHE) == 2
@@ -4047,8 +4047,8 @@ class TestSectionDataCacheInvalidation:
 
         potato.clear_cells_cache()
         try:
-            _sections, data = _load_section_data(snap, snap=(1, 64))
-            assert data["summary"][".rdata"]["totalFunctions"] == 2
+            sections, _data = _load_section_data(snap, snap=(1, 64))
+            assert sections[".rdata"]["summary"]["totalFunctions"] == 2
             assert not potato._SECTION_DATA_CACHE
         finally:
             potato.clear_cells_cache()

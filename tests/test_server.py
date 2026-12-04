@@ -3864,9 +3864,9 @@ class TestBucketVocabularyIsShared:
         assert sum(stats[k] for k in TestBucketReconciliation.BUCKET_KEYS) == stats["total_cells"]
 
     def test_the_summary_reports_the_section_s_buckets(self) -> None:
-        """``_summary``'s per-section entries are the same counts /stats serves.
+        """``_section_summary`` reports the same counts /stats serves.
 
-        The summary is what the SPA renders a section's header from and the
+        It is what Potato renders a non-``.text`` section's header from and the
         section entry is what its own map reports, so a second fold there would
         let a rebuild's header disagree with its own grid.
         """
@@ -3874,10 +3874,8 @@ class TestBucketVocabularyIsShared:
 
         snap = self._snap()
         stats = srv._section_stats(snap)
-        # `_summary` carries one entry per section OTHER than .text: the grid
-        # summary at the top level IS the .text one.
         entry = stats["sections"][".data"]
-        summary = stats["summary"][".data"]
+        summary = srv._section_summary(snap.sections[".data"])
         assert summary["exactMatches"] == entry["exact"]
         assert summary["relocMatches"] == entry["reloc"]
         assert summary["stubCount"] == entry["stub"]
@@ -3906,18 +3904,75 @@ class TestBucketVocabularyIsShared:
         import recoverage.server as srv
 
         snap = self._snap()
-        summary = srv._summary(snap)
         for name, section in snap.sections.items():
-            entry = summary[name] if name != ".text" else summary
+            entry = srv._summary(snap) if name == ".text" else srv._section_summary(section)
             assert entry["coveredBytes"] == section.covered_bytes, name
             # And it is the non-``none`` bytes, not the whole section: .data is
             # one exact cell of two, so reading the total would pass the
             # equality above for .text and fail here.
         data = snap.sections[".data"]
-        assert summary[".data"]["coveredBytes"] == sum(
+        data_summary = srv._section_summary(data)
+        assert data_summary["coveredBytes"] == sum(
             cell.size for cell in data.cells if cell.state != "none"
         )
-        assert summary[".data"]["coveredBytes"] < data.size
+        assert data_summary["coveredBytes"] < data.size
+
+
+class TestSummaryHoldsOnlyTheTextFigures:
+    """`summary` is the `.text` block alone (D-engines10-701).
+
+    Section names come from the binary, so a per-section entry filed under the
+    section's own name beside the `.text` keys was replaced by, or replaced, a
+    figure whenever a section was named like one (`coveredBytes`, `textSize`).
+    Per-section figures are `/stats` `sections`; Potato builds its own.
+    """
+
+    TEXT_KEYS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "totalFunctions",
+            "matchedFunctions",
+            "exactMatches",
+            "relocMatches",
+            "nearMatchCount",
+            "stubCount",
+            "coveredBytes",
+            "paddingBytes",
+            "dataBytes",
+            "thunkBytes",
+            "coveragePercent",
+            "textSize",
+        }
+    )
+
+    def test_a_section_named_like_a_summary_key_leaves_the_figures(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from conftest import decode_body, wsgi_get
+
+        directory = _coverage_dir(tmp_path, monkeypatch)
+        write_coverage(
+            directory,
+            "T",
+            {
+                ".text": _cell_section(["exact", "none"]),
+                "coveredBytes": _cell_section(["exact"], va=0x2000),
+            },
+        )
+        status, headers, body = wsgi_get("/api/targets/T/stats")
+        assert status.startswith("200"), status
+        stats = json.loads(decode_body(body, headers))
+        assert set(stats["summary"]) == self.TEXT_KEYS
+        assert stats["summary"]["coveredBytes"] == 1
+        assert stats["summary"]["coveragePercent"] == 50.0
+        assert stats["sections"]["coveredBytes"]["covered_bytes"] == 1
+
+        for section, header in (
+            (".text", "50.0% covered, 2 bytes"),
+            ("coveredBytes", "100.0% covered, 1 bytes"),
+        ):
+            status, headers, body = wsgi_get(f"/potato?target=T&section={section}")
+            assert status.startswith("200"), (section, status)
+            assert f'aria-valuetext="{header},' in decode_body(body, headers).decode(), section
 
 
 class TestSortColumnVocabularyIsShared:

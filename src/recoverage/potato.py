@@ -43,6 +43,7 @@ from recoverage.server import (
     _log_safe,
     _newest_mtime_ns,
     _project_dir,
+    _section_summary,
     _snapshot_db_mtime,
     _touch,
     app,
@@ -1671,9 +1672,9 @@ def _load_section_data(
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     """The section descriptors and metadata blob for *coverage*, memoized.
 
-    ``load_metadata`` rebuilds :func:`server._summary`, and its per-section arm
-    (:func:`server._section_summary`) walks EVERY cell of every non-``.text``
-    section to count the function names those cells carry.  That is the whole
+    Each non-``.text`` descriptor carries its ``summary``
+    (:func:`server._section_summary`), which walks EVERY cell of the section to
+    count the function names those cells carry.  That is the whole
     cost of this call, and it is a pure function of the frozen snapshot, yet it
     ran once per render while the two things computed immediately after it
     (:data:`_GRID_CACHE` and :data:`_POTATO_STATS_CACHE`) were memoized: a
@@ -1704,6 +1705,8 @@ def _load_section_data(
             "columns": section.columns,
             "cells": [],
         }
+        if name != ".text":
+            sections[name]["summary"] = _section_summary(section)
     # PE load order (ascending VA), matching the SPA's sectionNames sort: the
     # section carrying the work (.text) leads instead of trailing an
     # alphabetical row.  Sections without a VA sort last, behind every real
@@ -2009,15 +2012,15 @@ def _compute_section_stats(
 def _section_pct(summary: dict[str, Any], sections: dict[str, dict[str, Any]], name: str) -> float:
     """Covered percentage for section *name*, from the summary's byte counts.
 
-    A section-level summary entry is used when the summary carries one;
-    otherwise the summary is read as the section's own entry.  ``or 0``, not
+    A non-``.text`` section reads its descriptor's own ``summary``; ``.text``
+    reads the top-level summary.  ``or 0``, not
     .get("size", 0): a NULL size is schema-legal (.bss-style sections carry
     NULL columns like va/fileOffset) and dict.get returns the stored None,
     which then raises TypeError on ``> 0`` and 500s the whole page.
     """
-    sec_summary_entry = summary.get(name, summary)
-    covered = sec_summary_entry.get("coveredBytes") or 0
-    size = sections.get(name, {}).get("size") or 0
+    descriptor = sections.get(name, {})
+    covered = descriptor.get("summary", summary).get("coveredBytes") or 0
+    size = descriptor.get("size") or 0
     # server.coverage_pct, the rounding /stats serves this section's row with:
     # int() floor made the map header read "87% covered" beside the topbar's
     # "88.0%" for the same section, and round() made a section three bytes
@@ -2327,7 +2330,7 @@ def _build_progress(
     # return the stored None, crashing every `sec_size > 0` guard below with
     # TypeError (which escapes handle_potato's except tuple as a raw 500).
     sec_size = sec_data.get("size") or 0
-    sec_summ = summary.get(section, summary)
+    sec_summ = sec_data.get("summary", summary)
     # `or 0` on every count for the reason the size above uses it: a NULL
     # count is schema-legal, and .get's default only covers a MISSING key.
     covered_bytes = sec_summ.get("coveredBytes") or 0

@@ -32,6 +32,20 @@ recoverage config --json   # the same object, for a script to diff
 So a deployment that upgrades onto a raised floor finds out here rather than at
 the next restart.
 
+## [Unreleased]
+
+### `summary` holds the `.text` figures only
+
+Before: `summary` in `/api/targets/<target>/stats`, `/data` and the ops
+`coverage_map`/`coverage_gate` `stats` carried the `.text` figures and one
+object per other section, keyed by the section's name.
+
+After: it carries the `.text` figures only. A section whose name matched a
+summary key (`coveredBytes`, `textSize`) used to replace that figure.
+
+Do: read a section's figures from `sections[<name>]` (`covered_bytes`,
+`coverage_pct`, the per-state counts) in the same response.
+
 ## [9.0.0]
 
 ### A missing or corrupt stored object is a 500, not a 400
