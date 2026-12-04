@@ -58,6 +58,20 @@ every command that reads the environment), and
 Do: generate a longer token, for example `openssl rand -hex 32`, and run
 `recoverage config` before restarting.
 
+### Library cells are served as `library`
+
+Before: `/api/targets/<target>/data` served every cell with the state rebrew
+stored, so a cell covered by library code carried its verdict (`stub`,
+`exact`) and was counted in that verdict's bucket.
+
+After: a cell whose `functions` name a row with `markerType = "LIBRARY"` is
+served as `library`, and `section_cell_stats` (`/data`) and `sections`
+(`/stats`) count it under a new `library` key instead. The function row keeps
+its `status`. The ops `coverage_map` reply is unchanged.
+
+Do: a client that maps `/data` cell states treats `library` as its own state,
+and reads a library function's verdict from its function row.
+
 ### The module-level security names are removed
 
 Before: a WSGI host could configure the mounted app by assigning

@@ -111,7 +111,7 @@ it is mounted from.
   * **`NEAR_MATCHING`** (`cell-near`, steel blue, dotted): near-miss with structural differences (stored state `near_match`; a document may spell it `near_matching`, which renders identically)
   * **`PROVEN`** (`cell-proven`, mint in light and deep forest in dark, hatched): post-verify semantic-equivalence promotion (`proven`)
   * **`SIZE_MISMATCH`** (`cell-fail`, red, hatched): compiled size differs from the original (`size_mismatch`)
-  * **`LIBRARY`** (`cell-library`, mulberry): library origin attribution (`library`), not a byte-verification result
+  * **`LIBRARY`** (`cell-library`, mulberry): library origin attribution, not a byte-verification result. rebrew writes no `library` cell state; the server serves a cell whose `functions` name a `markerType = "LIBRARY"` row as `library` (`server.painted_state`) on `/data` and Potato, and `/stats` and `/data` count it under `library` instead of its verdict. The ops replies keep rebrew's state.
   * **`STUB`** (`cell-stub`, grey): far off or placeholder. Red is kept for failure.
   * **Padding** (`border-strong`, hairline grey, ruled in `text-muted`): alignment padding. The brand has no padding verdict, so it takes the quietest fill that is not the unlit cell.
   * **Problem** (`cell-fail`, red): tooling failures and unclassified annotations (`compile_error`, `extract_error`, `invalid_va`, `missing_file`, `missing_size`, `skip`, `unknown`, plus the data `drift` / `displaced` / `unchecked` verdicts)

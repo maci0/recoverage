@@ -6288,7 +6288,7 @@ class TestServedCellsComeFromTheSnapshot:
         directory = self._doc(tmp_path)
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
         api._clear_data_cache()
-        monkeypatch.setattr(srv, "cells_json", lambda cells: "[]")
+        monkeypatch.setattr(srv, "cells_json", lambda cells, library: "[]")
 
         status, headers, body = wsgi_get("/api/targets/GAME/data")
         assert status.startswith("200")

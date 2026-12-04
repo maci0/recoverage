@@ -1696,6 +1696,48 @@ def _bucket_row(section: Any) -> dict[str, Any]:
     return dict(section.bucket_counts)
 
 
+def library_keys(snap: CoverageSnapshot) -> frozenset[str]:
+    """The cell ``functions`` spellings of every ``markerType = "LIBRARY"`` row.
+
+    rebrew writes no ``library`` cell state: identified library code is the
+    function row's ``markerType``. A cell names its functions by ``vaStart``
+    (an older document by name), so both spellings are keys.
+    """
+
+    def build() -> frozenset[str]:
+        return frozenset(
+            key
+            for fn in snap.functions
+            if fn.markerType == "LIBRARY"
+            for key in (fn.vaStart, fn.name)
+            if key
+        )
+
+    return _snapshot_index(snap, "library_keys", build)
+
+
+def painted_state(cell: Cell, library: frozenset[str]) -> str:
+    """The state the dashboard paints *cell* as: ``library`` when it names a LIBRARY row."""
+    return "library" if not library.isdisjoint(cell.functions) else cell.state
+
+
+def _painted_bucket_row(section: Any, library: frozenset[str]) -> dict[str, Any]:
+    """:func:`_bucket_row` as the dashboard paints it: LIBRARY cells under ``library``.
+
+    A cell naming a LIBRARY row moves from its verdict's bucket (rebrew's
+    ``BUCKET_OF_STATE`` fold) to ``library``, so a pill's count is the cells the
+    map paints under it. The ops replies keep :func:`_bucket_row`.
+    """
+    counts = _bucket_row(section)
+    counts["library"] = 0
+    if library:
+        for cell in section.cells:
+            if cell.state != "library" and not library.isdisjoint(cell.functions):
+                counts[BUCKET_OF_STATE.get(cell.state, "other")] -= 1
+                counts["library"] += 1
+    return counts
+
+
 def _section_summary(section: Any) -> dict[str, Any]:
     """One non-``.text`` section's figures, in the keys of :func:`_summary`, for Potato.
 
@@ -1793,7 +1835,7 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
     return _snapshot_index(snap, "summary", build)
 
 
-def _section_stats(snap: CoverageSnapshot) -> dict[str, Any]:
+def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str, Any]:
     """Byte-based per-section stats + summary + by_status for *snap*.
 
     ONE implementation shared by the ``/api/targets/<target>/stats`` endpoint
@@ -1806,12 +1848,17 @@ def _section_stats(snap: CoverageSnapshot) -> dict[str, Any]:
     old ``GROUP BY section_name`` produced: a section row the catalog built
     without any cell is a section with nothing to report, not one reporting
     zero coverage over its whole size.
+
+    *painted* counts cells as the dashboard paints them (:func:`_painted_bucket_row`);
+    the ops replies and the CLI keep rebrew's buckets.
     """
     sections: dict[str, Any] = {}
     for name, section in snap.sections.items():
         if not section.cell_count:
             continue
-        buckets = _bucket_row(section)
+        buckets = (
+            _painted_bucket_row(section, library_keys(snap)) if painted else _bucket_row(section)
+        )
         # PROVEN is a semantic-equivalence promotion, so it counts as matched
         # HERE only; rebrew's catalog grid counts byte-identical EXACT/RELOC
         # alone, so this number is not the grid's matchedFunctions.
@@ -3152,16 +3199,17 @@ def _measure(value: Any) -> int | float | None:
     return cast("int | float | None", _plain(value))
 
 
-def _cell_json(cell: Cell) -> dict[str, Any]:
+def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, Any]:
     """One coverage cell as the SPA and Potato Mode read it.
 
     The optional keys are OMITTED rather than null, and every consumer reads
     them with a truthiness test, so absent and null are the same thing to
     them.  Keeping the omission keeps the served bytes of a multi-megabyte
-    payload down.
+    payload down.  *library* (:func:`library_keys`) paints a cell naming a LIBRARY
+    row as ``library``; the ops replies pass none and keep rebrew's state.
     """
     obj: dict[str, Any] = {"start": cell.start, "end": cell.end, "span": cell.span}
-    obj["state"] = _plain(cell.state)
+    obj["state"] = _plain(painted_state(cell, library))
     if cell.functions:
         obj["functions"] = _plain(list(cell.functions))
     if cell.label:
@@ -3171,7 +3219,7 @@ def _cell_json(cell: Cell) -> dict[str, Any]:
     return obj
 
 
-def cells_json(cells: Sequence[Cell]) -> str:
+def cells_json(cells: Sequence[Cell], library: frozenset[str] = frozenset()) -> str:
     """One section's cells as a JSON array in spatial order.
 
     A section's cells arrive in spatial order (the writer sorts them), and
@@ -3180,7 +3228,7 @@ def cells_json(cells: Sequence[Cell]) -> str:
     than escapes.
     """
     return json.dumps(
-        [_cell_json(cell) for cell in cells], ensure_ascii=False, separators=(",", ":")
+        [_cell_json(cell, library) for cell in cells], ensure_ascii=False, separators=(",", ":")
     )
 
 
@@ -3385,6 +3433,7 @@ SnapshotIndexKind = Literal[
     "functions_by_status",
     "globals_by_name",
     "globals_by_va",
+    "library_keys",
     "summary",
     "verify_by_va",
 ]

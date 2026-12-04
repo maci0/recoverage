@@ -1886,7 +1886,7 @@ def handle_api_stats(target: str) -> bytes | HTTPResponse:
         _metrics.CACHES.miss(_metrics.STATS_CACHE)
     if stats is None:
         with _target_snapshot(target) as coverage:
-            stats = _server._section_stats(coverage)
+            stats = _server._section_stats(coverage, painted=True)
         # Same watermark re-check as _cache_data_insert: a rebuild committed
         # between the snapshot and the aggregation would file pre-rebuild
         # numbers under the post-rebuild fingerprint, and the broadcast's
@@ -2011,7 +2011,7 @@ def _build_data_raw(
             # signal, not an empty grid.
             cells_json[name] = None
         else:
-            cells_json[name] = _server.cells_json(sec.cells)
+            cells_json[name] = _server.cells_json(sec.cells, _server.library_keys(snap))
 
     if include_search_index:
         data["search_index"] = _build_search_index(snap)
@@ -2033,7 +2033,7 @@ def _build_data_raw(
     # payload is keyed by every section that has cells to count; the filtered
     # one carries the single section it was asked for.
     data["section_cell_stats"] = {
-        name: _server._bucket_row(sec)
+        name: _server._painted_bucket_row(sec, _server.library_keys(snap))
         for name, sec in snap.sections.items()
         if sec.cells and (not section_filter or _server.section_key(name) == wanted)
     }

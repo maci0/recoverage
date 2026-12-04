@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from coverage_fixture import build_synthetic_coverage, write_coverage
+from coverage_fixture import build_synthetic_coverage, rebrew_export, write_coverage
 from typer.testing import CliRunner
 
 from recoverage import backup
@@ -1122,41 +1122,10 @@ class TestReferencedInputsStayWithTheProject:
     documents and names what it left out (D-engines10-722).
     """
 
-    FIXTURES = Path(__file__).parent / "fixtures/coverage"
-
-    def _rebrew_export(self, tmp_path: Path) -> Path:
-        """A real `rebrew coverage export` of a one-target ELF project."""
-        import shutil
-        import subprocess
-        import sys
-
-        project = tmp_path / "project"
-        (project / "original").mkdir(parents=True)
-        (project / "src").mkdir()
-        shutil.copyfile(self.FIXTURES / "comparison-reference.elf", project / "original/sample")
-        (project / "rebrew-project.toml").write_text(
-            '[project]\nname = "candidate"\ndefault_target = "sample"\nshared_dir = ""\n'
-            '[targets.sample]\nbinary = "original/sample"\nformat = "elf"\narch = "x86_64"\n'
-            'reversed_dir = "src"\nmodule = "SAMPLE"\n'
-            '[compiler]\nprofile = "gcc-14.2.0"\ncflags = "-O2"\nbase_cflags = "-c"\n',
-            encoding="utf-8",
-        )
-        rebrew = shutil.which("rebrew", path=str(Path(sys.executable).parent))
-        assert rebrew is not None, "the synced environment has no rebrew console script"
-        exports = tmp_path / "exports"
-        subprocess.run(
-            [rebrew, "coverage", "export", "--output", str(exports)],
-            cwd=project,
-            check=True,
-            capture_output=True,
-            timeout=120,
-        )
-        return exports
-
     def test_a_real_rebrew_export_backs_up_and_names_what_it_left_out(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        exports = self._rebrew_export(tmp_path)
+        exports = rebrew_export(tmp_path)
         document = exports / "coverage-sample.toml"
         assert 'originalDll = "/original/sample"' in document.read_text(encoding="utf-8")
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(exports))

@@ -33,7 +33,6 @@ from recoverage.server import (
     MAX_SEARCH_CHARS,
     MAX_SLICE_SIZE,
     _attach_row_documentation,
-    _bucket_row,
     _cell_json,
     _compressed,
     _contained_source_path,
@@ -42,6 +41,7 @@ from recoverage.server import (
     _format_hex_dump,
     _log_safe,
     _newest_mtime_ns,
+    _painted_bucket_row,
     _project_dir,
     _section_summary,
     _snapshot_db_mtime,
@@ -66,6 +66,7 @@ from recoverage.server import (
     functions_by_name,
     global_json,
     hex_addr,
+    library_keys,
     load_dll,
     load_metadata,
     lookup_function,
@@ -1883,7 +1884,9 @@ def _load_grid_cells(
         None,
     )
     cells: list[dict[str, Any]] = (
-        [_cell_json(cell) for cell in found.cells] if found is not None else []
+        [_cell_json(cell, library_keys(coverage)) for cell in found.cells]
+        if found is not None
+        else []
     )
     merged = _merge_cells(cells, grid_columns)
     # The watermark re-check: *snap* predates this cursor's read snapshot, so
@@ -1995,7 +1998,7 @@ def _compute_section_stats(
     for name, section in coverage.sections.items():
         if name not in sections:
             continue
-        buckets = _bucket_row(section)
+        buckets = _painted_bucket_row(section, library_keys(coverage))
         per_section_stats[name] = {
             "total": buckets["total_cells"],
             "exact": buckets["exact"],

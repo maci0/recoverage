@@ -50,7 +50,7 @@ import time
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import IO, Any, ClassVar
+from typing import IO, Any, ClassVar, cast
 from urllib.parse import parse_qs, quote
 
 import brotli
@@ -63,7 +63,14 @@ from conftest import (
     path_the_filesystem_holds,
     security_policy,
 )
-from coverage_fixture import TOML_VERSION, cell, coverage_dir, known_cell_states, write_coverage
+from coverage_fixture import (
+    TOML_VERSION,
+    cell,
+    coverage_dir,
+    known_cell_states,
+    rebrew_export,
+    write_coverage,
+)
 from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, load_coverage_from
 
 from recoverage import clock
@@ -3978,6 +3985,84 @@ class TestSummaryHoldsOnlyTheTextFigures:
             status, headers, body = wsgi_get(f"/potato?target=T&section={section}")
             assert status.startswith("200"), (section, status)
             assert f'aria-valuetext="{header},' in decode_body(body, headers).decode(), section
+
+
+class TestLibraryRowsPaintAsLibrary:
+    """A cell naming a `markerType = "LIBRARY"` function row is painted LIBRARY.
+
+    rebrew 6.105.0 writes no `library` cell state; identified library code is a
+    function row's `markerType` (D-engines10-719, rebrew row D-engines10-055).
+    The dashboard paths read that field: `/data` serves such a cell as
+    `library` and counts it under `library` instead of its verdict, and Potato
+    paints and filters it the same way. The ops replies keep rebrew's state.
+    """
+
+    def _serve(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(rebrew_export(tmp_path, kind=kind)))
+
+    def _data(self) -> dict[str, Any]:
+        from conftest import decode_body, wsgi_get
+
+        status, headers, body = wsgi_get("/api/targets/sample/data?section=.text")
+        assert status.startswith("200"), status
+        return cast(dict[str, Any], json.loads(decode_body(body, headers)))
+
+    @staticmethod
+    def _add_cell(data: dict[str, Any]) -> dict[str, Any]:
+        cells = data["sections"][".text"]["cells"]
+        return next(c for c in cells if "0x00401120" in c.get("functions", ()))
+
+    def test_a_real_export_s_library_row_is_painted_library(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from conftest import decode_body, wsgi_get
+
+        import recoverage.potato as potato
+
+        self._serve(tmp_path, monkeypatch, "LIBRARY")
+        data = self._data()
+        assert self._add_cell(data)["state"] == "library"
+        buckets = data["section_cell_stats"][".text"]
+        assert (buckets["library"], buckets["stub"]) == (1, 0)
+
+        status, headers, body = wsgi_get("/api/targets/sample/stats")
+        stats = json.loads(decode_body(body, headers))
+        assert (stats["sections"][".text"]["library"], stats["sections"][".text"]["stub"]) == (1, 0)
+
+        status, headers, body = wsgi_get("/potato?target=sample&section=.text&filter=library")
+        assert status.startswith("200"), status
+        assert f'bgcolor="{potato.COLORS["library"]}"' in decode_body(body, headers).decode()
+
+    def test_the_ops_map_keeps_rebrew_s_state(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The backend reads ops cells as rebrew stores them; its buckets have no `library`."""
+        import hashlib
+
+        from typer.testing import CliRunner
+
+        from recoverage.cli import app
+
+        rebrew_export(tmp_path, kind="LIBRARY")
+        project = tmp_path / "project"
+        digest = hashlib.sha256((project / "original/sample").read_bytes()).hexdigest()
+        monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
+        request = json.dumps({"project_dir": str(project), "sha256": digest})
+        result = CliRunner().invoke(app, ["ops", "call", "recoverage.coverage_map"], input=request)
+        assert result.exit_code == 0, result.stdout
+        reply = json.loads(result.stdout)
+        assert self._add_cell(reply)["state"] == "stub"
+        assert "library" not in reply["section_cell_stats"][".text"]
+        assert reply["section_cell_stats"][".text"]["stub"] == 1
+
+    def test_a_function_row_keeps_its_verdict(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self._serve(tmp_path, monkeypatch, "FUNCTION")
+        data = self._data()
+        assert self._add_cell(data)["state"] == "stub"
+        buckets = data["section_cell_stats"][".text"]
+        assert (buckets["library"], buckets["stub"]) == (0, 1)
 
 
 class TestSortColumnVocabularyIsShared:
