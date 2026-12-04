@@ -3043,14 +3043,12 @@ class TestGridTargetSize:
 class TestPathTraversalGuard:
     """_panel_fn_source_text must refuse to read files outside the source root.
 
-    The production guard resolves the candidate path and requires it to stay
-    inside the source tree:
-        base = (Path.cwd().resolve() / source_root.lstrip("/")).resolve()
-        c_path = (base / files[0]).resolve()
-        if not c_path.is_relative_to(base): return None
+    The production guard is ``server._contained_source_path(_project_dir(), ...)``:
+    the candidate resolves under the project root's configured source tree or
+    is refused.
 
     These tests drive that function directly, so a regression in potato.py
-    (dropping resolve(), dropping the containment check) fails here.
+    (reading another base, dropping the containment check) fails here.
     """
 
     @staticmethod
