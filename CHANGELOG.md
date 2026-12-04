@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Bundle Rebrew 6.105.0 (was 6.101.0). This raises the Rebrew floor to 6.105.0.
+
 ### Fixed
 
 - The cross-process backup/restore lock is exclusive again. The holder removed the lock file after releasing it, so a `recoverage restore` already waiting on the old file and a new `recoverage backup` that created a fresh one both ran at once. The holder now removes the file while it still holds the lock, and a waiter that acquires a removed file opens the path again.
