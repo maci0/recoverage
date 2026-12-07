@@ -3137,10 +3137,13 @@ def test_export_md_rows_match_the_header() -> None:
 
 
 def test_export_help_names_the_line_ending_the_csv_writes() -> None:
-    """The CSV arm writes a fixed LF (`reporting.csv_text`), not the platform's ending."""
+    """The CSV arm writes a fixed LF (`reporting.csv_text`), not the platform's ending.
+
+    Typer forces a terminal under GITHUB_ACTIONS or FORCE_COLOR, so the help is
+    read through Rich's plain text: the escapes otherwise split the sentence."""
     result = runner.invoke(app, ["export", "--help"], env={"COLUMNS": "200"})
     assert result.exit_code == 0
-    text = " ".join(result.output.split())
+    text = " ".join(Text.from_ansi(result.output).plain.split())
     assert "platform's line ending" not in text
     assert "rows end in a line feed on every platform" in text
 
