@@ -46,7 +46,7 @@ dependencies = [
     "rcssmin>=1.1,<2",
     # Public GitHub artifact: both uv and wheel installers resolve the same
     # format-3 metadata reader without a local checkout or registry placeholder.
-    "rebrew @ https://github.com/maci0/rebrew/releases/download/v6.105.0/rebrew-6.105.0-py3-none-any.whl#sha256=6c03da64cae513c2715f389b7f70aff54f9764ad0a00318dc945531c545546de",
+    "rebrew @ https://github.com/maci0/rebrew/releases/download/v6.116.0/rebrew-6.116.0-py3-none-any.whl#sha256=3a560d0453a38e8802ca3f062b25b69c1e8ffe28fc5a3f623711e85dd95ad556",
     "rich>=15.0.0,<16",
     "typer>=0.27.2,<1",
     "zstandard>=0.22,<1",

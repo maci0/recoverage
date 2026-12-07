@@ -790,8 +790,8 @@ wheels = [
 
 [[package]]
 name = "rebrew"
-version = "6.105.0"
-source = { url = "https://github.com/maci0/rebrew/releases/download/v6.105.0/rebrew-6.105.0-py3-none-any.whl" }
+version = "6.116.0"
+source = { url = "https://github.com/maci0/rebrew/releases/download/v6.116.0/rebrew-6.116.0-py3-none-any.whl" }
 dependencies = [
     { name = "cachetools" },
     { name = "capstone" },
@@ -817,12 +817,12 @@ dependencies = [
     { name = "typer" },
 ]
 wheels = [
-    { url = "https://github.com/maci0/rebrew/releases/download/v6.105.0/rebrew-6.105.0-py3-none-any.whl", hash = "sha256:6c03da64cae513c2715f389b7f70aff54f9764ad0a00318dc945531c545546de" },
+    { url = "https://github.com/maci0/rebrew/releases/download/v6.116.0/rebrew-6.116.0-py3-none-any.whl", hash = "sha256:3a560d0453a38e8802ca3f062b25b69c1e8ffe28fc5a3f623711e85dd95ad556" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "angr", marker = "extra == 'prove'", specifier = ">=10.0.7,<11" },
+    { name = "angr", marker = "extra == 'prove'", specifier = ">=10.0.8,<11" },
     { name = "cachetools", specifier = ">=7.3.5,<8" },
     { name = "capstone", specifier = ">=5.0.9,<6" },
     { name = "click", specifier = ">=8.5.1,<9" },
@@ -893,7 +893,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1,<10" },
     { name = "pytest-playwright", marker = "extra == 'playwright'", specifier = ">=0.9.0,<1" },
     { name = "rcssmin", specifier = ">=1.1,<2" },
-    { name = "rebrew", url = "https://github.com/maci0/rebrew/releases/download/v6.105.0/rebrew-6.105.0-py3-none-any.whl" },
+    { name = "rebrew", url = "https://github.com/maci0/rebrew/releases/download/v6.116.0/rebrew-6.116.0-py3-none-any.whl" },
     { name = "rich", specifier = ">=15.0.0,<16" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.16.7,<1" },
     { name = "typer", specifier = ">=0.27.2,<1" },
