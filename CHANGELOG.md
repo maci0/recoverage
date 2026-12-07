@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- On Windows, a project path in a refusal or failure reason is written with `/` (`src/fn.c:2`), as on every other platform. The ops 400 for a source the person can correct named `src\fn.c:2`, and the dashboard's unreadable-target reasons kept Windows separators the same way.
+
 ## [10.0.0] - 2026-12-04
 
 ### Breaking

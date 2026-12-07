@@ -514,11 +514,18 @@ def relative_text(text: str, root: Path) -> str:
     target binary, the file an ``OSError`` names); a served payload names paths
     inside the project only.  Both the given and the resolved spelling of *root*
     are rewritten, the longer first, so neither leaves a prefix of the other.
+    A path under *root* is written with ``/`` on every platform (``src/fn.c:2``,
+    not Windows' ``src\\fn.c:2``); it runs to the ``:`` rebrew writes after it,
+    a quote or the end of the line.
     """
     import re
 
     for spelling in sorted({str(root), str(root.resolve())}, key=len, reverse=True):
-        text = re.sub(re.escape(spelling) + r"[\\/]", "", text)
+        text = re.sub(
+            re.escape(spelling) + r"[\\/]([^:\"'\r\n]*)",
+            lambda match: match.group(1).replace(os.sep, "/"),
+            text,
+        )
         text = re.sub(re.escape(spelling) + r"(?=$|[\s:;,'\")\]])", ".", text)
     return text
 
