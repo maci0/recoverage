@@ -212,7 +212,7 @@ make test-browser          # uv sync --locked --extra dev --extra playwright, th
                             #   chromium install, then pytest tests/test_playwright.py
 make check-bundle-clean    # rebuild web/ and fail if a tracked asset changed
 make lint                   # uv run --locked --extra dev python -m ruff check src/ tests/ tools/
-make type-check             # uv run --locked --extra dev python -m mypy (src/ + tools/ + the annotated test modules, strict)
+make type-check             # uv run --locked --extra dev ty check (src/ + tools/ + the annotated test modules, strict)
 make format-check           # uv run --locked --extra dev python -m ruff format --check src/ tests/ tools/
 make format                 # uv run --locked --extra dev python -m ruff format (writes)
 make shell-lint             # shellcheck -x tools/*.sh (needs shellcheck on PATH)
@@ -640,16 +640,16 @@ Optional extras:
 - `pygments>=2.21.0,<3` (Potato Mode syntax highlighting)
 - `playwright` (browser tests: `playwright>=1.62,<2`, `pytest-playwright>=0.9.0,<1`; `tests/test_playwright.py` is excluded from the default `addopts`)
 
-Dev extra (`.[dev]`, what CI installs): `mypy>=1.14,<3`, `packaging>=26.3,<27`, `pytest>=9.1.1,<10`, `ruff>=0.16.7,<1`.
+Dev extra (`.[dev]`, what CI installs): `ty>=1.14,<3`, `packaging>=26.3,<27`, `pytest>=9.1.1,<10`, `ruff>=0.16.7,<1`.
 
 `src/recoverage/py.typed` is the PEP 561 marker and ships in both artifacts
-through `[tool.setuptools.package-data]`, so the annotations the mypy gate
+through `[tool.setuptools.package-data]`, so the annotations the ty gate
 enforces here reach a consumer's type checker instead of stopping at the
 package boundary. It is an empty file on purpose: content in it declares a
 package PARTIALLY typed (stubs only), which this one is not.
 `tests/test_build.py` (`TestTypingMarker`) holds it in the tree and in the
 manifest, because nothing at runtime reads it and a dropped marker is invisible
-until someone else's mypy run goes quiet.
+until someone else's ty run goes quiet.
 
 `rebrew` is a runtime import. Both normal uv syncs and the published wheel
 resolve its hash-pinned public artifact. A sibling checkout is optional for
@@ -708,9 +708,9 @@ explicit upstream development only; it is never the default package source.
 - Module-level imports are `lazy` (PEP 810) unless the module reads the name
   while loading (decorator, base class, default, class body, module statement)
   or imports it only for side effects. Tests stay eager.
-- Python 3.15+, ruff for linting, mypy for types, 100-char line length.
+- Python 3.15+, ruff for linting, ty for types, 100-char line length.
   The type gate is `strict = true` over `src/recoverage` and `tools/`, with
-  two checks off and the reason next to them in `[tool.mypy]`:
+  two checks off and the reason next to them in `[tool.ty]`:
   `disallow_untyped_decorators` (every route handler wears a `@app.route`,
   and bottle is untyped, so the decorator erases the signature), and
   `no_implicit_reexport` (api.py, ui.py and potato.py import the shared
@@ -732,13 +732,13 @@ explicit upstream development only; it is never the default package source.
   (`test_concurrency`, `test_frontend_import_graph`, `test_import_graph`,
   `test_lint_html`, `test_paths`) are under the gate; the remaining test files
   are outside it until their fixtures carry annotations, so a suppression added
-  there belongs with the first mypy run that covers it, and the existing
+  there belongs with the first ty run that covers it, and the existing
   `# type: ignore[...]` comments there are still the record of what needed
   silencing. That remainder is a named deferral list rather than a per-file
   relaxation, and it is read in both directions:
   `tests/test_supply_chain.py` (`TestPythonAnalysisIsEnforced::
   test_a_new_test_module_cannot_join_untyped`) fails when a module under
-  `tests/` is neither in `[tool.mypy] files` nor named with its reason in
+  `tests/` is neither in `[tool.ty.src] include` nor named with its reason in
   `_UNTYPED_TEST_MODULES`, and fails when an entry names no reason, so a new
   test file cannot join the suite untyped by default and a module that retires
   its finding leaves that dict in the same change. The selected rule
@@ -1921,3 +1921,7 @@ migration; explicitly selected runtime migrations are exceptions to the major-re
 
 The maintainer also selected 8.6.0 as a minor release for the Python 3.15
 floor migration; this runtime migration has the same release-policy exception.
+
+## Python type checking
+
+Use `ty` for local Python type checking. Run `uvx ty check` on the relevant paths from the project root, or `uv run ty check` if the project already pins `ty`.

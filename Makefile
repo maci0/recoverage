@@ -91,7 +91,7 @@ PYTHON_VERSION := $(shell cat .python-version)
 REBREW_DIR := $(abspath $(CURDIR)/../rebrew)
 
 # Required Rebrew metadata reader version, pinned by the public artifact URL.
-REBREW_FLOOR ?= 6.102.0
+REBREW_FLOOR ?= 6.109.0
 
 # Timestamp the built artifacts are stamped with, so two builds of one commit
 # agree byte for byte. The commit's own date, which is what a release wants and
@@ -122,7 +122,7 @@ help:
 		'  make test-browser       # browser tests: installs playwright + chromium, then runs them' \
 		'  make fuzz              # the seeded fuzz campaigns (SEED= / ITERATIONS= widen one)' \
 		'  make lint               # ruff check src/ tests/ tools/ (CI lint job)' \
-		'  make type-check         # mypy over src/, tools/ and the shared fixtures (CI lint job)' \
+		'  make type-check         # ty over src/, tools/ and the shared fixtures (CI lint job)' \
 		'  make format             # ruff format (writes)' \
 		'  make format-check       # ruff format --check src/ tests/ tools/ (CI lint job)' \
 		'  make web-lint           # oxlint + Nu Html Checker (CI web-lint job)' \
@@ -361,11 +361,11 @@ format: ensure-rebrew
 format-check: ensure-rebrew
 	$(UV_RUN) python -m ruff format --check src/ tests/ tools/
 
-# The type gate.  The paths are the gate's [tool.mypy] files list, not
+# The type gate.  The paths are the gate's [tool.ty.src] include list, not
 # a restatement of it: tests/ joins that list when its fixtures are
 # annotated, and a second copy of the list here is one that drifts.
 type-check: ensure-rebrew
-	$(UV_RUN) python -m mypy
+	$(UV_RUN) ty check
 
 # shellcheck and yamllint cover the tree's non-Python sources: the CI clone
 # script and the Actions definitions. Both ship on the ubuntu runner image CI

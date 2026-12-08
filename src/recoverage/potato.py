@@ -591,7 +591,8 @@ def _pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
     try:
         if importlib.util.find_spec("pygments.lexers") is None:
             return None
-        from pygments.lexers import CLexer, NasmLexer
+        from pygments.lexers.asm import NasmLexer
+        from pygments.lexers.c_cpp import CLexer
         from pygments.token import (
             Comment,
             Keyword,

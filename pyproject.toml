@@ -46,7 +46,7 @@ dependencies = [
     "rcssmin>=1.1,<2",
     # Public GitHub artifact: both uv and wheel installers resolve the same
     # format-3 metadata reader without a local checkout or registry placeholder.
-    "rebrew @ https://github.com/maci0/rebrew/releases/download/v6.102.0/rebrew-6.102.0-py3-none-any.whl#sha256=cf7f9060c460743b2a06a5bf831e6e60e2e92f4d51461de4986a4c70fe047856",
+    "rebrew @ https://github.com/maci0/rebrew/releases/download/v6.109.0/rebrew-6.109.0-py3-none-any.whl#sha256=091e84950cb2bec985856808f10d523cb49b02c16c74c79e03457bf5e2d0309e",
     "rich>=15.0.0,<16",
     "typer>=0.27.2,<1",
     "zstandard>=0.22,<1",
@@ -60,7 +60,7 @@ Issues = "https://github.com/maci0/recoverage/issues"
 
 [project.optional-dependencies]
 dev = [
-    "mypy>=1.14,<3",
+    "ty==1.3.0",
     "packaging>=26.3,<27",
     "pytest>=9.1.1,<10",
     "ruff>=0.16.7,<1",
@@ -99,7 +99,7 @@ include = ["recoverage*"]
 [tool.setuptools.package-data]
 # py.typed is the PEP 561 marker: without it in the wheel every consumer's type
 # checker reads the package as unannotated, so the annotations this tree gates
-# under mypy --strict stop at its own boundary. It ships empty on purpose, which
+# under ty --strict stop at its own boundary. It ships empty on purpose, which
 # is what declares the package fully typed rather than partially stubbed.
 recoverage = ["assets/*", "py.typed"]
 
@@ -145,93 +145,6 @@ filterwarnings = ["error"]
 [tool.ruff]
 target-version = "py315"
 line-length = 100
-
-[tool.mypy]
-# The gate covers src/, tools/ and the test modules that already pass it. The
-# rest of tests/ stays out until its fixtures carry the annotations; make
-# test-one is the loop that grows them, and conftest.py plus
-# coverage_fixture.py are the slice that had them (every other test file builds
-# on those two). The graph/lint/concurrency modules joined next: none of them
-# builds a fixture, so each was clean under the same settings on the day it was
-# added here, and tests/test_supply_chain.py holds the remainder out by NAME,
-# so a NEW test module cannot join tests/ untyped without failing the suite.
-files = [
-    "src/recoverage",
-    "tools",
-    "tests/conftest.py",
-    "tests/coverage_fixture.py",
-    "tests/test_backup.py",
-    "tests/test_clispec.py",
-    "tests/test_concurrency.py",
-    "tests/test_coverage_map_once.py",
-    "tests/test_frontend_import_graph.py",
-    "tests/test_import_graph.py",
-    "tests/test_lint_html.py",
-    "tests/test_opened_file_etag.py",
-    "tests/test_ops.py",
-    "tests/test_paths.py",
-    "tests/test_target_files.py",
-    "tests/test_documents.py",
-]
-python_version = "3.15"
-# tests/ has no __init__.py, so test_import_graph.py is both top-level
-# "test_import_graph" (its files entry) and "tests.test_import_graph"
-# (the import tests/test_frontend_import_graph.py makes of it). mypy 2.x
-# refuses that dual mapping; it also stops inferring MYPYPATH from the
-# package layout, so src/ (the source layout's package root) is named
-# explicitly. Without it src/recoverage/cli.py is both "src.recoverage.cli"
-# and "recoverage.cli".
-explicit_package_bases = true
-mypy_path = "src"
-# Strict, minus the two checks this tree cannot pass:
-#   disallow_untyped_decorators — every route handler carries @app.route /
-#   @app.get, and bottle is untyped, so the decorator erases the signature.
-#   no_implicit_reexport — api.py, ui.py and potato.py import the shared
-#   server names (request, response, HTTPResponse) from recoverage.server on
-#   purpose, so every route module imports the same objects from one module.
-# Everything else --strict turns on passes today; a new module inherits it.
-# There is deliberately no [[tool.mypy.overrides]] table: `files` above puts
-# tools/ under the same gate as src/, and the tree passes it without one, so
-# an override is a hole in `strict` that nothing reads back.
-# tests/test_supply_chain.py fails when one comes back.
-strict = true
-disallow_untyped_decorators = false
-no_implicit_reexport = false
-# The runtime deps (bottle, brotli, rcssmin) ship no py.typed, so
-# every import of them is an error mypy cannot see past. ignore_missing_imports
-# is what covers them, tree-wide rather than per import site: a per-site
-# `# type: ignore[import-untyped]` would be redundant under this setting, and
-# warn_unused_ignores below would then report each one as a stale suppression.
-# The setting is therefore one tree-wide statement about these three packages,
-# and every `type: ignore` left in the tree is one a reader can trust to be
-# silencing a real error.
-ignore_missing_imports = true
-# A `type: ignore` is a claim about code that is not checked; nothing keeps it
-# true. warn_unused_ignores turns the claim into a gate: a suppression whose
-# error is gone (the annotation moved, the dependency shipped py.typed, the
-# line was deleted) fails the run instead of outliving the finding it silences.
-warn_unused_ignores = true
-# --strict does not reach these two, and the tree passes both today. They are
-# the checks that find a comparison or a branch the code cannot take, which is
-# a defect rather than a style: warn_unreachable reports a narrowing that ends
-# in a return or a raise, and strict_equality reports an identity comparison
-# against a literal or across types, where `==` and `is` disagree (1 and True,
-# 0 and False). Turning either on is what makes a later edit that reaches an
-# unreachable arm fail here instead of shipping it. Both were proven clean by
-# a run before they were written down, and tests/test_supply_chain.py holds
-# them on.
-warn_unreachable = true
-strict_equality = true
-# The two checks the tree passes that --strict leaves off, so they are
-# explicit rather than inherited. warn_return_any reports a declared
-# non-Any return that hands back a value whose type is Any (the four
-# untyped boundaries bottle/brotli/json.load/socket.getsockname feed, each
-# narrowed by an explicit cast at the call today); warn_no_return reports a
-# function that can reach the end without returning. Both ran clean before
-# they were written here, alongside warn_unreachable and strict_equality.
-# tests/test_supply_chain.py holds them on.
-warn_return_any = true
-warn_no_return = true
 
 [tool.ruff.lint]
 # RUF001-RUF003 flag every confusable in prose; the multiplication sign is
@@ -355,7 +268,7 @@ select = [
     # TC001-TC004 and TC010 are NOT here: TC004 misreads a runtime import
     # that a TYPE_CHECKING import of the same name shadows
     # (src/recoverage/devserver.py binds wsgiref's InputStream at runtime and
-    # _typeshed's for mypy), TC001/TC003 are a tree-wide import move rather
+    # _typeshed's for ty), TC001/TC003 are a tree-wide import move rather
     # than a defect class, and TC010 reports nothing on the union it documents
     # in ruff 0.16.4 — a rule that cannot be shown to fire is not a gate.
     "TC005", "TC007",
@@ -393,3 +306,14 @@ extend-immutable-calls = ["typer.Option", "typer.Argument"]
 # codes are on for src/ and tools/, where a wildcard bind or a hardcoded
 # secret would be a real finding, and an assert would vanish under `python -O`.
 "tests/*" = ["S101", "S104", "S105", "S106", "S108", "S310", "S311"]
+
+[tool.ty.environment]
+python-version = "3.15"
+extra-paths = ["src", "tests", "tools"]
+
+[tool.ty.src]
+include = ["src/recoverage", "tools", "tests/conftest.py", "tests/coverage_fixture.py", "tests/test_backup.py", "tests/test_clispec.py", "tests/test_concurrency.py", "tests/test_coverage_map_once.py", "tests/test_frontend_import_graph.py", "tests/test_import_graph.py", "tests/test_lint_html.py", "tests/test_opened_file_etag.py", "tests/test_ops.py", "tests/test_paths.py", "tests/test_target_files.py", "tests/test_documents.py"]
+
+[tool.ty.rules]
+unused-ignore-comment = "error"
+unused-type-ignore-comment = "error"

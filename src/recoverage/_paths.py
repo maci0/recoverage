@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import contextvars
 import threading
-lazy from collections.abc import Iterator
+lazy from collections.abc import Generator
 lazy from pathlib import Path
 
 lazy from rebrew.workspace import CONFIG_NAME, find_root, read_config
@@ -29,7 +29,7 @@ def current_project_override() -> Path | None:
 
 
 @contextlib.contextmanager
-def project_override(root: Path) -> Iterator[None]:
+def project_override(root: Path) -> Generator[None]:
     """Resolve coverage from *root* while the block runs, ignoring snapshots."""
     token = _project_override.set(root)
     try:

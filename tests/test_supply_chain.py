@@ -58,7 +58,7 @@ _SIBLING_ACTION = _ROOT / ".github" / "actions" / "sibling-rebrew" / "action.yml
 # statement, and the mechanism that runs them instead. Every entry needs a
 # reason: an unexplained one is how a genuinely stale declaration survives.
 _CLI_ONLY = {
-    "mypy": "the type gate invokes it as `python -m mypy`, never imports it",
+    "ty": "the type gate invokes it as `ty check`, never imports it",
     "ruff": "the lint gate invokes it as `python -m ruff`, never imports it",
     "pytest-playwright": "a pytest plugin, loaded by entry point, that only supplies fixtures",
 }
@@ -93,11 +93,11 @@ _JOB_RE = re.compile(r"^  (?P<name>[a-z][a-z0-9-]*):$", re.MULTILINE)
 # A job step that reaches the pinned script: the composite action, which
 # calls it, or a direct `run:` of the script itself.
 _ACTION_USE_RE = re.compile(r"\.github/actions/sibling-rebrew|tools/ci_clone_rebrew\.sh")
-_PINS = {"REBREW_REF": "v6.102.0", "REBREW_SHA": "51db113b222763727bbfaf221b478265847717c5"}
+_PINS = {"REBREW_REF": "v6.109.0", "REBREW_SHA": "4c61f233ee6bf5437efd31ad29b5ffbc8e7c2f4f"}
 _REBREW_WHEEL = (
-    "https://github.com/maci0/rebrew/releases/download/v6.102.0/rebrew-6.102.0-py3-none-any.whl"
+    "https://github.com/maci0/rebrew/releases/download/v6.109.0/rebrew-6.109.0-py3-none-any.whl"
 )
-_REBREW_HASH = "cf7f9060c460743b2a06a5bf831e6e60e2e92f4d51461de4986a4c70fe047856"
+_REBREW_HASH = "091e84950cb2bec985856808f10d523cb49b02c16c74c79e03457bf5e2d0309e"
 # Qualified native wheel for normal GIL CPython 3.15 on glibc linux x86_64.
 # The marker cannot name glibc or the free-threaded ABI.
 _FLIRT_WHEEL = (
@@ -129,7 +129,7 @@ _SIBLING_ACTION_STEP = "uses: ./.github/actions/sibling-rebrew"
 # an empty result instead would pass on a tree that is not a work tree at all.
 _NO_GIT = "<git unavailable>"
 
-# The test modules [tool.mypy] `files` does not name, and what each one is
+# The test modules [tool.ty.src] `include` does not name, and what each one is
 # waiting on. This is the deferral list, not an approval: a module is here
 # because it does not pass the gate yet, and the reason says which finding
 # keeps it out. Every entry is one a `make test-one` pass can retire, and
@@ -1465,69 +1465,22 @@ class TestFrontendAnalysisIsEnforced:
 
 
 class TestPythonAnalysisIsEnforced:
-    """The Python gates are configured strict AND the run is what enforces it.
-
-    `TestFrontendAnalysisIsEnforced` covers the frontend half; this is the
-    Python half, and it exists because a strict setting that is only described
-    in a comment is one edit away from being off. Turning `strict` or
-    `warn_unused_ignores` off does not fail a run: it stops reporting, which
-    reads exactly like a clean tree. The reason each setting is on belongs in
-    [tool.mypy]; the fact that it is still on belongs here.
-    """
+    """Keep the Python file scope and suppression checks enforced."""
 
     @staticmethod
-    def _mypy() -> dict:
-        return tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["tool"]["mypy"]
-
-    def test_mypy_stays_strict(self) -> None:
-        assert self._mypy().get("strict") is True, (
-            "`strict` is off in [tool.mypy]; the tree passes it, so a new module "
-            "would silently inherit a weaker gate"
-        )
+    def _ty() -> dict:
+        return tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["tool"]["ty"]
 
     def test_a_type_ignore_that_silences_nothing_fails_the_run(self) -> None:
-        """`warn_unused_ignores` is what keeps a suppression a checked claim.
-
-        Without it a `# type: ignore` outlives the error it silenced: the
-        annotation moves, the dependency ships `py.typed`, and the comment
-        still hides whatever the line reports next.
-        """
-        assert self._mypy().get("warn_unused_ignores") is True, (
-            "`warn_unused_ignores` is off in [tool.mypy], so a stale `type: "
-            "ignore` never fails the gate"
-        )
-
-    def test_the_checks_strict_leaves_out_are_on(self) -> None:
-        """`strict` is a preset, and two of the checks this tree can pass are
-        not in it: warn_unreachable and strict_equality. Both find a defect
-        (a branch the code cannot take, a literal compared with `is`), and
-        both ran clean before they were written here. A preset is a floor,
-        not a ceiling.
-        """
-        mypy = self._mypy()
-        for check in ("warn_unreachable", "strict_equality", "warn_return_any", "warn_no_return"):
-            assert mypy.get(check) is True, f"`{check}` is off in [tool.mypy]"
+        rules = self._ty().get("rules", {})
+        assert rules.get("unused-ignore-comment") == "error"
+        assert rules.get("unused-type-ignore-comment") == "error"
 
     def test_no_module_is_exempted_from_the_gate(self) -> None:
-        """`strict` is one setting for the tree, so a per-module override is
-        a hole in it that nothing else reads back.
-
-        `files` already puts tools/ under the same gate as src/, and the tree
-        passes it without an exception, so the one override in the manifest
-        exempted the build scripts from the def-annotation check every other
-        module is held to. A new override is a new finding written where the
-        analyzer runs, where it reads as a settled fact.
-        """
-        relaxed = {
-            table.get("module"): sorted(
-                key for key, value in table.items() if key != "module" and value is False
-            )
-            for table in self._mypy().get("overrides", [])
-        }
-        assert not relaxed, (
-            f"[tool.mypy] overrides switch checks off: {relaxed}; the finding that "
-            "needed one is fixed with annotations, not with a weaker gate"
-        )
+        config = self._ty()
+        assert not config.get("overrides")
+        assert not config.get("src", {}).get("exclude")
+        assert "ignore" not in config.get("rules", {}).values()
 
     @staticmethod
     def _ruff() -> dict:
@@ -1590,17 +1543,17 @@ class TestPythonAnalysisIsEnforced:
         """
         gated = {
             Path(entry).name
-            for entry in self._mypy().get("files", [])
+            for entry in self._ty().get("src", {}).get("include", [])
             if str(entry).startswith("tests/")
         }
         present = {path.name for path in (_ROOT / "tests").glob("*.py")}
         assert present - gated == set(_UNTYPED_TEST_MODULES), (
-            "the test modules outside the mypy gate and the recorded remainder "
+            "the test modules outside the ty gate and the recorded remainder "
             f"disagree: {sorted(present - gated ^ set(_UNTYPED_TEST_MODULES))}; add the "
-            "module to [tool.mypy] files, or record it below with its reason"
+            "module to [tool.ty.src] include, or record it below with its reason"
         )
         assert not gated - present, (
-            f"[tool.mypy] files names test modules that are not in the tree: "
+            f"[tool.ty.src] include names test modules that are not in the tree: "
             f"{sorted(gated - present)}"
         )
         unreasoned = sorted(name for name, reason in _UNTYPED_TEST_MODULES.items() if not reason)

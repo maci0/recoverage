@@ -47,7 +47,7 @@ lazy import os
 lazy import tempfile
 lazy import tomllib
 lazy import unicodedata
-lazy from collections.abc import Iterator, Mapping
+lazy from collections.abc import Generator, Mapping
 lazy from typing import Any, Final
 
 from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, snapshot_from_document
@@ -141,7 +141,7 @@ _WRITE_WARNED = False
 
 
 @contextlib.contextmanager
-def _paused_gc() -> Iterator[None]:
+def _paused_gc() -> Generator[None]:
     """Disable the cyclic collector, restoring the prior state on exit.
 
     The pause restores whether the collector was enabled on entry, so a
