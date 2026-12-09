@@ -8,7 +8,7 @@ older versions receive no backports.
 
 | Version | Supported |
 |---------|-----------|
-| 10.x (current; `__version__` in `src/recoverage/__init__.py`, tagged `v10.0.1`) | yes |
+| 10.x (current; `__version__` in `src/recoverage/__init__.py`, tagged `v10.0.2`) | yes |
 | < 10.0.0 | no |
 
 The supported line is what `__version__` says, so a build that disagrees with
