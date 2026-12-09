@@ -67,7 +67,7 @@ browsers without loading the SPA.
 ## Installation
 
 Install the published GitHub wheel into a virtual environment. Its dependency
-metadata fetches the exact hash-pinned Rebrew wheel automatically; no local
+metadata fetches the exact hash-pinned Rebrew release archive automatically; no local
 Rebrew checkout is required. Tags v8.9.0 through v8.12.0, v8.14.0 and v8.15.0
 have no GitHub release; the example installs the latest published wheel, 10.0.0.
 

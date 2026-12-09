@@ -416,7 +416,7 @@ def test_serve_logs_each_request_and_refusal_in_the_log_format(tmp_path: Path) -
     lines = log.read_text().splitlines()
     stamp = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{4}"
     assert any(
-        re.match(rf"{stamp} INFO \[rebrew\.ops\.core\] .* r\d+ recoverage\.nope 404 ", line)
+        re.match(rf"{stamp} INFO \[rebrew\.ops\.core\] .* r\d+ unknown 404 ", line)
         for line in lines
     ), lines
     assert any(

@@ -3990,7 +3990,7 @@ class TestSummaryHoldsOnlyTheTextFigures:
 class TestLibraryRowsPaintAsLibrary:
     """A cell naming a `markerType = "LIBRARY"` function row is painted LIBRARY.
 
-    rebrew 6.116.0 writes no `library` cell state; identified library code is a
+    rebrew 6.122.0 writes no `library` cell state; identified library code is a
     function row's `markerType` (D-engines10-719, rebrew row D-engines10-055).
     The dashboard paths read that field: `/data` serves such a cell as
     `library` and counts it under `library` instead of its verdict, and Potato

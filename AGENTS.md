@@ -190,7 +190,7 @@ tree and that record disagree. Re-vendor by replacing the directory, running
 CI runs; `make all` is the local mirror of the whole pipeline.
 
 ```bash
-# Bootstrap (clean clone; Rebrew is a hash-pinned public wheel)
+# Bootstrap (clean clone; Rebrew is a hash-pinned public release archive)
 make setup                  # uv sync --locked --extra dev
 make build                  # wheel + sdist into dist/, reproducibly
 uv sync --locked --extra dev --extra playwright   # browser tests: playwright, pytest-playwright
@@ -272,12 +272,12 @@ uv sync --locked --extra dev --extra playwright && uv run playwright install chr
 uv run --locked --extra dev python -m pytest tests/test_playwright.py
 ```
 
-Normal syncs install the public hash-pinned Rebrew wheel from
+Normal syncs install the public hash-pinned Rebrew release archive from
 `pyproject.toml`. `tools/ci_clone_rebrew.sh` and `make clone-rebrew` are optional
 upstream development tooling: the helper verifies the source tag and commit
 and refuses to overwrite uncommitted work. To test a chosen local checkout,
 use `uv pip install --editable ../rebrew` followed by `uv run --no-sync ...`.
-A normal sync restores the public wheel; never commit an editable path override.
+A normal sync restores the public release archive; never commit an editable path override.
 
 On normal GIL CPython 3.15, glibc, linux x86_64, `[tool.uv]
 override-dependencies` selects the published python-flirt 0.10.2+relumea.1
@@ -294,7 +294,7 @@ against it, with a `concurrency` group that cancels superseded PR-branch runs
 but never a `main` run, and a per-job `timeout-minutes` so a wedged server
 test fails the job instead of holding a runner for six hours.
 
-Every job uses the same public wheel URL and SHA-256 declared in
+Every job uses the same public release archive URL and SHA-256 declared in
 `pyproject.toml` and recorded by `uv.lock`; no CI job needs a sibling checkout.
 The optional clone helper retains the corresponding source tag/full commit for
 upstream development and the source provenance appended to the Python SBOM.
@@ -629,7 +629,7 @@ Required (`[project].dependencies`; `uv.lock` pins the resolved set):
 - `bottle>=0.13,<1` (web server)
 - `brotli>=1.1,<2` (Brotli compression)
 - `rcssmin>=1.1,<2` (CSS minification)
-- Rebrew (public GitHub wheel URL and SHA-256 pinned in `pyproject.toml`): shared
+- Rebrew (public GitHub release archive URL and SHA-256 pinned in `pyproject.toml`): shared
   live accounting, format-3 function metadata, source provenance and portable exports
 - `rich>=15.0.0,<16` (terminal tables)
 - `typer>=0.27.2,<1` (CLI framework)

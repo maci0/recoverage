@@ -4,8 +4,8 @@
 #
 # uv reads a remote wheel's METADATA with a suffix range request, which GitHub's
 # release storage answers 501 with an XHTML page; uv then streams the whole
-# wheel. Now and then the bytes uv reads for a release-URL wheel (python-flirt,
-# the rebrew wheel) start with that page ("\n<?x", "unexpected header (actual:
+# wheel. Now and then the bytes uv reads for a release-URL wheel (python-flirt)
+# start with that page ("\n<?x", "unexpected header (actual:
 # 0x783f3c0a)") and the sync fails without a retry of its own. A retry cannot
 # install wrong bytes: uv.lock records every artifact's hash, and --locked
 # refuses a lock that does not match pyproject.toml. tests/test_supply_chain.py

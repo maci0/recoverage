@@ -93,11 +93,9 @@ _JOB_RE = re.compile(r"^  (?P<name>[a-z][a-z0-9-]*):$", re.MULTILINE)
 # A job step that reaches the pinned script: the composite action, which
 # calls it, or a direct `run:` of the script itself.
 _ACTION_USE_RE = re.compile(r"\.github/actions/sibling-rebrew|tools/ci_clone_rebrew\.sh")
-_PINS = {"REBREW_REF": "v6.116.0", "REBREW_SHA": "6451abed4cea687f8e620f46b2f2ee7508da49da"}
-_REBREW_WHEEL = (
-    "https://github.com/maci0/rebrew/releases/download/v6.116.0/rebrew-6.116.0-py3-none-any.whl"
-)
-_REBREW_HASH = "3a560d0453a38e8802ca3f062b25b69c1e8ffe28fc5a3f623711e85dd95ad556"
+_PINS = {"REBREW_REF": "v6.122.0", "REBREW_SHA": "e115eed0eb984033277e294dcfd099f014e7337f"}
+_REBREW_ARCHIVE = "https://github.com/maci0/rebrew/archive/refs/tags/v6.122.0.tar.gz"
+_REBREW_HASH = "ded8b0a03d69a8b1a1a78a09466ce9fdaae6717e9af4f8d60a54b1ddeb9a7b90"
 # Qualified native wheel for normal GIL CPython 3.15 on glibc linux x86_64.
 # The marker cannot name glibc or the free-threaded ABI.
 _FLIRT_WHEEL = (
@@ -367,20 +365,21 @@ class TestRbrewPin:
             assert _default(script, var) == expected, f"tools/ci_clone_rebrew.sh: {var} moved"
 
     def test_public_artifact_manifest_lock_and_source_pin_agree(self) -> None:
-        """Normal uv and wheel installers use exactly the verified public artifact."""
+        """Normal uv and pip installs use exactly the verified public artifact."""
         manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
         declared = manifest["project"]["dependencies"]
         requirements = [d for d in declared if d.startswith("rebrew")]
-        assert requirements == [f"rebrew @ {_REBREW_WHEEL}#sha256={_REBREW_HASH}"]
+        assert requirements == [f"rebrew @ {_REBREW_ARCHIVE}#sha256={_REBREW_HASH}"]
         sources = manifest["tool"].get("uv", {}).get("sources", {})
-        assert "rebrew" not in sources, "a local uv override replaces the public wheel"
+        assert "rebrew" not in sources, "a local uv override replaces the public release archive"
         lock = tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
         locked = [p for p in lock["package"] if p["name"] == "rebrew"]
         assert len(locked) == 1
         version = _PINS["REBREW_REF"].removeprefix("v")
         assert locked[0]["version"] == version
-        assert locked[0]["source"] == {"url": _REBREW_WHEEL}
-        assert locked[0]["wheels"] == [{"url": _REBREW_WHEEL, "hash": f"sha256:{_REBREW_HASH}"}]
+        assert locked[0]["source"] == {"url": _REBREW_ARCHIVE}
+        assert locked[0]["sdist"] == {"hash": f"sha256:{_REBREW_HASH}"}
+        assert "wheels" not in locked[0]
         assert _default(_MAKEFILE.read_text(encoding="utf-8"), "REBREW_FLOOR") == version
         script = _CLONE_SCRIPT.read_text(encoding="utf-8")
         assert _default(script, "REBREW_REF") == f"v{version}"

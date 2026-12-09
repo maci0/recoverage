@@ -6,7 +6,7 @@
 # reports SC2148 and fails `make shell-lint` on the array and pipefail below.
 #
 # Optional source checkout for upstream Rebrew development. Normal installs
-# and CI use the hash-pinned public wheel declared in pyproject.toml.
+# and CI use the hash-pinned public release archive declared in pyproject.toml.
 # This helper never changes which package uv sync installs.
 #
 # REBREW_REF and REBREW_SHA default to the tag this repository was developed
@@ -16,8 +16,8 @@
 # REBREW_FORCE=1 overwrites a destination checkout that has uncommitted work.
 set -euo pipefail
 
-REBREW_REF="${REBREW_REF:-v6.116.0}"
-REBREW_SHA="${REBREW_SHA:-6451abed4cea687f8e620f46b2f2ee7508da49da}"
+REBREW_REF="${REBREW_REF:-v6.122.0}"
+REBREW_SHA="${REBREW_SHA:-e115eed0eb984033277e294dcfd099f014e7337f}"
 REBREW_URL="${REBREW_URL:-https://github.com/maci0/rebrew.git}"
 dest="${1:-../rebrew}"
 

@@ -7,6 +7,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Bundle Rebrew 6.122.0 (was 6.116.0). This raises the Rebrew floor to 6.122.0. The release ships no wheel, so `pyproject.toml` and `uv.lock` name its tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`). Rebrew's `ops serve` access line now names a request for an unknown op `unknown` instead of the path the caller sent.
 - In live mode, the `/api/health` freshness stamp and size and Potato Mode's footer stamp read each loaded target's inputs through Rebrew's public `rebrew.coverage.project.coverage_inputs`, computed once per live view. They read `ProjectCoverageView.input_stats`, which Rebrew 6.117.0 removed, so on a newer Rebrew `/api/health` answered 500.
 
 ## [10.0.0] - 2026-12-07

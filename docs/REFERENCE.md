@@ -480,8 +480,9 @@ status. A retained request does not read its `project_dir` (it need not exist);
 the worker writes its private snapshots under the workspace. `serve` logs to
 stderr in the dashboard's format at `RECOVERAGE_LOG_LEVEL` (default `INFO`): one
 access line per request (rebrew's request id, op, status, size, elapsed time and
-trace id), refusals such as a bad token or a busy worker as `WARNING`, and a
-failure the worker could not classify with its traceback. SIGTERM stops it
+trace id; a name that is no op logs as `unknown`), refusals such as a bad token
+or a busy worker as `WARNING`, and a failure the worker could not classify with
+its traceback. SIGTERM stops it
 through the server's documented stop (`OpsServer.request_stop` and `drain`): new
 calls are refused 503, the calls in flight answer within 30 s
 (`ops.DRAIN_TIMEOUT_SECONDS`; a `WARNING` with `event=ops_shutdown_drain_timeout`
