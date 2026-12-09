@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- D-engines16-901. `recoverage ops serve` with a malformed `REBREW_OTLP_ALLOW_HTTP` value (such as `flase`) prints Rebrew's "is not a boolean" message and exits 2; it said "plain http needs REBREW_OTLP_ALLOW_HTTP=1" about a variable that was set. A `RECOVERAGE_OTLP_ENDPOINT` with an unclosed IPv6 bracket (`http://[::1:4318`) exits 2 with "must be an http(s) URL without credentials" instead of a traceback.
+
 ## [10.0.2] - 2026-12-09
 
 ### Changed

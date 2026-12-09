@@ -1029,6 +1029,7 @@ def serve_command(
 
     from rebrew import ops as rebrew_ops
     from rebrew import telemetry
+    from rebrew.errors import ConfigError as RebrewConfigError
 
     from recoverage import __version__
 
@@ -1151,16 +1152,28 @@ def serve_command(
             if endpoint
             else lambda: None
         )
+    except RebrewConfigError as exc:
+        # A malformed opt-in value: rebrew's message names the variable and the accepted values.
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(EXIT_ERROR) from None
     except ValueError:
         from urllib.parse import urlsplit
 
-        parts = urlsplit(endpoint)
-        # A well-formed http URL is refused only for its host: rebrew sends plain
-        # http to loopback alone unless the operator opts in.
+        try:
+            parts = urlsplit(endpoint)
+            # A well-formed http URL is refused only for its host: rebrew sends plain
+            # http to loopback alone unless the operator opts in.
+            remote_http = (
+                parts.scheme == "http"
+                and bool(parts.hostname)
+                and not (parts.username or parts.password)
+            )
+        except ValueError:
+            remote_http = False
         reason = (
             "must use https for a host other than this machine; "
             f"plain http needs {telemetry.ALLOW_HTTP_ENV}=1"
-            if parts.scheme == "http" and parts.hostname and not (parts.username or parts.password)
+            if remote_http
             else "must be an http(s) URL without credentials"
         )
         typer.secho(f"Error: RECOVERAGE_OTLP_ENDPOINT {reason}", fg=typer.colors.RED, err=True)
