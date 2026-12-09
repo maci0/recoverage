@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- In live mode, the `/api/health` freshness stamp and size and Potato Mode's footer stamp read each loaded target's inputs through Rebrew's public `rebrew.coverage.project.coverage_inputs`, computed once per live view. They read `ProjectCoverageView.input_stats`, which Rebrew 6.117.0 removed, so on a newer Rebrew `/api/health` answered 500.
+
 ## [10.0.0] - 2026-12-07
 
 ### Breaking
