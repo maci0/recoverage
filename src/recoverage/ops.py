@@ -75,6 +75,7 @@ __all__ = [
     "MIN_TOKEN_BYTES",
     "OPS",
     "PORT_ENV",
+    "SOURCE_REFUSED",
     "TARGET_NOT_FOUND",
     "TOKEN_ENV",
     "UNKNOWN_OP",
@@ -89,6 +90,7 @@ __all__ = [
     "PlanRequest",
     "RetainedFile",
     "RetainedRequest",
+    "SourceRefusedError",
     "WorkerConfig",
     "app",
     "call_command",
@@ -127,6 +129,7 @@ UNKNOWN_OP = "unknown-op"
 TARGET_NOT_FOUND = "target-not-found"
 COVERAGE_NOT_FOUND = "coverage-not-found"
 ENGINE_ERROR = "engine-error"
+SOURCE_REFUSED = "source-refused"
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -162,6 +165,15 @@ class NotFoundError(OpsError):
 
     def __init__(self, detail: str, *, code: str) -> None:
         super().__init__(detail, code=code, status=404)
+
+
+class SourceRefusedError(OpsError):
+    """A target source rebrew refuses to read for coverage, named by file and line (HTTP 422)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(
+            f"a source cannot be read for coverage: {reason}", code=SOURCE_REFUSED, status=422
+        )
 
 
 class ConflictError(OpsError):
@@ -445,9 +457,8 @@ def _target_snapshot(root: Path, target: str) -> Any:
                 with project_override(root):
                     correctable = target in refused(root)
                 if correctable:
-                    # rebrew's project_report answers the same view this way: the
-                    # reason names the file and line the person can fix.
-                    raise InvalidRequestError(f"a source cannot be read for coverage: {reason}")
+                    # The reason names the file and line the person can fix.
+                    raise SourceRefusedError(reason)
                 raise OpsError(
                     f"coverage document for target {target} is unreadable: {reason}",
                     code=ENGINE_ERROR,
@@ -462,8 +473,14 @@ def _target_snapshot(root: Path, target: str) -> Any:
 def _trusted_snapshot(root: Path, target: str, trusted: Any) -> Any:
     from rebrew.config import load_config
     from rebrew.coverage.project import trusted_project_coverage
+    from rebrew.metadata.bindings import SourceRefusal
 
-    return trusted_project_coverage(load_config(root, target=target), trusted)
+    from recoverage.documents import relative_text
+
+    try:
+        return trusted_project_coverage(load_config(root, target=target), trusted)
+    except SourceRefusal as exc:
+        raise SourceRefusedError(relative_text(str(exc), root)) from None
 
 
 def _verified_section_bytes(section: Any, trusted: Any) -> int:

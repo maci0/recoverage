@@ -509,10 +509,11 @@ A request is refused, with a JSON `{"error", "code", "detail", "status"}` on std
 exit 2, when it is not JSON, repeats a key, names an unknown field, misses a required one, or
 names an op that does not exist. The `code` is the machine-readable key, matching
 the HTTP envelope shape: 400 `invalid-request` (malformed or out-of-workspace
-request, or a target source rebrew refuses to read for coverage, named by file and
-line), 404 `unknown-op`, `target-not-found` or `coverage-not-found`, 409
+request), 404 `unknown-op`, `target-not-found` or `coverage-not-found`, 409
 `coverage-input-invalid` (a retained scoring call whose envelope is missing or no
-longer matches the staged inputs), 413 `invalid-request`, and 500 `engine-error`
+longer matches the staged inputs), 413 `invalid-request`, 422 `source-refused` (a
+target source rebrew refuses to read for coverage, live or retained, named by file
+and line: "a source cannot be read for coverage: src/fn.c:2: ..."), and 500 `engine-error`
 (a failure the worker logs and answers with a fixed detail). A refusal from rebrew's
 retained staging keeps rebrew's code and status (`invalid-project-config`,
 `readset-too-large` and the rest). `--workspace` (or `RECOVERAGE_OPS_WORKSPACE`)

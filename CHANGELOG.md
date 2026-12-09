@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- D-engines10-720. The ops `coverage_map`, `coverage_gate` and `coverage_export` answer 422 `source-refused` "a source cannot be read for coverage: <file>:<line>: ..." when Rebrew refuses a target source (a metadata tag in a comment, a malformed address anchor). The live path answered 400 `invalid-request`, which the backend reads as a request it built wrong, and the retained (trusted) path answered 500 `engine-error` with a fixed detail; the backend served both as 502.
+
 ### Fixed
 
 - D-engines10-716. In live mode `/api/health` `db.unreadable` lists the failed targets' names, as `docs/REFERENCE.md` states; it listed `rebrew-project.toml` once per failed target. `/api/targets` `unreadable` rows are unchanged: in live mode each row's `file` is the project file and `target` the failed target, which the `unreadable_documents` docstring now says.
