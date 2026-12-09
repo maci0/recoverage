@@ -1152,11 +1152,18 @@ def serve_command(
             else lambda: None
         )
     except ValueError:
-        typer.secho(
-            "Error: RECOVERAGE_OTLP_ENDPOINT must be an http(s) URL without credentials",
-            fg=typer.colors.RED,
-            err=True,
+        from urllib.parse import urlsplit
+
+        parts = urlsplit(endpoint)
+        # A well-formed http URL is refused only for its host: rebrew sends plain
+        # http to loopback alone unless the operator opts in.
+        reason = (
+            "must use https for a host other than this machine; "
+            f"plain http needs {telemetry.ALLOW_HTTP_ENV}=1"
+            if parts.scheme == "http" and parts.hostname and not (parts.username or parts.password)
+            else "must be an http(s) URL without credentials"
         )
+        typer.secho(f"Error: RECOVERAGE_OTLP_ENDPOINT {reason}", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_ERROR) from None
 
     def answer(_config: rebrew_ops.WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:

@@ -8,6 +8,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Bundle Rebrew 6.122.0 (was 6.116.0). This raises the Rebrew floor to 6.122.0. The release ships no wheel, so `pyproject.toml` and `uv.lock` name its tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`). Rebrew's `ops serve` access line now names a request for an unknown op `unknown` instead of the path the caller sent.
+- `recoverage ops serve` with a plain `http://` `RECOVERAGE_OTLP_ENDPOINT` on a host other than `localhost`, `127.0.0.1` or `::1` (such as `http://otelcol:4318`) exits 2 with "must use https for a host other than this machine; plain http needs REBREW_OTLP_ALLOW_HTTP=1". Since Rebrew 6.117.0 `rebrew.telemetry.configure` refuses such an endpoint unless `REBREW_OTLP_ALLOW_HTTP=1` is set, and the refusal said the URL was not an http(s) URL. Set `REBREW_OTLP_ALLOW_HTTP=1` for an in-cluster collector on plain http; `docs/REFERENCE.md` and `.env.example` say so.
 - In live mode, the `/api/health` freshness stamp and size and Potato Mode's footer stamp read each loaded target's inputs through Rebrew's public `rebrew.coverage.project.coverage_inputs`, computed once per live view. They read `ProjectCoverageView.input_stats`, which Rebrew 6.117.0 removed, so on a newer Rebrew `/api/health` answered 500.
 
 ## [10.0.0] - 2026-12-07
