@@ -42,6 +42,16 @@ _ENTRIES = (
 )
 
 
+def _constraint_requirements() -> list[str]:
+    """build-constraints.txt's requirements, each joined across its `\\` continuations."""
+    text = _BUILD_CONSTRAINTS.read_text(encoding="utf-8").replace("\\\n", " ")
+    return [
+        " ".join(line.split())
+        for line in text.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
 def _normalizer():
     """tools/normalize_sdist.py, imported by path (tools/ is a script dir)."""
     spec = importlib.util.spec_from_file_location(
@@ -879,36 +889,32 @@ class TestReproducibleBuild:
     def test_the_build_constraints_file_pins_every_backend_exactly(self) -> None:
         """An exact `==` per backend is what makes the constraint a pin; a
         floor here reproduces the float the file exists to stop."""
-        pins = [
-            line.strip()
-            for line in _BUILD_CONSTRAINTS.read_text(encoding="utf-8").splitlines()
-            if line.strip() and not line.lstrip().startswith("#")
-        ]
+        pins = _constraint_requirements()
         assert pins, "build-constraints.txt names no backend, so it pins nothing"
         for pin in pins:
-            assert "==" in pin, f"not an exact pin: {pin}"
+            assert "==" in pin.split()[0], f"not an exact pin: {pin}"
+            assert "--hash=sha256:" in pin, f"not pinned by hash: {pin}"
 
-    def test_the_build_constraints_satisfy_the_declared_floor(self) -> None:
+    def test_the_build_constraints_pin_the_declared_backend(self) -> None:
         """The constraints file is a second source of truth for the backend
-        version, so it can contradict the floor in pyproject.toml. setuptools
-        77 is the first release implementing PEP 639, which the SPDX license
-        field needs; validating against an older backend fails the build."""
+        version, so it can contradict the hashed wheel pyproject.toml names.
+        setuptools 77 is the first release implementing PEP 639, which the
+        SPDX license field needs; validating against an older backend fails."""
         manifest = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        floor = next(
-            req.removeprefix("setuptools>=").split(",", 1)[0]
-            for req in manifest["build-system"]["requires"]
-            if req.startswith("setuptools")
+        (backend,) = manifest["build-system"]["requires"]
+        wheel = re.fullmatch(
+            r"setuptools @ https://files\.pythonhosted\.org/\S+/setuptools-([0-9.]+)-py3-none-any"
+            r"\.whl#sha256=[0-9a-f]{64}",
+            backend,
         )
+        assert wheel, f"[build-system] requires names no hashed setuptools wheel: {backend}"
         pins = {
-            line.strip().removeprefix("setuptools==")
-            for line in _BUILD_CONSTRAINTS.read_text(encoding="utf-8").splitlines()
-            if line.strip().startswith("setuptools==")
+            pin.split()[0].removeprefix("setuptools==")
+            for pin in _constraint_requirements()
+            if pin.startswith("setuptools==")
         }
-        assert pins, "build-constraints.txt does not pin setuptools"
-        for pin in pins:
-            assert tuple(int(p) for p in pin.split(".")) >= tuple(
-                int(p) for p in floor.split(".")
-            ), f"setuptools=={pin} is below the >= {floor} floor in pyproject.toml"
+        assert pins == {wheel[1]}, f"build-constraints.txt pins {pins}, pyproject.toml {wheel[1]}"
+        assert tuple(int(p) for p in wheel[1].split(".")) >= (77,), "below PEP 639 support"
 
     def test_source_date_epoch_defaults_to_the_commit_not_the_clock(self) -> None:
         assert "git log -1 --format=%ct" in _MAKEFILE

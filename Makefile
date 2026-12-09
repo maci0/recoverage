@@ -200,7 +200,7 @@ setup: ensure-rebrew warn-uv-version
 #
 # The final uv run syncs the public dependency environment.
 #
-# --build-constraints pins the build backend. setuptools is not in uv.lock (uv
+# --build-constraints pins the build backend by hash. uv build does not read uv.lock (uv
 # resolves PEP 517 build requirements in an isolated env of its own), so
 # without it `uv build` installs whatever setuptools PyPI serves that day, and a
 # backend release can change the artifact bytes under a fixed

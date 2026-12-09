@@ -384,6 +384,37 @@ class TestRbrewPin:
         script = _CLONE_SCRIPT.read_text(encoding="utf-8")
         assert _default(script, "REBREW_REF") == f"v{version}"
 
+    def test_every_source_build_takes_a_hash_pinned_backend(self) -> None:
+        """Rebrew ships no wheel: its archive and this package build on a backend pinned by hash."""
+        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        uv = manifest["tool"]["uv"]
+        assert uv.get("require-build-hashes") is True
+        # The lock pins the backend by hash in every default sync; Rebrew's build matches it.
+        assert "setuptools==84.2.1" in manifest["dependency-groups"]["build"]
+        assert "build" in uv["default-groups"]
+        assert uv["extra-build-dependencies"] == {
+            "rebrew": [{"requirement": "setuptools", "match-runtime": True}]
+        }
+        constraints = (_ROOT / "build-constraints.txt").read_text(encoding="utf-8")
+        assert re.search(
+            r"(?m)^setuptools==84\.2\.1(?: \\\n\s+--hash=sha256:[0-9a-f]{64})+$", constraints
+        ), "`make build` (uv build --build-constraints) needs the backend by hash"
+
+    def test_declared_rebrew_metadata_is_the_installed_release(self) -> None:
+        """uv resolves Rebrew from the metadata pyproject.toml declares: the release's own."""
+        from packaging.requirements import Requirement
+
+        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        metadata = manifest["tool"]["uv"]["dependency-metadata"]
+        (declared,) = [m for m in metadata if m["name"] == "rebrew"]
+        installed = importlib.metadata.distribution("rebrew")
+        assert declared["version"] == _PINS["REBREW_REF"].removeprefix("v") == installed.version
+        assert declared["requires-python"] == installed.metadata["Requires-Python"]
+        runtime = [Requirement(r) for r in installed.requires or []]
+        runtime = [r for r in runtime if r.marker is None or "extra" not in str(r.marker)]
+        declared_dist = sorted(str(Requirement(r)) for r in declared["requires-dist"])
+        assert declared_dist == sorted(map(str, runtime))
+
     def test_readme_normal_install_needs_no_local_source(self) -> None:
         section = _README.read_text(encoding="utf-8").split("\n## Installation\n", 1)[1]
         section = section.split("\n## ", 1)[0]

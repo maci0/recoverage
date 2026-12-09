@@ -1,8 +1,8 @@
 [build-system]
-# setuptools 77 is the first release implementing PEP 639 (SPDX license
-# expressions); the `license = "MIT"` field below fails validation on older
-# versions, so the floor must stay at or above that.
-requires = ["setuptools>=84.2.1,<85"]
+# The setuptools 84.2.1 wheel by hash (https://pypi.org/pypi/setuptools/84.2.1/json): tool.uv requires hashed
+# build dependencies, and the first lock builds this package before uv.lock can supply one. At least 77, the
+# first release implementing PEP 639 (SPDX license expressions), which `license = "MIT"` below needs.
+requires = ["setuptools @ https://files.pythonhosted.org/packages/ef/55/6dc6d6bb953bdfc52519a0059592c52b6e3b8ad51cf8256dffceb55b0610/setuptools-84.2.1-py3-none-any.whl#sha256=ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -127,6 +127,54 @@ override-dependencies = [
   "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-manylinux_2_28_x86_64.whl#sha256=d5ba895cf144a69be1e93d7ff6edecd403660a9b544d1050c3e024569e9a055a ; sys_platform == 'linux' and platform_machine == 'x86_64' and implementation_name == 'cpython' and python_version == '3.15'",
   "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1.tar.gz#sha256=5ad7a93c992d33478d97b8ce874fa7d5b92a121a949cd2a7e8f589e1a48fff01 ; sys_platform != 'linux' or platform_machine != 'x86_64' or implementation_name != 'cpython' or python_version != '3.15'",
 ]
+
+# Every source build installs a backend pinned by hash. Rebrew releases ship no wheel, so its archive builds
+# against the setuptools uv.lock pins by hash (group build); runtime matching needs Rebrew's metadata here,
+# copied from its pyproject.toml at the pinned tag (tests/test_supply_chain.py checks it against the
+# installed distribution).
+require-build-hashes = true
+default-groups = ["build"]
+
+[tool.uv.extra-build-dependencies]
+rebrew = [{ requirement = "setuptools", match-runtime = true }]
+
+[[tool.uv.dependency-metadata]]
+name = "rebrew"
+version = "6.122.0"
+requires-python = ">=3.15"
+requires-dist = [
+  "cachetools>=7.3.5,<8",
+  "capstone>=5.0.9,<6",
+  "click>=8.5.1,<9",
+  "diskcache>=5.6.3,<6",
+  "httpx>=0.29.0,<1",
+  "idna>=3.20,<4",
+  "jinja2>=3.1.6,<4",
+  "lief>=1.0.0,<2",
+  "markupsafe>=3.0.4,<4",
+  "msgspec>=0.23.0,<1",
+  "numpy>=2.5.5,<3",
+  "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-manylinux_2_28_x86_64.whl#sha256=d5ba895cf144a69be1e93d7ff6edecd403660a9b544d1050c3e024569e9a055a ; python_version == '3.15' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-manylinux_2_28_aarch64.whl#sha256=2030d1ebcf94e9fac4684821a7b14b65c06e5ded514eeeca42679299bba2a50c ; python_version == '3.15' and platform_python_implementation == 'CPython' and sys_platform == 'linux' and platform_machine == 'aarch64'",
+  "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-macosx_11_0_arm64.whl#sha256=3bd724959593d36d02d6aea5a69ed2158c6866cd46ecf59e7c1c14c4a8a4ec35 ; python_version == '3.15' and platform_python_implementation == 'CPython' and platform_system == 'Darwin' and platform_machine == 'arm64'",
+  "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-win_amd64.whl#sha256=740d754bc1622e800e035d09b108eefeb7a953a064fae8251388fcfec4cafa3a ; python_version == '3.15' and platform_python_implementation == 'CPython' and sys_platform == 'win32' and platform_machine == 'AMD64'",
+  "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1.tar.gz#sha256=5ad7a93c992d33478d97b8ce874fa7d5b92a121a949cd2a7e8f589e1a48fff01 ; python_version != '3.15' or platform_python_implementation != 'CPython' or sys_platform != 'linux' and sys_platform != 'win32' and platform_system != 'Darwin' or sys_platform == 'linux' and platform_machine != 'x86_64' and platform_machine != 'aarch64' or sys_platform == 'win32' and platform_machine != 'AMD64' or platform_system == 'Darwin' and platform_machine != 'arm64'",
+  "pyyaml>=6.0.4,<7",
+  "rapidfuzz>=3.14.6,<4",
+  "rich>=15.0.0,<16",
+  "rtoml>=0.14.0,<1",
+  "tenacity>=9.2.1,<10",
+  "tomlkit>=0.15.3,<1",
+  "tree-sitter>=0.27.0,<1",
+  "tree-sitter-c>=0.24.2,<1",
+  "typer>=0.29.3,<1",
+  "brotli>=1.2.1,<2",
+]
+
+[dependency-groups]
+# Locked by hash for every source build: the backend of this package and of Rebrew's archive, and the build
+# requirements of zstandard, which ships no cp315 wheel (its [build-system] requires).
+build = ["cffi>=2.0.0b0", "packaging", "setuptools==84.2.1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
