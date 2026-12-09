@@ -1566,7 +1566,11 @@ def handle_api_health() -> bytes:
     # The documents the reader skipped, by name: a broken document beside
     # readable ones drops its target from every list while every route still
     # answers 200, so without this the probe called that deployment healthy.
-    broken = [entry["file"] for entry in _server.unreadable_documents()]
+    # Every failed live target's row names the project file; the target tells them apart.
+    broken = [
+        entry["target"] if entry["file"] == _server.CONFIG_NAME else entry["file"]
+        for entry in _server.unreadable_documents()
+    ]
     db_info["unreadable"] = broken
     if documents:
         db_info["size_bytes"] = sum(size for _name, _mtime, size in documents)

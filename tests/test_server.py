@@ -4822,6 +4822,26 @@ class TestSpaUnreadableListNamesTheTarget:
         }
 
 
+class TestHealthNamesFailedLiveTargets:
+    """Every live unreadable row's `file` is the project file; health names the target."""
+
+    @pytest.mark.filterwarnings("ignore::rebrew.config.constants.ConfigWarning")
+    def test_two_failing_live_targets_are_named_in_health(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from conftest import decode_body, wsgi_get
+
+        (tmp_path / "rebrew-project.toml").write_text(
+            '[targets.alpha]\nbinary = "alpha.exe"\n\n[targets.beta]\nbinary = "beta.exe"\n',
+            encoding="utf-8",
+        )
+        monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
+        monkeypatch.chdir(tmp_path)
+        status, headers, body = wsgi_get("/api/health")
+        assert status.startswith("200"), status
+        assert json.loads(decode_body(body, headers))["db"]["unreadable"] == ["alpha", "beta"]
+
+
 class TestSpaStateVocabulary:
     """The map's state table must cover every state rebrew can write.
 

@@ -1351,7 +1351,9 @@ def unreadable_documents() -> list[dict[str, str]]:
     """Every coverage document the reader skipped, as served by ``/api/targets``.
 
     ``file`` is the document's name (never its path), ``target`` the id the
-    name carries and ``error`` why it did not load.  A directory whose only
+    name carries and ``error`` why it did not load.  In live mode every row's
+    ``file`` is the project file (``rebrew-project.toml``) and ``target`` the
+    failed target.  A directory whose only
     document is corrupt otherwise reads as one with no document at all, and a
     broken document beside good ones drops its target from every list without
     a word, so the surfaces that list targets name these beside them.
