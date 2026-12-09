@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Bundle Rebrew 6.122.1 (was 6.122.0). This raises the Rebrew floor to 6.122.1. `pyproject.toml` and `uv.lock` name its tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`). Rebrew 6.122.1's one change hands `REBREW_RECOMPILE_INSECURE_CLUSTER_HOST` to a compiling `rebrew ops serve` child; its dependencies are those of 6.122.0.
+
 ## [10.0.1] - 2026-12-09
 
 ### Changed
