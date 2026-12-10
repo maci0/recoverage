@@ -5,9 +5,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Changed
+## [11.0.0] - 2026-12-10
+
+### Breaking
 
 - D-engines10-720. The ops `coverage_map`, `coverage_gate` and `coverage_export` answer 422 `source-refused` "a source cannot be read for coverage: <file>:<line>: ..." when Rebrew refuses a target source (a metadata tag in a comment, a malformed address anchor). The live path answered 400 `invalid-request`, which the backend reads as a request it built wrong, and the retained (trusted) path answered 500 `engine-error` with a fixed detail; the backend served both as 502.
+
+### Changed
 
 - Bundle Rebrew 6.143.0 (was 6.122.1). This raises the Rebrew floor to 6.143.0. `pyproject.toml` and `uv.lock` name its tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`). Rebrew 6.143.0 declares the same dependencies as 6.122.1.
 

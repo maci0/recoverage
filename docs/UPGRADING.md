@@ -32,6 +32,22 @@ recoverage config --json   # the same object, for a script to diff
 So a deployment that upgrades onto a raised floor finds out here rather than at
 the next restart.
 
+## [11.0.0]
+
+### A source Rebrew refuses is 422 `source-refused`
+
+Before: when Rebrew refused a target source (a metadata tag in a comment, a
+malformed address anchor), the ops `coverage_map`, `coverage_gate` and
+`coverage_export` answered 400 `invalid-request` on the live path and 500
+`engine-error` with a fixed detail on the retained path.
+
+After: both paths answer 422 `source-refused` with "a source cannot be read for
+coverage: <file>:<line>: ...".
+
+Do: a client that branched on the 400 or the 500 for this case reads the 422
+and its code instead; fix the named source and run the op again. Install with
+Rebrew 6.143.0, the release this one requires.
+
 ## [10.0.0]
 
 ### `summary` holds the `.text` figures only
