@@ -1971,11 +1971,14 @@ def _load_section_data(
     # PE load order (ascending VA), matching the SPA's sectionNames sort: the
     # section carrying the work (.text) leads instead of trailing an
     # alphabetical row.  Sections without a VA sort last, behind every real
-    # address.
+    # address.  Only a plain int ranks by its value: ``int()`` of a float
+    # truncates (1.9 ties with 1), of inf/nan raises, and of a bool reads
+    # True as 1 -- the funnel every other VA reader here takes, so a
+    # wrong-typed va ranks with the missing instead of ordering wrong.
     sections = dict(
         sorted(
             sections.items(),
-            key=lambda kv: _SECTION_VA_MAX if kv[1]["va"] is None else int(kv[1]["va"]),
+            key=lambda kv: kv[1]["va"] if type(kv[1]["va"]) is int else _SECTION_VA_MAX,
         )
     )
 
@@ -2863,10 +2866,10 @@ def _build_progress(
         # point, while the units remainder for the same counts (three
         # thirds, each floored to 3333 units) is exactly the one-hundredth
         # flooring gap, ``10000 - 3 * 3333 == 1``.
-        if part >= whole:
-            return 10_000
         if part <= 0:
             return 0
+        if part >= whole:
+            return 10_000
         return part * 10_000 // whole
 
     if section == ".text" and total_fn > 0:

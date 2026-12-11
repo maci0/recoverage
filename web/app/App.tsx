@@ -733,7 +733,11 @@ export function App() {
           continue;
         }
         const offset = address - row.va;
-        if (offset < 0 || offset >= (row.size ?? 0)) {
+        // ``size`` needs the finite guard ``va`` already has: a document
+        // size past the double range (``10**400`` spelled digit for digit)
+        // arrives as ``Infinity``, and ``offset < Infinity`` holds for
+        // every address, so the first such row claimed every jump.
+        if (offset < 0 || offset >= (Number.isFinite(row.size) ? row.size : 0)) {
           continue;
         }
         if (row.cells === undefined) {
@@ -795,7 +799,7 @@ export function App() {
         Number.isFinite(row.va) &&
         Number.isFinite(address) &&
         address - row.va >= 0 &&
-        address - row.va < (row.size ?? 0),
+        address - row.va < (Number.isFinite(row.size) ? row.size : 0),
     );
     if (!loaded) {
       return;
@@ -888,7 +892,7 @@ export function App() {
           continue;
         }
         const offset = va - row.va;
-        if (offset >= 0 && offset < (row.size ?? 0)) {
+        if (offset >= 0 && offset < (Number.isFinite(row.size) ? row.size : 0)) {
           return name;
         }
       }
