@@ -759,53 +759,51 @@ def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
     # ``size`` is fixed for the section, so ``size > 0`` is hoisted out of the
     # per-cell loop (the ``previous_end`` sentinel likewise: every accepted
     # cell has ``end > start >= 0``, so -1 names no previous end). Both are
-    # the same tests the loop made per cell, spelled once.
+    # the same tests the loop made per cell, spelled once. The cell fields are
+    # read into locals once per cell: frozen dataclass attribute access was
+    # spelled up to four times per field (checks, sortedness, overlap) and
+    # again inside every error f-string, which the locals spell verbatim --
+    # no arithmetic is regrouped, so no error text or verdict moves.
     bounded = size > 0
     previous_end = -1
     previous_start: int | None = None
     previous_pair_end: int | None = None
     for cell in cells:
         state = cell.state
+        start = cell.start
+        end = cell.end
         if state not in known and state.strip().casefold() not in known:
             raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
-                f"has unknown state {state!r}"
+                f"{path}: cell {start}..{end} in section {name!r} has unknown state {state!r}"
             )
-        if cell.start < 0 or cell.end < cell.start:
-            raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
-            )
+        if start < 0 or end < start:
+            raise CoverageTomlError(f"{path}: cell {start}..{end} in section {name!r} is reversed")
         if cell.span < 1:
             raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
-                f"has span {cell.span} < 1"
+                f"{path}: cell {start}..{end} in section {name!r} has span {cell.span} < 1"
             )
-        if bounded and cell.end > size:
+        if bounded and end > size:
             raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
-                f"{name!r} ({size} bytes)"
+                f"{path}: cell {start}..{end} runs past the end of section {name!r} ({size} bytes)"
             )
         if (
             previous_start is not None
             and previous_pair_end is not None
-            and (
-                cell.start < previous_start
-                or (cell.start == previous_start and cell.end < previous_pair_end)
-            )
+            and (start < previous_start or (start == previous_start and end < previous_pair_end))
         ):
             return True
-        previous_start = cell.start
-        previous_pair_end = cell.end
-        if cell.start == cell.end:
+        previous_start = start
+        previous_pair_end = end
+        if start == end:
             continue
-        if previous_end >= 0 and cell.start < previous_end:
+        if previous_end >= 0 and start < previous_end:
             raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
+                f"{path}: cell {start}..{end} in section {name!r} overlaps "
                 f"a cell ending at {previous_end}"
             )
         # end >= previous_end here: reaching this line means the cell did
         # not overlap the running maximum, so it starts at or after it.
-        previous_end = cell.end
+        previous_end = end
     return False
 
 
@@ -818,36 +816,36 @@ def _check_sorted_cells(path: Path, cells: Any, name: str, size: int) -> None:
     bounded = size > 0
     previous_end = -1
     for cell in sorted(cells, key=lambda c: (c.start, c.end)):
+        # Verbatim locals for the fields the checks read repeatedly, as in
+        # ``_check_first_cell``: same tests, same error text, fewer
+        # attribute reads per cell on the sorted re-validation pass.
         state = cell.state
+        start = cell.start
+        end = cell.end
         if state not in known and state.strip().casefold() not in known:
             raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
-                f"has unknown state {state!r}"
+                f"{path}: cell {start}..{end} in section {name!r} has unknown state {state!r}"
             )
-        if cell.start < 0 or cell.end < cell.start:
-            raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
-            )
+        if start < 0 or end < start:
+            raise CoverageTomlError(f"{path}: cell {start}..{end} in section {name!r} is reversed")
         if cell.span < 1:
             raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
-                f"has span {cell.span} < 1"
+                f"{path}: cell {start}..{end} in section {name!r} has span {cell.span} < 1"
             )
-        if bounded and cell.end > size:
+        if bounded and end > size:
             raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
-                f"{name!r} ({size} bytes)"
+                f"{path}: cell {start}..{end} runs past the end of section {name!r} ({size} bytes)"
             )
-        if cell.start == cell.end:
+        if start == end:
             continue
-        if previous_end >= 0 and cell.start < previous_end:
+        if previous_end >= 0 and start < previous_end:
             raise CoverageTomlError(
-                f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
+                f"{path}: cell {start}..{end} in section {name!r} overlaps "
                 f"a cell ending at {previous_end}"
             )
         # end >= previous_end here: reaching this line means the cell did
         # not overlap the running maximum, so it starts at or after it.
-        previous_end = cell.end
+        previous_end = end
 
 
 def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
@@ -941,9 +939,29 @@ def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapsho
     distinct values a document may carry deliberately (see ``server.hex_addr``)
     and collide only when spelled twice.
     """
+    # One walk per row kind carries both checks: the size scan used to be a
+    # second full pass over functions and globals.  A negative size is
+    # RECORDED here and raised only after the VA scan completes, so the
+    # first fault reported is unchanged -- a VA collision anywhere (in
+    # functions before globals, in row order within each) still outranks
+    # every size fault, exactly as the two-pass form reported it, and the
+    # earliest size fault in the same order is the one kept.  Recording the
+    # first fault defers only its raise, not its identity.
+    size_fault: str | None = None
     for kind, rows in (("function", snapshot.functions), ("global", snapshot.globals)):
         seen: set[int] = set()
         for row in rows:
+            # Row sizes are non-negative: the writer clamps them
+            # (`clamp_nonneg_int`), so a negative size is corrupt-only.
+            # Rebrew's stats derivation clamps a function size before
+            # summing, which would otherwise hide the corruption behind a
+            # zero total while the served row still carried -48, and a
+            # global row's size is served verbatim.  ``None`` (an
+            # unrecorded function size) stays exempt.
+            row_size = row.size
+            if size_fault is None and row_size is not None and row_size < 0:
+                label = getattr(row, "name", "") or ""
+                size_fault = f"{path}: {kind} {label!r} declares a negative size ({row_size} bytes)"
             va = row.va
             if va == 0:
                 continue
@@ -953,20 +971,8 @@ def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapsho
                     f"{path}: {kind} {label!r} shares VA {va} with another {kind} row"
                 )
             seen.add(va)
-    # Row sizes are non-negative too: the writer clamps them
-    # (`clamp_nonneg_int`), so a negative size is corrupt-only.  Rebrew's
-    # stats derivation clamps a function size before summing, which would
-    # otherwise hide the corruption behind a zero total while the served
-    # row still carried -48, and a global row's size is served verbatim.
-    # ``None`` (an unrecorded function size) stays exempt.
-    for kind, rows in (("function", snapshot.functions), ("global", snapshot.globals)):
-        for row in rows:
-            row_size = row.size
-            if row_size is not None and row_size < 0:
-                label = getattr(row, "name", "") or ""
-                raise CoverageTomlError(
-                    f"{path}: {kind} {label!r} declares a negative size ({row_size} bytes)"
-                )
+    if size_fault is not None:
+        raise CoverageTomlError(size_fault)
     # verify_results is keyed by VA in ``server.verify_by_va`` (a dict
     # comprehension, last row wins) -- the same silent-overwrite the check
     # above refuses for functions/globals. A non-int ``va`` is skipped there
