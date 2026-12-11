@@ -92,8 +92,17 @@ export function hex(address: number, width: number): string {
  *  bitwise `&` is the only spelling that reaches it, so this is the one
  *  function in the file that turns `no-bitwise` off.  The mask itself is
  *  exponentiation, not a shift, and needs no exemption. */
+const COMPLEMENT_MASKS: Array<bigint> = [];
+
 function twoComplement(address: number, digits: number): string {
-  const mask = 2n ** BigInt(digits * 4) - 1n;
+  // `digits` is 1..64 out of `hex`, so the mask is one of sixty-four values:
+  // exponentiating it per negative address re-derives a constant a cursor
+  // walking negative VAs rebuilds on every move.
+  let mask = COMPLEMENT_MASKS[digits];
+  if (mask === undefined) {
+    mask = 2n ** BigInt(digits * 4) - 1n;
+    COMPLEMENT_MASKS[digits] = mask;
+  }
   const truncated = BigInt(address);
   // oxlint-disable-next-line no-bitwise -- BigInt two's-complement; no arithmetic spelling of it holds all 64 bits
   return (truncated & mask).toString(16);

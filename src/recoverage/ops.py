@@ -413,7 +413,7 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return obj
 
 
-_REQUEST_FIELDS: dict[type[Any], tuple[dict[str, Any], dict[str, Any]]] = {}
+_REQUEST_FIELDS: dict[type[Any], tuple[dict[str, Any], dict[str, Any], frozenset[str]]] = {}
 
 #: Serializes the ``_REQUEST_FIELDS`` build. ``ops serve`` answers each
 #: dispatch on its own rebrew worker thread, so a cold cache is raced:
@@ -443,13 +443,18 @@ def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
             if schema is None:
                 if not is_dataclass(cls):
                     raise TypeError("request model must be a dataclass")
+                known_fields = {spec.name: spec for spec in fields(cls)}
                 schema = (
                     typing.get_type_hints(cls),
-                    {spec.name: spec for spec in fields(cls)},
+                    known_fields,
+                    frozenset(known_fields),
                 )
                 _REQUEST_FIELDS[cls] = schema
-    hints, known = schema
-    unknown = sorted(set(typing.cast("dict[str, Any]", raw)) - set(known))
+    hints, known, known_names = schema
+    # The known-name set is part of the cached schema: a retained request
+    # decodes one ``parse_request`` per staged file, and rebuilding that set
+    # (and a copy of the raw keys) per file was allocator work per item.
+    unknown = sorted(key for key in typing.cast("dict[str, Any]", raw) if key not in known_names)
     if unknown:
         raise _invalid(f"{where} has unknown fields: {', '.join(unknown)}")
     values: dict[str, Any] = {}
@@ -590,6 +595,10 @@ def _verified_ranges(trusted: Any) -> list[tuple[int, int]]:
     return [(start, end) for start, end in ranges]
 
 
+def _cell_start(cell: Any) -> int:
+    return cell.start
+
+
 def _verified_section_bytes(
     section: Any, trusted: Any, ranges: list[tuple[int, int]] | None = None
 ) -> int:
@@ -599,13 +608,30 @@ def _verified_section_bytes(
     if ranges is None:
         ranges = _verified_ranges(trusted)
     covered: list[list[int]] = []
+    # Only exact cells are consulted, so collect those first: sorting every
+    # cell (the common case is exact being a minority of a section) buys an
+    # order over cells that are then skipped. Cells arrive in ``start``
+    # order (the writer sorts them, as ``server.cells_json`` relies on), so
+    # the cursor walk below is served in collection order and the sort runs
+    # only when a decrease proves this snapshot did not arrive sorted.
+    exact: list[Any] = []
+    append_exact = exact.append
+    previous_start: int | None = None
+    in_order = True
+    for cell in section.cells:
+        if cell.state != "exact":
+            continue
+        if previous_start is not None and cell.start < previous_start:
+            in_order = False
+        previous_start = cell.start
+        append_exact(cell)
+    if not in_order:
+        exact.sort(key=_cell_start)
     # Cells walk in ``start`` order, so ``lo`` never decreases: one cursor
     # over the merged ranges serves every cell instead of rescanning from
     # range zero per cell.
     cursor = 0
-    for cell in sorted(section.cells, key=lambda item: item.start):
-        if cell.state != "exact":
-            continue
+    for cell in exact:
         lo, hi = section.va + cell.start, section.va + cell.end
         if hi <= lo:
             continue
