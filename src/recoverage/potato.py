@@ -2680,14 +2680,24 @@ class _MapPiece(NamedTuple):
     """One fragment of a coverage map.
 
     ``orig_idx`` is the block a selection of this fragment outlines, or None
-    for a row break. ``selected`` is the outlined spelling of the fragment's
-    first piece; later pieces of a wrapped span keep ``selected`` empty and
-    always render ``plain``.
+    for a row break. ``outlined`` is whether this is that block's first piece,
+    the one piece a selection outlines; later pieces of a wrapped span are
+    never outlined. The outlined spelling itself is NOT stored here: a render
+    outlines at most one block, so building it per piece paid a full markup
+    build per page piece for a spelling every render but one discards.
+    :func:`_render_coverage_map` rebuilds it through :func:`_map_piece` from
+    the piece's own fields (``w``/``take``/``link``/``escaped_title``/
+    ``bgcolor`` — already built for ``plain``, so held by reference).
     """
 
     orig_idx: int | None
     plain: str
-    selected: str | None
+    outlined: bool
+    w: int = 0
+    take: int = 0
+    link: str = ""
+    escaped_title: str = ""
+    bgcolor: str = ""
 
 
 class _CoverageMap(NamedTuple):
@@ -2707,12 +2717,56 @@ _COVERAGE_MAP_LOCK = threading.Lock()
 _COVERAGE_MAP_CACHE_MAX = 4
 
 
+def _map_piece(
+    take: int,
+    w: int,
+    *,
+    outlined: bool,
+    link: str,
+    escaped_title: str,
+    bgcolor: str,
+) -> str:
+    # One image for both cells: the selection is an inset of the same link,
+    # and building the markup twice is how the alt text and the title drift
+    # apart between the two.
+    cell_h = _CELL_SIZE
+    inset = _CELL_INSET if outlined else 0
+    # aria-label on the anchor overrides the img's alt as the accessible
+    # name (WCAG 2.4.4); alt is decorative so the cell description is
+    # announced once, not twice.
+    img = (
+        f'<a href="{link}" title="{escaped_title}" aria-label="{escaped_title}">'
+        f'<img src="{TRANSPARENT_GIF}" width="{w - inset}" height="{cell_h - inset}" '
+        f'border="0" alt=""></a>'
+    )
+    if outlined:
+        return (
+            f'<td id="sel" bgcolor="{BG_COLOR}" width="{w}" height="{cell_h}" colspan="{take}">'
+            f'<table role="presentation" border="1" cellpadding="0" cellspacing="0" bordercolor="{ACCENT_COLOR}" width="100%">'
+            f'<tr><td bgcolor="{bgcolor}">{img}</td></tr></table></td>'
+        )
+    return f'<td bgcolor="{bgcolor}" width="{w}" height="{cell_h}" colspan="{take}">{img}</td>'
+
+
 def _render_coverage_map(cmap: _CoverageMap, sel_idx: int | None) -> str:
-    """The map with *sel_idx* outlined, or with no outline when *sel_idx* matches nothing."""
+    """The map with *sel_idx* outlined, or with no outline when *sel_idx* matches nothing.
+
+    Only the selected block's first piece is rebuilt outlined; every other
+    piece serves the plain spelling the builder stored.
+    """
     parts = [cmap.head]
     for piece in cmap.pieces:
-        if piece.selected is not None and piece.orig_idx == sel_idx:
-            parts.append(piece.selected)
+        if piece.outlined and piece.orig_idx == sel_idx:
+            parts.append(
+                _map_piece(
+                    piece.take,
+                    piece.w,
+                    outlined=True,
+                    link=piece.link,
+                    escaped_title=piece.escaped_title,
+                    bgcolor=piece.bgcolor,
+                )
+            )
         else:
             parts.append(piece.plain)
     parts.append(cmap.tail)
@@ -2767,35 +2821,6 @@ def _coverage_map(
     # ~2k cells, and _state_survives_filter is the per-cell form of it.
     lit_states = _lit_states(active_filters)
 
-    def _piece(
-        take: int,
-        w: int,
-        *,
-        outlined: bool,
-        link: str,
-        escaped_title: str,
-        bgcolor: str,
-    ) -> str:
-        # One image for both cells: the selection is an inset of the same
-        # link, and building the markup twice is how the alt text and the
-        # title drift apart between the two.
-        inset = _CELL_INSET if outlined else 0
-        # aria-label on the anchor overrides the img's alt as the accessible
-        # name (WCAG 2.4.4); alt is decorative so the cell description is
-        # announced once, not twice.
-        img = (
-            f'<a href="{link}" title="{escaped_title}" aria-label="{escaped_title}">'
-            f'<img src="{TRANSPARENT_GIF}" width="{w - inset}" height="{cell_h - inset}" '
-            f'border="0" alt=""></a>'
-        )
-        if outlined:
-            return (
-                f'<td id="sel" bgcolor="{BG_COLOR}" width="{w}" height="{cell_h}" colspan="{take}">'
-                f'<table role="presentation" border="1" cellpadding="0" cellspacing="0" bordercolor="{ACCENT_COLOR}" width="100%">'
-                f'<tr><td bgcolor="{bgcolor}">{img}</td></tr></table></td>'
-            )
-        return f'<td bgcolor="{bgcolor}" width="{w}" height="{cell_h}" colspan="{take}">{img}</td>'
-
     pieces: list[_MapPiece] = []
     curr_col = 0
     # Sections without file backing (.bss) carry a NULL va (the api.py /asm
@@ -2848,14 +2873,18 @@ def _coverage_map(
         first_piece = True
         while left > 0:
             if curr_col >= grid_columns:
-                pieces.append(_MapPiece(None, "</tr><tr>", None))
+                pieces.append(_MapPiece(None, "</tr><tr>", False))
                 curr_col = 0
             take = min(left, grid_columns - curr_col)
             w = cell_w * take
+            # Only the plain spelling is built here. The outlined spelling is
+            # rebuilt by _render_coverage_map for the one selected block, so
+            # every other piece no longer pays its markup build — and keeps
+            # only the references plain already holds, not a second string.
             pieces.append(
                 _MapPiece(
                     orig_idx,
-                    _piece(
+                    _map_piece(
                         take,
                         w,
                         outlined=False,
@@ -2863,16 +2892,12 @@ def _coverage_map(
                         escaped_title=escaped_title,
                         bgcolor=bgcolor,
                     ),
-                    _piece(
-                        take,
-                        w,
-                        outlined=True,
-                        link=link,
-                        escaped_title=escaped_title,
-                        bgcolor=bgcolor,
-                    )
-                    if first_piece
-                    else None,
+                    first_piece,
+                    w,
+                    take,
+                    link,
+                    escaped_title,
+                    bgcolor,
                 )
             )
             curr_col += take
