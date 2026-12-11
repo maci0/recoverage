@@ -8,15 +8,14 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import contract_module_level_gate
 from coverage_fixture import coverage_dir
 from test_ops import BINARY, SHA256, _contract, _project, _schema_errors
 
 from recoverage import documents, ops
 
-pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("rebrew.coverage.input_contract") is None,
-    reason="requires Rebrew 6.23.1 with coverage_input_contract; install with 'make setup'",
-)
+if importlib.util.find_spec("rebrew.coverage.input_contract") is None:
+    contract_module_level_gate()
 
 
 # ops._ON_WINDOWS: rebrew's snapshot confinement refuses the backslash in every Windows path, so

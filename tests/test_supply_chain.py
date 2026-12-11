@@ -32,6 +32,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from conftest import skip_or_fail_without_bun
 
 _ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 _CI_YML = _ROOT / ".github" / "workflows" / "ci.yml"
@@ -1211,7 +1212,10 @@ class TestSuiteReportsItsOwnTimeAndSkips:
         reason must carry the install named in the same message, so the
         printed line is the action.
         """
-        server_tests = (_ROOT / "tests/test_server.py").read_text(encoding="utf-8")
+        server_tests = (_ROOT / "tests/conftest.py").read_text(encoding="utf-8")
+        called_tests = (_ROOT / "tests/test_server.py").read_text(encoding="utf-8") + (
+            _ROOT / "tests/test_potato.py"
+        ).read_text(encoding="utf-8")
         for reason in (
             "capstone unavailable:",
             "install with 'make setup",
@@ -1222,30 +1226,34 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "so -rs prints a bare 'not installed' and the gate cannot be repaired "
                 "from its own output"
             )
-        potato_tests = (_ROOT / "tests/test_potato.py").read_text(encoding="utf-8")
         for reason in ("bun not on PATH; install the bun pinned in package.json",):
-            assert reason in server_tests and reason in potato_tests, (
+            assert reason in server_tests and "skip_or_fail_without_bun()" in called_tests, (
                 f"the bun skip reason no longer names its fix ({reason!r} missing from "
-                "test_server.py or test_potato.py), so -rs prints a bare 'not on PATH' "
-                "and the SPA fold checks run nowhere while reading as covered"
+                "conftest.py, or its helper no longer called from the bun harnesses), "
+                "so -rs prints a bare 'not on PATH' and the SPA fold checks run "
+                "nowhere while reading as covered"
             )
         for reason in ("node not on PATH; install Node.js and re-run",):
-            assert reason in server_tests, (
+            assert reason in server_tests and "skip_or_fail_without_node()" in called_tests, (
                 f"the node skip reason no longer names its fix ({reason!r} missing from "
-                "test_server.py), so -rs prints a bare 'not on PATH' and the SPA "
-                "harnesses gated on node run nowhere while reading as covered"
+                "conftest.py, or its helper no longer called from the node harness), "
+                "so -rs prints a bare 'not on PATH' and the SPA harnesses gated on "
+                "node run nowhere while reading as covered"
             )
         # The same bare-spelling regression in the other two gated modules,
         # and in the one bare bun skip in test_server.py: a reason matching
         # only the modules above would leave packSection's harness reading
         # "bun not on PATH" as covered while it runs nowhere.
         for module in ("test_ops_retained.py", "test_ops_serve.py", "test_coverage_input.py"):
-            assert "install with 'make setup'" in (_ROOT / "tests" / module).read_text(
-                encoding="utf-8"
+            assert (
+                "contract_module_level_gate()"
+                in (_ROOT / "tests" / module).read_text(encoding="utf-8")
+                and "install with 'make setup'" in server_tests
             ), (
-                f"the input-contract skip in {module} no longer names its fix, so the "
-                "retained-input ops read as covered on a tree whose rebrew predates "
-                "the contract while running nowhere"
+                f"the input-contract gate in {module} no longer routes through "
+                "conftest's contract_module_level_gate (whose reason names its fix), "
+                "so the retained-input ops read as covered on a tree whose rebrew "
+                "predates the contract while running nowhere"
             )
         # The retained-fixture skip names where the fixture comes from: a bare
         # "fixture is unavailable" prints under -rs with no action, so the
@@ -1258,7 +1266,7 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "the real-project check runs nowhere while reading as covered"
         )
         for path in sorted(_ROOT.glob("tests/test_*.py")):
-            if path.name in ("test_playwright.py", "test_supply_chain.py"):
+            if path.name in ("test_playwright.py", "test_supply_chain.py", "conftest.py"):
                 # playwright's skips name their fix; this file spells the bare form to hunt it.
                 continue
             bare = [
@@ -1383,6 +1391,46 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "whose bun install failed skips its bun proofs green instead of "
             "failing; this job installs the pinned bun above the suite"
         )
+
+    def test_the_gate_settings_require_capstone_and_node(self) -> None:
+        """`make test` and CI refuse missing capstone/node/contract, not skip.
+
+        conftest's skip-or-fail helpers fail only where
+        RECOVERAGE_REQUIRE_CAPSTONE=1 / RECOVERAGE_REQUIRE_NODE=1 /
+        RECOVERAGE_REQUIRE_CONTRACT=1. Without them the disassembly
+        proofs, the node SPA harness and the whole input-contract
+        modules skip green in the gate while reading as covered (the
+        same defect the bun flag was added for, on tools this gate
+        does not install).
+        """
+        makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+        for target in ("test", "test-one"):
+            recipe = re.search(rf"^{target}:.*?(?=^\S)", makefile, re.MULTILINE | re.DOTALL)
+            assert recipe and "RECOVERAGE_REQUIRE_CAPSTONE=1" in recipe[0], (
+                f"`make {target}` does not set RECOVERAGE_REQUIRE_CAPSTONE=1, so its "
+                "disassembly proofs skip green without capstone instead of refusing "
+                "the verdict"
+            )
+            assert recipe and "RECOVERAGE_REQUIRE_NODE=1" in recipe[0], (
+                f"`make {target}` does not set RECOVERAGE_REQUIRE_NODE=1, so its "
+                "node SPA harness skips green without node instead of refusing "
+                "the verdict"
+            )
+            assert recipe and "RECOVERAGE_REQUIRE_CONTRACT=1" in recipe[0], (
+                f"`make {target}` does not set RECOVERAGE_REQUIRE_CONTRACT=1, so its "
+                "input-contract modules skip green on an old rebrew instead of "
+                "refusing the verdict"
+            )
+        test_job = _jobs()["test"]
+        for var in (
+            "RECOVERAGE_REQUIRE_CAPSTONE",
+            "RECOVERAGE_REQUIRE_NODE",
+            "RECOVERAGE_REQUIRE_CONTRACT",
+        ):
+            assert f'{var}: "1"' in test_job, (
+                f"the CI test job does not set {var}=1, so a leg missing that tool "
+                "skips its proofs green instead of failing"
+            )
 
     def test_every_node_modules_cache_prints_its_verdict(self) -> None:
         """A restored cache says whether it hit, in the job that paid for it.
@@ -2886,7 +2934,7 @@ class TestBrowserBundleInventory:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         states_ts = (_ROOT / "web" / "app" / "states.ts").read_text(encoding="utf-8")
         assert "ground === 1" in states_ts.split("export function survivesFilter", 1)[1][:400]
         block = re.search(
@@ -2957,7 +3005,7 @@ class TestBrowserBundleInventory:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         pack_uri = (_ROOT / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
         driver = (
             f"import {{ packSection }} from {json.dumps(pack_uri)};\n"

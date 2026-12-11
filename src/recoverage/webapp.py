@@ -66,16 +66,14 @@ def _build_method_probe(routes: list[bottle.Route]) -> bottle.Router:
     """
     probe = bottle.Router()
     for route in routes:
-        # Exclude this composition's two catch-alls (the CORS OPTIONS rule in
-        # server.py and the unmatched-route fallback below, both spelled
-        # ``<path:path>``): they match every path, so including them makes
-        # the probe match the fallback for a wrong-method request and
-        # return it instead of raising 405 with Allow -- every 405 then
-        # degraded to a 404. The callbacks are identified by rule and verb
-        # set, not by function, so a host-mounted catch-all is excluded the
-        # same way; a ``<path:path>`` route on a verb outside the catch-all
-        # set (a host's TRACE handler) stays, because it is a real route
-        # the probe must answer for.
+        # Every catch-all (`<path:path>`) on a catch-all verb is dropped:
+        # each matches every path, so bottle answers the first of them for
+        # every mismatch and hides the real 404/405. The callbacks are
+        # identified by rule and verb set, not by function, so a
+        # host-mounted catch-all is excluded the same way; a
+        # ``<path:path>`` route on a verb outside the catch-all set (a
+        # host's TRACE handler) stays, because it is a real route the
+        # probe must answer for.
         if route.rule == "<path:path>" and {route.method} <= _CATCHALL_METHODS:
             continue
         declared = route.method

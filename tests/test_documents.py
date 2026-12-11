@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from conftest import skip_or_fail_without_bun
 from coverage_fixture import cell, coverage_dir, write_coverage
 from rebrew.coverage.toml import CoverageTomlError, load_all_coverage_from, load_coverage_from
 
@@ -381,7 +382,7 @@ def test_cell_index_for_va_matches_the_linear_reference_on_every_lane() -> None:
     """
     bun = shutil.which("bun")
     if bun is None:
-        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        skip_or_fail_without_bun()
 
     web_app = Path(__file__).resolve().parent.parent / "web" / "app"
     driver = (
@@ -521,7 +522,7 @@ def test_cn_fast_path_matches_its_slow_path_on_every_lane() -> None:
     """
     bun = shutil.which("bun")
     if bun is None:
-        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        skip_or_fail_without_bun()
 
     web_app = Path(__file__).resolve().parent.parent / "web" / "app"
     driver = (
@@ -595,7 +596,7 @@ def test_slice_at_clips_overshoot_and_refuses_every_unbacked_lane() -> None:
     """
     bun = shutil.which("bun")
     if bun is None:
-        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        skip_or_fail_without_bun()
 
     source = (
         Path(__file__).resolve().parent.parent / "web" / "app" / "hooks" / "useSelection.ts"

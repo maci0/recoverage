@@ -50,6 +50,7 @@ from conftest import (
     decode_body,
     path_the_filesystem_holds,
     require_target,
+    skip_or_fail_without_bun,
     wsgi_get,
 )
 from coverage_fixture import cell, coverage_dir, known_cell_states, write_coverage
@@ -836,7 +837,7 @@ def test_to_va_refuses_a_spelling_past_the_signed_64_range(tmp_path: Path) -> No
     """
     bun = shutil.which("bun")
     if bun is None:
-        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        skip_or_fail_without_bun()
     driver = (
         "import { toVa } from "
         + json.dumps(_FORMAT_TS.resolve().as_uri())
@@ -902,7 +903,7 @@ def _dashboard_docs(workdir: Path, cases: list[dict[str, Any]]) -> list[str | No
     """
     bun = shutil.which("bun")
     if bun is None:
-        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        skip_or_fail_without_bun()
     driver = (
         "import { extractDocs } from "
         + json.dumps(_FORMAT_TS.resolve().as_uri())

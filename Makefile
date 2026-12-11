@@ -342,7 +342,7 @@ web-dev: ensure-bun
 # the contributor's PATH, testing the tree against an unpinned global. The
 # module form runs the locked interpreter or fails loudly.
 test: ensure-rebrew
-	RECOVERAGE_REQUIRE_BUN=1 $(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
+	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 $(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
 	status=$$?; \
 	$(UV_RUN) python tools/summarize_pytest_junit.py; \
 	summary_status=$$?; \
@@ -358,7 +358,7 @@ test: ensure-rebrew
 # Without -rs pytest reports only "1 skipped", so the promise was invisible and
 # the run ended in make's bare "Error 5" with nothing above it to explain.
 test-one: ensure-rebrew
-	RECOVERAGE_REQUIRE_BUN=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short
+	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short
 
 # The browser tests need the playwright extra (not in the dev extra), the
 # chromium build that extra pins, and a server on the port BASE_URL names.

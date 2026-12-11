@@ -63,6 +63,9 @@ from conftest import (
     path_the_filesystem_holds,
     pe_image,
     security_policy,
+    skip_or_fail_without_bun,
+    skip_or_fail_without_capstone,
+    skip_or_fail_without_node,
 )
 from coverage_fixture import (
     TOML_VERSION,
@@ -1728,7 +1731,7 @@ class TestSpaDimmedMapSaysSo:
         caption is unchanged. Skipped without bun."""
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         cases = [
             # lit, total, groundLit, filters, searching
             (268, 821, 268, ["stub"], False),
@@ -3388,11 +3391,7 @@ class TestBinaryIsPartOfTheCacheKey:
         import recoverage.server as srv
 
         if (reason := disasm.capstone_unavailable_reason()) is not None:
-            pytest.skip(
-                f"capstone unavailable: {reason}"
-                "; install with 'make setup"
-                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
-            )
+            skip_or_fail_without_capstone(reason)
         key = "__disasm_replaced_binary_target__"
         path = self._binary(tmp_path, monkeypatch, key)
         path.write_bytes(b"\x90\x90\x90\x90")  # nop x4
@@ -3425,11 +3424,7 @@ class TestBinaryIsPartOfTheCacheKey:
         import recoverage.server as srv
 
         if (reason := disasm.capstone_unavailable_reason()) is not None:
-            pytest.skip(
-                f"capstone unavailable: {reason}"
-                "; install with 'make setup"
-                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
-            )
+            skip_or_fail_without_capstone(reason)
         key = "__disasm_resolved_pair_target__"
         path = self._binary(tmp_path, monkeypatch, key)
         path.write_bytes(b"\x90\x90\x90\x90")  # nop x4
@@ -3630,11 +3625,7 @@ class TestGetDisassemblyNoNegativeCache:
         import recoverage.server as srv
 
         if (reason := disasm.capstone_unavailable_reason()) is not None:
-            pytest.skip(
-                f"capstone unavailable: {reason}"
-                "; install with 'make setup"
-                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
-            )
+            skip_or_fail_without_capstone(reason)
         key = "__disasm_delta_race_target__"
         dll = tmp_path / "real.dll"
         dll.write_bytes(b"MZ-fake-binary")
@@ -5052,7 +5043,7 @@ class TestSpaFunctionTypeRows:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         directory = coverage_dir(tmp_path)
         write_coverage(
             directory,
@@ -5128,7 +5119,7 @@ class TestSpaDataInspectorSaysWhyItIsEmpty:
     def test_the_inspector_shows_the_bytes_panes_message(self, tmp_path: Path) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         assert "<DataInspector items={panes.inspector} missing={panes.bytes} />" in _web(
             "components/CoveragePanel.tsx"
         ), "the panel does not hand the inspector the bytes pane's message"
@@ -5180,7 +5171,7 @@ class TestSpaStatusChipInk:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         directory = coverage_dir(tmp_path)
         write_coverage(
             directory,
@@ -5261,7 +5252,7 @@ class TestSpaUnreadableListNamesTheTarget:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         (tmp_path / "rebrew-project.toml").write_text(
             '[targets.alpha]\nbinary = "alpha.exe"\n\n[targets.beta]\nbinary = "beta.exe"\n',
             encoding="utf-8",
@@ -5578,7 +5569,7 @@ class TestSpaNumericBoundaries:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
         driver = (
             f"import {{ packSection }} from {json.dumps(pack_uri)};\n"
@@ -5651,7 +5642,7 @@ class TestSpaNumericBoundaries:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
 
         driver = (
             "import { similarityPct } from "
@@ -5757,7 +5748,7 @@ class TestSpaNumericBoundaries:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
         driver = (
             f"import {{ layoutSection, packSection, DEFAULT_GRID_COLUMNS }}"
@@ -5807,7 +5798,7 @@ class TestSpaNumericBoundaries:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
 
         pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
         driver = (
@@ -5853,7 +5844,7 @@ class TestSpaNumericBoundaries:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
         driver = (
             f"import {{ layoutSection, packSection }} from {json.dumps(pack_uri)};\n"
@@ -5908,7 +5899,7 @@ class TestSpaNumericBoundaries:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
         driver = (
             f"import {{ layoutSection, packSection, hitTest }}"
@@ -6074,7 +6065,7 @@ class TestSpaNumericBoundaries:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
 
         # The last three are the regression the fix is easy to reintroduce:
         # reading EVERY value at the width masks a positive whose image is
@@ -6799,7 +6790,7 @@ class TestSpaTimestampRendering:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
 
         driver = (
             "import { dateTime } from "
@@ -6900,7 +6891,7 @@ class TestSpaRefusesAWallTimeTheReadersZoneCannotPlace:
     def _render(self, stamp: str, zone: str) -> str:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         driver = (
             "import { dateTime } from "
             + json.dumps((WEB_APP / "lib" / "format.ts").resolve().as_uri())
@@ -7059,7 +7050,7 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         """
         node = shutil.which("node")
         if node is None:
-            pytest.skip("node not on PATH; install Node.js and re-run")
+            skip_or_fail_without_node()
         driver = (
             "import { plural, reading } from "
             + json.dumps((WEB_APP / "lib" / "format.ts").resolve().as_uri())
@@ -8730,7 +8721,7 @@ class TestSpaDbSuppliedPathsStaySameOrigin:
     def test_guard_rejects_off_origin_and_scheme_paths(self) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
 
         driver = (
             "import { sameOriginPath } from "
@@ -9098,7 +9089,7 @@ class TestSpaTargetFileUrlsArePercentEncoded:
     def test_names_are_encoded_into_the_url(self) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         driver = (
             "import { sourceFileUrl } from "
             + json.dumps((WEB_APP / "lib" / "format.ts").resolve().as_uri())
@@ -9389,7 +9380,7 @@ class TestSpaUrlEncodingSurvivesAFilenameOutsideUtf8:
     def _encode_in_bun(self, values: list[str]) -> list[str]:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
 
         driver = (
             "import { encodeUrlValue } from "
@@ -9499,7 +9490,7 @@ class TestSpaStoredDocumentationPresentation:
     ) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         panel = _web("components/CoveragePanel.tsx")
         assert "withoutRepeatedBlocker(docs, blocker)" in panel
         # Keep the component helper private while exercising its shipped implementation.
@@ -9589,7 +9580,7 @@ class TestSpaUnparsableJsonNamesTheOperation:
     def test_a_non_json_body_names_the_operation_and_the_request(self, tmp_path: Path) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         api = (REPO_ROOT / "web" / "app" / "api.ts").resolve().as_uri()
         script = tmp_path / "decode.ts"
         script.write_text(
@@ -9635,7 +9626,7 @@ class TestSpaUnparsableJsonNamesTheOperation:
     def test_non_object_json_names_the_operation_and_request(self, tmp_path: Path) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         api = (WEB_APP / "api.ts").resolve().as_uri()
         script = tmp_path / "object-response.ts"
         script.write_text(
@@ -9678,7 +9669,7 @@ console.log(JSON.stringify(out));
     def test_null_refusal_keeps_status_and_request(self, tmp_path: Path) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         script = tmp_path / "null-refusal.ts"
         api = (WEB_APP / "api.ts").resolve().as_uri()
         script.write_text(
@@ -9762,7 +9753,7 @@ class TestSpaFetchDeadline:
     def test_deadline_and_component_cancellation_both_reach_fetch(self, tmp_path: Path) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         script = tmp_path / "deadline.ts"
         api = (WEB_APP / "api.ts").resolve().as_uri()
         script.write_text(
@@ -9806,7 +9797,7 @@ class TestSpaSectionDictionaryKeys:
     def test_proto_name_survives_merge_and_reload(self, tmp_path: Path) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         coverage = _web("hooks/useCoverage.ts")
         callbacks = re.findall(
             r"setSections\(\(current\) => \{(.*?)\n    \}\);", coverage, re.DOTALL
@@ -9883,7 +9874,7 @@ class TestPackNonFiniteOffsets:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
         driver = (
             f"import {{ packSection }} from {json.dumps(pack_uri)};\n"

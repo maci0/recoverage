@@ -14,15 +14,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, override
 
-import pytest
+from conftest import contract_module_level_gate
 from test_ops_retained import request_for, retained_unsupported_on_windows
 
 from recoverage import __version__, ops
 
-pytestmark = pytest.mark.skipif(
-    importlib.util.find_spec("rebrew.coverage.input_contract") is None,
-    reason="requires Rebrew 6.23.1 with coverage_input_contract; install with 'make setup'",
-)
+if importlib.util.find_spec("rebrew.coverage.input_contract") is None:
+    contract_module_level_gate()
 
 START_TIMEOUT = 30.0
 SPAN_KIND_SERVER = 2  # OTLP SpanKind

@@ -241,6 +241,9 @@ jobs:
           # _REQUIRE_BUN turns a missing bun into a failure here and in
           # `make test`/`make test-one`, which set the same variable.
           RECOVERAGE_REQUIRE_BUN: "1"
+          RECOVERAGE_REQUIRE_CAPSTONE: "1"
+          RECOVERAGE_REQUIRE_NODE: "1"
+          RECOVERAGE_REQUIRE_CONTRACT: "1"
         run: >-
           uv run --frozen --extra dev python -m pytest tests/ -v
           --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml

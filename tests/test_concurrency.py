@@ -25,7 +25,14 @@ from collections.abc import Callable, Mapping
 from typing import Any, override
 
 import pytest
-from conftest import HAS_DB, SYNTHETIC_DB_DIR, decode_body, wsgi_get, wsgi_post
+from conftest import (
+    HAS_DB,
+    SYNTHETIC_DB_DIR,
+    decode_body,
+    skip_or_fail_without_capstone,
+    wsgi_get,
+    wsgi_post,
+)
 from rebrew.coverage.toml import snapshot_from_document as rebrew_snapshot
 
 from recoverage import api, documents, metrics
@@ -1503,11 +1510,7 @@ class TestDisassemblyBandsAreOneThread:
         import recoverage.disasm as disasm
 
         if (reason := disasm.capstone_unavailable_reason()) is not None:
-            pytest.skip(
-                f"capstone unavailable: {reason}"
-                "; install with 'make setup"
-                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
-            )
+            skip_or_fail_without_capstone(reason)
         disasm.clear_disassembly_cache()
         disasm.clear_width_cache()
 
@@ -1586,11 +1589,7 @@ class TestDisassemblyBandsAreOneThread:
         import recoverage.disasm as disasm
 
         if (reason := disasm.capstone_unavailable_reason()) is not None:
-            pytest.skip(
-                f"capstone unavailable: {reason}"
-                "; install with 'make setup"
-                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
-            )
+            skip_or_fail_without_capstone(reason)
         disasm.clear_disassembly_cache()
         disasm.clear_width_cache()
         wrong = disasm._new_cs(32)

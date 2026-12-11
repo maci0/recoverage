@@ -68,6 +68,7 @@ from conftest import (
     pe_image,
     require_target,
     security_policy,
+    skip_or_fail_without_bun,
     wsgi_get,
     wsgi_post,
     wsgi_request,
@@ -8585,7 +8586,7 @@ class TestNumericInputBoundaries:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         fmt = (
             Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
         ).resolve()
@@ -8619,7 +8620,7 @@ class TestNumericInputBoundaries:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         fmt = (
             Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
         ).resolve()
@@ -8655,7 +8656,7 @@ class TestNumericInputBoundaries:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         fmt = (
             Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
         ).resolve()
@@ -8691,7 +8692,7 @@ class TestNumericInputBoundaries:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         fmt = (
             Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
         ).resolve()
@@ -8731,7 +8732,7 @@ class TestNumericInputBoundaries:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         fmt = (
             Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
         ).resolve()
@@ -8797,7 +8798,7 @@ class TestCoverageMapGeometryLanes:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         pack = (
             Path(__file__).resolve().parent.parent / "web" / "app" / "grid" / "pack.ts"
         ).resolve()
@@ -8950,7 +8951,7 @@ class TestSpaLocaleCachesAreBounded:
 
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         fmt = (
             Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
         ).resolve()

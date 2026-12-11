@@ -2,15 +2,17 @@
 
 import copy
 import hashlib
+import importlib.util
 import json
 
 import pytest
+from conftest import contract_module_level_gate
 from test_ops_retained import retained_unsupported_on_windows
 
-contract = pytest.importorskip(
-    "rebrew.coverage.input_contract",
-    reason="requires Rebrew 6.23.1 with coverage_input_contract; install with 'make setup'",
-)
+if importlib.util.find_spec("rebrew.coverage.input_contract") is None:
+    contract_module_level_gate()
+from rebrew.coverage import input_contract as contract
+
 CoverageInputError = contract.CoverageInputError
 canonical_coverage_input = contract.canonical_coverage_input
 coverage_input_digest = contract.coverage_input_digest

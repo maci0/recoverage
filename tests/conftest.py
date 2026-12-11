@@ -15,6 +15,65 @@ from coverage_fixture import TARGET, build_synthetic_coverage
 from recoverage.api import _clear_derived_caches
 from recoverage.webapp import app
 
+# Captured at import, before the autouse fixture drops RECOVERAGE_*.
+# `make test`/`make test-one` and the CI test job set these: a gate target
+# that cannot run its bun/capstone proofs must fail, not skip green. A bare
+# `pytest tests/` keeps the skips (clean clone without bun/capstone collects).
+_REQUIRE_BUN = os.environ.get("RECOVERAGE_REQUIRE_BUN") == "1"
+_REQUIRE_CAPSTONE = os.environ.get("RECOVERAGE_REQUIRE_CAPSTONE") == "1"
+_REQUIRE_NODE = os.environ.get("RECOVERAGE_REQUIRE_NODE") == "1"
+_REQUIRE_CONTRACT = os.environ.get("RECOVERAGE_REQUIRE_CONTRACT") == "1"
+
+_BUN_SKIP_REASON = "bun not on PATH; install the bun pinned in package.json and re-run"
+_NODE_SKIP_REASON = "node not on PATH; install Node.js and re-run"
+
+
+def skip_or_fail_without_bun() -> None:
+    """Fail where the suite is the gate, skip where it is a bare probe."""
+    if _REQUIRE_BUN:
+        pytest.fail(_BUN_SKIP_REASON)
+    pytest.skip(_BUN_SKIP_REASON)
+
+
+def skip_or_fail_without_node() -> None:
+    if _REQUIRE_NODE:
+        pytest.fail(_NODE_SKIP_REASON)
+    pytest.skip(_NODE_SKIP_REASON)
+
+
+def skip_or_fail_without_capstone(reason: str) -> None:
+    """Fail where the suite is the gate, skip where it is a bare probe.
+
+    Capstone ships transitively via rebrew, so a gate env synced with
+    `--extra dev` normally has it; a gate that still lacks it must not
+    read the disassembly proofs as covered.
+    """
+    message = (
+        f"capstone unavailable: {reason}"
+        "; install with 'make setup"
+        ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+    )
+    if _REQUIRE_CAPSTONE:
+        pytest.fail(message)
+    pytest.skip(message)
+
+
+_CONTRACT_SKIP_REASON = (
+    "requires Rebrew 6.23.1 with coverage_input_contract; install with 'make setup'"
+)
+
+
+def contract_module_level_gate() -> None:
+    """Module-level gate for a whole module gated on the input contract.
+
+    The in-test helper cannot run at import: a missing contract must
+    skip (bare probe) or fail collection (gate) before any test runs.
+    Named ``_CONTRACT_*`` here so the reason lives in one place.
+    """
+    if _REQUIRE_CONTRACT:
+        pytest.fail(_CONTRACT_SKIP_REASON)
+    pytest.skip(_CONTRACT_SKIP_REASON, allow_module_level=True)
+
 
 @pytest.fixture(autouse=True)
 def _clean_recovery_env(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> None:

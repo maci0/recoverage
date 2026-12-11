@@ -11,7 +11,6 @@ import ast
 import collections
 import functools
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -22,6 +21,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from conftest import skip_or_fail_without_bun as _skip_or_fail_without_bun
 from packaging.version import Version
 
 from recoverage import __version__
@@ -1016,29 +1016,17 @@ class TestPayloadBudgetRefusesADegradedShell:
         assert "inlined shell:" in capsys.readouterr().out
 
 
-# Captured at import, before the autouse fixture drops RECOVERAGE_*.
-_REQUIRE_BUN = os.environ.get("RECOVERAGE_REQUIRE_BUN") == "1"
-
-
-def _skip_or_fail_without_bun() -> None:
-    """Skip without bun, or fail where this file is the gate.
-
-    The bun drivers below are the only rerunnable proof that the
-    capped search sort, the sorted-cells memo and the inspector-text memo
-    keep their output (a proof made once by hand misses the next edit).
-    A plain skip reads as covered in a suite summary, so a checkout
-    without bun passes them
-    without running them. ``RECOVERAGE_REQUIRE_BUN=1`` -- set by
-    ``make test``/``make test-one``, whose recipes own the bun pin --
-    turns the skip into a failure: a gate target that cannot run its
-    proof must refuse its verdict, not pass on zero cases. A bare
-    ``pytest tests/`` keeps the skip, which is what lets a clean clone
-    without bun collect. The flag is captured at import above, before
-    the autouse fixture drops ``RECOVERAGE_*`` from the test environment.
-    """
-    if _REQUIRE_BUN:
-        pytest.fail("bun not on PATH; install the bun pinned in package.json and re-run")
-    pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+# `_skip_or_fail_without_bun` lives in conftest (imported as the alias
+# above): the flag is captured there at import, before the autouse fixture
+# drops RECOVERAGE_* from the test environment. The bun drivers below
+# are the only rerunnable proof that the capped search sort, the
+# sorted-cells memo and the inspector-text memo keep their output (a
+# proof made once by hand misses the next edit); RECOVERAGE_REQUIRE_BUN=1,
+# set by `make test`/`make test-one` and the CI test job, turns their
+# skip into a failure so a gate target cannot pass on zero cases. A
+# plain skip reads as covered in a suite summary, so a checkout without
+# bun passes them without running them; a bare `pytest tests/` keeps the
+# skip, which is what lets a clean clone without bun collect.
 
 
 _WEB_APP = _MANIFEST.parent / "web" / "app"
