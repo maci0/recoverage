@@ -1478,10 +1478,11 @@ def _verify_archive(path: Path) -> tuple[BackupInfo, dict[str, bytes]]:
         if not isinstance(size, int) or isinstance(size, bool) or len(data) != size:
             raise BackupError(f"{path}: {name} is {len(data)} bytes, manifest says {size!r}")
         digest = _digest(data)
-        if not isinstance(entry["sha256"], str) or digest != entry["sha256"]:
+        expected_sha = entry["sha256"]
+        if not isinstance(expected_sha, str) or digest != expected_sha:
             raise BackupError(
                 f"{path}: {name} does not match its manifest digest "
-                f"({digest[:12]}…, manifest {str(entry['sha256'])[:12]}…); the backup is corrupt"
+                f"({digest[:12]}…, manifest {str(expected_sha)[:12]}…); the backup is corrupt"
             )
         described.append((str(name), len(data), digest))
     info = BackupInfo(

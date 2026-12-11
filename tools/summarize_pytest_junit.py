@@ -224,10 +224,11 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
                     errors_elems += 1
                 elif node.tag == "skipped":
                     skipped_elems += 1
-                    reason = (node.get("message") or "(no reason)").strip()
+                    raw_message = node.get("message")
+                    reason = (raw_message or "(no reason)").strip()
                     skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
                     skipped_lines.append(
-                        f"  skipped: {display}: {node.get('message') or '(no reason recorded)'}"
+                        f"  skipped: {display}: {raw_message or '(no reason recorded)'}"
                     )
     if nameless:
         return _refusal(path, "a testcase carries no classname or name"), True
