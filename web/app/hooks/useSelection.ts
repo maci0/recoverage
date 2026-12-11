@@ -118,10 +118,15 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   // Endpoint reads hoisted verbatim: the fingerprint check and the filing
   // below both read them, and the verification scan already holds the first
   // cell in `prev` — re-indexing `cells` for either repeats work the scan
-  // did. `cells.at(0)`/`at(-1)` spellings are kept at the two reads that
-  // remain (a sparse array's hole reads `undefined` either way).
-  const firstCell = cells.at(0);
-  const lastCell = cells.at(-1);
+  // did. Direct indexing spells the same reads `at(0)`/`at(-1)` did,
+  // without the method call on every lookup: `[0]` is `at(0)`, and
+  // `[length - 1]` is `at(-1)` for every length including 0 (index -1
+  // reads `undefined`, the empty array's answer either way), holes
+  // included.
+  // oxlint-disable-next-line eslint/prefer-destructuring -- direct index is the read the scan below holds in `prev`; destructuring `const [firstCell] = cells` reads the same slot but the rule's fix would still leave the last cell indexed
+  const firstCell = cells[0];
+  // oxlint-disable-next-line unicorn/prefer-at -- direct index avoids a method call per lookup; `[length - 1]` is `at(-1)` for every length including 0
+  const lastCell = cells[cells.length - 1];
   let sorted =
     filed !== undefined &&
     filed.length === cells.length &&

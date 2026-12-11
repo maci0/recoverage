@@ -499,9 +499,13 @@ def _upgrade_guide() -> str:
 def _unreleased() -> str:
     """The `[Unreleased]` block, without the next section heading.
 
-    Cached on `_changelog`'s result: three gates re-split the 261 KB file for
-    the same 4.6 KB block. No test monkeypatches `_changelog`, so the cache
-    cannot stale within a run (the file is read once at import of the suite).
+    Cached on `_changelog`'s result, like `_changelog` itself: the block is
+    derived from that cached text alone, nothing in this process writes the
+    file, and three gates re-split the 261 KB changelog for the same 4.6 KB
+    block (the two Unreleased gates plus the upgrade-guide gate each re-split
+    the whole changelog to reach it). No test monkeypatches `_changelog`, so
+    the cache cannot stale within a run (the file is read once at import of
+    the suite) and cannot file one test's changelog under another's.
     """
     return _changelog().split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
 
