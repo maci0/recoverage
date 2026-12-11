@@ -86,6 +86,10 @@ def test_an_unread_body_cannot_become_another_request(chunked: bool) -> None:
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
+    # ``join(timeout)`` without a liveness verdict reads a wedged accept
+    # loop neither as pass nor fail: the next test inherits the port and
+    # thread.  Every sibling teardown in this file asserts finished.
+    assert not thread.is_alive(), "serve_forever thread never stopped"
 
 
 def test_unframed_http_request_exposes_an_empty_body(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -218,20 +222,41 @@ class TestWaitEventFiniteBounds:
         assert entered.wait(5), "waiter never entered wait_event"
         assert reads[0] == 1, f"the wait read the clock {reads[0]} times instead of parking once"
         assert waiter.is_alive(), "a bad-quantum wait ended without the event or the deadline"
-        # The spin arm: a polling wait re-reads the clock continuously,
-        # so it betrays itself within milliseconds of the entry read it
-        # already made; a parked wait reads no more between entry and
-        # set.  The short window is sound only because ``entered`` above
-        # proves the waiter was scheduled and ran: without that proof
-        # the window judged the scheduler, as the fixed join it replaces
-        # did.  It exits as soon as a second read lands, so a spinner
-        # fails fast and only a parked wait pays the window.
-        spin_deadline = time.monotonic() + 0.3
-        while reads[0] <= 1 and time.monotonic() < spin_deadline and waiter.is_alive():
+
+        # Parked proof, not a window: a fixed 0.3 s spin window passed a
+        # slow poll that landed its second read after the window closed
+        # and paid 0.3 s on every correct run.  Instead wait until the
+        # waiter's own stack shows it inside ``Event.wait`` with a
+        # positive remaining timeout (the bad-quantum arm's bounded
+        # park), which a zero-slice spinner never shows: it cycles
+        # through ``wait_event`` without dwelling in ``wait``.  Once
+        # parked, one clock read for the whole wait is the verdict;
+        # no wall-clock window decides it, so neither a loaded machine
+        # (late scheduling) nor a slow poll (second read after an
+        # arbitrary window) can flip it.
+        def _waiter_parked() -> bool:
+            frames = sys._current_frames()
+            try:
+                frame = frames.get(waiter.ident)
+                names = []
+                while frame is not None:
+                    names.append(frame.f_code.co_name)
+                    if frame.f_code.co_name == "wait_event":
+                        timeout = frame.f_locals.get("remaining")
+                        return "wait" in names and isinstance(timeout, float) and timeout > 0
+                    frame = frame.f_back
+                return False
+            finally:
+                del frames
+
+        park_deadline = time.monotonic() + 5
+        while time.monotonic() < park_deadline and not _waiter_parked():
             time.sleep(0.005)
+        assert _waiter_parked(), "waiter never parked in Event.wait with a positive timeout"
         assert reads[0] == 1, f"the wait read the clock {reads[0]} times instead of parking once"
         event.set()
         waiter.join(5)
+        assert not waiter.is_alive(), "waiter did not finish after the event was set"
         assert answer == [True], answer
 
     @pytest.mark.parametrize("quantum", [float("nan"), float("inf"), -1.0, 0.0])

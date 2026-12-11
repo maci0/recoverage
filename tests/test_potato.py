@@ -863,6 +863,10 @@ def test_to_va_refuses_a_spelling_past_the_signed_64_range(tmp_path: Path) -> No
     )
     assert proc.returncode == 0, proc.stderr
     rendered = json.loads(proc.stdout)
+    assert isinstance(rendered, list)
+    assert len(rendered) == len(cases), (
+        f"toVa harness printed {len(rendered)} rows for {len(cases)} cases"
+    )
     refused = {
         "ffffffffffffffff",
         "10000000000000000",
@@ -914,6 +918,13 @@ def _dashboard_docs(workdir: Path, cases: list[dict[str, Any]]) -> list[str | No
     assert proc.returncode == 0, proc.stderr
     parsed = json.loads(proc.stdout)
     assert isinstance(parsed, list)
+    # Refuse a short harness result whole (review section 4): without
+    # this, a truncated lane list silently passed the cases it never
+    # printed, the verdict the sibling percent harness refuses with
+    # its own length assert.
+    assert len(parsed) == len(cases), (
+        f"dashboard docs harness printed {len(parsed)} rows for {len(cases)} cases"
+    )
     return parsed
 
 
