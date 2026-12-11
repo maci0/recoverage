@@ -4390,7 +4390,7 @@ class TestServeBindGuard:
         from recoverage.cli import app
 
         result = CliRunner().invoke(app, ["serve", "--bind", "0.0.0.0", "--port", "8123"])
-        assert result.exit_code != 0
+        assert result.exit_code == 1, result.output
         assert "--allow-remote" in result.output
 
     def test_allow_remote_flag_documented(self) -> None:

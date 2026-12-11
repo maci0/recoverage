@@ -1431,7 +1431,9 @@ class TestExportNoDb:
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(tmp_path / "db"))
         monkeypatch.chdir(tmp_path)
         result = runner.invoke(app, ["export", "--format", "json"])
-        assert result.exit_code == 1
+        assert result.exit_code == 1, result.output
+        assert "coverage not found" in (result.output + result.stderr), result.output
+        assert "Traceback" not in (result.output + result.stderr), result.output
 
 
 # ── Export CSV (exercises recoverage's CSV writer) ─────────────────
@@ -1609,7 +1611,7 @@ class TestExportCsvStdoutEncoding:
         assert sink.getvalue() == "café".encode()
 
     def test_a_failed_write_reports_and_does_not_close_stdout(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """A write that fails mid-export must say so, and must not close stdout.
 
@@ -1637,6 +1639,12 @@ class TestExportCsvStdoutEncoding:
         finally:
             monkeypatch.setattr(sys, "stdout", real_stdout)
         assert raised.value.exit_code == 1
+        # Exit 1 alone would also pass a silent `raise typer.Exit(1)` with no
+        # report at all: the message must name the format, the progress and
+        # the truncation, or a half-written file reads as a clean refusal.
+        err = capsys.readouterr().err
+        assert "CSV export failed" in err, err
+        assert "truncated" in err, err
         # The wrapper must not have taken stdout's buffer down with it: the
         # error above was reported, and the interpreter still has to flush.
         assert not real_stdout.closed
@@ -1647,6 +1655,7 @@ class TestExportCsvStdoutEncoding:
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
         output_format: ExportFormat,
     ) -> None:
         """The other two formats must report a failed write the same way.
@@ -1672,6 +1681,10 @@ class TestExportCsvStdoutEncoding:
         finally:
             monkeypatch.setattr(sys, "stdout", real_stdout)
         assert raised.value.exit_code == 1
+        err = capsys.readouterr().err
+        label = {ExportFormat.json: "JSON", ExportFormat.md: "Markdown"}[output_format]
+        assert f"{label} export failed" in err, err
+        assert "truncated" in err, err
 
     @pytest.mark.parametrize("output_format", [ExportFormat.json, ExportFormat.md])
     def test_a_broken_pipe_still_reaches_main(
@@ -2257,7 +2270,7 @@ class TestServePortRange:
         """--port 99999 must be a clean CLI validation error, not an
         OverflowError traceback from socket.bind after startup."""
         result = runner.invoke(app, ["serve", "--port", "99999", "--no-open"])
-        assert result.exit_code != 0
+        assert result.exit_code == 2, result.output
         assert "OverflowError" not in result.output
         assert "not in the range" in result.output
 
@@ -2266,7 +2279,7 @@ class TestServePortRange:
         does, so an out-of-range value is a clean validation error naming the
         range. Exit code alone is satisfied by a typo'd flag or a missing DB."""
         result = runner.invoke(app, ["open", "--port", "70000"])
-        assert result.exit_code != 0
+        assert result.exit_code == 2, result.output
         assert "Traceback" not in result.output
         assert "not in the range" in result.output
 
@@ -2313,7 +2326,9 @@ class TestOpenPort:
     def test_env_port_zero_is_refused(self, monkeypatch: Any) -> None:
         monkeypatch.setenv("RECOVERAGE_PORT", "0")
         result = runner.invoke(app, ["open"])
-        assert result.exit_code == 2
+        assert result.exit_code == 2, result.output
+        assert "RECOVERAGE_PORT" in result.output, result.output
+        assert "free port" in result.output, result.output
 
     @pytest.mark.parametrize(
         "argv",
@@ -2987,7 +3002,11 @@ class TestServeBindFailure:
             result = runner.invoke(app, ["serve", "--port", str(port), "--bind", "127.0.0.1"])
 
         assert result.exit_code == 1
-        assert "already running" in result.output or "Failed to start server" in result.output
+        # One message, not either of two: accepting "already running" OR
+        # "Failed to start server" passes a report that names the wrong
+        # failure (or is the project-not-found banner from an earlier exit).
+        assert "Failed to start server" in result.output, result.output
+        assert "already running" in result.output, result.output
         _assert_cancelled_opener(attempted, timers, opened, "a bind failure")
 
 
@@ -3052,7 +3071,11 @@ class TestServeKeyboardInterrupt:
 
         monkeypatch.setattr(type(server_app), "run", blow_up)
         result = runner.invoke(app, ["serve", "--port", "8123"])
-        assert result.exit_code != 0
+        # `!= 0` also passes exit 2 from an unrelated preflight (missing
+        # project, bad flag) that never reached the listener: the planted
+        # OverflowError must surface, not be swallowed into a clean code.
+        assert result.exit_code == 1, (result.output, result.exception)
+        assert isinstance(result.exception, OverflowError), result.exception
         _assert_cancelled_opener(attempted, timers, opened, "a listener that raised out of run()")
 
     def test_a_failed_watcher_start_cancels_the_deferred_browser_opener(
@@ -3085,7 +3108,9 @@ class TestServeKeyboardInterrupt:
 
         monkeypatch.setattr(type(server_app), "run", blow_up)
         result = runner.invoke(app, ["serve", "--port", "8123"])
-        assert result.exit_code != 0
+        assert result.exit_code == 1, (result.output, result.exception)
+        assert isinstance(result.exception, RuntimeError), result.exception
+        assert "can't start new thread" in str(result.exception)
         _assert_cancelled_opener(attempted, timers, opened, "a watcher that failed to start")
 
 

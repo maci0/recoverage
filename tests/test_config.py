@@ -264,7 +264,9 @@ class TestLogLevelRejectsBadValues:
         monkeypatch.setenv("RECOVERAGE_LOG_LEVEL", raw)
         assert config.log_level() == int(raw)
 
-    def test_serve_exits_2_on_a_bad_level(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_serve_exits_2_on_a_bad_level(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         import typer
 
         from recoverage.cli import _resolve_serve_config
@@ -273,6 +275,11 @@ class TestLogLevelRejectsBadValues:
         with pytest.raises(typer.Exit) as excinfo:
             _resolve_serve_config()
         assert excinfo.value.exit_code == 2
+        # Exit 2 alone also passes a refusal naming the wrong variable
+        # (e.g. an earlier `port()` read): the message must name the
+        # setting and the rejected spelling.
+        err = capsys.readouterr().err
+        assert "RECOVERAGE_LOG_LEVEL" in err and "chatty" in err, err
 
 
 class TestRejectsBadValues:
@@ -622,7 +629,7 @@ class TestTransportBounds:
             )
 
     def test_a_bad_bound_exits_2_like_every_other_setting(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         import typer
 
@@ -632,6 +639,8 @@ class TestTransportBounds:
         with pytest.raises(typer.Exit) as excinfo:
             _resolve_serve_config()
         assert excinfo.value.exit_code == 2
+        err = capsys.readouterr().err
+        assert "RECOVERAGE_MAX_CONNECTIONS" in err, err
 
 
 class TestActiveConfig:
@@ -786,7 +795,7 @@ class TestServeResolution:
         resolved = _resolve_serve_config(log_level="debug")
         assert resolved.log_level == logging.DEBUG
 
-    def test_out_of_range_flag_port_exits_2(self) -> None:
+    def test_out_of_range_flag_port_exits_2(self, capsys: pytest.CaptureFixture[str]) -> None:
         import typer
 
         from recoverage.cli import _resolve_serve_config
@@ -794,8 +803,10 @@ class TestServeResolution:
         with pytest.raises(typer.Exit) as excinfo:
             _resolve_serve_config(port=99999)
         assert excinfo.value.exit_code == 2
+        err = capsys.readouterr().err
+        assert "--port" in err and "99999" in err, err
 
-    def test_unanswerable_flag_bind_exits_2(self) -> None:
+    def test_unanswerable_flag_bind_exits_2(self, capsys: pytest.CaptureFixture[str]) -> None:
         import typer
 
         from recoverage.cli import _resolve_serve_config
@@ -803,8 +814,12 @@ class TestServeResolution:
         with pytest.raises(typer.Exit) as excinfo:
             _resolve_serve_config(bind="0.0.0.0 ")
         assert excinfo.value.exit_code == 2
+        err = capsys.readouterr().err
+        assert "--bind" in err, err
 
-    def test_bad_environment_value_exits_2(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_bad_environment_value_exits_2(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         import typer
 
         from recoverage.cli import _resolve_serve_config
@@ -813,6 +828,8 @@ class TestServeResolution:
         with pytest.raises(typer.Exit) as excinfo:
             _resolve_serve_config()
         assert excinfo.value.exit_code == 2
+        err = capsys.readouterr().err
+        assert "RECOVERAGE_PORT" in err and "eighty" in err, err
 
 
 class TestServeStartup:
@@ -867,7 +884,9 @@ class TestServeStartup:
         assert "RECOVERAGE_TOKEN" in result.output
         assert "s3cret" not in result.output
 
-    def test_the_token_flag_gets_the_same_floor(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_the_token_flag_gets_the_same_floor(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
         """One setting, two sources, one validator, as --bind has."""
         import typer
 
@@ -876,6 +895,10 @@ class TestServeStartup:
         with pytest.raises(typer.Exit) as excinfo:
             _resolve_serve_config(token="s3cret\n")
         assert excinfo.value.exit_code == 2
+        err = capsys.readouterr().err
+        assert "--token" in err, err
+        # The value itself is never echoed (it is a credential).
+        assert "s3cret" not in err, err
 
     def test_env_db_naming_a_file_never_binds(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
@@ -1311,6 +1334,12 @@ class TestCorsOriginIsWhatABrowserCouldSend:
         monkeypatch.setenv("RECOVERAGE_CORS_ORIGIN", origin)
         result = CliRunner().invoke(app, ["config"])
         assert result.exit_code == 0, (origin, result.output)
+        # Exit 0 alone also passes an origin silently dropped from (or
+        # rewritten in) the allowlist: `config` must report the installed
+        # spelling, with a default port dropped (`http://box:80` ->
+        # `http://box`), so a rewrite the operator did not write is visible.
+        expected = origin.removesuffix(":80") if origin == "http://box:80" else origin
+        assert f"cors_origin={expected}" in result.output, (origin, result.output)
 
 
 class TestFlagIntegersGetTheEnvironmentFloor:
@@ -1351,6 +1380,7 @@ class TestFlagIntegersGetTheEnvironmentFloor:
         for value in ("200", "-1", "0.0.0"):
             result = CliRunner().invoke(app, ["check", "--min-coverage", value])
             assert result.exit_code == 2, (value, result.output)
+            assert "--min-coverage" in _plain(result.output), (value, result.output)
 
 
 class TestEnvValidatedByEveryCommand:

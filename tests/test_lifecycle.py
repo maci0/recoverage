@@ -353,8 +353,10 @@ class TestSleepAndTimerFiniteBounds:
     def test_sleep_refuses_no_park(self, seconds: Any) -> None:
         # Reaching the assertion is the verdict (a parked sleep would
         # still be inside the call); no wall-clock bound, which judged
-        # the loaded machine's scheduling rather than the park.
-        clock.sleep(seconds)  # type: ignore[arg-type]
+        # the loaded machine's scheduling rather than the park. The
+        # explicit None result is the no-park answer a bad interval
+        # collapses to, so the assertion is in the code, not implied.
+        assert clock.sleep(seconds) is None  # type: ignore[arg-type]
 
     def test_sleep_refuses_an_unrepresentable_park(self) -> None:
         """10**400 and Decimal NaN raised out of isfinite/the comparison.
@@ -366,8 +368,8 @@ class TestSleepAndTimerFiniteBounds:
         """
         from decimal import Decimal
 
-        clock.sleep(10**400)  # type: ignore[arg-type]
-        clock.sleep(Decimal("NaN"))  # type: ignore[arg-type]
+        assert clock.sleep(10**400) is None  # type: ignore[arg-type]
+        assert clock.sleep(Decimal("NaN")) is None  # type: ignore[arg-type]
 
     def test_sleep_parks_for_a_finite_interval(self) -> None:
         started = time.monotonic()
@@ -867,7 +869,7 @@ class TestOpenAndReap:
                 raise OSError("ESRCH: no such process")
 
         monkeypatch.setattr(cli.os, "name", "nt")  # the direct-kill branch
-        cli._kill_and_reap(_BrokenProc())  # type: ignore[arg-type]
+        assert cli._kill_and_reap(_BrokenProc()) is None  # type: ignore[arg-type]
 
     def test_reap_wait_is_bounded(self, monkeypatch: Any, caplog: pytest.LogCaptureFixture) -> None:
         """A SIGKILL that never lands must not trade a hung opener for a
