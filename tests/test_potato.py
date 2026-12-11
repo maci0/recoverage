@@ -832,6 +832,118 @@ _COMMENT_BLOCKER = "comment blocker survives"
 _SOURCE_TEXT = "naked"
 
 
+def test_spa_amount_and_stamp_fast_arms_match_reference(tmp_path: Path) -> None:
+    """``byteCount``/``secondsLabel`` floor and ``dateTime`` field reads are exact.
+
+    Two speed-ups in ``web/app/lib/format.ts`` carry comments as their only
+    proof until now: ``_amountWithNoun`` truncates the amount before the noun
+    selects (``1.5`` bytes, ``-1`` byte), and ``stampField`` reads a matched
+    naive stamp's digits at fixed offsets instead of named-group conversions.
+    A drift in either -- ``Math.round`` for ``Math.trunc``, or a year offset
+    of 1 instead of 0/2 -- passes every shape check while rendering the
+    wrong noun or refusing/accepting the wrong wall clock. Executing the
+    shipped helpers against a scalar reference (truncated ``en-US`` count +
+    noun; the stamp's own literal fields) is the rerunnable proof the
+    optimisation owes (review section 6): sentinel lanes (``1.5``, ``1.9``,
+    ``-1.5``, ``0.5``) expose a round-for-trunc swap, and stamps whose year
+    digits differ at each offset expose an off-by-one field read. The
+    harness prints one row per case; a short run is refused whole.
+    """
+    import math
+
+    bun = shutil.which("bun")
+    if bun is None:
+        skip_or_fail_without_bun()
+    amounts = [
+        0.0,
+        -0.0,
+        0.5,
+        1.0,
+        1.5,
+        1.9,
+        2.0,
+        2.5,
+        -1.0,
+        -1.5,
+        -0.5,
+        1000.9,
+        float("inf"),
+        float("-inf"),
+        float("nan"),
+    ]
+    stamps = [
+        "2026-09-29",
+        "2026-09-29T02:30:00",
+        "2026-02-30",
+        "2026-09-31T00:00:00",
+        "1999-01-01T00:00:01",
+        "2031-12-31T23:59:59",
+        "2026-03-29T02:30:00",
+    ]
+    driver = (
+        "import { byteCount, secondsLabel, dateTime } from "
+        + json.dumps(_FORMAT_TS.resolve().as_uri())
+        + ";\n"
+        + "const payload = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+        + "const out = { amounts: [], stamps: [] };\n"
+        + "for (const v of payload.amounts) out.amounts.push([byteCount(v), secondsLabel(v)]);\n"
+        + "for (const s of payload.stamps) out.stamps.push(dateTime(s));\n"
+        + "console.log(JSON.stringify(out));\n"
+    )
+    program = tmp_path / "amountstamp.ts"
+    program.write_text(driver, encoding="utf-8")
+    payload = tmp_path / "amountstamp.json"
+    # JSON cannot spell the non-finite amounts; spell them as strings and
+    # revive in the driver would need a second spelling, so carry finite
+    # lanes here and judge the non-finite lanes in-process below.
+    finite = [v for v in amounts if math.isfinite(v)]
+    payload.write_text(json.dumps({"amounts": finite, "stamps": stamps}), encoding="utf-8")
+    proc = subprocess.run(
+        [bun, "run", str(program), str(payload)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+        env={**os.environ, "TZ": "UTC"},
+    )
+    assert proc.returncode == 0, proc.stderr
+    parsed = json.loads(proc.stdout)
+    assert isinstance(parsed, dict)
+    assert len(parsed["amounts"]) == len(finite), "amount harness printed fewer rows than cases"
+    assert len(parsed["stamps"]) == len(stamps), "stamp harness printed fewer rows than cases"
+    for value, (got_byte, got_second) in zip(finite, parsed["amounts"], strict=True):
+        whole = int(value)  # trunc toward zero, the scalar _amountWithNoun spells
+        noun_byte = "byte" if whole in (1, -1) else "bytes"
+        noun_second = "second" if whole in (1, -1) else "seconds"
+        grouped = f"{whole:,}"
+        assert got_byte == f"{grouped} {noun_byte}", (value, got_byte)
+        assert got_second == f"{grouped} {noun_second}", (value, got_second)
+    # Non-finite lanes: the normalised zero arm, judged in-process so a
+    # NaN/Infinity spelling cannot hide behind the JSON batch.
+    driver2 = (
+        "import { byteCount, secondsLabel } from "
+        + json.dumps(_FORMAT_TS.resolve().as_uri())
+        + ";\n"
+        + "for (const v of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {\n"
+        + "  if (byteCount(v) !== '0 bytes' || secondsLabel(v) !== '0 seconds') process.exit(1);\n"
+        + "}\n"
+    )
+    program2 = tmp_path / "amountnonfinite.ts"
+    program2.write_text(driver2, encoding="utf-8")
+    proc2 = subprocess.run(
+        [bun, "run", str(program2)], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert proc2.returncode == 0, proc2.stderr
+    # Zone-independent stamp lanes (UTC): a real reading renders (not the
+    # raw literal), an impossible day comes back raw. A shifted field read
+    # swaps the verdict on at least one lane.
+    for stamp, rendered in zip(stamps, parsed["stamps"], strict=True):
+        if stamp.startswith(("2026-02-30", "2026-09-31")):
+            assert rendered == stamp, (stamp, rendered)
+        else:
+            assert rendered != stamp, (stamp, rendered)
+
+
 def test_to_va_refuses_a_spelling_past_the_signed_64_range(tmp_path: Path) -> None:
     """`toVa` on a string past signed 64 bits is `NaN`, not a shared double.
 
@@ -1443,10 +1555,12 @@ def test_rendering_paths(url, name, must_contain, must_not_contain):
         # (review section 1/3: a refused counter falling back silently,
         # a gate with no inconclusive outcome). No CI job installs
         # tidy, so this arm cannot fail the gate outright without
-        # reddening every unchanged build; it skips loudly instead,
-        # after the render assertions above have judged what they can.
-        # Never a silent pass.
-        pytest.skip(f"html5 tidy not available on {name}: {err}")
+        # reddening every unchanged build; it xfails loudly instead,
+        # after the render assertions above have judged what they can,
+        # so the no-verdict arm stays visible in the summary and is
+        # never merged as a pass. Strict xfail: once tidy is installed
+        # a pass here is a signal, not a silent upgrade to green.
+        pytest.xfail(f"INCONCLUSIVE html5 tidy not available on {name}: {err}")
     if ok is False:
         pytest.fail(f"Tidy error on {name}: {err[:150]}")
 

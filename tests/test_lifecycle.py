@@ -40,6 +40,52 @@ from recoverage.regen import _project_lock, run_regen
 HAS_PROC = Path("/proc/self/stat").is_file()
 
 
+def _recv_until_prefix(sock: socket.socket, prefix: bytes, *, limit: int = 65536) -> bytes:
+    """Read until *prefix* is fully buffered or the peer closes / limit.
+
+    One ``recv`` is not a verdict: TCP may split the status line across
+    segments, so ``recv(64).startswith(b"HTTP/1.1 503")`` can fail an
+    unchanged build on a short first segment and pass on a reply whose
+    status never fully arrived. Accumulate until the prefix is decidable
+    (mirrors the ping-loop above) and judge only the buffered bytes.
+    """
+    buf = b""
+    while not buf.startswith(prefix) and len(buf) < limit:
+        # A short buffer that is not a prefix of the wanted status can
+        # never become one; stop early rather than drain to close.
+        if buf and not prefix.startswith(buf):
+            break
+        chunk = sock.recv(4096)
+        if not chunk:
+            break
+        buf += chunk
+    return buf
+
+
+def _await_state(
+    predicate, *, timeout: float = 5.0, interval: float = 0.02, label: str = "expected state"
+) -> None:
+    """Poll until *predicate* holds; wall time is only the refusal bound.
+
+    These gates judge a STATE (a gauge, a registration, a parked frame), not
+    a duration: the verdict is the predicate, read as data. The monotonic
+    deadline is the wall-time bound that refuses a run which never reaches
+    that state, so a loaded machine can make it inconclusive (timeout)
+    rather than wrong in the other direction -- it can never make a
+    not-yet-true state read true. Labelled here so no reader mistakes the
+    bound for a perf budget (review sections 1-2: wall time on a shared
+    machine decides nothing about speed; a count or state does).
+    """
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if predicate():
+            return
+        time.sleep(interval)
+    # One last read at the bound: state reached exactly at the deadline
+    # is a pass on the predicate, not on the clock's rounding.
+    assert predicate(), f"inconclusive: {label} not reached within {timeout:g}s wall bound"
+
+
 @pytest.mark.parametrize("chunked", [False, True])
 def test_an_unread_body_cannot_become_another_request(chunked: bool) -> None:
     import threading
@@ -205,7 +251,6 @@ class TestWaitEventFiniteBounds:
         parked wait does not.
         """
         import threading
-        import time
 
         reads = [0]
         entered = threading.Event()
@@ -259,10 +304,12 @@ class TestWaitEventFiniteBounds:
             finally:
                 del frames
 
-        park_deadline = time.monotonic() + 5
-        while time.monotonic() < park_deadline and not _waiter_parked():
-            time.sleep(0.005)
-        assert _waiter_parked(), "waiter never parked in Event.wait with a positive timeout"
+        _await_state(
+            _waiter_parked,
+            timeout=5,
+            interval=0.005,
+            label="waiter never parked in Event.wait with a positive timeout",
+        )
         assert reads[0] == 1, f"the wait read the clock {reads[0]} times instead of parking once"
         event.set()
         waiter.join(5)
@@ -563,7 +610,6 @@ class TestSleepAndTimerFiniteBounds:
         # has entered but not queued, which is the state the old fixed
         # join read as blocked.
         import sys
-        import time
 
         def _canceller_queued() -> bool:
             frames = sys._current_frames()
@@ -580,10 +626,12 @@ class TestSleepAndTimerFiniteBounds:
             finally:
                 del frames
 
-        deadline = time.monotonic() + 5
-        while time.monotonic() < deadline and not _canceller_queued():
-            time.sleep(0.005)
-        assert _canceller_queued(), "canceller thread never queued on the fire lock"
+        _await_state(
+            _canceller_queued,
+            timeout=5,
+            interval=0.005,
+            label="canceller thread never queued on the fire lock",
+        )
         assert returned == [], "cancel returned while the callback it raced was still running"
         proceed.set()
         canceller.join(5)
@@ -1274,10 +1322,11 @@ class TestClientConnectionDeadline:
             # gauge drops, or the thread outlives the test holding a
             # connection slot the next test reads as its own.
             api._broadcast_db_updated(None)
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline and metrics.CONNECTIONS.open > 0:
-                time.sleep(0.02)
-            assert time.monotonic() < deadline, "healthy-stream handler never released its slot"
+            _await_state(
+                lambda: metrics.CONNECTIONS.open == 0,
+                timeout=10,
+                label="healthy-stream handler never released its slot",
+            )
         finally:
             server.shutdown()
             server.server_close()
@@ -1364,15 +1413,23 @@ class TestClientConnectionDeadline:
                     b"GET /api/events HTTP/1.1\r\n"
                     b"Host: 127.0.0.1\r\nAccept: text/event-stream\r\n\r\n"
                 )
-                assert b" 200 " in conn.recv(64)
+                # Accumulate until the status line is decidable: one recv
+                # may split it, and a split " 200 " reads as a refusal.
+                status = b""
+                while b" 200 " not in status:
+                    chunk = conn.recv(4096)
+                    assert chunk, "events stream closed before its status line arrived"
+                    status += chunk
+                assert b" 200 " in status
                 conns.append(conn)
-            deadline = time.monotonic() + 10
-            while time.monotonic() < deadline:
+
+            def _burst_registered() -> bool:
                 with api._SSE_CLIENTS_LOCK:
-                    if len(api._SSE_CLIENTS) >= registered_before + burst:
-                        break
-                time.sleep(0.02)
-            assert time.monotonic() < deadline, "event streams never registered their slots"
+                    return len(api._SSE_CLIENTS) >= registered_before + burst
+
+            _await_state(
+                _burst_registered, timeout=10, label="event streams never registered their slots"
+            )
             with api._SSE_CLIENTS_LOCK:
                 # A DELTA, not a total: a neighbouring test's stream releases on
                 # the same mechanism and can still be registered when this one
@@ -1385,16 +1442,20 @@ class TestClientConnectionDeadline:
             for conn in conns:
                 conn.close()
             conns.clear()
-            deadline = time.monotonic() + api._SSE_HEARTBEAT_SECONDS + 10
-            while time.monotonic() < deadline:
+
+            def _slots_given_back() -> bool:
                 with api._SSE_CLIENTS_LOCK:
-                    if (
+                    return (
                         len(api._SSE_CLIENTS) <= registered_before
                         and metrics.CONNECTIONS.open <= held_before
-                    ):
-                        break
-                time.sleep(0.05)
-            assert time.monotonic() < deadline, "dropped event streams kept their slots"
+                    )
+
+            _await_state(
+                _slots_given_back,
+                timeout=api._SSE_HEARTBEAT_SECONDS + 10,
+                interval=0.05,
+                label="dropped event streams kept their slots",
+            )
             with api._SSE_CLIENTS_LOCK:
                 assert len(api._SSE_CLIENTS) <= registered_before, (
                     "disconnected event streams kept their slots; the cap erodes by "
@@ -1444,16 +1505,17 @@ class TestClientConnectionDeadline:
             for _ in range(2):
                 sock = socket.create_connection(("127.0.0.1", port), timeout=5)
                 held.append(sock)
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and metrics.CONNECTIONS.open < 2:
-                time.sleep(0.02)
-            assert time.monotonic() < deadline, "silent peers never took their connection slots"
+            _await_state(
+                lambda: metrics.CONNECTIONS.open >= 2,
+                timeout=5,
+                label="silent peers never took their connection slots",
+            )
             assert metrics.CONNECTIONS.open == 2
 
             # The third is past the cap: refused with a 503, not served.
             with socket.create_connection(("127.0.0.1", port), timeout=5) as extra:
                 extra.settimeout(5)
-                reply = extra.recv(64)
+                reply = _recv_until_prefix(extra, b"HTTP/1.1 503")
             assert reply.startswith(b"HTTP/1.1 503"), reply
             assert metrics.CONNECTIONS.open == 2, "a refused connection took a slot"
 
@@ -1462,14 +1524,15 @@ class TestClientConnectionDeadline:
             # open < cap, not open == 0: waiting for zero parked until the
             # deadline on a correct server and then raced the next accept.
             held.pop().close()
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and metrics.CONNECTIONS.open >= 2:
-                time.sleep(0.02)
-            assert time.monotonic() < deadline, "freed connection slot never came back"
+            _await_state(
+                lambda: metrics.CONNECTIONS.open < 2,
+                timeout=5,
+                label="freed connection slot never came back",
+            )
             with socket.create_connection(("127.0.0.1", port), timeout=5) as again:
                 again.settimeout(5)
                 again.sendall(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
-                assert again.recv(16).startswith(b"HTTP/")
+                assert _recv_until_prefix(again, b"HTTP/").startswith(b"HTTP/")
         finally:
             for sock in held:
                 sock.close()
@@ -1512,16 +1575,15 @@ class TestClientConnectionDeadline:
                 sock.settimeout(5)
                 # Past the 64 KiB request-line cap _serve_requests enforces.
                 sock.sendall(b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\n\r\n")
-                reply = sock.recv(64)
+                reply = _recv_until_prefix(sock, b"HTTP/1.0 414")
             # HTTP/1.0 on the wire: send_error runs before parse_request has
             # accepted the version, so the handler has none to answer with.
             assert reply.startswith(b"HTTP/1.0 414"), reply
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and not any(
-                "Transport rejected" in r.message for r in caplog.records
-            ):
-                time.sleep(0.02)
-            assert time.monotonic() < deadline, "transport rejection never reached the logger"
+            _await_state(
+                lambda: any("Transport rejected" in r.message for r in caplog.records),
+                timeout=5,
+                label="transport rejection never reached the logger",
+            )
         finally:
             server.shutdown()
             server.server_close()
