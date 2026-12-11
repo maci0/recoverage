@@ -91,10 +91,31 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
         if expect_failure:
             # Corrupt coverage: the dashboard must report a degraded health status
             # (the SPA shell still serves 200 with its empty state — that is
-            # the designed degradation, not a healthy server).
+            # the designed degradation, not a healthy server). Re-probe, not
+            # reuse the wait's answer: the wait passed on SOME body, and the
+            # verdict here is on the body this line reads, status included,
+            # so a later healthy flip cannot pass on an earlier degraded.
             status, body = get(port, "/api/health")
             if status != 200 or _health_status(body) != "degraded":
                 print(f"expected degraded health but got status {status}: {body[:120]!r}")
+                return 1
+            # Degraded alone is not the verdict: the corrupt document must
+            # have degraded THIS server. Any degraded reason (a stale db, a
+            # dead watcher, a saturated stream) passes the line above, and
+            # the reasons list itself is log-only (folded into the health
+            # transition line, never served), so name the SERVED evidence
+            # here: db.unreadable, the documents the reader skipped. A
+            # degraded server with none decided nothing about the planted
+            # corrupt document.
+            try:
+                unreadable = (json.loads(body).get("db") or {}).get("unreadable") or []
+            except UnicodeDecodeError, ValueError, AttributeError:
+                unreadable = []
+            if not unreadable:
+                print(
+                    "degraded without an unreadable document; "
+                    f"planted fault unproven: {unreadable!r}"
+                )
                 return 1
             print("negative smoke passed (corrupt coverage reported as degraded)")
             return 0

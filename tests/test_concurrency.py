@@ -1039,13 +1039,22 @@ class TestListenFamilyHelperThread:
 
         assert family is socket.AF_INET
         assert started.is_set(), "the helper thread never ran the lookup"
-        assert elapsed < bound + 5, f"timed-out resolution held startup for {elapsed:.2f}s"
+        # The bound plus scheduling slack only. A wider slack passes a join
+        # regressed to a seconds-longer timeout (the production 5 s reads
+        # 5.0 s here and cleared bound + 5), so the wall-clock arm stays a
+        # verdict on THIS bound, not on "eventually".
+        assert elapsed < bound + 2, f"timed-out resolution held startup for {elapsed:.2f}s"
+        # The sink that proves the timeout arm fired, off the clock: the
+        # ``decided=False`` field only the abandonment arm writes. A gaierror
+        # arm answer reaches AF_INET too, but under a different event.
+        assert elapsed >= bound * 0.5, f"resolution returned before its bound ({elapsed:.2f}s)"
         warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
         assert len(warnings) == 1, [r.getMessage() for r in warnings]
         fields = getattr(warnings[0], _server.LOG_FIELDS_ATTR)
         assert fields["event"] == "dns_resolution_timeout"
         assert fields["host"] == "slow-bind-host.invalid"
         assert fields["family"] == "AF_INET"
+        assert fields["decided"] is False
 
     def test_threaded_and_immediate_answers_agree_on_family(
         self, monkeypatch: pytest.MonkeyPatch

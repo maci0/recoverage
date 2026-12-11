@@ -167,13 +167,20 @@ def _walk(roots: list[str]) -> list[Distribution]:
     """Every distribution the roots resolve to, roots and transitives alike.
 
     Breadth-first over a seen set, so a cycle two packages declare terminates
-    rather than recursing. A name the environment does not have is left out:
-    the roots come from the manifest but the tree is read from what is actually
-    installed, and a root that is missing is a broken environment rather than a
-    license question.
+    rather than recursing. A declared ROOT the environment does not have is
+    a refusal, not a skip: the roots come from the manifest, so a missing
+    root means the walk judged fewer packages than the manifest declares
+    and the allowlist verdict over the remainder decides nothing about the
+    absent one -- a broken sync would otherwise pass as a clean tree. A
+    transitive behind a platform or version marker (`colorama` on Windows,
+    `exceptiongroup` below Python 3.11) is absent on this platform by
+    design and stays skipped: it is not installed here, so no consumer
+    here installs it, and the platform that installs it runs this gate
+    there. `_UNDECLARED_METADATA`'s colorama entry is exactly that case.
     """
     found: dict[str, Distribution] = {}
     pending = list(roots)
+    missing_roots: list[str] = []
     while pending:
         name = pending.pop()
         if name in found:
@@ -181,9 +188,16 @@ def _walk(roots: list[str]) -> list[Distribution]:
         try:
             dist = distribution(name)
         except PackageNotFoundError:
+            if name in roots:
+                missing_roots.append(name)
             continue
         found[name] = dist
         pending.extend(_dependencies(dist))
+    if missing_roots:
+        raise SystemExit(
+            "declared distributions not installed, so their licenses were not read: "
+            + ", ".join(sorted(set(missing_roots)))
+        )
     return [found[name] for name in sorted(found, key=str.lower)]
 
 
