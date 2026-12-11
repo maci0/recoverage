@@ -2560,6 +2560,30 @@ def _target_filename(tid: str, t_info: Any) -> str:
     return filename or tid
 
 
+def _merge_targets(snapshots: Mapping[str, CoverageSnapshot]) -> list[dict[str, str]]:
+    """The merged target list for *snapshots*: config-declared, then built.
+
+    Split out of :func:`resolve_targets` so a caller that has already taken
+    the one directory read that answers which documents exist — ``/api/
+    targets`` needs the unreadable rows from that same read — merges the
+    snapshots it holds instead of paying a second walk for the same state.
+    The merge itself is unchanged: config-declared targets first (spelled by
+    their configured filename), then every built target the config does not
+    already name under a case/NFC fold, in sorted order.
+    """
+    portable = config.snapshot_override() is not None
+    targets_info = {} if portable else _get_targets_config()
+    declared = {target_key(tid) for tid in targets_info}
+    targets_list = [
+        {"id": tid, "name": Path(_target_filename(tid, t_info)).name}
+        for tid, t_info in targets_info.items()
+    ]
+    targets_list += [
+        {"id": tid, "name": tid} for tid in sorted(snapshots) if target_key(tid) not in declared
+    ]
+    return targets_list
+
+
 def resolve_targets(
     snap: tuple[int, int] | None = None,
 ) -> list[dict[str, str]]:
@@ -2637,26 +2661,12 @@ def resolve_targets(
         if cached is not None and cached[0] == key:
             return [dict(entry) for entry in cached[1]]
 
-        targets_info = {} if portable else _get_targets_config()
-
         # Config-declared targets come first and are always addressable, even
         # before their first build — "declared in the project config" is what
-        # makes a never-built target valid, so it must not 404.
-        #
-        # The membership test is a fold on both sides, so a document whose id
-        # the config spells differently is recognised as the target already
-        # listed rather than appended as a second one.  Without it the list
-        # carried one target twice whenever the two spellings differed, and
-        # :func:`coverage_for` could answer only one of them — on a
-        # case-insensitive filesystem the duplicate was not even two files.
-        declared = {target_key(tid) for tid in targets_info}
-        targets_list = [
-            {"id": tid, "name": Path(_target_filename(tid, t_info)).name}
-            for tid, t_info in targets_info.items()
-        ]
-        targets_list += [
-            {"id": tid, "name": tid} for tid in sorted(snapshots) if target_key(tid) not in declared
-        ]
+        # makes a never-built target valid, so it must not 404.  The merge is
+        # `_merge_targets`, shared with the `/api/targets` handler that
+        # already holds its snapshots read.
+        targets_list = _merge_targets(snapshots)
 
         if _snapshot_db_mtime() == key[1] and (portable or _config_read_ok(key[0])):
             _RESOLVED_TARGETS_CACHE = (key, targets_list)
@@ -3688,12 +3698,25 @@ def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, A
     # refuses, so an unspellable offset reads as null (no figure) rather
     # than taking the whole payload down — the same answer `_plain` gives
     # a derived sum.  The bit-length gate keeps ordinary offsets off the
-    # exact test (see `_json_spellable_int`).
+    # exact test (see `_json_spellable_int`): it is spelled inline here
+    # (and below) rather than through that helper, and only an offset at
+    # or past the safe bound reaches the helper's exact test, because a
+    # Python call plus `bit_length` per offset was a third of a 40k-cell
+    # section's serialisation for a predicate whose answer is `True` for
+    # every offset a real image carries.
     spellable = _json_spellable_int
+    safe_bits = _JSON_INT_SAFE_BITS
+    start_value = cell.start
+    end_value = cell.end
+    span_value = cell.span
     obj: dict[str, Any] = {
-        "start": cell.start if spellable(cell.start) else None,
-        "end": cell.end if spellable(cell.end) else None,
-        "span": cell.span if spellable(cell.span) else None,
+        "start": start_value
+        if start_value.bit_length() <= safe_bits or spellable(start_value)
+        else None,
+        "end": end_value if end_value.bit_length() <= safe_bits or spellable(end_value) else None,
+        "span": span_value
+        if span_value.bit_length() <= safe_bits or spellable(span_value)
+        else None,
     }
     # `state` is a vocabulary word (rebrew's KNOWN_CELL_STATES plus
     # "library"): ASCII, surrogate-free, finite by construction, so the
@@ -3746,13 +3769,23 @@ def cells_json(cells: Sequence[Cell], library: frozenset[str] = frozenset()) -> 
     # included, so the served bytes do not move.
     plain = _plain
     spellable = _json_spellable_int
+    safe_bits = _JSON_INT_SAFE_BITS
     out: list[dict[str, Any]] = []
     append = out.append
     for cell in cells:
+        start_value = cell.start
+        end_value = cell.end
+        span_value = cell.span
         obj: dict[str, Any] = {
-            "start": cell.start if spellable(cell.start) else None,
-            "end": cell.end if spellable(cell.end) else None,
-            "span": cell.span if spellable(cell.span) else None,
+            "start": start_value
+            if start_value.bit_length() <= safe_bits or spellable(start_value)
+            else None,
+            "end": end_value
+            if end_value.bit_length() <= safe_bits or spellable(end_value)
+            else None,
+            "span": span_value
+            if span_value.bit_length() <= safe_bits or spellable(span_value)
+            else None,
             "state": cell.state,
         }
         # The string arm of `_plain`, inlined as in `_cell_json`: the

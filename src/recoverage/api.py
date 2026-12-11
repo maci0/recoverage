@@ -2016,8 +2016,22 @@ def handle_api_targets() -> bytes | HTTPResponse:
     # None is the unreadable token, not "unsupplied": resolve_targets still
     # re-derives it on that path, at the cost of one walk on the 503 arm.
     snap = _snapshot_db_mtime()
+    # One directory read answers the target list and the unreadable rows.
+    # `resolve_targets` merges the snapshots and `unreadable_documents`
+    # re-read the same state through `snapshot_set`, so this endpoint —
+    # asked on every page load — paid two walks for the one state, the
+    # second even on a `resolve_targets` memo hit.  Health already takes
+    # this shape for the same reason.  The read goes through
+    # `_server._documents_guard` so a hostile document's escaping
+    # `ValueError` becomes the same `CoverageTomlError` the merge path
+    # raised, and the config-only fallback below still answers a 200 list;
+    # on that arm the unreadable rows come from a second guarded read,
+    # exactly as `unreadable_documents` answered them before.
     try:
-        targets_list = resolve_targets(snap)
+        snapshots, unreadable_rows, _versions = _server._documents_guard(
+            lambda: _server.snapshot_set(_server.coverage_source())
+        )
+        targets_list = _server._merge_targets(snapshots)
     except CoverageTomlError as exc:
         # The cause goes in the line, once per outage rather than once per
         # request: see _log_targets_fallback.
@@ -2028,14 +2042,16 @@ def handle_api_targets() -> bytes | HTTPResponse:
                 {} if portable_override is not None else _server._get_targets_config()
             ).items()
         ]
+        unreadable = _server.unreadable_documents()
     else:
         _clear_targets_fallback()
+        unreadable = _server._unreadable_rows(unreadable_rows)
     # Beside the list, never folded into it: a document that does not parse is
     # not a target with no data, and the reader has to be told which file
     # failed and why rather than handed the empty-project state.
     payload = {
         "targets": targets_list,
-        "unreadable": _server.unreadable_documents(),
+        "unreadable": unreadable,
         "portable": portable_override is not None,
     }
 
