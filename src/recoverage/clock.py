@@ -111,6 +111,9 @@ def sleep(seconds: float) -> None:
         time.sleep(min(remaining, _MAX_PARK_SECONDS))
 
 
+_REAL_SLEEP = sleep
+
+
 def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -> bool:
     """Wait for *event* to be set, but no later than *deadline* on this clock.
 
@@ -329,11 +332,29 @@ class Timer(threading.Thread):
         # still fires at the same simulated instant and an early wake
         # re-parks only the time actually left.  Cancel is re-checked
         # between slices, which only tightens the old bound.
+        #
+        # The park itself is on the wakeable seam when ``sleep`` is the
+        # real one: ``wait_event`` with a zero quantum parks on the
+        # cancelled event's own wake (one ``Event.wait`` per slice, no
+        # 50 ms poll), so ``cancel()`` ends a parked timer at once
+        # instead of leaving its thread in ``time.sleep`` for the whole
+        # interval — a cancel that returns while the thread it cancelled
+        # stays parked is a thread nobody can join, and a second
+        # ``serve`` in the same process inherits it.  A patched
+        # ``sleep`` (a simulation advancing ``monotonic`` inside its
+        # fake sleep) keeps the ``sleep`` park: there the fake sleep IS
+        # the clock advancing, and parking on the event would wait real
+        # seconds the simulation never intends to spend.
+        sleep_is_real = sleep is _REAL_SLEEP
         while not self._cancelled.is_set():
             remaining = deadline - monotonic()
             if not remaining > 0:
                 break
-            sleep(min(remaining, _MAX_TIMER_PARK_SECONDS))
+            if sleep_is_real:
+                if wait_event(self._cancelled, deadline, quantum=0.0):
+                    break
+            else:
+                sleep(min(remaining, _MAX_TIMER_PARK_SECONDS))
         # The cancel check and the callback invocation are one critical
         # section: ``cancel`` cannot return — with the event set — while a
         # callback it raced is still about to fire, so serve's finally
