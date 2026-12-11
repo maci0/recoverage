@@ -10,6 +10,7 @@ from conftest import decode_body, wsgi_get
 
 from recoverage import api as _api
 from recoverage import potato as _potato
+from recoverage import reporting as _reporting
 from recoverage import server as _server
 
 
@@ -907,3 +908,38 @@ def test_potato_pane_highlight_quotes_the_target_once_per_pane():
         assert "&amp;" in out, out
     finally:
         _potato._html_escape = real_escape  # type: ignore[method-assign]
+
+
+def test_the_binary_fast_lane_floors_every_lane_like_the_exact_arm():
+    """The ``_floored_pct`` fast lane must match its exact repr arm bit-for-bit.
+
+    ``reporting._floored_pct`` keeps two arms for one figure: a binary
+    product lane (``value <= 10000``, ``decimals <= 2``) and an exact
+    ``Fraction(repr(value))`` arm, and its docstring claims the binary
+    product is within the slack of the exact rational so "the binary
+    floor is the exact floor".  That claim is the contract tests here are
+    written against (``test_cli`` flooring tests use only two-decimal
+    spellings, whose repr sits above its boundary).  A value whose repr
+    is one 1e-10 step below a 1dp boundary -- ``50.3999999999`` -- has an
+    exact scaled value of ``503.999999999``, which the shared 1e-9 slack
+    lifts to ``504``; the binary product is ``503.99999999899995``, which
+    the same slack cannot lift.  Every lane below is therefore compared
+    against the exact arm restated from ``repr``, not against the lane
+    itself, at 1dp and 2dp, on values inside the lane's stated bound.
+    """
+    from fractions import Fraction
+
+    def exact_floor(value: float, places: int) -> float:
+        scale = 10**places
+        scaled = Fraction(repr(value)) * scale + Fraction(1, 10**9)
+        return float(scaled.numerator // scaled.denominator) / scale
+
+    # One 1e-10 step below every 1dp step in the percent range, plus the
+    # boundary spellings the existing tests already pin.
+    values = [step / 10 - 1e-10 for step in range(1, 1000)]
+    values += [50.3999999999, 99.9999999999, 5.7999999999, 0.29 * 100, 99.99]
+    for value in values:
+        for places in (1, 2):
+            assert _reporting._floored_pct(value, places) == exact_floor(value, places), (
+                f"_floored_pct({value!r}, {places}) disagrees with the exact repr arm"
+            )

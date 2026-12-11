@@ -1506,6 +1506,15 @@ class TestReproducibleBuild:
                 "v128",
                 "simd128",
                 "AGFzbQ",
+                # A worker script fetched/built at run time: ``importScripts``
+                # is the worker-global entry a band split reaches through
+                # without the main thread ever spelling `Worker`, and a
+                # Blob URL is how that script is handed to the constructor.
+                # Neither names WebAssembly, a worker constructor, or a
+                # shared buffer, so a lane spelled only this way shipped
+                # past every token above unmeasured.
+                "importScripts",
+                "createObjectURL",
             ):
                 assert forbidden not in bundle, (
                     f"shipped bundle {bundle_name} carries a {forbidden} lane with no "
@@ -1545,6 +1554,8 @@ class TestReproducibleBuild:
             "v128",
             "simd128",
             "Worker",
+            "importScripts",
+            "createObjectURL",
         )
         sources_read = 0
         for source in sorted(web_app.rglob("*")):

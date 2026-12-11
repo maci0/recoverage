@@ -304,18 +304,25 @@ def _floored_pct(value: Any, decimals: int) -> float:
             if not math.isfinite(value) or value <= 0:
                 return 0.0
             # Fast lane for the public percent range: at ``value <= 10000``
-            # with ``decimals <= 2`` the scaled binary product is within
-            # 2e-10 of the exact repr rational (half an ulp of ``value``,
-            # times ``scale``), under the same 1e-9 slack the exact arm
-            # adds, so the binary floor is the exact floor.  Above that
-            # range the product error can cross a boundary the slack does
-            # not cover (``1234567890.1`` at 2dp floored a cent low), and
-            # the repr arm below stays the answer.  Every caller floored
-            # here is a percent (0..100, plus the ``10**6`` sentinel,
-            # which takes this lane or the repr arm to the same figure).
-            if value <= 10000.0 and decimals <= 2:
-                scale = 10**decimals
-                return math.floor(value * scale + 1e-9) / scale
+            # with ``decimals <= 2`` and a short repr (at most two digits
+            # past the point) the scaled binary product is within half an
+            # ulp of the exact repr rational, under the same 1e-9 slack the
+            # exact arm adds, so the binary floor is the exact floor.  A
+            # longer repr can sit one decimal step below a floored
+            # boundary by less than that slack lifts (``50.3999999999`` at
+            # 1dp: exact ``503.999999999`` lifts to 504, the binary product
+            # ``503.99999999899995`` does not), so it takes the repr arm
+            # below, as does anything above the range
+            # (``1234567890.1`` at 2dp floored a cent low).  Every caller
+            # floored here is a percent (0..100, plus the ``10**6``
+            # sentinel, which takes this lane or the repr arm to the same
+            # figure).
+            spelling = repr(value)
+            if value <= 10000.0 and decimals <= 2 and "e" not in spelling:
+                frac_len = len(spelling.partition(".")[2])
+                if frac_len <= 2:
+                    scale = 10**decimals
+                    return math.floor(value * scale + 1e-9) / scale
             # Exact integer fold of the repr spelling (the common case):
             # ``repr`` of a finite positive float without an exponent is
             # ``<digits>.<digits>``, so the rational it names is
