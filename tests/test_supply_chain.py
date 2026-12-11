@@ -620,11 +620,22 @@ class TestQualifiedFlirtWheel:
             and abi == ""
             and libc == "glibc"
         ):
+            # The skip is sound only where some gate leg is qualified.  CI's
+            # test matrix always carries (ubuntu-24.04, 3.15.2), so a skip
+            # there means the qualified leg vanished and this digest would
+            # be judged nowhere while reading as covered.
+            test_job = _jobs()["test"]
+            assert "ubuntu-24.04" in test_job and "3.15.2" in test_job, (
+                "the CI test matrix no longer carries the qualified "
+                "(ubuntu-24.04, CPython 3.15) leg, so the cp315 wheel digest "
+                "is judged nowhere: the leg went missing, not this runner"
+            )
             pytest.skip(
                 "qualified cp315 manylinux wheel is for normal GIL glibc "
                 "CPython 3.15 linux x86_64, not "
                 f"{sys.version_info[:2]}/{sys.platform}/{platform.machine()}"
-                f"/abi={abi!r}/libc={libc!r}"
+                f"/abi={abi!r}/libc={libc!r}; the CI (ubuntu-24.04, 3.15.2) "
+                "leg judges it, see .github/workflows/ci.yml `test` matrix"
             )
         spec = importlib.util.find_spec("flirt")
         assert spec is not None and spec.origin is not None, "python-flirt is not installed"
