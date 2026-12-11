@@ -14,12 +14,11 @@ from pathlib import Path
 lazy import http.client
 lazy import math
 lazy import os
-lazy import socket
 lazy import sys
 lazy import tempfile
 lazy import threading
 lazy from collections.abc import Callable, Generator
-lazy from typing import Any, cast
+lazy from typing import Any
 
 lazy from recoverage import clock
 
@@ -83,24 +82,6 @@ def build_sample_db(project_dir: Path) -> Path:
     # suite's conftest; mypy reads it as Any because coverage_fixture is on
     # no module search path, so the return is narrowed by cast.
     return build_synthetic_coverage(project_dir / "db")
-
-
-def free_port() -> int:
-    """An ephemeral port the OS just had free, released again at once.
-
-    Kept for callers that need a number before any child exists.  The server
-    path no longer uses it: probing a port and binding it later races every
-    other process on the machine, and when another server wins the port the
-    health probe in :func:`wait_for` answers from *that* server, so a smoke
-    or lint verdict can pass against a process the harness never started.
-    :func:`running_server` passes ``--port 0`` instead and reads the bound
-    port from the child's banner, which it prints only after the bind.
-    """
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        # getsockname() is typed as a union of address shapes, so the [1] is Any
-        # on a tuple the bind above just fixed to ("127.0.0.1", port).
-        return cast(int, s.getsockname()[1])
 
 
 def get(port: int, path: str) -> tuple[int, bytes]:
