@@ -2020,7 +2020,7 @@ def test_similarity_near_complete_does_not_render_as_100(
     ``"%.1f"``, which rounds to nearest and rounds UP: 0.9999 (99.99%) printed
     as "100.0%", beside a function that is not an exact match, while the SPA
     beside it showed 99.9.  The map header already went through
-    `server.pct_1dp`; these two detail rows did not.
+    `reporting.pct_1dp`; these two detail rows did not.
     """
     _write_doc(
         tmp_path,

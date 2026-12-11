@@ -579,7 +579,7 @@ else in the query string is ignored.
 | `/api/targets/<target>/data` | `section` | all sections | one section name | an unknown name is a 404 |
 | `/api/targets/<target>/data` | `index` | `1` | `0` omits `search_index`, `1` includes it | any other value |
 | `/api/targets/<target>/functions` | `status` | no filter | rebrew's function-status vocabulary, matched case-sensitively | any other value |
-| `/api/targets/<target>/functions` | `search` | no filter | up to 500 characters | anything longer |
+| `/api/targets/<target>/functions` | `search` | no filter | up to 500 graphemes | anything longer |
 | `/api/targets/<target>/functions` | `sort` | `va` | `va`, `name`, `size`, `status`, `symbol`, `module`, each optionally suffixed `:asc` or `:desc` | an unknown column or direction |
 | `/api/targets/<target>/functions` | `limit` | `50` | clamped to 1..500 | never; an unparseable value falls back to the default |
 | `/api/targets/<target>/functions` | `offset` | `0` | clamped to 0..10000000 | never; an unparseable value falls back to the default |

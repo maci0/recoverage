@@ -96,7 +96,7 @@ function twoComplement(address: number, digits: number): string {
 const PERCENT_DECIMALS = 1;
 const PERCENT_SCALE = 10 ** PERCENT_DECIMALS;
 
-/** The slack `server.pct_1dp` gets from `"%.1f"` in C: multiplying by the
+/** The slack `reporting.pct_1dp` gets from `"%.1f"` in C: multiplying by the
  * scale and flooring has to absorb the binary error, or 0.7 arrives as
  * 6.999999999999999 and the last digit drops. One part in 10^9 of a percentage
  * point is below anything the server can serve (it floors to 2dp first), so it
@@ -105,7 +105,7 @@ const PERCENT_SLACK = 1e-9;
 
 /** A served percentage, floored and written the way the reader's locale writes
  * a decimal. `toFixed` would do neither: it rounds 99.99 up to "100.0", which
- * is the figure `server.coverage_pct` exists to keep off the page, and it emits
+ * is the figure `reporting.coverage_pct` exists to keep off the page, and it emits
  * a `.` decimal separator to a reader whose locale writes a `,`.
  *
  * A non-finite figure is document data (`server._plain` maps a stored

@@ -845,7 +845,7 @@ def _is_continuation(char: str, previous: str = "") -> bool:
     indicators is the second half of a flag: both are checked against the
     tail of the previous line rather than against the character alone,
     because neither is a continuation in isolation. Mirrors the flag and
-    joiner arms of ``server.truncate_text``.
+    joiner arms of ``reporting.truncate_text``.
     """
     if previous.endswith("\u200d"):
         return True
@@ -2115,7 +2115,7 @@ def _section_pct(summary: dict[str, Any], sections: dict[str, dict[str, Any]], n
         if isinstance(size_raw, int) and not isinstance(size_raw, bool) and size_raw >= 0
         else 0
     )
-    # server.coverage_pct, the rounding /stats serves this section's row with:
+    # reporting.coverage_pct, the rounding /stats serves this section's row with:
     # int() floor made the map header read "87% covered" beside the topbar's
     # "88.0%" for the same section, and round() made a section three bytes
     # short of complete read "100.0%".
@@ -2491,7 +2491,7 @@ def _build_progress(
         # The 1dp rendering of the figure above, for the header. "%.1f" of the
         # 2dp value rounds 99.99 up to 100.0 and reads a section one byte short
         # of complete as complete, which is the one thing the flooring in
-        # server.coverage_pct exists to prevent.
+        # reporting.coverage_pct exists to prevent.
         "coverage_pct_1dp": pct_1dp(section_pct),
         "total_fn": total_fn,
         "matched_fn": matched_fn,
@@ -3785,7 +3785,7 @@ def _similarity_pct(fraction: Any) -> str | None:
     Both ``functions.similarity`` and ``verify_results.similarity`` are 0-1
     fractions (rebrew's verify import divides its percent scale by 100), and
     both render here and in the SPA's panel (``percent1``).  The formatting goes
-    through :func:`server.pct_1dp` rather than a bare ``"%.1f"`` because that
+    through :func:`reporting.pct_1dp` rather than a bare ``"%.1f"`` because that
     rounds to nearest and rounds UP: a 0.9999 fraction (99.99%) printed as
     ``"100.0%"``, beside a function that is not an exact match, is precisely the
     false completion ``pct_1dp`` and ``coverage_pct`` exist to keep off the

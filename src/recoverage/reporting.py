@@ -610,7 +610,7 @@ def section_verdict(
     the 2dp display value _section_stats stores lets 99.9997% pass a
     --min-coverage 100 gate, and a float ratio loses the exact
     boundary).  The quoted value is the same
-    floored-to-2dp percentage /stats serves (server.coverage_pct), so a
+    floored-to-2dp percentage /stats serves (coverage_pct), so a
     verdict never quotes a number the dashboard does not, and a FAIL line
     cannot read "coverage 100.00% < 100.00%".
 
