@@ -329,10 +329,14 @@ class TestRedCounters:
         # number of `_STEP` seconds lands on a multiple of `_STEP * 1000` ms
         # only up to binary representation, so compare with a tolerance of
         # half the last retained digit rather than float equality on a modulo.
-        assert (
-            abs(max_ms % (_STEP * 1000.0)) <= 0.0005
-            or abs(max_ms % (_STEP * 1000.0) - _STEP * 1000.0) <= 0.0005
-        )
+        # The multiple must be a POSITIVE one: 0.0 is also a multiple of every
+        # step, so the modulo alone passed a run whose patched clock never
+        # reached the duration at all (and ``slow >= 1`` above is the only
+        # thing that stood between that reading and a green test).
+        assert max_ms >= metrics.SLOW_REQUEST_MS, max_ms
+        step_ms = _STEP * 1000.0
+        quotient = max_ms / step_ms
+        assert abs(quotient - round(quotient)) * step_ms <= 0.0005, max_ms
 
     def test_slow_request_carries_the_counters_as_fields(
         self,

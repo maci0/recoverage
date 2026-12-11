@@ -1910,12 +1910,18 @@ class TestLoadedDataWrappers:
 
             def worker(index: int) -> None:
                 for j in range(disasm._LOADED_DATA_WRAPPERS_MAX):
-                    # The byte is taken modulo 256 as a whole, not as
-                    # ``index * 32 + j % 32``: at the default eight workers
-                    # that spelling tops out at exactly 255, so one more
-                    # worker raised ``ValueError`` out of ``bytes([...])``
-                    # instead of filing a distinct blob.
-                    disasm._loaded_data(bytes([(index * 32 + j) % 256]) * 8)
+                    # One integer per (worker, round), taken modulo 256 as a
+                    # whole: distinct *values* cannot exist past 256 blobs
+                    # here (8 workers x 64 rounds = 512 calls), so the old
+                    # ``index * 32 + j`` spelling wrapped onto a neighbour's
+                    # byte half the time and the "distinct bytes" premise
+                    # above was false by construction. Distinctness the
+                    # wrapper memo actually keys on is object identity: each
+                    # ``bytes`` literal is a fresh object the wrapper holds,
+                    # so every call is still an insert.
+                    disasm._loaded_data(
+                        bytes([(index * disasm._LOADED_DATA_WRAPPERS_MAX + j) % 256]) * 8
+                    )
                     assert len(disasm._LOADED_DATA_WRAPPERS) <= disasm._LOADED_DATA_WRAPPERS_MAX
 
             _in_parallel(worker)

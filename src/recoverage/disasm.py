@@ -484,9 +484,28 @@ def _counted_disassemble(
         fresh_data = load_dll(target)
         if fresh_data is None:
             return ""
+        # Count the retry's verdict too: ``cache_clear`` above reset the
+        # memo counters, so the straddled first call's delta read negative
+        # and counted neither hit nor miss, and this rebuild is the decode
+        # the caller is actually served. Without a fresh snapshot here that
+        # traffic vanished from ``metrics.CACHES`` entirely.
+        retry_before = cache_info() if cache_info is not None else None
         text = _disassemble_loaded(
             va, size, file_offset, target, fresh_stamp, _loaded_data(fresh_data)
         )
+        if retry_before is not None and cache_info is not None:
+            retry_after = cache_info()
+            if (retry_after.hits + retry_after.misses) - (
+                retry_before.hits + retry_before.misses
+            ) == 1:
+                if retry_after.hits > retry_before.hits and not (
+                    retry_after.misses > retry_before.misses
+                ):
+                    metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)
+                elif retry_after.misses > retry_before.misses and not (
+                    retry_after.hits > retry_before.hits
+                ):
+                    metrics.CACHES.miss(metrics.DISASSEMBLY_CACHE)
         if retry_generation == _disassembly_generation():
             return text
 
