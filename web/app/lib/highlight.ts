@@ -107,15 +107,32 @@ export function loadHighlighter(): Promise<Highlighter> {
   if (already !== null) {
     return Promise.resolve(already);
   }
-  // A failed load must not be memoised as the answer: the reader reloads the
-  // page or clicks a second cell, and the retry is what lets the pane recover
-  // without one.
-  // oxlint-disable-next-line promise/prefer-await-to-callbacks -- a rejection handler must run as the load settles, clearing the memo so the next call retries; an async wrapper would reconnect the throw downstream instead
-  pending ??= loadScript().catch((error: HighlightLoadError) => {
-    pending = null;
-    throw error;
-  });
-  return pending;
+  if (pending !== null) {
+    return pending;
+  }
+  // A settled load must not be memoised as the answer: a failed one would
+  // make every retry fail without re-asking, and a succeeded one goes stale
+  // if the registered global is ever cleared or replaced (a second bundle
+  // load, a test double), after which `present()` decides again. The memo
+  // therefore lives only while the load is in flight, and the clear is
+  // identity-guarded: a handler settling after a newer load started must
+  // not drop the newer load's memo.
+  const created = loadScript()
+    .then((hljs) => {
+      if (pending === created) {
+        pending = null;
+      }
+      return hljs;
+    })
+    // oxlint-disable-next-line promise/prefer-await-to-callbacks -- a rejection handler must run as the load settles, clearing the memo so the next call retries; an async wrapper would reconnect the throw downstream instead
+    .catch((error: HighlightLoadError) => {
+      if (pending === created) {
+        pending = null;
+      }
+      throw error;
+    });
+  pending = created;
+  return created;
 }
 
 export type HighlightLanguage = "c" | "x86asm" | "hex";

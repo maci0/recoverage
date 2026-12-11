@@ -265,8 +265,13 @@ class TestWaitEventFiniteBounds:
         import threading
 
         event = threading.Event()
-        threading.Timer(0.05, event.set).start()
-        assert clock.wait_event(event, clock.monotonic() + 30.0, quantum=float("nan")) is True
+        setter = threading.Timer(0.05, event.set)
+        setter.start()
+        try:
+            assert clock.wait_event(event, clock.monotonic() + 30.0, quantum=float("nan")) is True
+        finally:
+            setter.join(5)
+        assert not setter.is_alive(), "setter timer did not finish"
 
     @pytest.mark.parametrize("quantum", [float("nan"), float("inf"), -1.0, 0.0])
     def test_a_bad_quantum_still_ends_at_a_finite_deadline(self, quantum: float) -> None:
@@ -292,8 +297,13 @@ class TestWaitEventFiniteBounds:
         assert clock.wait_event(unset, time.monotonic() + 0.2, quantum=quantum) is False
 
         event = threading.Event()
-        threading.Timer(0.05, event.set).start()
-        assert clock.wait_event(event, time.monotonic() + 30.0, quantum=quantum) is True
+        setter = threading.Timer(0.05, event.set)
+        setter.start()
+        try:
+            assert clock.wait_event(event, time.monotonic() + 30.0, quantum=quantum) is True
+        finally:
+            setter.join(5)
+        assert not setter.is_alive(), "setter timer did not finish"
 
     def test_a_deadline_past_the_float_range_is_already_expired(self) -> None:
         """``10**400 - monotonic()`` raised ``OverflowError`` out of the wait.
@@ -1151,7 +1161,7 @@ class TestClientConnectionDeadline:
         import threading
         from wsgiref.simple_server import make_server
 
-        from recoverage import api
+        from recoverage import api, metrics
         from recoverage.webapp import app
 
         monkeypatch.setattr(api, "_SSE_HEARTBEAT_SECONDS", 3.0)
@@ -1186,6 +1196,17 @@ class TestClientConnectionDeadline:
                 assert chunk, "server closed a healthy /api/events stream on the clock"
                 received += chunk
             conn.close()
+            # Closing the client socket does not release the handler thread
+            # synchronously: it is parked in the queue poll and notices only
+            # on the next write. A broadcast frame wakes it now; the write
+            # to the closed socket then ends the stream. Park until the
+            # gauge drops, or the thread outlives the test holding a
+            # connection slot the next test reads as its own.
+            api._broadcast_db_updated(None)
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline and metrics.CONNECTIONS.open > 0:
+                time.sleep(0.02)
+            assert time.monotonic() < deadline, "healthy-stream handler never released its slot"
         finally:
             server.shutdown()
             server.server_close()
@@ -1272,6 +1293,7 @@ class TestClientConnectionDeadline:
                     if len(api._SSE_CLIENTS) >= registered_before + burst:
                         break
                 time.sleep(0.02)
+            assert time.monotonic() < deadline, "event streams never registered their slots"
             with api._SSE_CLIENTS_LOCK:
                 # A DELTA, not a total: a neighbouring test's stream releases on
                 # the same mechanism and can still be registered when this one
@@ -1293,6 +1315,7 @@ class TestClientConnectionDeadline:
                     ):
                         break
                 time.sleep(0.05)
+            assert time.monotonic() < deadline, "dropped event streams kept their slots"
             with api._SSE_CLIENTS_LOCK:
                 assert len(api._SSE_CLIENTS) <= registered_before, (
                     "disconnected event streams kept their slots; the cap erodes by "
@@ -1340,6 +1363,7 @@ class TestClientConnectionDeadline:
             deadline = time.monotonic() + 5
             while time.monotonic() < deadline and metrics.CONNECTIONS.open < 2:
                 time.sleep(0.02)
+            assert time.monotonic() < deadline, "silent peers never took their connection slots"
             assert metrics.CONNECTIONS.open == 2
 
             # The third is past the cap: refused with a 503, not served.
@@ -1349,11 +1373,15 @@ class TestClientConnectionDeadline:
             assert reply.startswith(b"HTTP/1.1 503"), reply
             assert metrics.CONNECTIONS.open == 2, "a refused connection took a slot"
 
-            # Freeing one slot admits the next connection again.
+            # Freeing one slot admits the next connection again. One of the
+            # two silent peers is still held, so the freed slot reads as
+            # open < cap, not open == 0: waiting for zero parked until the
+            # deadline on a correct server and then raced the next accept.
             held.pop().close()
             deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and metrics.CONNECTIONS.open > 0:
+            while time.monotonic() < deadline and metrics.CONNECTIONS.open >= 2:
                 time.sleep(0.02)
+            assert time.monotonic() < deadline, "freed connection slot never came back"
             with socket.create_connection(("127.0.0.1", port), timeout=5) as again:
                 again.settimeout(5)
                 again.sendall(b"GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
@@ -1404,6 +1432,7 @@ class TestClientConnectionDeadline:
                 "Transport rejected" in r.message for r in caplog.records
             ):
                 time.sleep(0.02)
+            assert time.monotonic() < deadline, "transport rejection never reached the logger"
         finally:
             server.shutdown()
             server.server_close()
