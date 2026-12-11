@@ -146,6 +146,14 @@ def main(argv: list[str]) -> int:
     except ValueError:  # more digits than CPython's int() accepts
         _refuse(raw)
         return 2
+    if epoch > 253_402_300_799:  # 9999-12-31T23:59:59Z, datetime's maximum
+        # tarfile writes an mtime past that span back as a float, so the
+        # pinned seconds decay to the double that holds them and two
+        # builds of one commit stop hashing alike -- the reproducibility
+        # this script exists to provide.  Refuse it like the non-numeric
+        # spellings rather than ship an archive whose stamp is a rounding.
+        print(f"SOURCE_DATE_EPOCH={raw!r} is past the representable date range.", file=sys.stderr)
+        return 2
 
     roots = [Path(arg) for arg in argv[1:]] or [Path("dist")]
     targets = sorted(p for root in roots if root.is_dir() for p in root.glob("*.tar.gz"))

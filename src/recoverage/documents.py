@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 import re
 import threading
 from dataclasses import dataclass, replace
@@ -302,7 +303,15 @@ def _prune(root: Path) -> None:
     # seconds and the sub-second remainder are split with divmod so the
     # conversion stays exact (``int(now * 1e9)`` rounds the last ~256 ns
     # at present-day magnitudes from the float's 53-bit mantissa).
-    seconds, remainder = divmod(clock.wall_time(), 1.0)
+    now = clock.wall_time()
+    if not math.isfinite(now):
+        # ``divmod``/``int`` on nan/inf raises ValueError, which would
+        # escape a maintenance sweep whose whole contract is best-effort
+        # deletion: a frozen or bad wall clock must skip the prune, not
+        # abort it (and the write that triggered it).
+        _log.debug("coverage cache: cannot prune %s from a non-finite wall clock", root)
+        return
+    seconds, remainder = divmod(now, 1.0)
     now_ns = int(seconds) * 1_000_000_000 + int(remainder * 1_000_000_000)
     slots: list[tuple[int, str, Path]] = []
     try:

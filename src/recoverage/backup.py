@@ -367,7 +367,14 @@ def _epoch_plus(seconds: float) -> datetime:
         return _EPOCH + timedelta(seconds=whole_int)
     whole_float, frac = divmod(seconds, 1.0)
     whole = min(max(int(whole_float), _MIN_WALL_SECONDS), _MAX_WALL_SECONDS)
-    micros = int(frac * 1_000_000)
+    # Clamping the whole seconds must not carry the fraction past the
+    # extreme either: an instant just below the minimum (divmod floors it
+    # to one second under the bound, with the fraction still attached)
+    # rendered half a second INSIDE the range instead of clamped to it,
+    # and one just above the maximum would overflow ``datetime`` outright
+    # once the fraction is added.  The clamp is on the instant, so the
+    # fraction only counts when its whole second survived unclamped.
+    micros = int(frac * 1_000_000) if whole == int(whole_float) else 0
     return _EPOCH + timedelta(seconds=whole, microseconds=micros)
 
 
@@ -1250,8 +1257,15 @@ def newest_archive_age_hours(directory: Path) -> float | None:
     instant = _archive_stamp_instant(newest.name)
     if instant is None:
         return None
-    seconds, remainder = divmod(clock.wall_time(), 1.0)
-    now_ns = int(seconds) * 1_000_000_000 + int(remainder * 1_000_000_000)
+    # ``_epoch_plus`` on the same clock reading: ``divmod``/``int`` on a
+    # non-finite float raises ``ValueError`` (nan/inf), and ``seconds``
+    # alone at present-day magnitudes rounds the sub-second remainder
+    # away, which is what the split exists to avoid.  The clamped
+    # instant keeps a frozen/bad wall clock comparable instead of
+    # taking the freshness probe down with it.
+    clamped = _epoch_plus(clock.wall_time())
+    delta = clamped - _EPOCH
+    now_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
     delta = instant - _EPOCH
     instant_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
     return max(0.0, (now_ns - instant_ns) / 3_600_000_000_000)

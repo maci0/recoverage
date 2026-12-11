@@ -57,9 +57,27 @@ const searchResultOptionId = (index: number): string => `search-result-${index}`
  * of leaving the section that carries the work at the end of an alphabetical
  * row. Sections without a VA sort last, keeping their relative order. */
 function sectionNames(sections: Record<string, { va: number | null }>): Array<string> {
-  return Object.keys(sections).toSorted(
-    (left, right) => (sections[left]?.va ?? 1e18) - (sections[right]?.va ?? 1e18),
-  );
+  // A missing VA sorts last by rank, never by a magnitude sentinel: a
+  // 64-bit VA (up to 2^64-1) is past any finite sentinel a reader could
+  // spell, so ``?? 1e18`` filed a section at 2^63 BEFORE a VA-less one
+  // and left two VAs a double cannot tell apart ordered by whichever
+  // subtraction happened to round to zero.  NaN (a document value the
+  // wire blanked nowhere else on this surface) ranks with the missing
+  // rather than poisoning the comparator, which the sort reads as 0.
+  const rank = (name: string): { missing: boolean; va: number } => {
+    const va = sections[name]?.va;
+    return va === undefined || va === null || Number.isNaN(va)
+      ? { missing: true, va: 0 }
+      : { missing: false, va };
+  };
+  return Object.keys(sections).toSorted((left, right) => {
+    const a = rank(left);
+    const b = rank(right);
+    if (a.missing || b.missing) {
+      return a.missing === b.missing ? 0 : a.missing ? 1 : -1;
+    }
+    return a.va < b.va ? -1 : a.va > b.va ? 1 : 0;
+  });
 }
 
 /** One navigation key of the section tab row, mapped to the index it moves
@@ -605,8 +623,21 @@ export function App() {
       // loaded yet is a request, not a dead end.
       let unloaded: string | null = null;
       for (const [name, row] of Object.entries(coverage.sections)) {
-        const base = row.va ?? 0;
-        if (address < base || address >= base + (row.size ?? 0)) {
+        // A section with no VA has no base to claim an address against:
+        // ``?? 0`` filed it at VA 0, so a jump to a small address landed
+        // in a section that carries no cells at that address while the
+        // section holding it was skipped once its span rounded past
+        // ``2^53`` in the addition.  The containment test is on the
+        // offset -- ``address - base < size`` -- which needs no sum
+        // that can overflow a double, and a NaN on either side (an
+        // address ``toVa`` refused, or a blanked wire value) holds no
+        // section rather than every comparison reading false and the
+        // first row winning.
+        if (row.va === null || row.va === undefined || Number.isNaN(row.va) || Number.isNaN(address)) {
+          continue;
+        }
+        const offset = address - row.va;
+        if (offset < 0 || offset >= (row.size ?? 0)) {
           continue;
         }
         if (row.cells === undefined) {
@@ -657,11 +688,18 @@ export function App() {
     if (address === null) {
       return;
     }
+    // The deferred retry asks jumpToAddress's own question: a VA-less
+    // section holds nothing (never VA 0), and containment is the offset
+    // test so a span past 2^53 cannot round the end past the jump.
     const loaded = Object.values(coverage.sections).some(
       (row) =>
         row.cells !== undefined &&
-        address >= (row.va ?? 0) &&
-        address < (row.va ?? 0) + (row.size ?? 0),
+        row.va !== null &&
+        row.va !== undefined &&
+        !Number.isNaN(row.va) &&
+        !Number.isNaN(address) &&
+        address - row.va >= 0 &&
+        address - row.va < (row.size ?? 0),
     );
     if (!loaded) {
       return;
@@ -861,11 +899,27 @@ export function App() {
     }
     // Otherwise the lowest address among the matches, so the jump lands where
     // the reader's eye would start on the lattice.
-    const vaOf = (name: string): number => {
+    // ``Infinity - Infinity`` is NaN and a NaN VA from ``toVa`` poisons
+    // its comparator the same way, so the ordering is a three-way
+    // comparison on ranked values -- a name with no address sorts after
+    // every addressed one -- rather than a subtraction a sort reads as
+    // "equal" whenever the magnitudes collide.
+    const vaOf = (name: string): number | null => {
       const entry = coverage.searchIndex[name];
-      return entry === undefined ? Number.POSITIVE_INFINITY : toVa(entry.va);
+      if (entry === undefined) {
+        return null;
+      }
+      const va = toVa(entry.va);
+      return Number.isNaN(va) ? null : va;
     };
-    const [first] = [...matchedNames].toSorted((left, right) => vaOf(left) - vaOf(right));
+    const [first] = [...matchedNames].toSorted((left, right) => {
+      const a = vaOf(left);
+      const b = vaOf(right);
+      if (a === null || b === null) {
+        return a === b ? 0 : a === null ? 1 : -1;
+      }
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
     if (first === undefined) {
       flash("Search matched nothing in this target.");
       return;
