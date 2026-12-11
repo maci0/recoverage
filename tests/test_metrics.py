@@ -10,8 +10,11 @@ import json
 import logging
 import pkgutil
 import re
+import shutil
+import subprocess
 from collections.abc import Callable, Generator, Iterator
 from contextlib import AbstractContextManager as ContextManager
+from pathlib import Path
 from types import ModuleType
 from typing import Any, ClassVar, cast
 from unittest.mock import patch
@@ -1404,3 +1407,87 @@ class TestProcessGrowthIsBounded:
                 f"throughout the package, and an int here would read as a row "
                 f"count to the next reader"
             )
+
+
+class TestPayloadBudgetRefusesAPartialJudgedSet:
+    """`ui._check_payload_budget` refuses fewer/extra encodings than served.
+
+    The CI gate (`tools/payload_budget.py`) already refuses a run whose
+    judged encodings are not the served cases; the live ratchet in `ui`
+    indexed `SUPPORTED_ENCODINGS` straight into the caller's bodies, so a
+    dropped variant raised a bare `KeyError` (a 500 on `/` naming nothing)
+    and an extra variant was silently never judged at all. Both are verdicts
+    on a workload nobody ran: the run is refused by name instead.
+    """
+
+    def test_a_dropped_encoding_is_refused_by_name(self) -> None:
+        from recoverage import ui
+
+        bodies = {name: b"y" * 10 for name in ui.SUPPORTED_ENCODINGS if name != "gzip"}
+        with pytest.raises(ValueError, match="gzip"):
+            ui._check_payload_budget(b"x" * 100, bodies)
+
+    def test_an_extra_encoding_is_refused_by_name(self) -> None:
+        from recoverage import ui
+
+        bodies = dict.fromkeys(ui.SUPPORTED_ENCODINGS, b"y" * 10)
+        bodies["gzip2"] = b"y" * 200_000
+        with pytest.raises(ValueError, match="gzip2"):
+            ui._check_payload_budget(b"x" * 100, bodies)
+
+    def test_the_exact_served_set_is_judged(self, caplog: pytest.LogCaptureFixture) -> None:
+        from recoverage import ui
+
+        bodies = dict.fromkeys(ui.SUPPORTED_ENCODINGS, b"y" * 10)
+        with caplog.at_level("WARNING", logger="recoverage"):
+            caplog.clear()
+            ui._check_payload_budget(b"x" * 100, bodies)
+        assert "payload budget" not in caplog.text.lower()
+
+
+class TestHighlightedCodeEscapeProof:
+    """The single-pass escape must spell bytes exactly as the chain did.
+
+    `HighlightedCode.tsx`'s `escapeHtml` replaced a gate plus an `includes`
+    and a `replaceAll` per character kind (four pane scans) with one global
+    scan — a speed claim owed a rerunnable exact proof, not a one-off hand
+    check of the pre-change build. The reference here is the ordered chain
+    itself (`&` first), restated in the probe; the cases include `&lt;`,
+    which is the input that separates the two forms: the scan may match only
+    the input's `&`, never a character an earlier replacement inserted.
+    The probe runs the shipped file's own function (sliced from the
+    `ESCAPABLE_RE` declaration to EOF), so a spelling edit there fails this
+    test rather than passing a copy. Skips only where bun is absent, as the
+    other SPA pins do.
+    """
+
+    def test_the_single_pass_spells_what_the_chain_spelled(self) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH: the escape proof runs the shipped TSX under bun")
+        root = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
+        source = (root / "web/app/components/HighlightedCode.tsx").read_text(encoding="utf-8")
+        decls = source[
+            source.index("const ESCAPABLE_RE") : source.index("export function HighlightedCode")
+        ]
+        fn = source[source.index("function escapeHtml") :]
+        probe_body = (decls + fn).replace(
+            "type EscapeCharacter = keyof typeof ESCAPE_SPELLING;\n", ""
+        )
+        probe = (
+            probe_body
+            + "\nconst cases = ['&lt;', 'a<b>&c', '', '>>>', '&amp;', '<script>&', 'plain'];\n"
+            + "const expected = cases.map((t) => { let o = t;"
+            + " if (o.includes('&')) o = o.replaceAll(/&/gu, '&amp;');"
+            + " if (t.includes('<')) o = o.replaceAll(/</gu, '&lt;');"
+            + " if (t.includes('>')) o = o.replaceAll(/>/gu, '&gt;'); return o; });\n"
+            + "const got = cases.map((t) => escapeHtml(t));\n"
+            + "console.log(JSON.stringify({got, expected}));\n"
+        )
+        result = subprocess.run(
+            [bun, "-e", probe], capture_output=True, text=True, timeout=30, check=False
+        )
+        assert result.returncode == 0, result.stderr
+        payload = json.loads(result.stdout.strip().splitlines()[-1])
+        assert payload["got"] == payload["expected"], payload
+        assert payload["got"][0] == "&amp;lt;"

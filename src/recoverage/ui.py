@@ -253,6 +253,20 @@ def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None
     # holds them passes them in rather than paying a second compression.
     if bodies is None:
         bodies = compress_static_bodies(payload)
+    # Refuse a judged set that is not the served set, by name: a variant
+    # dropped between compression and this check (or an extra one nobody
+    # serves) shrinks the verdict to the bodies that still fit, and indexing
+    # SUPPORTED_ENCODINGS then raised a bare KeyError that 500'd the shell
+    # instead of naming the encoding the run never measured.  Same count
+    # check as tools/payload_budget.py's gate; this one covers the live warn.
+    missing = sorted(set(SUPPORTED_ENCODINGS) - set(bodies))
+    extra = sorted(set(bodies) - set(SUPPORTED_ENCODINGS))
+    if missing or extra:
+        raise ValueError(
+            "payload budget judged encodings "
+            f"{sorted(bodies)} are not the served cases {sorted(SUPPORTED_ENCODINGS)} "
+            f"(missing {missing}, extra {extra}); refusing to judge a partial set"
+        )
     overs = [
         (name, len(bodies[name]) - _TCP_CWND_BUDGET)
         for name in SUPPORTED_ENCODINGS

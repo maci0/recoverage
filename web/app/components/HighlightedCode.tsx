@@ -18,7 +18,15 @@ import { highlightCode, loadHighlighter, type HighlightLanguage } from "@/lib/hi
  * shown escaped and unhighlighted on the first paint and repainted in colour
  * once the module lands — the pane is never blank and never waits on it. A
  * failed import says so on the pane instead of leaving the reader with
- * permanently plain text they cannot tell from a finished render. */
+ * permanently plain text they cannot tell from a finished render.
+ *
+ * The one-scan escape below is a speed claim (one pane scan, not four), so
+ * it owes a rerunnable proof its output is unchanged: an exact comparison
+ * against the ordered chain it replaced, on an input that distinguishes
+ * them (`&lt;` in the source). That comparison lives in
+ * `tests/test_metrics.py` (`TestHighlightedCodeEscapeProof`), which runs
+ * this file's own `escapeHtml` under bun; a spelling change here wins no
+ * speed verdict while that test stays green by accident. */
 
 export type HighlightedCodeProps = {
   text: string;
