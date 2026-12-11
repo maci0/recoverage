@@ -139,17 +139,23 @@ def _python_hex_dump(data: bytes, base_offset: int) -> str:
     """The scalar reference ``server._format_hex_dump`` for ``formatBytes``.
 
     Re-spelled here, not imported, so a drift in either spelling fails
-    this test rather than moving both sides together. The contract is
-    exact bytes: the SPA dump and the Potato/``/bytes`` dump must agree
-    on every lane -- offset, hex pair, blank spare lane, and ASCII
-    gutter -- including short last batches (15, 17 bytes) where spare
-    lanes must render blank, never as stale or wrapped bytes.
+    this test rather than moving both sides together, and pinned against
+    the canonical server renderer in
+    ``test_python_hex_dump_reference_reproduces_itself`` below: a reference
+    never checked to reproduce itself proves nothing about the TS lane
+    code, however many cases the comparison runs. The contract is exact
+    bytes: the SPA dump and the Potato/``/bytes`` dump must agree on every
+    lane -- offset, hex pair, blank spare lane, and ASCII gutter --
+    including short last batches (15, 17 bytes) where spare lanes must
+    render blank, never as stale or wrapped bytes.
     """
     lines: list[str] = []
     for i in range(0, len(data), 16):
         chunk = data[i : i + 16]
+        # The canonical width is a floor (``server.hex_addr``): a positive
+        # past eight digits keeps every digit, a negative reads at eight.
         offset = (
-            f"{base_offset + i:08x}"[-8:]
+            f"{base_offset + i:08x}"
             if base_offset + i >= 0
             else f"{(base_offset + i) & 0xFFFFFFFF:08x}"
         )
@@ -186,6 +192,7 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
         (b"a" * 15, 0),
         (b"a" * 32, -16),
         (bytes(range(31)), 0x7FFF_FFF0),
+        (b"a" * 17, 0x1_0000_0000),
     ]
     expected = [_python_hex_dump(data, base) for data, base in cases]
     bun = shutil.which("bun")
@@ -220,7 +227,50 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
     )
     assert proc.returncode == 0, proc.stderr
     got = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    # Refuse a short run whole: fewer result lines than cases means a case
+    # never reached the comparison (a crashed lane, a dropped line), and
+    # zipping what did print against the cases would compare the wrong
+    # lanes and could still pass on the survivors. The count check is the
+    # same one a benchmark owes when it splits records into cases by order.
+    assert len(got) == len(expected), (
+        f"formatBytes printed {len(got)} of {len(expected)} cases; "
+        "refusing to judge a partial run whole"
+    )
     assert got == expected, (
         "formatBytes diverged from the Python hex dump (a lane, spare lane, "
         f"offset or gutter differs):\ngot={got!r}\nexpected={expected!r}"
+    )
+
+
+@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
+def test_python_hex_dump_reference_reproduces_itself() -> None:
+    """The scalar reference above equals the canonical server renderer.
+
+    ``test_format_bytes_matches_python_hex_dump_on_every_lane`` judges the
+    TS implementation against ``_python_hex_dump``; that verdict is only
+    as good as the reference, so this pins the reference itself against
+    ``server._format_hex_dump`` -- the dump ``/bytes`` and Potato Mode
+    actually serve -- on the same lanes. A drift in either spelling fails
+    here, where the reference is the thing under test.
+    """
+    from recoverage.server import _format_hex_dump
+
+    cases: list[tuple[bytes, int]] = [
+        (b"", 0),
+        (bytes(range(256)), 0),
+        (b"hello\x00world", 0x1000),
+        (bytes([255]) * 17, 0x1000),
+        (b"a" * 16, 0),
+        (b"a" * 15, 0),
+        (b"a" * 32, -16),
+        (bytes(range(31)), 0x7FFF_FFF0),
+        (b"a" * 17, 0x1_0000_0000),
+    ]
+    got = [_python_hex_dump(data, base) for data, base in cases]
+    expected = [_format_hex_dump(data, base, max_bytes=None) for data, base in cases]
+    assert len(got) == len(expected) == len(cases)
+    assert got == expected, (
+        "_python_hex_dump drifted from server._format_hex_dump; the "
+        f"formatBytes comparison above would judge against a stale reference:\n"
+        f"got={got!r}\nexpected={expected!r}"
     )
