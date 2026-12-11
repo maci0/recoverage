@@ -37,7 +37,7 @@ from recoverage.reporting import (
     Verdict,
     csv_row,
     gate,
-    markdown_lines,
+    markdown_text,
     section_row,
 )
 from recoverage.status_colors import RICH_STYLES
@@ -2360,22 +2360,21 @@ def export(
         written = 0
         total = sum(len(data["sections"]) for data in all_data)
         try:
-            # One pass over every target through `markdown_lines` itself, so
-            # the blank separator line between targets is the one the
-            # reporting module emits; the per-target loop this replaces
-            # re-entered it with a one-item list each time and dropped every
-            # separator.  Row accounting stays per target: a target's rows
-            # are credited once the separator that follows its table has
-            # been written (the last target's, at end of stream), so a
-            # failure still reports the last fully written target.
-            current = 0
-            for line in markdown_lines(all_data):
-                typer.echo(line)
-                if line == "" and current < len(all_data):
-                    written += len(all_data[current]["sections"])
-                    current += 1
-            if current < len(all_data):
-                written += len(all_data[current]["sections"])
+            # One write per target, not per line: typer.echo resolves
+            # stdout and strips colour on every call, so the per-line
+            # spelling paid that per row. markdown_text([data]) is
+            # exactly the lines above each followed by a newline, so
+            # the bytes are unchanged and a failed write still counts
+            # only the targets fully written. The blank separator line
+            # between targets is written explicitly: a one-item list
+            # never emits the separator markdown_lines places between
+            # items, so without it multi-target tables ran together.
+            # Row accounting stays per target, credited once that
+            # target's table has been written.
+            for index, data in enumerate(all_data):
+                prefix = "\n" if index else ""
+                typer.echo(prefix + markdown_text([data]), nl=False)
+                written += len(data["sections"])
         except (OSError, UnicodeError) as exc:
             # BrokenPipeError reaches main(); see the CSV arm above.
             if isinstance(exc, BrokenPipeError):
