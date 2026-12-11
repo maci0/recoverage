@@ -1068,6 +1068,140 @@ class TestCheckCommand:
         assert result.exit_code == 1
         assert "nothing was checked" in result.output
 
+    def test_a_float_undershot_percent_quotes_the_served_figure(self) -> None:
+        """29 of 100 quotes 29.00%, not the 28.99% ``29/100*100`` undershoots to.
+
+        The gate's shown percent came from ``floor_pct(covered/total*100, ...)``
+        — a binary-float division first — while ``/stats`` serves the exact
+        integer fold, so the same counts read 28.99% in the verdict and 29.0%
+        on the dashboard, and a 29.0% gate failed the section it met exactly.
+        """
+        from recoverage.reporting import gate
+
+        stats = [("t", {"sections": {".text": {"covered_bytes": 29, "total_bytes": 100}}})]
+        [verdict] = gate(stats, min_coverage=29.0).verdicts
+        assert verdict.status == "PASS"
+        assert verdict.human == "coverage 29.00% >= 29.00%"
+        assert verdict.document()["coverage_pct"] == 29.0
+
+    @pytest.mark.parametrize(
+        "covered",
+        [float("inf"), float("nan"), "50", True, 50.9, -5],
+    )
+    def test_a_non_count_covered_reads_as_untracked_not_a_crash(self, covered: Any) -> None:
+        """A covered count that is not an exact byte count carries no signal.
+
+        ``int(inf)`` raised ``OverflowError`` and ``int(nan)`` ``ValueError``
+        out of the gate, a string raised on ``<=``, a fractional float was
+        truncated (50.9 decided against a 50.9% threshold with both sides
+        quoting 50.90%), and ``True`` counted as one byte.  Each now reads
+        as no tracked bytes: a SKIP verdict and a gate that does not pass.
+        """
+        from recoverage.reporting import gate
+
+        stats = [("t", {"sections": {".text": {"covered_bytes": covered, "total_bytes": 100}}})]
+        outcome = gate(stats, min_coverage=50.0)
+        [verdict] = outcome.verdicts
+        assert verdict.status == "SKIP"
+        assert outcome.passed is False
+        assert outcome.reason == "no tracked sections; nothing was checked"
+
+    def test_a_whole_number_float_count_is_a_count(self) -> None:
+        """``50.0`` — the JSON spelling of a count — gates as 50 bytes."""
+        from recoverage.reporting import gate
+
+        stats = [("t", {"sections": {".text": {"covered_bytes": 50.0, "total_bytes": 100.0}}})]
+        outcome = gate(stats, min_coverage=50.0)
+        assert outcome.passed is True
+        [verdict] = outcome.verdicts
+        assert verdict.human == "coverage 50.00% >= 50.00%"
+
+    def test_the_verdict_quotes_the_counts_not_the_callers_percent(self) -> None:
+        """A NaN/inf ``pct`` argument cannot quote 0.00% beside a PASS.
+
+        ``section_verdict`` floored the caller's percent for display while
+        deciding on the counts, so ``pct=nan`` with meeting counts read
+        "coverage 0.00% >= 50.00%" and the JSON document carried 0.0 for a
+        passing section.  The quoted figure is now the counts' own fold.
+        """
+        from recoverage.reporting import section_verdict
+
+        for pct in (float("nan"), float("inf"), 999.0):
+            verdict = section_verdict(
+                pct, False, False, 50.0, target="t", section=".text", covered=50, total=100
+            )
+            assert verdict.status == "PASS"
+            assert verdict.human == "coverage 50.00% >= 50.00%"
+            assert verdict.document()["coverage_pct"] == 50.0
+
+    def test_a_non_finite_threshold_fails_and_names_itself(self) -> None:
+        """NaN/inf thresholds meet nothing, and the line quotes them as given.
+
+        The old spelling answered the same decision but printed
+        ``< nan%``/``< inf%`` from the raw float; flooring the threshold
+        for display (the coverage figure's treatment) would instead have
+        quoted some of these as 0.00%.
+        """
+        from recoverage.reporting import gate
+
+        stats = [("t", {"sections": {".text": {"covered_bytes": 50, "total_bytes": 100}}})]
+        for threshold, shown in [(float("nan"), "nan%"), (float("inf"), "inf%")]:
+            outcome = gate(stats, min_coverage=threshold)
+            [verdict] = outcome.verdicts
+            assert verdict.status == "FAIL"
+            assert verdict.human == f"coverage 50.00% < {shown}"
+            assert outcome.passed is False
+
+    def test_the_markdown_verified_percent_floors_like_coverage(self) -> None:
+        """99.999 verified percent prints 99.99%, never the rounded-up 100.00%.
+
+        The identified column floors through ``pct_1dp`` while the verified
+        column formatted the raw value with ``%.2f``, which rounds UP: a
+        section one verified byte short of complete read as complete in
+        the verified column of the same row.  A non-finite or text
+        verified percent likewise reads 0.00% rather than printing
+        ``inf%`` or raising out of the format.
+        """
+        from recoverage.reporting import markdown_text
+
+        def row(verified_pct: Any) -> str:
+            sec: dict[str, Any] = {
+                "size_bytes": 100,
+                "total_cells": 10,
+                "exact": 1,
+                "reloc": 0,
+                "near_match": 0,
+                "stub": 0,
+                "coverage_pct": 50.0,
+                "verified_bytes": 1,
+                "verified_pct": verified_pct,
+            }
+            text = markdown_text([{"target": "T", "sections": {".text": sec}}])
+            return next(line for line in text.splitlines() if line.startswith("| .text"))
+
+        assert row(99.999).endswith("99.99% |")
+        assert row(float("inf")).endswith("0.00% |")
+        assert row("50").endswith("0.00% |")
+
+    def test_the_json_export_refuses_a_non_finite_figure(self) -> None:
+        """``export --format json`` never writes the ``Infinity`` token.
+
+        ``json.dumps`` spells a non-finite float ``NaN``/``Infinity``
+        anyway, which no parser outside Python accepts, so one such
+        figure in a stats dict shipped an export its reader rejects
+        outright.  The export now refuses (``allow_nan=False``) instead.
+        """
+        from recoverage.reporting import render_export
+
+        stats = [{"target": "T", "sections": {".text": {"coverage_pct": float("inf")}}}]
+        with pytest.raises(ValueError, match="not JSON compliant"):
+            render_export("json", stats)
+        ok = [{"target": "T", "sections": {".text": {"coverage_pct": 50.0}}}]
+        assert (
+            json.loads(render_export("json", ok))["items"][0]["sections"][".text"]["coverage_pct"]
+            == 50.0
+        )
+
 
 # ── Export without DB ─────────────────────────────────────────────
 

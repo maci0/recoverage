@@ -27,7 +27,7 @@ from typing import Any
 import pytest
 from conftest import SYNTHETIC_DB_DIR
 
-from recoverage import devserver
+from recoverage import clock, devserver
 from recoverage.cli import _open_and_reap
 from recoverage.devserver import _server_class_for
 from recoverage.regen import _project_lock, run_regen
@@ -141,6 +141,42 @@ def _own_zombie_pids() -> set[int]:
         if ppid == me and state == "Z":
             zombies.add(int(entry.name))
     return zombies
+
+
+class TestWaitEventFiniteBounds:
+    """``clock.wait_event`` bounds by a finite deadline and a finite quantum.
+
+    A NaN deadline made ``remaining`` NaN, every ``remaining <= 0``
+    comparison false, and the slice passed to ``Event.wait`` NaN — which
+    it refuses with ``ValueError`` — so a wait whose contract is bounding
+    one raised instead of answering whether the event was set.  A NaN or
+    infinite quantum reached the same ``min``/``max`` comparisons.
+    """
+
+    def test_a_nan_deadline_is_already_expired(self) -> None:
+        import threading
+
+        unset = threading.Event()
+        assert clock.wait_event(unset, float("nan"), quantum=0.01) is False
+        unset.set()
+        assert clock.wait_event(unset, float("nan"), quantum=0.01) is True
+
+    @pytest.mark.parametrize("quantum", [float("nan"), float("inf"), -1.0])
+    def test_a_non_finite_or_negative_quantum_still_ends(self, quantum: float) -> None:
+        import threading
+
+        unset = threading.Event()
+        deadline = clock.monotonic() + 0.05
+        started = time.monotonic()
+        assert clock.wait_event(unset, deadline, quantum=quantum) is False
+        assert time.monotonic() - started < 5.0
+
+    def test_a_set_event_still_wakes_a_nan_quantum_wait(self) -> None:
+        import threading
+
+        event = threading.Event()
+        threading.Timer(0.05, event.set).start()
+        assert clock.wait_event(event, clock.monotonic() + 30.0, quantum=float("nan")) is True
 
 
 class TestLiveRefresh:

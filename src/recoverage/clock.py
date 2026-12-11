@@ -35,6 +35,7 @@ wait, keep their own loop.
 
 from __future__ import annotations
 
+import math
 import threading
 from collections.abc import Callable
 from typing import Any
@@ -78,12 +79,25 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     Returns whether the event was set.  A patched clock that never advances
     never ends the wait, the same caveat every clock-bounded loop carries:
     real time advances on its own and a patched read does not.
+
+    A NaN deadline is already expired — ``deadline - monotonic()`` is NaN,
+    every ``remaining <= 0`` comparison on it is false, and the wait slept
+    on ``min(NaN, quantum)``, which ``Event.wait`` refuses with
+    ``ValueError`` — so it answers ``event.is_set()`` at once instead of
+    raising out of a wait whose whole contract is bounding one.  A
+    non-finite or negative *quantum* likewise collapses to 0.0 (park on
+    the event's own wake, re-reading the clock after it): ``max(NaN, 0)``
+    is NaN on the same comparison, and an infinite quantum read back the
+    remaining time as its own slice, which is no longer bounded by the
+    quantum the caller named.
     """
+    if not math.isfinite(quantum) or quantum < 0:
+        quantum = 0.0
     while True:
         remaining = deadline - monotonic()
-        if remaining <= 0:
+        if not remaining > 0:
             return event.is_set()
-        if event.wait(timeout=min(remaining, max(quantum, 0.0))):
+        if event.wait(timeout=min(remaining, quantum)):
             return True
 
 

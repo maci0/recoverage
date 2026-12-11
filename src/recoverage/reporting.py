@@ -18,11 +18,12 @@ import json
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from decimal import Decimal
-from math import isfinite
 from typing import Any
 lazy import csv
 lazy import io
+lazy import math
+lazy from decimal import Decimal
+lazy from fractions import Fraction
 
 from rebrew.utils import floor_pct
 
@@ -175,9 +176,48 @@ def pct_1dp(value: float) -> float:
 
     Takes the percentage, not the counts: the callers hold the 2dp figure
     :func:`coverage_pct` already produced, and a second division here would be
-    a second rounding of the same ratio.
+    a second rounding of the same ratio.  A value that is not a finite
+    number (a hostile stats dict handed straight to this module) floors to
+    0.0 instead of raising out of ``floor_pct``'s float conversion.
     """
-    return floor_pct(value, 100, 1)
+    try:
+        return floor_pct(value, 100, 1)
+    except TypeError, ValueError, OverflowError:
+        return 0.0
+
+
+def _floor2(value: Any) -> float:
+    """*value* as a percentage floored to 2dp, or 0.0 when it is not a number.
+
+    ``floor_pct`` raises ``TypeError`` on a text value (``math.isfinite``
+    refuses it) rather than answering 0.0, so a stats dict carrying a
+    string where a percent belongs crashed the render instead of reading
+    as no coverage.  Formatting the floored result with ``%.2f`` cannot
+    round back up: the value it formats is already at 2dp.
+    """
+    try:
+        return floor_pct(value, 100, 2)
+    except TypeError, ValueError, OverflowError:
+        return 0.0
+
+
+def _byte_count(value: Any) -> int | None:
+    """*value* as an exact byte count, or None when it is not one.
+
+    Only an int, or a finite float spelling a whole number (``50.0``, the
+    JSON spelling of a count), is a byte count.  A bool is not (``True``
+    counted as one byte), a fractional float is not (truncating ``50.9``
+    to 50 decided a gate against a 50.9% threshold with both sides
+    quoting 50.90%), and a non-finite float is not (``int(inf)`` raised
+    out of the gate instead of answering a verdict).  The caller reads
+    None as 0: no tracked bytes, which is the answer a section carrying
+    no usable count gets everywhere else too.
+    """
+    if type(value) is int:
+        return value
+    if type(value) is float and math.isfinite(value) and value.is_integer():
+        return int(value)
+    return None
 
 
 def section_row(sec: Mapping[str, Any]) -> list[Any]:
@@ -253,7 +293,17 @@ def markdown_lines(stats: Iterable[Mapping[str, Any]]) -> Iterator[str]:
                 f" | {stub:,} | {pct_1dp(coverage_pct):.1f}% |"
             )
             if with_verified:
-                line += f" {sec.get('verified_bytes', 0):,} | {sec.get('verified_pct', 0):.2f}% |"
+                # Floor the verified percent to 2dp like every other percent
+                # this module prints: the producer's value is already floored
+                # there, but formatting a raw 99.999 with %.2f rounds it UP
+                # to 100.00% beside an identified figure that floors — and a
+                # non-finite or text value reads as 0.00% instead of raising
+                # or printing `inf%`/`nan%` into the export.
+                verified_bytes = _byte_count(sec.get("verified_bytes", 0))
+                line += (
+                    f" {verified_bytes if verified_bytes is not None else 0:,} |"
+                    f" {_floor2(sec.get('verified_pct', 0)):.2f}% |"
+                )
             yield line
 
 
@@ -293,9 +343,22 @@ def csv_text(stats: Iterable[Mapping[str, Any]]) -> str:
 
 
 def json_text(stats: Iterable[Mapping[str, Any]]) -> str:
-    """The JSON export body: the items envelope a piped ``export`` writes."""
+    """The JSON export body: the items envelope a piped ``export`` writes.
+
+    ``allow_nan=False``: JSON has no spelling for a non-finite float, and
+    ``json.dumps`` writes the ``NaN``/``Infinity`` tokens anyway, which no
+    parser outside Python accepts, so one such figure in a stats dict
+    turned the whole export into a body its reader rejects outright.
+    Refusing here fails the export loud instead of shipping a document
+    that parses only here.  (The wire path reads the same values through
+    ``server._plain``, which nulls them; an export file is joined on by
+    scripts, so a missing number must not pose as a null count.)
+    """
     items = list(stats)
-    return json.dumps({"items": items, "total": len(items)}, separators=(",", ":")) + "\n"
+    return (
+        json.dumps({"items": items, "total": len(items)}, separators=(",", ":"), allow_nan=False)
+        + "\n"
+    )
 
 
 def render_export(output_format: str, stats: Iterable[Mapping[str, Any]]) -> str:
@@ -355,19 +418,38 @@ class GateOutcome:
         }
 
 
-def _threshold_ratio(min_coverage: float) -> tuple[int, int] | None:
-    """``(numerator, denominator)`` for *min_coverage* percent, or ``None``.
+def _threshold_rational(min_coverage: Any) -> Fraction | None:
+    """*min_coverage* as the exact rational its decimal spelling names, or None.
 
-    ``repr`` of the parsed float round-trips the CLI's 2dp text, so the
-    ratio spells the threshold the operator wrote.  A non-finite threshold
-    has no ratio and meets nothing: NaN comparisons raise in Decimal, and
-    inf would compare as a real number.  Hoisted out of the per-section
-    loop in :func:`gate`, which asked for it once per section and paid a
-    ``Decimal`` construction each time.
+    A float reads through ``repr`` — the shortest text that round-trips
+    it — so the CLI's ``57.5`` is recovered as 115/2 rather than the
+    binary value ``23/40*100`` undershoots.  An int and a Decimal are
+    already exact.  Anything else (a bool, a string, a non-finite float)
+    has no such rational: ``math.isfinite`` raises ``TypeError`` on text
+    and ``Decimal(repr(True))`` raises ``InvalidOperation``, so both used
+    to crash the gate instead of answering a verdict.
     """
-    if not isfinite(min_coverage):
-        return None
-    return Decimal(repr(min_coverage)).as_integer_ratio()
+    if type(min_coverage) is int:
+        return Fraction(min_coverage)
+    if isinstance(min_coverage, Decimal):
+        return Fraction(min_coverage) if min_coverage.is_finite() else None
+    if type(min_coverage) is float:
+        return Fraction(repr(min_coverage)) if math.isfinite(min_coverage) else None
+    return None
+
+
+def _meets_threshold(covered: int, total: int, threshold: Fraction | None) -> bool:
+    """True when *covered* of *total* meets *threshold* percent, exactly.
+
+    Cross-multiplied in rationals: ``covered*100 >= threshold*total``,
+    never through a binary float.  A total of 0 has no ratio and meets
+    nothing, and a threshold with no rational spelling meets nothing.
+    """
+    return (
+        total > 0
+        and threshold is not None
+        and covered * 100 * threshold.denominator >= threshold.numerator * total
+    )
 
 
 def _coverage_meets(covered: int, total: int, min_coverage: float) -> bool:
@@ -376,23 +458,27 @@ def _coverage_meets(covered: int, total: int, min_coverage: float) -> bool:
     Float division first loses the verdict on the exact boundary: 23 of 40
     is 57.5% in decimal, but ``23/40*100`` is 57.49999999999999 in binary and
     ``pct < 57.5`` fails a gate the section meets exactly.  Cross-multiply in
-    integers instead: meet is ``covered*100 >= min_coverage*total``, with
-    ``min_coverage`` read as the decimal string it spells (``repr`` of the
-    parsed float round-trips the CLI's 2dp text) so the comparison is exact.
-    A total of 0 has no ratio and meets nothing.
+    rationals instead: meet is ``covered*100 >= min_coverage*total`` with
+    :func:`_threshold_rational` reading the threshold, so the comparison
+    never passes through a binary float.  A total of 0 has no ratio and
+    meets nothing, and a threshold with no rational spelling (NaN, a
+    string, a bool) meets nothing either.
     """
     if total <= 0:
         return False
-    # A non-finite threshold meets nothing (``_threshold_ratio`` returns None
-    # for it): NaN comparisons raise in Decimal, and inf would compare as a
-    # real number.  Covered/total*100 >= min_coverage, cross-multiplied in
-    # exact integers against the threshold read as the decimal its repr
-    # spells (see above).
-    ratio = _threshold_ratio(min_coverage)
-    if ratio is None:
-        return False
-    numerator, denominator = ratio
-    return covered * 100 * denominator >= numerator * total
+    return _meets_threshold(covered, total, _threshold_rational(min_coverage))
+
+
+def _shown_pct(covered: int, total: int) -> float:
+    """The floored-to-2dp percent *covered* of *total* for a verdict line.
+
+    The exact integer fold :func:`coverage_pct` takes, so the figure a
+    verdict quotes is the figure ``/stats`` serves for the same counts:
+    ``floor_pct(covered/total*100, 100, 2)`` read 29 of 100 as 28.99%
+    (``29/100*100`` undershoots in binary float) beside a dashboard
+    showing 29.0%, and decided the wide-int overflow arm by hand.
+    """
+    return coverage_pct(covered, total)
 
 
 def section_verdict(
@@ -405,8 +491,8 @@ def section_verdict(
     section: str,
     covered: int,
     total: int,
-    _ratio: tuple[int, int] | None = None,
-    _ratio_ready: bool = False,
+    _threshold: Fraction | None = None,
+    _threshold_ready: bool = False,
 ) -> Verdict:
     """Classify one section against the gate.
 
@@ -439,29 +525,50 @@ def section_verdict(
             {"reason": "no tracked cells; coverage is not recorded"},
             "has no tracked cells; coverage is not recorded",
         )
-    # Compare the unrounded ratio, print it floored to 2dp (see docstring).
-    # The /100 denominator cancels the helper's own x100: what matters is that
+    # Compare the unrounded ratio, print it floored to 2dp (see docstring):
     # the value is floored, so 99.9997% cannot be quoted as 100.00% beside a
-    # FAIL verdict that just compared it against 100.00%.
-    shown = floor_pct(pct, 100, 2)
-    if _ratio_ready:
-        meets = total > 0 and _ratio is not None and covered * 100 * _ratio[1] >= _ratio[0] * total
+    # FAIL verdict that just compared it against 100.00%.  The decided
+    # comparison and the quoted figure are the one function of the counts
+    # (_coverage_meets, _shown_pct), never of the ``pct`` float a caller
+    # recomputed: a NaN or inf ``pct`` floored to 0.0 through floor_pct's
+    # finite guard while the verdict still passed on the counts, quoting
+    # "coverage 0.00% >= 50.00%".
+    shown = _shown_pct(covered, total)
+    if _threshold_ready:
+        meets = _meets_threshold(covered, total, _threshold)
     else:
         meets = _coverage_meets(covered, total, min_coverage)
+    # The quoted threshold is the threshold as given, formatted to 2dp —
+    # never floored like the coverage figure: flooring 57.567 to the
+    # 57.56 the line would print still leaves the decision exact, but a
+    # FAIL whose true ratio is 57.565 would then read "57.56% < 57.56%",
+    # the same contradiction the floored figure exists to prevent on the
+    # other side.  ``%.2f`` rounds the threshold the way it always did;
+    # what must not round is the figure compared against it.  A threshold
+    # with no rational spelling (NaN/inf/text) quotes as its own text so
+    # the line still names what was compared instead of posing as 0.00%.
+    # A threshold past the float range (an int of 10**400) cannot be
+    # formatted through float either — that conversion overflowed the
+    # whole verdict — so it too quotes as given, digit for digit.
+    threshold = _threshold if _threshold_ready else _threshold_rational(min_coverage)
+    try:
+        threshold_text = f"{float(threshold):.2f}" if threshold is not None else str(min_coverage)
+    except OverflowError:
+        threshold_text = str(min_coverage)
     if not meets:
         return Verdict(
             target,
             section,
             "FAIL",
             {"coverage_pct": shown},
-            f"coverage {shown:.2f}% < {min_coverage:.2f}%",
+            f"coverage {shown:.2f}% < {threshold_text}%",
         )
     return Verdict(
         target,
         section,
         "PASS",
         {"coverage_pct": shown},
-        f"coverage {shown:.2f}% >= {min_coverage:.2f}%",
+        f"coverage {shown:.2f}% >= {threshold_text}%",
     )
 
 
@@ -485,9 +592,9 @@ def gate(
     compared = 0
     verdicts: list[Verdict] = []
     skipped: list[str] = []
-    # One threshold ratio for the whole run: _coverage_meets used to rebuild
-    # it (Decimal(repr(...)) plus two imports) once per section.
-    ratio = _threshold_ratio(min_coverage)
+    # One threshold rational for the whole run: _coverage_meets used to
+    # rebuild it (Fraction(repr(...))) once per section.
+    threshold = _threshold_rational(min_coverage)
     for target, data in stats:
         sections = data["sections"]
         if section:
@@ -498,25 +605,37 @@ def gate(
 
         for sec_name, sec in sections.items():
             checked += 1
-            covered = sec.get(covered_key) or 0
-            untracked = (covered <= 0) if zero_is_untracked else (sec.get("total_bytes") or 0) <= 0
+            # A count that is not an exact byte count (see _byte_count)
+            # reads as 0 — no tracked bytes — rather than raising out of
+            # the comparison or truncating silently: `sec.get(...) or 0`
+            # passed a string, a fractional float and a bool straight to
+            # `<=`, `/` and `int()`, each of which answered differently
+            # (crash, truncation, one byte).  A negative count likewise
+            # carries no coverage signal.  ``total_bytes`` is read under
+            # its own key whatever ``covered_key`` gates on (the verified
+            # metric's denominator is the section's total).
+            covered = _byte_count(sec.get(covered_key)) or 0
+            total_bytes = _byte_count(sec.get("total_bytes")) or 0
+            untracked = (covered <= 0) if zero_is_untracked else total_bytes <= 0
             if not untracked:
                 compared += 1
             # Gate on the unrounded byte ratio; sec["coverage_pct"] is
             # display-rounded to 2dp (see section_verdict).  total_bytes == 0
             # implies covered == 0 (cell spans are non-negative, so covered <=
             # total), i.e. an untracked section whose verdict never reads pct,
-            # so no fallback value can reach a comparison.
-            total_bytes = sec.get("total_bytes") or 0
+            # so no fallback value can reach a comparison.  The verdict
+            # recomputes its shown percent from these counts in integers,
+            # so a count wider than a float (10**400) needs no float
+            # division here to overflow or a hand-decided cap to quote.
             try:
                 pct = covered / total_bytes * 100 if total_bytes else 0.0
             except OverflowError:
-                # A byte count wider than a float (10**400, spelled digit for
-                # digit in the document) overflows the division before the
-                # verdict can read it.  The ratio is honestly past the float
-                # range, which can only mean covered far exceeds total, so
-                # answer the largest finite percent the display caps at and
-                # let _coverage_meets, which compares in integers, decide.
+                # A count wider than a float (10**400): the float ratio
+                # overflows before the verdict can read it, but the verdict
+                # itself needs no float — it compares and quotes from the
+                # counts in integers (_coverage_meets, _shown_pct, whose
+                # cap is the same float(10**6)).  Hand it that cap so the
+                # documented ``pct`` argument stays a finite percent.
                 # Infinity would floor to 0.0 through floor_pct's finite
                 # guard and quote a PASS as 0.00%.
                 pct = float(10**6) if covered > 0 else 0.0
@@ -527,10 +646,10 @@ def gate(
                 min_coverage,
                 target=target,
                 section=sec_name,
-                covered=int(covered),
-                total=int(total_bytes),
-                _ratio=ratio,
-                _ratio_ready=True,
+                covered=covered,
+                total=total_bytes,
+                _threshold=threshold,
+                _threshold_ready=True,
             )
             if verdict.status == "FAIL":
                 failed = True
