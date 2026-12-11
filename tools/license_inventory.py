@@ -290,19 +290,23 @@ def _after_dist_info(path: str) -> str:
     return tail.lstrip("/")
 
 
-def _declared_license(dist: Distribution, metadata: Any | None = None) -> str:
+def _declared_license(
+    dist: Distribution, metadata: Any | None = None, name: str | None = None
+) -> str:
     """The license `_UNDECLARED_METADATA` records, once the file it names is checked.
 
     Returns an empty string when the entry is stale: a distribution that moves
     or renames its LICENSE file fails the run rather than leaving a claim in
     place that nobody re-reads.  *metadata* is the one ``Message`` ``_license_of``
-    already read for this distribution, passed down so the walk pays one
-    metadata re-parse per distribution rather than two (``Distribution.metadata``
-    rebuilds and re-parses the email ``Message`` on every access).
+    already read for this distribution, and *name* its ``Name`` off that same
+    parse, passed down so the walk pays one metadata re-parse per distribution
+    (``Distribution.metadata`` rebuilds and re-parses the email ``Message`` on
+    every access, ~68 us measured for capstone; the name column in
+    :func:`inventory` would otherwise pay a second full parse per dist).
     """
-    entry = _UNDECLARED_METADATA.get(
-        (((metadata if metadata is not None else dist.metadata)["Name"]) or "").lower()
-    )
+    if name is None:
+        name = (metadata if metadata is not None else dist.metadata)["Name"] or ""
+    entry = _UNDECLARED_METADATA.get(name.lower())
     if entry is None:
         return ""
     license_id, path = entry
@@ -325,7 +329,7 @@ def _declared_license(dist: Distribution, metadata: Any | None = None) -> str:
     return license_id
 
 
-def _license_of(dist: Distribution) -> str:
+def _license_of(dist: Distribution, metadata: Any | None = None, name: str | None = None) -> str:
     """The license `dist` ships under, or an empty string when it names none.
 
     The SPDX expression is read first because it is the machine-readable field
@@ -336,12 +340,12 @@ def _license_of(dist: Distribution) -> str:
     capstone, python-flirt and tree-sitter actually are, so it is not nothing,
     but the file it points at is what the gate records.
     """
-    # One ``metadata`` read for the whole distribution: ``Distribution.metadata``
-    # rebuilds and re-parses the email ``Message`` on every access, so
-    # ``_declared_license``'s own read plus two gets here paid that rebuild
-    # per distribution per field.  The one local is handed down.
-    metadata = dist.metadata
-    declared = _declared_license(dist, metadata)
+    # One ``metadata`` read for the whole distribution (see
+    # ``_declared_license``): the one local is handed down, and *name* with it
+    # when the caller already read it off this parse for its name column.
+    if metadata is None:
+        metadata = dist.metadata
+    declared = _declared_license(dist, metadata, name)
     if declared:
         return declared
     expression = metadata.get("License-Expression")
@@ -392,14 +396,18 @@ def _refused(entries: list[Entry]) -> list[str]:
 
 def inventory() -> list[Entry]:
     """The resolved runtime tree, one entry per distribution, name-sorted."""
-    return [
-        Entry(
-            name=dist.metadata["Name"] or "",
-            version=dist.version,
-            license=_license_of(dist),
+    entries: list[Entry] = []
+    for dist in _walk(declared_roots()):
+        # One metadata parse feeds the name column, the declared-license
+        # lookup and the license fields: ``dist.metadata`` re-parses the
+        # email Message on every access, so the old two reads/indexes per
+        # distribution paid that parse twice per run.
+        metadata = dist.metadata
+        name = metadata["Name"] or ""
+        entries.append(
+            Entry(name=name, version=dist.version, license=_license_of(dist, metadata, name))
         )
-        for dist in _walk(declared_roots())
-    ]
+    return entries
 
 
 def main() -> int:
