@@ -3044,26 +3044,40 @@ class TestSseEvents:
         try:
             for worker in workers:
                 worker.start()
-            assert disconnected_entered.wait(2), "disconnected stream never reached its poll"
-            assert connected_entered.wait(2), "connected stream never reached its poll"
-            assert len(timeouts) == 1 and timeouts[0] is not None
-            assert abs(timeouts[0] - api._SSE_QUEUE_POLL_SECONDS) < 0.05  # type: ignore[operator]
+            assert disconnected_entered.wait(_WATCHER_HANG_BOUND_SECONDS), (
+                "disconnected stream never reached its poll"
+            )
+            assert connected_entered.wait(_WATCHER_HANG_BOUND_SECONDS), (
+                "connected stream never reached its poll"
+            )
+            # Every blocked get carries the poll timeout; how many polls a
+            # slow runner fits before this assert is scheduling, not the verdict.
+            assert timeouts
+            assert all(
+                t is not None and abs(t - api._SSE_QUEUE_POLL_SECONDS) < 0.05  # type: ignore[operator]
+                for t in timeouts
+            )
             assert not connected_done.is_set()
 
             disconnected.close()
-            # No wall-clock bound here: the verdict is that close() wakes the
-            # blocked get via the stop frame, not that this host scheduled the
-            # wake within the poll interval.  A `wait(< poll)` bound fails an
-            # unchanged build whenever CI pauses the thread past it, and
-            # passes a build whose close() merely races the poll expiry.
-            assert disconnected_done.wait(0.5), (
-                "disconnect left the stream blocked in queue.get for the poll interval"
+            # The verdict is that close() wakes the blocked get via the stop
+            # frame, not that this host scheduled the wake within the poll
+            # interval.  A `wait(< poll)` bound fails an unchanged build
+            # whenever CI pauses the thread past it, and passes a build whose
+            # close() merely races the poll expiry; the disconnected_done
+            # event is also what proves the poll timeout cannot be the wake,
+            # because a poll-expiry wake would deliver a heartbeat frame
+            # first.  The bound is the test file's hang bound, not the poll.
+            assert disconnected_done.wait(_WATCHER_HANG_BOUND_SECONDS), (
+                "disconnect did not wake the blocked get"
             )
             assert disconnected_got == [], disconnected_got
             assert not connected_done.is_set()
 
             api._broadcast_db_updated((123, 4))
-            assert connected_done.wait(0.5), "a frame did not wake the connected stream"
+            assert connected_done.wait(_WATCHER_HANG_BOUND_SECONDS), (
+                "a frame did not wake the connected stream"
+            )
             assert connected_got and connected_got[0].startswith(b"event: db-updated\n")
             assert not errors, errors
         finally:
@@ -3123,11 +3137,17 @@ def _finish_watcher(
     thread: threading.Thread,
     client: queue.Queue[bytes],
 ) -> None:
-    """Stop a loop from :func:`_start_watcher` and drop the client it reserved."""
+    """Stop a loop from :func:`_start_watcher` and drop the client it reserved.
+
+    The join is at the hang bound and its death asserted: a 2 s join that
+    merely returns let a still-running loop read as a finished one, which is
+    a verdict on scheduling, not on the stop.
+    """
     stop.set()
     with api._SSE_CLIENTS_LOCK:
         api._SSE_WATCHER_WAKE.notify_all()
-    thread.join(timeout=2)
+    thread.join(timeout=_WATCHER_HANG_BOUND_SECONDS)
+    assert not thread.is_alive(), "watcher loop did not stop"
     with api._SSE_CLIENTS_LOCK:
         api._SSE_CLIENTS.pop(client, None)
 
@@ -3362,7 +3382,7 @@ class TestSseDbWatcher:
                 api._SSE_CLIENTS.pop(staying_q, None)
                 api._SSE_CLIENTS.pop(leaving_q, None)
                 api._SSE_WATCHER_WAKE.notify_all()
-            worker.join(timeout=2)
+            worker.join(timeout=_WATCHER_HANG_BOUND_SECONDS)
             api._stop_db_watcher()
         assert not worker.is_alive()
         assert not errors, errors
@@ -5443,6 +5463,14 @@ class TestDataPayloadMemo:
             dead,
             now[0] + api._DATA_CACHE_BUILD_WAIT_SECONDS,
         )
+        entered = threading.Event()
+        real_await = api._await_build_event
+
+        def observe_await(event: threading.Event, deadline: float) -> bool:
+            entered.set()
+            return real_await(event, deadline)
+
+        monkeypatch.setattr(api, "_await_build_event", observe_await)
         outcome: list[Any] = []
 
         def follower() -> None:
@@ -5451,8 +5479,12 @@ class TestDataPayloadMemo:
         t = threading.Thread(target=follower)
         try:
             t.start()
-            t.join(timeout=0.3)
-            assert t.is_alive(), "a claim inside its deadline was reclaimed early"
+            # Proof of parking is the wait itself, entered before the clock
+            # advances: a 0.3 s join passes a claim reclaimed before the
+            # follower ever waited, and fails an unchanged build on a paused
+            # runner.  The reclaim below fires off the clock advance alone.
+            assert entered.wait(timeout=15), "follower never waited on the dead claim"
+            assert t.is_alive(), "follower finished before the clock advanced"
             assert open_calls == [], "follower read coverage despite an in-flight build"
             now[0] += api._DATA_CACHE_BUILD_WAIT_SECONDS + 1.0
             t.join(timeout=15)
@@ -5487,6 +5519,14 @@ class TestDataPayloadMemo:
             api.clock.monotonic() + api._DATA_CACHE_BUILD_WAIT_SECONDS,
         )
 
+        entered = threading.Event()
+        real_await = api._await_build_event
+
+        def observe_await(event: threading.Event, deadline: float) -> bool:
+            entered.set()
+            return real_await(event, deadline)
+
+        monkeypatch.setattr(api, "_await_build_event", observe_await)
         outcome: list[Any] = []
 
         def follower() -> None:
@@ -5495,8 +5535,12 @@ class TestDataPayloadMemo:
         t = threading.Thread(target=follower)
         try:
             t.start()
-            t.join(timeout=0.3)
-            assert t.is_alive(), "a live leader's claim was reclaimed out from under it"
+            # Proof of parking is the wait itself, entered while the leader
+            # still holds the claim: a 0.3 s join passes a follower that
+            # built beside the leader before anyone scheduled it, and fails
+            # an unchanged build on a paused runner.
+            assert entered.wait(timeout=15), "follower never waited on the live claim"
+            assert t.is_alive(), "follower finished while the leader held the claim"
             assert open_calls == [], "follower read coverage despite an in-flight build"
             live.set()
             release.set()
