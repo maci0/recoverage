@@ -70,7 +70,8 @@ function vaDeltaFromSection(
     return address - sectionBase;
   }
   const text = addressRaw.trim();
-  const signed = text.startsWith("-") || text.startsWith("+");
+  const negative = text.startsWith("-");
+  const signed = negative || text.startsWith("+");
   const body = signed ? text.slice(1) : text;
   let digits: string | null = null;
   if (/^0[xX][0-9a-fA-F]+$/u.test(body)) {
@@ -82,7 +83,7 @@ function vaDeltaFromSection(
     return address - sectionBase;
   }
   const magnitude = BigInt(digits);
-  return Number((text.startsWith("-") ? -magnitude : magnitude) - BigInt(sectionBase));
+  return Number((negative ? -magnitude : magnitude) - BigInt(sectionBase));
 }
 
 /** The cell covering *va* in *section*, or -1.
@@ -172,15 +173,19 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     filed.first === firstCell &&
     filed.last === lastCell;
   if (!sorted) {
-    // One read per cell: the pair test below reads `curr` twice (start
-    // sorted, start past predecessor's end) and `prev` once, so holding the
-    // previous cell in a local instead of re-indexing `cells` on the next
-    // iteration keeps the scan at one property read per boundary. The two
-    // `>=` reads stay verbatim — `!(a >= b)` is the NaN refusal above, where
-    // `a < b` would read a NaN start as sorted.
+    // One read per cell is possible here: `curr.start` is read once into
+    // `currStart` and both `>=` tests compare that same value, and the
+    // predecessor's `start`/`end` are carried in locals instead of being
+    // re-read off the predecessor on every boundary — each boundary's
+    // carried pair is the previous cell's own `start`/`end`, verbatim.
+    // The two `>=` reads stay verbatim — `!(a >= b)` is the NaN refusal
+    // above, where
+    // `a < b` would read a NaN start as sorted. Holding them verbatim is
+    // what keeps this scan bit-for-bit the uncut pair test: a getter that
+    // changed value between reads would answer differently, and no array
+    // this package loads carries one (`merge` builds plain payload rows).
     sorted = true;
-    let prev = firstCell;
-    if (prev === undefined) {
+    if (firstCell === undefined) {
       // Empty reads sorted; a hole at index 0 of a non-empty array does
       // not — the binary search below breaks on the first undefined it
       // probes and answers -1 over cells that do cover the address. The
@@ -188,13 +193,21 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
       sorted = cells.length === 0;
     } else {
       const count = cells.length;
+      let prevStart = firstCell.start;
+      let prevEnd = firstCell.end;
       for (let index = 1; index < count; index += 1) {
         const curr = cells[index];
-        if (curr === undefined || !(curr.start >= prev.start) || !(curr.start >= prev.end)) {
+        if (curr === undefined) {
           sorted = false;
           break;
         }
-        prev = curr;
+        const currStart = curr.start;
+        if (!(currStart >= prevStart) || !(currStart >= prevEnd)) {
+          sorted = false;
+          break;
+        }
+        prevStart = currStart;
+        prevEnd = curr.end;
       }
     }
     if (sorted) {
@@ -206,7 +219,8 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     }
   }
   if (!sorted) {
-    for (let index = 0; index < cells.length; index += 1) {
+    const count = cells.length;
+    for (let index = 0; index < count; index += 1) {
       const cell = cells[index];
       if (cell !== undefined && relative >= cell.start && relative < cell.end) {
         return index;

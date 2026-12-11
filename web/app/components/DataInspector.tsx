@@ -45,10 +45,13 @@ const inspectorTextCache = new WeakMap<
  * spelling, so what a reader pastes is what the pane shows. */
 export function inspectorText(items: Array<InspectorItem> | null): string {
   if (items === null || items.length === 0) return "";
+  const count = items.length;
   const cached = inspectorTextCache.get(items);
-  if (cached !== undefined && cached.labels.length === items.length) {
+  if (cached !== undefined && cached.labels.length === count) {
+    // `count` is read once and tested here and in the loop below, instead
+    // of re-reading `items.length` on every row/render.
     let hit = true;
-    for (let index = 0; index < items.length; index += 1) {
+    for (let index = 0; index < count; index += 1) {
       const item = items[index];
       if (item === undefined || cached.labels[index] !== item.label || cached.values[index] !== item.value) {
         hit = false;
