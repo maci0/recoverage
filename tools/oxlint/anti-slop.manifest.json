@@ -25,8 +25,8 @@
     "rules/no-unsafe-dictionary-type.ts": "5275ac5bdaa7bd4683494b030796235dd0b8b069471ae4d8d40e6f83431d8ced",
     "rules/no-widen-then-assert.ts": "9abd88f513af0c8f5b6ee938d8471ac1d13bd082b0fbccbdd094e511fe3b8cc2",
     "rules/require-safety-comment-for-type-assertion.ts": "5c455a7be6fea46585819d6ea64517292ec3d656f249a9ddedb954aa76684210",
-    "shared/dictionary-types.ts": "a57b964ab55a39396c8922f400b0912e3479cb9d28de716a4a536abcf7283966",
+    "shared/dictionary-types.ts": "3754503da4aebd3ad40f2ba63f7a75c9a137bed29d0e54b6a2f3f489ab341f4a",
     "shared/lexical-type-parameters.ts": "1ae0aa3ec245f1dc43c4bbbd8be1e2e4230e5dc389d1ca4e8de8f51b62ceff29",
-    "shared/reflect-method.ts": "6c0685d87728278067e28cf74a0bda70d99ebacf656b8bffd673b3c5bb08afc1"
+    "shared/reflect-method.ts": "47f4eea285ff49dfe189de9e5eba56e67500c71ec6299869a263f65f040d3734"
   }
 }

@@ -207,13 +207,26 @@ function unsafeDirectValue(
 			: null;
 	}
 	if (unwrapped.type === "TSIntersectionType") {
-		const unsafeMembers = unwrapped.types.map((member) =>
-			unsafeDirectValue(member, environment, substitutions, resolvingAliases),
-		);
-		if (unsafeMembers.includes("any")) return "any";
-		return unsafeMembers.length > 0 && unsafeMembers.every((member) => member !== null)
-			? unsafeMembers[0]
-			: null;
+		// One pass with an early "any" exit: the previous spelling mapped
+		// every member first (a fresh array per intersection) and only then
+		// looked for "any", so a member past the "any" still paid its full
+		// recursive classification. `first` is `unsafeMembers[0]` under
+		// the old spelling: every member must be unsafe for the
+		// intersection to be unsafe, and the verdict is the first member's.
+		let first: UnsafeDictionary["unsafeValue"] | null = null;
+		let allUnsafe = unwrapped.types.length > 0;
+		for (const member of unwrapped.types) {
+			const unsafe = unsafeDirectValue(
+				member,
+				environment,
+				substitutions,
+				resolvingAliases,
+			);
+			if (unsafe === "any") return "any";
+			if (unsafe === null) allUnsafe = false;
+			else if (first === null) first = unsafe;
+		}
+		return allUnsafe ? first : null;
 	}
 	if (unwrapped.type !== "TSTypeReference") return null;
 	const name = typeReferenceName(unwrapped);

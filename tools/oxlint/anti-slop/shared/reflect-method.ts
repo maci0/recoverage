@@ -22,13 +22,31 @@ function isGlobalReflect(sourceCode: SourceCode, expression: ESTree.Expression):
   return scope === null;
 }
 
+const ALL_REFLECT_METHODS: readonly string[] = ["get", "call", "construct", "apply"];
+
 /** Reports whether a call target names one method on the global Reflect object. */
 export function isGlobalReflectMethodCall(
   sourceCode: SourceCode,
   callee: ESTree.Expression,
   methodName: string,
 ): boolean {
-  return reflectMethodOf(sourceCode, callee, [methodName]) !== null;
+  return (
+    reflectMethodName(callee) === methodName &&
+    "object" in callee &&
+    isGlobalReflect(sourceCode, callee.object)
+  );
+}
+
+function reflectMethodName(callee: ESTree.Expression): string | null {
+  if (!("property" in callee) || !("computed" in callee)) return null;
+  const property = callee.property;
+  return callee.computed
+    ? property.type === "Literal" && typeof property.value === "string"
+      ? property.value
+      : null
+    : property.type === "Identifier"
+      ? property.name
+      : null;
 }
 
 /**
@@ -44,18 +62,15 @@ export function isGlobalReflectMethodCall(
 export function reflectMethodOf(
   sourceCode: SourceCode,
   callee: ESTree.Expression,
-  methods: readonly string[] = ["get", "call", "construct", "apply"],
+  methods: readonly string[] = ALL_REFLECT_METHODS,
 ): string | null {
-  if (!("property" in callee) || !("object" in callee) || !("computed" in callee)) return null;
+  // The method name is read before the global test: for every ordinary call
+  // in the tree it is not a Reflect method at all, and the scope walk the
+  // global test runs (isGlobalReference plus the chain walk) is the expensive
+  // half. Reading the name first pays that walk only for Reflect-method-shaped
+  // callees, and for the rest it is a property read and a set lookup.
+  const name = reflectMethodName(callee);
+  if (name === null || !methods.includes(name) || !("object" in callee)) return null;
   if (!isGlobalReflect(sourceCode, callee.object)) return null;
-  const property = callee.property;
-  const name = callee.computed
-    ? property.type === "Literal" && typeof property.value === "string"
-      ? property.value
-      : null
-    : property.type === "Identifier"
-      ? property.name
-      : null;
-  if (name === null || !methods.includes(name)) return null;
   return name;
 }

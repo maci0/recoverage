@@ -1145,6 +1145,10 @@ class TestProcessGrowthIsBounded:
         # caller. A request can name only a wire op, and the op table is the
         # enumeration that closes it.
         "recoverage.ops._REQUEST_FIELDS": ("", "imports"),
+        # Per-binary sha256 digests keyed on the file's stat stamp, cleared
+        # whole once `_FILE_HASH_MAX` entries accumulate: the stamp is
+        # re-taken on every lookup, so a dropped entry only costs a re-hash.
+        "recoverage.ops._FILE_HASHES": ("_FILE_HASH_MAX", "count"),
         # The original binary's bytes, and the stamp each was read under.
         # Keyed on target alone, so the map is at most one entry per entry in
         # `[targets]`: every reader validates its target against the resolved

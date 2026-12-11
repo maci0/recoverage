@@ -11,6 +11,7 @@ restating them; ``/potato`` is mounted by ``recoverage.potato``.
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 from typing import Any, NamedTuple
@@ -53,8 +54,11 @@ lazy import recoverage.server as _server
 #: move the root.  The resolver identity is in the key because this module's
 #: ``_project_dir`` name is the seam tests patch: a patched resolver is a
 #: different root under the same cwd, and answering from the memo would
-#: serve one test's tree to another.  The lock guards the tuple so
-#: concurrent readers never pair one cwd with another's roots.
+#: serve one test's tree to another.  The hit path reads the tuple without
+#: the lock: the tuple is replaced whole (never mutated in place across
+#: cwds), so a reader either sees a memo keyed on its own cwd and resolver
+#: or misses and takes the locked path; the lock guards the miss path's
+#: check-then-publish so concurrent misses cannot file past each other.
 _REPO_ROOT_MEMO: tuple[str, object, dict[str, Path]] | None = None
 _REPO_ROOT_LOCK = threading.Lock()
 
@@ -68,12 +72,11 @@ def _repo_tree_root(prefix: str) -> Path:
     global _REPO_ROOT_MEMO
     cwd = str(Path.cwd())
     resolver: object = _project_dir
-    with _REPO_ROOT_LOCK:
-        memo = _REPO_ROOT_MEMO
-        if memo is not None and memo[0] == cwd and memo[1] is resolver:
-            hit = memo[2].get(prefix)
-            if hit is not None:
-                return hit
+    memo = _REPO_ROOT_MEMO
+    if memo is not None and memo[0] == cwd and memo[1] is resolver:
+        hit = memo[2].get(prefix)
+        if hit is not None:
+            return hit
     root = (_project_dir() / prefix).resolve()
     with _REPO_ROOT_LOCK:
         memo = _REPO_ROOT_MEMO
@@ -720,6 +723,14 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
         # at ``_REPO_MAX_COMPRESS_BYTES + 1`` and anything that grew past
         # the bound falls through to bottle's streaming ``static_file``.
         with candidate.open("rb") as fh:
+            # The size that bounds the read is read from the opened
+            # descriptor, not re-stat'd by path: the path stat above named
+            # the size this branch accepted, and a second path stat would
+            # re-resolve the same component walk the open just paid.  A
+            # descriptor that reports a size past the cap falls through to
+            # bottle's streaming answer without reading a byte.
+            if os.fstat(fh.fileno()).st_size > _REPO_MAX_COMPRESS_BYTES:
+                return _uncompressed()
             raw = fh.read(_REPO_MAX_COMPRESS_BYTES + 1)
         if len(raw) > _REPO_MAX_COMPRESS_BYTES:
             return _uncompressed()
