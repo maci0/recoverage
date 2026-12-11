@@ -144,6 +144,17 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
     if not suites:
         return _refusal(path, "no testsuite element; fewer results than cases claimed"), True
+    # A testcase outside every testsuite is a case no declared count
+    # covers: the loops below only walk suite children, so a stray case
+    # was silently dropped while the suite reconciled clean. Refuse a
+    # report carrying cases the verdict never counted, the same way a
+    # short report is refused: fewer results than cases present.
+    in_suites = {id(case) for suite in suites for case in suite.iter("testcase")}
+    stray = sum(1 for case in root.iter("testcase") if id(case) not in in_suites)
+    if stray:
+        return _refusal(
+            path, f"{stray} testcase element(s) outside any testsuite; not counted"
+        ), True
     # One walk over the cases collects every fact the verdict and the
     # rendering read, instead of re-walking the tree per fact (identity,
     # duration, element counts, skip reasons, slowest list). The refusal

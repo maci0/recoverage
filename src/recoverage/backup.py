@@ -1733,7 +1733,11 @@ def newest_archive_age_hours(directory: Path) -> float | None:
     now_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
     delta = instant - _EPOCH
     instant_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
-    return max(0.0, (now_ns - instant_ns) / 3_600_000_000_000)
+    age = (now_ns - instant_ns) / 3_600_000_000_000
+    # Same future-stamp refusal as the freshness monitor: a negative age
+    # is not a measurement, and clamping it to 0.0 reads a clock ahead of
+    # real time as a just-taken backup.
+    return age if age >= 0 else None
 
 
 def check_backup_freshness(directory: Path, *, max_age_hours: float = BACKUP_OVERDUE_HOURS) -> None:
@@ -1802,7 +1806,17 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
     now_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
     delta = instant - _EPOCH
     instant_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
-    age = max(0.0, (now_ns - instant_ns) / 3_600_000_000_000)
+    age = (now_ns - instant_ns) / 3_600_000_000_000
+    if age < 0:
+        # A stamp ahead of the wall clock (bad RTC run ahead, a restored
+        # tree from a later date) names no measured age: clamping it to
+        # 0.0 read a future verdict as a fresh backup forever, because
+        # the clamp stays at 0.0 until the clock catches the stamp. The
+        # monitor must refuse rather than pass an unchanged schedule.
+        raise BackupError(
+            f"newest backup in {directory} is stamped {-age:.1f}h in the future; "
+            "the system clock or the newest archive name cannot be trusted"
+        )
     if age > max_age_hours:
         raise BackupError(
             f"newest backup in {directory} is {age:.1f}h old, past the "

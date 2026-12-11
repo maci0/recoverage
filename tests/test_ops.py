@@ -671,11 +671,16 @@ _CONTRACT: dict[str, Any] = json.loads(CONTRACT_PATH.read_text(encoding="utf-8")
 
 
 def _contract() -> dict[str, Any]:
-    # Loaded once at import: the fixture is a pinned copy no test mutates
-    # (callers read ["ops"]/["max_request_bytes"] only), so re-reading and
-    # re-parsing it on every call (and again for the parametrize list at
-    # collection) was repeated file I/O for one immutable fact.
-    return _CONTRACT
+    # Loaded once at import, but handed out as a deep copy: the cached
+    # dict is shared state every test in this module reads, so returning
+    # it bare let one test's mutation (clearing ``ops``, rebinding
+    # ``max_request_bytes``) silently rewrite every later verdict in the
+    # same process -- a gate that passes because its workload was edited
+    # under it. The copy keeps the load-once saving the cache exists for
+    # while each caller judges the pinned file's contents.
+    import copy
+
+    return copy.deepcopy(_CONTRACT)
 
 
 def _schema_errors(value: Any, schema: Mapping[str, Any], where: str = "$") -> list[str]:
