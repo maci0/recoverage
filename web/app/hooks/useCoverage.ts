@@ -271,16 +271,31 @@ export function useCoverage(target: string, section: string): Coverage {
     }
     const control = new AbortController();
     const token = reloadTokenRef.current;
+    // Stamp the retry too: `retryStats` re-runs this effect by bumping
+    // `statsRetry` alone, so a still-in-flight pre-retry fetch that resolves
+    // after the retry's own would publish stale stats over the fresh ones.
+    // The abort above is the only guard the cleanup supplies, and `fetch`
+    // honours it only while the request is pending -- a response already
+    // parsed but not yet continued past the `await` still publishes.
+    const retry = statsRetry;
     void (async () => {
       try {
         const payload = await fetchStats(target, control.signal);
-        if (!control.signal.aborted && token === reloadTokenRef.current) {
+        if (
+          !control.signal.aborted &&
+          token === reloadTokenRef.current &&
+          retry === statsRetry
+        ) {
           setStats(payload);
           setStatsError(null);
         }
         // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the failure is reported on the stats strip itself; the map above and below it is unaffected, so it does not take the page's error line
       } catch (error: unknown) {
-        if (!control.signal.aborted && token === reloadTokenRef.current) {
+        if (
+          !control.signal.aborted &&
+          token === reloadTokenRef.current &&
+          retry === statsRetry
+        ) {
           setStats(null);
           setStatsError(errorMessage(error));
         }

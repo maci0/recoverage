@@ -68,6 +68,19 @@ export function useLiveReload({
   onDoneRef.current = onDone;
   const onFailureRef = useRef(onFailure);
   onFailureRef.current = onFailure;
+  // Cleared on unmount: a regen POST outlives the component that minted it
+  // (minutes behind a dashboard the reader can navigate away from), and its
+  // continuation writes `busy`, the notice and the callbacks below. Without
+  // the clear, that continuation fires after unmount -- a setState on a dead
+  // component and a notice/callback into a shell that no longer owns them,
+  // racing a remounted instance's own notice line.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // The terminal regen callbacks are read through the refs above at fire
   // time, not captured at click time: the continuation outlives the click
   // that minted it, and the shell may re-mint `onDone`/`onFailure` while
@@ -152,6 +165,9 @@ export function useLiveReload({
     void (async () => {
       try {
         const { ok, inProgress, reason } = await postRegen(key);
+        if (!mountedRef.current) {
+          return;
+        }
         // A regen runs for minutes behind a button that says "Regenerating…".
         // Saying nothing when it ends leaves the reader to tell a finished
         // rebuild from a failed one out of the map's own repaint, so the
@@ -179,11 +195,15 @@ export function useLiveReload({
         }
         // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- a failed regen is reported to the reader as REGEN_UNAVAILABLE, and the refresh still runs
       } catch {
-        (onFailureRef.current ?? onNoticeRef.current)(MSG.REGEN_UNAVAILABLE);
+        if (mountedRef.current) {
+          (onFailureRef.current ?? onNoticeRef.current)(MSG.REGEN_UNAVAILABLE);
+        }
       } finally {
-        busyRef.current = false;
-        setBusy(false);
-        onDbUpdatedRef.current();
+        if (mountedRef.current) {
+          busyRef.current = false;
+          setBusy(false);
+          onDbUpdatedRef.current();
+        }
       }
     })();
   }, []);
