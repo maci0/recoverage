@@ -6099,6 +6099,11 @@ class TestRegenMetrics:
         finally:
             release.set()
             worker.join(5.0)
+            # The timed join is a bound, not completion: a worker still
+            # inside the handler past it holds the in-flight gauge, and the
+            # verdict below must fail on that hang rather than read a
+            # gauge that has not yet drained.
+            assert not worker.is_alive(), "regen worker hung past the join bound"
         assert self._health_regen()["in_flight"] == 0
 
 
@@ -6466,6 +6471,10 @@ class TestServedCellsComeFromTheSnapshot:
         status, headers, body = wsgi_get("/api/targets/GAME/data")
         assert status.startswith("200")
         payload = json.loads(decode_body(body, headers))
+        # Pin the section set before the per-section check: `all()` over an
+        # empty sections mapping passes vacuously, so a payload with no
+        # sections would read as proof the poisoned serializer was used.
+        assert set(payload["sections"]) == {".text", ".data"}
         assert all(sec["cells"] == [] for sec in payload["sections"].values())
 
 

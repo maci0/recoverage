@@ -555,6 +555,9 @@ def test_serve_logs_each_request_and_refusal_in_the_log_format(tmp_path: Path) -
             proc.terminate()
             try:
                 proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                raise
             finally:
                 assert proc.stdout is not None
                 proc.stdout.close()
