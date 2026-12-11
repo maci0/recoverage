@@ -130,7 +130,21 @@ def _in_package_imports(path: Path) -> set[str]:
     """
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     found: set[str] = set()
+    # Bare-package bindings (`import recoverage [as rc]`) resolve through
+    # attribute uses anywhere in the file. Both halves are collected in
+    # this one walk -- bindings here, uses as (bound name, attr) pairs --
+    # and resolved after it, rather than re-walking the whole tree once per
+    # bare import (the old inner `ast.walk(tree)` paid a full-tree traversal
+    # per binding, so K bare imports cost K walks).
+    bare_bindings: set[str] = set()
+    bare_uses: set[tuple[str, str]] = set()
     for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Attribute)
+            and isinstance(node.value, ast.Name)
+            and node.attr in _LEVELS
+        ):
+            bare_uses.add((node.value.id, node.attr))
         if isinstance(node, ast.ImportFrom):
             if node.level:
                 # A relative import is invisible to the absolute-name rules
@@ -170,15 +184,8 @@ def _in_package_imports(path: Path) -> set[str]:
                     # `recoverage.potato._render` in a sibling route module
                     # does, so the bare spelling must not pass every level
                     # and sibling check while reaching the same edge.
-                    bound = alias.asname or _PACKAGE
-                    for sub in ast.walk(tree):
-                        if (
-                            isinstance(sub, ast.Attribute)
-                            and isinstance(sub.value, ast.Name)
-                            and sub.value.id == bound
-                            and sub.attr in _LEVELS
-                        ):
-                            found.add(sub.attr)
+                    bare_bindings.add(alias.asname or _PACKAGE)
+    found.update(attr for bound, attr in bare_uses if bound in bare_bindings)
     if path.stem == "__init__":
         # The package's own lazy re-exports (RecoError, app) are not static
         # edges; see _LAZY_PACKAGE_EXPORTS.
@@ -210,13 +217,16 @@ def _find_cycles(graph: dict[str, set[str]]) -> list[tuple[str, ...]]:
     # each back edge once, in sorted order, and visits each node once per
     # start: O(V * (V + E)) worst case, linear in practice on a DAG here.
     cycles: list[tuple[str, ...]] = []
+    # Sorted neighbour lists once per node, shared by every per-start DFS:
+    # the per-start walks re-sorted each node's edges on every entry.
+    ordered = {node: sorted(neighbours) for node, neighbours in graph.items()}
     for start in sorted(graph):
         colour: dict[str, int] = {}  # absent=white, 1=grey (on stack), 2=black (done)
         colour[start] = 1
         # Each stack frame carries its neighbour iterator, so resuming a
-        # node after a child finishes does not re-sort or re-scan its edges.
+        # node after a child finishes does not re-scan its edges.
         stack: list[tuple[str, tuple[str, ...], Iterator[str]]] = [
-            (start, (start,), iter(sorted(graph.get(start, ()))))
+            (start, (start,), iter(ordered.get(start, ())))
         ]
         while stack:
             node, path, neighbours = stack[-1]
@@ -227,7 +237,7 @@ def _find_cycles(graph: dict[str, set[str]]) -> list[tuple[str, ...]]:
                     cycles.append((*path[path.index(nxt) :], nxt))
                 elif state == 0:
                     colour[nxt] = 1
-                    stack.append((nxt, (*path, nxt), iter(sorted(graph.get(nxt, ())))))
+                    stack.append((nxt, (*path, nxt), iter(ordered.get(nxt, ()))))
                     advanced = True
                     break
             if not advanced:
