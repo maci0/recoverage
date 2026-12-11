@@ -1048,6 +1048,7 @@ class TestClientConnectionDeadline:
         finally:
             server.shutdown()
             server.server_close()
+            accept_thread.join(timeout=5)
 
     def test_a_deadline_under_the_heartbeat_does_not_close_a_healthy_stream(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1106,6 +1107,7 @@ class TestClientConnectionDeadline:
             server.server_close()
             # The first /api/events subscriber started the DB watcher; this test owns it.
             api._stop_db_watcher()
+            accept_thread.join(timeout=5)
 
     def test_a_dropped_event_stream_gives_its_slot_back(
         self, monkeypatch: pytest.MonkeyPatch

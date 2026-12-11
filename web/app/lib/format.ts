@@ -335,7 +335,11 @@ function _localeList(locale: string | ReadonlyArray<string>): Array<string> {
 function _pluralRules(locale?: string | ReadonlyArray<string>): Intl.PluralRules {
   const locales: ReadonlyArray<string> | undefined =
     locale === undefined ? undefined : _localeList(locale);
-  const key = locales === undefined ? "" : locales.join(",");
+  // JSON, not a comma join: ["en,US"] and ["en", "US"] join to the same key,
+  // so whichever spelling ran first poisoned the cache for the other — an
+  // invalid tag silently reused the valid list's rules (and `""` collided
+  // with the default-locale arm). `reading` above already keys this way.
+  const key = locales === undefined ? "" : JSON.stringify(locales);
   let rules = _cacheGet(_pluralRulesCache, key);
   if (rules === undefined) {
     rules = new Intl.PluralRules(locales, { type: "cardinal" });
