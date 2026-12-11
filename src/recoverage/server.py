@@ -575,19 +575,63 @@ def is_plain_relative(path: PurePath) -> bool:
     """
     if path.anchor or ".." in path.parts:
         return False
-    win_view = PureWindowsPath(str(path))
+    spelled = str(path)
+    if not spelled:
+        return True
+    # Fast path for the overwhelmingly common plain name: with no backslash
+    # the Windows and POSIX segmentations of *spelled* coincide (both split
+    # only on ``/``), so the two flavour views below can only disagree with
+    # the host verdict through a leading ``/`` (anchor in both) or a drive
+    # colon in the first segment (Windows anchor).  Rejecting those two and
+    # a ``..`` segment — the last already excluded by the host check over
+    # the same ``/`` split — leaves no input on which the views could
+    # answer False, so returning True here is the same answer, byte for
+    # byte, without building either view.  Any name carrying a backslash
+    # still takes the full two-view check below.
+    if "\\" not in spelled and not spelled.startswith("/") and ":" not in spelled.split("/", 1)[0]:
+        return True
+    win_view = PureWindowsPath(spelled)
     if win_view.anchor or ".." in win_view.parts:
         return False
-    posix_view = PurePosixPath(str(path))
+    posix_view = PurePosixPath(spelled)
     return not posix_view.anchor and ".." not in posix_view.parts
+
+
+#: ``(directory, name)`` -> the spelling that exists under *directory*.
+#: A code pane re-probes every segment of every opened file, and the probe
+#: is two ``exists()`` stats plus two NFC/NFD normalizations of the same
+#: names on every request.  The result is a pure function of the tree at
+#: probe time, so it is memoized like the opened-file ETags beside it and
+#: dropped whole by :func:`clear_target_cache` on every rebuild broadcast:
+#: a file created or removed by the rebuild is then re-probed, and an
+#: entry can never answer for a tree the rebuild replaced.  Bounded
+#: oldest-first, because the key is a path an untrusted document supplies.
+_EXISTING_SPELLINGS: dict[tuple[str, str], str] = {}
+_EXISTING_SPELLING_LOCK = threading.Lock()
+_EXISTING_SPELLING_MAX = 512
 
 
 def _existing_spelling(directory: Path, name: str) -> str:
     """*name* under *directory* as the filesystem itself spells it."""
+    key = (str(directory), name)
+    with _EXISTING_SPELLING_LOCK:
+        hit = _EXISTING_SPELLINGS.get(key)
+        if hit is not None:
+            _touch(_EXISTING_SPELLINGS, key)
+            return hit
     try:
         if (directory / name).exists():
-            return name
+            chosen = name
+        else:
+            other = unicodedata.normalize("NFD", name)
+            if other == name:
+                other = unicodedata.normalize("NFC", name)
+            # No combining mark: the same string in both forms, so there is
+            # no other spelling to try.
+            chosen = name if other == name else other if (directory / other).exists() else name
     except OSError as exc:
+        # A failed probe is not memoized: the next caller retries the stat
+        # rather than keeping an answer the filesystem never gave.
         _log.debug(
             "Filesystem spelling probe for %r under %r failed: %s: %s",
             _log_safe(name),
@@ -596,24 +640,10 @@ def _existing_spelling(directory: Path, name: str) -> str:
             _log_safe(str(exc)),
         )
         return name
-    other = unicodedata.normalize("NFD", name)
-    if other == name:
-        other = unicodedata.normalize("NFC", name)
-    if other == name:
-        # No combining mark: the same string in both forms, so there is no
-        # other spelling to try.
-        return name
-    try:
-        return other if (directory / other).exists() else name
-    except OSError as exc:
-        _log.debug(
-            "Filesystem spelling probe for %r under %r failed: %s: %s",
-            _log_safe(other),
-            _log_safe(str(directory)),
-            type(exc).__name__,
-            _log_safe(str(exc)),
-        )
-        return name
+    with _EXISTING_SPELLING_LOCK:
+        _evict_oldest(_EXISTING_SPELLINGS, _EXISTING_SPELLING_MAX)
+        _EXISTING_SPELLINGS[key] = chosen
+    return chosen
 
 
 def match_filesystem_spelling(base: Path, relative: str) -> str:
@@ -2421,6 +2451,8 @@ def clear_target_cache() -> None:
         _RESOLVED_TARGETS_CACHE = None
     with _FUNCTION_STORE_CACHE_LOCK:
         _FUNCTION_STORE_CACHE.clear()
+    with _EXISTING_SPELLING_LOCK:
+        _EXISTING_SPELLINGS.clear()
     with DLL_LOCK:
         DLL_DATA.clear()
         _DLL_STAMPS.clear()
