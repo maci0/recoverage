@@ -208,6 +208,14 @@ def _function_row(entry: dict[str, Any]) -> dict[str, Any]:
     if any(key not in _FUNCTION_KEYS for key in entry):
         raise KeyError(f"unknown function field(s): {sorted(set(entry) - _FUNCTION_KEYS)}")
     row = dict(_FUNCTION_DEFAULTS)
+    # ``size_by_tool``'s default is the one mutable container in the row:
+    # a shallow copy shares the SAME dict with every other row and with
+    # ``_FUNCTION_DEFAULTS`` itself, so a caller enriching one row's
+    # ``size_by_tool`` after the fact pollutes every later row (and, under
+    # concurrent fixture writers, a render racing another writer's
+    # mutation). Copy it unless the entry supplied its own.
+    if "size_by_tool" not in entry:
+        row["size_by_tool"] = {}
     row.update(entry)
     return row
 
