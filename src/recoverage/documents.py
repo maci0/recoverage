@@ -236,6 +236,25 @@ def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Patte
         hit = _RELATIVE_CACHE
         if hit is not None and hit[0] == root and hit[1] == fingerprint:
             return hit[2]
+        # Re-stat under the lock: the fingerprint above was taken before
+        # waiting for it, so a waiter whose root was replaced while it
+        # waited would otherwise build spellings for the NEW directory
+        # (``resolve`` below reads the current one) and file them under
+        # the OLD fingerprint.  That entry can never hit -- the next
+        # call stats the new fingerprint and rebuilds -- so it is pure
+        # thrash, and it leaves the memo holding a fingerprint that
+        # names no directory the patterns were built for.  Filing under
+        # a fresh stat taken here keeps the pair consistent; a
+        # replacement during the build below still leaves the same
+        # one-call window the outer stat always had, and the next call
+        # stats it and rebuilds.
+        try:
+            st = root.stat()
+            fingerprint = (st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
+        except OSError:
+            fingerprint = (0, 0, 0)
+        if hit is not None and hit[0] == root and hit[1] == fingerprint:
+            return hit[2]
         spellings = sorted({str(root), str(root.resolve())}, key=len, reverse=True)
         compiled = tuple(
             (

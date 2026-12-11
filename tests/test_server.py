@@ -10693,6 +10693,95 @@ class TestRelativePatternsMemoSkipsTheResolve:
         assert resolves == 0, "relative_text resolved the root outside the memo"
 
 
+class TestRelativePatternsReStatsUnderTheLock:
+    """A waiter must not file patterns rebuilt for a replaced root under
+    the fingerprint it statted before waiting for the memo lock.
+
+    ``_relative_patterns`` stats the root, then waits for
+    ``_RELATIVE_CACHE_LOCK`` to build. If the root directory is
+    replaced (new inode) while a caller waits, and another caller
+    builds and publishes the new fingerprint first, the waiter's
+    recheck sees its old fingerprint miss and rebuilds -- but
+    ``resolve()`` in the build reads the NEW directory, so filing
+    under the old fingerprint pairs new spellings with a fingerprint
+    no stat of the current root returns: the entry can never hit and
+    every later call rebuilds. This drives that interleaving
+    deterministically: the victim is parked just after its stat, the
+    root is replaced and built by the main thread, and the released
+    victim must publish (or hit) the current fingerprint, never its
+    stale one. Planted fault: dropping the re-stat under the lock
+    files the victim's fingerprint and the hit recheck below misses.
+    """
+
+    def test_a_waiter_whose_root_was_replaced_files_the_current_fingerprint(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+
+        from recoverage import documents
+
+        root = tmp_path / "proj"
+        root.mkdir()
+        monkeypatch.setattr(documents, "_RELATIVE_CACHE", None)
+        parked = threading.Event()
+        release = threading.Event()
+        victim: dict[str, threading.Thread] = {}
+        real_stat = Path.stat
+
+        def parking_stat(self: Path, *args: Any, **kwargs: Any) -> Any:
+            result = real_stat(self, *args, **kwargs)
+            if (
+                self == root
+                and threading.current_thread() is victim.get("thread")
+                and not parked.is_set()
+            ):
+                parked.set()
+                assert release.wait(timeout=10)
+            return result
+
+        def run_victim() -> None:
+            victim["thread"] = threading.current_thread()
+            documents._relative_patterns(root)
+
+        monkeypatch.setattr(Path, "stat", parking_stat)
+        thread = threading.Thread(target=run_victim)
+        victim["thread"] = thread
+        # Read the memo inside the try, before ``undo()`` restores the
+        # ``None`` this test replaced it with: the verdict is on the
+        # entry the victim left, judged against a stat taken after.
+        cached: Any = None
+        current: Any = None
+        hit_current = False
+        try:
+            thread.start()
+            assert parked.wait(timeout=10), "the victim never parked after its stat"
+            # Replace the directory under the parked victim: new inode,
+            # new fingerprint, then build and publish it first.
+            root.rename(tmp_path / "proj-old")
+            root.mkdir()
+            current = documents._relative_patterns(root)
+            release.set()
+            thread.join(timeout=10)
+            assert not thread.is_alive(), "the victim never finished"
+            cached = documents._RELATIVE_CACHE
+            hit_current = documents._relative_patterns(root) is current
+        finally:
+            release.set()
+            monkeypatch.undo()
+        # The victim either hit the main thread's entry or filed its
+        # own under the current stat -- either way the memo's
+        # fingerprint is the one a stat of the root now returns, and
+        # the next call is a hit (same patterns object), not a rebuild
+        # of an entry that could never match.
+        assert cached is not None and cached[0] == root
+        st = root.stat()
+        assert cached[1] == (st.st_ino, st.st_mtime_ns, st.st_ctime_ns), (
+            "the memo files a fingerprint no stat of the current root "
+            "returns, so the entry can never hit"
+        )
+        assert hit_current, "the next call rebuilt an entry that should have hit"
+
+
 def _load_license_inventory() -> Any:
     """`tools/license_inventory.py` as a module, loaded the way the supply-chain
     gate loads it (``_license_inventory_module``), so this file can hold the
