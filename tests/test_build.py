@@ -570,13 +570,16 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
         about the product a reader cannot check from the file name, and the
         default follows the OS rather than the file.
         """
-        mislabelled = [
-            f"{match['path']} is captioned {match['heading']!r} but its ground averages "
-            f"{_png_ground(_ROOT / match['path'])}/255"
+        dark_shots = [
+            match["path"]
             for match in self._CAPTION_RE.finditer(_README_TEXT)
-            if "dark" in match["heading"].lower()
-            and match["path"].lower().endswith(".png")
-            and _png_ground(_ROOT / match["path"]) > self._LIGHT_GROUND
+            if "dark" in match["heading"].lower() and match["path"].lower().endswith(".png")
+        ]
+        assert dark_shots, "no dark-captioned PNG shot was checked; the verdict would be vacuous"
+        mislabelled = [
+            f"{path} is captioned dark but its ground averages {_png_ground(_ROOT / path)}/255"
+            for path in dark_shots
+            if _png_ground(_ROOT / path) > self._LIGHT_GROUND
         ]
         assert not mislabelled, mislabelled
 
@@ -650,7 +653,7 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
                     8,
                     8,
                     3,
-                    b"\x00".join([b"", b"\xff" * 8] * 8),
+                    (b"\x00" + b"\xff" * 8) * 8,
                     extra=chunk(b"PLTE", bytes([0, 0, 0] * 256)),
                 ),
                 0,
@@ -685,6 +688,19 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
             if (got := _png_ground(path)) != expected
         ]
         assert not wrong, wrong
+
+    def test_an_unreadable_capture_refuses_the_verdict(self) -> None:
+        """Ground 0 is a dark ground, so an undecodable shot must not read
+        as one: a truncated or non-PNG capture passed the dark caption and
+        the palette nearest-ground gates alike, deciding a light shot was
+        dark without measuring anything.
+        """
+        for blob in (b"", b"not a png", b"\x89PNG\r\n\x1a\n" + b"\x00" * 30):
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as fh:
+                fh.write(blob)
+                path = Path(fh.name)
+            with pytest.raises(UnreadablePngError):
+                _png_ground(path)
 
     def test_a_light_shot_is_not_captioned_as_the_default(self) -> None:
         """The theme default is the OS preference, not whichever file is
@@ -760,6 +776,10 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
         )
 
 
+class UnreadablePngError(ValueError):
+    """A capture the ground reader cannot decode, so it decides nothing."""
+
+
 def _png_ground(path: Path) -> int:
     """The mean channel of a PNG's top-left 64x64 block, the page chrome.
 
@@ -784,7 +804,9 @@ def _png_ground(path: Path) -> int:
     by pass; read as full rows it likewise read short and returned 0. A
     header naming no pixels, an unknown colour type or bit depth, a
     palette index with no PLTE entry, an unknown filter, or a stream too
-    short for the rows claimed all read as ground 0. The mean is ROUNDED,
+    short for the rows claimed all raise UnreadablePngError: ground 0 is within
+    tolerance of the dark ground, so returning it passed both verdicts for
+    an unreadable shot. The mean is ROUNDED,
     not floored: flooring biases every ground down by up to one step, in
     the same direction as the tolerance, so the tolerance was spent on the
     reader before the shot was judged. The mean runs over the first
@@ -799,7 +821,7 @@ def _png_ground(path: Path) -> int:
     channels_by_type = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
     data = path.read_bytes()
     if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) < 29:
-        return 0
+        raise UnreadablePngError(f"unreadable PNG {path}: verdict refused, not ground 0")
     width, height = struct.unpack(">II", data[16:24])
     bit_depth, colour_type, interlace = data[24], data[25], data[28]
     channels = channels_by_type.get(colour_type, 0)
@@ -811,7 +833,7 @@ def _png_ground(path: Path) -> int:
         or interlace not in (0, 1)
         or (colour_type == 3 and bit_depth == 16)
     ):
-        return 0
+        raise UnreadablePngError(f"unreadable PNG {path}: verdict refused, not ground 0")
     idat = b""
     palette = b""
     offset = 8
@@ -825,10 +847,10 @@ def _png_ground(path: Path) -> int:
         offset += 12 + length
     try:
         raw = zlib.decompress(idat)
-    except zlib.error:
-        return 0
+    except zlib.error as exc:
+        raise UnreadablePngError(f"unreadable PNG {path}: verdict refused, not ground 0") from exc
     if colour_type == 3 and not palette:
-        return 0
+        raise UnreadablePngError(f"unreadable PNG {path}: verdict refused, not ground 0")
     bits_per_pixel = channels * bit_depth
     # The filter byte step is bytes per pixel rounded up: a sub-byte pixel
     # still filters one byte at a time, and a 16-bit channel is two bytes.
@@ -891,10 +913,12 @@ def _png_ground(path: Path) -> int:
                 # holds the remaining rows (one bounds check), then stop.
                 remaining_bytes = (pass_height - row) * (stride + 1)
                 if pos + remaining_bytes > len(raw):
-                    return 0
+                    raise UnreadablePngError(
+                        f"unreadable PNG {path}: verdict refused, not ground 0"
+                    )
                 break
             if pos + stride + 1 > len(raw):
-                return 0
+                raise UnreadablePngError(f"unreadable PNG {path}: verdict refused, not ground 0")
             filter_type = raw[pos]
             line = bytearray(raw[pos + 1 : pos + 1 + stride])
             pos += stride + 1
@@ -920,7 +944,7 @@ def _png_ground(path: Path) -> int:
                         )
                         line[x] = (line[x] + nearest) & 0xFF
             elif filter_type != 0:
-                return 0
+                raise UnreadablePngError(f"unreadable PNG {path}: verdict refused, not ground 0")
             previous = line
             if y_start + row * y_step >= 64:
                 continue
@@ -933,11 +957,13 @@ def _png_ground(path: Path) -> int:
                     break
                 value = first_channel(line, x)
                 if value is None:
-                    return 0
+                    raise UnreadablePngError(
+                        f"unreadable PNG {path}: verdict refused, not ground 0"
+                    )
                 total += value
                 samples += 1
     if samples == 0:
-        return 0
+        raise UnreadablePngError(f"unreadable PNG {path}: no samples in the 64x64 block")
     # Rounded mean, half up, in integers: adding half the divisor before
     # the floor division ``samples`` is non-zero here because the block is
     # non-empty (width and height both passed the guard above).

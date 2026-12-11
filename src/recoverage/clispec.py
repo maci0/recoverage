@@ -73,7 +73,8 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
         "check",
         "Compare coverage with a threshold. Exit 1 prints the verdict document"
         " on stdout and is the same code for a threshold miss and for"
-        " nothing compared.",
+        " nothing compared. Exit 2 is a bad threshold or an unreadable"
+        " coverage document.",
         "read_only",
     ),
     _command(

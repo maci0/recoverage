@@ -132,7 +132,25 @@ def _in_package_imports(path: Path) -> set[str]:
     found: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.ImportFrom):
-            if node.level != 0 or not node.module:
+            if node.level:
+                # A relative import is invisible to the absolute-name rules
+                # below, so `from . import server` in a route module passed
+                # every level and sibling check while importing exactly what
+                # those checks exist to refuse. One dots up means the
+                # package; further dots leave it.
+                if node.level == 1:
+                    if node.module:
+                        # `from .potato import x`: module is "potato", the
+                        # submodule itself. `from .recoverage.potato ...`
+                        # would be a package-prefixed spelling of the same.
+                        head = node.module.split(".")
+                        found.add(head[1] if len(head) >= 2 and head[0] == _PACKAGE else head[0])
+                    else:
+                        found.update(
+                            name.name for name in node.names if name.name not in _PACKAGE_EXPORTS
+                        )
+                continue
+            if not node.module:
                 continue
             head = node.module.split(".")
             if len(head) >= 2 and head[0] == _PACKAGE:
@@ -202,6 +220,15 @@ def _find_cycles(graph: dict[str, set[str]]) -> list[tuple[str, ...]]:
                 colour[node] = 2
                 stack.pop()
     return cycles
+
+
+def test_a_relative_import_is_seen_as_an_edge(tmp_path: Path) -> None:
+    probe = tmp_path / "api.py"
+    probe.write_text(
+        "from . import server\nfrom .potato import _render\nfrom . import __version__\n",
+        encoding="utf-8",
+    )
+    assert _in_package_imports(probe) == {"server", "potato"}
 
 
 def test_every_module_declares_its_level() -> None:
