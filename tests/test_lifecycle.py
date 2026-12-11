@@ -588,6 +588,13 @@ class TestSleepAndTimerFiniteBounds:
         proceed.set()
         canceller.join(5)
         timer.join(5)
+        # Liveness before the outcome lists: a canceller wedged on the
+        # fire lock (never returned) reads ``returned == []`` short of
+        # the verdict below, and a timer still parked reads ``fired``
+        # short of it too — the outcome assertions only decide once
+        # both threads are shown finished, as every sibling here does.
+        assert not canceller.is_alive(), "canceller thread never finished after the callback"
+        assert not timer.is_alive(), "timer never finished after the callback"
         assert returned == ["cancelled"]
         assert fired == ["fired"]
 

@@ -141,6 +141,21 @@ dest_dir="$(dirname -- "${dest}")"
 mkdir -p -- "${dest_dir}"
 LOCK_DIR="${dest_dir}/.rebrew-clone-$(basename -- "${dest}").lock"
 STEAL_LOCK_DIR="${LOCK_DIR}.steal"
+# Bound on the lock-acquire polls below: a live holder is a clone (three
+# attempts with backoff), so an unbounded wait converts a wedged or
+# never-releasing holder into a CI job that burns its whole timeout
+# instead of a refusal naming the lock it could not take. The bound is
+# generous beside a clone's own retries and refuses rather than decides
+# nothing: past it, no verdict about the clone is possible, so exit 1
+# instead of parking forever (review section 4: runs accepted though
+# they never did the work). REBREW_LOCK_TIMEOUT_SECONDS overrides it.
+LOCK_TIMEOUT_SECONDS="${REBREW_LOCK_TIMEOUT_SECONDS:-900}"
+case "${LOCK_TIMEOUT_SECONDS}" in
+  ''|*[!0-9]*)
+    echo "refusing REBREW_LOCK_TIMEOUT_SECONDS=${LOCK_TIMEOUT_SECONDS}: not a non-negative integer" >&2
+    exit 1
+    ;;
+esac
 # Serialize the steal under a second mkdir mutex, held across the whole
 # read-pid / rename-aside / verify / remove-or-restore sequence AND across
 # every `mkdir LOCK_DIR` attempt. The rename-aside claim alone was not
@@ -170,9 +185,18 @@ STEAL_LOCK_DIR="${LOCK_DIR}.steal"
 # steal removes only the still-owned directory. A pid check at the path
 # followed by rm would not: the rm lands on whatever a successor recreated
 # at that path between the two actions.
+lock_waited=0
 while :; do
+  if [ "${lock_waited}" -ge "${LOCK_TIMEOUT_SECONDS}" ]; then
+    echo "refusing to clone ${dest}: timed out after ${LOCK_TIMEOUT_SECONDS}s waiting for the clone lock ${LOCK_DIR} (holder pid: $(cat -- "${LOCK_DIR}/pid" 2>/dev/null || echo unknown)); refusing an unbounded wait that decides nothing" >&2
+    exit 1
+  fi
   # Take the steal mutex (stealing it from a dead holder the same way).
   while ! mkdir -- "${STEAL_LOCK_DIR}" 2>/dev/null; do
+    if [ "${lock_waited}" -ge "${LOCK_TIMEOUT_SECONDS}" ]; then
+      echo "refusing to clone ${dest}: timed out after ${LOCK_TIMEOUT_SECONDS}s waiting for the steal mutex ${STEAL_LOCK_DIR} (holder pid: $(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || echo unknown)); refusing an unbounded wait that decides nothing" >&2
+      exit 1
+    fi
     steal_pid="$(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || true)"
     if [ -n "${steal_pid}" ] && ! kill -0 "${steal_pid}" 2>/dev/null; then
       steal_claim="${STEAL_LOCK_DIR}.dead.$$"
@@ -188,6 +212,7 @@ while :; do
       continue
     fi
     sleep 1
+    lock_waited=$((lock_waited + 1))
   done
   printf '%s\n' "$$" >"${STEAL_LOCK_DIR}/pid"
   if mkdir -- "${LOCK_DIR}" 2>/dev/null; then
@@ -224,6 +249,7 @@ while :; do
   fi
   rm -rf -- "${STEAL_LOCK_DIR}"
   sleep 1
+  lock_waited=$((lock_waited + 1))
 done
 
 # Sweep stages a SIGKILLed holder left behind: no trap can run for it, so its

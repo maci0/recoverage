@@ -1427,9 +1427,8 @@ def test_rendering_paths(url, name, must_contain, must_not_contain):
     html = render_potato_url(url)
     assert html, "render returned empty"
     assert "<html" in html and "<body" in html, "missing HTML structure"
-    ok, err = _test_tidy(html)
-    if ok is False:
-        pytest.fail(f"Tidy error on {name}: {err[:150]}")
+    # The marker/XSS assertions judge the render; they run whether or
+    # not tidy exists, so a missing tidy never takes them down with it.
     assert "style=" not in html
     assert "<script" not in html.lower()
     assert "onclick=" not in html.lower()
@@ -1437,6 +1436,19 @@ def test_rendering_paths(url, name, must_contain, must_not_contain):
         assert marker in html, f"{name}: render is missing {marker!r}"
     for marker in must_not_contain:
         assert marker not in html, f"{name}: render leaked unescaped {marker!r}"
+    ok, err = _test_tidy(html)
+    if ok is None:
+        # A missing HTML Tidy 5 decides nothing: falling through to a
+        # pass reads a run that never checked the markup as a pass
+        # (review section 1/3: a refused counter falling back silently,
+        # a gate with no inconclusive outcome). No CI job installs
+        # tidy, so this arm cannot fail the gate outright without
+        # reddening every unchanged build; it skips loudly instead,
+        # after the render assertions above have judged what they can.
+        # Never a silent pass.
+        pytest.skip(f"html5 tidy not available on {name}: {err}")
+    if ok is False:
+        pytest.fail(f"Tidy error on {name}: {err[:150]}")
 
 
 def _find_cell_idx(target: str, section: str, predicate) -> int | None:
