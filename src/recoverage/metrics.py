@@ -16,6 +16,7 @@ without a rule falls back to its first path segment, and
 
 from __future__ import annotations
 
+import logging
 from collections import deque
 from dataclasses import dataclass, field
 lazy import math
@@ -24,6 +25,10 @@ lazy from heapq import nsmallest
 lazy from typing import Any, Final, Literal
 
 lazy from recoverage import clock
+
+# The package logger, NOT getLogger(__name__): see documents.py. Every module
+# logs on the one "recoverage" logger so the request-id filter reaches them.
+_log = logging.getLogger("recoverage")
 
 #: A request slower than this is counted separately and logged at WARNING.
 #: Above the slowest cold-start read the dashboard makes, far below anything
@@ -112,10 +117,18 @@ def _finite_duration(duration_ms: float) -> float | None:
 
 
 def _quantile(samples: deque[float], fraction: float) -> float:
-    """Quantile of an unsorted window without sorting it."""
+    """Quantile of an unsorted window without sorting it.
+
+    A non-finite *fraction* decides nothing: it returns ``0.0`` (no sample)
+    but warns first, so a broken caller can never silently read as the
+    fastest window in a latency verdict.  The snapshot path never passes
+    one (:data:`P50`/:data:`P95` are the only fractions), so this arm is
+    reachable only from a direct caller.
+    """
     if not samples:
         return 0.0
     if not math.isfinite(fraction):
+        _log.warning("non-finite quantile fraction %r; returning 0.0 (no sample)", fraction)
         return 0.0
     share = min(max(fraction, 0.0), 1.0)
     position = share * (len(samples) - 1) + 0.5
@@ -637,7 +650,10 @@ class CacheStats:
         if name not in CACHE_NAMES:
             # Never admitted: an unregistered name would grow ``_by_cache``
             # for the life of the process, which is the growth the closed
-            # vocabulary above exists to stop.
+            # vocabulary above exists to stop.  But a dropped counter must
+            # announce itself: a typo'd name otherwise vanishes and the
+            # health block reads as a memo that never missed.
+            _log.warning("unregistered cache counter %r dropped (not in CACHE_NAMES)", name)
             return
         with self._lock:
             row = self._by_cache.get(name)
