@@ -53,7 +53,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # uv runs every install, lint and test in this workflow, so an
           # unpinned installer means two runs of one commit can resolve and
@@ -111,7 +111,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # uv runs every install, lint and test in this workflow, so an
           # unpinned installer means two runs of one commit can resolve and
@@ -195,7 +195,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # uv runs every install, lint and test in this workflow, so an
           # unpinned installer means two runs of one commit can resolve and
@@ -257,7 +257,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # uv runs every install, lint and test in this workflow, so an
           # unpinned installer means two runs of one commit can resolve and
@@ -396,7 +396,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # uv runs every install, lint and test in this workflow, so an
           # unpinned installer means two runs of one commit can resolve and
@@ -446,7 +446,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # uv runs every install, lint and test in this workflow, so an
           # unpinned installer means two runs of one commit can resolve and
