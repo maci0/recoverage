@@ -8921,6 +8921,146 @@ class TestCoverageMapGeometryLanes:
             f"geometry harness checked the wrong number: {proc.stdout.strip()!r}"
         )
 
+    def test_every_hit_map_lane_equals_the_scalar_walk_independently(self) -> None:
+        """Every `map` lane, and `rows`/`height` from an independent count.
+
+        The sweep above compares the placement lanes and `cellFirst`, but
+        never the hit `map` the click lane reads, and its `height` check
+        derives the expected rows from `g.rows` itself -- so a
+        `latticeCount` that undercounted rows (short map, height one row
+        off) or a filling walk that filed a dot one row late passed
+        while the counts agreed. It also passes only finite integer
+        lattice inputs, so the narrowing arms (`usableWidth`, the
+        declared-count floor/default, the viewport cell floor) were
+        source-read, not executed, on the values they exist for. This
+        oracle recomputes `cols`/`cell`/`width` from those arms, walks
+        dot by dot for `rows`, `parts` and every hit-map lane (the
+        unwritten partial-last-row tail must stay `-1`, and an empty
+        section's one allocated row must be all `-1`), and derives
+        `height` from its own row count -- never from the shipped
+        geometry. Lanes compare with `Object.is`, `-0` included, after
+        the reference's own `Float32Array` store. Cases cover both
+        viewport floors, fractional/negative/non-finite declared
+        counts and usable widths, the empty section, and a seeded
+        spread over the same inputs.
+        """
+        import shutil
+        import subprocess
+        import tempfile
+
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        pack = (
+            Path(__file__).resolve().parent.parent / "web" / "app" / "grid" / "pack.ts"
+        ).resolve()
+        driver = (
+            "import { layoutSection, packSection } from " + json.dumps(pack.as_uri()) + ";\n"
+            "const PAD = 8, GAP = 2;\n"
+            "function scalars(usable, declared, vw) {\n"
+            "  const uw = Number.isFinite(usable) ? Math.max(0, usable - PAD * 2) : 0;\n"
+            "  const dec = Number.isFinite(declared)"
+            " ? Math.min(Math.floor(declared), 256) : 64;\n"
+            "  const widthCols = Math.min(Math.floor((uw + GAP) / 12), 256);\n"
+            "  const cols = Math.max(1, dec, widthCols);\n"
+            "  const min = Number.isFinite(vw) && vw >= 700 ? 6 : 12;\n"
+            "  const cell = Math.max(min, (uw - GAP * (cols - 1)) / cols);\n"
+            "  return { cols, cell,"
+            " width: PAD * 2 + cols * cell + Math.max(0, cols - 1) * GAP };\n"
+            "}\n"
+            "let checked = 0;\n"
+            "function check(spans, usable, declared, vw) {\n"
+            "  checked += 1;\n"
+            "  const cells = spans.map((s) => ({start: 0, end: s, span: s,"
+            " state: 'none', functions: []}));\n"
+            "  const g = layoutSection(packSection({cells}), usable, declared, vw);\n"
+            "  const want = scalars(usable, declared, vw);\n"
+            "  const fail = (m) => { throw new Error(m + ' ' + JSON.stringify("
+            "{spans, usable, declared, vw, cols: g.cols, cell: g.cell,"
+            " rows: g.rows, mapLen: g.map.length})); };\n"
+            "  if (g.cols !== want.cols) fail('cols');\n"
+            "  if (!Object.is(g.cell, want.cell)) fail('cell');\n"
+            "  if (!Object.is(g.width, want.width)) fail('width');\n"
+            "  let col = 0, row = 0; const dots = [];\n"
+            "  const pCell = [], pX = [], pY = [], pW = [];\n"
+            "  const cellFirst = [], cellRow = [], cellX = [], cellW = [];\n"
+            "  for (let i = 0; i < spans.length; i += 1) {\n"
+            "    let left = Math.min(Math.max(Math.floor(spans[i]), 1), 65535);\n"
+            "    let first = true;\n"
+            "    while (left > 0) {\n"
+            "      const span = Math.min(left, want.cols - col);\n"
+            "      const x = PAD + col * (want.cell + GAP);\n"
+            "      const y = PAD + row * (want.cell + GAP);\n"
+            "      const w = span * want.cell + (span - 1) * GAP;\n"
+            "      if (first) { cellFirst[i] = pCell.length; cellRow[i] = row;\n"
+            "        cellX[i] = Math.fround(x); cellW[i] = Math.fround(w);"
+            " first = false; }\n"
+            "      pCell.push(i); pX.push(Math.fround(x));"
+            " pY.push(Math.fround(y)); pW.push(Math.fround(w));\n"
+            "      for (let k = 0; k < span; k += 1)"
+            " dots.push([row * want.cols + col + k, i]);\n"
+            "      left -= span; col += span;\n"
+            "      if (col >= want.cols) { col = 0; row += 1; }\n"
+            "    }\n"
+            "  }\n"
+            "  const expRows = spans.length === 0 ? 0 : row + (col > 0 ? 1 : 0);\n"
+            "  if (g.rows !== expRows) fail('rows');\n"
+            "  if (g.parts !== pCell.length) fail('parts');\n"
+            "  const wantH = PAD * 2 + expRows * want.cell"
+            " + Math.max(0, expRows - 1) * GAP;\n"
+            "  if (!Object.is(g.height, wantH)) fail('height');\n"
+            "  const expMap = new Array(Math.max(1, expRows) * want.cols).fill(-1);\n"
+            "  for (const [dot, ci] of dots) expMap[dot] = ci;\n"
+            "  if (g.map.length !== expMap.length) fail('map-length');\n"
+            "  for (let k = 0; k < expMap.length; k += 1)"
+            " if (!Object.is(g.map[k], expMap[k])) fail('map@' + k);\n"
+            "  const lanes = [['pCell', g.pCell, pCell], ['pX', g.pX, pX],"
+            " ['pY', g.pY, pY], ['pW', g.pW, pW],"
+            " ['cellFirst', g.cellFirst, cellFirst], ['cellRow', g.cellRow, cellRow],"
+            " ['cellX', g.cellX, cellX], ['cellW', g.cellW, cellW]];\n"
+            "  for (const [name, got, exp] of lanes) {\n"
+            "    if (got.length !== exp.length) fail(name + '-length');\n"
+            "    for (let k = 0; k < exp.length; k += 1)"
+            " if (!Object.is(got[k], exp[k])) fail(name + '@' + k);\n"
+            "  }\n"
+            "}\n"
+            "check([1], 0, 1, 700);\n"
+            "check([1], 0, 1, 699);\n"
+            "check([3, 1, 4], 0, 1, 700);\n"
+            "check([200, 200], 333, 3, 1024);\n"
+            "check([], 500, 64, 1024);\n"
+            "check([10, 10], NaN, 2.9, NaN);\n"
+            "check([10, 10], Infinity, Infinity, Infinity);\n"
+            "check([10, 10], -Infinity, NaN, -Infinity);\n"
+            "check([5], 20, -2.9, 1024);\n"
+            "check([7, 7, 7], 19, 0.9, 699);\n"
+            "let seed = 67890;\n"
+            "const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648;"
+            " return seed / 2147483648; };\n"
+            "for (let t = 0; t < 120; t += 1) {\n"
+            "  const n = Math.floor(rnd() * 24);\n"
+            "  const spans = Array.from({length: n}, () =>"
+            " rnd() < 0.08 ? 65535 : Math.floor(rnd() * 200));\n"
+            "  check(spans, [0, 20, 700, 5000, NaN, Infinity][Math.floor(rnd() * 6)],"
+            " [1, 2, 3, 64, 256, 2.9, NaN, Infinity, -1][Math.floor(rnd() * 9)],"
+            " [699, 700, 1024, NaN][Math.floor(rnd() * 4)]);\n"
+            "}\n"
+            "console.log('cases=' + checked);\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "geometry_map_lanes.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+            )
+        assert proc.returncode == 0, (
+            f"geometry map-lane harness failed: {proc.stdout} {proc.stderr}"
+        )
+        # 10 named checks + 120 seeded = 130 calls, counted at entry.
+        assert proc.stdout.strip() == "cases=130", (
+            f"geometry map harness checked the wrong number: {proc.stdout.strip()!r}"
+        )
+
 
 class TestOpsConcurrentSchemaCache:
     """Concurrent cold ``parse_request`` calls build the schema once.
