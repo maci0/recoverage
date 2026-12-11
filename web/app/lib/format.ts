@@ -232,14 +232,45 @@ export function count(amount: number): string {
  * be, and `format` does not mutate the formatter, so the memo changes no
  * output. The Data Inspector renders `reading` per byte-cell, so a cell
  * dump paid a fresh format object per float. The explicit-locale form is
- * cached per locale spelling: only a handful are ever asked for, and a new
- * locale is one Map entry.
+ * cached per locale spelling, bounded by `_FORMAT_CACHE_MAX`: an unbounded
+ * Map keyed on a caller-supplied locale string grows one expensive
+ * formatter per distinct spelling for the life of the page, and a caller
+ * that enumerates spellings (a language switcher iterating what the browser
+ * offers, a test driving thousands) leaks them all. Eviction is
+ * least-recently-used: a hit refreshes the entry, so the locales a reader
+ * actually uses stay resident and only spellings never repeated fall out.
+ * The bound is 32, far above the handful a real switcher names and far below
+ * anything that pressures the heap.
  */
 const READING_FORMAT = new Intl.NumberFormat(undefined, {
   useGrouping: false,
   maximumFractionDigits: 20,
 });
+const _FORMAT_CACHE_MAX = 32;
 const READING_FORMATS = new Map<string, Intl.NumberFormat>();
+
+/** Insert `entry` under `key`, evicting the least-recently-used entry past the bound. */
+function _cachePut<K, V>(cache: Map<K, V>, key: K, entry: V): void {
+  cache.delete(key);
+  cache.set(key, entry);
+  while (cache.size > _FORMAT_CACHE_MAX) {
+    const oldest = cache.keys().next();
+    if (oldest.done) {
+      break;
+    }
+    cache.delete(oldest.value);
+  }
+}
+
+/** Read `key`, refreshing its recency on a hit so eviction drops the unused. */
+function _cacheGet<K, V>(cache: Map<K, V>, key: K): V | undefined {
+  const entry = cache.get(key);
+  if (entry !== undefined) {
+    cache.delete(key);
+    cache.set(key, entry);
+  }
+  return entry;
+}
 
 export function reading(measurement: number, locale?: string | ReadonlyArray<string>): string {
   if (locale === undefined) {
@@ -253,13 +284,13 @@ export function reading(measurement: number, locale?: string | ReadonlyArray<str
   // takes without a second spelling of the guard.
   const locales = _localeList(locale);
   const key = locales.join("\u0001");
-  let format = READING_FORMATS.get(key);
+  let format = _cacheGet(READING_FORMATS, key);
   if (format === undefined) {
     format = new Intl.NumberFormat(locales, {
       useGrouping: false,
       maximumFractionDigits: 20,
     });
-    READING_FORMATS.set(key, format);
+    _cachePut(READING_FORMATS, key, format);
   }
   return format.format(measurement);
 }
@@ -298,10 +329,10 @@ function _pluralRules(locale?: string | ReadonlyArray<string>): Intl.PluralRules
   const locales: ReadonlyArray<string> | undefined =
     locale === undefined ? undefined : _localeList(locale);
   const key = locales === undefined ? "" : locales.join(",");
-  let rules = _pluralRulesCache.get(key);
+  let rules = _cacheGet(_pluralRulesCache, key);
   if (rules === undefined) {
     rules = new Intl.PluralRules(locales, { type: "cardinal" });
-    _pluralRulesCache.set(key, rules);
+    _cachePut(_pluralRulesCache, key, rules);
   }
   return rules;
 }

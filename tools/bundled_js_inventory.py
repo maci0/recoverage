@@ -39,6 +39,7 @@ lazy import datetime as dt
 lazy import json
 lazy import os
 lazy import sys
+lazy import tempfile
 
 _COMMENT_LINE = re.compile(r"^\s*//.*$", flags=re.MULTILINE)
 _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
@@ -422,7 +423,26 @@ def main(argv: list[str] | None = None) -> int:
             # LF by construction, and this file is uploaded as a diffable CI
             # artifact, so the bytes a Windows run writes must match the ones a
             # Linux run does.
-            args.output.write_text(body, encoding="utf-8", newline="")
+            #
+            # Written to a sibling temp file, fsynced, then renamed over the
+            # target: an in-place write_text truncates the output first, so a
+            # crash or a second concurrent run mid-write leaves a truncated
+            # SBOM with no rollback, where the rename leaves either the whole
+            # old file or the whole new one. The temp file sits in the same
+            # directory so the rename never crosses filesystems, mirroring
+            # tools/gen_full_fold.py's rewrite of format.ts.
+            handle, tmp_name = tempfile.mkstemp(
+                dir=args.output.parent, prefix=".inventory.", suffix=".tmp"
+            )
+            try:
+                with os.fdopen(handle, "w", encoding="utf-8", newline="") as tmp:
+                    tmp.write(body)
+                    tmp.flush()
+                    os.fsync(tmp.fileno())
+                Path(tmp_name).replace(args.output)
+            except BaseException:
+                Path(tmp_name).unlink(missing_ok=True)
+                raise
         except OSError as exc:
             print(
                 f"cannot write the inventory to {args.output} ({exc.strerror or exc})",

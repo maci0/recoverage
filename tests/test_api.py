@@ -8653,3 +8653,98 @@ class TestOpsConcurrentSchemaCache:
 
         assert failures == []
         assert builds == 1
+
+
+class TestSpaLocaleCachesAreBounded:
+    """The per-locale formatter caches in format.ts must not grow without bound."""
+
+    def test_locale_caches_evict_and_still_render_exactly(self) -> None:
+        import shutil
+        import subprocess
+        import tempfile
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        fmt = (
+            Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
+        ).resolve()
+        source = fmt.read_text(encoding="utf-8")
+        assert "_FORMAT_CACHE_MAX" in source
+        assert "_cachePut(READING_FORMATS" in source
+        assert "_cachePut(_pluralRulesCache" in source
+        assert "READING_FORMATS.set(key, format)" not in source
+        assert "_pluralRulesCache.set(key, rules)" not in source
+        lines = [
+            "import { reading, plural } from " + json.dumps(fmt.as_uri()) + ";",
+            "const tag = (i) => 'en-' + String(i).padStart(4, '0');",
+            "const opts = { one: 'one-form', other: 'other-form' };",
+            "for (let i = 0; i < 500; i += 1) {",
+            "  if (reading(1234567.5, tag(i)) !== '1234567.5') process.exit(1);",
+            "  if (plural(2, opts, tag(i)) !== 'other-form') process.exit(1);",
+            "}",
+            "if (reading(0.5, tag(0)) !== '0.5') process.exit(1);",
+            "if (plural(1, opts, tag(499)) !== 'one-form') process.exit(1);",
+            "console.log('ok');",
+        ]
+        driver = "\n".join(lines) + "\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "localecache.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+            )
+        assert proc.returncode == 0, f"locale cache harness failed: {proc.stdout} {proc.stderr}"
+
+
+class TestBundledInventoryAtomicWrite:
+    """--output replaces the SBOM atomically, never truncating it in place."""
+
+    def test_concurrent_writes_leave_a_complete_inventory(self, tmp_path: Path) -> None:
+        import importlib.util
+
+        path = Path(__file__).resolve().parent.parent / "tools" / "bundled_js_inventory.py"
+        spec = importlib.util.spec_from_file_location("bundled_js_inventory_atomic", path)
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        out = tmp_path / "sbom.txt"
+        results: list[int] = []
+        start = threading.Barrier(4, timeout=10)
+
+        def write_one() -> None:
+            start.wait()
+            results.append(module.main(["--output", str(out)]))
+
+        workers = [threading.Thread(target=write_one) for _ in range(4)]
+        for worker in workers:
+            worker.start()
+        for worker in workers:
+            worker.join(timeout=30)
+            assert not worker.is_alive()
+        assert results == [0, 0, 0, 0]
+        assert out.read_text(encoding="utf-8") == module.render(module.resolve())
+        leftovers = [p for p in tmp_path.iterdir() if p.name.startswith(".inventory.")]
+        assert not leftovers, "a temp file outlived its rename"
+
+    def test_a_failed_write_leaves_the_previous_inventory_intact(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import importlib.util
+
+        path = Path(__file__).resolve().parent.parent / "tools" / "bundled_js_inventory.py"
+        spec = importlib.util.spec_from_file_location("bundled_js_inventory_atomic2", path)
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        out = tmp_path / "sbom.txt"
+        out.write_text("previous complete inventory\n", encoding="utf-8")
+
+        def refuse_fsync(_fd: int) -> None:
+            raise OSError(28, "No space left on device")
+
+        monkeypatch.setattr(module.os, "fsync", refuse_fsync)
+        assert module.main(["--output", str(out)]) == 1
+        assert out.read_text(encoding="utf-8") == "previous complete inventory\n"
+        leftovers = [p for p in tmp_path.iterdir() if p.name.startswith(".inventory.")]
+        assert not leftovers, "a failed write left its temp behind"
