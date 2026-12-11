@@ -505,14 +505,20 @@ class TestLongDescriptionLinksResolveWhereItIsRendered:
         and the URL does not.
         """
         text = _README_TEXT
+        matched = 0
         for match in self._TARGET_RE.finditer(text):
             target = match["target"]
             for prefix in (self._REPO_BLOB, self._REPO_RAW):
                 if target.startswith(prefix):
                     path = target.removeprefix(prefix).split("#", 1)[0]
+                    matched += 1
                     assert (_ROOT / path).is_file(), (
                         f"{target} names a file this commit does not have"
                     )
+        # A target spelling `_TARGET_RE` stops matching would pass the loop
+        # above without checking anything: pin that the README still links
+        # repository files, so the check cannot go vacuous silently.
+        assert matched >= 1, "README.md links no repository file; this check is vacuous"
 
 
 #: How far a shot's mean chrome channel may sit from the nearest brand ground

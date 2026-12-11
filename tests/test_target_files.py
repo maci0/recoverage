@@ -281,8 +281,13 @@ class TestTargetFileRoutes:
         (root / "rebrew-project.toml").unlink()
         (root / "binaries/loop.exe").symlink_to("loop.exe")
         write_coverage(root / "exports", "game", {}, paths={"originalDll": "/binaries/loop.exe"})
-        status, _, _ = wsgi_get("/files/game/binary")
-        assert status.startswith("404")
+        status, _headers, _body = wsgi_get("/files/game/binary")
+        # A looped binary is "no binary to serve", the same 404 as a
+        # missing one — and crucially not a 500 from the resolver chasing
+        # the link. The status is the whole contract here: this refusal
+        # rides bottle's HTML error page, not the JSON envelope, so
+        # asserting a `code` would pin a surface this route does not use.
+        assert status.startswith("404"), status
 
     def test_source_is_inert_compressed_and_revalidated(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

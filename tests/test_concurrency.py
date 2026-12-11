@@ -1328,19 +1328,37 @@ class TestListenFamilySingleFlight:
 
         calls = 0
         calls_lock = threading.Lock()
+        # Gate the owner's resolution on the herd having piled up behind
+        # it, instead of a fixed sleep: under load the last threads may
+        # not reach `listen_family` within 50 ms, and each latecomer then
+        # reads the memo instead of waiting — passing for the wrong reason
+        # and never exercising the waiter path this test exists for. The
+        # owner blocks until every worker has entered, so the herd is
+        # provably waiting on the in-flight event before it resolves.
+        entered = 0
+        entered_lock = threading.Lock()
+        all_entered = threading.Event()
 
         def slow_decided(_host: str) -> tuple[socket.AddressFamily, bool]:
             nonlocal calls
             with calls_lock:
                 calls += 1
-            time.sleep(0.05)
+            assert all_entered.wait(timeout=30), "the herd never gathered behind the owner"
             return socket.AF_INET6, True
+
+        def herd_worker(_index: int) -> None:
+            nonlocal entered
+            with entered_lock:
+                entered += 1
+                if entered == WORKERS:
+                    all_entered.set()
+            _discard(devserver.listen_family("herd-host.invalid"))
 
         monkeypatch.setattr(devserver, "_listen_family", slow_decided)
         devserver._LISTEN_FAMILY_MEMO.clear()
         devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
         try:
-            _in_parallel(lambda _i: _discard(devserver.listen_family("herd-host.invalid")))
+            _in_parallel(herd_worker)
             assert calls == 1, f"the herd resolved one host {calls} times"
             assert devserver.listen_family("herd-host.invalid") is socket.AF_INET6
             assert calls == 1, "a decided answer was re-resolved"

@@ -3301,6 +3301,43 @@ class TestBinaryIsPartOfTheCacheKey:
         assert "nop" in handed_over
         assert handed_over == plain
 
+    def test_clear_derived_caches_resets_the_dll_fingerprint(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """The rebuild broadcast must re-adopt the next project's config.
+
+        `_clear_derived_caches` emptied `DLL_DATA` but left
+        `_DLL_CONFIG_MTIME` naming the previous project, so the next
+        `load_dll` read the mismatch as a herd straddling a rebuild and
+        handed back its bytes uncached without ever adopting the new
+        fingerprint — a re-pointed project served the pre-edit binary
+        indefinitely (the order-dependent suite failure this pins:
+        `test_target_files` before the asm slice tests answering 422).
+        """
+        import recoverage.api
+        import recoverage.server as srv
+
+        key = "__dll_fingerprint_reset_target__"
+        path = self._binary(tmp_path, monkeypatch, key)
+        path.write_bytes(b"MZ-generation-one")
+        try:
+            assert srv.load_dll(key) == b"MZ-generation-one"
+            assert srv._DLL_CONFIG_MTIME is not None
+            recoverage.api._clear_derived_caches()
+            assert srv._DLL_CONFIG_MTIME is None, (
+                "the broadcast left the previous project's fingerprint adopted, "
+                "so the next load is refused caching as a straddling herd"
+            )
+            # And the next load adopts the new generation and caches again:
+            # a second read must be a memo hit, not another uncached load.
+            assert srv.load_dll(key) == b"MZ-generation-one"
+            assert srv._DLL_CONFIG_MTIME is not None
+        finally:
+            with srv.DLL_LOCK:
+                srv.DLL_DATA.pop(key, None)
+                srv._DLL_STAMPS.pop(key, None)
+            recoverage.api._clear_derived_caches()
+
 
 class TestGetDisassemblyNoNegativeCache:
     """get_disassembly must not memoize the "" result of a DLL-load failure.

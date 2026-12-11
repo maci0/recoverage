@@ -31,6 +31,7 @@ lazy from rebrew.workspace import VA_MAX, parse_va_candidates
 
 from recoverage import server as _server
 from recoverage.server import (
+    _DLL_STAMPS,
     CACHE_NO_STORE,
     CACHE_REVALIDATE,
     DLL_DATA,
@@ -165,9 +166,18 @@ def _clear_derived_caches() -> None:
     for invalidate in invalidators:
         invalidate()
     # Disassembly/DLL bytes reflect the original binary and section layout,
-    # both of which change with a rebuild.
+    # both of which change with a rebuild. The stamps go with the bytes:
+    # a rebuild that re-points a target at a binary whose stamp happens to
+    # match an entry here would otherwise pair new bytes with the old
+    # stamp (and vice versa) across the clear. The fingerprint goes too:
+    # leaving it set makes the next `load_dll` read the mismatch as a herd
+    # straddling a rebuild and hand back its bytes uncached without ever
+    # adopting the new generation — so a re-pointed project would serve
+    # the pre-edit binary forever while the memo stays empty.
     with DLL_LOCK:
         DLL_DATA.clear()
+        _DLL_STAMPS.clear()
+        _server._DLL_CONFIG_MTIME = None
     clear_disassembly_cache()
 
 

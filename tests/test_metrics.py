@@ -1309,8 +1309,15 @@ class TestProcessGrowthIsBounded:
                 # Closed over the project config: the map must be emptied when
                 # that config changes, or an entry outlives the configuration
                 # that authorised it. `server._clear_derived_caches` is the
-                # `config_fingerprint` arm that does it.
-                assert re.search(rf"{re.escape(attr)}\.clear\(", source), (
+                # `config_fingerprint` arm that does it; in practice the
+                # broadcast lives in `api`, which clears the alias it
+                # imported, so either module's clear satisfies the row.
+                broadcast_source = ""
+                if module_name == "recoverage.server":
+                    broadcast_source = self._source(importlib.import_module("recoverage.api")) or ""
+                assert re.search(rf"{re.escape(attr)}\.clear\(", source) or re.search(
+                    rf"{re.escape(attr)}\.clear\(", broadcast_source
+                ), (
                     f"{qualified} is bounded by a key space the project config "
                     f"closes, but {module_name} never empties it: a removed "
                     f"target's bytes outlive the config that named them"

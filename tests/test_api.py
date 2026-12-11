@@ -3897,7 +3897,22 @@ class TestErrorResponseShape:
     def _check(
         self, status: str, headers: dict[str, str], body: bytes, expected_code: str
     ) -> dict[str, Any]:
-        assert status.startswith(("4", "5"))
+        # Pin the status to the code's own number, not merely to the 4xx/5xx
+        # family: a `bad_request` answered as 500 (or a `db_unavailable` as
+        # 404) satisfies the family check and the envelope below while
+        # breaking every client that keys off the status. The code->status
+        # map is the contract `_json_err` publishes; restate it here.
+        expected_status = {
+            "bad_request": "400",
+            "forbidden": "403",
+            "not_found": "404",
+            "rate_limited": "429",
+            "not_implemented": "501",
+            "db_unavailable": "503",
+        }[expected_code]
+        assert status.startswith(expected_status), (
+            f"{expected_code!r} envelope answered {status}, expected {expected_status}"
+        )
         data = json.loads(decode_body(body, headers))
         assert set(data) >= {"error", "code", "detail"}
         assert data["code"] == expected_code
