@@ -418,11 +418,19 @@ def created() -> str:
     # digit limit (4300 by default) however many zeros lead it, so a
     # padded spelling of an in-range stamp ("0"*5000 + "1700000000")
     # was refused as "not a Unix timestamp" while the request-path
-    # parse of the same number accepted it.  The sign stays.
-    digits = raw.lstrip("+-").lstrip("0") or "0"
-    text = f"-{digits}" if raw[:1] == "-" else digits
+    # parse of the same number accepted it.  The sign stays. Zero
+    # padding is not significant digits, so strip it after the sign;
+    # an empty stamp goes through int("") into the wall-clock
+    # fallback below, and a stamp still past the limit raises into
+    # the refusal there as before.
+    epoch_text = raw
+    if epoch_text[:1] in ("-", "+"):
+        epoch_digits = epoch_text[1:].lstrip("0")
+        epoch_text = epoch_text[0] + epoch_digits if epoch_digits else "0"
+    elif epoch_text:
+        epoch_text = epoch_text.lstrip("0") or "0"
     try:
-        stamp = int(text) if raw else 0
+        stamp = int(epoch_text)
     except ValueError:
         # More significant digits than CPython's int() accepts: the
         # same refusal as a stamp that is not a number.

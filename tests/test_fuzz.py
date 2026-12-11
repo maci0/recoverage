@@ -7145,6 +7145,112 @@ class TestReportNumericEdges:
         assert verdict.status == "FAIL"
         assert verdict.human == "coverage 0.00% < 5e-324%", verdict.human
 
+    def test_a_non_terminating_threshold_spells_at_2dp_instead_of_hanging(self) -> None:
+        """``Fraction(1, 300)`` never divides a power of ten.
+
+        The >20-place scientific arm grew ``power`` until the denominator
+        divided it, which a denominator carrying a prime factor other
+        than 2/5 never does: the loop ran forever on a direct call.
+        ``_threshold_rational`` only shapes terminating thresholds (an
+        int, a Decimal, a float repr), so no typed gate input reached
+        it, but the helper's own contract is any Fraction: the 2dp
+        spelling stands in for a non-terminating one, as it does past
+        twenty places.
+        """
+        from fractions import Fraction
+
+        assert reporting._threshold_text(Fraction(1, 300)) == ("0.00", 2)
+        assert reporting._threshold_text(Fraction(1, 3)) == ("0.33", 2)
+        # The terminating subnormal arm is unchanged.
+        threshold = reporting._threshold_rational(5e-324)
+        assert threshold is not None
+        assert reporting._threshold_text(threshold) == ("5e-324", 2)
+
+    def test_count_cells_fold_a_hostile_count_like_the_verified_arm(self) -> None:
+        """Markdown and CSV never spell ``nan`` counts or crash on text ones.
+
+        The percent cells folded a non-finite or text figure to 0.0, but
+        the count cells formatted the raw value: ``nan`` printed
+        ``nan B``, a string size raised ``ValueError`` out of the ``:,``
+        format, and ``True`` printed as ``1``.  Both surfaces fold every
+        count through ``_byte_count`` now, like the verified arm already
+        did, so a count that is not an exact byte count reads as the
+        missing-key 0 and a finite int is unchanged.
+        """
+
+        def row(value: Any) -> tuple[str, list[str]]:
+            sec: dict[str, Any] = {
+                "size_bytes": value,
+                "total_cells": value,
+                "exact": value,
+                "reloc": value,
+                "near_match": value,
+                "stub": value,
+                "coverage_pct": 50.0,
+            }
+            stats = [{"target": "T", "sections": {".text": sec}}]
+            md = next(
+                line for line in reporting.markdown_lines(stats) if line.startswith("| .text")
+            )
+            cells = list(csv.reader(io.StringIO(reporting.csv_text(stats))))[-1]
+            return md, cells
+
+        for hostile in (float("nan"), float("inf"), "50", None, True, 50.9):
+            md, cells = row(hostile)
+            assert md == "| .text | 0 B | 0 | 0 | 0 | 0 | 0 | 50.0% |", (hostile, md)
+            assert cells[2:] == ["0", "0", "0", "0", "0", "0", "50.0"], (hostile, cells)
+        md, cells = row(100)
+        assert md == "| .text | 100 B | 100 | 100 | 100 | 100 | 100 | 50.0% |", md
+        assert cells[2:] == ["100", "100", "100", "100", "100", "100", "50.0"], cells
+
+    def test_a_zero_padded_env_integer_past_the_int_limit_parses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Leading zeros are padding, not digits the value carries.
+
+        ``int()`` refuses a run past its conversion limit however many
+        zeros lead it, so ``config._as_int`` refused a zero-padded
+        small value that ``parse_ascii_int`` (the request spelling of
+        the same floor) accepts: one number, two answers per surface.
+        The padding is stripped after the sign, and a value still past
+        the limit is refused as before.
+        """
+        assert config._as_int("RECOVERAGE_PORT", "0" * 5000 + "8001") == 8001
+        assert config._as_int("RECOVERAGE_PORT", "-" + "0" * 5000 + "1") == -1
+        assert config._as_int("RECOVERAGE_PORT", "0" * 5000) == 0
+        assert config._as_int("RECOVERAGE_PORT", "+" + "0" * 5000 + "7") == 7
+        with pytest.raises(config.ConfigError, match="RECOVERAGE_PORT"):
+            config._as_int("RECOVERAGE_PORT", "9" * 5000)
+        monkeypatch.setenv("RECOVERAGE_PORT", "0" * 5000 + "8001")
+        assert config.port() == 8001
+
+    def test_a_zero_padded_epoch_stamp_past_the_int_limit_parses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The SPDX stamp strips zero padding the same way.
+
+        ``tools/bundled_js_inventory.created`` refused
+        ``SOURCE_DATE_EPOCH=000...1700000000`` (past the conversion
+        limit in zeros) where the unpadded stamp parses, and a sign-only
+        all-zero stamp raised instead of reading as the epoch.  Padding
+        is stripped after the sign; a stamp still past the limit keeps
+        the not-a-timestamp refusal.
+        """
+        import importlib.util
+
+        path = Path(__file__).resolve().parent.parent / "tools" / "bundled_js_inventory.py"
+        spec = importlib.util.spec_from_file_location("bundled_js_inventory_epoch", path)
+        assert spec and spec.loader, "tools/bundled_js_inventory.py is not importable"
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        monkeypatch.setenv("SOURCE_DATE_EPOCH", "0" * 5000 + "1700000000")
+        assert module.created() == "2023-11-14T22:13:20Z"
+        monkeypatch.setenv("SOURCE_DATE_EPOCH", "-" + "0" * 5000)
+        assert module.created() == "1970-01-01T00:00:00Z"
+        monkeypatch.setenv("SOURCE_DATE_EPOCH", "9" * 5000)
+        with pytest.raises(module.InventoryError, match="not a Unix timestamp"):
+            module.created()
+
 
 class TestExactRationalCountsAndThresholds:
     """A Fraction/Decimal the exact arms already fold must not read as nothing.

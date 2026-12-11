@@ -518,6 +518,21 @@ def markdown_lines(stats: Iterable[Mapping[str, Any]]) -> Iterator[str]:
         yield _MD_SEPARATOR_VERIFIED if with_verified else _MD_SEPARATOR
         for sec_name, sec in data["sections"].items():
             size, cells, exact, reloc, near_match, stub, coverage_pct = section_row(sec)
+            # Fold every count through ``_byte_count`` like the verified arm
+            # below: a hostile stats dict handed straight to this module
+            # (the fuzz campaign's ``_report_stats``) carried ``nan``/``inf``
+            # spellings into ``nan B``/``inf B`` cells no parser reads as a
+            # number, a string or None raised out of the ``:,`` format, and
+            # ``True`` printed as ``1``.  A count that is not an exact byte
+            # count reads as 0, the missing-key answer ``section_row``
+            # already gives; every finite int a real section carries is
+            # unchanged.
+            size = _byte_count(size) or 0
+            cells = _byte_count(cells) or 0
+            exact = _byte_count(exact) or 0
+            reloc = _byte_count(reloc) or 0
+            near_match = _byte_count(near_match) or 0
+            stub = _byte_count(stub) or 0
             line = (
                 f"| {md_safe(sec_name)}"
                 f" | {size:,} B | {cells:,}"
@@ -581,6 +596,13 @@ def csv_text(stats: Iterable[Mapping[str, Any]]) -> str:
             # as a number.  A finite figure at 2dp (every ``coverage_pct``
             # product) is unchanged by the floor.
             row[-1] = _floor2(row[-1])
+            # The count cells fold through ``_byte_count`` like Markdown
+            # and the verified arm below: a raw ``nan``/``inf``/``True``/
+            # fractional/string count reached the file as a token no
+            # numeric parser takes back, beside a percent cell this same
+            # function already folds.  Finite ints are unchanged.
+            for index in range(2, len(row) - 1):
+                row[index] = _byte_count(row[index]) or 0
             if with_verified:
                 # The Markdown arm collapses a non-int verified count to
                 # 0 through ``_byte_count``; the raw value here wrote
@@ -761,6 +783,20 @@ def _threshold_text(threshold: Fraction) -> tuple[str, int | None]:
                 # place this arm's loop was seeking).  The reduced
                 # numerator alone shortens the mantissa
                 # (``3.238327648331624e-26``): 3/2*10**25 reduced.
+                # A denominator carrying a prime factor other than 2/5
+                # (``Fraction(1, 3)``) never divides a power of ten, so
+                # that loop never ends: the 2dp spelling stands in for
+                # it, as it does past twenty places above.  Every
+                # threshold ``_threshold_rational`` shapes (an int, a
+                # Decimal, a float's repr) terminates, so this is the
+                # guard for a direct caller, not a reachable gate input.
+                reduced = denominator
+                while reduced % 2 == 0:
+                    reduced //= 2
+                while reduced % 5 == 0:
+                    reduced //= 5
+                if reduced != 1:
+                    return f"{sign}{cents // 100}.{cents % 100:02d}", 2
                 scaled_digits = numerator
                 places = 0
                 power = 1

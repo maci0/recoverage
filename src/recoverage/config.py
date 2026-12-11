@@ -435,7 +435,10 @@ def _as_int(name: str, raw: str) -> int:
     # a padded spelling of an in-range value ("0"*5000 + "8001") was
     # refused as "not an integer" while ``parse_ascii_int`` on the
     # request path accepted the same number.  ``str.strip`` above
-    # already removed surrounding whitespace; the sign stays.
+    # already removed surrounding whitespace; the sign stays. Leading
+    # zeros are padding, not significant digits, so strip the padding
+    # after the sign and both surfaces agree on one number; a value
+    # still past the limit raises there and is refused as before.
     sign, digits = strip_sign(text)
     digits = digits.lstrip("0") or "0"
     try:
