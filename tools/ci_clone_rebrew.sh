@@ -59,14 +59,38 @@ STEAL_HELD=0
 # paths that happened to spell the removal out: a leaked stage beside dest is
 # a half-cloned tree the next run's lock cannot tell from a live attempt's.
 STAGE_DIR=""
+# Restore a claimed lock directory to its path, or drop the claim.
+# `mkdir` is the absence test: it succeeds only while the path is absent, so
+# a holder that recreated the lock makes it fail atomically and the claim is
+# dropped -- never `mv`'d onto the recreated path, which would nest this
+# claim inside the live holder's lock and leave the path naming a directory
+# whose pid file is the claim's. The check-then-mv spelling (`[ ! -e path ]`
+# then `mv claim path`) reopened exactly that window between the check and
+# the move, for a releaser that by design runs without the steal mutex. The
+# placeholder this mkdir leaves needs only the pid file moved into it: the
+# lock directories here hold nothing else, and a waiter that finds the path
+# with no pid yet reads it as a live acquirer mid-flight, never a steal.
+restore_lock() {
+  local lock_path="$1"
+  local claim="$2"
+  if mkdir -- "${lock_path}" 2>/dev/null; then
+    if mv -- "${claim}/pid" "${lock_path}/pid" 2>/dev/null && rmdir -- "${claim}" 2>/dev/null; then
+      return 0
+    fi
+    rm -rf -- "${lock_path}" "${claim}"
+    return 0
+  fi
+  rm -rf -- "${claim}"
+}
 # Release one lock/mutex directory this process holds, by atomic rename-aside.
 # Takes the directory path; the caller clears its *_HELD flag first, so a
 # re-entrant trap never releases twice. Exactly one side -- this release or a
 # stealer that claimed the path first -- moves the directory this process
 # created, and the pid re-read inside the claimed copy then decides: ours is
-# removed, another's is put back only while the path is still absent (`mv`
-# onto a recreated path would nest, not restore) and otherwise only the copy
-# moved here is dropped, never the live holder's directory. A plain
+# removed, another's is put back only while the path is still absent
+# (restore_lock's mkdir makes that test atomic; `mv` onto a recreated path
+# would nest, not restore) and otherwise only the copy moved here is
+# dropped, never the live holder's directory. A plain
 # `rm -rf` at the path is never safe for either lock: the steal-mutex release
 # inside the acquire loop runs without holding any mutex, so a stealer can
 # claim a dead-seeming mutex, reacquire a live one at the same path between a
@@ -80,10 +104,8 @@ release_held_lock() {
   if mv -- "${lock_path}" "${claim}" 2>/dev/null; then
     if [ "$(cat -- "${claim}/pid" 2>/dev/null || true)" = "$$" ]; then
       rm -rf -- "${claim}"
-    elif [ ! -e "${lock_path}" ]; then
-      mv -- "${claim}" "${lock_path}" 2>/dev/null || rm -rf -- "${claim}"
     else
-      rm -rf -- "${claim}"
+      restore_lock "${lock_path}" "${claim}"
     fi
   fi
 }
@@ -101,9 +123,10 @@ cleanup() {
   # is atomic: exactly one side -- this release or a stealer -- moves the
   # directory this process created, and the pid re-read inside the claimed
   # copy then decides. A mismatch means the path was already replaced:
-  # put the claim back only while the path is still absent (mv onto a
-  # recreated path would nest, not restore) and otherwise drop only the
-  # copy moved here, never the live holder's directory. The steal mutex
+  # put the claim back only while the path is still absent (restore_lock's
+  # mkdir makes that atomic; mv onto a recreated path would nest, not
+  # restore) and otherwise drop only the copy moved here, never the live
+  # holder's directory. The steal mutex
   # gets the same release: its holder releases without the mutex, so the
   # identical window applied one level down.
   if [ "${STEAL_HELD}" = "1" ]; then
@@ -188,8 +211,9 @@ esac
 # one whose pid was read: the verify either confirms a dead holder (remove
 # the claim, then loop to mkdir) or finds LOCK_DIR already gone or holding
 # a live pid (nothing was moved that anyone else can observe; put a moved
-# claim back only while LOCK_DIR is still absent, and drop it if a holder
-# that never needed the mutex -- the trap release -- recreated it, which
+# claim back only while LOCK_DIR is still absent -- restore_lock's mkdir
+# makes that atomic -- and drop it if a holder that never needed the
+# mutex -- the trap release -- recreated it, which
 # the pid check in cleanup already prevents from being deleted by us).
 # The mutex itself is a directory whose holder's pid is written immediately
 # after mkdir; a waiter steals a mutex whose recorded pid is dead by the
@@ -202,7 +226,8 @@ esac
 # mutex re-reads the claimed pid before deleting, so a release racing a
 # steal removes only the still-owned directory. A pid check at the path
 # followed by rm would not: the rm lands on whatever a successor recreated
-# at that path between the two actions.
+# at that path between the two actions. Restore is restore_lock's atomic
+# mkdir, never a check-then-mv.
 lock_waited=0
 while :; do
   if [ "${lock_waited}" -ge "${LOCK_TIMEOUT_SECONDS}" ]; then
@@ -221,10 +246,8 @@ while :; do
       if mv -- "${STEAL_LOCK_DIR}" "${steal_claim}" 2>/dev/null; then
         if [ "$(cat -- "${steal_claim}/pid" 2>/dev/null || true)" = "${steal_pid}" ]; then
           rm -rf -- "${steal_claim}"
-        elif [ ! -e "${STEAL_LOCK_DIR}" ]; then
-          mv -- "${steal_claim}" "${STEAL_LOCK_DIR}" 2>/dev/null || rm -rf -- "${steal_claim}"
         else
-          rm -rf -- "${steal_claim}"
+          restore_lock "${STEAL_LOCK_DIR}" "${steal_claim}"
         fi
       fi
       # Charge this poll to the bound like the live-holder arm below:
@@ -258,18 +281,17 @@ while :; do
     # A rename is atomic: exactly one waiter claims the directory, and it
     # re-checks the pid inside the claimed copy before deleting anything.
     # A mismatch means the directory was already replaced under us -- put
-    # it back only while the lock path is still absent (a recreated path
-    # is a live holder's, and `mv` onto it would nest rather than restore);
+    # it back only while the lock path is still absent (restore_lock's
+    # mkdir makes that atomic; a recreated path is a live holder's, and
+    # `mv` onto it would nest rather than restore);
     # otherwise drop the claim, which deletes only the directory this
     # waiter renamed aside, never the live holder's.
     dead_claim="${LOCK_DIR}.dead.$$"
     if mv -- "${LOCK_DIR}" "${dead_claim}" 2>/dev/null; then
       if [ "$(cat -- "${dead_claim}/pid" 2>/dev/null || true)" = "${lock_pid}" ]; then
         rm -rf -- "${dead_claim}"
-      elif [ ! -e "${LOCK_DIR}" ]; then
-        mv -- "${dead_claim}" "${LOCK_DIR}" 2>/dev/null || rm -rf -- "${dead_claim}"
       else
-        rm -rf -- "${dead_claim}"
+        restore_lock "${LOCK_DIR}" "${dead_claim}"
       fi
     fi
     STEAL_HELD=0
