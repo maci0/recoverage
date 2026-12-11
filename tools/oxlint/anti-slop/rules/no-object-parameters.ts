@@ -78,9 +78,14 @@ export const noObjectParametersRule = defineRule({
 			}
 			const alias = aliases.get(type.typeName.name);
 			if (alias === undefined) return false;
-			const nextVisited = new Set(visited);
-			nextVisited.add(type.typeName.name);
-			return resolvesToObject(alias, shadowedAliases, nextVisited);
+			// `visited` is the current alias path, not a memo: adding the hop
+			// for the recursion and removing it on the way out answers the
+			// same cycle question as copying the set per hop, without an
+			// allocation per alias hop on every annotated parameter.
+			visited.add(type.typeName.name);
+			const resolved = resolvesToObject(alias, shadowedAliases, visited);
+			visited.delete(type.typeName.name);
+			return resolved;
 		};
 
 		const checkParameters = (node: ParameterOwner) => {

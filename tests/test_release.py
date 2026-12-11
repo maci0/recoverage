@@ -83,6 +83,8 @@ _GROUP_HEADING_RE = re.compile(r"^### (.+)$", re.MULTILINE)
 _REMOVAL_GROUP_RE = re.compile(
     r"^### (?:Removed|Breaking)\s*$.*?(?=^### |\Z)", re.DOTALL | re.MULTILINE
 )
+# Whole words of the removal prose: the token set `_removal_tokens` matches.
+_WORD_RE = re.compile(r"\w+")
 _UPGRADE_HEADING_RE = re.compile(r"^## \[([^\]]+)\]$", re.MULTILINE)
 # Dependency-floor spellings read once per gate. Hoisted so the patterns
 # compile once instead of being re-parsed per dep/classifier.
@@ -155,6 +157,22 @@ def _released_versions() -> tuple[str, ...]:
 
 
 @functools.cache
+def _section_headings() -> tuple[tuple[str, str | None, int, int], ...]:
+    """Every section heading as `(version, date, start, end)`, in order.
+
+    The one `_SECTION_RE` scan of the changelog, shared by
+    `_release_sections` (which slices bodies between headings) and the
+    dated-sections gate (which reads only the dates): each re-scanned the
+    263 KB text for the same headings (~2 ms a scan, measured), so both
+    now derive from this single cached pass.
+    """
+    return tuple(
+        (match["version"], match["date"], match.start(), match.end())
+        for match in _SECTION_RE.finditer(_changelog())
+    )
+
+
+@functools.cache
 def _release_sections() -> tuple[tuple[str, str], ...]:
     """Every shipped section as `(version, body)`, newest first.
 
@@ -162,16 +180,21 @@ def _release_sections() -> tuple[tuple[str, str], ...]:
     prose cannot end one section early, and it excludes the next heading.
     """
     text = _changelog()
-    matches = list(_SECTION_RE.finditer(text))
+    headings = _section_headings()
     sections = []
-    for index, match in enumerate(matches):
-        if match["version"] == "Unreleased":
+    for index, (version, _date, _start, end) in enumerate(headings):
+        if version == "Unreleased":
             continue
-        end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
-        sections.append((match["version"], text[match.end() : end]))
+        body_end = headings[index + 1][2] if index + 1 < len(headings) else len(text)
+        sections.append((version, text[end:body_end]))
     return tuple(sections)
 
 
+# Cached like the changelog reads above: the descending-versions gate parses
+# every heading once, `_breaking_in_non_major` parses each major twice (as
+# `version` and as the next pair's `previous`), and the floor gates re-parse
+# the same spellings -- each `Version(...)` is ~5 us of pure re-parse.
+@functools.cache
 def _version_key(value: str) -> Version:
     """Comparable form of a version, so 2.10.0 sorts above 2.9.0.
 
@@ -253,9 +276,9 @@ class TestChangelogTracksVersion:
     def test_released_sections_are_dated(self) -> None:
         """Keep a Changelog's `- YYYY-MM-DD` on every shipped section."""
         undated = [
-            m["version"]
-            for m in _SECTION_RE.finditer(_changelog())
-            if m["version"] != "Unreleased" and not m["date"]
+            version
+            for version, date, _start, _end in _section_headings()
+            if version != "Unreleased" and not date
         ]
         assert undated == []
 
