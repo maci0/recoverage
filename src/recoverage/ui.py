@@ -78,7 +78,20 @@ def _repo_tree_root(prefix: str) -> Path:
         if hit is not None:
             return hit
     root = (_project_dir() / prefix).resolve()
+    # The resolver walks from the process cwd, so a chdir landing between
+    # the capture above and the walk makes the walk name the NEW cwd's
+    # project while the key still names the old one.  Re-capture and refuse
+    # to file a root whose project was resolved under a different cwd than
+    # the key claims: returning it unfiled is the honest answer for this
+    # caller (its own root was just computed), and the next caller
+    # re-resolves under the cwd it actually started in.  The resolver
+    # identity is re-read for the same reason: a swapped seam between the
+    # capture and the walk must not file the new resolver's root under
+    # the old resolver's key.  The check and the publish stay inside the
+    # lock so a concurrent miss cannot file a stale root after it.
     with _REPO_ROOT_LOCK:
+        if str(Path.cwd()) != cwd or _project_dir is not resolver:
+            return root
         memo = _REPO_ROOT_MEMO
         if memo is not None and memo[0] == cwd and memo[1] is resolver:
             memo[2].setdefault(prefix, root)

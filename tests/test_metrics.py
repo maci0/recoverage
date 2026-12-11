@@ -1625,3 +1625,37 @@ class TestRepoTreeRootMemo:
         assert ui._repo_tree_root("src") == (tmp_path / "src").resolve()
         monkeypatch.setattr(ui, "_project_dir", lambda: other)
         assert ui._repo_tree_root("src") == (other / "src").resolve()
+
+    def test_a_chdir_during_resolution_is_not_filed_under_the_captured_cwd(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A chdir landing inside the walk must not poison the memo.
+
+        The cwd is captured, then ``_project_dir`` walks from the live cwd.
+        A chdir between the two resolves the NEW cwd's project under the OLD
+        cwd's key, and every later request under the old cwd is then served
+        the new tree's root.  The raced root is still the honest answer for
+        the caller that computed it, but it is not filed.
+        """
+        import os
+
+        from recoverage import ui
+
+        other = tmp_path / "other"
+        other.mkdir()
+        monkeypatch.setattr(ui, "_REPO_ROOT_MEMO", None)
+        monkeypatch.chdir(tmp_path)
+
+        def racy_project_dir() -> Path:
+            os.chdir(other)
+            return other
+
+        monkeypatch.setattr(ui, "_project_dir", racy_project_dir)
+        root = ui._repo_tree_root("src")
+        assert root == (other / "src").resolve()
+        assert ui._REPO_ROOT_MEMO is None, "raced root filed under the captured cwd"
+        # And a stable call under the captured cwd files its own root.
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(ui, "_project_dir", lambda: tmp_path)
+        assert ui._repo_tree_root("src") == (tmp_path / "src").resolve()
+        assert ui._REPO_ROOT_MEMO is not None
