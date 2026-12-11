@@ -337,9 +337,12 @@ export async function fetchFunction(
   va: string | number,
   signal?: AbortSignal,
 ): Promise<FunctionDetail> {
+  // `priority: "high"` for the same reason `fetchTextSafe` asks it: this
+  // fetch fires because the reader selected a cell, the pane is waiting on
+  // it, and the source disassembly below cannot start until it lands.
   const res = await fetch(
     `/api/targets/${encodeUrlValue(target)}/functions/${encodeUrlValue(String(va))}`,
-    init(signal),
+    { ...init(signal), priority: "high" },
   );
   if (!res.ok) {
     // The server's own reason, not a fixed "Not found": this route answers 404
@@ -361,7 +364,12 @@ export async function fetchAsm(
   signal?: AbortSignal,
 ): Promise<string> {
   const query = `?va=${encodeUrlValue(String(address))}&size=${size}&section=${encodeUrlValue(section)}`;
-  const res = await fetch(`/api/targets/${encodeUrlValue(target)}/asm${query}`, init(signal));
+  // `priority: "high"`: like `fetchFunction` above, this fires on selection
+  // and the assembly pane is waiting on nothing else.
+  const res = await fetch(`/api/targets/${encodeUrlValue(target)}/asm${query}`, {
+    ...init(signal),
+    priority: "high",
+  });
   // SAFETY: this origin's own JSON, whose shape `recoverage.api.handle_api_asm`
   // pins to `{asm}` or `{error, detail}`.
   const payload = await decodeJson<AsmPayload>(res, "GET /api/targets/<target>/asm");

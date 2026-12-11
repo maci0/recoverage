@@ -9698,7 +9698,23 @@ class TestSpaPaneFetchPriority:
     """The pane fetches are the ones a selection waits on, so they ask high."""
 
     def test_both_pane_fetches_ask_high_priority(self) -> None:
-        assert _web("api.ts").count('{ ...init(signal), priority: "high" }') == 2
+        assert _web("api.ts").count('{ ...init(signal), priority: "high" }') == 3
+
+    def test_the_function_and_asm_fetches_ask_high_priority(self) -> None:
+        """`fetchFunction` gates the source and disassembly panes.
+
+        The C source and the binary already asked high priority, but the
+        function detail they depend on and the disassembly fetched beside
+        them ran at the default priority, so the browser scheduled the
+        gating fetch behind work nothing was waiting on. Four high-priority
+        pane call sites in all.
+        """
+        api = _web("api.ts")
+        for name in ("fetchFunction", "fetchAsm"):
+            body = api.split(f"export async function {name}(", 1)[1].split(
+                "export async function ", 1
+            )[0]
+            assert 'priority: "high"' in body, name
 
     def test_the_data_fetch_asks_high_priority(self) -> None:
         """`/data` is the fetch the first usable frame waits on.
