@@ -146,10 +146,16 @@ export function useCoverage(target: string, section: string): Coverage {
       // cleared in its finally.
       // The map holds AbortControllers (reload and the target switch abort
       // through it); this load's signal is not one, so wrap it: the wrapper
-      // is aborted exactly when the caller's signal aborts. The finally
-      // identifies the claim by identity and always releases it, aborted or
-      // not: a claim left behind by an aborted load would make ensureCells
-      // join a dead request and never fetch the section again.
+      // is aborted exactly when the caller's signal aborts, and the fetch
+      // below runs on the wrapper's signal so an abort through the map
+      // (reload, a target switch, unmount) cancels this load too, not only
+      // the caller's. Fetching on the caller's signal left a reload or a
+      // target switch aborting a controller nothing was listening to while
+      // the multi-megabyte reply downloaded to a merge the token check then
+      // discarded. The finally identifies the claim by identity and always
+      // releases it, aborted or not: a claim left behind by an aborted load
+      // would make ensureCells join a dead request and never fetch the
+      // section again.
       let wrapper: AbortController | null = null;
       let onAbort: (() => void) | null = null;
       if (name !== "" && inflight.current.has(name)) {
@@ -179,14 +185,19 @@ export function useCoverage(target: string, section: string): Coverage {
         }
         inflight.current.set(name, wrapper);
       }
+      // The fetch runs on the wrapper's signal when this load installed one;
+      // the caller's signal otherwise (an empty section name files no claim).
+      // Every guard below reads the signal the fetch actually ran on, so a
+      // map abort reads as aborted here exactly as the caller's does.
+      const fetchSignal = wrapper?.signal ?? signal;
       try {
-        const payload = await fetchData(target, name, signal, !indexIsCurrent(target));
-        if (!signal.aborted && token === reloadTokenRef.current) {
+        const payload = await fetchData(target, name, fetchSignal, !indexIsCurrent(target));
+        if (!fetchSignal.aborted && token === reloadTokenRef.current) {
           merge(payload, name, token);
         }
         // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the failure is surfaced as the header's error line, and the map keeps its last good frame
       } catch (error: unknown) {
-        if (!signal.aborted && token === reloadTokenRef.current) {
+        if (!fetchSignal.aborted && token === reloadTokenRef.current) {
           setLoadError(errorMessage(error));
         }
       } finally {
@@ -196,7 +207,7 @@ export function useCoverage(target: string, section: string): Coverage {
         if (wrapper !== null && inflight.current.get(name) === wrapper) {
           inflight.current.delete(name);
         }
-        if (!signal.aborted && token === reloadTokenRef.current) {
+        if (!fetchSignal.aborted && token === reloadTokenRef.current) {
           setSettledKey(key);
         }
       }
