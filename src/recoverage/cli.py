@@ -31,13 +31,6 @@ from rich.theme import Theme
 from recoverage import clock, config, metrics, ops
 from recoverage._paths import coverage_source
 from recoverage.config import parse_ascii_int
-from recoverage.devserver import (
-    _KeepAliveRequestHandler,
-    _server_class_for,
-    configure_transport,
-    on_listening,
-    resolve_listen_port,
-)
 from recoverage.documents import COVERAGE_GLOB
 from recoverage.reporting import (
     CSV_HEADER,
@@ -1843,6 +1836,13 @@ def serve(
     starts.
     """
     import recoverage.server as _server
+    from recoverage.devserver import (
+        _KeepAliveRequestHandler,
+        _server_class_for,
+        configure_transport,
+        on_listening,
+        resolve_listen_port,
+    )
     from recoverage.server import (
         LOOPBACK_HOSTS,
         _assets_dir,
