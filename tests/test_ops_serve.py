@@ -297,9 +297,28 @@ class _Collector:
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
-                length = int(self.headers["Content-Length"])
+                # The length is peer-supplied arithmetic: `read(-n)` reads to
+                # EOF rather than reading nothing, so a negative (or absent,
+                # via the KeyError fallback below) length would block this
+                # handler on the keep-alive socket and swallow the next
+                # request's bytes into this body. A length past the cap
+                # likewise waits for a body nobody will finish sending.
+                # Refuse both without reading; the exporter sends a
+                # well-formed length far under the cap, so a refusal here
+                # means the peer, not this collector, is broken.
+                try:
+                    length = int(self.headers["Content-Length"])
+                except KeyError, TypeError, ValueError:
+                    length = -1
+                if length < 0 or length > 64 * 1024 * 1024:
+                    self.send_response(400)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
                 if self.path == "/v1/traces":
                     received.append(json.loads(self.rfile.read(length)))
+                elif length:
+                    self.rfile.read(length)
                 self.send_response(200)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
