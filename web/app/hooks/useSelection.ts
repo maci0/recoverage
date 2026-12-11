@@ -121,8 +121,11 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   }
   const relative = va - base;
   // Binary-search for the last cell starting at or before the address and
-  // check its end: O(log n) over a 40k-cell `.text` per jump, where the
-  // linear scan was O(n). The end stays exclusive, so a miss between cells
+  // check its end. The search itself is O(log n) over a 40k-cell `.text`
+  // per jump, but the verification scan below walks every cell on every
+  // lookup, so the lookup as a whole is O(n) -- the same order as the
+  // linear scan it replaced, with the search adding only O(log n) on top
+  // of a sorted array. The end stays exclusive, so a miss between cells
   // or past the last end still matches nothing. The premise is sorted
   // starts, and it is VERIFIED on the array at hand rather than assumed:
   // the server accepts unsorted cells (`documents._check_cells` judges
