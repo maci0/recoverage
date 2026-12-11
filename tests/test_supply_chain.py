@@ -1417,9 +1417,7 @@ class TestToolchainPins:
                 assert "PYTHONHASHSEED" in text, (
                     f"the {name} job starts a Python interpreter without the pinned seed"
                 )
-        assert bare_python, (
-            "no bare `python ` step found; the hash-seed gate for direct interpreters checked nothing"
-        )
+        assert bare_python, "no bare `python ` step found; the hash-seed gate checked nothing"
         # The Windows bootstrap spells the suite without make, so it has no
         # recipe to export the seed for it: a contributor there runs the bare
         # pytest with a random hash seed and meets set-order flakes CI never
@@ -1683,6 +1681,43 @@ class TestPythonAnalysisIsEnforced:
         job = _jobs()["lint"]
         for target in ("make lint", "make format-check", "make shell-lint", "make yaml-lint"):
             assert target in job, f"the lint job does not run `{target}`"
+
+    def test_the_payload_budget_runs_in_make_all_and_in_ci(self) -> None:
+        """`payload-budget` is a gate CI runs (exit 1 over `ui._TCP_CWND_BUDGET`)
+        in the smoke job; `make all` is documented as the local mirror of CI,
+        so an inlined shell that grows past the budget must fail locally
+        first, not after push."""
+        makefile = _MAKEFILE.read_text(encoding="utf-8")
+        all_recipe = re.search(r"^all:(.*?)(?=^\S)", makefile, re.MULTILINE | re.DOTALL)
+        assert all_recipe and "payload-budget" in all_recipe.group(1), (
+            "`make all` does not depend on payload-budget, so it is not the local mirror of CI"
+        )
+        assert "make payload-budget" in _jobs()["smoke"], (
+            "the smoke job does not run `make payload-budget`"
+        )
+
+    def test_each_shell_lint_target_preflights_only_its_own_tool(self) -> None:
+        """`make shell-lint` needs shellcheck, `make yaml-lint` needs yamllint,
+        and neither needs the other: a shared preflight refused the first
+        target for the second tool's absence, with an install hint for a tool
+        the run never invokes."""
+        makefile = _MAKEFILE.read_text(encoding="utf-8")
+        assert "ensure-lint-tools" not in makefile, (
+            "the shared ensure-lint-tools preflight is back; each lint target "
+            "must preflight only the tool it runs"
+        )
+        for target, tool in (("shell-lint", "shellcheck"), ("yaml-lint", "yamllint")):
+            recipe = re.search(rf"^{target}:(.*?)(?=^\S)", makefile, re.MULTILINE | re.DOTALL)
+            assert recipe, f"the Makefile no longer defines {target}"
+            assert f"ensure-{tool}" in recipe.group(1), (
+                f"`make {target}` does not preflight {tool} alone"
+            )
+        assert "yamllint" not in re.search(
+            r"^ensure-shellcheck:(.*?)(?=^\S)", makefile, re.MULTILINE | re.DOTALL
+        ).group(1), "ensure-shellcheck still demands yamllint"
+        assert "shellcheck" not in re.search(
+            r"^ensure-yamllint:(.*?)(?=^\S)", makefile, re.MULTILINE | re.DOTALL
+        ).group(1), "ensure-yamllint still demands shellcheck"
 
 
 class TestCommittedBundleIsVerified:

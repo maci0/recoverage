@@ -3,7 +3,7 @@
 # otherwise make make consider it up to date and skip the bundle rebuild, which
 # is the one step that keeps the committed assets matching web/.
 .PHONY: help setup clean build check-bundle-clean web-build web-dev test test-one test-browser fuzz lint format format-check web-lint smoke smoke-fail \
-	shell-lint yaml-lint type-check all ensure-uv ensure-rebrew warn-uv-version clone-rebrew ensure-lint-tools \
+	shell-lint yaml-lint type-check all ensure-uv ensure-rebrew warn-uv-version clone-rebrew ensure-shellcheck ensure-yamllint \
 	ensure-bun regen-oxlint vendor-manifest regen-full-fold typecheck-web payload-budget browser-sbom browser-sbom-spdx python-sbom license-inventory
 
 # Force POSIX sh for recipes (ignore a caller-exported SHELL=bash).  Version
@@ -378,29 +378,30 @@ type-check: ensure-rebrew
 # shellcheck and yamllint cover the tree's non-Python sources: the CI clone
 # script and the Actions definitions. Both ship on the ubuntu runner image CI
 # uses; name the missing one rather than letting the recipe fail on a bare
-# "not found".
-ensure-lint-tools:
+# "not found". Each target preflights only the tool it runs: it names one
+# missing tool and lints with the other absent.
+ensure-shellcheck:
 	@set -eu; \
 	if ! command -v shellcheck >/dev/null 2>&1; then \
 	  echo "ERROR: shellcheck not on PATH (required by 'make shell-lint')."; \
 	  echo "Install it (Debian/Ubuntu: apt install shellcheck, brew install shellcheck)."; \
 	  exit 1; \
-	fi; \
+	fi
+
+ensure-yamllint:
+	@set -eu; \
 	if ! command -v yamllint >/dev/null 2>&1; then \
 	  echo "ERROR: yamllint not on PATH (required by 'make yaml-lint')."; \
 	  echo "Install it (uv tool install yamllint, brew install yamllint)."; \
-	  echo "Either target needs the other tool too: 'make shell-lint' and"; \
-	  echo "'make yaml-lint' share this preflight, so a run of one reports the"; \
-	  echo "first of the two that is missing."; \
 	  exit 1; \
 	fi
 
-shell-lint: ensure-lint-tools
+shell-lint: ensure-shellcheck
 	shellcheck -x tools/*.sh .github/actions/*/*.sh
 
 # No --list-files: that flag makes yamllint print the paths and exit, so the
 # gate passed on every workflow it was pointed at and linted none of them.
-yaml-lint: ensure-lint-tools
+yaml-lint: ensure-yamllint
 	yamllint -c .yamllint.yaml .github/
 
 # CI installs bun + a JDK before this; name both rather than failing inside
@@ -582,7 +583,7 @@ license-inventory: ensure-rebrew
 
 # Everything CI checks, in one local command, so nothing fails only after push.
 all: setup format-check lint type-check shell-lint yaml-lint test web-lint typecheck-web \
-	build check-bundle-clean browser-sbom browser-sbom-spdx python-sbom license-inventory smoke smoke-fail
+	build check-bundle-clean browser-sbom browser-sbom-spdx python-sbom license-inventory smoke smoke-fail payload-budget
 	@printf '%s\n' 'all checks passed (CI: lint, web-lint, test, build, smoke)'
 
 clean:

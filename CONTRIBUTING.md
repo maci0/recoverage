@@ -170,7 +170,7 @@ Each target is the command CI runs:
 |--------|--------|---------|
 | `make format-check` | lint | `ruff format --check src/ tests/ tools/` |
 | `make lint` | lint | `ruff check src/ tests/ tools/` |
-| `make type-check` | lint | `mypy` (paths and settings in `pyproject.toml [tool.mypy]`) |
+| `make type-check` | lint | `ty check` (paths and settings in `pyproject.toml [tool.ty]`) |
 | `make shell-lint` | lint | `shellcheck -x tools/*.sh` |
 | `make yaml-lint` | lint | `yamllint -c .yamllint.yaml .github/` |
 | `make test` | test | `pytest tests/ -v --ignore=tests/test_playwright.py` (plus `pyproject.toml` addopts: `-rs --durations=25`, so skip reasons and per-test times print on every full-suite run) |
@@ -181,6 +181,7 @@ Each target is the command CI runs:
 | `make check-bundle-clean` | build | `git status --porcelain -- src/recoverage/assets` |
 | `make smoke` | smoke | `python tools/smoke.py` |
 | `make smoke-fail` | smoke | `python tools/smoke.py --expect-failure` |
+| `make payload-budget` | smoke | `python tools/payload_budget.py` (exit 1 over the inlined-shell budget) |
 | `make browser-sbom` | sbom | `python tools/bundled_js_inventory.py` |
 | `make python-sbom` | sbom | `uv export --frozen --all-extras --hashes`, then the rebrew tag and commit read from `tools/ci_clone_rebrew.sh` |
 | `make license-inventory` | lint | `python tools/license_inventory.py` |
