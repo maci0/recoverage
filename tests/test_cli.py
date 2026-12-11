@@ -2611,9 +2611,16 @@ class TestServeBindFailure:
     def test_bind_failure_does_not_open_browser(self, monkeypatch: Any) -> None:
         """A bind failure (port already in use) must cancel the deferred
         browser opener: no tab at a dead port, and the CLI exits promptly
-        instead of waiting on the opener thread at interpreter shutdown."""
+        instead of waiting on the opener thread at interpreter shutdown.
+
+        Prompt exit is a work counter here, not a wall clock: the previous
+        ``time.monotonic() - start < 5`` judged a loaded machine, so the
+        same unchanged build failed under load and a slow exit under 5 s
+        passed.  ``_assert_cancelled_opener`` joins the real timer with a
+        bounded wait and asserts it is dead, so an exit that stranded the
+        opener thread fails there on the scheduling fact alone.
+        """
         import socket
-        import time
 
         monkeypatch.setattr("recoverage.api._ensure_db_watcher", lambda: None)
         opened: list[str] = []
@@ -2624,13 +2631,11 @@ class TestServeBindFailure:
             sock.bind(("127.0.0.1", 0))
             sock.listen(1)
             port = sock.getsockname()[1]
-            start = time.monotonic()
             result = runner.invoke(app, ["serve", "--port", str(port), "--bind", "127.0.0.1"])
 
         assert result.exit_code == 1
         assert "already running" in result.output or "Failed to start server" in result.output
         _assert_cancelled_opener(attempted, timers, opened, "a bind failure")
-        assert time.monotonic() - start < 5, "serve took too long to exit after bind failure"
 
 
 class TestServeKeyboardInterrupt:

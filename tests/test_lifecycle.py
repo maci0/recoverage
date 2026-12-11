@@ -281,26 +281,52 @@ class TestOpenAndReap:
         """A wedged opener must not stall serve startup forever: bounded
         wait, then kill + reap (which also prevents the zombie).
 
-        The wedged child is this interpreter rather than a `sleep` binary, so
-        the bound is exercised on every platform instead of only where a
-        POSIX sleep(1) exists.
+        A WORK COUNTER, not a clock: the previous form spawned a real
+        ``sleep(60)`` child and judged wall time (``elapsed >= 0.3`` and
+        ``elapsed < 5``), so on a loaded CI machine the ``< 5`` arm could
+        fail an unchanged build, and a wait that returned early for the
+        wrong reason could pass the ``>= 0.3`` arm.  The stub's first
+        ``wait`` raises ``TimeoutExpired`` at once, so what is pinned is
+        the wiring: both waits receive the bound the module global holds
+        (a distinct sentinel, so a hard-coded value is seen), the timeout
+        routes into kill + reap, and the call still reports launched.
         """
         import recoverage.cli as cli
 
-        # The wait bound the opener actually sees is the module global read at
-        # call time, so shortening it here is what shrinks the wall clock.
         # Read the production value FIRST: after the patch the name resolves
-        # to 0.3, so asserting on it afterwards restates what the test wrote.
+        # to the sentinel, so asserting on it afterwards restates what the
+        # test wrote.  The sentinel differs from production, which is what
+        # proves the waits read the global rather than restating it.
         production_bound = cli._BROWSER_OPEN_TIMEOUT_SECONDS
         assert 0 < production_bound < 30, f"production opener wait is {production_bound}s"
         monkeypatch.setattr(cli, "_BROWSER_OPEN_TIMEOUT_SECONDS", 0.3)
-        start = time.monotonic()
-        _open_and_reap(
-            "http://127.0.0.1:8001", [sys.executable, "-c", "import time; time.sleep(60)"]
-        )
-        elapsed = time.monotonic() - start
-        assert elapsed >= 0.3, f"waited {elapsed:.2f}s: the bound was not applied"
-        assert elapsed < 5, f"hung opener blocked {elapsed:.1f}s (unbounded wait)"
+
+        waits: list[float | None] = []
+        killed: list[bool] = []
+
+        class _HungProc:
+            pid = 4242
+
+            def kill(self) -> None:
+                killed.append(True)
+
+            def wait(self, timeout: float | None = None) -> int:
+                waits.append(timeout)
+                if len(waits) == 1:
+                    raise subprocess.TimeoutExpired(cmd="opener", timeout=timeout or 0)
+                return 0
+
+        proc = _HungProc()
+        monkeypatch.setattr(cli.subprocess, "Popen", lambda *a, **k: proc)
+        # Stay on the POSIX branch (start_new_session, killpg by pid) so
+        # the Windows creation flags are never evaluated off Windows;
+        # record the group kill instead of the proc.kill() the nt branch
+        # would call on a real child.
+        monkeypatch.setattr(cli.os, "killpg", lambda pid, sig: killed.append(True))
+
+        assert _open_and_reap("http://127.0.0.1:8001", ["opener", "http://127.0.0.1:8001"]) is True
+        assert waits == [0.3, 0.3], f"waits saw {waits}, not the opener bound twice"
+        assert killed == [True], "the timed-out opener was not killed"
 
     def test_nothing_listening_means_no_browser(self, monkeypatch: Any) -> None:
         """The deferred opener asks the listener before it launches a tab.
