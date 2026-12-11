@@ -1028,3 +1028,44 @@ def test_export_md_separates_targets_with_a_blank_line(tmp_path: Any, monkeypatc
     assert lines[0].startswith("## AAA"), lines
     separator = next(i for i, line in enumerate(lines) if line.startswith("## BBB"))
     assert lines[separator - 1] == "", f"no blank line before the second table: {lines!r}"
+
+
+def test_serve_cancels_the_browser_timer_when_the_signal_arm_refuses(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A serve failing before its try must not leave the opener armed.
+
+    The browser timer starts before ``_stop_on_sigterm``; that arm refuses
+    off the main thread (and on any other startup failure between the two).
+    Before the guard, the exception escaped with the timer live: 0.5s later
+    it probed the port and opened a tab for the NEXT serve in this process
+    that bound it, its listener probe unable to tell the two apart. The
+    timer is replaced with a recorder so the cancel is observable without
+    waiting out the delay, and the failure is a stubbed signal arm.
+    """
+    import recoverage.cli as cli
+
+    cancelled: list[bool] = []
+
+    class _RecordingTimer:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def start(self) -> None:
+            pass
+
+        def cancel(self) -> None:
+            cancelled.append(True)
+
+    def refuse() -> Any:
+        raise ValueError("signal only works in main thread")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli.clock, "Timer", _RecordingTimer)
+    monkeypatch.setattr(cli, "_stop_on_sigterm", refuse)
+    monkeypatch.setattr(cli, "coverage_source_or_exit", lambda: tmp_path)
+    from typer.testing import CliRunner
+
+    result = CliRunner().invoke(cli.app, ["serve", "--port", "0"])
+    assert result.exit_code != 0, result.output
+    assert cancelled == [True], "the armed browser timer was left live on a failed start"

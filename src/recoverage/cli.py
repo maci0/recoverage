@@ -2013,15 +2013,30 @@ def serve(
     )
 
     browser_timer: clock.Timer | None = None
-    if not no_open:
-        # Daemon + kept reference: a hung opener must never delay interpreter
-        # exit.  The finally below cancels the timer, and the opener asks the
-        # listener before it launches, so a start that never got as far as
-        # accepting does not pop a browser tab pointing at a dead port by
-        # either route.  The timer parks on clock.sleep, the seam every other
-        # wait in this module uses, so a patched clock fires it in simulation.
-        browser_timer = clock.Timer(_BROWSER_OPEN_DELAY_SECONDS, _open_when_listening, args=(url,))
-        browser_timer.start()
+    # Armed under a guard the serve try below cannot provide: the try opens
+    # only after _stop_on_sigterm, so a failure there (a serve run off the
+    # main thread, where signal.signal refuses) escaped with this timer
+    # still armed. It then fired into whatever later bound the port in this
+    # process — the opener's listener probe cannot tell a successor's
+    # listener from this serve's. Every failure path out of the arming
+    # cancels, and the serve finally cancels again (a no-op once fired).
+    try:
+        if not no_open:
+            # Daemon + kept reference: a hung opener must never delay interpreter
+            # exit.  The finally below cancels the timer, and the opener asks the
+            # listener before it launches, so a start that never got as far as
+            # accepting does not pop a browser tab pointing at a dead port by
+            # either route.  The timer parks on clock.sleep, the seam every other
+            # wait in this module uses, so a patched clock fires it in simulation.
+            browser_timer = clock.Timer(
+                _BROWSER_OPEN_DELAY_SECONDS, _open_when_listening, args=(url,)
+            )
+            browser_timer.start()
+        restore_stop_handler = _stop_on_sigterm()
+    except BaseException:
+        if browser_timer is not None:
+            browser_timer.cancel()
+        raise
 
     # Start the watcher thread before the listener accepts. It parks until the
     # first /api/events client: an empty client set does not wait on the poll
@@ -2041,11 +2056,11 @@ def serve(
     # was listening on half a second later, which is the exact outcome the
     # finally's own comment claims to cover.  A startup step that fails this
     # way is a failed start, whichever step it was.
-    # Armed before the try, so the finally below always finds the callable
-    # bound: signal.signal only raises off the main thread, and a serve() run
-    # from a test thread must fail the way it did before rather than through
-    # a NameError in the cleanup.
-    restore_stop_handler = _stop_on_sigterm()
+    # restore_stop_handler is bound by the arming guard above, before the
+    # try, so the finally below always finds the callable bound: signal.signal
+    # only raises off the main thread, and a serve() run from a test thread
+    # must fail the way it did before rather than through a NameError in the
+    # cleanup.
     # Bound before the try for the reason the restore callable is: a start
     # that fails in _ensure_db_watcher never creates the thread, and the
     # finally must not join a name that was never bound. Joining in the
