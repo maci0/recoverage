@@ -303,6 +303,7 @@ export function App() {
     cellIndex: selectedIndex,
     dll,
   });
+  const trimmedQuery = trimSearch(query);
   useEffect(() => {
     // The tab is a second surface for the same selection the topbar shows, and
     // a flat "ReCoverage" left it reading as a marketing page in every state.
@@ -313,11 +314,11 @@ export function App() {
     if (section !== "") {
       parts.push(section);
     }
-    if (trimSearch(query) !== "") {
-      parts.push(`"${trimSearch(query)}"`);
+    if (trimmedQuery !== "") {
+      parts.push(`"${trimmedQuery}"`);
     }
     document.title = parts.join(" · ");
-  }, [target, section, query]);
+  }, [target, section, trimmedQuery]);
 
   // The tokens resolve through `color-scheme`, which `data-theme` on <html>
   // pins; with no attribute they follow the OS. The shell sets the same
@@ -674,24 +675,42 @@ export function App() {
    * search spans the whole target, so the count beside the input says nothing
    * about the map under it: without this, a reader who switches to a section
    * the hits are not in reads a "12 matches" line over a wholly dimmed grid. */
-  // Folded once per section, not once per keystroke. `sectionMatches` used to
-  // call `foldCellName` on every cell inside the memo the query rebuilds:
-  // 0.49 ms p50 over 40k cells (bun, 21 runs), on the keystroke that also
-  // repaints the map. The names do not change until the cells do.
+  // Folded once per cells array, not once per section object or keystroke.
+  // `active` is a fresh object on every sibling-cell merge (useCoverage spreads
+  // rows), so keying on it re-folded 40k cells on a section switch that changed
+  // no cell; `sectionMatches` used to fold inside the query memo too
+  // (0.49 ms p50 over 40k cells, bun, 21 runs). The cells array identity is
+  // the cells themselves: a reload replaces it, a merge keeps the loaded one.
   const foldedCellNames = useMemo(() => {
     const cells = active?.cells;
     if (cells === undefined) {
       return null;
     }
     return cells.map((cell) => foldCellName(cell.functions?.[0]));
-  }, [active]);
+  }, [active?.cells]);
 
-  const sectionMatches = useMemo(() => {
+  // One pass per keystroke serves both readers: the count beside the input
+  // and Enter's first match in this section (below). Folding the scan into
+  // the memo stops Enter re-walking the same 40k names to find what this
+  // pass already counted.
+  const sectionMatch = useMemo(() => {
     if (matchedFns === null || foldedCellNames === null) {
       return null;
     }
-    return foldedCellNames.reduce((n, name) => n + (matchedFns.has(name) ? 1 : 0), 0);
+    let count = 0;
+    let first = -1;
+    for (let i = 0; i < foldedCellNames.length; i += 1) {
+      const name = foldedCellNames[i];
+      if (name !== undefined && matchedFns.has(name)) {
+        count += 1;
+        if (first < 0) {
+          first = i;
+        }
+      }
+    }
+    return { count, first };
   }, [foldedCellNames, matchedFns]);
+  const sectionMatches = sectionMatch?.count ?? null;
 
   /** What the search status line says, or null when no query is typed. The
    * index a search reads is target-wide and arrives with the first `/data`, so
@@ -830,16 +849,7 @@ export function App() {
     // put the hit in a sibling, and Enter then switched tabs away from the
     // section the reader was reading. Within the section the cell order is the
     // map's own top-to-bottom order.
-    let local = -1;
-    if (foldedCellNames !== null && matchedFns !== null) {
-      for (let i = 0; i < foldedCellNames.length; i += 1) {
-        const name = foldedCellNames[i];
-        if (name !== undefined && matchedFns.has(name)) {
-          local = i;
-          break;
-        }
-      }
-    }
+    const local = sectionMatch?.first ?? -1;
     // A jump answers the search, so the list that offered it closes: left
     // open, it covers the head of the detail panel the jump just filled.
     setResultsOpen(false);

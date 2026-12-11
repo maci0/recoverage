@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import re
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
@@ -518,8 +519,6 @@ def relative_text(text: str, root: Path) -> str:
     not Windows' ``src\\fn.c:2``); it runs to the ``:`` rebrew writes after it,
     a quote or the end of the line.
     """
-    import re
-
     for spelling in sorted({str(root), str(root.resolve())}, key=len, reverse=True):
         text = re.sub(
             re.escape(spelling) + r"[\\/]([^:\"'\r\n]*)",
