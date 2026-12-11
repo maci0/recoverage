@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/compat";
 
 import type { ComponentChildren, TargetedKeyboardEvent } from "preact";
+import type { StateUpdater } from "preact/hooks";
 
 import { fetchTargets, type Section, type TargetInfo, type UnreadableDocument } from "@/api";
 import { CoverageMap, type CoverageMapProps } from "@/components/CoverageMap";
@@ -258,11 +259,35 @@ export function App() {
     }
   }, []);
 
+  // Every notice write goes through here so a timer armed for an earlier
+  // notice cannot expire the one that replaced it: `onNotice` from
+  // useLiveReload (`setNotice` directly) replaced a flashed notice without
+  // cancelling its timer, and that timer then cleared the sticky
+  // live-reload-off line the reader was meant to keep. A functional update
+  // keeps the one clear still conditional on the notice it armed for.
+  const showNotice = useCallback(
+    (update: StateUpdater<string | null>): void => {
+      cancelFlashTimer();
+      setNotice((current) => {
+        // oxlint-disable-next-line anti-slop/no-runtime-typeof -- StateUpdater is the declared onNotice contract; the function arm is useLiveReload's conditional clear, the value arm is its plain notices
+        const text = typeof update === "function" ? update(current) : update;
+        return current === text ? current : text;
+      });
+    },
+    [cancelFlashTimer],
+  );
+
   const flash = useCallback(
     (text: string) => {
       cancelFlashTimer();
       setNotice(text);
-      noticeTimer.current = window.setTimeout(() => setNotice(null), NAV_NOTICE_MS);
+      const handle = window.setTimeout(() => {
+        if (noticeTimer.current === handle) {
+          noticeTimer.current = null;
+          setNotice((current) => (current === text ? null : current));
+        }
+      }, NAV_NOTICE_MS);
+      noticeTimer.current = handle;
     },
     [cancelFlashTimer],
   );
@@ -291,7 +316,14 @@ export function App() {
       if (notice === null) {
         return;
       }
-      noticeTimer.current = window.setTimeout(() => setNotice(null), delay);
+      const armedFor = notice;
+      const handle = window.setTimeout(() => {
+        if (noticeTimer.current === handle) {
+          noticeTimer.current = null;
+          setNotice((current) => (current === armedFor ? null : current));
+        }
+      }, delay);
+      noticeTimer.current = handle;
     },
     [cancelFlashTimer, notice],
   );
@@ -1095,7 +1127,7 @@ export function App() {
     // A regen failure is the failure the reader waited minutes for: it
     // must not expire unseen under the transient-notice timer, so it
     // holds like the success beside it until dismissed or replaced.
-    onNotice: setNotice,
+    onNotice: showNotice,
     onFailure: flashPersistent,
     onDone: flashPersistent,
   });
