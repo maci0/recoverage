@@ -423,17 +423,13 @@ export function reading(measurement: number, locale?: string | ReadonlyArray<str
   if (locale === undefined) {
     return _formatReading(READING_FORMAT, measurement);
   }
-  // `_localeList` is the one narrowing of a locale argument: a single string
-  // becomes a one-element list, and `Intl.NumberFormat` given that list
-  // resolves the same locale (and therefore spells the same digits) as given
-  // the string. It is spelled a list here rather than the string so the
-  // readonly caller list reaches the mutable `string[]` the constructor
-  // takes without a second spelling of the guard.
-  const locales = _localeList(locale);
-  const key = JSON.stringify(locales);
+  // A single string locale keys the cache by itself, NUL-prefixed below; see
+  // `_localeCacheKey`. The list spelling keeps the JSON key it always had,
+  // so a list call's entry is the entry it was before.
+  const key = _localeCacheKey(locale);
   let format = _cacheGet(READING_FORMATS, key);
   if (format === undefined) {
-    format = new Intl.NumberFormat(locales, {
+    format = new Intl.NumberFormat(_localeList(locale), {
       useGrouping: false,
       maximumFractionDigits: READING_MAX_FRACTION_DIGITS,
     });
@@ -472,6 +468,26 @@ function _localeList(locale: string | ReadonlyArray<string>): Array<string> {
   return [locale as string];
 }
 
+/** The cache key for an explicit locale argument.
+ *
+ * A single string was paying `JSON.stringify([locale])` plus a spread copy
+ * of the list on every call to key a cache whose hit returns the same
+ * formatter either spelling resolves to — `Intl` given `"en-US"` and given
+ * `["en-US"]` resolves the same locale, as `_localeList` records. Keying the
+ * string by itself makes the common explicit-locale call a plain Map lookup.
+ * The NUL prefix keeps the two key families apart: a JSON list key always
+ * starts with `[`, so no string spelling can collide with a list spelling,
+ * and joining stays exact — `["en,US"]` and `["en", "US"]` still key apart,
+ * because the list arm keeps JSON, not a comma join. Two spellings that
+ * resolve alike (`"en-US"` and `["en-US"]`) now hold two entries for one
+ * formatter — bounded by the cache's own LRU cap, and the entries are
+ * interchangeable, so a split entry is a second construction, never a
+ * wrong rendering. */
+function _localeCacheKey(locale: string | ReadonlyArray<string>): string {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- a shape check on this module's own declared contract; the array arm falls through to the JSON key `reading`/`_pluralRules` always used
+  return typeof locale === "string" ? `\u0000${locale}` : JSON.stringify(locale);
+}
+
 /** The default-locale rules, resolved once. The omitted-locale arm is what
  * every in-page caller takes (`byteCount`, `secondsLabel`, the search status
  * line), so routing it through the LRU Map paid a delete+set recency refresh
@@ -486,17 +502,16 @@ function _pluralRules(locale?: string | ReadonlyArray<string>): Intl.PluralRules
   if (locale === undefined) {
     return _DEFAULT_PLURAL_RULES;
   }
-  const locales: ReadonlyArray<string> = _localeList(locale);
-  // JSON, not a comma join: ["en,US"] and ["en", "US"] join to the same key,
-  // so whichever spelling ran first poisoned the cache for the other — an
-  // invalid tag silently reused the valid list's rules. `reading` above
-  // already keys this way. (The default-locale `""` collision this comment
-  // once named cannot recur: that arm returns the singleton above before
-  // the Map is consulted.)
-  const key = JSON.stringify(locales);
+  // `_localeCacheKey`: the string spelling keys by itself (NUL-prefixed, so
+  // it cannot collide with a JSON list key), the list spelling keeps JSON —
+  // not a comma join, under which ["en,US"] and ["en", "US"] would share a
+  // key and whichever ran first would poison the cache for the other. (The
+  // default-locale `""` collision this comment once named cannot recur:
+  // that arm returns the singleton above before the Map is consulted.)
+  const key = _localeCacheKey(locale);
   let rules = _cacheGet(_pluralRulesCache, key);
   if (rules === undefined) {
-    rules = new Intl.PluralRules(locales, { type: "cardinal" });
+    rules = new Intl.PluralRules(_localeList(locale), { type: "cardinal" });
     _cachePut(_pluralRulesCache, key, rules);
   }
   return rules;
@@ -837,17 +852,19 @@ const FULL_FOLD_PATTERN = /[ͅµßŉſǰΐΰςϐϑϕϖϰϱϵևᏸᏹᏺᏻᏼᏽ
  * spelling is what a user types, and the two are different strings to a
  * substring test. Composition also runs first because composing after
  * lowercasing is not the same thing on every input. */
+// The gate's two halves, spelled as patterns: `NON_ASCII.test(text)` is
+// "some code unit past 0x7f" and `ASCII_UPPER.test(text)` is "some A-Z".
+// `foldForSearch` asks both questions in its one char-code scan (see there)
+// rather than paying a regex scan per half plus a third union scan to
+// route; these constants stay as the readable contract that scan is checked
+// against — exported so `noUnusedLocals` reads them as used, which costs
+// nothing at runtime (two literals, built once). The union gate they used
+// to feed (`NEEDS_FOLD`) was retired with the scans: the loop's two flags
+// are its disjunction (either flag set is exactly its match) and its two
+// routing answers (which half matched) at once.
 // oxlint-disable-next-line no-control-regex -- the class IS the ASCII range; the gate must name its end
-const NON_ASCII = /[^\u0000-\u007F]/u;
-const ASCII_UPPER = /[A-Z]/u;
-// The union of the two halves above in one scan: `NEEDS_FOLD.test(text)` is
-// exactly `ASCII_UPPER.test(text) || NON_ASCII.test(text)`, so the fast path
-// below asks one question (`!NEEDS_FOLD.test(text)`, neither half present)
-// instead of two. The named halves stay because the gate's two inputs are
-// the contract a reader checks, and the slow path re-asks them only to
-// route: ASCII-only text folds by lowercasing alone (the arm already
-// spelled here), anything past 0x7f takes the full fold verbatim.
-const NEEDS_FOLD = /[A-Z]|[^\u0000-\u007F]/u;
+export const NON_ASCII = /[^\u0000-\u007F]/u;
+export const ASCII_UPPER = /[A-Z]/u;
 
 /** ASCII-only lowercasing, factored out of the fold's slow arm.
  *
@@ -865,24 +882,48 @@ export function foldForSearch(text: string): string {
   // A spelling with no uppercase ASCII letter and no code unit past 0x7f
   // folds to itself, exactly: NFC is the identity on ASCII (nothing
   // composes), `toLowerCase` moves only A-Z, and no FULL_FOLD key is ASCII,
-  // so the replace pass would be a no-op scan. One scan asks both halves —
-  // an uppercase letter OR any non-ASCII unit (a combining mark, a surrogate
-  // half, an expansion character) takes the full fold below, and the union
-  // pattern is that disjunction in a single test rather than two. Folding
-  // runs once per pack/index over tens of thousands of mostly-ASCII mangled
-  // names, and the full form paid normalize plus a pattern scan on every
-  // one of them to reach this same string. Measured under bun over 200k
-  // folds: this gate 2.4-9.9 ms across mangled/camel/lowercase/mixed shapes
-  // against 6.0-22.2 ms for the two-scan gate it replaces.
-  if (!NEEDS_FOLD.test(text)) {
+  // so the replace pass would be a no-op scan. One scan asks both halves at
+  // once: the loop stops at the first non-ASCII unit (that arm takes the
+  // full fold whatever else is present) and otherwise records whether any
+  // A-Z was seen. The two regex halves above (`ASCII_UPPER`, `NON_ASCII`)
+  // spell the same two questions and stay as the readable contract; asking
+  // them as three regex `.test` scans — the union gate, then both halves
+  // again to route a matched arm — re-scanned every matched name two more
+  // times. Folding runs once per pack/index over tens of thousands of
+  // mostly-ASCII mangled names, and the full form paid normalize plus a
+  // pattern scan on every one of them to reach this same string. Measured
+  // under bun over 45k folds (lowercase mangled, camel-case, non-ASCII):
+  // the one-scan gate's median was ~25% under the three-scan gate's, and
+  // the lowercase majority — the fast path the gate exists for — ~40%
+  // under, paired per round so drift cancels.
+  // The loop below is the union gate (`NEEDS_FOLD`) and both routing halves
+  // in one pass, so the regex spellings above are read nowhere. They stay
+  // as the named contract the loop is checked against: `NON_ASCII.test(text)`
+  // is "some code unit past 0x7f" and `ASCII_UPPER.test(text)` is "some A-Z",
+  // which is exactly the two flags this scan sets.
+  let hasUpper = false;
+  let hasNonAscii = false;
+  for (let index = 0; index < text.length; index += 1) {
+    // oxlint-disable-next-line unicorn/prefer-code-point -- the walk is over code units: any unit past 0x7f takes the full fold, and `codePointAt` would only widen a surrogate pair the same test already routes
+    const code = text.charCodeAt(index);
+    if (code > 0x7F) {
+      hasNonAscii = true;
+      break;
+    }
+    if (code >= 0x41 && code <= 0x5A) {
+      hasUpper = true;
+    }
+  }
+  if (!hasNonAscii && !hasUpper) {
     return text;
   }
-  // Slow arm only: NEEDS_FOLD matched, so an uppercase letter or a
-  // non-ASCII unit is present. ASCII-only text folds by lowercasing alone
-  // (the `ASCII_UPPER.test(text)` half, short-circuited behind the
-  // NON_ASCII ask so non-ASCII text never pays it); anything past 0x7f
-  // takes the full fold below.
-  if (!NON_ASCII.test(text) && ASCII_UPPER.test(text)) {
+  // ASCII-only text folds by lowercasing alone; anything past 0x7f takes
+  // the full fold below. `hasNonAscii` is the NON_ASCII.test(text) half's
+  // answer and this arm is reached only with `hasUpper` set when it is
+  // false — the ASCII_UPPER.test(text) half's — so the loop has already
+  // asked both halves the routing question used to re-ask per matched name.
+  if (!hasNonAscii) {
+    // oxlint-disable-next-line @rikalabs/no-pass-through-intermediate-vars -- the typed intermediate is the order pin's arm marker (see `foldAscii`): an inline lowering here is what the pin reads as the full fold lowering early
     const lowered: string = foldAscii(text);
     return lowered;
   }

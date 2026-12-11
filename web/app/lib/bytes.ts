@@ -71,12 +71,28 @@ function offsetDigits(address: number): number {
  * keeps the rows distinct at the value the double holds. A negative reads
  * masked to *digits*, the two's-complement arm `hex` takes, so a negative
  * base spells `fffff000` rows exactly as before. */
+/** Two's-complement masks by digit count, built once per width.
+ *
+ * `exactOffset` is the per-row spelling on the past-safe-bound arm, and
+ * `formatBytes` hoists one `digits` for a whole dump, so exponentiating
+ * `2n ** (digits * 4)` per negative row re-derived one constant per row.
+ * Same memo `twoComplement` in format.ts keeps; the mask for a width is a
+ * pure function of that width, so caching changes no spelling. Digits here
+ * come from `offsetDigits` (8, or the address's own hex length), a handful
+ * of widths for the life of the page. */
+const COMPLEMENT_MASKS: Array<bigint> = [];
+
 function exactOffset(address: bigint, digits: number): string {
   if (address >= 0n) {
     return address.toString(16).padStart(digits, "0");
   }
+  let mask = COMPLEMENT_MASKS[digits];
+  if (mask === undefined) {
+    mask = 2n ** BigInt(digits * 4) - 1n;
+    COMPLEMENT_MASKS[digits] = mask;
+  }
   // oxlint-disable-next-line no-bitwise -- BigInt two's-complement mask, the one spelling that holds all 64 bits (see `twoComplement` in format.ts)
-  return (address & (2n ** BigInt(digits * 4) - 1n)).toString(16).padStart(digits, "0");
+  return (address & mask).toString(16).padStart(digits, "0");
 }
 
 /** A classic 16-byte-per-row dump: offset, two hex columns, ASCII gutter, in
