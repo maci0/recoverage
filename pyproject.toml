@@ -252,7 +252,12 @@ allowed-confusables = ["×", "ſ"]
 #   ERA    — commented-out code left behind (dead-logic class);
 #   LOG    — logging call misuse (stdlib logging, not the `logging` plugin);
 #   FA     — future-annotation hygiene; Q — quote consistency;
-#   TD     — TODO/FIXME/XXX markers; PT — pytest fixture/marker misuse.
+#   TD     — TODO/FIXME/XXX markers; PT — pytest fixture/marker misuse;
+#   FIX    — FIXME/TODO/XXX markers (the bare-marker half TD leaves alone);
+#   NPY    — NumPy 2.0 removed-alias spellings (re-hearsed here for the
+#            rebrew-driven arrays, so a dropped alias fails at lint, not
+#            at an import in a build);
+#   SLOT   — str/tuple/NamedTuple subclasses without __slots__.
 # The remaining bandit and pylint rules are selected one code at a time
 # instead of by group prefix, because a prefix pulls in rules this tree does
 # not yet pass and each of those needs a decision of its own:
@@ -303,7 +308,7 @@ select = [
     "A", "ASYNC", "DTZ", "G", "N", "PGH", "TID", "YTT", "RUF100",
     "T10", "FLY", "ICN", "PTH",
     "PLE", "INT", "C4", "RET", "RSE", "PERF", "PIE", "ISC", "FURB", "RUF",
-    "T20", "ERA", "LOG", "FA", "Q", "TD", "PT",
+    "T20", "ERA", "LOG", "FA", "Q", "TD", "PT", "FIX", "NPY", "SLOT",
     "S2", "S5", "S7", "S101", "S102", "S103", "S104", "S105", "S106", "S107",
     "S108", "S110", "S112", "S310", "S311",
     "S301", "S302", "S303", "S304", "S305", "S306", "S307", "S308",
@@ -350,15 +355,15 @@ select = [
     # TYPE_CHECKING-only symbol unquoted, which is a NameError at import.
     # TC001 joined once it ran clean on the whole tree (first-party
     # annotation-only imports belong in TYPE_CHECKING or lazy, the tree's
-    # import idiom). TC002-TC004 and TC010 are NOT here: TC004 misreads a
+    # import idiom). TC002-TC004 are NOT here: TC004 misreads a
     # runtime import that a TYPE_CHECKING import of the same name shadows
     # (src/recoverage/devserver.py binds wsgiref's InputStream at runtime and
     # _typeshed's for ty), TC003 is a tree-wide import move rather than a
     # defect class (29 sites, unsafe fix), TC002 would force pytest lazy in
-    # the suite where every module imports it eagerly on purpose, and TC010
-    # reports nothing on the union it documents in ruff 0.16.4 — a rule that
-    # cannot be shown to fire is not a gate.
-    "TC001", "TC005", "TC007",
+    # the suite where every module imports it eagerly on purpose. TC010
+    # joined once it was shown to fire (a partially-quoted union is a
+    # NameError when the annotation is evaluated) and ran clean here.
+    "TC001", "TC005", "TC007", "TC010",
     # flake8-annotations, scoped: ANN001/ANN201/ANN202/ANN205 run clean on
     # src/ and tools/ (the shipped code, where an unannotated function is a
     # public surface ty cannot check its callers against) and are ignored
@@ -386,11 +391,6 @@ extend-immutable-calls = ["typer.Option", "typer.Argument"]
 # ruff format cannot wrap string literals. Every other file must keep lines
 # within the 100-col cap above.
 "src/recoverage/potato.py" = ["E501"]
-# A002: devserver.py overrides http.server's log_message/log_error, whose
-# signature names the printf template `format`. The name is the override
-# contract these two methods exist to satisfy, so renaming the parameter would
-# make them read as something other than the stdlib methods they replace.
-"src/recoverage/devserver.py" = ["A002"]
 # T201: tools/ scripts are command-line utilities whose stdout output IS their
 # interface; print is intentional there and banned everywhere else.
 "tools/*" = ["T201"]

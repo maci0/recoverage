@@ -633,7 +633,9 @@ class _QuietTimeoutRequestHandler(WSGIRequestHandler):
     def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
         pass
 
-    def log_error(self, format: str, *args: Any) -> None:
+    # `format` is the stdlib override contract (http.server's log_error
+    # signature names the printf template `format`).
+    def log_error(self, format: str, *args: Any) -> None:  # noqa: A002
         """Report a request the transport rejected, through the app's logger.
 
         Every one of these fails BEFORE a Bottle route exists, so nothing

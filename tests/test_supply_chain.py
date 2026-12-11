@@ -1785,6 +1785,17 @@ class TestPythonAnalysisIsEnforced:
             "ignore anywhere else is a path that opted out of the check"
         )
 
+    def test_newly_enabled_rule_groups_stay_enabled(self) -> None:
+        """FIX/NPY/SLOT/TC010 ran clean on the whole tree when they joined;
+        dropping one is a silent weakening of the gate, so it needs the
+        same recorded reason an `ignore` entry needs."""
+        selected = self._ruff()["select"]
+        for code in ("FIX", "NPY", "SLOT", "TC010"):
+            assert code in selected, (
+                f"{code} is not selected in [tool.ruff.lint]; it ran clean when it "
+                "joined, so removing it needs a recorded finding behind the removal"
+            )
+
     def test_a_new_repo_wide_ignore_cannot_be_added_silently(self) -> None:
         """`ignore` is a severity downgrade, and it is the one hole in this config
         that nothing reads back.
