@@ -152,6 +152,9 @@ def test_sigterm_drains_the_call_in_flight_and_exits_0(tmp_path: Path) -> None:
         # read the partial body, each one a connection the ops server has
         # to admit, route and meter.
         deadline = time.monotonic() + CALL_TIMEOUT
+        # The poll runs on the wall clock only as a hang bound: the verdict
+        # is the slot count reaching 1, never how fast it got there, so a
+        # loaded runner waits longer instead of failing an unchanged build.
         while _in_flight(port, token) != 1:
             assert time.monotonic() < deadline, "the call never took a slot"
             time.sleep(0.05)
@@ -163,6 +166,11 @@ def test_sigterm_drains_the_call_in_flight_and_exits_0(tmp_path: Path) -> None:
     finally:
         if proc.poll() is None:
             proc.kill()
+            # kill() only signals: without the wait the child is reaped by
+            # nobody, and closing its stdout here would report a drained
+            # exit from a process still running. The wait is the verdict
+            # that the slot the SIGTERM test drained on actually closed.
+            proc.wait(timeout=CALL_TIMEOUT)
         assert proc.stdout is not None
         proc.stdout.close()
 
@@ -399,6 +407,10 @@ def test_serve_exports_one_server_span_per_post_to_the_collector(tmp_path: Path)
         for export in collector.received
         for r in export["resourceSpans"]
     ]
+    # Pin the export set before the per-resource check: `all()` over an
+    # empty resources list passes vacuously, so a collector that received
+    # nothing would read as proof every span carried this version.
+    assert resources, "collector received no resource spans"
     assert {r["service.name"] for r in resources} == {ops.OTEL_SERVICE_NAME}
     assert all(r["service.version"] == __version__ for r in resources)
     by_name: dict[str, list[dict[str, Any]]] = {}
