@@ -1045,6 +1045,21 @@ def _serve_regen(root: Path) -> None:
         )
         metrics.REGEN.finish(False, elapsed * 1000.0)
         raise
+    except BaseException as e:
+        # Ctrl+C / SIGTERM at the terminal during `serve --regen`, or a
+        # SystemExit from inside rebrew: unwinds past typer.Exit, and the
+        # in_flight gauge is a gauge — nothing ever closes it, so /api/health
+        # would answer regen.in_flight: 1 for the rest of this server's life.
+        # Same arm api.handle_regen carries; close first, then re-raise.
+        elapsed = clock.monotonic() - started_at
+        metrics.REGEN.finish(False, elapsed * 1000.0)
+        _log.error(
+            "Regen interrupted after %.1fs: %s",
+            elapsed,
+            type(e).__name__,
+            extra=metrics.regen_log_fields("interrupted", elapsed),
+        )
+        raise
     else:
         elapsed = clock.monotonic() - started_at
         _log.info(
