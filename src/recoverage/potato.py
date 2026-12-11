@@ -7,7 +7,6 @@ highlighting via inline <font> tags.
 
 from __future__ import annotations
 
-import copy
 import logging
 import re
 import threading
@@ -882,6 +881,13 @@ def _highlight_hex(text: str) -> str:
     # constants, so hoisting them verbatim cannot change a byte.
     _muted_open = f'<font color="{MUTED_COLOR}">'
     _muted_pipe = f"{_muted_open}|</font>"
+    # One fragment per distinct gutter character, filed for the dump:
+    # a 256-byte dump repeats each of its ~16 gutter characters 16 times,
+    # and spelling the same <font> tag per byte was the loop's whole cost
+    # beyond the joins.  The dot and the five html.escape specials take
+    # their own fragment (the specials through _html_escape, as before);
+    # every other character escapes to itself.
+    _gutter_fragments: dict[str, str] = {".": f"{_muted_open}.</font>"}
     result_lines: list[str] = []
     for line in text.splitlines():
         if len(line) >= 10 and line[8:10] == "  " and "|" in line:
@@ -899,15 +905,18 @@ def _highlight_hex(text: str) -> str:
             inner = ascii_part[1:-1] if len(ascii_part) >= 2 else ascii_part
             ascii_pieces: list[str] = []
             for ch in inner:
-                if ch == ".":
-                    ascii_pieces.append(f"{_muted_open}.</font>")
-                elif ch in "&<>\"'":
-                    ascii_pieces.append(f'<font color="{HLJS_NAME}">{_html_escape(ch)}</font>')
-                else:
-                    # The common gutter character carries none of html.escape's
-                    # five specials, so it escapes to itself: spelling it
-                    # directly saves one escape call per byte of every dump.
-                    ascii_pieces.append(f'<font color="{HLJS_NAME}">{ch}</font>')
+                fragment = _gutter_fragments.get(ch)
+                if fragment is None:
+                    if ch in "&<>\"'":
+                        fragment = f'<font color="{HLJS_NAME}">{_html_escape(ch)}</font>'
+                    else:
+                        # The common gutter character carries none of
+                        # html.escape's five specials, so it escapes to
+                        # itself: spelling it directly saves one escape
+                        # call per byte of every dump.
+                        fragment = f'<font color="{HLJS_NAME}">{ch}</font>'
+                    _gutter_fragments[ch] = fragment
+                ascii_pieces.append(fragment)
             out += "".join(ascii_pieces)
             out += _muted_pipe
             result_lines.append(out)
@@ -1911,11 +1920,17 @@ def _copy_section_data(
     """A caller-owned copy of a memoized ``(sections, data)`` pair.
 
     The descriptors are copied with their ``summary`` and ``cells`` arms,
-    and the metadata blob is deep-copied, so no assignment a caller makes
-    reaches the filed objects.  A shallow copy of the blob left its
-    ``summary``/``paths`` values (and the lists ``_plain`` thawed into
-    them) shared with the memo, and a caller mutating one raced every
-    concurrent reader of the filed copy.
+    and the metadata blob is copied one level down with its list values,
+    so no assignment a caller makes reaches the filed objects.  A shallow
+    copy of the blob left its ``summary``/``paths`` values (and the lists
+    ``_plain`` thawed into them) shared with the memo, and a caller
+    mutating one raced every concurrent reader of the filed copy.  One
+    level is the depth every reader reaches: the blob is built by
+    ``load_metadata`` (flat scalars in ``summary``, flat counts in
+    ``function_stats``, string values in ``paths``) and every consumer
+    only ``.get``s from it.  ``copy.deepcopy`` also walked the memo's
+    dispatch machinery for each of the blob's handful of dicts on every
+    warm render.
     """
     sections, data = cached
     copied_sections = {
@@ -1930,7 +1945,18 @@ def _copy_section_data(
         }
         for name, descriptor in sections.items()
     }
-    return copied_sections, copy.deepcopy(data)
+    copied_data: dict[str, Any] = {}
+    for key, value in data.items():
+        if isinstance(value, dict):
+            copied_data[key] = {
+                inner_key: (list(inner) if isinstance(inner, list) else inner)
+                for inner_key, inner in value.items()
+            }
+        elif isinstance(value, list):
+            copied_data[key] = list(value)
+        else:
+            copied_data[key] = value
+    return copied_sections, copied_data
 
 
 def _load_section_data(
