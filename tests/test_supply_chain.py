@@ -3444,6 +3444,114 @@ class TestBrowserBundleInventory:
         )
         assert proc.stdout.strip() == "ok"
 
+    def test_huge_and_fractional_usable_lanes_equal_the_scalar_walk(self, tmp_path: Path) -> None:
+        """Run shipped `layoutSection` at huge/fractional widths, every lane exact.
+
+        The huge-usable test above holds only `cols`, the map length and
+        the finite scalar arms at `1e12`; the geometry test in
+        `test_api.py` sweeps usable widths only up to 5000 (plus
+        NaN/Infinity). Neither executes the placement lanes at a finite
+        width past the width-derived cap, where `cell` is fractional and
+        enormous, nor at a fractional width whose `cell` is not an
+        integer: a reassociated `y` (row recomputed as `PAD + row *
+        stride` instead of the walk's maintained row start) or a `w`
+        grouped differently (`(span - 1) * GAP` folded into another
+        term) keeps every count and scalar arm right while moving
+        placements by a Float32 ulp. The scalar oracle below restates
+        the narrowing and placement arms from scratch (closed-form
+        `x`/`y`, no incremental row start) and compares `cols`, `cell`,
+        `width`, `height`, `rows`, `parts` and every `pCell`/`pX`/`pY`/
+        `pW`/`cellFirst`/`cellRow`/`cellX`/`cellW` lane bit-for-bit
+        (`Object.is` on the stored Float32 lane, `-0` included) over
+        `1e308`, `1e20`, `1e12`, fractional widths over many rows, and
+        a negative finite width. No native lane ships (above), so the
+        bun engine IS the shipped level for this form.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        pack_uri = (_ROOT / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ layoutSection, packSection }} from {json.dumps(pack_uri)};\n"
+            "function oracle(spans, usable, declared, vw) {\n"
+            "  const uw = Number.isFinite(usable) ? Math.max(0, usable - 16) : 0;\n"
+            "  const mn = Number.isFinite(vw) && vw >= 700 ? 6 : 12;\n"
+            "  const dec = Number.isFinite(declared)"
+            " ? Math.min(Math.floor(declared), 256) : 64;\n"
+            "  const wc = Math.min(Math.floor((uw + 2) / 12), 256);\n"
+            "  const cols = Math.max(1, dec, wc);\n"
+            "  const cell = Math.max(mn, (uw - 2 * (cols - 1)) / cols);\n"
+            "  let col = 0, row = 0, dots = 0;\n"
+            "  const pCell = [], pX = [], pY = [], pW = [];\n"
+            "  const cellFirst = [], cellRow = [], cellX = [], cellW = [];\n"
+            "  for (let i = 0; i < spans.length; i += 1) {\n"
+            "    let left = spans[i]; if (left < 1) left = 1;\n"
+            "    dots += left;\n"
+            "    let first = true;\n"
+            "    while (left > 0) {\n"
+            "      const span = Math.min(left, cols - col);\n"
+            "      const x = 8 + col * (cell + 2);\n"
+            "      const y = 8 + row * (cell + 2);\n"
+            "      const w = span * cell + (span - 1) * 2;\n"
+            "      if (first) { cellFirst[i] = pCell.length; cellRow[i] = row;\n"
+            "        cellX[i] = Math.fround(x); cellW[i] = Math.fround(w);\n"
+            "        first = false; }\n"
+            "      pCell.push(i); pX.push(Math.fround(x));\n"
+            "      pY.push(Math.fround(y)); pW.push(Math.fround(w));\n"
+            "      left -= span; col += span;\n"
+            "      if (col >= cols) { col = 0; row += 1; }\n"
+            "    }\n"
+            "  }\n"
+            "  const rows = spans.length === 0 ? 0 : Math.ceil(dots / cols);\n"
+            "  return { cols, cell,\n"
+            "    width: 16 + cols * cell + Math.max(0, cols - 1) * 2,\n"
+            "    height: 16 + rows * cell + Math.max(0, rows - 1) * 2,\n"
+            "    rows, pCell, pX, pY, pW, cellFirst, cellRow, cellX, cellW };\n"
+            "}\n"
+            "function check(spans, usable, declared, vw) {\n"
+            "  const cells = spans.map((s) => ({start: 0, end: 1, span: s,"
+            " state: 'none', functions: []}));\n"
+            "  const pack = packSection({cells});\n"
+            "  const g = layoutSection(pack, usable, declared, vw);\n"
+            "  const e = oracle([...pack.spans], usable, declared, vw);\n"
+            "  const fail = (m) => { throw new Error(m + ' usable=' + usable\n"
+            "    + ' declared=' + declared + ' vw=' + vw + ' cols=' + g.cols\n"
+            "    + '/' + e.cols + ' cell=' + g.cell + '/' + e.cell); };\n"
+            "  if (g.cols !== e.cols || g.rows !== e.rows"
+            " || !Object.is(g.cell, e.cell) || !Object.is(g.width, e.width)"
+            " || !Object.is(g.height, e.height)) fail('scalars');\n"
+            "  const lanes = [['pCell', g.pCell, e.pCell], ['pX', g.pX, e.pX],\n"
+            "    ['pY', g.pY, e.pY], ['pW', g.pW, e.pW],\n"
+            "    ['cellFirst', g.cellFirst, e.cellFirst],\n"
+            "    ['cellRow', g.cellRow, e.cellRow], ['cellX', g.cellX, e.cellX],\n"
+            "    ['cellW', g.cellW, e.cellW]];\n"
+            "  for (const [name, got, want] of lanes) {\n"
+            "    if (got.length !== want.length) fail(name + '-length');\n"
+            "    for (let k = 0; k < want.length; k += 1)\n"
+            "      if (!Object.is(got[k], want[k])) fail(name + '@' + k);\n"
+            "  }\n"
+            "}\n"
+            "check([1], 1e308, 64, 1024);\n"
+            "check([3, 5], 1e20, 64, 1024);\n"
+            "check([3], 1e12, 64, 1024);\n"
+            "check(Array.from({length: 300}, (_, i) => (i % 13) + 1),"
+            " 5000.5, 3, 1024);\n"
+            "check(Array.from({length: 300}, (_, i) => (i % 7) + 1),"
+            " 1234.567, 7, 699);\n"
+            "check([2, 2, 2], 17.3, 2, 1024);\n"
+            "check([3, 3], -4096, 4, 1024);\n"
+            "console.log('ok');\n"
+        )
+        script = tmp_path / "huge-fractional-lanes.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, (
+            f"layoutSection huge/fractional lane harness failed: {proc.stdout} {proc.stderr}"
+        )
+        assert proc.stdout.strip() == "ok"
+
 
 def _locked_version(package: str) -> str:
     """The version bun.lock resolves, which is the only one a build can ship."""
