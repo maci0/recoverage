@@ -110,6 +110,14 @@ _REFUSAL_WIRE: bytes = (
 )
 _REFUSAL_RESPONSE = _REFUSAL_WIRE
 
+#: Deadline on the refusal write itself.  The refused socket never reaches
+#: a handler, so it carries no per-connection deadline: an unbounded
+#: ``sendall`` on the accept thread let one peer that never reads stall
+#: every later accept behind it.  The refusal is small and constant, so a
+#: reading peer takes it at once; the bound only fires for a peer that is
+#: not reading, which has already been refused.
+_REFUSAL_SEND_TIMEOUT_SECONDS = 5.0
+
 
 def configure_transport(*, max_connections: int, client_timeout_seconds: int) -> None:
     """Install the admission cap and the per-connection deadline.
@@ -181,6 +189,17 @@ _LISTEN_RESOLVE_POLL_SECONDS = 0.05
 #: the key is an operator-supplied string and nothing may grow without limit.
 _LISTEN_FAMILY_MEMO: dict[str, socket.AddressFamily] = {}
 _LISTEN_FAMILY_MEMO_MAX = 8
+#: Guards _LISTEN_FAMILY_MEMO and the in-flight resolutions beside it:
+#: listen_family may be reached from several threads at once (a second
+#: serve() in one process, a test herd), and the memo's clear-then-insert
+#: is a read-modify-write pair -- without the lock two askers both saw a
+#: full memo and sized it past its bound, and a herd for one host each
+#: spawned its own resolver thread for the same answer.
+_LISTEN_FAMILY_MEMO_LOCK = threading.Lock()
+#: Hosts with a resolution in flight: the first asker resolves, later
+#: askers for the same host wait on its event and then read the memo
+#: (or, for an undecided answer, resolve in their turn).
+_LISTEN_FAMILY_IN_FLIGHT: dict[str, threading.Event] = {}
 
 
 def listen_family(host: str) -> socket.AddressFamily:
@@ -197,16 +216,40 @@ def listen_family(host: str) -> socket.AddressFamily:
     ``AF_INET6``.  An undecided ask is re-resolved next time; a decided one
     is asked once, as the memo exists to ensure.
     """
-    decided = _LISTEN_FAMILY_MEMO.get(host)
-    if decided is not None:
-        return decided
-    family, decided_flag = _listen_family(host)
-    if not decided_flag:
+    while True:
+        with _LISTEN_FAMILY_MEMO_LOCK:
+            decided = _LISTEN_FAMILY_MEMO.get(host)
+            if decided is not None:
+                return decided
+            event = _LISTEN_FAMILY_IN_FLIGHT.get(host)
+            if event is None:
+                event = threading.Event()
+                _LISTEN_FAMILY_IN_FLIGHT[host] = event
+                owner = True
+            else:
+                owner = False
+        if not owner:
+            event.wait()
+            continue
+        try:
+            family, decided_flag = _listen_family(host)
+        except BaseException:
+            with _LISTEN_FAMILY_MEMO_LOCK:
+                if _LISTEN_FAMILY_IN_FLIGHT.get(host) is event:
+                    del _LISTEN_FAMILY_IN_FLIGHT[host]
+                event.set()
+            raise
+        # Publish and wake under one lock: a waiter released before the
+        # memo held the answer would loop and re-resolve the same host.
+        with _LISTEN_FAMILY_MEMO_LOCK:
+            if _LISTEN_FAMILY_IN_FLIGHT.get(host) is event:
+                del _LISTEN_FAMILY_IN_FLIGHT[host]
+            if decided_flag:
+                if len(_LISTEN_FAMILY_MEMO) >= _LISTEN_FAMILY_MEMO_MAX:
+                    _LISTEN_FAMILY_MEMO.clear()
+                _LISTEN_FAMILY_MEMO[host] = family
+            event.set()
         return family
-    if len(_LISTEN_FAMILY_MEMO) >= _LISTEN_FAMILY_MEMO_MAX:
-        _LISTEN_FAMILY_MEMO.clear()
-    _LISTEN_FAMILY_MEMO[host] = family
-    return family
 
 
 def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
@@ -441,7 +484,18 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         # peers, and serialising the same envelope per refusal was work the
         # admission path paid exactly when it could least afford it.
         peer = (client_address[0] if client_address else "") or "unknown peer"
+        # Bounded so a peer that never reads cannot park the accept loop:
+        # this runs on the single accept thread, so one stalled sendall
+        # refused every later connection for as long as the peer held its
+        # receive buffer shut -- the saturation the cap exists to shed,
+        # amplified into a total refusal to accept.  A refused socket has
+        # no deadline of its own (it never reached a handler), so the
+        # write carries one: past it the peer learns nothing and the loop
+        # moves on, which is the right trade for a connection already
+        # turned away.  The previous timeout is not restored: the socket
+        # is shut down immediately below and serves no request.
         with contextlib.suppress(OSError):
+            request.settimeout(_REFUSAL_SEND_TIMEOUT_SECONDS)
             request.sendall(_REFUSAL_WIRE)
         # One snapshot for the line and its fields: reading the cap (and the
         # gauge) twice could file a refusal against a cap that was replaced

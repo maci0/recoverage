@@ -1086,6 +1086,13 @@ class TestProcessGrowthIsBounded:
         # it binds twice (the `--port 0` probe and the server class), and the
         # cap keeps an operator-supplied key from growing the map past it.
         "recoverage.devserver._LISTEN_FAMILY_MEMO": ("_LISTEN_FAMILY_MEMO_MAX", "count"),
+        # Hosts with a resolution in flight, one entry per host being
+        # resolved right now: the owner deletes its entry under the memo
+        # lock when it publishes (decided, undecided, or raised), so the
+        # map is empty whenever no ask is outstanding and can hold no
+        # more hosts than askers -- the same _LISTEN_FAMILY_MEMO_MAX hosts
+        # startup ever asks about, each at most once at a time.
+        "recoverage.devserver._LISTEN_FAMILY_IN_FLIGHT": ("_LISTEN_FAMILY_MEMO_MAX", "count"),
         # The ops request schemas, keyed on the request dataclass itself:
         # `parse_request` is only ever handed the dataclasses in `OPS` plus
         # `RetainedFile` (the one nested field type), so the key space is the

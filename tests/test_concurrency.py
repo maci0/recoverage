@@ -1243,3 +1243,123 @@ class TestTransportPublishIsAtomic:
         devserver.on_listening(lambda: fired.append(1))
         assert devserver._take_on_listening() is not None
         assert devserver._take_on_listening() is None
+
+
+class TestListenFamilySingleFlight:
+    """A herd asking for one host resolves it once, and the memo stays bounded.
+
+    Without the in-flight ledger every concurrent asker spawned its own
+    resolver thread for the same host, and the clear-then-insert publish
+    let two askers size the memo past its cap between the check and the
+    insert.  The oracle is the helper-call count and the memo size: one
+    resolution for the herd, never more than the cap afterwards, and no
+    entry left in flight on any arm -- decided, undecided, or raised.
+    """
+
+    def test_a_herd_for_one_host_resolves_once(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from recoverage import devserver
+
+        calls = 0
+        calls_lock = threading.Lock()
+
+        def slow_decided(_host: str) -> tuple[socket.AddressFamily, bool]:
+            nonlocal calls
+            with calls_lock:
+                calls += 1
+            time.sleep(0.05)
+            return socket.AF_INET6, True
+
+        monkeypatch.setattr(devserver, "_listen_family", slow_decided)
+        devserver._LISTEN_FAMILY_MEMO.clear()
+        devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
+        try:
+            _in_parallel(lambda _i: devserver.listen_family("herd-host.invalid"))
+            assert calls == 1, f"the herd resolved one host {calls} times"
+            assert devserver.listen_family("herd-host.invalid") is socket.AF_INET6
+            assert calls == 1, "a decided answer was re-resolved"
+            assert not devserver._LISTEN_FAMILY_IN_FLIGHT
+        finally:
+            devserver._LISTEN_FAMILY_MEMO.clear()
+            devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
+
+    def test_a_raising_resolution_releases_its_waiters(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from recoverage import devserver
+
+        def broken(_host: str) -> tuple[socket.AddressFamily, bool]:
+            raise RuntimeError("stub resolver blew up")
+
+        monkeypatch.setattr(devserver, "_listen_family", broken)
+        devserver._LISTEN_FAMILY_MEMO.clear()
+        devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
+        errors: list[BaseException] = []
+
+        def worker(_index: int) -> None:
+            try:
+                devserver.listen_family("broken-host.invalid")
+            except BaseException as exc:  # every asker, owner or waiter, sees it
+                errors.append(exc)
+
+        try:
+            _in_parallel(worker)
+            assert len(errors) == WORKERS
+            assert not devserver._LISTEN_FAMILY_IN_FLIGHT
+        finally:
+            devserver._LISTEN_FAMILY_MEMO.clear()
+            devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
+
+    def test_concurrent_distinct_hosts_never_exceed_the_memo_cap(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from recoverage import devserver
+
+        def decided(_host: str) -> tuple[socket.AddressFamily, bool]:
+            return socket.AF_INET, True
+
+        monkeypatch.setattr(devserver, "_listen_family", decided)
+        devserver._LISTEN_FAMILY_MEMO.clear()
+        devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
+        try:
+
+            def worker(index: int) -> None:
+                for j in range(30):
+                    devserver.listen_family(f"host-{index}-{j % 20}.invalid")
+                    assert len(devserver._LISTEN_FAMILY_MEMO) <= devserver._LISTEN_FAMILY_MEMO_MAX
+
+            _in_parallel(worker)
+            assert len(devserver._LISTEN_FAMILY_MEMO) <= devserver._LISTEN_FAMILY_MEMO_MAX
+            assert not devserver._LISTEN_FAMILY_IN_FLIGHT
+        finally:
+            devserver._LISTEN_FAMILY_MEMO.clear()
+            devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
+
+
+class TestRefusalWriteIsBounded:
+    """The admission refusal cannot park the accept loop on a stalled peer.
+
+    ``_refuse_connection`` runs on the single accept thread and the refused
+    socket carries no deadline of its own, so an unbounded ``sendall`` let
+    one peer that never reads stall every later accept behind it.  The
+    oracle is the socket the refusal was handed: it must carry the refusal
+    deadline before the write, and the refusal bytes must still arrive.
+    """
+
+    def test_the_refusal_write_carries_a_deadline(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from recoverage import devserver
+
+        server = object.__new__(devserver._ThreadingWSGIServer)
+        seen: dict[str, Any] = {}
+
+        class FakeSocket:
+            def settimeout(self, value: float) -> None:
+                seen["timeout"] = value
+
+            def sendall(self, data: bytes) -> None:
+                seen["sent"] = data
+
+        monkeypatch.setattr(server, "shutdown_request", lambda _req: seen.__setitem__("down", True))
+        server._refuse_connection(FakeSocket(), ("203.0.113.7", 51000))
+        assert seen["timeout"] == devserver._REFUSAL_SEND_TIMEOUT_SECONDS
+        assert seen["sent"].startswith(b"HTTP/1.1 503 Service Unavailable")
+        assert seen["down"] is True
