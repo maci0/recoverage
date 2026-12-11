@@ -385,6 +385,10 @@ def test_an_unreadable_document_is_reported_by_name_and_reason(db: Path) -> None
         ([cell(0x1000, 0x1010, "exact")], "runs past the end of section '.text' (16 bytes)"),
         ([cell(8, 17, "exact")], "runs past the end of section '.text' (16 bytes)"),
         ([cell(8, 4, "exact")], "in section '.text' is reversed"),
+        # The writer normalizes span to >= 1; a raw 0/negative span is served
+        # verbatim by _cell_json while Potato/SPA clamp it, so it is refused.
+        ([cell(0, 16, "exact", span=0)], "has span 0 < 1"),
+        ([cell(0, 16, "exact", span=-3)], "has span -3 < 1"),
     ],
 )
 def test_a_cell_outside_its_section_makes_the_document_unreadable(
@@ -469,6 +473,28 @@ def test_zero_va_rows_do_not_collide(db: Path) -> None:
 
     assert sorted(documents.load_all(db)) == ["EDGE", "GAME", "TOOL"]
     assert documents.unreadable(db) == ()
+
+
+def test_duplicate_verify_vas_make_the_document_unreadable(db: Path) -> None:
+    # verify_by_va builds a dict keyed by VA (last row wins), so two int-VA
+    # verify rows at one VA would silently serve the later verdict. A non-int
+    # VA is skipped by that builder and cannot collide, so it stays readable.
+    write_coverage(
+        db,
+        "DUPEVERIFY",
+        {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, "exact")]}},
+        verify_results=[{"va": 0x1000, "byte_delta": 1}, {"va": 0x1000, "byte_delta": 2}],
+    )
+    write_coverage(
+        db,
+        "STRVERIFY",
+        {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, "exact")]}},
+        verify_results=[{"va": "0x1000", "byte_delta": 1}, {"va": "0x1000", "byte_delta": 2}],
+    )
+    assert "DUPEVERIFY" not in documents.load_all(db)
+    assert "STRVERIFY" in documents.load_all(db)
+    reasons = {name: reason for name, _t, reason in documents.unreadable(db)}
+    assert "shares VA 4096" in reasons["coverage-DUPEVERIFY.toml"]
 
 
 def test_a_cell_ending_at_the_section_end_is_read(db: Path) -> None:

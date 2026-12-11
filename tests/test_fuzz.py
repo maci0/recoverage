@@ -8089,7 +8089,9 @@ class TestTrustedVerificationFold:
                 code = exc.code
                 assert code == "invalid-request", f"wrong refusal code {code!r}"
                 assert any(
-                    type(r.va) is not int or type(r.size) is not int or r.size <= 0
+                    type(r.va) is not int
+                    or type(r.size) is not int
+                    or (type(r.size) is int and r.size <= 0)
                     for r in records
                     if r.status == "EXACT"
                 ), f"a well-typed positive EXACT record was refused: {records!r}"

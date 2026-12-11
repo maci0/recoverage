@@ -492,6 +492,15 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
                 raise CoverageTomlError(
                     f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
                 )
+            if cell.span < 1:
+                # The writer normalizes span to >= 1 (rebrew ``normalize_cell_row``
+                # ``max(span, 1)``) and every lattice reader assumes a positive
+                # width (Potato ``_cell_span``, SPA ``packSection``). Serving a
+                # raw 0/negative span would be the one surface that disagrees.
+                raise CoverageTomlError(
+                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
+                    f"has span {cell.span} < 1"
+                )
             if section.size > 0 and cell.end > section.size:
                 raise CoverageTomlError(
                     f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
@@ -507,7 +516,7 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
 
 
 def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
-    """*snapshot* unless two functions (or globals) share a VA.
+    """*snapshot* unless two functions, globals, or verify results share a VA.
 
     ``functions_by_va`` is a dict comprehension over the rows, so a duplicated
     VA silently keeps the last row and the other function's detail, search
@@ -530,6 +539,21 @@ def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapsho
                     f"{path}: {kind} {label!r} shares VA {va} with another {kind} row"
                 )
             seen.add(va)
+    # verify_results is keyed by VA in ``server.verify_by_va`` (a dict
+    # comprehension, last row wins) -- the same silent-overwrite the check
+    # above refuses for functions/globals. A non-int ``va`` is skipped there
+    # and cannot collide; two int rows at one VA serve whichever verdict
+    # came last in the file, with no signal the document was corrupt.
+    seen_verify: set[int] = set()
+    for row in snapshot.verify_results:
+        va = row.get("va")
+        if not isinstance(va, int) or isinstance(va, bool) or va == 0:
+            continue
+        if va in seen_verify:
+            raise CoverageTomlError(
+                f"{path}: verify result shares VA {va} with another verify result row"
+            )
+        seen_verify.add(va)
     return snapshot
 
 
