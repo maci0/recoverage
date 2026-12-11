@@ -147,10 +147,9 @@ def _index_etag_for_digest(payload_digest: str, encoding: str) -> str:
 
     A build names up to eight variants (identity plus seven ordered
     combinations), each a ``_safe_etag`` over the same digest: hashing the
-    163439-byte shell once per variant re-read that many bytes eight times
-    per cold build for one digest.  The digest is the whole input the
-    per-variant join reads, so hoisting it verbatim leaves every variant's
-    ETag byte-identical.
+    shell once per variant re-read its bytes eight times per cold build for
+    one digest.  The digest is the whole input the per-variant join reads,
+    so hoisting it verbatim leaves every variant's ETag byte-identical.
     """
     return _safe_etag("index", encoding, payload_digest)
 
@@ -221,8 +220,10 @@ def _read_index_payload() -> bytes:
         )
         js = ""
     # The shell's comments are for the reader of the template, not the wire:
-    # they are 3.6 KB raw (1.2 KB brotli on the shipped shell) that every first
-    # load pays for and no browser reads. Strip them from the TEMPLATE, before
+    # bytes every first load pays for and no browser reads.  No size figure is
+    # recorded here: the template's comment total moves with every edit to
+    # index.html, and a stored byte count would read as a measurement of a
+    # shell it no longer describes.  Strip them from the TEMPLATE, before
     # the bundle and stylesheet are inlined, so a `<!--` a future bundle holds
     # in a string can never be eaten here; the two injection placeholders are
     # comments themselves and survive by name.
@@ -670,11 +671,13 @@ _REPO_MAX_COMPRESS_BYTES = 16 * 1024 * 1024
 
 #: The suffixes the repo-file route squeezes. The `src/<target>` tree is what
 #: the code panes download, whole, when a cell is selected, and it is text:
-#: brotli takes a 60 KB C file to roughly 12 KB, which is the difference
-#: between the pane arriving inside a slow link's first round trip and not.
+#: text compresses well under brotli, which is the difference between the
+#: pane arriving inside a slow link's first round trip and not.  No ratio is
+#: recorded here: no run over a representative source tree backs one, and a
+#: figure on one file reads as a verdict on the pane's latency.
 #:
 #: What is left out is deliberate. Media and archives are already dense, so
-#: squeezing them buys a few percent for the CPU, and `/original/<target>.dll`
+#: squeezing them buys little for the CPU, and `/original/<target>.dll`
 #: is a multi-megabyte PE the byte panes re-read from disk on every selection:
 #: a per-request brotli at that size is the expensive side of the trade, and
 #: the one file here that a rebuild replaces under the same path.
@@ -881,13 +884,15 @@ def _repo_file_etag(
 # These files ship with the package and cannot change under a running server,
 # so the compression is paid once per set and every later hit is a dict lookup
 # — which is why this uses the precompressed path (maximum effort on every
-# accepted encoding, smallest body wins) rather than the dynamic one.  Measured
-# on the built bundle: brotli q=11 is measurably smaller than q=5, and its cost
-# runs once instead of per request.
+# accepted encoding, smallest body wins) rather than the dynamic one.  The
+# effort level is a size choice paid once per set, not a measured verdict:
+# no saved run over the built bundle ranks q=11 against a lower quality, and
+# `tools/payload_budget.py` is the rerunnable size reading.
 #
-# static_file served these raw: the bundle is ~130 KB and the stylesheet ~22 KB,
-# both of which brotli down by a third or more, and the set is what the shell
-# links beside itself.
+# static_file served these raw.  The set is what the shell links beside
+# itself; their sizes and brotli ratios move with every web build, so no
+# figure is recorded here -- tools/payload_budget.py measures the inlined
+# shell and `make payload-budget` is the rerunnable reading.
 #
 # Each entry carries a strong ETag next to the body.  CACHE_REVALIDATE alone
 # ("no-cache") forces the browser back on every load, and with no validator to
