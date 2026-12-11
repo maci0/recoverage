@@ -148,23 +148,34 @@ def coverage_source() -> Path:
         if cached_override is not None and cached_override[0] == raw_override:
             return cached_override[2]
         expanded = config.snapshot_override()
-        # What ``snapshot_override`` actually resolved, read back from the
-        # environ it reads: not always ``raw_override``.  A thread paused
-        # between the raw read above and this re-read while the environ
-        # flips resolves the NEW value, and publishing it under the OLD
-        # raw key would hand every later caller the wrong directory
-        # forever -- the hit arm above trusts the key alone and never
-        # re-derives it.  Keying on the resolved spelling makes that
-        # interleaving a correct publish (this call resolved it) rather
-        # than a poisoned entry.
-        resolved_raw = os.environ.get("RECOVERAGE_SNAPSHOTS")
-        if expanded is None or resolved_raw is None:  # raw read raced an environ mutation
+        # ``snapshot_override`` re-reads the environ at its own start, so a
+        # peer flipping the variable between the read above and that one
+        # (or during its ``expanduser``) makes ``expanded`` the NEW value
+        # while ``raw_override`` still names the OLD spelling.  Re-reading
+        # the environ here and keying the publish on THAT spelling is not
+        # a fix: the flip can also land between the reader's own read and
+        # this re-read, which publishes the old directory under the new
+        # key -- and the hit arm above trusts the key alone, so every
+        # later caller reads the wrong directory forever.  The only
+        # spelling this caller can honestly key on is the one it read
+        # first, and only while the environ still holds it: a flip during
+        # the call then merely skips the publish (the next caller
+        # re-resolves the value the environ now holds) instead of
+        # poisoning the entry.  ``expanded`` may be a value a peer's flip
+        # resolved; it is still returned below, as this call's own answer.
+        if expanded is None:
             with _CACHED_LOCK:
                 # Evict only the entry this caller read: an unconditional
                 # clear drops a fresh entry another thread just published
                 # for the value the environ now holds.
                 if _CACHED_OVERRIDE is cached_override:
                     _CACHED_OVERRIDE = None
+        elif os.environ.get("RECOVERAGE_SNAPSHOTS") != raw_override:
+            # The environ moved during the resolve: ``expanded`` may be
+            # either spelling's directory, so publish under neither.
+            # This call still answers with what it resolved; the next
+            # caller re-reads the value the environ now holds.
+            return expanded.resolve()
         else:
             resolved = expanded.resolve()
             with _CACHED_LOCK:
@@ -177,8 +188,8 @@ def coverage_source() -> Path:
                 # read; the next caller re-resolves the current value.
                 if (
                     _CACHED_OVERRIDE is cached_override or _CACHED_OVERRIDE is None
-                ) and os.environ.get("RECOVERAGE_SNAPSHOTS") == resolved_raw:
-                    _CACHED_OVERRIDE = (resolved_raw, expanded, resolved)
+                ) and os.environ.get("RECOVERAGE_SNAPSHOTS") == raw_override:
+                    _CACHED_OVERRIDE = (raw_override, expanded, resolved)
             return resolved
     # ``os.getcwd()``, not ``str(Path.cwd())``: the same string (the cwd the
     # ``find_root`` walk below starts from) without a ``Path`` construction,

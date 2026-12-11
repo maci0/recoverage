@@ -204,6 +204,45 @@ class TestScalarParsing:
         config.check_snapshot_override()
         assert config.snapshot_override() is None
 
+    def test_coverage_source_never_files_a_publish_under_a_flipped_spelling(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A flip during ``snapshot_override`` must not poison the memo it keys on.
+
+        ``coverage_source`` keys its portable memo on the raw environ
+        string, but ``snapshot_override`` re-reads that variable at its
+        own start: a caller paused between the two reads resolves the
+        NEW directory, and filing it under either spelling a later
+        re-read names hands every subsequent caller the wrong directory
+        forever -- the hit arm trusts the key alone.  The interleaving
+        is driven deterministically by stubbing the reader to flip the
+        variable before answering its own read.
+        """
+        from recoverage import _paths
+
+        old_dir = tmp_path / "old"
+        new_dir = tmp_path / "new"
+        old_dir.mkdir()
+        new_dir.mkdir()
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(old_dir))
+        monkeypatch.setattr(_paths, "_CACHED_OVERRIDE", None)
+        monkeypatch.setattr(config, "_SNAPSHOT_OVERRIDE_CACHE", None)
+
+        def flipped_reader() -> Path:
+            monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(new_dir))
+            return old_dir
+
+        monkeypatch.setattr(_paths.config, "snapshot_override", flipped_reader)
+        # The racing call answers its own resolved read...
+        assert _paths.coverage_source() == old_dir.resolve()
+        # ...but files nothing: the next caller re-reads the value the
+        # environ now holds, and gets the new directory, not the old one.
+        monkeypatch.undo()
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(new_dir))
+        monkeypatch.setattr(_paths, "_CACHED_OVERRIDE", None)
+        monkeypatch.setattr(config, "_SNAPSHOT_OVERRIDE_CACHE", None)
+        assert _paths.coverage_source() == new_dir.resolve()
+
     @pytest.mark.parametrize(
         "raw,expected", [("DEBUG", logging.DEBUG), ("warning", logging.WARNING), ("30", 30)]
     )
