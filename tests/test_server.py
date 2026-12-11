@@ -10951,6 +10951,59 @@ class TestMethodProbeCountIsTakenBeforeTheBuild:
             webapp._METHOD_PROBE_ROUTE_COUNT = -1
             webapp._method_probe()
 
+    def test_concurrent_cold_readers_build_the_probe_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A herd of first readers must not each rebuild the probe.
+
+        The fast path takes no lock, so N threads arriving on a cold probe
+        each saw the miss and each rebuilt it: the build walks every route,
+        and the three globals were published unlocked, so a slower stale
+        build could publish last over a fresher one.  The rebuild is
+        serialized (double-checked under ``_METHOD_PROBE_LOCK``): one build
+        serves the herd, and every reader leaves holding the probe the
+        route tuple names.
+        """
+        import threading
+        import time
+
+        import recoverage.webapp as webapp
+
+        real_build = webapp._build_method_probe
+        builds: list[int] = []
+        builds_lock = threading.Lock()
+
+        def counting_build(routes: object) -> object:
+            with builds_lock:
+                builds.append(1)
+            time.sleep(0.05)
+            return real_build(routes)  # ty: ignore[invalid-argument-type]
+
+        webapp._METHOD_PROBE = None
+        webapp._METHOD_PROBE_ROUTES = ()
+        webapp._METHOD_PROBE_ROUTE_COUNT = -1
+        monkeypatch.setattr(webapp, "_build_method_probe", counting_build)
+        barrier = threading.Barrier(8)
+
+        def worker() -> None:
+            barrier.wait(timeout=10)
+            webapp._method_probe()
+
+        threads = [threading.Thread(target=worker) for _ in range(8)]
+        try:
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=10)
+            assert [t for t in threads if t.is_alive()] == [], "worker thread wedged"
+            assert len(builds) == 1, f"cold readers built the probe {len(builds)} times"
+        finally:
+            monkeypatch.undo()
+            webapp._METHOD_PROBE = None
+            webapp._METHOD_PROBE_ROUTES = ()
+            webapp._METHOD_PROBE_ROUTE_COUNT = -1
+            webapp._method_probe()
+
 
 class TestMethodProbePublicationIsAtomic:
     """The probe triple is published and read as one critical section.
