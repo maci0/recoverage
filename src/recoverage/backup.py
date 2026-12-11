@@ -315,15 +315,23 @@ def _manifest_digests(path: Path) -> dict[str, str] | None:
     return have
 
 
-def _find_identical_archive(archive_dir: Path, members: list[tuple[str, bytes]]) -> Path | None:
+def _find_identical_archive(
+    archive_dir: Path,
+    members: list[tuple[str, bytes]],
+    want: dict[str, str] | None = None,
+) -> Path | None:
     """Newest stamped archive whose member digests match *members*, or None.
 
     Compares the manifest's member digests (never the archive bytes, whose
     ``created`` stamp differs per attempt). Unreadable/non-stamped entries
     are skipped. Bounded by _RETENTION_COUNT via the directory contents:
     no ledger grows without bound.
+
+    *want* is the digest map the caller already built for its manifest;
+    passing it skips re-hashing every member on this path.
     """
-    want = {name: _digest(data) for name, data in members}
+    if want is None:
+        want = {name: _digest(data) for name, data in members}
     try:
         candidates = _stamped_archives(archive_dir)
     except OSError as exc:
@@ -889,7 +897,11 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     # identical member digests instead. The manifest's created stamp differs
     # per attempt, so compare member digests, not blob bytes.
     if stamped_default:
-        found = _find_identical_archive(destination.parent, members)
+        found = _find_identical_archive(
+            destination.parent,
+            members,
+            {entry["name"]: entry["sha256"] for entry in manifest["members"]},
+        )
         if found is not None:
             return replace(verify_backup(found), left_out=left_out)
     try:
