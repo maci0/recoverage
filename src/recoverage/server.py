@@ -434,6 +434,11 @@ def hex_addr(address: int, width: int = 8) -> str:
     sixteen.  A positive wider than the cap still prints every digit —
     the cap bounds the padding and the mask, never the magnitude.
     """
+    # A bool width is not a width (True formatted as 0Truex raised ValueError),
+    # and a float width cannot size the mask shift; both spell as the default
+    # rather than raising out of a render. Callers pass ints.
+    if isinstance(width, bool) or not isinstance(width, int):
+        width = 8
     digits = min(max(0, width), 64)
     if address < 0:
         magnitude = address & ((1 << (4 * digits)) - 1) if digits else abs(address)

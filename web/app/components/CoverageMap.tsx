@@ -97,7 +97,10 @@ function markPattern(
     return null;
   }
   const tile = document.createElement("canvas");
-  tile.width = Math.round(MARK_TILE_PX * scale);
+  // Low devicePixelRatio (deep zoom-out, e.g. 0.1) rounds 4*scale to 0, which
+  // would make a zero-size tile and blank every mark; floor at 1px like the
+  // main canvas sizing below.
+  tile.width = Math.max(1, Math.round(MARK_TILE_PX * scale));
   tile.height = tile.width;
   const pen = tile.getContext("2d");
   if (pen === null) {

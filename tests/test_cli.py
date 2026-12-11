@@ -2172,6 +2172,23 @@ class TestEphemeralPort:
     def test_a_named_port_is_left_alone(self) -> None:
         assert devserver.resolve_listen_port(8123, "127.0.0.1") == 8123
 
+    def test_hex_addr_width_must_be_a_width(self) -> None:
+        # server.hex_addr is the one address spelling; a bool width formatted
+        # as 0Truex and a float width broke the mask shift, both raising out
+        # of a render. Non-int widths spell at the default instead.
+        assert server.hex_addr(-1, True) == "0xffffffff"  # type: ignore[arg-type]
+        assert server.hex_addr(255, 8.0) == "0x000000ff"  # type: ignore[arg-type]
+        assert server.hex_addr(-1, 8) == "0xffffffff"
+
+    def test_an_out_of_range_port_is_refused_not_echoed(self) -> None:
+        # 65536+ is not a port: echoing it made the banner name a number no
+        # socket can bind (bind raises OverflowError, not the OSError the
+        # serve handler explains), so the refusal belongs here, beside the
+        # type check, with the range config.py already enforces.
+        for bad in (-1, 65536, 70000, 2**40):
+            with pytest.raises(ValueError, match="not in the range"):
+                devserver.resolve_listen_port(bad, "127.0.0.1")
+
     def test_zero_resolves_to_a_port_this_host_can_bind(self) -> None:
         port = devserver.resolve_listen_port(0, "127.0.0.1")
         assert port > 0

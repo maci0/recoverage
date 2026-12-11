@@ -3496,7 +3496,14 @@ def handle_regen() -> bytes | HTTPResponse:
             # Ceil the human figure to its own step too: rounding to nearest
             # rendered a 0.04s remainder as "retry after 0.0s" beside a
             # `retry_after` of 1, a wait that reads as already over.
-            shown_wait = math.ceil(remaining * 10) / 10
+            # A finite but huge remainder (a clock read at -1e308 against a
+            # finite last attempt) passes the isfinite guard above yet
+            # ``remaining * 10`` overflows to inf and ``math.ceil`` raises
+            # OverflowError there; the whole-second wait already carries the
+            # answer, so the detail figure collapses to it instead of 500ing.
+            shown_wait = (
+                math.ceil(remaining * 10) / 10 if math.isfinite(remaining * 10) else float(wait)
+            )
             return _json_err(
                 429,
                 {

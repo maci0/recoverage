@@ -396,6 +396,8 @@ def resolve_listen_port(port: int, host: str) -> int:
     """
     if isinstance(port, bool) or not isinstance(port, int):
         raise TypeError(f"port must be an int, not {type(port).__name__}: {port!r}")
+    if not config.MIN_PORT <= port <= config.MAX_PORT:
+        raise ValueError(f"port {port} is not in the range {config.MIN_PORT}-{config.MAX_PORT}")
     if port != config.MIN_PORT:
         return port
     with socket.socket(listen_family(host)) as probe:
