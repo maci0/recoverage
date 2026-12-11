@@ -119,17 +119,20 @@ def get(port: int, path: str) -> tuple[int, bytes]:
     and costing ``wait_for`` a full poll interval before the next probe.
     A server that is actually down still answers (0, b"") on the retry.
 
-    A body truncated mid-read (``IncompleteRead``) is not "down": the
-    server answered and the bytes stopped, and collapsing it to the
-    same ``(0, b"")`` a refused connection returns made ``wait_for``
-    poll a server that had already answered for the full timeout and
-    made its caller report "never became healthy" for a response that
-    arrived broken.  The status already read is kept beside the bytes
-    that did arrive, so the verdict names the truncation instead of
-    the start-up that succeeded.  That failure is past the retry
-    above: once a status has been read the connection is dropped and
-    the status is returned, rather than collapsing it to the down
-    answer.
+    A body truncated mid-read (``IncompleteRead``) is not a complete
+    answer at any status: the server answered and the bytes stopped.
+    Returning the status beside an empty body made a truncated response
+    read exactly like a complete empty one, so a caller checking only
+    the status (``wait_for(lambda: get(...) == 200)``) judged a broken
+    response as healthy, and a caller checking the body judged an
+    empty payload.  The partial bytes ``IncompleteRead`` carries are
+    kept, but beside a refused status (0): no caller can read the pair
+    as a completed measurement, and the truncation is still named by
+    the bytes that arrived instead of a start-up refusal.  Any other
+    ``HTTPException`` while reading the body likewise refuses the
+    status with no bytes.  That failure is past the retry above: once
+    a status has been read the connection is dropped rather than
+    re-asked for bytes it already failed to deliver.
     """
     for attempt in range(2):
         try:
@@ -139,9 +142,12 @@ def get(port: int, path: str) -> tuple[int, bytes]:
             status = resp.status
             try:
                 body = resp.read()
+            except http.client.IncompleteRead as exc:
+                _drop_probe_connection(port)
+                return 0, exc.partial or b""
             except http.client.HTTPException:
                 _drop_probe_connection(port)
-                return status, b""
+                return 0, b""
             return status, body
         except ConnectionRefusedError, OSError, http.client.HTTPException:
             # A failed probe must not leave its socket in the cache: a
@@ -303,7 +309,22 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
     lines: list[bytes] = []
 
     def _readline() -> None:
-        lines.append(proc.stdout.readline())  # ty: ignore[missing-union-attribute]
+        # Keep reading until the banner line or EOF: the banner is not
+        # guaranteed to be the first line on stdout.  ``serve`` logs a
+        # ``Starting recoverage server`` INFO line and other startup
+        # output can precede ``_echo_banner``'s line; a reader that took
+        # only the first line refused a healthy boot as "did not print
+        # its banner" while the real banner sat unread in the pipe, and
+        # a later poll could then judge whatever process held the port.
+        # Scan lines until the banner text appears or the stream ends.
+        while True:
+            line = proc.stdout.readline()  # ty: ignore[missing-union-attribute]
+            if not line:
+                lines.append(line)
+                return
+            lines.append(line)
+            if b"Serving coverage dashboard at" in line:
+                return
 
     reader = threading.Thread(target=_readline, daemon=True)
     reader.start()
@@ -343,12 +364,23 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
         # join overshot every timed-out banner wait by up to that much and
         # spent it past the deadline the harness named.
         reader.join(timeout=min(0.1, deadline - _banner_now))
-        if lines:
+        # The reader stops at the banner line, so a non-empty list whose
+        # last line carries the banner text is the completed read; a
+        # list holding only pre-banner lines is still scanning.  EOF (an
+        # empty final line) ends the scan with no banner to find.
+        if lines and (not lines[-1] or b"Serving coverage dashboard at" in lines[-1]):
             break
         if proc.poll() is not None:
             reader.join(timeout=1)
             break
-    line = lines[0] if lines else b""
+    # The banner is the line carrying its text, wherever it fell among
+    # the lines the reader scanned; lines before it are startup output
+    # this harness must not mistake for a missing banner (nor read a
+    # port out of).  No such line decides nothing and refuses below.
+    line = next(
+        (raw for raw in lines if b"Serving coverage dashboard at" in raw),
+        b"",
+    )
     # One decode serves both reads below: the banner is one line, and
     # decoding it twice per boot re-ran the same utf-8/replace pass over
     # identical bytes for the membership test and the port parse.
@@ -427,7 +459,9 @@ def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
     # server between probe and bind, and every probe after that judges the
     # wrong process — a verdict against a server this run never started.
     # stdout therefore goes to a pipe the caller reads here, not DEVNULL;
-    # the banner is the first line, ahead of anything the server logs.
+    # the banner line is scanned for among the child's startup output, not
+    # assumed to be the first line: ``serve`` logs before it echoes the
+    # banner, and a first-line reader refused a healthy boot.
     # A NamedTemporaryFile kept open is unlinkable-as-a-directory-entry on
     # Windows, and the child inherits the handle; delete=False plus an
     # explicit unlink in the finally is the shape that works on both.
