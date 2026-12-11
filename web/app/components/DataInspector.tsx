@@ -25,37 +25,49 @@ import { META_GRID, MetaItem } from "@/components/ui/meta";
  * costs nothing against — one string build saved is one fingerprint
  * pass, and a stale hit is impossible rather than merely unlikely the
  * way a length/first/last fingerprint leaves a mid-array swap unseen.
+ * The stored fingerprint is the label/value PAIR per row, compared in
+ * place on a hit: the previous spelling rebuilt one fresh joined string
+ * per row per render only to compare it against the stored copy, so the
+ * hit path allocated as much as the miss path's join and saved only the
+ * concatenation. Comparing the pairs directly allocates nothing on a
+ * hit (labels and values are the same string objects `inspectBytes`
+ * built; an in-place edit replaces them and the comparison sees it).
  * (Ceiling: if `inspectBytes` ever grows to thousands of rows, the pass
  * stops being free and the memo should be dropped, not fingerprinted
- * harder — its only win today is skipping the join on cursor-move
- * renders, which a fingerprint of the same size already bounds.) */
+ * harder — its only win today is skipping the join on renders the
+ * cursor drives, which a fingerprint of the same size already bounds.) */
 const inspectorTextCache = new WeakMap<
   Array<InspectorItem>,
-  { text: string; fingerprint: Array<string> }
+  { text: string; labels: Array<string>; values: Array<string> }
 >();
-
-function inspectorFingerprint(items: Array<InspectorItem>): Array<string> {
-  return items.map((item) => `${item.label}\0${item.value}`);
-}
 
 /** The readings as the text every other pane hands to Copy and Open. One
  * spelling, so what a reader pastes is what the pane shows. */
 export function inspectorText(items: Array<InspectorItem> | null): string {
   if (items === null || items.length === 0) return "";
-  const fingerprint = inspectorFingerprint(items);
   const cached = inspectorTextCache.get(items);
-  if (
-    cached !== undefined &&
-    cached.fingerprint.length === fingerprint.length &&
-    cached.fingerprint.every((entry, index) => entry === fingerprint[index])
-  ) {
-    return cached.text;
+  if (cached !== undefined && cached.labels.length === items.length) {
+    let hit = true;
+    for (let index = 0; index < items.length; index += 1) {
+      const item = items[index];
+      if (item === undefined || cached.labels[index] !== item.label || cached.values[index] !== item.value) {
+        hit = false;
+        break;
+      }
+    }
+    if (hit) {
+      return cached.text;
+    }
   }
   // Separator before each row after the first, so no trailing newline is
   // built and sliced away: `CoveragePanel` re-runs this on every render, and
-  // the output is byte for byte the previous spelling.
+  // the output is byte for byte the previous spelling. The label/value
+  // arrays filed beside the text are built in this same pass, so a miss
+  // pays no second walk to fingerprint what it just spelled.
   let out = "";
   let first = true;
+  const labels: Array<string> = [];
+  const values: Array<string> = [];
   for (const item of items) {
     if (first) {
       first = false;
@@ -63,8 +75,10 @@ export function inspectorText(items: Array<InspectorItem> | null): string {
       out += "\n";
     }
     out += `${item.label}: ${item.value}`;
+    labels.push(item.label);
+    values.push(item.value);
   }
-  inspectorTextCache.set(items, { text: out, fingerprint });
+  inspectorTextCache.set(items, { text: out, labels, values });
   return out;
 }
 

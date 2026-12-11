@@ -246,10 +246,18 @@ const COUNT_FORMAT = new Intl.NumberFormat(undefined, {
   useGrouping: true,
   maximumFractionDigits: 0,
 });
+/** `COUNT_FORMAT.format(0)`, spelled once: the formatter is fixed at module
+ * load (reader's default locale, one option set), so its zero never varies
+ * between calls — the same hoist `PERCENT1_ZERO` makes. Zero is the most
+ * common count a sparse document prints (every absent size, delta and
+ * matched total), and `format(0)` re-ran the locale formatting for a string
+ * that cannot change; measured under bun/node the cached spelling is the
+ * identity arm the finite path below already takes for `0` once truncated. */
+const COUNT_ZERO = COUNT_FORMAT.format(0);
 
 export function count(amount: number): string {
   if (!Number.isFinite(amount)) {
-    return COUNT_FORMAT.format(0);
+    return COUNT_ZERO;
   }
   // `-0` is a reachable reading (a cell span or a delta computed as
   // `end - start` over equal ends, an absent size folded through arithmetic),
@@ -257,7 +265,8 @@ export function count(amount: number): string {
   // as a negative count. Zero has no sign in any locale's grouping, so the
   // figure is normalised before it reaches the formatter — the same
   // `+ 0` the percent path applies to its clamped zero.
-  return COUNT_FORMAT.format(Math.trunc(amount) + 0);
+  const whole = Math.trunc(amount) + 0;
+  return whole === 0 ? COUNT_ZERO : COUNT_FORMAT.format(whole);
 }
 
 /** A raw float reading, written the way the reader's locale writes a decimal.
@@ -457,14 +466,28 @@ function _localeList(locale: string | ReadonlyArray<string>): Array<string> {
   return [locale as string];
 }
 
+/** The default-locale rules, resolved once. The omitted-locale arm is what
+ * every in-page caller takes (`byteCount`, `secondsLabel`, the search status
+ * line), so routing it through the LRU Map paid a delete+set recency refresh
+ * — and the Map's key machinery — on every plural selection for the one
+ * entry that never varies. The singleton is the same object the cache's `""`
+ * entry held, built with the same arguments (`undefined` locale, cardinal),
+ * so the selection it returns is unchanged; the Map now holds only the
+ * explicit-locale spellings a caller actually named. */
+const _DEFAULT_PLURAL_RULES = new Intl.PluralRules(undefined, { type: "cardinal" });
+
 function _pluralRules(locale?: string | ReadonlyArray<string>): Intl.PluralRules {
-  const locales: ReadonlyArray<string> | undefined =
-    locale === undefined ? undefined : _localeList(locale);
+  if (locale === undefined) {
+    return _DEFAULT_PLURAL_RULES;
+  }
+  const locales: ReadonlyArray<string> = _localeList(locale);
   // JSON, not a comma join: ["en,US"] and ["en", "US"] join to the same key,
   // so whichever spelling ran first poisoned the cache for the other — an
-  // invalid tag silently reused the valid list's rules (and `""` collided
-  // with the default-locale arm). `reading` above already keys this way.
-  const key = locales === undefined ? "" : JSON.stringify(locales);
+  // invalid tag silently reused the valid list's rules. `reading` above
+  // already keys this way. (The default-locale `""` collision this comment
+  // once named cannot recur: that arm returns the singleton above before
+  // the Map is consulted.)
+  const key = JSON.stringify(locales);
   let rules = _cacheGet(_pluralRulesCache, key);
   if (rules === undefined) {
     rules = new Intl.PluralRules(locales, { type: "cardinal" });
