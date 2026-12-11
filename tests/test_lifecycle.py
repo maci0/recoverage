@@ -1506,6 +1506,20 @@ class TestClientConnectionDeadline:
             ("127.0.0.1", 0), devserver._QuietTimeoutRequestHandler
         )
         server.block_on_close = False
+        # Record this server's handler threads so teardown can drain them
+        # before the gauge reset below: `reset()` zeroes the lifetime
+        # fields but leaves `open` alone (a live connection's release must
+        # not drive it negative), so a handler released after the reset
+        # reads as its own slot to the next test's health assertion.
+        handlers: list[threading.Thread] = []
+        real_request_thread = server.process_request_thread
+
+        def recording_request_thread(request: Any, client_address: Any) -> None:
+            handlers.append(threading.current_thread())
+            real_request_thread(request, client_address)
+
+        monkeypatch.setattr(server, "process_request_thread", recording_request_thread)
+        open_before = metrics.CONNECTIONS.open
         port = server.server_address[1]
         accept_thread = threading.Thread(
             target=lambda: server.serve_forever(poll_interval=0.01), daemon=True
@@ -1553,6 +1567,25 @@ class TestClientConnectionDeadline:
             accept_thread.join(timeout=5)
             assert not accept_thread.is_alive(), (
                 "accept thread never finished (unbounded thread pinning)"
+            )
+            # Drain this server's handlers before the reset: closing the
+            # held sockets above only asks the parked request-line reads
+            # to fail, and their `release()` runs when each thread exits.
+            # Joining the accept thread does not join them (`block_on_close`
+            # is off, and ThreadingMixIn does not track daemon threads), so
+            # a handler still exiting at the reset lands its release after
+            # `open` was left standing and the next health assertion reads
+            # this test's slots as its own. Poll the gauge back to its
+            # baseline as well as joining: a thread joined is a release
+            # already counted, and the poll names the gauge directly if a
+            # future edit admits a connection without recording it here.
+            for handler in handlers:
+                handler.join(timeout=5)
+                assert not handler.is_alive(), "handler thread never released its connection slot"
+            _await_state(
+                lambda: metrics.CONNECTIONS.open <= open_before,
+                timeout=5,
+                label="capped-test handlers never released their connection slots",
             )
             # The gauge is a process global and `refused`/`max` are LIFETIME
             # fields: this test's 503 refusal and its patched cap outlive it,
