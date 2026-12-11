@@ -84,6 +84,16 @@ _GLOBAL_DEFAULTS: dict[str, Any] = {
 _FUNCTION_KEYS = frozenset(_FUNCTION_DEFAULTS)
 _GLOBAL_KEYS = frozenset(_GLOBAL_DEFAULTS)
 
+_CELL_DEFAULTS: dict[str, Any] = {
+    "start": 0,
+    "end": 0,
+    "span": 1,
+    "state": "none",
+    "functions": (),
+    "label": "",
+    "parent_function": "",
+}
+
 
 def _toml_value(value: Any) -> str:
     """Render one TOML value.
@@ -111,42 +121,47 @@ def _toml_value(value: Any) -> str:
 #: Characters a TOML bare key may hold; anything else is quoted.
 _BARE_KEY_CHARS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-")
 
+#: Rendered key spellings, capped so a caller spelling thousands of distinct
+#: keys cannot grow this without bound: the keys a document repeats are the
+#: column names (a few dozen), and a name past the cap just renders uncached.
+_BARE_KEY_CACHE: dict[str, str] = {}
+_BARE_KEY_CACHE_MAX = 512
+
 
 def _toml_key(name: str) -> str:
-    if name and all(ch in _BARE_KEY_CHARS for ch in name):
-        return name
-    return json.dumps(name)
+    # One dict read replaces the per-character scan `_toml_value` reaches once
+    # per key per row — 40k cells times 7 keys per rendered fixture document.
+    rendered = _BARE_KEY_CACHE.get(name)
+    if rendered is not None:
+        return rendered
+    rendered = name if name and all(ch in _BARE_KEY_CHARS for ch in name) else json.dumps(name)
+    if len(_BARE_KEY_CACHE) < _BARE_KEY_CACHE_MAX:
+        _BARE_KEY_CACHE[name] = rendered
+    return rendered
 
 
 def _function_row(entry: dict[str, Any]) -> dict[str, Any]:
+    # `any(...)` scans the entry's keys against the frozen set without
+    # allocating the difference set a valid row's check discarded; the set is
+    # built only on the error path, where its message is spelled from it.
+    if any(key not in _FUNCTION_KEYS for key in entry):
+        raise KeyError(f"unknown function field(s): {sorted(set(entry) - _FUNCTION_KEYS)}")
     row = dict(_FUNCTION_DEFAULTS)
-    unknown = set(entry) - _FUNCTION_KEYS
-    if unknown:
-        raise KeyError(f"unknown function field(s): {sorted(unknown)}")
     row.update(entry)
     return row
 
 
 def _global_row(entry: dict[str, Any]) -> dict[str, Any]:
+    if any(key not in _GLOBAL_KEYS for key in entry):
+        raise KeyError(f"unknown global field(s): {sorted(set(entry) - _GLOBAL_KEYS)}")
     row = dict(_GLOBAL_DEFAULTS)
-    unknown = set(entry) - _GLOBAL_KEYS
-    if unknown:
-        raise KeyError(f"unknown global field(s): {sorted(unknown)}")
     row.update(entry)
     return row
 
 
 def _cell_row(entry: dict[str, Any]) -> dict[str, Any]:
     """One cell, from a dict or the compact ``(start, end, state)`` tuple."""
-    row = {
-        "start": 0,
-        "end": 0,
-        "span": 1,
-        "state": "none",
-        "functions": (),
-        "label": "",
-        "parent_function": "",
-    }
+    row = dict(_CELL_DEFAULTS)
     row.update(entry)
     return row
 
@@ -154,6 +169,9 @@ def _cell_row(entry: dict[str, Any]) -> dict[str, Any]:
 def cell(start: int, end: int, state: str, **extra: Any) -> dict[str, Any]:
     """A cell with the three fields every fixture names, plus any overrides."""
     return _cell_row({"start": start, "end": end, "state": state, **extra})
+
+
+_KNOWN_CELL_STATES: frozenset[str] | None = None
 
 
 def known_cell_states() -> frozenset[str]:
@@ -165,10 +183,18 @@ def known_cell_states() -> frozenset[str]:
     a state, which is exactly what the tests using this are for.  Rebrew
     publishes it as ``rebrew.coverage.db.KNOWN_CELL_STATES``; a rename fails
     this import instead of skipping the gate.
-    """
-    from rebrew.coverage.db import KNOWN_CELL_STATES
 
-    return frozenset(KNOWN_CELL_STATES)
+    Memoized: the import and the ``frozenset`` copy are per-process constants,
+    so re-reading them per call bought every caller the same lookup plus a
+    fresh 22-entry set.  The import stays inside so a module load that never
+    asks for the vocabulary never pays for rebrew.
+    """
+    global _KNOWN_CELL_STATES
+    if _KNOWN_CELL_STATES is None:
+        from rebrew.coverage.db import KNOWN_CELL_STATES
+
+        _KNOWN_CELL_STATES = frozenset(KNOWN_CELL_STATES)
+    return _KNOWN_CELL_STATES
 
 
 def render_coverage(
