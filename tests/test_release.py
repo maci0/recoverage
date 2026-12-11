@@ -99,6 +99,16 @@ def _changelog() -> str:
     return _CHANGELOG.read_text(encoding="utf-8")
 
 
+# The other shipped documents these gates read are constant within a run for
+# the same reason as the changelog, and the version gates read SECURITY.md
+# four times between them (the quoted-version scan, both policy tests, the
+# pointer test) plus THREAT_MODEL.md twice. One cached read per path, keyed on
+# the path itself so a gate naming a new document needs no new helper.
+@functools.cache
+def _doc_text(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
 @functools.cache
 def _released_versions() -> tuple[str, ...]:
     """Changelog section versions, newest first, excluding Unreleased.
@@ -236,7 +246,7 @@ class TestShippedArtifactsNameTheVersion:
     """
 
     def test_the_man_page_names_the_package_version(self) -> None:
-        match = _TH_VERSION_RE.match(_MAN_PAGE.read_text(encoding="utf-8"))
+        match = _TH_VERSION_RE.match(_doc_text(_MAN_PAGE))
         assert match, "no .TH header naming a version, so man(1) renders none"
         assert match["version"] == __version__, (
             f"man page names recoverage {match['version']}, the package is {__version__}"
@@ -320,21 +330,21 @@ class TestDocumentedVersionTracksThePackage:
     def test_the_quoted_version_is_the_package_version(self) -> None:
         quoted: list[str] = []
         for doc in _VERSION_DOCS:
-            quoted += _VERSION_QUOTE_RE.findall(doc.read_text(encoding="utf-8"))
+            quoted += _VERSION_QUOTE_RE.findall(_doc_text(doc))
         assert quoted, f"no document quotes the `__version__` line: {_VERSION_DOCS}"
         assert set(quoted) == {__version__}, (
             f"a document quotes __version__ {sorted(set(quoted))}, the package is {__version__}"
         )
 
     def test_the_tag_named_is_the_shipped_release(self) -> None:
-        policy = (_MANIFEST.parent / "SECURITY.md").read_text(encoding="utf-8")
+        policy = _doc_text(_MANIFEST.parent / "SECURITY.md")
         tags = _VERSION_TAG_RE.findall(policy)
         assert tags == [__version__], (
             f"SECURITY.md names the released tag v{tags}, the package is {__version__}"
         )
 
     def test_the_supported_line_is_the_current_major(self) -> None:
-        policy = (_MANIFEST.parent / "SECURITY.md").read_text(encoding="utf-8")
+        policy = _doc_text(_MANIFEST.parent / "SECURITY.md")
         match = re.search(r"current release line is `(?P<major>\d+)\.x`", policy)
         assert match, "SECURITY.md no longer states the supported release line"
         assert match["major"] == __version__.split(".", 1)[0], (
@@ -342,9 +352,9 @@ class TestDocumentedVersionTracksThePackage:
         )
 
     def test_the_pointer_lands_on_the_assignment(self) -> None:
-        source = _INIT.read_text(encoding="utf-8").splitlines()
+        source = _doc_text(_INIT).splitlines()
         for doc in _VERSION_DOCS:
-            for line in _VERSION_LOCATION_RE.findall(doc.read_text(encoding="utf-8")):
+            for line in _VERSION_LOCATION_RE.findall(_doc_text(doc)):
                 assert source[int(line) - 1].startswith("__version__ = "), (
                     f"{doc.name} points at src/recoverage/__init__.py:{line}, "
                     f"which is {source[int(line) - 1].strip()!r}"
