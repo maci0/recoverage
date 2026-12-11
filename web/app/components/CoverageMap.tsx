@@ -57,6 +57,18 @@ function resolveColour(probe: HTMLElement, token: string): string {
  * does not triple the backing store of a 39k-cell map. */
 const MAX_CANVAS_SCALE = 2;
 
+/** The reduced-motion query, created once: `scrollCell` runs on every
+ * arrow-key move. A cached MediaQueryList still reads live `.matches`, so
+ * the answer is the same as a fresh query per move. */
+let reducedMotionQuery: MediaQueryList | null | undefined = undefined;
+
+function prefersReducedMotion(): boolean {
+  if (reducedMotionQuery === undefined) {
+    reducedMotionQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)") ?? null;
+  }
+  return reducedMotionQuery?.matches === true;
+}
+
 function canvasScale(): number {
   const ratio = window.devicePixelRatio || 1;
   // `devicePixelRatio` is positive in every browser, but the result feeds a
@@ -453,7 +465,9 @@ export function CoverageMap({
         }
         ctx.fillStyle = state.palette[slot] || state.palette[0] || "";
         ctx.beginPath();
-        for (const k of bucket) {
+        // oxlint-disable-next-line typescript/prefer-for-of -- indexed walk, like the other pack walks above: for-of allocates an iterator per bucket per paint over the placements
+        for (let bi = 0; bi < bucket.length; bi += 1) {
+          const k = bucket[bi] ?? 0;
           ctx.rect(pX[k] ?? 0, pY[k] ?? 0, pW[k] ?? 0, cell);
         }
         ctx.fill();
@@ -548,11 +562,16 @@ export function CoverageMap({
 
   // A theme switch changes the tokens, not the geometry. `paint` is also a
   // function of the filters, the match set and the selection, so this is the
-  // one effect that repaints on every change of those too.
+  // one effect that repaints on every change of those too. Only the theme
+  // clears the resolved palette: clearing on every `paint` identity change
+  // (click, filter, search) re-ran `getComputedStyle` and rebuilt the mark
+  // tiles for unchanged tokens on every repaint.
+  const paletteThemeRef = useRef<string | null>(null);
   useEffect(() => {
-    if (stateRef.current !== null) {
+    if (stateRef.current !== null && paletteThemeRef.current !== theme) {
       stateRef.current.palette = [];
     }
+    paletteThemeRef.current = theme;
     paint();
   }, [paint, theme]);
 
@@ -565,7 +584,7 @@ export function CoverageMap({
     // Every cursor move scrolls the page, so the animation is motion the user
     // did not ask for and cannot switch off per move: `prefers-reduced-motion`
     // is the one place that answers it (WCAG 2.3.3).
-    const smooth = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches !== true;
+    const smooth = !prefersReducedMotion();
     const geo = state.geometry;
     const y = geo.pad + (geo.cellRow[index] ?? 0) * (geo.cell + geo.gap);
     const top = wrap.getBoundingClientRect().top + window.scrollY + y;
