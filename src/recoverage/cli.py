@@ -13,6 +13,7 @@ import os
 import platform
 import signal
 import socket
+import stat
 import subprocess
 import sys
 import threading
@@ -1584,13 +1585,15 @@ def _snapshot_warnings(db: Path | None) -> list[str]:
     """
     if db is None:
         return []
-    if not db.exists():
-        state = f"the snapshot directory {db} does not exist"
-    elif not db.is_dir() or any(db.glob(COVERAGE_GLOB)):
-        return []
-    else:
-        state = f"no coverage-*.toml in {db}"
-    return [f"warning: {state}; check RECOVERAGE_SNAPSHOTS."]
+    # One stat decides all three arms: exists()+is_dir() paid two syscalls
+    # for one fact, and a path replaced between them could still be misread.
+    try:
+        is_dir = stat.S_ISDIR(db.stat().st_mode)
+    except OSError:
+        return [f"warning: the snapshot directory {db} does not exist; check RECOVERAGE_SNAPSHOTS."]
+    if is_dir and not any(db.glob(COVERAGE_GLOB)):
+        return [f"warning: no coverage-*.toml in {db}; check RECOVERAGE_SNAPSHOTS."]
+    return []
 
 
 def _ack_warnings(bind: str, allow_remote: bool) -> list[str]:
