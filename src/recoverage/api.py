@@ -1240,10 +1240,10 @@ def _db_watcher_loop(stop: threading.Event) -> None:
     included: the baseline read sat outside it, so a failure there (a
     coverage directory that cannot be walked raises rather than returning
     None) killed the thread with its traceback going to a stream nobody
-    reads.  ``/api/health`` only reports ``watcher_alive: false`` as
-    ``degraded`` while a client is connected, so with no SSE client the
-    dashboard answered "healthy" with live reload dead for the rest of the
-    process.  Both exits name themselves, so a dead poller is one grep away:
+    reads.  ``/api/health`` reports a started-but-dead poller as
+    ``degraded`` whether or not a client is connected (``watcher_alive``
+    is ``None``, not ``False``, before the first start, so a never-started
+    watcher is not a fault).  Both exits name themselves, so a dead poller is one grep away:
     the ``except`` arm logs at exception level and re-raises, and a stop the
     event asked for falls through to the debug line under it.
 
@@ -1813,10 +1813,18 @@ def handle_api_health() -> bytes:
                     f"coverage is {shown_age:.1f}h old, past the {max_age_hours}h staleness bound"
                 )
     streams = _stream_stats()
-    if streams["watcher_alive"] is False and streams["clients"] > 0:
-        # Connected clients with no poller means live reload is dead while
-        # every page still renders: healthy-looking, silently stale.
-        reasons.append("the DB watcher is not running while event-stream clients are connected")
+    if streams["watcher_alive"] is False:
+        # A started poller that died means live reload is dead while every
+        # page still renders: healthy-looking, silently stale.  No SSE
+        # client is needed for the verdict — ``watcher_alive`` is ``False``
+        # only when a watcher was started and is no longer alive (``None``
+        # before the first client, which is not a started-then-dead poller),
+        # so gating on ``clients > 0`` passed a dead poller as healthy for
+        # the rest of the process until someone connected.
+        if streams["clients"] > 0:
+            reasons.append("the DB watcher is not running while event-stream clients are connected")
+        else:
+            reasons.append("the DB watcher is not running")
     connections = _metrics.CONNECTIONS.snapshot()
     if _metrics.CONNECTIONS.refused_recently():
         # Refusals are the same condition /api/events reports, at the wider
