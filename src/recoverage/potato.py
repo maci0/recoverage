@@ -624,8 +624,18 @@ def _highlight_tokens(tokens: Iterable[tuple[Any, str]], color_map: dict[Any, st
 
 
 _PYGMENTS_LOCK = threading.Lock()
-_pygments_cache: tuple[Any, dict[Any, str], Any, dict[Any, str]] | None = None
-_pygments_cached = False
+#: The memoized gate answer, published as ONE reference: the tuple, a cached
+#: ``None`` (pygments missing or broken), or this sentinel while nothing has
+#: loaded yet.  A separate ``_pygments_cached`` flag beside the value was a
+#: torn pair — the fast path read the flag, a concurrent clear (under the
+#: lock) then stored ``None``/``False``, and the reader returned the cleared
+#: ``None`` as if the load had failed: one pane per clear rendered
+#: unhighlighted for no reason.  One reference loads and stores atomically,
+#: so the fast path needs no lock and a clear either lands wholly before
+#: the read (miss, reload under the lock) or wholly after it (the answer
+#: that was current when the read began).
+_PYGMENTS_UNSET: Any = object()
+_pygments_cache: Any = _PYGMENTS_UNSET
 
 #: Per-thread lexer pairs: ``_pygments`` shares one import gate, but handing
 #: every request thread the same ``CLexer``/``NasmLexer`` instances means
@@ -677,15 +687,16 @@ def _pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
     and one warning names the install that needs fixing.  This is the contract
     ``disasm.capstone_unavailable_reason`` already keeps for capstone.
     """
-    global _pygments_cache, _pygments_cached
-    if _pygments_cached:
-        return _pygments_cache
+    global _pygments_cache
+    result = _pygments_cache
+    if result is not _PYGMENTS_UNSET:
+        return result
     with _PYGMENTS_LOCK:
-        if _pygments_cached:
-            return _pygments_cache
+        result = _pygments_cache
+        if result is not _PYGMENTS_UNSET:
+            return result
         result = _load_pygments()
         _pygments_cache = result
-        _pygments_cached = True
         return result
 
 
@@ -759,10 +770,9 @@ def _clear_pygments_cache() -> None:
     classes the gate already proved, and a cleared gate only changes what
     the NEXT construction does.
     """
-    global _pygments_cache, _pygments_cached
+    global _pygments_cache
     with _PYGMENTS_LOCK:
-        _pygments_cache = None
-        _pygments_cached = False
+        _pygments_cache = _PYGMENTS_UNSET
     if hasattr(_PYGMENTS_LEXERS_TLS, "pair"):
         del _PYGMENTS_LEXERS_TLS.pair
 
