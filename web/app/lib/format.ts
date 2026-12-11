@@ -631,7 +631,13 @@ export function foldForSearch(text: string): string {
  * to itself, so one helper covers both.
  */
 export function foldCellName(raw: string | number | undefined | null): string {
-  return foldForSearch(String(raw ?? ""));
+  // The empty spelling is the cell with no function — the most common value
+  // in a pack — and it folds to itself. Spelling it here keeps `"".normalize`
+  // and the fold pass off every such cell of every section, once per pack.
+  if (raw === undefined || raw === null || raw === "") {
+    return "";
+  }
+  return foldForSearch(String(raw));
 }
 
 /** The spaces a search box rounds off, and only those.

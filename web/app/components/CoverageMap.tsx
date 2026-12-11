@@ -75,11 +75,15 @@ const MARK_DOT_RADIUS_PX = 0.75;
 /** A verdict mark as a repeating canvas pattern in `ink`, or null for a slot
  * with no mark. The tile is drawn at the canvas scale and mapped back, so the
  * 1px lines stay sharp on a 2x screen. */
-function markPattern(ctx: CanvasRenderingContext2D, mark: Mark, ink: string): CanvasPattern | null {
+function markPattern(
+  ctx: CanvasRenderingContext2D,
+  mark: Mark,
+  ink: string,
+  scale: number,
+): CanvasPattern | null {
   if (mark === "") {
     return null;
   }
-  const scale = canvasScale();
   const tile = document.createElement("canvas");
   tile.width = Math.round(MARK_TILE_PX * scale);
   tile.height = tile.width;
@@ -394,7 +398,13 @@ export function CoverageMap({
       // clears 3:1 on the hairline fill; the verdict marks take the full ink.
       const muted = resolveColour(probe, "--color-text-muted");
       const { ink } = state;
-      state.marks = MARK_CLASS.map((mark) => markPattern(ctx, mark, mark === "mark-rule" ? muted : ink));
+      // `canvasScale()` once for the whole palette: it is a window read, and
+      // it was re-read per mark slot — and again inside each of them — on
+      // every theme switch, for the one scale this paint is drawn at.
+      const scale = canvasScale();
+      state.marks = MARK_CLASS.map((mark) =>
+        markPattern(ctx, mark, mark === "mark-rule" ? muted : ink, scale),
+      );
     }
     const { cell } = geo;
     const { states, n } = pack;
