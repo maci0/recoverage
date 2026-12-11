@@ -594,7 +594,7 @@ def _detail_rows(
 def _highlight_tokens(tokens: Iterable[tuple[Any, str]], color_map: dict[Any, str]) -> str:
     parts: list[str] = []
     for ttype, value in tokens:
-        escaped = _html_escape(value)
+        escaped = _esc(value)
         tt = ttype
         color = None
         while tt:
@@ -775,7 +775,7 @@ def _highlight_c(code: str) -> str:
     pg = _pygments()
     lexers = _pygments_lexers()
     if pg is None or lexers is None:
-        return _html_escape(code)
+        return _esc(code)
     c_lexer, _ = lexers
     return _highlight_tokens(c_lexer.get_tokens(code), pg[1])
 
@@ -789,7 +789,7 @@ def _highlight_asm(text: str, target: str) -> str:
     def _addr_link(addr: str) -> str:
         return (
             f'<a href="?target={fs_url_quote(target)}&search={fs_url_quote(addr.strip())}">'
-            f'<font color="{MUTED_COLOR}">{_html_escape(addr)}</font></a>'
+            f'<font color="{MUTED_COLOR}">{_esc(addr)}</font></a>'
         )
 
     def _link_hex_refs(html: str) -> str:
@@ -802,7 +802,7 @@ def _highlight_asm(text: str, target: str) -> str:
         )
 
     def _plain_line(line: str) -> str:
-        return _link_hex_refs(_html_escape(line))
+        return _link_hex_refs(_esc(line))
 
     _render_code: Callable[[str], str]
     pg = _pygments()
@@ -840,12 +840,12 @@ def _highlight_hex(text: str) -> str:
             rest = line[8:]
             pipe_start = rest.rfind("  |")
             if pipe_start < 0:
-                result_lines.append(_html_escape(line))
+                result_lines.append(_esc(line))
                 continue
             hex_part = rest[: pipe_start + 2]
             ascii_part = rest[pipe_start + 2 :]
-            out = f'<font color="{MUTED_COLOR}">{_html_escape(offset)}</font>'
-            out += f'<font color="{HLJS_ATTR}">{_html_escape(hex_part)}</font>'
+            out = f'<font color="{MUTED_COLOR}">{_esc(offset)}</font>'
+            out += f'<font color="{HLJS_ATTR}">{_esc(hex_part)}</font>'
             out += f'<font color="{MUTED_COLOR}">|</font>'
             inner = ascii_part[1:-1] if len(ascii_part) >= 2 else ascii_part
             ascii_pieces: list[str] = []
@@ -853,14 +853,14 @@ def _highlight_hex(text: str) -> str:
                 if ch == ".":
                     ascii_pieces.append(f'<font color="{MUTED_COLOR}">.</font>')
                 else:
-                    ascii_pieces.append(f'<font color="{HLJS_NAME}">{_html_escape(ch)}</font>')
+                    ascii_pieces.append(f'<font color="{HLJS_NAME}">{_esc(ch)}</font>')
             out += "".join(ascii_pieces)
             out += f'<font color="{MUTED_COLOR}">|</font>'
             result_lines.append(out)
         elif line.startswith("... ("):
-            result_lines.append(f'<font color="{MUTED_COLOR}">{_html_escape(line)}</font>')
+            result_lines.append(f'<font color="{MUTED_COLOR}">{_esc(line)}</font>')
         else:
-            result_lines.append(_html_escape(line))
+            result_lines.append(_esc(line))
     return "\n".join(result_lines)
 
 
@@ -964,7 +964,11 @@ _ESC_SPECIALS = re.compile(r"[&<>\"']")
 
 
 def _esc(text: object) -> str:
-    return _html_escape(str(text))
+    """HTML-escape text for safe rendering."""
+    s = text if type(text) is str else str(text)
+    # _ESC_SPECIALS is the same five-way test _html_escape itself makes; a
+    # text with none of them escapes to itself (the grid's per-cell arm).
+    return s if _ESC_SPECIALS.search(s) is None else _html_escape(s)
 
 
 _MAX_RAW_READ = 1 << 20  # 1 MiB — more than any plausible function or data cell
@@ -3020,6 +3024,10 @@ def _coverage_map(
     # ~2k cells, and _state_survives_filter is the per-cell form of it.
     lit_states = _lit_states(active_filters)
     _state_words: dict[str, str] = {}
+    # Hoisted out of the per-cell loop: COLORS.get's default is evaluated on
+    # every call even when the state is present, so the unlisted-state colour
+    # is one subscript per page instead of ~2k.
+    _none_color = COLORS["none"]
 
     pieces: list[_MapPiece] = []
     curr_col = 0
@@ -3028,20 +3036,31 @@ def _coverage_map(
     # titles show file-relative offsets instead of raising TypeError on
     # None + int, which 500s the whole page.
     sec_va = sec_data.get("va") or 0
+    _get = dict.get  # one bound-method lookup for the per-cell dict reads below
     for i, cell in enumerate(merged_cells):
-        span = _cell_span(cell)
+        # The plain-int arm of _cell_span spelled inline, as _merge_cells does:
+        # cells arrive from _cell_json carrying an int span, so the common cell
+        # takes no call; every other spelling resolves through _cell_span.
+        _span_raw = _get(cell, "span", 1)
+        if type(_span_raw) is int:
+            span = _span_raw
+            if span < 1:
+                span = 1
+            elif span > _MAX_GRID_COLUMNS:
+                span = _MAX_GRID_COLUMNS
+        else:
+            span = _cell_span(cell)
         # Absent orig_idx means the no-merge fast path returned the parsed cells;
         # the global index is then this page's offset plus this position.
-        orig_idx = cell.get("orig_idx", page_offset + i)
-        state = cell.get("state", "none")
+        orig_idx = _get(cell, "orig_idx", page_offset + i)
+        state = _get(cell, "state", "none")
+        funcs = _get(cell, "functions", [])
 
         dimmed = (not _state_survives_lit_states(state, lit_states)) or (
-            bool(search_query)
-            and not any(fn in search_matched_fns for fn in cell.get("functions", []))
+            bool(search_query) and not any(fn in search_matched_fns for fn in funcs)
         )
-        bgcolor = BG_COLOR if dimmed else COLORS.get(state, COLORS["none"])
+        bgcolor = BG_COLOR if dimmed else COLORS.get(state, _none_color)
         link = f"{link_prefix}&idx={orig_idx}{link_suffix}"
-        funcs = cell.get("functions", [])
         # hex_addr at width 1: the shortest spelling (this title is on every cell
         # of the page), and the unsigned reading of a negative VA. The verdict
         # word is a pure function of the state string, and a page carries a
@@ -3057,8 +3076,8 @@ def _coverage_map(
         # is a floor the magnitude already clears), so the common cell needs
         # no call; a negative address still takes hex_addr, which masks it at
         # the caller's width -- the one arm the f-string cannot spell.
-        _va0 = sec_va + (cell.get("start") or 0)
-        _va1 = sec_va + (cell.get("end") or 0)
+        _va0 = sec_va + (_get(cell, "start") or 0)
+        _va1 = sec_va + (_get(cell, "end") or 0)
         title = (
             f"{f'0x{_va0:x}' if _va0 >= 0 else hex_addr(_va0, 1)}.."
             f"{f'0x{_va1:x}' if _va1 >= 0 else hex_addr(_va1, 1)} | {st_word}"
