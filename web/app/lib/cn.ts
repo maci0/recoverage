@@ -23,6 +23,11 @@ const twMerge = extendTailwindMerge({
   },
 });
 
+/** The whitespace `twMerge` splits on (see the fast path below), compiled once:
+ * `cn` runs per render across the dashboard, and a literal here is rebuilt
+ * per call. Verbatim hoist: same pattern, same flags, no `g`/`y` state. */
+const WHITESPACE = /\s/u;
+
 /** Join class names, letting a later Tailwind utility win over an earlier one. */
 export function cn(...inputs: Array<ClassValue>): string {
   // One single-token string is the whole result for both halves: `clsx` of a
@@ -56,7 +61,7 @@ export function cn(...inputs: Array<ClassValue>): string {
     // came back split ("a\rb" -> "a b"). One test against the splitter's
     // own class keeps the fast path exactly where the slow one is the
     // identity, and is one scan instead of one search per character.
-    !/\s/u.test(only)
+    !WHITESPACE.test(only)
   ) {
     return only;
   }

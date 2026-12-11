@@ -16,8 +16,10 @@ written directly.
 from __future__ import annotations
 
 import contextlib
+import itertools
 import json
 import os
+import threading
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -67,6 +69,12 @@ _GLOBAL_DEFAULTS: dict[str, Any] = {
     "status": "",
 }
 
+#: The key sets `_function_row`/`_global_row` validate against, frozen once at
+#: import: `set(row)` per rendered row rebuilt the same 24/7-entry set for
+#: every function and global in every document a fixture writes.
+_FUNCTION_KEYS = frozenset(_FUNCTION_DEFAULTS)
+_GLOBAL_KEYS = frozenset(_GLOBAL_DEFAULTS)
+
 
 def _toml_value(value: Any) -> str:
     """Render one TOML value.
@@ -103,7 +111,7 @@ def _toml_key(name: str) -> str:
 
 def _function_row(entry: dict[str, Any]) -> dict[str, Any]:
     row = dict(_FUNCTION_DEFAULTS)
-    unknown = set(entry) - set(row)
+    unknown = set(entry) - _FUNCTION_KEYS
     if unknown:
         raise KeyError(f"unknown function field(s): {sorted(unknown)}")
     row.update(entry)
@@ -112,7 +120,7 @@ def _function_row(entry: dict[str, Any]) -> dict[str, Any]:
 
 def _global_row(entry: dict[str, Any]) -> dict[str, Any]:
     row = dict(_GLOBAL_DEFAULTS)
-    unknown = set(entry) - set(row)
+    unknown = set(entry) - _GLOBAL_KEYS
     if unknown:
         raise KeyError(f"unknown global field(s): {sorted(unknown)}")
     row.update(entry)
@@ -255,9 +263,6 @@ def write_coverage_bytes(path: Path, text: str) -> Path:
     that the first rename then publishes half-written — the exact outcome
     the rename exists to prevent.
     """
-    import itertools
-    import threading
-
     counter = getattr(threading.current_thread(), "_coverage_staging_counter", None)
     # Per-thread itertools.count: no lock, no process-global mutable counter
     # contended by every writer thread, and each value is unique within the

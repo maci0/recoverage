@@ -54,6 +54,18 @@ export type SelectionInput = {
  * PREVIOUS cell for every address on a cell boundary — which is what a
  * function's entry VA is, so every search hit and every parent-function link
  * opened the block before the one named. */
+/** Sorted-`cells` arrays already verified by `cellIndexForVa`, keyed by array
+ * identity: the memo the verification scan below buys when the same `cells`
+ * array is looked up again (every search jump and deferred retry against one
+ * loaded section), at zero cost for a first look. A `WeakSet`, so an array the
+ * payload dropped is collected with its entry rather than pinned. Only a
+ * VERIFIED array is stored: an unsorted array re-scans (and re-falls-back)
+ * every call, exactly as it did before the memo, so a mutation that unsorts a
+ * previously sorted array is the one stale case — the arrays here are payload
+ * objects (`useCoverage.merge` builds a fresh map per payload and never
+ * mutates a loaded `cells` array), so no caller can unsort one in place. */
+const sortedCells = new WeakSet<Array<{ start: number; end: number }>>();
+
 export function cellIndexForVa(section: Section | undefined, va: number): number {
   const cells = section?.cells;
   // A section with no VA has no base to relativize an address against:
@@ -89,18 +101,24 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   // linear scan answers 0 — so equal starts with a covering cell among
   // them take the scan too, and the search's premise is the two
   // properties together, not sorted starts alone.
-  let sorted = true;
-  for (let index = 1; index < cells.length; index += 1) {
-    const prev = cells[index - 1];
-    const curr = cells[index];
-    if (
-      prev === undefined ||
-      curr === undefined ||
-      curr.start < prev.start ||
-      curr.start < prev.end
-    ) {
-      sorted = false;
-      break;
+  let sorted = sortedCells.has(cells);
+  if (!sorted) {
+    sorted = true;
+    for (let index = 1; index < cells.length; index += 1) {
+      const prev = cells[index - 1];
+      const curr = cells[index];
+      if (
+        prev === undefined ||
+        curr === undefined ||
+        curr.start < prev.start ||
+        curr.start < prev.end
+      ) {
+        sorted = false;
+        break;
+      }
+    }
+    if (sorted) {
+      sortedCells.add(cells);
     }
   }
   if (!sorted) {
@@ -141,6 +159,38 @@ function bytesMissMessage(dll: OriginalBinary): string {
   return MSG.LOADING;
 }
 
+/** A slice of the original binary, or null when the offset is not file
+ * backed or starts outside it. `fileOffset` and `size` are nullable, and
+ * `null < 0` is false, so an unchecked null would slice from byte 0 and
+ * label the start of the binary with this block's address. A size that
+ * overshoots the tail is CLIPPED to what the file holds, not refused: the
+ * documented `.data` fallback reads a native word at the cell, and at the
+ * last cell of the last section fewer than that many bytes remain in a
+ * file whose declared sections end exactly there, so refusing the whole
+ * range read the bytes that ARE present as "(byte range falls outside
+ * the original binary)" — the same clipping `/bytes` applies server-side.
+ * `inspectBytes` already renders a short buffer as `N/A` readings, so a
+ * clipped slice degrades row by row instead of vanishing. Pure over its
+ * arguments, so it lives at module scope: rebuilt per render it bought the
+ * hook nothing but a fresh closure, and the bytes effect below closes over
+ * the same function instead of its own copy. */
+function sliceAt(
+  buffer: ArrayBuffer | null,
+  start: number | null | undefined,
+  size: number | null | undefined,
+): ArrayBuffer | null {
+  if (buffer === null || start === null || start === undefined || size === null || size === undefined) {
+    return null;
+  }
+  if (!Number.isInteger(start) || !Number.isInteger(size) || size <= 0) {
+    return null;
+  }
+  if (start < 0 || start >= buffer.byteLength) {
+    return null;
+  }
+  return buffer.slice(start, start + Math.min(size, buffer.byteLength - start));
+}
+
 /** The panes for a selection of *cellIndex* in *section*, fetched and sliced. */
 export function useSelection({
   target,
@@ -162,31 +212,6 @@ export function useSelection({
   } | null>(null);
   const row = sections[section];
   const cells = row?.cells;
-
-  /** A slice of the original binary, or null when the offset is not file
-   * backed or starts outside it. `fileOffset` and `size` are nullable, and
-   * `null < 0` is false, so an unchecked null would slice from byte 0 and
-   * label the start of the binary with this block's address. A size that
-   * overshoots the tail is CLIPPED to what the file holds, not refused: the
-   * documented `.data` fallback reads a native word at the cell, and at the
-   * last cell of the last section fewer than that many bytes remain in a
-   * file whose declared sections end exactly there, so refusing the whole
-   * range read the bytes that ARE present as "(byte range falls outside
-   * the original binary)" — the same clipping `/bytes` applies server-side.
-   * `inspectBytes` already renders a short buffer as `N/A` readings, so a
-   * clipped slice degrades row by row instead of vanishing. */
-  const sliceAt = (buffer: ArrayBuffer | null, start: number | null | undefined, size: number | null | undefined): ArrayBuffer | null => {
-    if (buffer === null || start === null || start === undefined || size === null || size === undefined) {
-      return null;
-    }
-    if (!Number.isInteger(start) || !Number.isInteger(size) || size <= 0) {
-      return null;
-    }
-    if (start < 0 || start >= buffer.byteLength) {
-      return null;
-    }
-    return buffer.slice(start, start + Math.min(size, buffer.byteLength - start));
-  };
 
   useEffect(() => {
     if (cellIndex === null || row === undefined || cells === undefined) {
