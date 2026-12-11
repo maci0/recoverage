@@ -184,11 +184,18 @@ def coverage_source() -> Path:
                 # this caller read: a thread paused in ``resolve`` while
                 # the environ flipped (and a peer re-resolved the new
                 # value) must not clobber the fresh entry with its stale
-                # one.  The return below still answers this call's own
-                # read; the next caller re-resolves the current value.
+                # one.  The identity check alone (no ``is None`` arm): a
+                # peer evicting this caller's entry to ``None`` while it
+                # was paused means a fresher entry was published and
+                # dropped in between, so publishing over ``None`` would
+                # file this caller's stale resolution under a key the hit
+                # arm trusts alone -- the next caller re-resolves instead.
+                # The return below still answers this call's own read; the
+                # next caller re-resolves the current value.
                 if (
-                    _CACHED_OVERRIDE is cached_override or _CACHED_OVERRIDE is None
-                ) and os.environ.get("RECOVERAGE_SNAPSHOTS") == raw_override:
+                    _CACHED_OVERRIDE is cached_override
+                    and os.environ.get("RECOVERAGE_SNAPSHOTS") == raw_override
+                ):
                     _CACHED_OVERRIDE = (raw_override, expanded, resolved)
             return resolved
     # ``os.getcwd()``, not ``str(Path.cwd())``: the same string (the cwd the
@@ -241,7 +248,13 @@ def coverage_source() -> Path:
             # while a peer published a fresher stamp must not overwrite
             # it with the stamp it statted before the pause.  The entry
             # it built is still returned below; it is simply not cached.
-            if _CACHED_ROOT is cached or _CACHED_ROOT is None:
+            # No ``is None`` arm, for the same reason as the override
+            # publish above: a peer evicting to ``None`` after publishing
+            # fresher means this caller's stamp is stale, and the next
+            # caller re-walks rather than trusting it on its stat alone
+            # -- a stale stamp stat-matches the file it statted, so the
+            # hit arm would serve it as current until the config moved.
+            if _CACHED_ROOT is cached:
                 _CACHED_ROOT = (
                     cwd,
                     root,

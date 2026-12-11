@@ -968,7 +968,7 @@ def snapshot_override() -> Path | None:
     with _SNAPSHOT_OVERRIDE_CACHE_LOCK:
         current = _SNAPSHOT_OVERRIDE_CACHE
         if _raw("RECOVERAGE_SNAPSHOTS") == raw and (
-            current is None or current[0] != raw or current is cached
+            current is cached or (current is not None and current[0] != raw)
         ):
             _SNAPSHOT_OVERRIDE_CACHE = (raw, resolved)
     return resolved
