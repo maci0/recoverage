@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from io import BytesIO
 from pathlib import Path
-from typing import cast
+from typing import NoReturn, cast
 from wsgiref.util import setup_testing_defaults
 lazy from collections.abc import Iterator
 
@@ -28,20 +28,20 @@ _BUN_SKIP_REASON = "bun not on PATH; install the bun pinned in package.json and 
 _NODE_SKIP_REASON = "node not on PATH; install Node.js and re-run"
 
 
-def skip_or_fail_without_bun() -> None:
+def skip_or_fail_without_bun() -> NoReturn:
     """Fail where the suite is the gate, skip where it is a bare probe."""
     if _REQUIRE_BUN:
         pytest.fail(_BUN_SKIP_REASON)
     pytest.skip(_BUN_SKIP_REASON)
 
 
-def skip_or_fail_without_node() -> None:
+def skip_or_fail_without_node() -> NoReturn:
     if _REQUIRE_NODE:
         pytest.fail(_NODE_SKIP_REASON)
     pytest.skip(_NODE_SKIP_REASON)
 
 
-def skip_or_fail_without_capstone(reason: str) -> None:
+def skip_or_fail_without_capstone(reason: str) -> NoReturn:
     """Fail where the suite is the gate, skip where it is a bare probe.
 
     Capstone ships transitively via rebrew, so a gate env synced with

@@ -52,7 +52,7 @@ const COUNT_PREFIX = "font-mono tabular-nums text-text-muted";
 
 /** The headline figure's class, with and without the move tint. */
 const SUMMARY_CLASS = "text-figure font-semibold leading-title tracking-figure tabular-nums text-text";
-const SUMMARY_CHANGED_CLASS = SUMMARY_CLASS + " count-changed";
+const SUMMARY_CHANGED_CLASS = `${SUMMARY_CLASS} count-changed`;
 
 export type StatsStripProps = {
   stats: StatsPayload | null;
@@ -156,12 +156,12 @@ export function StatsStrip({
               title={entry.title}
               onClick={() => onToggleFilter(entry.key)}
             >
-              <span className={SWATCH_PREFIX + " " + entry.swatch} aria-hidden="true" />
+              <span className={`${SWATCH_PREFIX} ${entry.swatch}`} aria-hidden="true" />
               <span className={verdictFace(entry.label)}>{entry.label}</span>
               {blocks === null || blockLabel === null ? null : (
                 <span
                   key={moves[entry.key] ?? 0}
-                  className={moves[entry.key] === undefined ? COUNT_PREFIX : COUNT_PREFIX + " count-changed"}
+                  className={moves[entry.key] === undefined ? COUNT_PREFIX : `${COUNT_PREFIX} count-changed`}
                 >
                   {blockLabel}
                 </span>

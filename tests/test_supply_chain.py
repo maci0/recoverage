@@ -1406,17 +1406,18 @@ class TestSuiteReportsItsOwnTimeAndSkips:
         makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
         for target in ("test", "test-one"):
             recipe = re.search(rf"^{target}:.*?(?=^\S)", makefile, re.MULTILINE | re.DOTALL)
-            assert recipe and "RECOVERAGE_REQUIRE_CAPSTONE=1" in recipe[0], (
+            assert recipe is not None, f"`make {target}` recipe not found in the Makefile"
+            assert "RECOVERAGE_REQUIRE_CAPSTONE=1" in recipe[0], (
                 f"`make {target}` does not set RECOVERAGE_REQUIRE_CAPSTONE=1, so its "
                 "disassembly proofs skip green without capstone instead of refusing "
                 "the verdict"
             )
-            assert recipe and "RECOVERAGE_REQUIRE_NODE=1" in recipe[0], (
+            assert "RECOVERAGE_REQUIRE_NODE=1" in recipe[0], (
                 f"`make {target}` does not set RECOVERAGE_REQUIRE_NODE=1, so its "
                 "node SPA harness skips green without node instead of refusing "
                 "the verdict"
             )
-            assert recipe and "RECOVERAGE_REQUIRE_CONTRACT=1" in recipe[0], (
+            assert "RECOVERAGE_REQUIRE_CONTRACT=1" in recipe[0], (
                 f"`make {target}` does not set RECOVERAGE_REQUIRE_CONTRACT=1, so its "
                 "input-contract modules skip green on an old rebrew instead of "
                 "refusing the verdict"
