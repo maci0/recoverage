@@ -4945,6 +4945,9 @@ def _finish_request() -> None:
             _log_safe(request.path),
             status,
         )
+        metrics.REQUESTS.finish(
+            route, status, float("nan"), timed=False, rule_matched=rule is not None
+        )
         return
     # The subtraction is the verdict's first read and the count's last
     # chance to be filed: a broken clock shape (a patched ``monotonic``

@@ -164,6 +164,23 @@ def _regen_elapsed_s(elapsed: float) -> float | None:
     return seconds if _metrics._finite_duration(seconds * 1000.0) is not None else None
 
 
+def _regen_elapsed_ms(elapsed: float) -> float:
+    """*elapsed* in milliseconds, or ``nan`` when the clock read decides nothing.
+
+    Every ``REGEN.finish`` arm scaled seconds itself: beside a float that
+    saturates to ``inf`` and is refused by ``_finite_duration``, that
+    multiply RAISES ``OverflowError`` on an int past float range
+    (``10**400`` s from a patched clock), before ``finish`` could close
+    ``in_flight`` -- stranding the gauge at 1 and replacing the JSON
+    verdict with an exception out of the regen tail, while
+    ``_regen_elapsed_s`` at the same sites already refused the same
+    value. One spelling through the quote guard's own refusal, so the
+    counter and the prose share one verdict and neither reads as measured.
+    """
+    shown = _regen_elapsed_s(elapsed)
+    return shown * 1000.0 if shown is not None else float("nan")
+
+
 # ── Cache invalidation ─────────────────────────────────────────────
 
 #: Invalidators for caches this module does not own.  ``_clear_derived_caches``
@@ -1239,22 +1256,42 @@ def _db_watcher_wait(stop: threading.Event) -> bool:
     The interval is read through :func:`recoverage.clock.monotonic`, so a
     patched clock ends the wait without real seconds passing, and the
     slice between reads is only how late a subscriber or stop is noticed.
+
+    The wait computes its own ``remaining`` rather than handing the
+    deadline to :func:`recoverage.clock.wait_event` -- ``wait_event``
+    parks on an Event, and this wait must also wake when the client set
+    itself changes under the lock, which is exactly the Condition's
+    ``notify_all``.  So the expiry read borrows ``wait_event``'s refusal
+    instead of re-deriving it: a non-finite, non-numeric or past-float-range
+    clock read makes ``deadline - monotonic()`` a NaN/raise, ``remaining
+    <= 0`` reads False on NaN forever, and the old loop spun on
+    ``wait(nan)`` -- hung past its poll interval, answering neither a
+    poll nor a stop.  ``_finite_duration`` is that refusal: a refused read
+    answers as expired (poll due while connected), one read, no spin.
     """
     with _SSE_WATCHER_WAKE:
         while not stop.is_set():
             if not _SSE_CLIENTS:
                 _SSE_WATCHER_WAKE.wait()
                 continue
-            deadline = clock.monotonic() + _SSE_POLL_INTERVAL_SECONDS
+            try:
+                deadline = float(clock.monotonic()) + _SSE_POLL_INTERVAL_SECONDS
+            except (OverflowError, TypeError, ValueError):
+                deadline = float("nan")
             while not stop.is_set():
-                remaining = deadline - clock.monotonic()
+                try:
+                    remaining = deadline - float(clock.monotonic())
+                except (OverflowError, TypeError, ValueError):
+                    remaining = float("nan")
+                if _metrics._finite_duration(remaining) is None:
+                    if _SSE_CLIENTS:
+                        return True
+                    break
                 if remaining <= 0:
                     if _SSE_CLIENTS:
                         return True
                     break
-                if _SSE_WATCHER_WAKE.wait(
-                    remaining if remaining > 0 else _SSE_POLL_INTERVAL_SECONDS
-                ):
+                if _SSE_WATCHER_WAKE.wait(remaining):
                     break
             if stop.is_set():
                 return False
@@ -1533,11 +1570,24 @@ class _SSEStream:
         it ends on ``clock.monotonic`` plus the poll interval, so a
         patched clock reaches the heartbeat check without real time
         passing.  A frame or stop still wakes the wait at once.
+
+        A refused clock read (non-finite, non-numeric or past float
+        range) decides nothing -- the same refusal ``clock.wait_event``
+        collapses to expired: ``remaining`` is NaN or raised, and the
+        old loop passed it to ``queue.get(timeout=)``, which refuses
+        NaN with ``ValueError`` out of the generator.  Answer ``None``
+        (the heartbeat check's own no-frame answer) instead.
         """
-        deadline = clock.monotonic() + _SSE_QUEUE_POLL_SECONDS
+        try:
+            deadline = float(clock.monotonic()) + _SSE_QUEUE_POLL_SECONDS
+        except (OverflowError, TypeError, ValueError):
+            return None
         while not self._stop.is_set():
-            remaining = deadline - clock.monotonic()
-            if remaining <= 0:
+            try:
+                remaining = deadline - float(clock.monotonic())
+            except (OverflowError, TypeError, ValueError):
+                return None
+            if _metrics._finite_duration(remaining) is None or remaining <= 0:
                 return None
             try:
                 return self._queue.get(timeout=remaining)
@@ -3685,7 +3735,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
                 e,
                 extra=_metrics.regen_log_fields("rejected", elapsed),
             )
-            _metrics.REGEN.finish(None, elapsed * 1000.0)
+            _metrics.REGEN.finish(None, _regen_elapsed_ms(elapsed))
             if isinstance(e, RegenBusyError):
                 # Another process holds the project's regen lock: the same
                 # busy answer the in-process lock gives, with a fixed detail
@@ -3737,7 +3787,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # record, then let the exception through: it is the server's exit, not
         # this handler's to swallow.
         elapsed = clock.monotonic() - started_at
-        _metrics.REGEN.finish(False, elapsed * 1000.0)
+        _metrics.REGEN.finish(False, _regen_elapsed_ms(elapsed))
         shown = _regen_elapsed_s(elapsed)
         _log.error(
             "Regen interrupted after %s: %s",
@@ -3756,7 +3806,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # numbers as current.  Both outcomes go through the same tail.
         _clear_derived_caches_logged("after regen")
     elapsed = clock.monotonic() - started_at
-    _metrics.REGEN.finish(True, elapsed * 1000.0)
+    _metrics.REGEN.finish(True, _regen_elapsed_ms(elapsed))
     # The ledger write sits between the log line and the answer, and the log
     # line is what an operator reads to find out whether the pipeline finished:
     # a `ok` line with no key behind it is a rebuild whose retry will run
@@ -3828,4 +3878,4 @@ def _regen_failed(started_at: float, reason: str, *args: object) -> None:
         exc_info=True,
         extra=_metrics.regen_log_fields("failed", elapsed),
     )
-    _metrics.REGEN.finish(False, elapsed * 1000.0)
+    _metrics.REGEN.finish(False, _regen_elapsed_ms(elapsed))

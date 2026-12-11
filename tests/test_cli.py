@@ -3842,3 +3842,95 @@ def test_the_root_help_examples_line_up_inside_80_columns(
     assert all(line.lstrip().startswith("recoverage") for line in block), block
     assert len({line.index("#") for line in block}) == 1, block
     assert all(len(line.rstrip()) <= 80 for line in lines), "a help line overflows 80 columns"
+
+
+def test_an_untimed_request_is_filed_as_an_invalid_duration() -> None:
+    """A finish with no start stamp counts, but decides no latency.
+
+    ``before_request`` never ran on this thread, so the duration is
+    inconclusive: the request still lands in total (with its status
+    class) and in invalid_durations, so a run of only untimed requests
+    cannot read as total 0 / error_rate None -- a clean pass over work
+    nobody measured. No latency window gains a sample.
+    """
+    from recoverage import metrics as _metrics
+    from recoverage import server as _srv
+
+    _metrics.REQUESTS.reset()
+    try:
+        _srv._finish_request()
+        snap = _metrics.REQUESTS.snapshot()
+    finally:
+        _metrics.REQUESTS.reset()
+    assert snap["total"] == 1, snap
+    assert snap["invalid_durations"] == 1, snap
+    assert snap["error_rate"] == 0.0, snap
+    assert snap["p95_ms"] is None and snap["latency_window"] == 0, snap
+    assert snap["slow"] == 0, snap
+
+
+def test_a_regen_clock_past_float_range_closes_the_gauge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``10**400`` seconds is inconclusive, not an exception out of the tail.
+
+    ``elapsed * 1000.0`` raised OverflowError before ``finish`` could
+    close ``in_flight``, stranding the gauge at 1 and replacing the JSON
+    verdict; the counter now reads ``last_duration_ms: None`` beside
+    ``last_ok`` True, exactly as a nan read does.
+    """
+    import json
+    from pathlib import Path
+
+    import recoverage.api as _api
+    from recoverage import metrics as _metrics
+
+    def broken_after_start() -> object:
+        broken_after_start.reads += 1  # type: ignore[attr-defined]
+        total = broken_after_start.reads  # type: ignore[attr-defined]
+        return 0 if total == 1 else 10**400
+
+    broken_after_start.reads = 0  # type: ignore[attr-defined]
+    monkeypatch.setattr(_api.clock, "monotonic", broken_after_start)
+    monkeypatch.setattr(_api, "run_regen", lambda root: None)
+    monkeypatch.setattr(_api, "_project_dir", lambda: Path("/nonexistent"))
+    response = _api._do_regen("127.0.0.1")
+    assert json.loads(response) == {"ok": True}, response
+    regen = _metrics.REGEN.snapshot()
+    assert regen["in_flight"] == 0, regen
+    assert regen["last_ok"] is True, regen
+    assert regen["last_duration_ms"] is None, regen
+
+
+def test_a_broken_clock_decides_the_sse_waits_instead_of_hanging() -> None:
+    """NaN/inf/oversize reads expire both SSE waits, never raise or park.
+
+    ``deadline - monotonic()`` on a refused read is NaN (every
+    ``remaining <= 0`` False) or raises: the frame wait passed it to
+    ``queue.get(timeout=)`` -- ``ValueError`` out of the generator --
+    and the watcher wait spun on ``wait(nan)`` forever, answering
+    neither a poll nor a stop. The same collapse ``clock.wait_event``
+    gives a bad deadline: expired.
+    """
+    import queue as _queue
+    import threading as _threading
+
+    import recoverage.api as _api
+    from recoverage import clock as _clock
+
+    orig = _clock.monotonic
+    for broken in (float("nan"), float("inf"), 10**400, "x"):
+        _clock.monotonic = lambda v=broken: v  # type: ignore[assignment]
+        try:
+            stream = _api._SSEStream.__new__(_api._SSEStream)
+            stream._stop = _threading.Event()
+            stream._queue = _queue.Queue()
+            assert stream._await_frame() is None, broken
+            client_q: _queue.Queue[bytes] = _queue.Queue()
+            _api._SSE_CLIENTS[client_q] = "127.0.0.1"
+            try:
+                assert _api._db_watcher_wait(_threading.Event()) is True, broken
+            finally:
+                _api._SSE_CLIENTS.pop(client_q, None)
+        finally:
+            _clock.monotonic = orig
