@@ -212,8 +212,19 @@ class TestSmokeHealthVerdict:
         assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b"")
         assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b"not json")
         assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b"[1, 2]")
+        # A bare `{"target": ...}` answered 200 without the work: the
+        # sections-key arm in smoke.py refuses an empty-object read, so
+        # this probe must carry a non-empty `sections` dict to pass.
+        assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b'{"target": "FAKEDLL"}')
+        assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b'{"sections": {}}')
+        assert _full_probe_ok("/api/targets/FAKEDLL/data", 200, b'{"sections": {".text": {}}}')
         assert _full_probe_ok(
             "/api/targets/FAKEDLL/data", 200, b'{"target": "FAKEDLL", "sections": {".text": {}}}'
+        )
+        assert _full_probe_ok("/api/targets/FAKEDLL/stats", 200, b'{"sections": {".text": {}}}')
+        assert not _full_probe_ok("/api/targets/FAKEDLL/functions", 200, b'{"functions": []}')
+        assert _full_probe_ok(
+            "/api/targets/FAKEDLL/functions", 200, b'{"functions": [], "total": 0}'
         )
         assert not _full_probe_ok("/api/health", 200, b'{"status": "degraded"}')
         assert _full_probe_ok("/api/health", 200, b'{"status": "healthy"}')
