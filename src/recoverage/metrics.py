@@ -90,6 +90,11 @@ RATE_DIGITS: Final = 6
 #: their range and finite however large the samples were.  Three samples
 #: of 1e308 ms therefore read a mean of 1e308 ms, not ``Infinity``.
 
+#: The ten ``by_status`` spellings :func:`status_bucket` can answer, in class
+#: order.  Formatted once here rather than per request: the per-request loop
+#: in ``finish``/``reclassify`` only has to clamp and index.
+_STATUS_BUCKETS: Final = tuple(f"{digit}xx" for digit in range(10))
+
 
 def status_bucket(status: int) -> str:
     """The ``by_status`` key a *status* is counted under, e.g. ``"2xx"``.
@@ -104,7 +109,10 @@ def status_bucket(status: int) -> str:
     # stays in the ``[0-9]xx`` shape the snapshot promises.  The upper clamp
     # is the same promise at the other end: an oversized status spells
     # ``1000000000000000000xx`` for ``10**20``, a key no reader pattern expects.
-    return f"{max(0, min(status, 999)) // 100}xx"
+    # A table read, not an f-string formatted per request: ``finish`` calls
+    # this on the request path, and the clamp above is what makes the index
+    # land in 0..9. The spellings are the f-string's, pinned by test.
+    return _STATUS_BUCKETS[max(0, min(status, 999)) // 100]
 
 
 def _finite_duration(duration_ms: float) -> float | None:
@@ -169,9 +177,19 @@ def _quantiles(samples: deque[float]) -> tuple[float, float]:
         return (0.0, 0.0)
     ordered = sorted(samples)
     last = len(ordered) - 1
+    # Integer indices for the two fractions this serves: ``floor(last / 2 +
+    # 0.5)`` is ``len // 2`` and ``floor(0.95 * last + 0.5)`` is
+    # ``(95 * last + 50) // 100`` (both exact for every length up to the
+    # window cap, and for every length in general: 0.95 is 95/100, and the
+    # +0.5 is the rounding the float form adds).  The index arithmetic was
+    # two float multiplies and two ``math.floor`` calls per window -- up to
+    # 65 windows per snapshot -- for digits the sort already spent far more
+    # on; the integer form keeps the same indices (pinned lane-for-lane by
+    # test_quantiles_paired_form_matches_scalar_on_every_lane) with no
+    # float rounding to argue about at the boundaries.
     return (
-        float(ordered[min(last, math.floor(P50 * last + 0.5))]),
-        float(ordered[min(last, math.floor(P95 * last + 0.5))]),
+        float(ordered[len(ordered) // 2]),
+        float(ordered[min(last, (95 * last + 50) // 100)]),
     )
 
 
