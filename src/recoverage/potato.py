@@ -3887,8 +3887,17 @@ def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, 
         # Windows-1252 bytes in comments often enough that a strict decode
         # blanks the whole panel over one 0x92.  The undecodable byte
         # renders as U+FFFD in place and the rest of the file stays readable.
+        # Capped at _MAX_RAW_READ, the same 1 MiB bound the raw-bytes pane
+        # above reads through: an uncapped read() pulls the whole file into
+        # memory and then pygments-highlights it, so one ?idx= panel over a
+        # multi-MB generated file (or a symlink target that slipped the
+        # containment check) costs seconds and tens of MB per request.
+        # One extra character is read only to tell a truncated file from
+        # one that ends exactly at the cap, so the pane can say which.
         with c_path.open(encoding="utf-8", errors="replace") as f:
-            return f.read()
+            text = f.read(_MAX_RAW_READ + 1)
+        if len(text) > _MAX_RAW_READ:
+            text = text[:_MAX_RAW_READ] + "\n... (truncated)"
     except (OSError, UnicodeError) as exc:
         # UnicodeError covers a path the filesystem encoding cannot encode
         # (a lone surrogate out of a foreign DB), which open() raises before
@@ -3907,6 +3916,7 @@ def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, 
             _log_safe(str(exc)),
         )
         return None
+    return text
 
 
 def _panel_function_detail(
