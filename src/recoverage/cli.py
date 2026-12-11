@@ -2490,11 +2490,18 @@ def _checked_max_age_hours(value: str, json_output: bool) -> float:
     ASCII dot survive, and the bound must be finite and non-negative.
     """
     text = value.strip()
-    whole, dot, frac = text.partition(".")
+    whole, _dot, frac = text.partition(".")
     parsed: float | None = None
-    if whole and not (dot and not frac) and "." not in frac:
+    # A bare-dot spelling (``.5``, ``5.``) is a number to every other
+    # reader of this flag -- ``float(".5") == 0.5``, and the fuzz oracle
+    # accepts both -- so refusing one while ``--min-coverage`` accepts the
+    # same spelling made the two bounds disagree on what a number is.
+    # Accept a missing whole part as 0 and a missing fraction as ``""``;
+    # ``_decimal_parts_to_float`` rejects an empty whole part, so hand it
+    # ``"0"`` here instead.
+    if (whole or frac) and "." not in frac:
         try:
-            parsed = _decimal_parts_to_float(whole, frac)
+            parsed = _decimal_parts_to_float(whole or "0", frac)
         except ValueError:
             parsed = None
         except OverflowError:
@@ -2537,9 +2544,13 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
     sign = ""
     if text[:1] in ("+", "-"):
         sign, text = text[0], text[1:]
-    whole, dot, frac = text.partition(".")
+    whole, _dot, frac = text.partition(".")
     parsed: float | None = None
-    if whole and not (dot and not frac) and "." not in frac:
+    # The bare-dot spellings (``.5``, ``5.``) are numbers here too, as
+    # ``_checked_max_age_hours`` now reads them: an empty whole part is 0
+    # and an empty fraction contributes nothing, so the range check below
+    # runs on the same digit runs ``float()`` would read.
+    if (whole or frac) and "." not in frac:
         try:
             # Build the value from integers rather than ``float("...")`` on
             # the joined string: the string form round-trips through a
@@ -2547,7 +2558,7 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
             # back as 0.1 -- a gate of ~0% that passes everything -- and a
             # 40-digit whole part overflowed to 1e40 instead of missing the
             # 0..100 range check as a clean usage error.
-            whole_int = parse_ascii_int(whole)
+            whole_int = parse_ascii_int(whole or "0")
             frac_nonzero = any(digit != "0" for digit in frac)
             # Range-check on the digit runs before converting to float:
             # ``100.0000000000000000001`` (>100, a usage error) rounds to
@@ -2569,7 +2580,7 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
                     2,
                     json_output,
                 )
-            parsed = _decimal_parts_to_float(whole, frac)
+            parsed = _decimal_parts_to_float(whole or "0", frac)
             if sign == "-":
                 parsed = -parsed
         except ValueError, OverflowError:
