@@ -209,6 +209,13 @@ while :; do
           rm -rf -- "${steal_claim}"
         fi
       fi
+      # Charge this poll to the bound like the live-holder arm below:
+      # a dead holder whose mutex keeps being recreated (pid reuse,
+      # contention churn) loops here without ever sleeping or counting,
+      # so the timeout above never fires and the job burns its whole
+      # CI timeout instead of the named refusal.
+      sleep 1
+      lock_waited=$((lock_waited + 1))
       continue
     fi
     sleep 1
@@ -245,6 +252,11 @@ while :; do
       fi
     fi
     rm -rf -- "${STEAL_LOCK_DIR}"
+    # Charge this poll to the bound like the live-holder arm below: a
+    # dead holder whose lock keeps being recreated loops here without
+    # ever sleeping or counting, so the timeout never fires.
+    sleep 1
+    lock_waited=$((lock_waited + 1))
     continue
   fi
   rm -rf -- "${STEAL_LOCK_DIR}"
