@@ -113,6 +113,9 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     manifest = build_manifest()
+    _recorded_roots = {
+        name.split("/", 1)[0] + "/" if "/" in name else name for name in manifest["files"]
+    }
     # Refuse a verdict over fewer cases than the tree claims: the tree is
     # the anti-slop plugin, whose rules live under ``rules/``, so a manifest
     # recording none of them describes a tree with no lint rules in it — and
@@ -123,6 +126,21 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"{TREE} records no rule files under rules/; "
             "the manifest would describe a vendored tree with no rules in it",
+            file=sys.stderr,
+        )
+        return 1
+    # Same refusal, second rule tree: the opt-in Effect plugin lives under
+    # effect/rules/, not rules/, so the check above passed over a tree (and
+    # a manifest regenerated over it) that had lost effect/ entirely --
+    # "up to date" while deciding nothing about the Effect rules. And the
+    # shared/ helpers rules/ imports are load-bearing the same way: refuse
+    # a record missing any of the plugin's roots (entry point, rules/,
+    # effect/, shared/) as a whole, not only the empty one.
+    _missing_roots = {"index.ts", "rules/", "effect/", "shared/"} - _recorded_roots
+    if _missing_roots:
+        print(
+            f"{TREE} records no files under {sorted(_missing_roots)}; "
+            "the manifest would describe a vendored tree missing part of the plugin",
             file=sys.stderr,
         )
         return 1

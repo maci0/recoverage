@@ -740,9 +740,37 @@ def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
         "sha256": "a" * 64,
         "nested": [{"k": i, "v": 1.5} for i in range(200)],
     }
-    assert ops._request_wire_bytes(plain) == json.dumps(plain, allow_nan=False).encode("utf-8")
+    # Byte equality alone cannot judge which encoder ran: the hand
+    # walk spells the same bytes (verified against json.dumps on this
+    # shape), so a _request_wire_bytes that always hand-walked passed
+    # every assertion below while reinstating the per-node cost this
+    # test exists to refuse. Count the fallback's entries: a plain
+    # request must enter it zero times, a Decimal one must -- the
+    # work counter is the verdict, the bytes are its witness.
     from decimal import Decimal
 
+    hand_walks: list[int] = []
+    real_encode = ops._encode_wire_value
+
+    def counting_encode(value: Any) -> str:
+        hand_walks.append(1)
+        return real_encode(value)
+
+    try:
+        ops._encode_wire_value = counting_encode  # type: ignore[misc]
+        assert ops._request_wire_bytes(plain) == json.dumps(plain, allow_nan=False).encode(
+            "utf-8"
+        )
+        assert hand_walks == [], (
+            f"a Decimal-free request entered the hand encoder {len(hand_walks)} time(s); "
+            "the bytes match either way, so only the walk count refuses the slow path"
+        )
+        assert ops._request_wire_bytes({"min_coverage": Decimal("57.5")}) == (
+            b'{"min_coverage": 57.5}'
+        )
+        assert hand_walks, "a Decimal request never entered the hand encoder; the probe saw no work"
+    finally:
+        ops._encode_wire_value = real_encode  # type: ignore[misc]
     assert ops._request_wire_bytes({"min_coverage": Decimal("57.500000000000000001")}) == (
         b'{"min_coverage": 57.500000000000000001}'
     )
