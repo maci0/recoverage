@@ -2315,7 +2315,11 @@ def _parent_index(key: _GridKey | None, cells: Sequence[_GridCell]) -> Mapping[s
         and isinstance(snap_key[1], int)
         and _snapshot_db_mtime() != snap_key
     ):
-        return index
+        # Not filed, so this dict has one owner — but the return type is the
+        # read-only Mapping every other arm hands out, and a mutable dict
+        # here lets one render's write race a concurrent reader of the same
+        # object (the sole consumer only reads, so the proxy costs nothing).
+        return MappingProxyType(index)
     filed: Mapping[str, int] = MappingProxyType(index)
     with _PARENT_INDEX_LOCK:
         _evict_oldest(_PARENT_INDEX, _PARENT_INDEX_MAX)
