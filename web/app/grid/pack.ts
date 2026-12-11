@@ -89,9 +89,8 @@ export function packSection(section: Section): Packed {
     spans[i] = Number.isNaN(rawSpan) || Number.isNaN(flooredSpan)
       ? 1
       : Math.min(Math.max(flooredSpan, 1), MAX_SPAN);
-    const { state } = cell;
-    states[i] = stateSlot(state);
-    ground[i] = state === "none" ? 1 : 0;
+    states[i] = stateSlot(cell.state);
+    ground[i] = cell.state === "none" ? 1 : 0;
     fns[i] = cell.functions?.[0] ?? "";
   }
   return { n, starts, ends, spans, states, ground, fns };
@@ -281,6 +280,10 @@ export function layoutSection(
   // `row * cols` maintained across the wrap, never recomputed.
   const stride = cell + GAP;
   let rowStart = 0;
+  // `y` is PAD + row * stride, recomputed verbatim only where row changes
+  // (the wrap below): the walk reads it per placement, but a row's value is
+  // the same for every placement on it.
+  let y = PAD;
   for (let i = 0; i < pack.n; i += 1) {
     let left = pack.spans[i] ?? 1;
     if (left < 1) {
@@ -291,7 +294,6 @@ export function layoutSection(
       const span = Math.min(left, cols - col);
       map.fill(i, rowStart + col, rowStart + col + span);
       const x = PAD + col * stride;
-      const y = PAD + row * stride;
       const w = span * cell + (span - 1) * GAP;
       if (first) {
         cellFirst[i] = placed;
@@ -311,6 +313,7 @@ export function layoutSection(
         col = 0;
         row += 1;
         rowStart += cols;
+        y = PAD + row * stride;
       }
     }
   }
