@@ -414,6 +414,11 @@ jobs:
         run: make smoke
       - name: Negative smoke (corrupt document must degrade, not lie)
         run: make smoke-fail
+      # The payload budget tool is a gate (exit 1 over ui._TCP_CWND_BUDGET),
+      # but no job ran it, so its OVER verdict was a number a reader had to
+      # notice. Running it here makes the overage fail CI.
+      - name: Payload budget (inlined shell at each static encoding)
+        run: make payload-budget
 
   sbom:
     runs-on: ubuntu-24.04

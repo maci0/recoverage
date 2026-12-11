@@ -48,7 +48,24 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
         db.write_text("corrupt!", encoding="utf-8", newline="")  # break the document
 
     with running_server(project_dir) as (port, proc):
-        if not wait_for(lambda: get(port, "/api/health")[0] == 200):
+        # A healthy verdict needs the body's status, not only the 200: a
+        # corrupt document also answers 200 with "degraded" (the shell
+        # serves its empty state), so waiting on the code alone lets the
+        # full smoke pass a server that already failed to load coverage.
+        # In expect_failure mode degraded IS the pass; in full mode it is
+        # a failure this probe must keep waiting for healthy — and then
+        # fail — rather than accepting the first 200 it sees.
+        def _health_ok() -> bool:
+            status, body = get(port, "/api/health")
+            if status != 200:
+                return False
+            if expect_failure:
+                return b'"degraded"' in body
+            # Healthy is the literal status the endpoint serves; anything
+            # else (degraded, or a body with neither) is not healthy.
+            return b'"healthy"' in body
+
+        if not wait_for(_health_ok):
             print("server never became healthy")
             report_server_exit(proc)
             return 1

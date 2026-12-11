@@ -165,8 +165,10 @@ def listen_family(host: str) -> socket.AddressFamily:
     thread.join(timeout=_LISTEN_FAMILY_TIMEOUT_SECONDS)
     if thread.is_alive():
         cancel.set()
-        _log.warning(
-            "DNS resolution for bind host %r timed out after %.1fs; using AF_INET",
+        _log.error(
+            "DNS resolution for bind host %r timed out after %.1fs; deciding nothing, "
+            "using AF_INET anyway: an IPv6-only name will fail to bind rather than "
+            "answer on the wrong family, and this verdict must not read as a resolution",
             host,
             _LISTEN_FAMILY_TIMEOUT_SECONDS,
             extra=metrics.log_fields(
@@ -174,14 +176,17 @@ def listen_family(host: str) -> socket.AddressFamily:
                 host=host,
                 timeout_s=_LISTEN_FAMILY_TIMEOUT_SECONDS,
                 family="AF_INET",
+                decided=False,
             ),
         )
         return socket.AF_INET
     if errors:
         exc = errors[0]
         if isinstance(exc, socket.gaierror):
-            _log.warning(
-                "DNS resolution for bind host %r failed (%s: %s); using AF_INET",
+            _log.error(
+                "DNS resolution for bind host %r failed (%s: %s); deciding nothing, "
+                "using AF_INET anyway: an IPv6-only name will fail to bind rather than "
+                "answer on the wrong family, and this verdict must not read as a resolution",
                 host,
                 type(exc).__name__,
                 exc,
@@ -190,6 +195,7 @@ def listen_family(host: str) -> socket.AddressFamily:
                     host=host,
                     error=f"{type(exc).__name__}: {exc}",
                     family="AF_INET",
+                    decided=False,
                 ),
             )
             return socket.AF_INET

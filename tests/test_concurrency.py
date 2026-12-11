@@ -682,7 +682,10 @@ class TestSnapshotIndex:
 
         def worker(index: int) -> None:
             snapshot = held if index % 2 == 0 else other
-            start.wait()
+            # Bounded like every other barrier in this module: an unbounded
+            # wait here with no timeout is the one herd that can hang the
+            # suite until CI's job timeout instead of failing this test.
+            start.wait(timeout=30)
             with result_lock:
                 results.setdefault(
                     index,
