@@ -162,10 +162,33 @@ def _as_object(loaded: Any, path: Path) -> dict[str, Any]:
     return loaded
 
 
+#: Parsed JSONC/JSON keyed on ``(path, mtime_ns, size)``: ``resolve()`` re-reads
+#: both files on every call and the test suite calls it per case, so the 56 KiB
+#: lockfile's two regex strips plus ``json.loads`` ran once per case where one
+#: parse serves them all. Keyed on the stat rather than the path alone, so a
+#: rewrite (or a monkeypatched tmp path) can never serve the previous parse:
+#: a same-size rewrite within one mtime tick is the one blind spot, the same
+#: token the server's memos key on. One entry per path (a stale stat for the
+#: same path is evicted on insert): the inventory reads exactly two files.
+_JSON_CACHE: dict[tuple[Path, int, int], dict[str, Any]] = {}
+
+
+def _cache_json(key: tuple[Path, int, int], parsed: dict[str, Any]) -> dict[str, Any]:
+    for stale in [cached for cached in _JSON_CACHE if cached[0] == key[0]]:
+        del _JSON_CACHE[stale]
+    _JSON_CACHE[key] = parsed
+    return parsed
+
+
 def _read_json(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise InventoryError(f"{path} is missing")
-    return _as_object(json.loads(path.read_text(encoding="utf-8")), path)
+    stat = path.stat()
+    key = (path, stat.st_mtime_ns, stat.st_size)
+    cached = _JSON_CACHE.get(key)
+    if cached is not None:
+        return cached
+    return _cache_json(key, _as_object(json.loads(path.read_text(encoding="utf-8")), path))
 
 
 def _bun_lock() -> dict[str, Any]:
@@ -175,10 +198,15 @@ def _bun_lock() -> dict[str, Any]:
     json.loads, and the failure would read as a corrupt lock rather than as
     the parser. Strip both, which is all the file ever carries.
     """
+    stat = BUN_LOCK.stat()
+    key = (BUN_LOCK, stat.st_mtime_ns, stat.st_size)
+    cached = _JSON_CACHE.get(key)
+    if cached is not None:
+        return cached
     text = BUN_LOCK.read_text(encoding="utf-8")
     text = _COMMENT_LINE.sub("", text)
     text = _TRAILING_COMMA.sub(r"\1", text)
-    return _as_object(json.loads(text), BUN_LOCK)
+    return _cache_json(key, _as_object(json.loads(text), BUN_LOCK))
 
 
 def resolve() -> list[tuple[Shipped, str, str]]:
