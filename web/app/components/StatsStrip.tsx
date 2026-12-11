@@ -34,6 +34,11 @@ const BLOCK_FORMS = { one: "block", other: "blocks" } satisfies Readonly<
   Partial<Record<Intl.LDMLPluralRule, string>>
 >;
 
+/** The matched-function count's noun forms, for the same reason. */
+const FUNCTION_FORMS = { one: "function", other: "functions" } satisfies Readonly<
+  Partial<Record<Intl.LDMLPluralRule, string>>
+>;
+
 /** The swatch span's class prefix. Joining the swatch token with the plain
  * template is byte-identical to the merge helper on this input: no token
  * conflicts with a later one (size-2.5 / rounded-cell against the fill and
@@ -278,7 +283,7 @@ function Summary({
       <span className="text-data text-text-muted">
         of <span className="font-mono text-text">{TEXT_SECTION}</span> covered,{" "}
         {count(summary.matchedFunctions)} of {count(summary.totalFunctions)}{" "}
-        {plural(summary.matchedFunctions, { one: "function", other: "functions" })}{" "}
+        {plural(summary.matchedFunctions, FUNCTION_FORMS)}{" "}
         matched
         {section === null ||
         sectionPct === null ||
