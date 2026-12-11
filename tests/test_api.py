@@ -8591,15 +8591,18 @@ class TestNumericInputBoundaries:
         driver = (
             "import { percent1, percentLabel } from " + json.dumps(fmt.as_uri()) + ";\n"
             "const cases = [[1e308, '1,000,000.0'], [-1e308, '0.0'], [99.99, '99.9']];\n"
+            "let checked = 0;\n"
             "for (const [v, want] of cases) {\n"
             "  const got = percent1(v).replace(/[\\u2068\\u2069]/g, '');\n"
             "  if (got !== want) { console.error('FAIL', String(v), got, want);\n"
             "    process.exit(1); }\n"
+            "  checked += 1;\n"
             "}\n"
             "const label = percentLabel(1e308).replace(/[\\u2068\\u2069]/g, '');\n"
             "if (label.includes('\\u221e') || label.includes('Infinity')) {\n"
             "  console.error('FAIL label', label); process.exit(1); }\n"
-            "console.log('ok');\n"
+            "checked += 1;\n"
+            "console.log('cases=' + checked);\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "pct.ts"
@@ -8608,6 +8611,11 @@ class TestNumericInputBoundaries:
                 [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
             )
         assert proc.returncode == 0, f"percent harness failed: {proc.stdout} {proc.stderr}"
+        # Exact count: exit 0 over an emptied/truncated case list would pass
+        # with nothing checked. 3 cases + the label check.
+        assert proc.stdout.strip() == "cases=4", (
+            f"percent harness checked the wrong number of cases: {proc.stdout.strip()!r}"
+        )
 
     def test_the_spa_percent_clamps_a_negative_figure_to_zero(self) -> None:
         """`pct_1dp`/`floor_pct` answer 0.0 for a non-positive ratio; flooring
@@ -8624,14 +8632,16 @@ class TestNumericInputBoundaries:
         ).resolve()
         driver = (
             "import { percent1, percentLabel } from " + json.dumps(fmt.as_uri()) + ";\n"
+            "let checked = 0;\n"
             "for (const v of [-0.001, -1, -99.99]) {\n"
             "  if (percent1(v).replace(/[\\u2068\\u2069]/g, '') !== '0.0') {\n"
             "    console.error('FAIL pct', String(v), percent1(v)); process.exit(1); }\n"
             "  const label = percentLabel(v).replace(/[\\u2068\\u2069]/g, '');\n"
             "  if (!label.includes('0.0')) {\n"
             "    console.error('FAIL label', String(v), label); process.exit(1); }\n"
+            "  checked += 1;\n"
             "}\n"
-            "console.log('ok');\n"
+            "console.log('cases=' + checked);\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "pctneg.ts"
@@ -8640,6 +8650,9 @@ class TestNumericInputBoundaries:
                 [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
             )
         assert proc.returncode == 0, f"percent harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "cases=3", (
+            f"percent harness checked the wrong number of cases: {proc.stdout.strip()!r}"
+        )
 
     def test_the_spa_count_never_spells_negative_zero(self) -> None:
         """``Intl.NumberFormat`` spells ``-0`` as "-0": a span or delta
@@ -8663,12 +8676,14 @@ class TestNumericInputBoundaries:
             "const cases = [[count(-0), '0'], [count(0), '0'],"
             " [byteCount(-0), count(0) + ' bytes'], [byteCount(0), count(0) + ' bytes'],"
             " [byteCount(1), count(1) + ' byte'], [secondsLabel(-0), count(0) + ' seconds']];\n"
+            "let checked = 0;\n"
             "for (const [got, want] of cases) {\n"
             "  if (got !== want) {\n"
             "    console.error('FAIL', JSON.stringify(got), JSON.stringify(want));\n"
             "    process.exit(1); }\n"
+            "  checked += 1;\n"
             "}\n"
-            "console.log('ok');\n"
+            "console.log('cases=' + checked);\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "negzero.ts"
@@ -8678,6 +8693,9 @@ class TestNumericInputBoundaries:
             )
         assert proc.returncode == 0, (
             f"negative-zero count harness failed: {proc.stdout} {proc.stderr}"
+        )
+        assert proc.stdout.strip() == "cases=6", (
+            f"negzero harness checked the wrong number of cases: {proc.stdout.strip()!r}"
         )
 
     def test_the_spa_hex_survives_a_non_integer_width(self) -> None:
@@ -8699,13 +8717,15 @@ class TestNumericInputBoundaries:
             "const cases = [[-1, 2.9, '0xff'], [-1, 8.5, '0xffffffff'],"
             " [-1, NaN, '0xf'], [-1, Infinity, '0xf'], [0, Infinity, '0x0'],"
             " [-1, 8, '0xffffffff']];\n"
+            "let checked = 0;\n"
             "for (const [a, w, want] of cases) {\n"
             "  const got = hex(a, w);\n"
             "  if (got !== want) {\n"
             "    console.error('FAIL', String(a), String(w), got, want);"
             " process.exit(1); }\n"
+            "  checked += 1;\n"
             "}\n"
-            "console.log('ok');\n"
+            "console.log('cases=' + checked);\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "hexw.ts"
@@ -8714,6 +8734,9 @@ class TestNumericInputBoundaries:
                 [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
             )
         assert proc.returncode == 0, f"hex harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "cases=6", (
+            f"hex harness checked the wrong number of cases: {proc.stdout.strip()!r}"
+        )
 
     def test_the_spa_hex_keeps_every_digit_of_an_unsafe_positive(self) -> None:
         """Width is a floor: a positive past 2**53 must not be masked to it.
@@ -8743,17 +8766,20 @@ class TestNumericInputBoundaries:
             "  [0x7FF612345678, 8, '0x7ff612345678'],\n"
             "  [-1, 8, '0xffffffff'],\n"
             "];\n"
+            "let checked = 0;\n"
             "for (const [a, w, want] of cases) {\n"
             "  const got = hex(a, w);\n"
             "  if (got !== want) {\n"
             "    console.error('FAIL', String(a), String(w), got, want);\n"
             "    process.exit(1); }\n"
+            "  checked += 1;\n"
             "}\n"
             "if (hex(-1, 1e9).length !== 66 || hex(NaN, 1e9).length !== 66) {\n"
             "  console.error('FAIL huge width not capped at 64 digits');\n"
             "  process.exit(1);\n"
             "}\n"
-            "console.log('ok');\n"
+            "checked += 1;\n"
+            "console.log('cases=' + checked);\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "hexbig.ts"
@@ -8762,6 +8788,10 @@ class TestNumericInputBoundaries:
                 [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
             )
         assert proc.returncode == 0, f"hex harness failed: {proc.stdout} {proc.stderr}"
+        # 5 cases + the huge-width cap check.
+        assert proc.stdout.strip() == "cases=6", (
+            f"hex harness checked the wrong number of cases: {proc.stdout.strip()!r}"
+        )
 
 
 class TestCoverageMapGeometryLanes:
@@ -8813,7 +8843,9 @@ class TestCoverageMapGeometryLanes:
             "  return { cols, cell,"
             " width: PAD * 2 + cols * cell + Math.max(0, cols - 1) * GAP };\n"
             "}\n"
+            "let checked = 0;\n"
             "function check(spans, usable, declared, vw) {\n"
+            "  checked += 1;\n"
             "  const cells = spans.map((s) => ({start: 0, end: s, span: s,"
             " state: 'none', functions: []}));\n"
             "  const g = layoutSection(packSection({cells}), usable, declared, vw);\n"
@@ -8873,7 +8905,7 @@ class TestCoverageMapGeometryLanes:
             " [1, 2, 3, 64, 256][Math.floor(rnd() * 5)],"
             " [699, 700, 1024][Math.floor(rnd() * 3)]);\n"
             "}\n"
-            "console.log('ok');\n"
+            "console.log('cases=' + checked);\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "geometry_lanes.ts"
@@ -8882,7 +8914,12 @@ class TestCoverageMapGeometryLanes:
                 [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
             )
         assert proc.returncode == 0, f"geometry-lane harness failed: {proc.stdout} {proc.stderr}"
-        assert proc.stdout.strip() == "ok"
+        # 8 + 3 named checks + 120 seeded = 131 calls, counted at entry
+        # (layoutSection([]) takes the empty early return). Exit 0 over a
+        # truncated sweep would prove no lane the loop never reached.
+        assert proc.stdout.strip() == "cases=131", (
+            f"geometry harness checked the wrong number: {proc.stdout.strip()!r}"
+        )
 
 
 class TestOpsConcurrentSchemaCache:
@@ -8963,13 +9000,16 @@ class TestSpaLocaleCachesAreBounded:
             "import { reading, plural } from " + json.dumps(fmt.as_uri()) + ";",
             "const tag = (i) => 'en-' + String(i).padStart(4, '0');",
             "const opts = { one: 'one-form', other: 'other-form' };",
+            "let checked = 0;",
             "for (let i = 0; i < 500; i += 1) {",
             "  if (reading(1234567.5, tag(i)) !== '1234567.5') process.exit(1);",
             "  if (plural(2, opts, tag(i)) !== 'other-form') process.exit(1);",
+            "  checked += 1;",
             "}",
             "if (reading(0.5, tag(0)) !== '0.5') process.exit(1);",
             "if (plural(1, opts, tag(499)) !== 'one-form') process.exit(1);",
-            "console.log('ok');",
+            "checked += 1;",
+            "console.log('cases=' + checked);",
         ]
         driver = "\n".join(lines) + "\n"
         with tempfile.TemporaryDirectory() as tmp:
@@ -8979,6 +9019,12 @@ class TestSpaLocaleCachesAreBounded:
                 [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
             )
         assert proc.returncode == 0, f"locale cache harness failed: {proc.stdout} {proc.stderr}"
+        # 500 loop iterations + the post-loop spot checks counted once.
+        # A shortened loop would pass on exit code alone without ever
+        # forcing an eviction past the cache bound.
+        assert proc.stdout.strip() == "cases=501", (
+            f"locale cache harness checked the wrong number: {proc.stdout.strip()!r}"
+        )
 
 
 class TestBundledInventoryAtomicWrite:
