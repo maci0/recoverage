@@ -244,12 +244,17 @@ class TestWriteBackup:
         the directory they are the index to.  Fixed width for the same reason:
         a lexicographic sort IS the sort ``_ARCHIVE_PREFIX`` documents.
         """
-        if not hasattr(time, "tzset"):
-            pytest.skip("no time.tzset() on this platform")
         # A fixed instant, so the name is a function of the clock and the zone
         # rather than of when the suite happened to run.
         monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.0)
         expected = datetime.fromtimestamp(1_700_000_000.0, tz=UTC)
+        # Without ``tzset`` (Windows, a CI leg whose verdict gates merges)
+        # the host zone cannot be varied, but the UTC stamp itself still
+        # can and must be judged: skipping the whole test there passed a
+        # local-time stamp on the one leg that never checked it.  Only the
+        # zone-varying comparison needs ``tzset``; the fixed-width UTC
+        # assertions below run everywhere.
+        has_tzset = hasattr(time, "tzset")
         previous = os.environ.get("TZ")
         written: list[str] = []
         # `zone` holds a slash ("Europe/Warsaw"), so it is the PATH that gets
@@ -258,7 +263,8 @@ class TestWriteBackup:
         try:
             for zone, folder in zones:
                 monkeypatch.setenv("TZ", zone)
-                time.tzset()
+                if has_tzset:
+                    time.tzset()
                 # A directory destination, so the name is the stamped one the
                 # default path builds rather than a name we chose.
                 out = tmp_path / folder
@@ -269,9 +275,14 @@ class TestWriteBackup:
                 monkeypatch.delenv("TZ", raising=False)
             else:
                 monkeypatch.setenv("TZ", previous)
-            time.tzset()
+            if has_tzset:
+                time.tzset()
         # The same instant, so the same name: the host's zone cannot reach it.
-        assert written[0] == written[1] == written[2]
+        # Without ``tzset`` every write above read the one host zone, so
+        # equality proves nothing about zones; the UTC assertions below are
+        # the verdict that still runs on that leg.
+        if has_tzset:
+            assert written[0] == written[1] == written[2]
         # Fixed width, zero padded, and carrying the ``Z`` the manifest's
         # instant carries, so `sort` orders the directory by instant.
         assert written[0] == "coverage-" + expected.strftime("%Y%m%dT%H%M%S.%fZ") + ".tar"
