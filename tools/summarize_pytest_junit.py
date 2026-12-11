@@ -96,6 +96,19 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
     failures = sum(_count(suite.get("failures")) for suite in suites)
     errors = sum(_count(suite.get("errors")) for suite in suites)
     skipped = sum(_count(suite.get("skipped")) for suite in suites)
+    # A test reported twice (and its sibling missing) or with no name is a
+    # split/crashed run whose cases cannot be told apart: counts reconcile
+    # in totals while per-test times name the wrong test. Refuse it like a
+    # truncated report rather than summing a shorter, duplicated suite.
+    identities = [(case.get("classname"), case.get("name")) for case in raw_cases]
+    if any(not classname or not name for classname, name in identities):
+        return _refusal(path, "a testcase carries no classname or name")
+    if len(set(identities)) != len(identities):
+        return _refusal(
+            path,
+            f"{len(identities) - len(set(identities))} duplicate testcase(s); "
+            "a case reported twice cannot stand in for the case it displaced",
+        )
     # A malformed count contributes one -1; checking the sums for a
     # negative total let a second suite's count cancel it back to the
     # declared total (``tests="x"`` beside ``tests="3"`` read as 2).

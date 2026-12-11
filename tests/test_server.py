@@ -3531,7 +3531,11 @@ class TestGetDisassemblyNoNegativeCache:
         import recoverage.server as srv
 
         if (reason := disasm.capstone_unavailable_reason()) is not None:
-            pytest.skip(f"capstone unavailable: {reason}")
+            pytest.skip(
+                f"capstone unavailable: {reason}"
+                "; install with 'make setup"
+                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+            )
         key = "__disasm_delta_race_target__"
         dll = tmp_path / "real.dll"
         dll.write_bytes(b"MZ-fake-binary")

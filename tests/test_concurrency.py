@@ -1495,8 +1495,12 @@ class TestDisassemblyBandsAreOneThread:
     def test_banded_disassembly_equals_the_one_thread_decode(self) -> None:
         import recoverage.disasm as disasm
 
-        if disasm.capstone_unavailable_reason() is not None:
-            pytest.skip(f"capstone unusable: {disasm.capstone_unavailable_reason()}")
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            pytest.skip(
+                f"capstone unavailable: {reason}"
+                "; install with 'make setup"
+                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+            )
         disasm.clear_disassembly_cache()
         disasm.clear_width_cache()
 
@@ -1574,8 +1578,12 @@ class TestDisassemblyBandsAreOneThread:
         """
         import recoverage.disasm as disasm
 
-        if disasm.capstone_unavailable_reason() is not None:
-            pytest.skip(f"capstone unusable: {disasm.capstone_unavailable_reason()}")
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            pytest.skip(
+                f"capstone unavailable: {reason}"
+                "; install with 'make setup"
+                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+            )
         disasm.clear_disassembly_cache()
         disasm.clear_width_cache()
         wrong = disasm._new_cs(32)

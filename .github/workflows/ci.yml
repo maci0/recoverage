@@ -282,6 +282,10 @@ jobs:
         with:
           name: test-results-${{ matrix.os }}-${{ matrix.python-version }}
           path: test-results/pytest.xml
+          # `warn`, and the summary step above already failed this job when
+          # the suite passed but left no report: a missing file here is a
+          # cancelled/setup-failed run, which must not fail a second time
+          # over the missing record it never wrote.
           if-no-files-found: warn
           retention-days: 30
 

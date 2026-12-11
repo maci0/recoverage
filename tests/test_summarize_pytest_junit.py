@@ -95,6 +95,29 @@ class TestDeclaredCountsAreReconciled:
         assert "pytest passed but its JUnit report was missing or refused" in makefile
 
 
+def test_summarizer_refuses_duplicate_and_nameless_cases(tmp_path: Path) -> None:
+    # A case reported twice (its sibling vanished) reconciles in totals
+    # while naming the wrong test twice; a nameless case names nothing.
+    # Both must refuse: exit 2, so neither `make test` nor CI's summary
+    # step reads the report as the suite's kept times.
+    duplicate = (
+        '<testsuite tests="2" failures="0" errors="0" skipped="0" time="2.0">'
+        '<testcase classname="a" name="t1" time="1.0"/>'
+        '<testcase classname="a" name="t1" time="1.0"/></testsuite>'
+    )
+    nameless = (
+        '<testsuite tests="1" failures="0" errors="0" skipped="0" time="1.0">'
+        '<testcase time="1.0"/></testsuite>'
+    )
+    for body, needle in (
+        (duplicate, "duplicate testcase"),
+        (nameless, "no classname or name"),
+    ):
+        result = _run(_write(tmp_path, body))
+        assert result.returncode == 2, result.stdout
+        assert needle in result.stdout, result.stdout
+
+
 def test_summarizer_refuses_truncated_report(tmp_path: Path) -> None:
     path = _write(
         tmp_path,
