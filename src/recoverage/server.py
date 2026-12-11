@@ -12,6 +12,7 @@ import importlib.util
 import itertools
 import logging
 import re
+import sys
 import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
@@ -3297,6 +3298,33 @@ def function_sort_key(field: str) -> Callable[[Function], Any]:
 #: `_cell_json`/`cells_json` does not recompile it per cell.
 _SURROGATE_RE: Final = re.compile(r"[\ud800-\udfff]")
 
+#: Bit length below which an int is guaranteed to spell within CPython's
+#: ``sys.get_int_max_str_digits()`` limit (4300 by default): ``3 * limit``
+#: bits hold fewer than ``limit`` decimal digits because ``log2(10) > 3``, so
+#: the common case never pays for the exact test in :func:`_plain`.  An int
+#: at or past it is spelled by ``str`` there — the very conversion ``json``
+#: would attempt — and only the digit-limit refusal blanks it.
+_JSON_INT_SAFE_BITS: Final = 3 * sys.get_int_max_str_digits()
+
+
+def _json_spellable_int(value: int) -> bool:
+    """Whether ``json.dumps`` can spell *value* without raising ``ValueError``.
+
+    A document int is bounded by the TOML reader's own digit limit, but the
+    sums this package derives from it are not: ten cells of ``10**4299`` bytes
+    each sum to ``10**4300``, a 4301-digit int ``json.dumps`` refuses on the
+    int-to-string limit, taking the whole payload down exactly as a
+    non-finite float would.  The bit-length gate keeps the exact spelling
+    test off every ordinary count (a VA, a size, a span).
+    """
+    if value.bit_length() <= _JSON_INT_SAFE_BITS:
+        return True
+    try:
+        str(value)
+    except ValueError:
+        return False
+    return True
+
 
 def _plain(value: Any) -> Any:
     """*value* as plain JSON-serializable containers.
@@ -3314,6 +3342,12 @@ def _plain(value: Any) -> Any:
     as "no figure" (``potato._similarity_pct`` leaves it alone, and the SPA
     tests ``== null``).
 
+    An int past the int-to-string digit limit becomes ``None`` for the same
+    reason: ``json.dumps`` raises ``ValueError`` spelling one (see
+    :func:`_json_spellable_int`), and every derived sum a document can push
+    past that limit — a section's covered bytes over cells of ``10**4299``
+    each — would otherwise take the payload the same way.
+
     A lone surrogate becomes U+FFFD for the same reason: ``ensure_ascii=False``
     (:func:`cells_json`) emits the surrogate literally, and the strict
     ``.encode("utf-8")`` that follows raises ``UnicodeEncodeError``, taking
@@ -3329,6 +3363,8 @@ def _plain(value: Any) -> Any:
     if isinstance(value, tuple | list):
         return [_plain(item) for item in value]
     if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, int) and not isinstance(value, bool) and not _json_spellable_int(value):
         return None
     return value
 
@@ -3348,6 +3384,12 @@ def _plain_key(key: Any) -> Any:
         # would write it as a string key, so keep the same shape.
         if isinstance(key, float) and not math.isfinite(key):
             return repr(key)
+        # An int key past the digit limit raises out of ``json.dumps`` the
+        # same way (the key is spelled as a string there), and its ``repr``
+        # raises here — so it takes a fixed spelling naming the refusal
+        # instead of the int.
+        if isinstance(key, int) and not _json_spellable_int(key):
+            return "<int past the JSON digit limit>"
         return key
     if key is None or isinstance(key, bool):
         return key

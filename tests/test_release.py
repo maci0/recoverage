@@ -118,10 +118,15 @@ def _version_key(value: str) -> tuple[int, ...]:
     Padded to three components: tuple comparison ranks (15, 0) below
     (15, 0, 0) though the floors are equal, so a changelog claiming
     ``pkg>=15.0.0`` against a manifest floor of ``>=15.0`` failed a release
-    that met its own notes.
+    that met its own notes.  Trailing zeroes past the third component are
+    dropped for the mirror reason: ``15.0.0.0`` is the same floor as
+    ``15.0.0``, and tuple comparison ranks the longer spelling above it, so
+    the claim read as a floor the manifest does not meet.
     """
-    parts = tuple(int(part) for part in re.findall(r"\d+", value)) or (0,)
-    return parts + (0, 0, 0)[: max(0, 3 - len(parts))]
+    parts = list(tuple(int(part) for part in re.findall(r"\d+", value)) or (0,))
+    while len(parts) > 3 and parts[-1] == 0:
+        parts.pop()
+    return tuple(parts) + (0, 0, 0)[: max(0, 3 - len(parts))]
 
 
 def _major(value: str) -> int:
@@ -174,8 +179,13 @@ class TestChangelogTracksVersion:
         assert len(versions) == len(set(versions))
 
     def test_released_versions_are_descending(self) -> None:
-        """A release appended above a newer one misreports the release order."""
-        keys = [tuple(int(p) for p in v.split(".")) for v in _released_versions()]
+        """A release appended above a newer one misreports the release order.
+
+        ``_version_key``, not a raw split: (1, 5) ranks below (1, 5, 0) though
+        the two spellings are one version, so a two-component heading filed
+        under its three-component release read as out of order.
+        """
+        keys = [_version_key(v) for v in _released_versions()]
         assert keys == sorted(keys, reverse=True)
 
     def test_released_sections_are_dated(self) -> None:
