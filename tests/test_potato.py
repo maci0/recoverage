@@ -190,7 +190,11 @@ def _test_tidy(html: str) -> tuple[bool | None, str]:
     )
     if proc.returncode > 1:
         if not diag.strip():
-            return None, "tidy produced no diagnostics"
+            # A refused verdict is a failure, not a skip: returning None
+            # here made the caller pass on a check that ran and decided
+            # nothing (the caller treats None as "no verdict"). Name the
+            # exit code instead of deciding nothing.
+            return False, f"tidy exited {proc.returncode} with no diagnostics"
         return False, diag
     return True, ""
 
