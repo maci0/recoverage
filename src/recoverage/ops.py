@@ -41,6 +41,7 @@ import hashlib
 import json
 import logging
 import math
+import os
 import re
 import sys
 import threading
@@ -557,6 +558,21 @@ def _stat_stamp(st: Any) -> _StatStamp:
 
 
 def _file_sha256(path: Path) -> str:
+    # Hash through one opened handle and stamp THAT handle (``fstat``), then
+    # re-stamp it after the read.  Stamping by path before opening, as this
+    # did, races a concurrent in-place rebuild: the stamp names the old
+    # bytes, the handle reads a torn prefix-of-old/suffix-of-new mixture,
+    # and the post-read path re-stat only suppressed the memo — the torn
+    # digest was still returned and compared as the binary's identity, so
+    # ``_resolve_target``/``_check_binary_sha256`` judged a file that never
+    # existed.  A torn read (stamp moved under the handle) is retried onto
+    # the now-current bytes instead of returned; only a read whose stamp
+    # held across it is authoritative, and only it is memoized.  The retry
+    # is bounded so a continuously rewritten path cannot wedge an op
+    # thread hashing forever; on exhaustion an empty digest is returned,
+    # which no validated 64-hex wanted value equals, so
+    # _resolve_target/_check_binary_sha256 refuse a binary mid-rebuild
+    # rather than resolving the torn mixture.
     try:
         st = path.stat()
     except OSError:
@@ -567,16 +583,47 @@ def _file_sha256(path: Path) -> str:
             digest = _FILE_HASHES.get(stamp)
         if digest is not None:
             return digest
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1 << 20), b""):
-            digest.update(chunk)
-    spelled = digest.hexdigest()
-    if stamp is not None:
-        # Re-stat after the read: a binary replaced mid-hash must not
-        # file the bytes just read under the stamp they no longer
-        # carry, or a later lookup for the new stamp would be served
-        # the old digest.  Only an unchanged stamp memoizes.
+    spelled = ""
+    stable = False
+    for _attempt in range(3):
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            try:
+                before = _stat_stamp(os.fstat(handle.fileno()))
+            except (AttributeError, OSError, TypeError, ValueError):
+                before = None
+            for chunk in iter(lambda: handle.read(1 << 20), b""):
+                digest.update(chunk)
+            try:
+                after = _stat_stamp(os.fstat(handle.fileno())) if before is not None else None
+            except (AttributeError, OSError, TypeError, ValueError):
+                after = None
+            if before is not None and before == after:
+                # A same-size in-place rewrite inside one coarse timestamp
+                # tick leaves the stamp unchanged while the handle's bytes
+                # change under it; re-reading the handle catches it (the
+                # second pass must spell the same digest), where the stamp
+                # pair alone cannot.
+                handle.seek(0)
+                second = hashlib.sha256()
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    second.update(chunk)
+                stable = second.hexdigest() == digest.hexdigest()
+            else:
+                stable = before is None
+        spelled = digest.hexdigest()
+        stamp = before
+        if stable:
+            break
+    if not stable:
+        # No attempt read one file: return a digest no 64-hex wanted
+        # value can equal, so _resolve_target/_check_binary_sha256
+        # refuse this binary as mid-rebuild instead of resolving or
+        # accepting a mixture that was never a file.  Not memoized.
+        spelled = ""
+    if stamp is not None and stable:
+        # Memoize only a read whose handle stamp held across it; a digest
+        # read through a moved stamp names no file that ever existed.
         try:
             now = path.stat()
         except OSError:
