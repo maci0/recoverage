@@ -167,6 +167,61 @@ def test_a_second_report_path_is_refused_not_ignored(tmp_path: Path) -> None:
         assert "pytest: 1 tests" not in result.stdout
 
 
+def test_slowest_selection_matches_a_full_sort_on_every_row(tmp_path: Path) -> None:
+    """The slowest-10 selection equals ``sorted(..., reverse=True)[:10]``.
+
+    ``summarize`` selects the rendered rows with ``heapq.nlargest(10,
+    cases)`` and claims the documented equivalence to a full reverse
+    sort, tie order included.  The cases above hold one or two rows, so
+    a drift in the selection count or its tie handling -- ``nlargest(9, ...)``,
+    or a key that drops the name -- kept every existing assertion green
+    while the rendered slowest list changed.  This names fifteen cases
+    whose 1.0s tie group straddles the ten-row boundary, so the cut
+    itself is judged, in both renderings (markdown takes the first five
+    of the same selection), against an independent full-sort restatement.
+    """
+    module = _load()
+    plan = [
+        ("a", "t01", 2.0),
+        ("a", "t02", 1.0),
+        ("a", "t03", 2.0),
+        ("b", "t04", 1.0),
+        ("b", "t05", 3.0),
+        ("b", "t06", 1.0),
+        ("b", "t07", 2.0),
+        ("b", "t08", 0.5),
+        ("b", "t09", 3.0),
+        ("b", "t10", 1.0),
+        ("b", "t11", 2.0),
+        ("b", "t12", 0.5),
+        ("b", "t13", 1.0),
+        ("b", "t14", 2.0),
+        ("c", "t15", 0.25),
+    ]
+    cases_xml = "".join(
+        f'<testcase classname="{classname}" name="{name}" time="{seconds}"/>'
+        for classname, name, seconds in plan
+    )
+    total = sum(seconds for _classname, _name, seconds in plan)
+    path = _write(
+        tmp_path,
+        f'<testsuite tests="{len(plan)}" failures="0" errors="0" skipped="0" '
+        f'time="{total}">{cases_xml}</testsuite>',
+    )
+    expected = sorted(
+        ((seconds, f"{classname}.{name}") for classname, name, seconds in plan),
+        reverse=True,
+    )[:10]
+    assert len(expected) == 10
+    plain = module.summarize(path)
+    assert plain[0] == f"pytest: {len(plan)} tests, 0 skipped, suite {total:.1f}s"
+    assert plain[1:] == [f"  {seconds:6.2f}s  {name}" for seconds, name in expected], plain
+    markdown_lines = module.summarize(path, markdown=True)
+    assert markdown_lines[4:9] == [
+        f"  - {seconds:.2f}s {name}" for seconds, name in expected[:5]
+    ], markdown_lines
+
+
 @pytest.mark.parametrize("markdown", [False, True])
 def test_summarize_entrypoint(tmp_path: Path, markdown: bool) -> None:
     """Exit 0 alone would pass with the two output shapes swapped.
