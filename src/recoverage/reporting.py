@@ -562,14 +562,19 @@ def json_text(stats: Iterable[Mapping[str, Any]]) -> str:
 
 
 def render_export(output_format: str, stats: Iterable[Mapping[str, Any]]) -> str:
-    """*stats* rendered in *output_format*: the body a redirected export writes."""
-    items = list(stats)
+    """*stats* rendered in *output_format*: the body a redirected export writes.
+
+    Validated before *stats* is touched, and passed through untouched: the
+    three renderers materialise a list themselves (``csv_text`` /
+    ``json_text`` must, ``markdown_lines`` streams), so materialising here
+    too was a second list of every target for the call that needs it least.
+    """
     if output_format == "json":
-        return json_text(items)
+        return json_text(stats)
     if output_format == "csv":
-        return csv_text(items)
+        return csv_text(stats)
     if output_format == "md":
-        return markdown_text(items)
+        return markdown_text(stats)
     raise ValueError(f"unknown export format: {output_format}")
 
 

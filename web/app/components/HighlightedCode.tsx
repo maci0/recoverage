@@ -50,6 +50,10 @@ type Highlighter = Awaited<ReturnType<typeof loadHighlighter>>;
 const AMP_RE = /&/gu;
 const LT_RE = /</gu;
 const GT_RE = />/gu;
+/** One scan for any escapable character, as in `lib/highlight.ts`: with none
+ * present every replace below is an identity scan, so the gate returns the
+ * input unchanged instead of paying three full-pane scans to learn that. */
+const ANY_ESCAPABLE_RE = /[&<>]/u;
 
 export function HighlightedCode({
   text,
@@ -177,14 +181,16 @@ export function HighlightedCode({
 }
 
 function escapeHtml(text: string): string {
-  // Exact zero-skip per character, as in `highlight.ts`: a replaceAll whose
-  // needle is absent is an identity scan, so each present-character test
-  // guards only its own replace. The common pane (disassembly / hex text
-  // carrying `<` but no `&`, say) previously paid all three replaceAll
-  // scans once any one character was present; now it pays only the scans
-  // that can change the string. `&` is tested on the input, `<` / `>` on
-  // the input too: the inserted "&amp;" contains neither, so testing the
-  // intermediate would give the same answers.
+  // Exact zero-skip, as in `highlight.ts`: one gate scan returns the input
+  // unchanged when no escapable character is present; with one present the
+  // per-character `includes` tests guard only their own replace, so the
+  // common pane pays only the scans that can change the string. `&` is
+  // tested on the input, `<` / `>` on the input too: the inserted "&amp;"
+  // contains neither, so testing the intermediate would give the same
+  // answers.
+  if (!ANY_ESCAPABLE_RE.test(text)) {
+    return text;
+  }
   let out = text;
   if (out.includes("&")) {
     out = out.replaceAll(AMP_RE, "&amp;");
