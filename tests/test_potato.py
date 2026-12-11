@@ -4866,9 +4866,23 @@ class TestFilterKeysCoverTheLegend:
         assert "exact" not in pills["reloc"]
 
 
-# Cached: the token file is read and searched once per token name, not once
-# per call (the parametrised colour classes ask for ~30 lookups, several
-# repeated), so the file's 11 KB is not re-read from disk per assertion.
+# Cached: the token file is read and parsed once into a table, not once per
+# token name. Caching per name still re-read the file (and re-searched it)
+# for every distinct name the parametrised colour classes ask for (~30
+# lookups), so the file's 11 KB was read as many times as there were tokens.
+_DARK_TOKEN_RE = re.compile(
+    r"--color-([\w-]+):\s*light-dark\(\s*(#[0-9a-fA-F]{6}),\s*(#[0-9a-fA-F]{6})\s*\);"
+)
+
+
+@functools.cache
+def _dark_tokens() -> dict[str, str]:
+    tokens = (
+        Path(__file__).resolve().parents[1] / "web" / "app" / "system" / "tokens.css"
+    ).read_text(encoding="utf-8")
+    return {m.group(1): m.group(3).lower() for m in _DARK_TOKEN_RE.finditer(tokens)}
+
+
 @functools.cache
 def _dark_token(name: str) -> str:
     """The dark half of ``--color-<name>`` in the relumea token file.
@@ -4877,15 +4891,9 @@ def _dark_token(name: str) -> str:
     dark values of the tokens the SPA reads. Every token is declared once as
     ``light-dark(<light>, <dark>)``; this returns ``<dark>``, lowercased.
     """
-    tokens = (
-        Path(__file__).resolve().parents[1] / "web" / "app" / "system" / "tokens.css"
-    ).read_text(encoding="utf-8")
-    match = re.search(
-        rf"--color-{re.escape(name)}:\s*light-dark\(\s*(#[0-9a-fA-F]{{6}}),\s*(#[0-9a-fA-F]{{6}})\s*\);",
-        tokens,
-    )
-    assert match is not None, f"tokens.css declares no --color-{name}"
-    return match.group(2).lower()
+    table = _dark_tokens()
+    assert name in table, f"tokens.css declares no --color-{name}"
+    return table[name]
 
 
 class TestSectionAccentsMatchSpa:
@@ -5106,10 +5114,17 @@ class TestCodePaneColorsMatchTheSpa:
 
     @pytest.mark.parametrize("token", sorted({token for token, _ in PAIRS} - {"text"}))
     def test_the_spa_highlight_rules_read_the_same_token(self, token: str) -> None:
-        css = (Path(__file__).resolve().parents[1] / "web" / "app" / "index.css").read_text(
+        # One cached read for every parametrised case, not one per token:
+        # the stylesheet is the same file each time and the case varies only
+        # in the token name asserted against it.
+        assert f"var(--color-{token})" in self._spa_index_css()
+
+    @staticmethod
+    @functools.cache
+    def _spa_index_css() -> str:
+        return (Path(__file__).resolve().parents[1] / "web" / "app" / "index.css").read_text(
             encoding="utf-8"
         )
-        assert f"var(--color-{token})" in css
 
     def test_the_pygments_map_holds_no_unpinned_hue(self) -> None:
         """Every colour the lexer map reaches is one of the pinned tokens.
