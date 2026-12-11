@@ -1168,6 +1168,11 @@ class TestProcessGrowthIsBounded:
         # the client sends is. The shell cannot change under a running server,
         # so the map never needs emptying; the closed key space is the bound.
         "recoverage.ui.CACHED_INDEX_COMPRESSED": ("SUPPORTED_ENCODINGS", "keys"),
+        # Keyed on (filename, accepted-encoding key, file stat); the publish
+        # arm deletes the filename's stale-stat entries for that variant key
+        # under `_STATIC_LOCK` before filing the fresh one, so it holds at
+        # most one entry per (filename, variant key) -- the route's filenames
+        # x the variant spellings above, the same bound as the identity map.
         "recoverage.ui._STATIC_CACHE": ("SUPPORTED_ENCODINGS", "keys"),
         # One identity ETag per routed asset filename (the fixed route set:
         # app.js, style.css, print.css, favicon.svg, highlight.js, the two

@@ -916,13 +916,20 @@ def _repo_file_etag(
 # package upgrade changes the bytes under the same name and a long-lived
 # freshness lifetime would pin the browser to old JS.  Revalidate cheaply
 # instead of guessing.
-#: ``(filename, accepted-encoding key)`` -> ``_Variant(body, encoding, etag)``.
-#: The key is the whole accepted set, not one token, so the map is bounded by
-#: (route-matched filename) x (server.static_variant_key spellings).  The
-#: encoding rides with the entry because the choice is made per accepted set,
-#: not once per file: it is what Content-Encoding must name, and the cache hit
-#: path needs it just as much as the build path.
-_STATIC_CACHE: dict[tuple[str, str], _Variant] = {}
+#: ``(filename, accepted-encoding key, file stat)`` ->
+#: ``_Variant(body, encoding, etag)``.  The accepted-encoding key is the
+#: whole accepted set, not one token, so with the per-filename purge below
+#: the map is bounded by (route-matched filename) x
+#: (server.static_variant_key spellings).  The stat rides in the key for
+#: the same reason the identity arm below keys on it: without it an
+#: in-place replacement of the asset (a `make web-build` while the server
+#: runs) left the compressed arm serving the old body under the old ETag
+#: for the life of the process while the identity arm served the new
+#: bytes — two generations under one URL, split by Accept-Encoding.  The
+#: encoding rides with the entry because the choice is made per accepted
+#: set, not once per file: it is what Content-Encoding must name, and the
+#: cache hit path needs it just as much as the build path.
+_STATIC_CACHE: dict[tuple[str, str, tuple[int, int]], _Variant] = {}
 _STATIC_LOCK = threading.Lock()
 
 #: ``(filename, stat)`` -> identity ETag for the no-shared-encoding arm.  The
@@ -1081,25 +1088,58 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
             raw.set_header("Vary", "Accept-Encoding")
         return raw
 
-    key = (filename, variant_key)
+    path = _assets_dir() / filename
+    try:
+        stamp = path.stat()
+    except OSError as exc:
+        return _unreadable_asset(filename, exc)
+    key = (filename, variant_key, (stamp.st_mtime_ns, stamp.st_size))
     with _STATIC_LOCK:
         entry = _STATIC_CACHE.get(key)
     if entry is None:
-        path = _assets_dir() / filename
-        try:
-            raw = path.read_bytes()
-        except OSError as exc:
-            return _unreadable_asset(filename, exc)
+        # Re-read under the stamp, as the identity arm does: file the
+        # variant under the stat that still names the bytes read, so a
+        # replacement landing between the stat above and this read cannot
+        # be filed under the old stat (nor old bytes under the new one).
+        raw: bytes | None = None
+        for _attempt in range(3):
+            try:
+                raw = path.read_bytes()
+                after = path.stat()
+            except OSError as exc:
+                return _unreadable_asset(filename, exc)
+            if (stamp.st_mtime_ns, stamp.st_size) == (after.st_mtime_ns, after.st_size):
+                stamp = after
+                break
+            stamp = after
+            raw = None
+        if raw is None:
+            return _unreadable_asset(
+                filename,
+                OSError(f"{filename} changed while its variant was being built"),
+            )
+        key = (filename, variant_key, (stamp.st_mtime_ns, stamp.st_size))
         # The variant key IS the accepted set, spelled in SUPPORTED_ENCODINGS
         # order (server.static_variant_key): feeding it back as the header
         # selects the same bodies without re-parsing the client's header.
         body, encoding = compress_static_variants(raw, variant_key)
         # A racing thread may already have filled this key; keep whichever
-        # landed first so every client sees one body under one ETag.
+        # landed first so every client sees one body under one ETag.  A
+        # stat change supersedes this filename's older variants, as the
+        # identity arm purges its stale tags: without the purge the map
+        # would grow by one entry per asset replacement.
         with _STATIC_LOCK:
-            entry = _STATIC_CACHE.setdefault(
-                key, _Variant(body, encoding, _asset_etag(filename, encoding, raw))
-            )
+            entry = _STATIC_CACHE.get(key)
+            if entry is None:
+                for stale in [
+                    k
+                    for k in _STATIC_CACHE
+                    if k[0] == filename and k[1] == variant_key and k != key
+                ]:
+                    del _STATIC_CACHE[stale]
+                entry = _STATIC_CACHE[key] = _Variant(
+                    body, encoding, _asset_etag(filename, encoding, raw)
+                )
 
     body, encoding, etag = entry
     if _if_none_match_matches(_header("If-None-Match", ""), etag):

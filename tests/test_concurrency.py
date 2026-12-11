@@ -22,6 +22,7 @@ import logging
 import socket
 import threading
 from collections.abc import Callable, Mapping
+from pathlib import Path
 from typing import Any, override
 
 import pytest
@@ -81,11 +82,30 @@ def _in_parallel(worker: Callable[[int], None], workers: int = WORKERS) -> None:
             errors.append(exc)
 
     threads = [threading.Thread(target=run, args=(i,)) for i in range(workers)]
-    for thread in threads:
-        thread.start()
-    for thread in threads:
+    # Every started thread is joined on every path out, including a start
+    # failure part-way through the loop and a worker still alive after its
+    # join timeout: apart, the started workers stay parked on the barrier
+    # (or run the worker against globals the failing test already tore
+    # down) while the suite moves on, which is a cross-test race rather
+    # than a contained failure.  A start failure aborts the barrier so the
+    # started workers are released into their error arm instead of waiting
+    # out the barrier timeout, and the alive verdict is taken only after
+    # every started thread has been joined.
+    started_threads: list[threading.Thread] = []
+    try:
+        for thread in threads:
+            thread.start()
+            started_threads.append(thread)
+    except BaseException:
+        barrier.abort()
+        for thread in started_threads:
+            thread.join(timeout=60)
+        raise
+    for thread in started_threads:
         thread.join(timeout=60)
-        assert not thread.is_alive(), "a concurrency worker never finished"
+    assert all(not thread.is_alive() for thread in started_threads), (
+        "a concurrency worker never finished"
+    )
     if errors:
         raise errors[0]
     assert sorted(ran) == list(range(workers)), (
@@ -787,6 +807,83 @@ class TestBatchLookup:
             )
 
 
+class TestStaticVariantReplacement:
+    """A replaced asset must not keep serving its old compressed variant.
+
+    The compressed arm keyed its memo on (filename, variant key) alone, so
+    an in-place replacement (a `make web-build` while the server runs) left
+    gzip/brotli clients on the old body under the old ETag for the life of
+    the process while identity clients got the new bytes: two generations
+    under one URL.  The key now carries the file stat, as the identity arm
+    always did, and a concurrent herd must still see one body: whatever
+    variant lands first for the new stat is the one every caller gets.
+    """
+
+    def test_a_replaced_asset_is_recompressed_under_its_new_stat(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        import gzip
+        import os
+
+        from recoverage import ui
+
+        asset = tmp_path / "app.js"
+        asset.write_bytes(b"console.log('v1');" * 10)
+        with ui._STATIC_LOCK:
+            ui._STATIC_CACHE.clear()
+        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        try:
+            from conftest import wsgi_get
+
+            _status, _headers, body = wsgi_get("/app.js", {"Accept-Encoding": "gzip"})
+            assert gzip.decompress(body).startswith(b"console.log('v1')")
+            asset.write_bytes(b"console.log('v2');" * 10)
+            stamp = asset.stat()
+            os.utime(asset, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+
+            def fetch(index: int) -> None:
+                _s, _h, herd_body = wsgi_get("/app.js", {"Accept-Encoding": "gzip"})
+                assert gzip.decompress(herd_body).startswith(b"console.log('v2')"), index
+
+            _in_parallel(fetch, workers=8)
+            with ui._STATIC_LOCK:
+                keys = [k for k in ui._STATIC_CACHE if k[0] == "app.js"]
+            assert len(keys) == 1, keys
+        finally:
+            with ui._STATIC_LOCK:
+                ui._STATIC_CACHE.clear()
+
+    def test_a_failed_start_releases_and_joins_the_started_workers(self) -> None:
+        """A start failure must not strand the workers already started.
+
+        Starting the second thread is made to fail: the first worker is
+        parked on the barrier when the failure lands.  It must be released
+        by the barrier abort, joined, and its error surfaced here rather
+        than left parked into the next test; with the abort missing it
+        would wait out the barrier timeout still holding the failure.
+        """
+        real_start = threading.Thread.start
+        starts: list[int] = []
+
+        def failing_start(self: threading.Thread) -> None:
+            starts.append(1)
+            if len(starts) == 2:
+                raise RuntimeError("thread start refused")
+            real_start(self)
+
+        ran: list[int] = []
+        thread_start = threading.Thread.start
+        try:
+            threading.Thread.start = failing_start  # type: ignore[assignment,method-assign]
+
+            with pytest.raises(RuntimeError, match="thread start refused"):
+                _in_parallel(ran.append, workers=4)
+        finally:
+            threading.Thread.start = thread_start  # type: ignore[method-assign]
+        assert [t for t in threading.enumerate() if t is not threading.main_thread()] == []
+        assert ran == []
+
+
 class TestSseCapRefusalLockScope:
     """The /api/events cap refuses without holding ``_SSE_CLIENTS_LOCK``.
 
@@ -1084,20 +1181,32 @@ class TestDataEntryPublication:
         threads = [threading.Thread(target=reader) for _ in range(readers)] + [
             threading.Thread(target=writer) for _ in range(writers)
         ]
-        for thread in threads:
-            thread.start()
         # Bounded joins: an unbounded join here hangs the suite to the CI
         # timeout instead of failing this test, and a reader that never
-        # observed `stop` would be scored only by that timeout.  The
-        # writer join is checked before `stop` is set so a hung writer
-        # fails here rather than leaving readers parked.
-        for thread in threads[readers:]:
-            thread.join(timeout=30)
-            assert not thread.is_alive(), "a cache writer never finished"
-        stop.set()
-        for thread in threads[:readers]:
-            thread.join(timeout=30)
-            assert not thread.is_alive(), "a cache reader never finished"
+        # observed `stop` would be scored only by that timeout.  `stop` is
+        # set in a finally that follows joining the started writers, never
+        # behind an assert on them: these readers are non-daemon threads
+        # spinning on `stop`, so a writer assert that fires first left
+        # them running (and kept the interpreter alive at exit) rather
+        # than failing this test.  The hung-writer verdict is taken after
+        # the readers have been released and joined.
+        started_threads: list[threading.Thread] = []
+        try:
+            for thread in threads:
+                thread.start()
+                started_threads.append(thread)
+            for thread in threads[readers:]:
+                thread.join(timeout=30)
+        finally:
+            stop.set()
+            for thread in started_threads:
+                thread.join(timeout=30)
+        assert all(not thread.is_alive() for thread in threads[readers:]), (
+            "a cache writer never finished"
+        )
+        assert all(not thread.is_alive() for thread in threads[:readers]), (
+            "a cache reader never finished"
+        )
         assert not errors, errors
         assert observed_entry.is_set(), "no reader ever observed a published entry"
 
@@ -1392,30 +1501,40 @@ class TestTransportPublishIsAtomic:
                     thread_errors.append(exc)
 
         readers = [threading.Thread(target=reader, daemon=True) for _ in range(4)]
+        writer_thread = threading.Thread(target=writer)
+        # `stop` is set in the finally, before the transport restore: the
+        # readers spin on it, so a writer that never finishes (the assert
+        # below), or a reader start that fails part-way, must still release
+        # them.  Apart, the failure path left daemon readers sampling the
+        # process-global transport pair for the rest of the suite.
         try:
             for thread in readers:
                 thread.start()
-            writer_thread = threading.Thread(target=writer)
             writer_thread.start()
             writer_thread.join(timeout=30)
             assert not writer_thread.is_alive(), "transport writer never finished"
+        finally:
             stop.set()
             for thread in readers:
                 thread.join(timeout=30)
-                assert not thread.is_alive(), "a transport reader never finished"
-            assert not thread_errors, thread_errors[:3]
-            assert started == 4, started
-            assert saw_switched_pair.is_set(), "readers never observed the switched pair"
-            assert not torn, f"torn transport pairs observed: {torn[:3]}"
-            assert devserver._transport() == (7, 300)
-            assert devserver._QuietTimeoutRequestHandler.timeout == 300
-        finally:
             # Process-global bounds: restore the defaults, or a later test's
             # cap/deadline reads this test's patched pair.
             devserver.configure_transport(
                 max_connections=config.DEFAULT_MAX_CONNECTIONS,
                 client_timeout_seconds=config.DEFAULT_CLIENT_TIMEOUT_SECONDS,
             )
+        assert all(not thread.is_alive() for thread in readers), "a transport reader never finished"
+        assert not thread_errors, thread_errors[:3]
+        assert started == 4, started
+        assert saw_switched_pair.is_set(), "readers never observed the switched pair"
+        assert not torn, f"torn transport pairs observed: {torn[:3]}"
+        assert devserver._transport() == (
+            config.DEFAULT_MAX_CONNECTIONS,
+            config.DEFAULT_CLIENT_TIMEOUT_SECONDS,
+        )
+        assert devserver._QuietTimeoutRequestHandler.timeout == (
+            config.DEFAULT_CLIENT_TIMEOUT_SECONDS
+        )
 
     @pytest.mark.parametrize(
         ("max_connections", "client_timeout_seconds"),
