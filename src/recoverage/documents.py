@@ -595,6 +595,11 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
                     f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
                     f"{name!r} ({section.size} bytes)"
                 )
+            if cell.start == cell.end:
+                # Zero-length: covers no bytes, so it overlaps nothing and
+                # must not move the watermark either -- a 7..7 cell inside
+                # 0..10 read as overlapping a range it spans no byte of.
+                continue
             if previous_end is not None and cell.start < previous_end:
                 raise CoverageTomlError(
                     f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
