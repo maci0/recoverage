@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from coverage_fixture import SECTIONS, cell, coverage_dir, write_coverage
+from coverage_fixture import SECTIONS, build_synthetic_coverage, cell, coverage_dir, write_coverage
 from typer.testing import CliRunner
 
 from recoverage import documents
@@ -745,3 +745,54 @@ class TestDispatchContract:
             op = "recoverage.coverage_export"
             reply = _reply(_export(project, output_format), op=op)
             assert _schema_errors(reply, responses[op]) == []
+
+
+class TestVerifyBackupLocking:
+    """A public verify cannot read an archive a concurrent prune is unlinking.
+
+    ``verify_backup`` used to run unlocked while every sweep held the
+    archive-directory lock, so a prune unlinking mid-read failed a healthy
+    archive as corrupt. The verify now queues behind the lock holder and
+    only then opens the path.
+    """
+
+    def test_verify_waits_for_the_archive_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+
+        from recoverage import backup
+
+        db = build_synthetic_coverage(tmp_path / "db").parent
+        arch_dir = tmp_path / "arch"
+        arch_dir.mkdir()
+        archive = backup.write_backup(db, arch_dir).path
+
+        entered = threading.Event()
+        real_verify_archive = backup._verify_archive
+
+        def observing(path: Path) -> tuple[Any, Any]:
+            entered.set()
+            return real_verify_archive(path)
+
+        monkeypatch.setattr(backup, "_verify_archive", observing)
+        outcome: list[object] = []
+
+        def verify() -> None:
+            try:
+                outcome.append(backup.verify_backup(archive))
+            except BaseException as exc:  # asserted below, in this thread
+                outcome.append(exc)
+
+        with backup._archive_dir_lock(arch_dir):
+            thread = threading.Thread(target=verify)
+            thread.start()
+            # Bounded negative: the verifier must still be queued on the
+            # flock, not inside the archive read, while the lock is held.
+            assert not entered.wait(timeout=2), "verify read under a prune's lock"
+            archive.unlink()
+        thread.join(timeout=10)
+        assert not thread.is_alive()
+        assert entered.is_set(), "verify never ran after the lock released"
+        assert len(outcome) == 1 and isinstance(outcome[0], backup.BackupError)
+        assert "not a readable backup" in str(outcome[0])

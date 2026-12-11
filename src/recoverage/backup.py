@@ -137,6 +137,14 @@ _BACKUP_LOCK_NAME: Final = ".recoverage-backup.lock"
 #: itself need synchronization plus eviction.
 _ARCHIVE_DIR_LOCK = threading.Lock()
 
+#: Per-thread depth of :func:`_archive_dir_lock` holds, keyed by the resolved
+#: archive directory. The lock itself (thread lock + flock) is not
+#: reentrant, so :func:`verify_backup` -- called both freely and from
+#: inside locked sweeps and the prune -- consults this instead of
+#: re-acquiring: under a hold it runs its unlocked core, otherwise it
+#: takes the lock itself.
+_ARCHIVE_LOCK_TLS = threading.local()
+
 
 @contextlib.contextmanager
 def _backup_file_lock(db_dir: Path) -> Generator[None]:
@@ -243,8 +251,17 @@ def _archive_dir_lock(archive_dir: Path) -> Generator[None]:
     -- the listing that follows then reads it empty, which is the refusal
     those callers already give an empty directory.
     """
+    key = str(archive_dir.resolve())
+    depths: dict[str, int] = getattr(_ARCHIVE_LOCK_TLS, "depths", None) or {}
+    _ARCHIVE_LOCK_TLS.depths = depths
     with _ARCHIVE_DIR_LOCK, _backup_file_lock(archive_dir):
-        yield
+        depths[key] = depths.get(key, 0) + 1
+        try:
+            yield
+        finally:
+            depths[key] -= 1
+            if depths[key] <= 0:
+                del depths[key]
 
 
 #: How many stamped archives to keep in the backup directory.  Unbounded
@@ -893,6 +910,9 @@ def _prune_old_archives(archive_dir: Path) -> None:
     # while the prune deletes the only archives that predate it.
     _instant, _name, path = keep[0]
     try:
+        # The sole caller holds the archive-directory lock; verify_backup
+        # sees the thread-local depth that lock records and runs its
+        # unlocked core instead of re-acquiring a non-reentrant flock.
         verify_backup(path)
     except BackupError as exc:
         _log.warning(
@@ -941,15 +961,22 @@ def _same_bytes(path: Path, blob: bytes) -> bool:
             return False
     except OSError:
         return False
-    with path.open("rb") as fh:
-        offset = 0
-        while True:
-            chunk = fh.read(1 << 20)
-            if not chunk:
-                break
-            if chunk != blob[offset : offset + len(chunk)]:
-                return False
-            offset += len(chunk)
+    # A concurrent prune can unlink *path* between the stat and the open
+    # (this check runs outside the archive-directory lock): the file that
+    # stood there is gone, so it is not identical -- answering False is the
+    # same verdict the stat guard gives, not a read failure.
+    try:
+        with path.open("rb") as fh:
+            offset = 0
+            while True:
+                chunk = fh.read(1 << 20)
+                if not chunk:
+                    break
+                if chunk != blob[offset : offset + len(chunk)]:
+                    return False
+                offset += len(chunk)
+    except OSError:
+        return False
     return offset == len(blob)
 
 
@@ -1022,7 +1049,7 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                 {entry["name"]: entry["sha256"] for entry in manifest["members"]},
             )
             if found is not None:
-                return replace(verify_backup(found), left_out=left_out)
+                return replace(_verify_backup_unlocked(found), left_out=left_out)
     # Built only here, past the identical-archive return above: a retry
     # whose documents have not changed previously paid to copy every
     # member through a TarFile into a blob it discarded unread.  The blob
@@ -1309,6 +1336,12 @@ def _verify_archive(path: Path) -> tuple[BackupInfo, dict[str, bytes]]:
     return info, members
 
 
+def _verify_backup_unlocked(path: Path) -> BackupInfo:
+    """One unlocked verify pass; callers that already hold the archive lock use this."""
+    info, _members = _verify_archive(path)
+    return info
+
+
 def verify_backup(path: Path) -> BackupInfo:
     """Check every member of *path* against its manifest; describe what it holds.
 
@@ -1317,9 +1350,23 @@ def verify_backup(path: Path) -> BackupInfo:
     This is the function a scheduled job calls after taking a backup, and the
     one :func:`write_backup` calls on its own output — a job that only wrote an
     archive has measured its own exit code, which is not a restore.
+
+    The read runs under the archive-directory lock when the directory
+    exists: without it a concurrent ``write_backup`` prune in another
+    process could unlink *path* between here and the last member read,
+    failing a healthy archive as corrupt (the false alarm the locked
+    sweeps in :func:`verify_all_backups` already avoid). A caller that
+    already holds that lock for *path*'s directory (the prune, the
+    sweeps) runs the unlocked core instead, since the lock is not
+    reentrant; ``_ARCHIVE_LOCK_TLS`` is how it knows.
     """
-    info, _members = _verify_archive(path)
-    return info
+    depths: dict[str, int] = getattr(_ARCHIVE_LOCK_TLS, "depths", None) or {}
+    if depths.get(str(path.parent.resolve())):
+        return _verify_backup_unlocked(path)
+    if path.parent.is_dir():
+        with _archive_dir_lock(path.parent):
+            return _verify_backup_unlocked(path)
+    return _verify_backup_unlocked(path)
 
 
 def verify_archive_command(archive: Path) -> BackupInfo:
@@ -1338,7 +1385,7 @@ def verify_archive_command(archive: Path) -> BackupInfo:
     # which fails as not-readable exactly as before.
     if archive.parent.is_dir():
         with _archive_dir_lock(archive.parent):
-            return verify_backup(archive)
+            return _verify_backup_unlocked(archive)
     return verify_backup(archive)
 
 
@@ -1572,7 +1619,7 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
     # The check that makes a backup a backup is reading it back.
     if newest is not None:
         try:
-            verify_backup(newest)
+            _verify_backup_unlocked(newest)
         except BackupError as exc:
             raise BackupError(
                 f"newest backup in {directory} does not verify and cannot be restored: {exc}"
@@ -1604,7 +1651,7 @@ def verify_all_backups(directory: Path) -> list[Path]:
         if not stamped:
             raise _no_stamped_backup(directory)
         for _instant, _name, archive in stamped:
-            verify_backup(archive)
+            _verify_backup_unlocked(archive)
         return [archive for _instant, _name, archive in stamped]
 
 
