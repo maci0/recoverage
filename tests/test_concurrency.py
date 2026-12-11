@@ -658,7 +658,10 @@ class TestSnapshotIndex:
 
         _in_parallel(worker)
 
-        assert results and all(result == expected for result in results)
+        # Fewer results than workers is a refused run, not a pass on the
+        # survivors: every herd thread must have built and answered.
+        assert len(results) == WORKERS, f"{len(results)} of {WORKERS} herd threads answered"
+        assert all(result == expected for result in results)
         # Every caller is answered from the ONE published index, and the herd
         # adds at most the entry this snapshot did not already have: eight
         # threads building the same index publish one, not eight.

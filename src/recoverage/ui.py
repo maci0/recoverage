@@ -351,7 +351,11 @@ def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None
             len(payload),
             {name: len(bodies[name]) for name in sorted(SUPPORTED_ENCODINGS)},
         )
-        return
+        # No return here: an empty body must not mask an over-budget sibling.
+        # The undecided arm above says this run measured nothing for the
+        # empty encoding; falling through still names any encoding that DID
+        # measure over budget, so a regression in it is not hidden behind
+        # the empty one's refusal to decide.
     overs = [
         (name, len(bodies[name]) - _TCP_CWND_BUDGET)
         for name in SUPPORTED_ENCODINGS

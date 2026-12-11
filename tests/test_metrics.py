@@ -1479,6 +1479,28 @@ class TestPayloadBudgetRefusesAPartialJudgedSet:
         assert "undecided" in caplog.text.lower()
         assert "not measured" in caplog.text.lower()
 
+    def test_an_empty_body_does_not_mask_an_over_budget_sibling(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """An empty encoding refuses its own verdict, not its siblings'.
+
+        The empty-body arm warns undecided and used to return, so a gzip
+        body pushed over budget read only as "not measured" beside an
+        empty brotli body: the regression that did measure was hidden
+        behind the one that did not. Both warnings must fire.
+        """
+        from recoverage import ui
+
+        bodies = dict.fromkeys(ui.SUPPORTED_ENCODINGS, b"y" * 10)
+        bodies["gzip"] = b"y" * 200_000
+        bodies["br"] = b""
+        with caplog.at_level("WARNING", logger="recoverage"):
+            caplog.clear()
+            ui._check_payload_budget(b"x" * 100, bodies)
+        assert "undecided" in caplog.text.lower()
+        assert "exceeds" in caplog.text.lower()
+        assert "gzip" in caplog.text.lower()
+
     def test_a_placeholder_shell_does_not_read_as_a_pass(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -1527,12 +1549,23 @@ class TestHighlightedCodeEscapeProof:
             source.index("const ESCAPABLE_RE") : source.index("export function HighlightedCode")
         ]
         fn = source[source.index("function escapeHtml") :]
+        # Refuse a narrowed extraction: the proof runs the shipped slice, so
+        # a declaration moved outside it (or a reversed slice, which Python
+        # reads as empty) must fail here by name rather than leaving bun to
+        # fail on an incidental ReferenceError -- or, worse, an empty probe.
+        assert "/[&<>]/gu" in decls, "ESCAPABLE_RE declaration not captured by the extractor"
+        assert "function escapeHtml" in fn, "escapeHtml not captured by the extractor"
         probe_body = (decls + fn).replace(
             "type EscapeCharacter = keyof typeof ESCAPE_SPELLING;\n", ""
         )
+        # The quote cases are the planted fault for the regex's other lane:
+        # widening ESCAPABLE_RE past `&<>` makes the callback's fallthrough
+        # spell the widened character as `&gt;`, which no case without a
+        # quote can catch while every existing case still agrees.
         probe = (
             probe_body
-            + "\nconst cases = ['&lt;', 'a<b>&c', '', '>>>', '&amp;', '<script>&', 'plain'];\n"
+            + "\nconst cases = ['&lt;', 'a<b>&c', '', '>>>', '&amp;', '<script>&', 'plain',"
+            + " '\"quoted\"', \"'single'\", '&quot;'];\n"
             + "const expected = cases.map((t) => { let o = t;"
             + " if (o.includes('&')) o = o.replaceAll(/&/gu, '&amp;');"
             + " if (t.includes('<')) o = o.replaceAll(/</gu, '&lt;');"
