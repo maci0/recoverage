@@ -65,7 +65,7 @@ export function StatsStrip({
   // map below reads the same figures by the same index, so the record
   // ``useMoves`` consumed is built once instead of being spelled twice
   // (a ``map`` + ``fromEntries`` allocation and a string-keyed lookup per pill).
-  const blockValues = STATE_FILTERS.map((entry) => row?.[BUCKET_KEY[entry.key]] ?? null);
+  const blockValues = STATE_FILTERS.map((entry) => blockCount(row?.[BUCKET_KEY[entry.key]] ?? null));
   const moves = useMoves(
     stats === null || row === undefined ? null : `${stats.target}\n${section}`,
     STATE_FILTERS.map((entry, index) => [entry.key, blockValues[index] ?? null] as const),
@@ -135,6 +135,17 @@ export function StatsStrip({
       </div>
     </div>
   );
+}
+
+/** A served block count as this strip renders it: a whole, finite figure.
+ *
+ * `_plain` only blanks a non-finite or digit-unsafe figure; a finite
+ * fractional or negative count a document carried would otherwise render
+ * verbatim ("2.5", "-3") through `count` beside whole sibling counts. A
+ * non-whole count is not a count the bucket fold produced, so it renders as
+ * no figure (null) rather than a fractional block count. */
+function blockCount(served: number | null): number | null {
+  return served !== null && Number.isInteger(served) && served >= 0 ? served : null;
 }
 
 /** How many times each served figure has changed since its target and section

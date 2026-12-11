@@ -401,6 +401,8 @@ def resolve_listen_port(port: int, host: str) -> int:
     given the listener itself, and ``bind()`` fails there with the resolver's
     own error, as it always has.
     """
+    if isinstance(port, bool) or not isinstance(port, int):
+        raise TypeError(f"port must be an int, not {type(port).__name__}: {port!r}")
     if port != config.MIN_PORT:
         return port
     with socket.socket(listen_family(host)) as probe:

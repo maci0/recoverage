@@ -237,9 +237,9 @@ export function dimSummary(
   // the same class: the walk counts a subset, so a larger number is a walk
   // that disagreed with itself, and the honest caption for it is none.
   if (
-    !Number.isFinite(lit) ||
-    !Number.isFinite(total) ||
-    !Number.isFinite(groundLit) ||
+    !Number.isInteger(lit) ||
+    !Number.isInteger(total) ||
+    !Number.isInteger(groundLit) ||
     lit < 0 ||
     total < 0 ||
     groundLit < 0 ||
