@@ -2614,7 +2614,18 @@ def _search_match_label(
             )
         )
 
-    fn_rows = [fn for fn in coverage.functions if _fn_row_matches(fn)]
+    # Count rows without materializing them, and collect names only while the
+    # uncapped disclosure cannot trigger: past the cap the label needs just
+    # the two totals, so a match set several times the cap pays no list of
+    # every matching row (and its name set) to learn two integers. Below the
+    # cap the name set is the distinct count the label always showed.
+    fn_count = 0
+    fn_names: set[str] = set()
+    for fn in coverage.functions:
+        if _fn_row_matches(fn):
+            fn_count += 1
+            if fn_count <= _SEARCH_ROW_LIMIT:
+                fn_names.add(fn.name)
     folded_gls = folded_row_columns(coverage, coverage.globals)
     folded_gl_vas = folded_va_columns(coverage, coverage.globals) if match_hex else None
 
@@ -2628,11 +2639,17 @@ def _search_match_label(
             )
         )
 
-    gl_rows = [gl for gl in coverage.globals if _gl_row_matches(gl)]
-    if len(fn_rows) > _SEARCH_ROW_LIMIT or len(gl_rows) > _SEARCH_ROW_LIMIT:
-        kept = min(len(fn_rows), _SEARCH_ROW_LIMIT) + min(len(gl_rows), _SEARCH_ROW_LIMIT)
-        return f"first {kept} of {len(fn_rows) + len(gl_rows)} matches"
-    names = {fn.name for fn in fn_rows} | {gl.name for gl in gl_rows}
+    gl_count = 0
+    gl_names: set[str] = set()
+    for gl in coverage.globals:
+        if _gl_row_matches(gl):
+            gl_count += 1
+            if gl_count <= _SEARCH_ROW_LIMIT:
+                gl_names.add(gl.name)
+    if fn_count > _SEARCH_ROW_LIMIT or gl_count > _SEARCH_ROW_LIMIT:
+        kept = min(fn_count, _SEARCH_ROW_LIMIT) + min(gl_count, _SEARCH_ROW_LIMIT)
+        return f"first {kept} of {fn_count + gl_count} matches"
+    names = fn_names | gl_names
     return f"{len(names)} match{'' if len(names) == 1 else 'es'}"
 
 

@@ -1049,12 +1049,15 @@ export function App() {
       return;
     }
     // Otherwise the lowest address among the matches, so the jump lands where
-    // the reader's eye would start on the lattice.
-    // ``Infinity - Infinity`` is NaN and a NaN VA from ``toVa`` poisons
-    // its comparator the same way, so the ordering is a three-way
-    // comparison on ranked values -- a name with no address sorts after
-    // every addressed one -- rather than a subtraction a sort reads as
-    // "equal" whenever the magnitudes collide.
+    // the reader's eye would start on the lattice. One linear pass keeps the
+    // lowest addressed name (a name with no finite VA ranks after every
+    // addressed one, and ties keep the first seen, as the stable sort did):
+    // sorting every match to read its first element was O(n log n) plus a
+    // ``vaOf`` lookup per comparison on every Enter, against O(n) here.
+    // ``Infinity - Infinity`` is NaN and a NaN VA from ``toVa`` poisons a
+    // subtraction comparator the same way, so ``vaOf`` nulls a non-finite VA
+    // and the comparison stays three-way rather than a subtraction a sort
+    // reads as "equal" whenever the magnitudes collide.
     const vaOf = (name: string): number | null => {
       const entry = coverage.searchIndex[name];
       if (entry === undefined) {
@@ -1063,20 +1066,21 @@ export function App() {
       const va = toVa(entry.va);
       return Number.isFinite(va) ? va : null;
     };
-    const [first] = [...matchedNames].toSorted((left, right) => {
-      const a = vaOf(left);
-      const b = vaOf(right);
-      if (a === null || b === null) {
-        if (a === b) {
-          return 0;
+    let first: string | undefined = undefined;
+    let firstVa: number | null = null;
+    for (const name of matchedNames) {
+      const va = vaOf(name);
+      if (va === null) {
+        if (first === undefined) {
+          first = name;
         }
-        return a === null ? 1 : -1;
+        continue;
       }
-      if (a < b) {
-        return -1;
+      if (firstVa === null || va < firstVa) {
+        first = name;
+        firstVa = va;
       }
-      return a > b ? 1 : 0;
-    });
+    }
     if (first === undefined) {
       flash("Search matched nothing in this target.");
       return;
