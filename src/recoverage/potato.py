@@ -592,7 +592,6 @@ def _detail_rows(
 
 
 def _highlight_tokens(tokens: Iterable[tuple[Any, str]], color_map: dict[Any, str]) -> str:
-    """Convert Pygments (token_type, value) pairs to <font color> HTML."""
     parts: list[str] = []
     for ttype, value in tokens:
         escaped = _html_escape(value)
@@ -965,7 +964,6 @@ _ESC_SPECIALS = re.compile(r"[&<>\"']")
 
 
 def _esc(text: object) -> str:
-    """HTML-escape text for safe rendering."""
     return _html_escape(str(text))
 
 

@@ -78,11 +78,6 @@ _probe_reason: str | None = None  # None once probed: either healthy or broken
 _probed = False
 
 #: Set once the countless-memo warning has fired; see ``get_disassembly``.
-#: Sentinel for "no stamp supplied" in :func:`_target_width_bits`: distinct
-#: from ``None``, which is a resolved stamp meaning "no binary to stat" and
-#: must not trigger a second resolution.
-_UNSET_STAMP: Any = object()
-
 _countless_memo_warned = False
 
 #: Guards the check-then-set in ``get_disassembly`` so concurrent first
@@ -137,30 +132,14 @@ def binary_width_bits(data: bytes) -> int:
     return _DEFAULT_WIDTH_BITS
 
 
-def _target_width_bits(
-    target: str, data: bytes, stamp: tuple[int, int, int, int] | None = _UNSET_STAMP
-) -> int:
+def _target_width_bits(data: bytes) -> int:
     """:func:`binary_width_bits` over *data*'s container header, memoized.
 
     Only the leading :data:`_CONTAINER_HEADER_BYTES` of *data* is read, which
-    covers every field in both headers; the rest is a whole binary already in
-    memory and is not this function's business.
-
-    Keyed on those header bytes rather than on *stamp* (see
-    :data:`_WIDTH_MEMO`): a rebuild that replaces the binary with one of a
-    different architecture carries a different header, so it misses the memo
-    and is decoded at its own width, while a stamp one build resolved can be
-    handed beside another build's bytes and must not file either's width
-    under the other's name.
-
-    *target* and *stamp* stay in the signature for callers that resolved
-    them beside *data* for the slice memo; neither is consulted here.
+    covers every field in both headers; the memo keys on those bytes (see
+    :data:`_WIDTH_MEMO`), so a rebuild carrying a different header misses and
+    is decoded at its own width.
     """
-    # *stamp* is accepted for the caller's one-resolution-per-slice contract
-    # and deliberately not consulted: it names the file, not the bytes this
-    # caller happens to hold, and the two can come from different builds (see
-    # :data:`_WIDTH_MEMO`).  The memo keys on the header prefix instead, so
-    # the answer returned and the answer filed always describe *data*.
     header = bytes(data[:_CONTAINER_HEADER_BYTES])
     with _WIDTH_LOCK:
         cached = _WIDTH_MEMO.get(header)
@@ -334,10 +313,9 @@ def get_disassembly(va: int, size: int, file_offset: int, target: str) -> str:
     """
     generation = _disassembly_generation()
     # One resolution per slice: the stamp keys the memo and the bytes passed
-    # beside it are the ones that stamp was resolved with, so the width read
-    # inside the build takes the same stamp instead of resolving a second
-    # time.  A transiently missing binary still answers "" uncached (the
-    # guard is this load, outside the memo).
+    # beside it are the ones that stamp was resolved with.  A transiently
+    # missing binary still answers "" uncached (the guard is this load,
+    # outside the memo).
     stamp = binary_stamp(target)
     data = load_dll(target)
     if data is None:
@@ -357,10 +335,8 @@ def _counted_disassemble(
     """The memo call of :func:`get_disassembly`, with its hit/miss counted.
 
     Split out so the generation check reads as one block: the counted call,
-    then the overtake arm that clears and rebuilds.  The rebuild resolves
-    stamp and bytes together again (one resolution, inside
-    :func:`_disassemble_loaded`'s caller-less arm) rather than reusing the
-    raced pair.
+    then the overtake arm that clears and rebuilds from a fresh resolution
+    rather than reusing the raced pair.
     """
     cache_info = getattr(_disassemble_loaded, "cache_info", None)
     before = cache_info() if cache_info is not None else None
@@ -428,17 +404,13 @@ def _disassemble_slice(
     size: int,
     file_offset: int,
     target_data: bytes,
-    stamp: tuple[int, int, int, int] | None,
-    target: str,
 ) -> str:
     """Decode *size* bytes of *target_data* at *va*; the uncached body of the memo.
 
     Split from :func:`_disassemble_loaded` so the stamp the memo is keyed on
     and the bytes decoded are one read: the cached wrapper passes the bytes
     it loaded beside the stamp it keyed on, and a rebuild racing between the
-    two can no longer file new bytes under the old key (or vice versa).  The
-    width read takes the same stamp, so a slice needs one resolution total
-    rather than one per layer.
+    two can no longer file new bytes under the old key (or vice versa).
     """
     if file_offset < 0 or size < 0 or va < 0 or va + size > 2**64:
         # A negative offset or length is a negative-index slice, and a negative
@@ -471,7 +443,7 @@ def _disassemble_slice(
     if len(code_bytes) < size:
         return ""
 
-    md = get_capstone_md(_target_width_bits(target, target_data, stamp))
+    md = get_capstone_md(_target_width_bits(target_data))
     asm_lines = [
         f"{hex_addr(insn.address)}  {insn.mnemonic:8s} {insn.op_str}"
         for insn in md.disasm(code_bytes, va)
@@ -569,7 +541,7 @@ def _disassemble_loaded(
             return ""
     else:
         loaded = target_data.data
-    return _disassemble_slice(va, size, file_offset, loaded, stamp, target)
+    return _disassemble_slice(va, size, file_offset, loaded)
 
 
 def clear_disassembly_cache() -> None:

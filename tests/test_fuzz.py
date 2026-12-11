@@ -5851,8 +5851,9 @@ class TestBinaryDecodeWindow:
     ) -> None:
         """The pair assertion across the two memos this path reads.
 
-        ``_target_width_bits`` and ``_disassemble_loaded`` both key on the
-        binary's stamp, so a mutation of the width memo or a stale entry in the
+        ``_target_width_bits`` keys on the header bytes and
+        ``_disassemble_loaded`` on the binary's stamp, so a mutation of the
+        width memo or a stale entry in the
         disassembly memo answers the SECOND read of an unchanged slice with
         text the first read did not produce — a panel that changes under the
         reader with no rebuild in between.  Both memos are cleared, the binary

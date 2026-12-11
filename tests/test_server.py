@@ -3477,11 +3477,10 @@ class TestGetDisassemblyNoNegativeCache:
             head += b"PE\x00\x00" + machine.to_bytes(2, "little")
             return bytes(head)
 
-        new_stamp = (222, 10, 2, 222)
         disasm.clear_width_cache()
         try:
-            assert disasm._target_width_bits("T", pe(0x014C), new_stamp) == 32
-            assert disasm._target_width_bits("T", pe(0x8664), new_stamp) == 64
+            assert disasm._target_width_bits(pe(0x014C)) == 32
+            assert disasm._target_width_bits(pe(0x8664)) == 64
         finally:
             disasm.clear_width_cache()
 

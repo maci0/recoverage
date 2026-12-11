@@ -3051,7 +3051,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
                     },
                 )
 
-            md = get_capstone_md(_target_width_bits(target, target_data))
+            md = get_capstone_md(_target_width_bits(target_data))
             instructions: list[dict[str, Any]] = [
                 {
                     "addr": _server.hex_addr(insn.address),
