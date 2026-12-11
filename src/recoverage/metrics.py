@@ -278,7 +278,10 @@ class RequestStats:
             timed = False
         slow = timed and finite is not None and finite >= SLOW_REQUEST_MS
         with self._lock:
-            self._in_flight -= 1
+            # A count cannot go below zero: a finish with no matching start
+            # (a direct caller, a hook that ran without its pair) reads 0,
+            # never -1, the same clamp ConnectionStats.release takes.
+            self._in_flight = max(0, self._in_flight - 1)
             self._total += 1
             if finite is None:
                 self._invalid_durations += 1
@@ -335,14 +338,21 @@ class RequestStats:
         old, new = status_bucket(from_status), status_bucket(to_status)
         delta = int(to_status >= 500) - int(from_status >= 500)
         with self._lock:
-            self._by_status[old] = self._by_status.get(old, 0) - 1
+            # The move is only sound from a bucket the request was counted
+            # in: reclassifying a status never counted (or counted twice)
+            # would drive errors outside [0, total] and error_rate outside
+            # [0, 1].  A missing old bucket decides nothing, so the counts
+            # stay put rather than inventing a request that never finished.
+            if self._by_status.get(old, 0) <= 0:
+                return
+            self._by_status[old] -= 1
             if self._by_status[old] <= 0:
                 del self._by_status[old]
             self._by_status[new] = self._by_status.get(new, 0) + 1
-            self._errors += delta
+            self._errors = max(0, min(self._total, self._errors + delta))
             row = self._by_route.get(route)
             if row is not None:
-                row.errors += delta
+                row.errors = max(0, row.errors + delta)
 
     def note_transport_rejection(self) -> None:
         """Record one request the HTTP transport refused before any route ran.
@@ -532,7 +542,9 @@ class RegenStats:
         counts through :meth:`reject` instead.
         """
         with self._lock:
-            self._in_flight -= 1
+            # A count cannot go below zero: a finish with no matching start
+            # reads 0, never -1 (see RequestStats.finish).
+            self._in_flight = max(0, self._in_flight - 1)
             if ok is False:
                 self._failures += 1
             # None for a broken clock read: "decides nothing" stays apart

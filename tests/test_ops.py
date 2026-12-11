@@ -702,6 +702,57 @@ def _required(cls: type) -> set[str]:
     }
 
 
+class TestMetricsCountsStayInRange:
+    """Counters are counts: a finish/reclassify with no matching count reads 0.
+
+    ``RequestStats.finish`` without ``start`` drove ``in_flight`` to -1, and
+    ``reclassify`` from a status never counted drove ``errors`` outside
+    ``[0, total]`` (``error_rate: -1.0`` on one 200).  The gauges clamp at
+    zero the way ``ConnectionStats.release`` already did, and a reclassify
+    whose old bucket holds nothing decides nothing.
+    """
+
+    def test_finish_without_start_never_goes_negative(self) -> None:
+        from recoverage.metrics import RegenStats, RequestStats
+
+        requests = RequestStats()
+        requests.finish("/x", 200, 1.0)
+        assert requests.snapshot()["in_flight"] == 0
+        regen = RegenStats()
+        regen.finish(True, 1.0)
+        assert regen.snapshot()["in_flight"] == 0
+
+    def test_reclassify_from_an_uncounted_status_moves_nothing(self) -> None:
+        from recoverage.metrics import RequestStats
+
+        stats = RequestStats()
+        stats.finish("/x", 200, 1.0)
+        stats.reclassify("/x", 500, 200)
+        snap = stats.snapshot()
+        assert snap["errors"] == 0
+        assert snap["error_rate"] == 0.0
+        assert snap["by_status"] == {"2xx": 1}
+        fresh = RequestStats()
+        fresh.reclassify("/x", 200, 500)
+        assert fresh.snapshot()["errors"] == 0
+        assert fresh.snapshot()["total"] == 0
+
+    def test_a_legitimate_reclassify_still_moves_the_error(self) -> None:
+        from recoverage.metrics import RequestStats
+
+        stats = RequestStats()
+        stats.start()
+        stats.finish("/x", 200, 1.0)
+        stats.reclassify("/x", 200, 503)
+        snap = stats.snapshot()
+        assert snap["errors"] == 1
+        assert snap["error_rate"] == 1.0
+        assert snap["by_status"] == {"5xx": 1}
+        # A second reclassify of the same request: its 2xx bucket is empty.
+        stats.reclassify("/x", 200, 503)
+        assert stats.snapshot()["errors"] == 1
+
+
 class TestDispatchContract:
     """What recoverage serves against the backend's pinned dispatch contract."""
 
