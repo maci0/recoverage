@@ -1965,8 +1965,9 @@ def _is_converged_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
     for entry in entries:
         if entry.is_symlink() or not entry.is_file():
             return False
+        want = members[entry.name]
         try:
-            if not _bytes_equal(entry, members[entry.name]):
+            if not _bytes_equal(entry, want):
                 return False
         except OSError:
             return False
@@ -2033,7 +2034,10 @@ def _restore_backup(
             info, members = _verify_archive(archive)
     existing = {name: (db_dir / name) for name, _s, _d in info.members}
     for path in existing.values():
-        if path.exists() and not path.is_file():
+        # ``is_file()`` first: it is False for a missing path too, so the
+        # refusal below needs ``exists()`` only on the non-file arm — the
+        # common path (every archived document present) stats once, not twice.
+        if not path.is_file() and path.exists():
             raise BackupError(f"cannot restore over {path}: not a regular document")
     # Stale documents the archive does not hold are part of the restored
     # set, not neighbours of it: a document deleted from the source between
@@ -2068,12 +2072,19 @@ def _restore_backup(
     unchanged: set[str] = set()
     clashing: list[Path] = []
     for name, path in existing.items():
-        if path.exists() and not path.is_file():
+        # One stat decides presence: ``exists()`` + two ``is_file()`` calls
+        # stat'ed each document three times, and ``read_bytes()`` held a
+        # grown-past-the-member document whole before the comparison could
+        # refuse it.  A capped read of ``len(member) + 1`` bytes answers
+        # equality (a longer file reads longer) without allocating the
+        # growth, the same ceiling ``_members`` reads under.
+        if not path.is_file():
             continue
+        want = members[name]
         try:
             if not path.is_file():
                 continue
-            equal = _bytes_equal(path, members[name])
+            equal = _bytes_equal(path, want)
         except OSError as exc:
             raise BackupError(f"cannot read {path} to compare it: {exc}") from exc
         if equal:
