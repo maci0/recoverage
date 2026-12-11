@@ -9,8 +9,12 @@ per-test ``$XDG_CACHE_HOME`` the conftest installs.
 from __future__ import annotations
 
 import gc
+import json
 import logging
 import os
+import shutil
+import subprocess
+import tempfile
 import threading
 import tomllib
 import unicodedata
@@ -327,6 +331,108 @@ def test_a_cold_herd_parses_each_document_once(db: Path) -> None:
 
     assert len(results) == threads
     assert _document_cache() == {"hits": 0, "misses": 2}
+
+
+def test_cell_index_for_va_matches_the_linear_reference_on_every_lane() -> None:
+    """Run the shipped `cellIndexForVa` against its linear reference, lane by lane.
+
+    The binary-search fast path in `web/app/hooks/useSelection.ts` is a second
+    implementation of the linear `findIndex` scan (`relative >= start &&
+    relative < end`). The server accepts unsorted and zero-width cells
+    (`documents._check_cells` judges overlap on sorted intervals and says order
+    is not a correctness condition), so the search premise -- non-decreasing
+    starts and no cell starting before its predecessor's end -- is verified on
+    the array at hand, and any other array takes the scan. A source-text grep
+    (tests/test_server.py) holds the exclusive-end spelling but cannot fail
+    when the search premise check is dropped, the candidate is off by one, or
+    a zero-width cell sharing a start steals the answer. This driver executes
+    the shipped function over sorted, unsorted, overlapping, zero-width,
+    negative-start, gap, empty and null-base spellings, plus a seeded random
+    sweep, and requires bit-exact agreement with the linear reference on every
+    case (the served index is exact output: an off-by-one opens the previous
+    block). A planted fault -- dropping the `curr.start < prev.end` premise or
+    returning `candidate + 1` -- fails here while the grep still passes.
+    """
+    bun = shutil.which("bun")
+    if bun is None:
+        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+
+    web_app = Path(__file__).resolve().parent.parent / "web" / "app"
+    driver = (
+        "const { cellIndexForVa } = await import("
+        + json.dumps((web_app / "hooks" / "useSelection.ts").resolve().as_uri())
+        + ");\n"
+        "function ref(section, va) {\n"
+        "  const cells = section?.cells; const base = section?.va;\n"
+        "  if (cells === undefined || base === null || base === undefined) return -1;\n"
+        "  if (Number.isNaN(base)) return -1;\n"
+        "  const rel = va - base;\n"
+        "  return cells.findIndex((c) => rel >= c.start && rel < c.end);\n"
+        "}\n"
+        "const BASE = 0x1000;\n"
+        "const cases = [\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:16,end:32}] }, BASE + 0],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:16,end:32}] }, BASE + 16],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:16,end:32}] }, BASE + 31],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:16,end:32}] }, BASE + 32],\n"
+        "  [{ va: BASE, cells: [{start:100,end:116},{start:0,end:16}] }, BASE + 8],\n"
+        "  [{ va: BASE, cells: [{start:16,end:24},{start:0,end:16}] }, BASE + 8],\n"
+        "  [{ va: BASE, cells: [{start:16,end:24},{start:0,end:16}] }, BASE + 20],\n"
+        "  [{ va: BASE, cells: [{start:0,end:0},{start:0,end:2}] }, BASE],\n"
+        "  [{ va: BASE, cells: [{start:0,end:2},{start:0,end:0}] }, BASE],\n"
+        "  [{ va: BASE, cells: [{start:0,end:2},{start:2,end:2},{start:2,end:4}] }, BASE + 3],\n"
+        "  [{ va: BASE, cells: [{start:0,end:2},{start:2,end:4},{start:2,end:2}] }, BASE + 3],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:32,end:48}] }, BASE + 24],\n"
+        "  [{ va: BASE, cells: [{start:-16,end:0},{start:0,end:16}] }, BASE - 8],\n"
+        "  [{ va: BASE, cells: [{start:0,end:32},{start:0,end:16}] }, BASE + 8],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:0,end:32}] }, BASE + 8],\n"
+        "  [{ va: BASE, cells: [] }, BASE],\n"
+        "  [{ va: BASE, cells: [{start:0,end:0}] }, BASE],\n"
+        "  [{ va: null, cells: [{start:0,end:16}] }, BASE],\n"
+        "  [{ va: BASE, cells: [{start:8,end:16}] }, BASE + 4],\n"
+        "  [undefined, BASE],\n"
+        "];\n"
+        "let seed = 987654321;\n"
+        "const rnd = () => {\n"
+        "  seed = (seed * 1103515245 + 12345) & 0x7fffffff;\n"
+        "  return seed / 0x7fffffff;\n"
+        "};\n"
+        "for (let trial = 0; trial < 500; trial++) {\n"
+        "  const n = Math.floor(rnd() * 9);\n"
+        "  const cells = [];\n"
+        "  for (let i = 0; i < n; i++) {\n"
+        "    const s = Math.floor(rnd() * 24) - 4;\n"
+        "    cells.push({ start: s, end: s + Math.floor(rnd() * 7) });\n"
+        "  }\n"
+        "  if (rnd() < 0.5) cells.sort((a, b) => a.start - b.start);\n"
+        "  cases.push([{ va: BASE, cells }, BASE + Math.floor(rnd() * 28) - 4]);\n"
+        "}\n"
+        "let failures = 0;\n"
+        "for (const [section, va] of cases) {\n"
+        "  const got = cellIndexForVa(section, va);\n"
+        "  const want = ref(section, va);\n"
+        "  if (got !== want) {\n"
+        "    console.error('FAIL', JSON.stringify(section), va, got, want);\n"
+        "    failures += 1;\n"
+        "  }\n"
+        "}\n"
+        "if (failures > 0) process.exit(1);\n"
+        "console.log('cases=' + cases.length);\n"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "cell_index_driver.mts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    assert proc.returncode == 0, f"cellIndexForVa driver failed: {proc.stdout} {proc.stderr}"
+    # The sweep ran the seeded cases as well as the named ones; a driver that
+    # silently compared nothing would pass on exit code alone.
+    assert proc.stdout.strip() != "", "cellIndexForVa driver printed no case count"
 
 
 @pytest.mark.parametrize("enabled", [True, False])
