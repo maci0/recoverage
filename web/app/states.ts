@@ -1,7 +1,6 @@
 /** The cell-state vocabulary every surface renders through.
  *
- * rebrew owns the vocabulary (a private `_KNOWN_CELL_STATES`; the module
- * holding it moved from `build_db` to `coverage_db`); this is
+ * rebrew owns the vocabulary (`rebrew.coverage.db.KNOWN_CELL_STATES`); this is
  * the SPA's one spelling of it, and it is shared rather than per-surface
  * because a state the map paints but the toolbar cannot filter, or a figure the
  * strip prints beside a differently painted cell, reads as two dashboards. The
@@ -18,7 +17,7 @@ import { count, plural } from "@/lib/format";
 /** Cells are packed into palette slots.
  *
  * Every state rebrew can write is listed: an unlisted one must not fall through
- * to 0, because `coverage_db` counts `verified` as an exact match and covered
+ * to 0, because `rebrew.coverage.db` counts `verified` as an exact match and covered
  * bytes cover every state except `none`, so painting one as an undocumented gap
  * contradicts the number beside it.  The tooling-failure states share slot 7
  * ("other"): distinguishable from a gap without spending a palette entry each. */
