@@ -3618,7 +3618,12 @@ def _folded_va_table(rows: Sequence[Any]) -> Mapping[int, tuple[str, str]]:
     """``id(row) -> (folded padded, folded bare)`` hex spellings of ``row.va``."""
     out: dict[int, tuple[str, str]] = {}
     for row in rows:
-        va = int(getattr(row, "va", 0))
+        raw_va = getattr(row, "va", 0)
+        # ``int()`` truncates a float (1.9 -> 1) and reads ``True`` as 1, so a
+        # non-int VA would spell a different row's address. A row the reader
+        # produced always carries an int; anything else spells as 0 here
+        # rather than at another row's address.
+        va = raw_va if isinstance(raw_va, int) and not isinstance(raw_va, bool) else 0
         # hex_addr is pure hex digits plus '0x': NFC and casefold are
         # identity on this alphabet (digits, a-f, x), so fold_text would
         # only re-allocate the same string. Spell directly.
@@ -3719,7 +3724,13 @@ def verify_by_va(snap: CoverageSnapshot) -> Mapping[int, Mapping[str, Any]]:
     """
 
     def build() -> dict[int, Any]:
-        return {row["va"]: row for row in snap.verify_results if isinstance(row.get("va"), int)}
+        # ``bool`` is an ``int`` subclass and hashes as 0/1, so ``True`` would
+        # index at VA 1 and answer a lookup for the function there.
+        return {
+            row["va"]: row
+            for row in snap.verify_results
+            if isinstance(row.get("va"), int) and not isinstance(row.get("va"), bool)
+        }
 
     return _snapshot_index(snap, "verify_by_va", build)
 

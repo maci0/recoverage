@@ -195,8 +195,19 @@ export function searchResultRows(
   // over hits the cap then discards. One collator, reused, compares
   // identically (measured: median 175 ms -> 14 ms over 40k tie-heavy hits).
   const byName = new Intl.Collator(undefined, { sensitivity: "base" });
-  const compare = (left: SearchResult, right: SearchResult): number =>
-    left.va - right.va || byName.compare(left.name, right.name);
+  // A three-way comparison, not ``left.va - right.va``: subtraction on the
+  // doubles ``toVa`` returns collapses distinct VAs past 2**53 to a 0 diff
+  // (neighbouring odd addresses round to the same double) and overflows to
+  // Infinity -- and Infinity - Infinity to NaN, which a sort reads as
+  // "equal" -- for the widest spellings, so the VA order the comment above
+  // promises silently became a name order. `<`/`>` on the same doubles are
+  // exact here: two different doubles compare in their true order.
+  const compare = (left: SearchResult, right: SearchResult): number => {
+    if (left.va !== right.va) {
+      return left.va < right.va ? -1 : 1;
+    }
+    return byName.compare(left.name, right.name);
+  };
   // `shown` is the `limit` smallest rows so far, ascending. Kept sorted by
   // binary-search insertion: `limit` is 20 in the shell, so the splice moves
   // at most 19 elements, and a discarded row pays one comparison against the
