@@ -10026,6 +10026,55 @@ class TestPruneDoesNotDeleteARefreshedSlot:
         assert "fresh" in slot_a.read_text()
         assert slot_b.exists()
 
+    def test_a_write_at_the_cap_without_junk_runs_no_sweep(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The sweep stats every slot per write: 64 full scans per cold load.
+
+        A rewrite of an existing slot at exactly the cap can neither evict
+        nor leave junk, so its write pays one name listing instead.  Junk
+        (a stale temp) or an over-cap count re-arms the sweep, so a steady
+        state never strands either.
+        """
+        import time
+
+        from recoverage import documents
+
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+        root = documents.cache_dir()
+        assert root is not None
+        root.mkdir(parents=True)
+        monkeypatch.setattr(documents, "_CACHE_MAX_SLOTS", 2)
+        document = tmp_path / "coverage-GAME.toml"
+        documents._write_cached(document, "d" * 64, {"version": 1})
+        documents._write_cached(tmp_path / "coverage-ZGAME.toml", "d" * 64, {"version": 1})
+        suffix = "." + "json"
+        assert len(list(root.glob("*" + suffix))) == 2
+
+        sweeps = 0
+        real_prune = documents._prune
+
+        def counting_prune(prune_root: Path) -> None:
+            nonlocal sweeps
+            sweeps += 1
+            real_prune(prune_root)
+
+        monkeypatch.setattr(documents, "_prune", counting_prune)
+        documents._write_cached(document, "d" * 64, {"version": 1})
+        assert sweeps == 0, "a rewrite at the cap swept the whole directory"
+
+        stale = root / "killed-write.tmp"
+        stale.write_bytes(b"{")
+        old = time.time() - documents._STALE_TMP_SECONDS - 60
+        os.utime(stale, (old, old))
+        documents._write_cached(document, "d" * 64, {"version": 1})
+        assert sweeps == 1, "junk in the cache directory did not re-arm the sweep"
+        assert not stale.exists(), "the sweep armed by junk left the stale temp"
+
+        documents._write_cached(tmp_path / "coverage-NEW.toml", "d" * 64, {"version": 1})
+        assert sweeps == 2, "an over-cap count did not re-arm the sweep"
+        assert len(list(root.glob("*" + suffix))) == 2
+
 
 class TestPruneToleratesAClockNoFloatCanHold:
     """``math.isfinite`` raises before it can answer on a huge clock.

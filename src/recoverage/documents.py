@@ -591,7 +591,29 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
         Path(tmp_name).replace(slot)
         _fsync_dir(root)
         tmp_name = None
-        _prune(root)
+        # The sweep stats every slot per write, and a cold load writes
+        # every changed document back-to-back -- a 64-document directory
+        # paid 64 full scans inside one rebuild.  A write can only evict
+        # (or leave junk to reap) in two states: the slot count is past
+        # the cap, or a temp/foreign name is present -- a rewrite of an
+        # existing slot at exactly the cap can do neither, and without
+        # the junk arm that steady state would never sweep again.  Both
+        # read off one stat-free listing; the sweep itself is unchanged.
+        try:
+            slot_count = 0
+            junk = False
+            for entry in root.iterdir():
+                name = entry.name
+                if name.endswith(_SLOT_SUFFIX):
+                    slot_count += 1
+                    if len(name) != _SLOT_HEX_CHARS + len(_SLOT_SUFFIX):
+                        junk = True
+                elif name.endswith(_TMP_SUFFIX):
+                    junk = True
+        except OSError:
+            junk = True
+        if junk or slot_count > _CACHE_MAX_SLOTS:
+            _prune(root)
     except OSError as exc:
         with _WRITE_WARNED_LOCK:
             already_warned = _WRITE_WARNED

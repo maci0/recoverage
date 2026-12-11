@@ -18,6 +18,7 @@ this runs entirely inside recoverage's own CI.
 
 from __future__ import annotations
 
+import http.client
 import json
 import sys
 lazy import argparse
@@ -105,7 +106,25 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
     if expect_failure:
         db.write_text("corrupt!", encoding="utf-8", newline="")  # break the document
 
+    # One keep-alive connection carries the health wait and every probe:
+    # the harness's `get` opens (and the server accepts, threads, and tears
+    # down) a fresh TCP connection per call, and the health wait polls for
+    # up to 30 s against a not-yet-listening server.  The server speaks
+    # HTTP/1.1 keep-alive (`devserver._KeepAliveRequestHandler`), so one
+    # connection serves them all; a refused connect or a dropped socket
+    # falls back to the harness's own per-call answer on a down server.
     with running_server(project_dir) as (port, proc):
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+
+        def probe(path: str) -> tuple[int, bytes]:
+            try:
+                conn.request("GET", path, headers={"Accept-Encoding": "identity"})
+                resp = conn.getresponse()
+                return resp.status, resp.read()
+            except ConnectionRefusedError, OSError, http.client.HTTPException:
+                conn.close()
+                return get(port, path)
+
         # A healthy verdict needs the body's status, not only the 200: a
         # corrupt document also answers 200 with "degraded" (the shell
         # serves its empty state), so waiting on the code alone lets the
@@ -114,7 +133,7 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
         # a failure this probe must keep waiting for healthy — and then
         # fail — rather than accepting the first 200 it sees.
         def _health_ok() -> bool:
-            status, body = get(port, "/api/health")
+            status, body = probe("/api/health")
             if status != 200:
                 return False
             return _health_status(body) == ("degraded" if expect_failure else "healthy")
@@ -131,7 +150,7 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
             # reuse the wait's answer: the wait passed on SOME body, and the
             # verdict here is on the body this line reads, status included,
             # so a later healthy flip cannot pass on an earlier degraded.
-            status, body = get(port, "/api/health")
+            status, body = probe("/api/health")
             # One parse serves both reads below (status and db.unreadable):
             # the body was already parsed by _health_ok's wait probe on an
             # earlier body, and re-parsing this one twice cost two parses
@@ -171,7 +190,7 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
         }
         failed = 0
         for path, want in probes.items():
-            status, body = get(port, path)
+            status, body = probe(path)
             ok = _full_probe_ok(path, status, body) and status == want
             if not ok:
                 failed += 1
