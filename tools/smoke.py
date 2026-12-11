@@ -87,7 +87,24 @@ def _full_probe_ok(path: str, status: int, body: bytes) -> bool:
     if path == "/api/health":
         return _health_status(body) == "healthy"
     if path.startswith("/api/"):
-        return _parse_health(body) is not None
+        parsed = _parse_health(body)
+        if parsed is None:
+            return False
+        # A JSON object alone is not the work: an endpoint that answered
+        # ``{}`` for every read passed this probe while serving no
+        # coverage at all, so each probed read must carry the key its
+        # payload is about.  `/api/targets` is a list on the wire, which
+        # `_parse_health`'s dict-or-None reading refuses outright -- it
+        # stays on the dict arm only because every full-mode probe
+        # below is a dict payload; a list payload would need its own arm
+        # here rather than passing as an object.
+        if path.endswith(("/data", "/stats")):
+            sections = parsed.get("sections")
+            return isinstance(sections, dict) and bool(sections)
+        if path.endswith("/functions"):
+            functions = parsed.get("functions")
+            return isinstance(functions, list) and isinstance(parsed.get("total"), int)
+        return True
     if path in ("/", "/index.html"):
         return SHELL_MARKER in body and POTATO_MARKER not in body
     if path == "/potato":

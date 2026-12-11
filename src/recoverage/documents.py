@@ -1092,8 +1092,12 @@ def _project_view(source: Path) -> ProjectCoverageView | None:
     # Plain equality first: identical spellings (the common case -- the
     # override and the source are the same Path the caller handed both
     # spellings from) decide without two ``resolve()`` symlink walks
-    # (~11 us a pair against ~0.1 us measured for ``==``); only differing
-    # spellings pay the resolves that can still name one directory
+    # (~11 us a pair against ~0.1 us measured for ``==``, a one-off
+    # reading on the development machine; no gate reads it, and it
+    # decides nothing here -- the equality arm's justification is that
+    # it cannot be wrong where the spellings already match); only
+    # differing spellings pay the resolves that can still name one
+    # directory
     # (``/tmp`` vs its ``/private/tmp`` target, a relative override).
     if (
         override is not None
@@ -1215,8 +1219,12 @@ def _live_snapshots(
     """File each live snapshot served or refused.  Caller holds the lock."""
     for stale in [key for key in _LIVE_CHECKED if key not in live_ids]:
         del _LIVE_CHECKED[stale]
-    while len(_LIVE_CHECKED) >= _LIVE_CHECKED_MAX:
-        del _LIVE_CHECKED[next(iter(_LIVE_CHECKED))]
+    # The cap is trimmed AFTER this view's verdicts are filed below, not
+    # only here: a pre-trim bounds what was held before the call, so one
+    # large view filed every verdict past the cap and the memo held a
+    # whole view over the ceiling until the next call trimmed it -- the
+    # bound a long-lived process reads as its memory ceiling was off by
+    # the largest view it had ever served.
     for target, snap in project.snapshots.items():
         path = db_dir / f"{_PREFIX}{target}{_SUFFIX}"
         key = id(snap)
@@ -1256,6 +1264,8 @@ def _live_snapshots(
             failures[target] = cached[1]
             continue
         snapshots[target] = snap
+    while len(_LIVE_CHECKED) > _LIVE_CHECKED_MAX:
+        del _LIVE_CHECKED[next(iter(_LIVE_CHECKED))]
 
 
 def unreadable(db_dir: Path) -> tuple[tuple[str, str, str], ...]:

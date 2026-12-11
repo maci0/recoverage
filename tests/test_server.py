@@ -10125,9 +10125,7 @@ class TestPausedGcGateReachesTheWork:
             f"control rebuild entered with collector enabled={seen_enabled}; "
             "the pause never reached the work, so the control decides nothing"
         )
-        assert seen_in_load and all(
-            enabled is True for enabled in seen_in_load
-        ), (
+        assert seen_in_load and all(enabled is True for enabled in seen_in_load), (
             f"control parse ran with collector enabled={seen_in_load}; "
             "the parse spy never saw the enabled control, so it decides nothing"
         )
@@ -10806,3 +10804,49 @@ class TestLiveCheckedMemoHoldsOneView:
         served, unreadable2, _versions2 = documents.snapshot_set(tmp_path)
         assert unreadable2 == (), "the clean successor inherited a refusal"
         assert sorted(served) == ["BAD"]
+
+    def test_the_live_checked_memo_never_exceeds_its_cap(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The verdict memo's bound must hold, not just fit one view.
+
+        ``_LIVE_CHECKED_MAX`` is the ceiling that stops a long-lived
+        process accumulating one verdict per snapshot object ever seen.
+        The 70-target test above proves the memo holds a view whole; it
+        cannot see a bound deleted or raised, because 70 never reaches
+        either.  Drive the memo past a patched-down cap with live
+        snapshots kept alive (so the liveness sweep cannot be what
+        shrinks it) and require the count to stay at the cap while every
+        snapshot still serves: a bound that does not hold is a memory
+        verdict no other gate reads.
+        """
+        from recoverage import documents
+
+        directory = tmp_path / "db"
+        snaps = {
+            f"C{i}": load_coverage_from(
+                write_coverage(directory, f"C{i}", {".text": _cell_section(["exact"])}).parent,
+                f"C{i}",
+            )
+            for i in range(12)
+        }
+        view = type(
+            "V",
+            (),
+            {"snapshots": snaps, "failures": {}, "versions": (), "refused": frozenset()},
+        )()
+        monkeypatch.setattr(documents, "_project_view", lambda _source: view)
+        monkeypatch.setattr(documents, "_LIVE_CHECKED", {})
+        monkeypatch.setattr(documents, "_LIVE_CHECKED_MAX", 4)
+
+        served, _unreadable, _versions = documents.snapshot_set(tmp_path)
+        assert len(served) == 12
+        assert len(documents._LIVE_CHECKED) == 4, (
+            f"the memo held {len(documents._LIVE_CHECKED)} verdicts under a cap "
+            "of 4 with every snapshot still live: the bound does not hold"
+        )
+        # The evicted verdicts are re-earned on the next read, not lost:
+        # the view still serves whole, and only the cap's worth is held.
+        served2, _unreadable2, _versions2 = documents.snapshot_set(tmp_path)
+        assert len(served2) == 12
+        assert len(documents._LIVE_CHECKED) == 4
