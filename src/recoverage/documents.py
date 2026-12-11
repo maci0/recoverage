@@ -132,6 +132,47 @@ _State = tuple[
 ]
 _STATE: _State | None = None
 
+#: ``relative_text`` spellings + compiled patterns per project root, keyed
+#: on the root's own stat (``st_ino``, ``st_mtime_ns``, ``st_ctime_ns``) so a
+#: replaced directory (a fresh drill dir, a repointed symlink) re-resolves
+#: rather than rewriting under a stale spelling.  ``snapshot_set`` runs this
+#: per failure per request over one root, and ``Path.resolve()`` is ~18 µs of
+#: symlink walks against ~1.3 µs for a stat; the memo is one slot, like
+#: ``_STATE``, so the common case (one active root) always hits.
+_RELATIVE_CACHE: (
+    tuple[Path, tuple[int, int, int], tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...]]
+    | None
+) = None
+_RELATIVE_CACHE_LOCK = threading.Lock()
+
+
+def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...]:
+    global _RELATIVE_CACHE
+    try:
+        st = root.stat()
+        fingerprint = (st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
+    except OSError:
+        fingerprint = (0, 0, 0)
+    hit = _RELATIVE_CACHE
+    if hit is not None and hit[0] == root and hit[1] == fingerprint:
+        return hit[2]
+    with _RELATIVE_CACHE_LOCK:
+        hit = _RELATIVE_CACHE
+        if hit is not None and hit[0] == root and hit[1] == fingerprint:
+            return hit[2]
+        spellings = sorted({str(root), str(root.resolve())}, key=len, reverse=True)
+        compiled = tuple(
+            (
+                spelling,
+                re.compile(re.escape(spelling) + r"[\\/]([^:\"'\r\n]*)"),
+                re.compile(re.escape(spelling) + r"(?=$|[\s:;,'\")\]])"),
+            )
+            for spelling in spellings
+        )
+        _RELATIVE_CACHE = (root, fingerprint, compiled)
+        return compiled
+
+
 #: Serializes a reload, so a request herd after a rebuild parses each changed
 #: document once and the collector pause below has one owner.  The hit path
 #: never takes it.
@@ -671,21 +712,16 @@ def relative_text(text: str, root: Path) -> str:
     not Windows' ``src\\fn.c:2``); it runs to the ``:`` rebrew writes after it,
     a quote or the end of the line.
     """
-    spellings = sorted({str(root), str(root.resolve())}, key=len, reverse=True)
+    patterns = _relative_patterns(root)
     # Almost every reason names no path under *root* (a parse error quoted
     # from the document, a refusal rebrew spells without one): skip both
-    # regex compilations and the two scans for those spellings unless one
-    # actually occurs.  A spelling that occurs still goes through the same
-    # substitutions in the same order.
-    if not any(spelling in text for spelling in spellings):
+    # scans for those spellings unless one actually occurs.  A spelling that
+    # occurs still goes through the same substitutions in the same order.
+    if not any(spelling in text for spelling, _child, _root in patterns):
         return text
-    for spelling in spellings:
-        text = re.sub(
-            re.escape(spelling) + r"[\\/]([^:\"'\r\n]*)",
-            lambda match: match.group(1).replace(os.sep, "/"),
-            text,
-        )
-        text = re.sub(re.escape(spelling) + r"(?=$|[\s:;,'\")\]])", ".", text)
+    for _spelling, child, whole in patterns:
+        text = child.sub(lambda match: match.group(1).replace(os.sep, "/"), text)
+        text = whole.sub(".", text)
     return text
 
 
