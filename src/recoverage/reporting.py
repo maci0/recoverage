@@ -508,7 +508,14 @@ def section_verdict(
     only records match states in .text — so they must not fail the gate.
     An explicitly requested untracked section still fails: the user asked to
     gate something that is not being recorded.
+
+    A negative count is likewise no signal, whoever classified the
+    section: ``covered``/``total`` below zero has no ratio, and comparing
+    it quoted "coverage 0.00% < 0.00%" (or a PASS against a negative
+    threshold) instead of the untracked arms below.
     """
+    if total <= 0 or covered < 0:
+        untracked = True
     if untracked and section_requested:
         return Verdict(
             target,
@@ -628,7 +635,18 @@ def gate(
                 # carry a signal (and a run of nothing but such pairs
                 # fails with no tracked sections rather than passing).
                 covered = 0
-            untracked = (covered <= 0) if zero_is_untracked else total_bytes <= 0
+            # A negative count carries no coverage signal in EITHER mode:
+            # the total is the denominator the verdict divides by, so a
+            # negative total must read untracked even when covered > 0
+            # (5 of -100 quoted "coverage 0.00% < 0.00%" at a 0 threshold),
+            # and a negative covered count must not be compared against a
+            # negative threshold in the verified metric (``zero_is_untracked``
+            # False keys untracked on the total alone).
+            untracked = (
+                covered <= 0 or total_bytes <= 0
+                if zero_is_untracked
+                else total_bytes <= 0 or covered < 0
+            )
             if not untracked:
                 compared += 1
             # Gate on the unrounded byte ratio; sec["coverage_pct"] is

@@ -43,6 +43,13 @@ lazy import time
 
 __all__ = ["Timer", "monotonic", "sleep", "wait_event", "wall_time"]
 
+#: Longest single park :class:`Timer` asks of :func:`sleep` at once.  One
+#: day is far past every deferred callback this package schedules (the
+#: browser opener waits half a second) and far inside the range
+#: ``time.sleep`` accepts on every platform, so an ordinary timer is
+#: still exactly one park; only an interval measured in years is sliced.
+_MAX_TIMER_PARK_SECONDS = 86_400.0
+
 
 def monotonic() -> float:
     """Seconds from an arbitrary fixed point; never moves backwards."""
@@ -153,23 +160,36 @@ class Timer(threading.Thread):
         # until its next tick either).  The slice bought at most 50 ms of
         # earlier cancel latency at 20 wakeups a second; that trade is not
         # worth it for a deferred browser open.
-        # A non-finite interval has no deadline a park can wait out:
-        # ``monotonic() + inf`` made ``remaining`` inf and the single sleep
-        # raised OverflowError in this thread — the callback never fired and
-        # nothing in ``serve`` learned why.  A NaN interval answered by
-        # accident alone (``remaining > 0`` is false, so the park was
-        # skipped and the callback ran).  Collapsing every non-finite
-        # interval to 0 makes the answer deliberate and the same in all
-        # three cases: fire at once, the expired-deadline answer
-        # ``wait_event`` gives a NaN deadline.  A finite interval whose sum
-        # overflows the float range lands beside it the same way, because
-        # ``sleep`` now refuses a value past ``time_t`` rather than
-        # parking — the remaining time handed over is finite either way.
-        interval = self._interval if math.isfinite(self._interval) else 0.0
-        deadline = monotonic() + max(interval, 0.0)
-        remaining = deadline - monotonic()
-        if remaining > 0 and not self._cancelled.is_set():
-            sleep(remaining)
+        # A non-finite or unrepresentably large interval is no wait, the
+        # same collapse :func:`wait_event` gives its quantum: ``inf`` made
+        # ``sleep(inf)`` raise ``OverflowError`` out of the one park and
+        # the thread died with the callback lost, a huge int (10**400)
+        # raised the same way adding it to the float deadline, and NaN
+        # already read as an immediate fire through ``remaining > 0``
+        # being false.  One rule for all three: no finite positive
+        # interval, no park.
+        try:
+            interval = float(self._interval)
+        except OverflowError:
+            interval = 0.0
+        if not math.isfinite(interval) or interval < 0:
+            interval = 0.0
+        deadline = monotonic() + interval
+        # Park in bounded slices rather than one ``sleep(remaining)``:
+        # a finite interval past ``time.sleep``'s range (about 292 years
+        # on this platform) raised ``OverflowError`` out of the park just
+        # as ``inf`` did, so the slice cap is what keeps a merely huge
+        # interval a wait instead of a dead thread.  Every ordinary
+        # interval is still one park: the cap is a day, and the loop
+        # re-reads the deadline after each slice, so a patched clock
+        # still fires at the same simulated instant and an early wake
+        # re-parks only the time actually left.  Cancel is re-checked
+        # between slices, which only tightens the old bound.
+        while not self._cancelled.is_set():
+            remaining = deadline - monotonic()
+            if not remaining > 0:
+                break
+            sleep(min(remaining, _MAX_TIMER_PARK_SECONDS))
         if self._cancelled.is_set():
             return
         self._function(*self._args, **self._kwargs)

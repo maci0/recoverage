@@ -1144,6 +1144,34 @@ class TestCheckCommand:
         assert [v.status for v in mixed.verdicts] == ["PASS", "SKIP"]
         assert all("150.00%" not in v.human for v in mixed.verdicts)
 
+    def test_a_negative_total_reads_as_untracked_not_a_contradictory_fail(self) -> None:
+        """A negative denominator has no ratio, whatever covered says.
+
+        ``total_bytes`` is the denominator the verdict divides by, but
+        untracked keyed on ``covered`` alone in the default metric, so
+        5 of -100 reached the comparison, met nothing (``total > 0`` is
+        false), and quoted "coverage 0.00% < 0.00%" against a 0
+        threshold — a FAIL line contradicting itself.  In the verified
+        metric a negative covered count likewise compared against the
+        threshold instead of reading as no signal.
+        """
+        from recoverage.reporting import gate
+
+        stats = [("t", {"sections": {".text": {"covered_bytes": 5, "total_bytes": -100}}})]
+        outcome = gate(stats, min_coverage=0.0)
+        [verdict] = outcome.verdicts
+        assert verdict.status == "SKIP"
+        assert outcome.passed is False
+        assert outcome.reason == "no tracked sections; nothing was checked"
+
+        verified = [("t", {"sections": {".text": {"verified_bytes": -5, "total_bytes": 100}}})]
+        outcome = gate(
+            verified, min_coverage=0.0, covered_key="verified_bytes", zero_is_untracked=False
+        )
+        [verdict] = outcome.verdicts
+        assert verdict.status == "SKIP"
+        assert outcome.passed is False
+
     def test_a_whole_number_float_count_is_a_count(self) -> None:
         """``50.0`` — the JSON spelling of a count — gates as 50 bytes."""
         from recoverage.reporting import gate

@@ -336,6 +336,66 @@ class TestOpenAndReap:
 
         assert fired == [], fired
 
+    @pytest.mark.parametrize("interval", [float("inf"), float("nan"), 10**400])
+    def test_a_non_finite_interval_is_no_wait_not_a_dead_thread(
+        self, monkeypatch: Any, interval: float
+    ) -> None:
+        """``inf``/huge intervals park never; they must not kill the timer.
+
+        ``sleep(inf)`` raised ``OverflowError`` out of the one park and
+        the thread died with the callback lost (a huge int raised the
+        same way adding it to the float deadline), while NaN already
+        fired at once.  One rule now: no finite positive interval, no
+        park — the callback fires immediately, as NaN always did.
+        """
+        import recoverage.clock as clock
+
+        waits: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            waits.append(seconds)
+
+        monkeypatch.setattr(clock, "sleep", sleep)
+
+        fired: list[str] = []
+        timer = clock.Timer(interval, lambda: fired.append("fired"))
+        timer.start()
+        timer.join(5)
+
+        assert not timer.is_alive(), "timer did not finish after its wait"
+        assert fired == ["fired"], fired
+        assert waits == [], waits
+
+    def test_a_huge_finite_interval_parks_in_slices(self, monkeypatch: Any) -> None:
+        """A finite interval past ``time.sleep``'s range is sliced, not fatal.
+
+        ``sleep(1e308)`` raised ``OverflowError`` ("timestamp out of
+        range for C PyTime_t") out of the park on this platform, killing
+        the thread before it could fire.  The park is capped at a day
+        per slice and the deadline re-read between slices, so a patched
+        clock still fires the callback at the same simulated instant.
+        """
+        import recoverage.clock as clock
+
+        now = [1000.0]
+        waits: list[float] = []
+
+        def sleep(seconds: float) -> None:
+            waits.append(seconds)
+            now[0] += seconds
+
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+        monkeypatch.setattr(clock, "sleep", sleep)
+
+        fired: list[str] = []
+        timer = clock.Timer(200_000.0, lambda: fired.append("fired"))
+        timer.start()
+        timer.join(5)
+
+        assert not timer.is_alive(), "timer did not finish after its wait"
+        assert fired == ["fired"], fired
+        assert waits == [86_400.0, 86_400.0, 27_200.0], waits
+
     def test_missing_opener_falls_back_to_webbrowser(
         self, monkeypatch: Any, tmp_path: Path
     ) -> None:
