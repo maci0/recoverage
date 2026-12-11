@@ -66,8 +66,9 @@ if [ -e "${dest}/.git" ]; then
   fi
 fi
 
-# The loop below removes the destination before every attempt, which is what
-# makes a retry start from a clean tree.  On a workstation that directory is
+# The loop below clones into a fresh temp sibling per attempt, so a retry
+# starts from a clean tree without ever exposing a partial one at dest.
+# On a workstation that directory is
 # often a real rebrew checkout someone is working in, so stop rather than
 # throw that work away.  A CI runner reaches this only through a restored cache
 # that is not the pinned commit, and a workstation through a checkout that has
@@ -81,17 +82,27 @@ if [ -e "${dest}/.git" ] && [ -n "$(git "${git_safe[@]}" -C "${dest}" status --p
   fi
 fi
 
+# Clone into a temp sibling and rename into place: two runs aimed at the same
+# dest (a second `make clone-rebrew`, a parallel CI step) must not interleave
+# a `rm -rf` with another clone's partial tree, which left a destroyed or
+# half-cloned checkout that the next `uv sync` reads as the pin.
+dest_dir="$(dirname -- "${dest}")"
+mkdir -p -- "${dest_dir}"
 for attempt in 1 2 3; do
-  rm -rf -- "${dest}"
+  stage="$(mktemp -d "${dest_dir}/.rebrew-clone.XXXXXX")"
+  rm -rf -- "${stage}"
   if git "${git_safe[@]}" clone --depth 1 --branch "${REBREW_REF}" -- \
-      "${REBREW_URL}" "${dest}"; then
-    got_sha="$(git "${git_safe[@]}" -C "${dest}" rev-parse HEAD)"
+      "${REBREW_URL}" "${stage}"; then
+    got_sha="$(git "${git_safe[@]}" -C "${stage}" rev-parse HEAD)"
     if [ "${got_sha}" != "${REBREW_SHA}" ]; then
       echo "rebrew ${REBREW_REF} resolves to ${got_sha}, expected ${REBREW_SHA}" >&2
       exit 1
     fi
+    rm -rf -- "${dest}"
+    mv -- "${stage}" "${dest}"
     exit 0
   fi
+  rm -rf -- "${stage}"
   if [ "${attempt}" -eq 3 ]; then
     echo "git clone rebrew (${REBREW_REF} -> ${dest}) failed after ${attempt} attempts" >&2
     exit 1

@@ -140,8 +140,17 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
 
 
 def build_schema(path: str | None = None) -> dict[str, Any]:
-    """The clispec 0.3 document, optionally filtered to one command path."""
-    commands = list(_COMMANDS)
+    """The clispec 0.3 document, optionally filtered to one command path.
+
+    Each call returns fresh dicts (a deep copy): ``_COMMANDS`` and ``_ITEMS``
+    are module-level mutable state, and handing them out by reference let any
+    caller that mutates the document (adds a field, renames a command) poison
+    every later call in the process -- under the threaded server that is one
+    request's output corrupting another's.
+    """
+    import copy
+
+    commands = copy.deepcopy(list(_COMMANDS))
     if path:
         commands = [
             command
