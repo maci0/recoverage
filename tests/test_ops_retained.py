@@ -255,6 +255,11 @@ def test_external_inventory_is_refused(tmp_path):
         ops.WorkerConfig(workspace=workspace, filestore=store), "recoverage.coverage_map", request
     )
     assert status == 400, body
+    # The confinement arm, not any 400: a malformed-request refusal (bad
+    # digest, unbound envelope) also answers 400 and would pass on status
+    # alone while the inventory escape was never checked.
+    assert body["code"] == "invalid-request"
+    assert body["detail"] == "retained project configuration escapes the snapshot"
 
 
 def test_real_retained_project_map(tmp_path):

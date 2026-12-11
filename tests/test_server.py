@@ -1857,10 +1857,14 @@ class TestTokenAuthEndpoint:
         "path", ["/style.css", "/app.js", "/highlight.js", "/favicon.svg", "/potato"]
     )
     def test_every_other_asset_stays_gated(self, path: str) -> None:
-        from conftest import wsgi_get
+        from conftest import decode_body, wsgi_get
 
-        status, _, _ = wsgi_get(path)
+        status, headers, body = wsgi_get(path)
         assert status.startswith("401"), (path, status)
+        # The auth arm's envelope, not any 401: a gate that refused every
+        # request (including the font above) would pass on status alone.
+        data = json.loads(decode_body(body, headers))
+        assert data["code"] == "unauthorized"
 
     def test_rate_limit_after_max_failures(self) -> None:
         from conftest import wsgi_get
@@ -2192,10 +2196,12 @@ class TestCorsPreflightBypassesTheTokenGate:
 
     def test_the_request_the_preflight_precedes_is_still_gated(self) -> None:
         """The exemption covers the handshake, not the work it authorises."""
-        from conftest import wsgi_get
+        from conftest import decode_body, wsgi_get
 
-        status, _, _ = wsgi_get("/api/health", headers={"Origin": "http://localhost:5173"})
+        status, headers, body = wsgi_get("/api/health", headers={"Origin": "http://localhost:5173"})
         assert status.startswith("401")
+        data = json.loads(decode_body(body, headers))
+        assert data["code"] == "unauthorized"
 
     def test_bare_options_is_not_a_preflight_and_stays_gated(self) -> None:
         """Without the Origin/A-C-R-M pair this is a plain OPTIONS request.
@@ -2204,10 +2210,12 @@ class TestCorsPreflightBypassesTheTokenGate:
         must not thereby read anything, so the gate holds for a request that
         merely shares the verb.
         """
-        from conftest import wsgi_request
+        from conftest import decode_body, wsgi_request
 
-        status, _, _ = wsgi_request("OPTIONS", "/api/health")
+        status, headers, body = wsgi_request("OPTIONS", "/api/health")
         assert status.startswith("401")
+        data = json.loads(decode_body(body, headers))
+        assert data["code"] == "unauthorized"
 
     def test_the_exemption_does_not_leak_a_privileged_route(self) -> None:
         """A preflight for the one state-changing route reveals nothing.
@@ -3003,8 +3011,15 @@ class TestUndecodableRequestHeader:
     def test_request_still_served(self, path: str, value: str) -> None:
         from conftest import wsgi_get
 
-        status, _, _ = wsgi_get(path, {"X-Request-ID": value})
+        status, headers, body = wsgi_get(path, {"X-Request-ID": value})
         assert not status.startswith("5")
+        # Served by the route, not merely not-500: a 401/404/400 the broken
+        # header provoked also clears "not 5xx" while never reaching the
+        # handler the guard exists to protect. The minted (hex) request id
+        # is the marker that before_request ran past the unreadable value.
+        assert set(headers["X-Request-Id"]) <= set("0123456789abcdef")
+        if path == "/api/health":
+            assert json.loads(body)["status"] in {"healthy", "degraded"}
 
     def test_header_reads_as_absent_not_as_the_value(self) -> None:
         """The value is dropped, not passed through: an unreadable one cannot

@@ -337,13 +337,16 @@ class TestRegenOriginValidation:
 
     def test_evil_subdomain_rejected(self) -> None:
         """Origin like 127.0.0.1.evil.com must be rejected."""
-        status, _, _ = wsgi_request(
+        status, headers, body = wsgi_request(
             "POST",
             "/api/regen",
             headers={"Origin": "http://127.0.0.1.evil.com"},
             remote_addr="127.0.0.1",
         )
         assert status.startswith("403")
+        data = json.loads(decode_body(body, headers))
+        assert data["error"] == "Forbidden: cross-origin"
+        assert "127.0.0.1.evil.com" in data["detail"]
 
     @pytest.mark.parametrize(
         "origin",
@@ -395,13 +398,16 @@ class TestRegenOriginValidation:
 
     def test_userinfo_origin_rejected(self) -> None:
         """An unparsable Origin is refused rather than normalized into a match."""
-        status, _, _ = wsgi_request(
+        status, headers, body = wsgi_request(
             "POST",
             "/api/regen",
             headers={"Origin": "http://localhost:8001@evil.com", "Host": "localhost:8001"},
             remote_addr="127.0.0.1",
         )
         assert status.startswith("403")
+        data = json.loads(decode_body(body, headers))
+        assert data["error"] == "Forbidden: cross-origin"
+        assert "evil.com" in data["detail"]
 
     def test_empty_origin_rejected(self) -> None:
         """An Origin that arrived empty is not the header's absence.
@@ -411,13 +417,19 @@ class TestRegenOriginValidation:
         admits a privileged POST on the strength of the one header that should
         have named it, and no browser ever sends a blank Origin.
         """
-        status, _, _ = wsgi_request(
+        status, headers, body = wsgi_request(
             "POST",
             "/api/regen",
             headers={"Origin": "", "Host": "localhost:8001"},
             remote_addr="127.0.0.1",
         )
         assert status.startswith("403")
+        data = json.loads(decode_body(body, headers))
+        # The same wire error as a wrong Origin, but the detail must name the
+        # empty case: a 403 for any other reason (here, the peer arm) would
+        # pass a status-only check while the empty-Origin arm never ran.
+        assert data["error"] == "Forbidden: cross-origin"
+        assert data["detail"] == "Origin is present but empty"
 
     def test_absent_origin_still_accepted(self) -> None:
         """curl and scripts send no Origin at all, and are still served."""
@@ -474,8 +486,14 @@ class TestRegenOriginValidation:
         ],
     )
     def test_ipv4_mapped_and_garbage_non_loopback_rejected(self, remote_addr: str) -> None:
-        status, _, _ = wsgi_request("POST", "/api/regen", remote_addr=remote_addr)
+        status, headers, body = wsgi_request("POST", "/api/regen", remote_addr=remote_addr)
         assert status.startswith("403")
+        data = json.loads(decode_body(body, headers))
+        # The peer arm, not an Origin arm: no Origin is sent here, so a guard
+        # that refused on the later arms (or crashed on the garbage spelling)
+        # would still answer 403 and pass a status-only check.
+        assert data["error"] == "Forbidden: localhost only"
+        assert remote_addr in data["detail"]
 
     @pytest.mark.parametrize(
         "remote_addr",
@@ -487,8 +505,15 @@ class TestRegenOriginValidation:
         ],
     )
     def test_non_loopback_remote_addrs_rejected(self, remote_addr: str) -> None:
-        status, _, _ = wsgi_request("POST", "/api/regen", remote_addr=remote_addr)
+        status, headers, body = wsgi_request("POST", "/api/regen", remote_addr=remote_addr)
         assert status.startswith("403")
+        data = json.loads(decode_body(body, headers))
+        # The peer arm, not an Origin arm (none is sent): a guard that let
+        # the peer through but refused downstream would still answer 403.
+        # 127.0.0.2 is the sharp case: a prefix check on "127." admits it as
+        # loopback, and only the peer arm's classification refuses it.
+        assert data["error"] == "Forbidden: localhost only"
+        assert remote_addr in data["detail"]
 
 
 # ── API endpoint smoke tests ──────────────────────────────────────
@@ -1047,8 +1072,16 @@ class TestApiFunctions:
         """The guard rejects typos only: no status in the vocabulary 400s."""
         target = require_target()
         for value in sorted(api._FUNCTION_STATUSES):
-            status, _, _ = wsgi_get(f"/api/targets/{target}/functions?status={value}")
+            status, headers, body = wsgi_get(f"/api/targets/{target}/functions?status={value}")
             assert status.startswith("200"), f"{value} is in the vocabulary but was refused"
+            # Accepted means FILTERED, not merely not-400: a ?status= the
+            # endpoint ignored would answer 200 with every row, and a status
+            # nothing stores would read the same as one that filtered to its
+            # (possibly empty) rows. Every returned row must carry it.
+            rows = json.loads(decode_body(body, headers))["functions"]
+            assert all(row["status"] == value for row in rows), (
+                f"{value}: unfiltered rows leaked past the status filter: {rows!r}"
+            )
 
     def test_search_matches_name_substring(self) -> None:
         target = require_target()
@@ -3422,11 +3455,20 @@ class TestBatchFunctionLookup:
         """The batch endpoint is unauthenticated — an oversized body must be
         rejected with 413 before it is parsed, not read into memory."""
         target = require_target()
-        status, _, _body = wsgi_post(
+        status, headers, body = wsgi_post(
             f"/api/targets/{target}/functions",
             body=b'{"vas": ["0x10001000"]' + b" " * 70_000 + b"}",
         )
         assert status.startswith("413")
+        # 413 alone also answers the vas-count cap: pin the body-size arm's
+        # own envelope and its Connection: close, or a refusal that stops
+        # reading mid-body without closing (the next request would be parsed
+        # out of this body's tail) passes on status alone.
+        data = json.loads(decode_body(body, headers))
+        assert data["code"] == "payload_too_large"
+        assert data["error"] == "Request body too large"
+        assert "64 KiB" in data["detail"]
+        assert headers.get("Connection") == "close"
 
     def test_batch_refuses_oversize_on_the_declared_length_alone(self) -> None:
         """A declared Content-Length over the cap is refused before ANY read.
@@ -4023,8 +4065,13 @@ class TestHostHeaderValidation:
 
     def test_loopback_host_accepted(self) -> None:
         self._set_allowed({"127.0.0.1", "localhost", "::1"})
-        status, _, _ = wsgi_get("/api/health", headers={"Host": "localhost:8001"})
+        status, headers, body = wsgi_get("/api/health", headers={"Host": "localhost:8001"})
         assert status.startswith("200")
+        # 200 is not "the Host passed": a before_request refusal answers 400
+        # and a broken health handler 500, but the health payload is what
+        # proves the request reached the route past the allowlist check.
+        data = json.loads(decode_body(body, headers))
+        assert data["status"] in {"healthy", "degraded"}
 
     def test_evil_host_rejected(self) -> None:
         self._set_allowed({"127.0.0.1", "localhost", "::1"})
@@ -4078,8 +4125,10 @@ class TestHostHeaderValidation:
     def test_no_validation_when_remote_bind(self) -> None:
         # --allow-remote binds leave the Host allowlist None → any Host passes.
         self._set_allowed(None)
-        status, _, _ = wsgi_get("/api/health", headers={"Host": "anything.example.com"})
+        status, headers, body = wsgi_get("/api/health", headers={"Host": "anything.example.com"})
         assert status.startswith("200")
+        data = json.loads(decode_body(body, headers))
+        assert data["status"] in {"healthy", "degraded"}
 
 
 class TestCorsOriginAllowlist:
@@ -4238,8 +4287,14 @@ class TestUnknownTarget:
     @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
     def test_known_target_still_200(self) -> None:
         target = require_target()
-        status, _, _ = wsgi_get(f"/api/targets/{target}/stats")
+        status, headers, body = wsgi_get(f"/api/targets/{target}/stats")
         assert status.startswith("200")
+        # The stats payload, not just the status: an unknown-target 404
+        # widened to a 200 with an error envelope would pass on status alone
+        # and read as a target with no sections.
+        data = json.loads(decode_body(body, headers))
+        assert data["target"] == target
+        assert isinstance(data["sections"], dict) and data["sections"]
 
 
 @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
@@ -6091,8 +6146,16 @@ class TestSseClientCap:
             for _ in range(api._SSE_MAX_CLIENTS):
                 api._SSE_CLIENTS[queue.Queue(maxsize=api._SSE_QUEUE_MAX)] = "test-peer"
         try:
-            status, _, _ = wsgi_get("/api/events")
+            status, headers, body = wsgi_get("/api/events")
             assert status.startswith("503")
+            # The SSE-cap arm's own envelope, not any 503 (a db_unavailable
+            # 503 would pass on status alone while the cap never engaged).
+            data = json.loads(decode_body(body, headers))
+            # 503's default code is db_unavailable (server._STATUS_ERROR_CODES),
+            # so the error/detail strings are what name the cap arm.
+            assert data["code"] == "db_unavailable"
+            assert data["error"] == "too many event-stream clients"
+            assert f"max {api._SSE_MAX_CLIENTS}" in data["detail"]
         finally:
             with api._SSE_CLIENTS_LOCK:
                 api._SSE_CLIENTS.clear()
@@ -6491,8 +6554,11 @@ class TestRepoFileServing:
         """The spelling probe does not turn a missing file into a served one."""
         monkeypatch.chdir(tmp_path)
         (tmp_path / "src").mkdir()
-        status, _headers, _body = wsgi_get("/src/na%C3%AFve%20name.c")
+        status, _headers, body = wsgi_get("/src/na%C3%AFve%20name.c")
         assert status.startswith("404")
+        # Not a served error page either: the missing name must not come
+        # back as body bytes from some other file the probe invented.
+        assert b"int x;" not in body
 
     def test_double_encoded_traversal_blocked(self, tmp_path: Path, monkeypatch: Any) -> None:
         """%252e%252e decodes once to the text "%2e%2e", never to "..".
@@ -6711,10 +6777,17 @@ class TestVaOverflowValidation:
         assert "out of range" in data["detail"]
 
     def test_batch_rejects_huge_hex_string_va(self) -> None:
-        status, _, _ = wsgi_post(
+        status, headers, body = wsgi_post(
             "/api/targets/FAKEDLL/functions", body=json.dumps({"vas": ["0x" + "f" * 30]})
         )
         assert status.startswith("400")
+        data = json.loads(decode_body(body, headers))
+        assert data["code"] == "bad_request"
+        # The range arm, not a generic parse failure: the hex spelling parses
+        # as an int past int64, and a handler that rejected every long hex
+        # string (or a 400 for the body shape) would pass on status alone.
+        assert "VA out of range" in data["detail"]
+        assert "0x7fffffffffffffff" in data["detail"]
 
     def test_batch_accepts_signed_int64_max(self) -> None:
         """The boundary itself is valid input: a miss, not an error."""
@@ -7864,8 +7937,13 @@ class TestSearchCaseFolding:
 
     def test_unrelated_name_still_404s(self) -> None:
         """The fold must not widen the lookup into matching anything."""
-        status, _ = self._lookup("nai_ve_render")
+        status, data = self._lookup("nai_ve_render")
         assert status.startswith("404")
+        # The not-found envelope, not any 404: a route regression (unknown
+        # target, method) also answers 404 and would pass on status alone
+        # while the fold's miss path never ran.
+        assert data["code"] == "not_found"
+        assert "nai_ve_render" in data["detail"]
 
     def test_uppercase_accent_finds_the_lowercase_name(self) -> None:
         # Both spellings are the same name, so both rows are a correct answer.
