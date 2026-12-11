@@ -145,6 +145,21 @@ export function useCoverage(target: string, section: string): Coverage {
       // join a dead request and never fetch the section again.
       let wrapper: AbortController | null = null;
       let onAbort: (() => void) | null = null;
+      if (name !== "" && inflight.current.has(name)) {
+        // `ensureCells` (a tab hover/focus prefetch) already holds this
+        // section's claim and its fetch is on the wire. Issuing our own copy
+        // beside it raced two merges of the same rows and two `index=`
+        // decisions taken before either reply landed either (a failure of
+        // one copy then filed `cellError` over the other's good cells: the
+        // retry button on a loaded section). Take the claim over instead:
+        // aborting the prior fetch makes its continuation return silently
+        // (aborted, or token-retired by `reload`), and its finally deletes
+        // by identity, so it cannot clear the claim installed below. This
+        // load stays the one fetch — the one that settles `settledKey` and
+        // files `loadError` — which joining the prefetch would lose.
+        inflight.current.get(name)?.abort();
+        inflight.current.delete(name);
+      }
       if (name !== "" && !inflight.current.has(name)) {
         wrapper = new AbortController();
         onAbort = (): void => {
