@@ -68,6 +68,15 @@ function head(): HTMLHeadElement {
   return found;
 }
 
+/** Bound on one highlighter fetch. A fetch that neither loads nor errors
+ * (a stalled connection, a deferred low-priority request starved by
+ * busier panes) left `pending` unsettled for ever: every later pane
+ * awaited the same promise and never painted colour, and the memo could
+ * never clear because clearing happens only on settle. Thirty seconds is
+ * far past a healthy 45 KB local fetch and far inside a reader's
+ * patience for a pane that already shows plain text. */
+const LOAD_TIMEOUT_MS = 30_000;
+
 async function loadScript(): Promise<Highlighter> {
   const script = document.createElement("script");
   script.src = HIGHLIGHT_SRC;
@@ -96,8 +105,36 @@ async function loadScript(): Promise<Highlighter> {
       { once: true },
     );
   });
-  head().append(script);
-  await Promise.race([loaded, failed]);
+  // Neither event is guaranteed: a fetch can stall without erroring, and
+  // the race above would then park every pane on `pending` for the life
+  // of the page. The timer settles the race as `unreachable`, which
+  // clears the in-flight memo in `loadHighlighter` exactly like a 404,
+  // so the next pane retries instead of awaiting a dead load. A load
+  // that lands after the timeout merely re-registers the same global
+  // `present()` already reads; the settled rejection stands.
+  let timer: ReturnType<typeof setTimeout> = setTimeout(() => {
+    // Replaced below, before the timer can fire: see `timedOut`.
+  }, LOAD_TIMEOUT_MS);
+  const timedOut = new Promise<never>((_resolve, reject) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      reject(loadFailure("unreachable"));
+    }, LOAD_TIMEOUT_MS);
+  });
+  try {
+    head().append(script);
+    await Promise.race([loaded, failed, timedOut]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+    // A failed or timed-out element must not stay in `head` ready to
+    // execute late and overwrite the global a retry has since
+    // registered, nor accumulate one dead element per retry.
+    if (script.isConnected) {
+      script.remove();
+    }
+  }
   const hljs = present();
   if (hljs === null) {
     throw loadFailure("not-registered");
