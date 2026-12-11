@@ -277,6 +277,33 @@ class TestSleepAndTimerFiniteBounds:
         assert not timer.is_alive(), "timer did not finish after its wait"
         assert fired == ["fired"]
 
+    def test_cancel_at_the_deadline_is_atomic_with_the_fire(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The deadline check and the callback start are one critical
+        section: a cancel landing in the gap between them must not fire a
+        callback the caller just cancelled.  The fake sleep parks the
+        timer thread while the main thread cancels inside that gap."""
+        import threading
+
+        fired: list[str] = []
+        release = threading.Event()
+        parked = threading.Event()
+
+        def sleep(_seconds: float) -> None:
+            parked.set()
+            release.wait(5)
+
+        monkeypatch.setattr(clock, "sleep", sleep)
+        timer = clock.Timer(30.0, lambda: fired.append("fired"))
+        timer.start()
+        assert parked.wait(5), "timer never parked"
+        timer.cancel()
+        release.set()
+        timer.join(5)
+        assert not timer.is_alive(), "timer did not finish"
+        assert fired == [], fired
+
 
 class TestLiveRefresh:
     def test_refreshes_without_writing_files(

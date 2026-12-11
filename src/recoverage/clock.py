@@ -30,7 +30,8 @@ same clock a deadline is read from, and parks in slices no longer than
 *quantum*, so a patched clock advances the wait without real seconds passing.
 The quantum only bounds how late a wake is noticed; a set event still wakes at
 once.  Callers that take a small *quantum*, or already shorten their own
-wait, keep their own loop.
+wait, keep their own loop.  A zero *quantum* is not a slice at all: it parks
+for the whole remaining time to the deadline, the bound without the slices.
 """
 
 from __future__ import annotations
@@ -81,6 +82,7 @@ def sleep(seconds: float) -> None:
     itself, and reads the same way.
     """
     try:
+        seconds = float(seconds)
         if not seconds > 0.0 or not math.isfinite(seconds):
             return
     except OverflowError, TypeError, ValueError:
@@ -127,19 +129,24 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     The same bound applies to a ``quantum`` of exactly 0.0 the caller
     spelled.
 
+    A *quantum* past the float range, or not a number at all, collapses
+    the same way instead of raising out of the bounded wait.
+
     A deadline past the float range (an int of ``10**400``) is no date
     the clock can name either: ``deadline - monotonic()`` raised
     ``OverflowError`` out of the wait.  It reads as already expired,
     the same answer a NaN deadline gets.
     """
-    if not math.isfinite(quantum) or quantum <= 0:
-        # No governing slice: wait on the event itself, parking with
-        # no timeout rather than polling in zero-length slices.  The
-        # deadline bounds this only as far as any clock-bounded loop
-        # can: a clock that never advances never ends it either.
-        if event.wait():
-            return True
-        return event.is_set()
+    try:
+        quantum = float(quantum)
+    except OverflowError, TypeError, ValueError:
+        quantum = float("nan")
+    # No governing slice: wait on the event itself, parking with
+    # no timeout rather than polling in zero-length slices.  The
+    # deadline bounds this only as far as any clock-bounded loop
+    # can: a clock that never advances never ends it either.
+    if (not math.isfinite(quantum) or quantum <= 0) and event.wait():
+        return True
     while True:
         try:
             remaining = deadline - monotonic()
@@ -156,7 +163,10 @@ class Timer(threading.Thread):
 
     Parks on :func:`sleep` rather than on ``threading``'s own wait, so a
     patched clock fires the callback at the same simulated instant in every
-    run.  ``cancel`` only prevents a callback that has not yet fired.
+    run.  ``cancel`` only prevents a callback that has not yet fired, and
+    the check and the fire are one critical section: a cancel that lands
+    as the deadline expires either wins before the callback starts (and
+    the callback never runs) or loses to a callback already starting.
     """
 
     def __init__(
@@ -172,10 +182,12 @@ class Timer(threading.Thread):
         self._args = args if args is not None else ()
         self._kwargs = kwargs if kwargs is not None else {}
         self._cancelled = threading.Event()
+        self._fire_lock = threading.Lock()
         self.daemon = True
 
     def cancel(self) -> None:
-        self._cancelled.set()
+        with self._fire_lock:
+            self._cancelled.set()
 
     def run(self) -> None:
         # One wait, not a fixed-slice poll: the old 50 ms slice woke this
@@ -224,6 +236,16 @@ class Timer(threading.Thread):
             if not remaining > 0:
                 break
             sleep(min(remaining, _MAX_TIMER_PARK_SECONDS))
-        if self._cancelled.is_set():
-            return
+        # The cancel check and the callback start are one critical section:
+        # without it a cancel landing between the check above and the call
+        # below — the deadline's own instant — fired a callback the caller
+        # had just cancelled, which is the browser opener popping a tab at
+        # a port serve has already given up on.  The callback runs OUTSIDE
+        # the lock: holding it across user code would serialize ``cancel``
+        # behind the callback and invert against a callback that cancels
+        # its own timer.  A cancel from inside the callback therefore just
+        # sets an event nobody reads again.
+        with self._fire_lock:
+            if self._cancelled.is_set():
+                return
         self._function(*self._args, **self._kwargs)
