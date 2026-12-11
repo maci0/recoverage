@@ -364,6 +364,13 @@ def _progress_svg(segments: tuple[tuple[str, float], ...]) -> str:
     # still free, so the track is the hard bound no input list can pass.
     current_x = 0.0
     for status, pct in segments:
+        # A non-finite pct (a summary byte count a document spelled as
+        # inf/nan, divided through _build_progress) is not a width: min()
+        # with NaN returns NaN on one operand order and the track width on
+        # the other, and formatting NaN writes `width="nan"` into the SVG.
+        # Skip it, as a non-positive width is skipped below.
+        if isinstance(pct, bool) or not isinstance(pct, int | float) or not math.isfinite(pct):
+            continue
         seg_w = min(TRACK_UNITS * pct / 100.0, TRACK_UNITS - current_x)
         if seg_w <= 0:
             continue
@@ -885,6 +892,16 @@ def _get_raw_bytes(file_offset: int, size: int, target: str) -> bytes | None:
     the ``file_offset < 0`` check ``disasm._disassemble_loaded`` carries for
     the same reason.
     """
+    # Both arguments are document columns at the function-panel call site
+    # (``fn_data`` is handed through unchecked), so a string size raised
+    # TypeError on the comparison and a float offset raised it at the
+    # slice — a document spelling either lost the page, not the pane.
+    # ``bool`` is an ``int`` subclass: ``True`` as a size is 1 byte of a
+    # function that has none, not a size.
+    if isinstance(size, bool) or isinstance(file_offset, bool):
+        return None
+    if not isinstance(size, int) or not isinstance(file_offset, int):
+        return None
     if size <= 0:
         return None
     size = min(size, _MAX_RAW_READ)
@@ -950,7 +967,17 @@ def _cell_file_offset(cell: dict[str, Any], sec_data: dict[str, Any]) -> int | N
     sec_file_offset = sec_data.get("fileOffset")
     if sec_file_offset is None:
         return None
-    return int(sec_file_offset) + (cell.get("start") or 0)
+    # ``int()`` of a float truncates silently (``int(1.5) == 1``), of a
+    # string parses it, and of ``inf`` raises OverflowError: a cell or
+    # section spelling its offset/size in any of those forms is a pane
+    # with no bytes, not a wrong offset into the binary.  ``bool`` is an
+    # ``int`` subclass with the same off-by-one-by-True problem.
+    start = cell.get("start") or 0
+    if isinstance(sec_file_offset, bool) or isinstance(start, bool):
+        return None
+    if not isinstance(sec_file_offset, int) or not isinstance(start, int):
+        return None
+    return sec_file_offset + start
 
 
 def _format_va(val: int | str) -> str:
@@ -3596,7 +3623,12 @@ def _panel_empty_cell_bytes(
 ) -> None:
     """Fill hex dump + data inspector context for a cell with no functions."""
     cell_file_offset = _cell_file_offset(cell, sec_data)
-    cell_size = cell.get("end", 0) - cell.get("start", 0)
+    cell_end, cell_start = cell.get("end", 0), cell.get("start", 0)
+    if not isinstance(cell_end, int) or not isinstance(cell_start, int):
+        return
+    if isinstance(cell_end, bool) or isinstance(cell_start, bool):
+        return
+    cell_size = cell_end - cell_start
     if cell_file_offset is None or cell_size <= 0:
         return
     raw_bytes = _get_raw_bytes(cell_file_offset, cell_size, target)
