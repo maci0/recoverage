@@ -1106,6 +1106,44 @@ class TestCheckCommand:
         assert outcome.passed is False
         assert outcome.reason == "no tracked sections; nothing was checked"
 
+    def test_a_covered_count_past_the_total_reads_as_no_signal(self) -> None:
+        """150 covered of 100 total cannot quote 150.00% beside a PASS.
+
+        Covered bytes are a subset of the section's bytes, so a pair with
+        covered > total is a corrupt count no document produces.  Unguarded
+        it passed a 100% gate quoting 150.00% — work never done deciding a
+        verdict.  It now reads as no tracked bytes, like a non-count: a
+        sole such section fails the gate with nothing checked, and beside a
+        valid section the verdicts stay within 100%.
+        """
+        from recoverage.reporting import gate
+
+        corrupt = {"covered_bytes": 150, "total_bytes": 100}
+        for threshold in (60.0, 100.0):
+            outcome = gate([("t", {"sections": {".text": corrupt}})], min_coverage=threshold)
+            [verdict] = outcome.verdicts
+            assert verdict.status == "SKIP"
+            assert outcome.passed is False
+            assert outcome.reason == "no tracked sections; nothing was checked"
+            assert "150.00%" not in verdict.human
+
+        mixed = gate(
+            [
+                (
+                    "t",
+                    {
+                        "sections": {
+                            ".text": {"covered_bytes": 60, "total_bytes": 100},
+                            ".rdata": corrupt,
+                        }
+                    },
+                )
+            ],
+            min_coverage=60.0,
+        )
+        assert [v.status for v in mixed.verdicts] == ["PASS", "SKIP"]
+        assert all("150.00%" not in v.human for v in mixed.verdicts)
+
     def test_a_whole_number_float_count_is_a_count(self) -> None:
         """``50.0`` — the JSON spelling of a count — gates as 50 bytes."""
         from recoverage.reporting import gate

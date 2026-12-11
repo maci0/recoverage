@@ -616,6 +616,18 @@ def gate(
             # metric's denominator is the section's total).
             covered = _byte_count(sec.get(covered_key)) or 0
             total_bytes = _byte_count(sec.get("total_bytes")) or 0
+            if covered > total_bytes:
+                # A count pair no document can produce: covered bytes are
+                # a subset of the section's bytes, so covered <= total.
+                # Unchecked, 150/100 quoted "150.00%" and passed a 100%
+                # gate — a corrupt count deciding a verdict no real
+                # section can earn.  Read it as no tracked bytes, the
+                # same answer a non-count gets above: an untracked
+                # section, which FAILs when explicitly requested and
+                # otherwise leaves ``compared`` at the sections that do
+                # carry a signal (and a run of nothing but such pairs
+                # fails with no tracked sections rather than passing).
+                covered = 0
             untracked = (covered <= 0) if zero_is_untracked else total_bytes <= 0
             if not untracked:
                 compared += 1

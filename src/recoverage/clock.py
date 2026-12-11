@@ -57,10 +57,22 @@ def wall_time() -> float:
 def sleep(seconds: float) -> None:
     """Park for *seconds*, on the same seam as the two reads above.
 
-    :func:`time.sleep` is the identity here, so production behaviour is
-    unchanged.  A simulation replaces this call, and a poll loop then makes the
-    same attempts in the same order as a production run without waiting for it.
+    :func:`time.sleep` is the identity here for every finite, non-negative
+    value, so production behaviour is unchanged.  A simulation replaces this
+    call, and a poll loop then makes the same attempts in the same order as a
+    production run without waiting for it.
+
+    A value ``time.sleep`` refuses — negative, NaN, or past the platform's
+    ``time_t`` range (``inf``) — parks for no time instead.  A poll loop or a
+    :class:`Timer` thread that computed such a remaining time (a deadline at
+    ``monotonic() + inf``, a NaN interval) used to raise out of the park:
+    ``ValueError``/``OverflowError`` in the caller, an uncaught
+    ``Exception in thread`` and a callback that never fired in a ``Timer`` —
+    a wait whose whole contract is bounding one answering by crashing, the
+    same class :func:`wait_event` already collapses a bad *quantum* for.
     """
+    if not seconds > 0.0 or not math.isfinite(seconds):
+        return
     time.sleep(seconds)
 
 
@@ -141,7 +153,20 @@ class Timer(threading.Thread):
         # until its next tick either).  The slice bought at most 50 ms of
         # earlier cancel latency at 20 wakeups a second; that trade is not
         # worth it for a deferred browser open.
-        deadline = monotonic() + max(self._interval, 0.0)
+        # A non-finite interval has no deadline a park can wait out:
+        # ``monotonic() + inf`` made ``remaining`` inf and the single sleep
+        # raised OverflowError in this thread — the callback never fired and
+        # nothing in ``serve`` learned why.  A NaN interval answered by
+        # accident alone (``remaining > 0`` is false, so the park was
+        # skipped and the callback ran).  Collapsing every non-finite
+        # interval to 0 makes the answer deliberate and the same in all
+        # three cases: fire at once, the expired-deadline answer
+        # ``wait_event`` gives a NaN deadline.  A finite interval whose sum
+        # overflows the float range lands beside it the same way, because
+        # ``sleep`` now refuses a value past ``time_t`` rather than
+        # parking — the remaining time handed over is finite either way.
+        interval = self._interval if math.isfinite(self._interval) else 0.0
+        deadline = monotonic() + max(interval, 0.0)
         remaining = deadline - monotonic()
         if remaining > 0 and not self._cancelled.is_set():
             sleep(remaining)

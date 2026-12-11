@@ -179,6 +179,39 @@ class TestWaitEventFiniteBounds:
         assert clock.wait_event(event, clock.monotonic() + 30.0, quantum=float("nan")) is True
 
 
+class TestSleepAndTimerFiniteBounds:
+    """``sleep``/``Timer`` refuse no park differently: a bad interval parks 0.
+
+    ``time.sleep`` raises on a negative length, NaN and a value past
+    ``time_t`` (inf), so a ``Timer`` whose interval was inf died with an
+    uncaught ``OverflowError`` in its own thread and its callback never
+    fired — the browser-open timer silently not opening, with the cancel in
+    ``serve``'s ``finally`` unable to revive a thread that had already
+    exited.  The seam collapses all three to the expired-deadline answer
+    ``wait_event`` already gives, and a finite park passes through.
+    """
+
+    @pytest.mark.parametrize("seconds", [-1.0, float("nan"), float("inf")])
+    def test_sleep_refuses_no_park(self, seconds: float) -> None:
+        started = time.monotonic()
+        clock.sleep(seconds)
+        assert time.monotonic() - started < 5.0
+
+    def test_sleep_parks_for_a_finite_interval(self) -> None:
+        started = time.monotonic()
+        clock.sleep(0.05)
+        assert time.monotonic() - started >= 0.04
+
+    @pytest.mark.parametrize("interval", [-1.0, float("nan"), float("inf")])
+    def test_a_non_finite_interval_fires_at_once(self, interval: float) -> None:
+        fired: list[str] = []
+        timer = clock.Timer(interval, lambda: fired.append("fired"))
+        timer.start()
+        timer.join(5)
+        assert not timer.is_alive(), "timer did not finish after its wait"
+        assert fired == ["fired"]
+
+
 class TestLiveRefresh:
     def test_refreshes_without_writing_files(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
