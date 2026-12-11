@@ -1042,8 +1042,9 @@ class TestRestoreBackup:
     def test_restores_every_document_after_the_directory_is_wiped(
         self, db: Path, archive: Path
     ) -> None:
-        expected = {p.name: p.read_bytes() for p in db.glob("coverage-*.toml")}
-        for document in db.glob("coverage-*.toml"):
+        documents = list(db.glob("coverage-*.toml"))
+        expected = {p.name: p.read_bytes() for p in documents}
+        for document in documents:
             document.unlink()
         written = restore_backup(archive, db)
         assert sorted(p.name for p in written) == sorted(expected)
@@ -1207,8 +1208,9 @@ class TestRestoreBackup:
             restore_backup(archive, db)
 
     def test_force_overrides_that_refusal_and_nothing_else(self, db: Path, archive: Path) -> None:
-        expected = {p.name: p.read_bytes() for p in db.glob("coverage-*.toml")}
-        document = next(db.glob("coverage-*.toml"))
+        documents = list(db.glob("coverage-*.toml"))
+        expected = {p.name: p.read_bytes() for p in documents}
+        document = documents[0]
         document.write_text(document.read_text() + "\n# a later regen\n", encoding="utf-8")
         restore_backup(archive, db, force=True)
         for name, data in expected.items():

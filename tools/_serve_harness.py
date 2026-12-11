@@ -110,15 +110,26 @@ def _drop_probe_connection(port: int) -> None:
 
 
 def get(port: int, path: str) -> tuple[int, bytes]:
-    """GET *path* uncompressed (Accept-Encoding: identity); (0, b"") when down."""
-    try:
-        conn = _probe_connection(port)
-        conn.request("GET", path, headers={"Accept-Encoding": "identity"})
-        resp = conn.getresponse()
-        return resp.status, resp.read()
-    except ConnectionRefusedError, OSError, http.client.HTTPException:
-        _drop_probe_connection(port)
-        return 0, b""
+    """GET *path* uncompressed (Accept-Encoding: identity); (0, b"") when down.
+
+    A cached keep-alive connection the server closed between probes (a
+    restart on the same port, a handler that timed the idle socket out)
+    fails its first request and is dropped; retrying once on a fresh
+    connection answers from the live server instead of reporting down
+    and costing ``wait_for`` a full poll interval before the next probe.
+    A server that is actually down still answers (0, b"") on the retry.
+    """
+    for attempt in range(2):
+        try:
+            conn = _probe_connection(port)
+            conn.request("GET", path, headers={"Accept-Encoding": "identity"})
+            resp = conn.getresponse()
+            return resp.status, resp.read()
+        except ConnectionRefusedError, OSError, http.client.HTTPException:
+            _drop_probe_connection(port)
+            if attempt == 1:
+                return 0, b""
+    return 0, b""  # pragma: no cover - the loop returns on every path
 
 
 def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
