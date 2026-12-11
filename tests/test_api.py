@@ -9061,6 +9061,111 @@ class TestCoverageMapGeometryLanes:
             f"geometry map harness checked the wrong number: {proc.stdout.strip()!r}"
         )
 
+    def test_hit_test_lanes_equal_the_scalar_walk_on_edge_inputs(self) -> None:
+        """`hitTest` on every lane the finite centre probes cannot reach.
+
+        The geometry sweeps above compare the `map`/`p*` lanes themselves
+        and one centre hit per cell; neither executes `hitTest`'s own
+        guards. So a guard dropped or flipped -- the negative check, the
+        `col`/`row` bound, the within-cell `> cell` gap test, the unwritten
+        `-1` lane -- still passes while the click lane resolves the pad,
+        the gap, a non-finite coordinate, or a spare dot of the partial
+        last row to a cell the map never placed there. This runs the
+        shipped `hitTest` against an independent scalar restatement over
+        a wrapped multi-row lattice (so the row bound and the unwritten
+        tail are lanes, not the first row only), at cell centres, the
+        exact cell end, inside the gap, the pad, just outside the lattice,
+        NaN/Infinity in either axis, `-0`, and points past the last column
+        and row. The count is asserted, so a truncated sweep proves
+        nothing.
+        """
+        import shutil
+        import subprocess
+        import tempfile
+
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        pack = (
+            Path(__file__).resolve().parent.parent / "web" / "app" / "grid" / "pack.ts"
+        ).resolve()
+        driver = (
+            "import { layoutSection, packSection, hitTest } from "
+            + json.dumps(pack.as_uri())
+            + ";\n"
+            "const PAD = 8, GAP = 2;\n"
+            "function ref(g, px, py) {\n"
+            "  if (g === null) return -1;\n"
+            "  const gx = px - PAD, gy = py - PAD;\n"
+            "  if (gx < 0 || gy < 0) return -1;\n"
+            "  const stride = g.cell + GAP;\n"
+            "  const col = Math.floor(gx / stride), row = Math.floor(gy / stride);\n"
+            "  if (col < 0 || row < 0 || col >= g.cols || row >= g.rows) return -1;\n"
+            "  if (gx - col * stride > g.cell || gy - row * stride > g.cell) return -1;\n"
+            "  const idx = g.map[row * g.cols + col] ?? -1;\n"
+            "  return idx < 0 ? -1 : idx;\n"
+            "}\n"
+            "let checked = 0;\n"
+            "function check(g, px, py, tag) {\n"
+            "  checked += 1;\n"
+            "  const want = ref(g, px, py);\n"
+            "  const got = hitTest(g, px, py);\n"
+            "  if (!Object.is(got, want)) throw new Error(\n"
+            "    tag + ' px=' + px + ' py=' + py + ' got=' + got + ' want=' + want);\n"
+            "}\n"
+            "// Three cells on two columns wrap to a second row, so row\n"
+            "// bounds and the unwritten tail of the partial last row\n"
+            "// (the second dot of row 1) are hit lanes.\n"
+            "const g = layoutSection(packSection({cells: [\n"
+            "  {start: 0, end: 1, span: 1, state: 'none', functions: []},\n"
+            "  {start: 1, end: 2, span: 1, state: 'none', functions: []},\n"
+            "  {start: 2, end: 3, span: 1, state: 'none', functions: []}]}),\n"
+            "  28, 2, 1024);\n"
+            "const stride = g.cell + GAP, mid = g.cell / 2;\n"
+            "const nullGot = hitTest(null, PAD + mid, PAD + mid);\n"
+            "checked += 1;\n"
+            "if (nullGot !== -1) throw new Error('null got=' + nullGot);\n"
+            "for (let r = 0; r < g.rows; r += 1) {\n"
+            "  for (let c = 0; c < g.cols; c += 1) {\n"
+            "    check(g, PAD + c * stride + mid, PAD + r * stride + mid, 'centre');\n"
+            "    check(g, PAD + c * stride + g.cell, PAD + r * stride + mid, 'cell-end-x');\n"
+            "    check(g, PAD + c * stride + mid, PAD + r * stride + g.cell, 'cell-end-y');\n"
+            "    check(g, PAD + c * stride + g.cell + GAP / 2,"
+            " PAD + r * stride + mid, 'gap-x');\n"
+            "    check(g, PAD + c * stride + mid,"
+            " PAD + r * stride + g.cell + GAP / 2, 'gap-y');\n"
+            "  }\n"
+            "}\n"
+            "check(g, PAD, PAD, 'pad-edge');\n"
+            "check(g, PAD / 2, PAD + mid, 'pad-x');\n"
+            "check(g, PAD + mid, PAD / 2, 'pad-y');\n"
+            "check(g, -0, PAD + mid, 'neg-zero-x');\n"
+            "check(g, PAD + mid, -0, 'neg-zero-y');\n"
+            "check(g, NaN, PAD + mid, 'nan-x');\n"
+            "check(g, PAD + mid, NaN, 'nan-y');\n"
+            "check(g, NaN, NaN, 'nan-both');\n"
+            "check(g, Infinity, PAD + mid, 'inf-x');\n"
+            "check(g, -Infinity, PAD + mid, 'neg-inf-x');\n"
+            "check(g, PAD + mid, Infinity, 'inf-y');\n"
+            "check(g, PAD + mid, -Infinity, 'neg-inf-y');\n"
+            "check(g, PAD + g.cols * stride + mid, PAD + mid, 'past-cols');\n"
+            "check(g, PAD + mid, PAD + g.rows * stride + mid, 'past-rows');\n"
+            "check(g, 1e9, 1e9, 'far');\n"
+            "console.log('cases=' + checked);\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "hit_test_lanes.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+            )
+        assert proc.returncode == 0, f"hit-test harness failed: {proc.stdout} {proc.stderr}"
+        # null (1) + rows*cols cells on a 2-column, 1-span-per-cell
+        # lattice: 2 rows x 2 cols x 5 lanes = 20, plus 15 edge probes.
+        assert proc.stdout.strip() == "cases=36", (
+            f"hit-test harness checked the wrong number: {proc.stdout.strip()!r}"
+        )
+
 
 class TestOpsConcurrentSchemaCache:
     """Concurrent cold ``parse_request`` calls build the schema once.

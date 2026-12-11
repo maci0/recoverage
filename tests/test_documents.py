@@ -341,23 +341,50 @@ def test_the_cache_keeps_the_most_recently_used_slots(
 
 
 def test_a_cold_herd_parses_each_document_once(db: Path) -> None:
-    """The post-rebuild refetch herd must not parse one document per thread."""
+    """The post-rebuild refetch herd must not parse one document per thread.
+
+    Every worker must also land on the SAME snapshot objects the
+    one-thread load built: the cache counters alone pass when eight
+    threads each parse into a private state and publish an equal-but-
+    distinct snapshot, and a herd that fell back to one thread at a
+    time would pass the counters while proving nothing about the
+    barrier-released fan-out. So the herd is compared object-for-object
+    against a fresh one-thread load of the same directory, and the
+    barrier timeout makes a serialised herd fail rather than pass
+    slowly.
+    """
     threads = 8
     barrier = threading.Barrier(threads)
     results: list[dict[str, Any]] = []
+    failures: list[BaseException] = []
 
     def read() -> None:
-        barrier.wait()
-        results.append(dict(server.coverage_snapshots()))
+        try:
+            barrier.wait(timeout=10)
+            results.append(dict(server.coverage_snapshots()))
+        except BaseException as exc:  # pragma: no cover - reported below
+            failures.append(exc)
 
     workers = [threading.Thread(target=read) for _ in range(threads)]
     for worker in workers:
         worker.start()
     for worker in workers:
         worker.join(timeout=30)
+        assert not worker.is_alive()
 
+    assert failures == []
     assert len(results) == threads
     assert _document_cache() == {"hits": 0, "misses": 2}
+    # One thread, same directory: every target must be the very object
+    # the herd was handed, not an equal re-parse.
+    expected = server.coverage_snapshots()
+    assert set(expected) == {"GAME", "TOOL"}
+    for result in results:
+        assert set(result) == set(expected)
+        for target in expected:
+            assert result[target] is expected[target], (
+                f"herd worker got a distinct snapshot object for {target}"
+            )
 
 
 def test_cell_index_for_va_matches_the_linear_reference_on_every_lane() -> None:
