@@ -6769,6 +6769,18 @@ class TestCampaignSeeds:
             with pytest.raises(ValueError, match=name):
                 _parse_fuzz_env(name, raw)
 
+    def test_a_zero_padded_fuzz_knob_past_the_int_limit_parses(self) -> None:
+        """Leading zeros are padding, not digits the value carries.
+
+        ``int()`` refuses a run past its digit limit however many zeros lead
+        it, so a padded spelling raised the conversion's own error while the
+        hex arm of the same parse accepted it.  ``parse_ascii_int`` strips
+        the padding instead.
+        """
+        assert _parse_fuzz_env("RECOVERAGE_FUZZ_SEED", "0" * 5000 + "7") == 7
+        assert config.parse_ascii_int("0" * 5000 + "1") == 1
+        assert config.parse_ascii_int("0" * 5000) == 0
+
     def test_the_reported_failure_seed_is_the_campaign_stream(self) -> None:
         """What a failure prints is the seed THAT campaign drew from.
 

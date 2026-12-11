@@ -292,7 +292,15 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
     # set, so mixed-case spellings still parse and nothing wider does.
     if base == 10:
         if text and text.isascii() and text.isdigit():
-            return int(text)
+            # ``int()`` refuses a run past its digit limit (4300 by
+            # default) however many leading zeros it carries, so a
+            # zero-padded spelling of a small count raised the
+            # conversion's own error while its hex twin parsed: the
+            # same number answered differently per base.  Strip the
+            # padding first; a value still past the limit raises
+            # there as before, which every caller reads as ValueError.
+            digits = text.lstrip("0")
+            return int(digits) if digits else 0
         raise ValueError(f"not an ASCII base-{base} integer: {text!r}")
     # Only a non-decimal base reaches here. The hex set for base 16 and
     # the digit set for every other base keep the accepted spellings
