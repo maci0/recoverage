@@ -5380,6 +5380,54 @@ class TestSpaNumericBoundaries:
             f"spans[i] = {stored.group(1)}: a span past 65535 wraps silently"
         )
 
+    def test_span_saturation_is_executed_not_pattern_matched(self) -> None:
+        """Run the shipped `packSection` store, and pin every wrap arm.
+
+        The assertions above (and the NaN-span source test below) hold while
+        the guard TEXT is present; they say nothing about what is stored. An
+        inverted bound, a dropped floor, or a `% 65536` store all keep
+        `"Math.min("` in the source and pass, while the cell is laid out over
+        the wrong number of dots — or, for a negative span stored unwrapped,
+        over 65535 dots claimed by one cell. The table is the execution
+        oracle the geometry walk cannot be: its oracle saturates spans
+        itself before comparing, so a wrong store is saturated identically
+        on both sides and reads as agreement. NaN takes the reader's
+        default (1), an infinite span saturates at the ceiling, and a
+        fractional span floors, matching the server's `int()` truncation.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ packSection }} from {json.dumps(pack_uri)};\n"
+            "const spansIn = [1, 0, -1, -70000, 65535, 65536, 100000, 2.9,"
+            " NaN, Infinity, -Infinity, null, undefined];\n"
+            "const want = [1, 1, 1, 1, 65535, 65535, 65535, 2, 1, 65535,"
+            " 1, 1, 1];\n"
+            "const p = packSection({cells: spansIn.map((s) =>"
+            " ({start: 0, end: 1, span: s, state: 'none', functions: []}))});\n"
+            "const got = [...p.spans];\n"
+            "if (got.length !== want.length"
+            " || got.some((v, i) => v !== want[i])) {\n"
+            "  console.error('FAIL', JSON.stringify(spansIn), got, want);\n"
+            "  process.exit(1);\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "spans.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        assert proc.returncode == 0, f"packSection harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"
+
     def test_the_lattice_width_is_clamped_to_what_potato_clamps_it_to(self) -> None:
         """`columns` is unbounded in the reader, and `layoutSection` sizes a
         `new Int32Array(rows * cols)` from it, so a document declaring 1e9
@@ -5511,6 +5559,58 @@ class TestSpaNumericBoundaries:
         assert "DEFAULT_GRID_COLUMNS" in narrowed.group(1)
         # The narrowed value is the one the lattice is measured from.
         assert "Math.max(1, declared," in layout
+
+    def test_the_declared_column_ceiling_is_executed_not_pattern_matched(self) -> None:
+        """Run the shipped `layoutSection` at the ceiling and past it.
+
+        The source assertions above hold while the narrowing text is
+        present; they say nothing about the width the lattice is actually
+        sized from. A dropped ceiling keeps `"Number.isFinite(...)"` in the
+        source and sizes `new Int32Array(rows * cols)` from the document's
+        1e9, while a dropped finite arm sizes it from NaN (zero-length map,
+        blank canvas). The fractional test below pins the floor arm at
+        256.9; this pins the ceiling arm itself and the non-finite default
+        the source test only pattern-matches.
+        """
+        from recoverage.potato import _MAX_GRID_COLUMNS
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ layoutSection, packSection, DEFAULT_GRID_COLUMNS }}"
+            f" from {json.dumps(pack_uri)};\n"
+            "const mk = () => packSection({cells: [{start: 0, end: 1,"
+            " span: 1, state: 'none', functions: []}]});\n"
+            f"const wide = layoutSection(mk(), 2000, 1e9, 1024);\n"
+            f"if (wide.cols !== {_MAX_GRID_COLUMNS}"
+            " || wide.map.length !== wide.rows * wide.cols) {\n"
+            "  console.error('FAIL ceiling', wide.cols, wide.map.length);\n"
+            "  process.exit(1);\n"
+            "}\n"
+            "for (const dc of [NaN, Infinity, -Infinity]) {\n"
+            "  const g = layoutSection(mk(), 20, dc, 1024);\n"
+            "  if (g.cols !== DEFAULT_GRID_COLUMNS"
+            " || g.map.length !== g.rows * g.cols) {\n"
+            "    console.error('FAIL nonfinite', dc, g.cols, g.map.length);\n"
+            "    process.exit(1);\n"
+            "  }\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "ceiling.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        assert proc.returncode == 0, f"layoutSection harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"
 
     def test_a_fractional_column_count_stays_an_integer_lattice(self) -> None:
         """Run the shipped `layoutSection`, and pin that `cols` stays integral.
