@@ -148,6 +148,8 @@ def truncate_text(value: str, limit: int) -> str:
     for char in reversed(cut):
         if 0x1F1E6 <= ord(char) <= 0x1F1FF:
             trailing_ri += 1
+            if trailing_ri == 2:
+                break
         else:
             break
     if trailing_ri % 2 == 1:

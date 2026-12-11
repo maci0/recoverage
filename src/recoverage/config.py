@@ -29,6 +29,7 @@ import re
 from collections.abc import Mapping, Sequence
 from ipaddress import IPv6Address, ip_address
 from pathlib import Path, PurePath
+from stat import S_ISDIR as _S_ISDIR
 from types import MappingProxyType
 from typing import Final
 
@@ -214,6 +215,16 @@ DEFAULT_LOG_LEVEL: Final = logging.INFO
 #: state any importer (or thread) could rewrite to invent a level the
 #: stdlib never named.
 LOG_LEVELS: Final[Mapping[str, int]] = MappingProxyType(dict(logging.getLevelNamesMapping()))
+
+#: The accepted spellings re-rendered as one sorted list, and the accepted
+#: numbers as a frozenset for the numeric arm: both were rebuilt
+#: (``sorted`` and ``set(LOG_LEVELS.values())``) on every
+#: :func:`parse_log_level` call, including every refused value, for text
+#: that never changes after import.  Hoisted once here beside the table
+#: they spell.
+_LOG_LEVEL_NAMES: Final[str] = ", ".join(sorted(LOG_LEVELS))
+_LOG_LEVEL_VALUES: Final[frozenset[int]] = frozenset(LOG_LEVELS.values())
+_LOG_LEVEL_NUMBERS: Final[str] = ", ".join(str(level) for level in sorted(_LOG_LEVEL_VALUES))
 
 #: A port of 0 asks the OS for an ephemeral port; both bounds are the ones
 #: socket.bind() enforces, checked here so a bad value is a startup error.
@@ -752,17 +763,26 @@ def validate_token(
             f"{name}: leading or trailing whitespace; a request header is trimmed "
             "before it is compared, so no client could present this value"
         )
-    if _carries_whitespace_or_control(value):
-        raise ConfigError(
-            f"{name}: contains whitespace or a control character, which no request "
-            "header, query value or cookie can carry"
-        )
-    if _carries_hidden_whitespace(value) or any(ord(ch) > 0x7F for ch in value):
-        raise ConfigError(
-            f"{name}: contains a character no request header can carry "
-            "(non-ASCII or invisible); use ASCII, so every carrier "
-            "spells the same bytes"
-        )
+    # Fast lane for the spelling every valid token has: ASCII printable
+    # without a space implies none of the three scans below can fire --
+    # ``isascii`` excludes the hidden/non-ASCII arm outright, and on ASCII
+    # every ``\s`` code point except the literal space (and every C0/DEL
+    # control) is non-printable, so ``isprintable`` plus the space test
+    # covers the whitespace/control arm.  Verified over code points
+    # 0..255 against the three predicates.  Anything else takes the
+    # scans unchanged, so the refusals below keep their one spelling.
+    if not (value.isascii() and value.isprintable() and " " not in value):
+        if _carries_whitespace_or_control(value):
+            raise ConfigError(
+                f"{name}: contains whitespace or a control character, which no request "
+                "header, query value or cookie can carry"
+            )
+        if _carries_hidden_whitespace(value) or any(ord(ch) > 0x7F for ch in value):
+            raise ConfigError(
+                f"{name}: contains a character no request header can carry "
+                "(non-ASCII or invisible); use ASCII, so every carrier "
+                "spells the same bytes"
+            )
     if share_link and not _SHARE_LINK_BREAKERS.isdisjoint(value):
         raise ConfigError(
             f'{name}: contains one of ; , " \\ + & # %, which end the auth cookie or '
@@ -856,11 +876,11 @@ def parse_log_level(raw: str) -> int:
         except ConfigError:
             pass
         else:
-            if value in set(LOG_LEVELS.values()):
+            if value in _LOG_LEVEL_VALUES:
                 return value
-    allowed = ", ".join(sorted(LOG_LEVELS))
-    numbers = ", ".join(str(level) for level in sorted(set(LOG_LEVELS.values())))
-    raise ConfigError(f"{raw!r} is not a log level (use one of: {allowed}, or {numbers})")
+    raise ConfigError(
+        f"{raw!r} is not a log level (use one of: {_LOG_LEVEL_NAMES}, or {_LOG_LEVEL_NUMBERS})"
+    )
 
 
 def log_level() -> int:
@@ -899,8 +919,16 @@ def check_snapshot_override() -> None:
     if override is None:
         return
     try:
-        if override.exists() and not override.is_dir():
+        # One stat decides both arms ``exists``/``is_dir`` spent two on:
+        # an absent path raises ``FileNotFoundError``, the allowed arm.  A
+        # ``ConfigError`` for a present non-directory is not an ``OSError``,
+        # so it passes through the arms below untouched, and every other
+        # ``OSError`` (an unreadable ancestor, a loop) reaches the same
+        # unreadable refusal the two-stat spelling's ``exists`` raised.
+        if not _S_ISDIR(override.stat().st_mode):
             raise ConfigError(f"RECOVERAGE_SNAPSHOTS: {override} is not a directory")
+    except FileNotFoundError:
+        return
     except OSError as exc:
         raise ConfigError(
             f"RECOVERAGE_SNAPSHOTS: {override} is not readable ({exc.strerror})"
