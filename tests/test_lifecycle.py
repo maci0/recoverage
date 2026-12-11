@@ -1077,13 +1077,32 @@ class TestClientConnectionDeadline:
     def test_production_handler_carries_a_finite_deadline(self) -> None:
         """wsgiref's stock handler has ``timeout = None`` (unbounded).  The
         deadline is the whole guarantee, so pin it on the class serve() runs.
+
+        The bound is config's validated range, not a multiple of the SSE
+        heartbeat: ``config.client_timeout`` states the floor is not a
+        relationship to the heartbeat (a per-operation socket deadline, an
+        idle stream blocks on its queue), and the validated range reaches
+        24 h, so a heartbeat multiple failed an unchanged, correctly
+        configured build (``RECOVERAGE_CLIENT_TIMEOUT=300`` resolves, and
+        ``test_serve_installs_the_resolved_bounds_on_the_transport`` pins
+        that wiring) while passing the 120 s default it happened to sit
+        beside.  A default that is finite and inside the range, and a
+        ``configure_transport`` that rejects outside it, are the verdicts
+        this pin owes; the heartbeat multiple decided neither.
         """
-        from recoverage.api import _SSE_HEARTBEAT_SECONDS
+        from recoverage import config
 
         timeout = devserver._QuietTimeoutRequestHandler.timeout
         assert isinstance(timeout, (int, float)), "no socket deadline on the handler"
-        assert 0 < timeout <= _SSE_HEARTBEAT_SECONDS * 10, (
-            f"deadline {timeout}s must be bounded, and generous next to a slow client's write"
+        assert math.isfinite(timeout), f"deadline {timeout!r} must be finite"
+        assert config.MIN_CLIENT_TIMEOUT_SECONDS <= timeout <= config.MAX_CLIENT_TIMEOUT_SECONDS, (
+            f"deadline {timeout}s outside the validated range "
+            f"{config.MIN_CLIENT_TIMEOUT_SECONDS}-{config.MAX_CLIENT_TIMEOUT_SECONDS}s"
+        )
+        assert timeout == config.DEFAULT_CLIENT_TIMEOUT_SECONDS, (
+            f"the class serve() runs carries {timeout}s, not the resolved default "
+            f"{config.DEFAULT_CLIENT_TIMEOUT_SECONDS}s: a handler built before "
+            "configure_transport installs the resolved value must not read unbounded or stale"
         )
 
     def test_silent_peer_releases_handler_thread(self, monkeypatch: pytest.MonkeyPatch) -> None:
