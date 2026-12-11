@@ -1941,9 +1941,15 @@ class TestTimerHelperThreadEqualsInline:
 
         record(1, b=2)
         threaded: list[tuple[int, int]] = []
+        callback_threads: list[threading.Thread] = []
+
+        def threaded_record(a: int, *, b: int) -> None:
+            callback_threads.append(threading.current_thread())
+            threaded.append((a, b))
+
         timer = clock.Timer(
             0.0,
-            lambda a, *, b: threaded.append((a, b)),
+            threaded_record,
             args=(1,),
             kwargs={"b": 2},
         )
@@ -1953,8 +1959,12 @@ class TestTimerHelperThreadEqualsInline:
         assert threaded == inline == [(1, 2)]
         # The helper is a helper: the callback ran off the main thread,
         # so the inline comparison above is a real second execution
-        # context and not the same thread re-read.
-        assert threading.current_thread() is threading.main_thread()
+        # context and not the same thread re-read. The thread the
+        # callback itself ran on is the evidence — reading the test
+        # thread here would pass even if ``Timer.run`` invoked the
+        # callback on the caller's thread.
+        assert len(callback_threads) == 1, callback_threads
+        assert callback_threads[0] is not threading.main_thread(), callback_threads
 
     def test_a_callback_raising_off_thread_still_finishes(self) -> None:
         from recoverage import clock
