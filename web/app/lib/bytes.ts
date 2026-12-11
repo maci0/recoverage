@@ -60,11 +60,35 @@ function offsetDigits(address: number): number {
   return address > 0xFF_FF_FF_FF ? Math.max(8, Math.trunc(address).toString(16).length) : 8;
 }
 
+/** *address*'s hex spelling at *digits* digits, computed exactly.
+ *
+ * `formatBytes` adds each row's index to `baseOffset` in a double, and past
+ * 2^53 that addition absorbs the index: at 2^60 the ULP is 256, so
+ * `baseOffset + 16` is `baseOffset` itself and every row of a multi-row
+ * slice printed the first row's offset (`1000000000000000` three times for a
+ * 48-byte slice at `2^60`, where the Python dump's integer offsets advance
+ * `...10`, `...20`). Spelling the row from `BigInt(trunc(base)) + BigInt(i)`
+ * keeps the rows distinct at the value the double holds. A negative reads
+ * masked to *digits*, the two's-complement arm `hex` takes, so a negative
+ * base spells `fffff000` rows exactly as before. */
+function exactOffset(address: bigint, digits: number): string {
+  if (address >= 0n) {
+    return address.toString(16).padStart(digits, "0");
+  }
+  // oxlint-disable-next-line no-bitwise -- BigInt two's-complement mask, the one spelling that holds all 64 bits (see `twoComplement` in format.ts)
+  return (address & (2n ** BigInt(digits * 4) - 1n)).toString(16).padStart(digits, "0");
+}
+
 /** A classic 16-byte-per-row dump: offset, two hex columns, ASCII gutter, in
  * the lowercase `server._format_hex_dump` prints for Potato Mode and `/bytes`. */
 export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
   const bytes = new Uint8Array(buffer);
   const rows: Array<string> = [];
+  // The exact-integer base the row offsets are spelled from past the safe
+  // bound (see `exactOffset`): `Math.trunc` matches `hex`'s own reading of a
+  // fractional address, and a non-finite base has no integer spelling, so it
+  // takes the zero address `hex` spells for such a value.
+  const exactBase = Number.isFinite(baseOffset) ? BigInt(Math.trunc(baseOffset)) : 0n;
   // Hoist the width when first and last rows agree (verified case: uniform
   // for any slice not crossing 2^32 or a power-of-16 boundary): the width
   // is monotone in the address, so equal endpoints mean every row between
@@ -88,12 +112,23 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
     // `hex` still masks a negative at the width supplied, matching the
     // Python dump's eight-digit negative arm. Past the safe bound the
     // double has already rounded the stored value (`2**53 + 1` reads
-    // `2**53`, and adding a row's 16 bytes at `2**61` is absorbed by the
-    // ULP), so no width recovers digits the precision never held -- the
-    // spelling at the widened width is the value the double holds, which
-    // is what `hex`'s unsafe arm documents.
+    // `2**53`), so no width recovers digits the precision never held --
+    // the spelling at the widened width is the value the double holds,
+    // which is what `hex`'s unsafe arm documents. That much the double
+    // addition above still gets right for the row it holds; what it loses
+    // past 2^53 is the row INDEX (at `2**61` the ULP absorbs `+16`), so
+    // the offset is spelled from the exact sum (`exactBase + i`) rather
+    // than the absorbed double sum, through `hex`'s own digits: below the
+    // safe bound the two spellings are the same string.
     const digits = uniformDigits ?? offsetDigits(baseOffset + i);
-    const offset = hex(baseOffset + i, digits).slice(2);
+    // Below the safe bound the double sum is exact and `hex` owns the
+    // spelling; past it the sum absorbs `i`, so the row is spelled from the
+    // exact integer sum instead (`exactOffset`).
+    const offset =
+      Number.isSafeInteger(Math.trunc(baseOffset)) &&
+      Math.abs(Math.trunc(baseOffset)) + lastRow <= Number.MAX_SAFE_INTEGER
+        ? hex(baseOffset + i, digits).slice(2)
+        : exactOffset(exactBase + BigInt(i), digits);
     const rowEnd = Math.min(i + 16, bytes.length);
     const left: Array<string> = [];
     const right: Array<string> = [];
