@@ -621,7 +621,14 @@ def _verified_ranges(trusted: Any) -> list[tuple[int, int]]:
     # bytes under a gate the binding had passed.
     extents: list[tuple[int, int]] = []
     for record in trusted.records:
-        if type(record.status) is not str or canonical_status(record.status) != "EXACT":
+        # Exact spelling first: records this tree writes already carry the
+        # canonical spelling, so the fold (an lru_cache lookup per record
+        # over a whole project's verification records) is paid only for a
+        # spelling that is not already `EXACT`.  Output-identical: the
+        # canonical fold maps `EXACT` to itself, and every other spelling
+        # still goes through it below.
+        status = record.status
+        if type(status) is not str or (status != "EXACT" and canonical_status(status) != "EXACT"):
             continue
         va, size = record.va, record.size
         # Validate before the sort: a hostile ``va`` (str, list, None...) is not
