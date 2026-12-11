@@ -97,6 +97,17 @@ def _clear(cache, lock) -> None:
         cache.clear()
 
 
+def _cold_potato() -> None:
+    # A potato gate's cold arm clears through potato's own invalidation
+    # entry point, never one memo alone: the grid, section-data, stats and
+    # coverage-map memos all feed one render, and clearing only the memo the
+    # gate counts lets a warm sibling answer part of the cold build (the
+    # stats memo alone drops library_keys cold calls from 2 to 1), so the
+    # cold count measures whichever siblings happened to stay warm instead
+    # of the build.  ``clear_cells_cache`` drops all five under their locks.
+    _potato.clear_cells_cache()
+
+
 def test_data_memo_skips_rebuild():
     _clear(_api._DATA_CACHE, _api._DATA_CACHE_LOCK)
     calls = 0
@@ -199,7 +210,7 @@ def test_potato_grid_build_resolves_library_keys_once():
     passes for the same ``1`` whether the build resolves once or never
     resolves at all.
     """
-    _clear(_potato._GRID_CACHE, _potato._GRID_CACHE_LOCK)
+    _cold_potato()
     calls = 0
     orig = _potato.library_keys
 
@@ -221,7 +232,7 @@ def test_potato_grid_build_resolves_library_keys_once():
         s2, h2, b2 = wsgi_get("/potato?target=FAKEDLL&section=.text")
     finally:
         _potato.library_keys = orig
-        _clear(_potato._GRID_CACHE, _potato._GRID_CACHE_LOCK)
+        _cold_potato()
     assert s2.startswith("200"), s2
     assert decode_body(b2, h2) == decode_body(b, h)
     assert calls == 0, f"grid memo miss: library keys resolved {calls}x on a hit"
@@ -266,7 +277,7 @@ def test_potato_grid_memo_skips_decode():
     # check -- half the work the memo exists to skip, invisible to a
     # merge-only probe.  ``_cell_json`` is ``server``'s, imported into
     # ``potato``, so patch the name the render path resolves.
-    _clear(_potato._GRID_CACHE, _potato._GRID_CACHE_LOCK)
+    _cold_potato()
     merge_calls = 0
     proj_calls = 0
     orig_merge = _potato._merge_cells
@@ -326,7 +337,7 @@ def test_potato_section_data_memo_skips_the_cell_walk():
     # metadata blob on every hit while the summaries still read zero.
     # Both are ``server`` names imported into ``potato``, so patching the
     # names the render path resolves is patching the render path.
-    _clear(_potato._SECTION_DATA_CACHE, _potato._SECTION_DATA_CACHE_LOCK)
+    _cold_potato()
     summary_calls = 0
     meta_calls = 0
     orig_summary = _potato._section_summary
@@ -357,7 +368,7 @@ def test_potato_section_data_memo_skips_the_cell_walk():
     finally:
         _potato._section_summary = orig_summary
         _potato.load_metadata = orig_meta
-        _clear(_potato._SECTION_DATA_CACHE, _potato._SECTION_DATA_CACHE_LOCK)
+        _cold_potato()
     assert s2.startswith("200"), s2
     assert decode_body(b2, h2) == body1
     assert summary_calls == 0, f"section-data memo miss: summaries rebuilt {summary_calls}x"
