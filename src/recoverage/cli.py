@@ -20,7 +20,7 @@ import unicodedata
 import webbrowser
 from collections.abc import Callable, Generator, Mapping
 from pathlib import Path
-from typing import IO, Any, NamedTuple, NoReturn
+from typing import IO, Any, NamedTuple, NoReturn, override
 from urllib.parse import urlsplit
 
 import typer
@@ -346,6 +346,7 @@ class ClockStampedFilter(logging.Filter):
     display and nothing else.
     """
 
+    @override
     def filter(self, record: logging.LogRecord) -> bool:
         record.created = clock.wall_time()
         return True
@@ -369,7 +370,8 @@ class StructuredFormatter(logging.Formatter):
     carry no fields, and the formatter must not invent any.
     """
 
-    def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802
+    @override
+    def formatMessage(self, record: logging.LogRecord) -> str:
         message = super().formatMessage(record)
         fields = getattr(record, metrics.LOG_FIELDS_ATTR, None)
         if not fields:

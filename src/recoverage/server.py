@@ -17,7 +17,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from operator import attrgetter, itemgetter
-from typing import Any, Final, Literal, NamedTuple, cast, get_args
+from typing import Any, Final, Literal, NamedTuple, cast, get_args, override
 lazy import gzip
 lazy import hashlib
 lazy import hmac
@@ -4595,6 +4595,7 @@ class _RequestIdFilter(logging.Filter):
     (``TestRequestId``).
     """
 
+    @override
     def filter(self, record: logging.LogRecord) -> bool:
         record.request_id = getattr(_REQUEST_TLS, "request_id", "-")
         return True

@@ -449,3 +449,7 @@ invalid-await = "error"
 call-to-function-with-unknown-signature = "error"
 missing-type-argument = "error"
 possibly-unresolved-reference = "error"
+# `@override` is required on every method that overrides a base-class method,
+# so a typo'd name or a base-class signature change fails here instead of
+# silently becoming a fresh, never-called method.
+missing-override-decorator = "error"

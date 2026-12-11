@@ -22,7 +22,7 @@ import logging
 import socket
 import threading
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import Any, override
 
 import pytest
 from conftest import HAS_DB, SYNTHETIC_DB_DIR, decode_body, wsgi_get, wsgi_post
@@ -801,6 +801,7 @@ class TestSseCapRefusalLockScope:
             nesting rather than a re-derivation of it.
             """
 
+            @override
             def emit(self, record: logging.LogRecord) -> None:
                 if "Refusing /api/events" in record.getMessage():
                     held.append(api._SSE_CLIENTS_LOCK.locked())

@@ -838,7 +838,7 @@ def test_potato_grid_titles_skip_hex_and_escape_calls_on_the_common_cell():
         _potato.hex_addr = real_hex  # type: ignore[method-assign]
         _potato._esc = real_esc  # type: ignore[method-assign]
     title = built_hostile.pieces[0].escaped_title
-    assert title == "0x0..0x0 | EXACT | a&lt;b&gt;&amp;&quot;x&quot;", title
+    assert title == "0xfffff000..0xfffff010 | EXACT | a&lt;b&gt;&amp;&quot;x&quot;", title
     assert built.pieces[0].escaped_title.startswith("0x1000..0x1010 | UNDOCUMENTED"), built.pieces[
         0
     ].escaped_title

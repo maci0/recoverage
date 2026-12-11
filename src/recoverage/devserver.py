@@ -21,7 +21,7 @@ import socket
 import threading
 from http.client import HTTPMessage
 from socketserver import ThreadingMixIn
-from typing import IO, TYPE_CHECKING, Any, cast
+from typing import IO, TYPE_CHECKING, Any, cast, override
 from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer
 lazy import contextlib
 lazy import ipaddress
@@ -463,6 +463,7 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
     # serve already reports with the address in the message.
     allow_reuse_address = os.name != "nt"
 
+    @override
     def server_activate(self) -> None:
         """Listen, then hand the bound port to whoever :func:`on_listening` named."""
         super().server_activate()
@@ -470,6 +471,7 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         if callback is not None:
             callback()
 
+    @override
     def process_request(self, request: Any, client_address: Any) -> None:
         """Admit the connection, or answer 503 and close it at the cap.
 
@@ -552,6 +554,7 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         )
         self.shutdown_request(request)
 
+    @override
     def process_request_thread(self, request: Any, client_address: Any) -> None:
         """One connection, one thread: the slot is released on every exit.
 
@@ -644,15 +647,18 @@ class _QuietTimeoutRequestHandler(WSGIRequestHandler):
 
     timeout = config.DEFAULT_CLIENT_TIMEOUT_SECONDS
 
+    @override
     def address_string(self) -> str:
         return self.client_address[0]
 
+    @override
     def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
         pass
 
     # `format` is the stdlib override contract (http.server's log_error
     # signature names the printf template `format`).
-    def log_error(self, format: str, *args: Any) -> None:  # noqa: A002
+    @override
+    def log_error(self, format: str, *args: Any) -> None:
         """Report a request the transport rejected, through the app's logger.
 
         Every one of these fails BEFORE a Bottle route exists, so nothing
@@ -735,6 +741,7 @@ class _KeepAliveRequestHandler(_QuietTimeoutRequestHandler):
     #: this one, so the WSGI app is reachable without narrowing.
     server: _ThreadingWSGIServer  # ty: ignore[incompatible-mutable-override]
 
+    @override
     def handle(self) -> None:
         """Serve every request on the connection, then return on the deadline.
 
@@ -883,6 +890,7 @@ class _KeepAliveServerHandler(ServerHandler):
     status: str
     request_handler: WSGIRequestHandler
 
+    @override
     def send_headers(self) -> None:
         if self.request_handler.close_connection or not self._response_is_framed():
             self.request_handler.close_connection = True

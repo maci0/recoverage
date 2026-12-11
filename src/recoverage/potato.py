@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
-from typing import Any, NamedTuple, cast
+from typing import Any, NamedTuple, cast, override
 lazy import base64
 lazy import importlib.util
 lazy import math
@@ -2427,6 +2427,7 @@ class _AccessKey(NamedTuple):
     letter: str
     attr: str
 
+    @override
     def __str__(self) -> str:
         """The attribute, because that is what ``{{!s_acc}}`` writes.
 

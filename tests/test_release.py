@@ -82,7 +82,9 @@ def _manifest_project() -> dict[str, object]:
     file is constant within a test run (same reason as :func:`_changelog`).
     A shallow copy is returned so a caller cannot drop a key from the cache.
     """
-    return dict(tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"])
+    project = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]
+    assert isinstance(project, dict)
+    return dict(project)
 
 
 @functools.cache
@@ -347,6 +349,7 @@ class TestDeclaredFloorsAreRecorded:
 
     def test_python_floor_appears_in_the_changelog(self) -> None:
         floor = _manifest_project()["requires-python"]
+        assert isinstance(floor, str), f"requires-python is not a string: {floor!r}"
         version = re.search(r">=\s*(\d+\.\d+)", floor)
         assert version, f"unreadable requires-python: {floor!r}"
         assert version[1] in _changelog()
@@ -359,6 +362,9 @@ class TestDeclaredFloorsAreRecorded:
         to be met or beaten by what pyproject actually requires.
         """
         deps = _manifest_project()["dependencies"]
+        assert isinstance(deps, list) and all(isinstance(d, str) for d in deps), (
+            f"dependencies is not a string list: {deps!r}"
+        )
         # A prefix match, not fullmatch: every registry dep carries an upper
         # bound ("bottle>=0.13,<1"), which fullmatch excluded wholesale, so a
         # claimed floor for one compared against () and failed a manifest
@@ -389,10 +395,17 @@ class TestDeclaredFloorsAreRecorded:
     def test_requires_python_matches_the_classifiers(self) -> None:
         """A floor above a claimed classifier, or a classifier below it, misdirects install."""
         project = _manifest_project()
-        floor = re.search(r">=\s*(\d+)\.(\d+)", project["requires-python"])
-        assert floor, f"unreadable requires-python: {project['requires-python']!r}"
+        requires_python = project["requires-python"]
+        assert isinstance(requires_python, str), (
+            f"requires-python is not a string: {requires_python!r}"
+        )
+        floor = re.search(r">=\s*(\d+)\.(\d+)", requires_python)
+        assert floor, f"unreadable requires-python: {requires_python!r}"
         minor = int(floor[2])
         classifiers = project["classifiers"]
+        assert isinstance(classifiers, list) and all(isinstance(c, str) for c in classifiers), (
+            f"classifiers is not a string list: {classifiers!r}"
+        )
         assert f"Programming Language :: Python :: {floor[1]}" in classifiers
         assert f"Programming Language :: Python :: {floor[1]}.{minor}" in classifiers
         for classifier in classifiers:

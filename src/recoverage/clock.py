@@ -39,7 +39,7 @@ from __future__ import annotations
 import math
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, override
 lazy import time
 
 __all__ = ["Timer", "monotonic", "sleep", "wait_event", "wall_time"]
@@ -277,6 +277,7 @@ class Timer(threading.Thread):
         with self._fire_lock:
             self._cancelled.set()
 
+    @override
     def run(self) -> None:
         # One wait, not a fixed-slice poll: the old 50 ms slice woke this
         # thread ~20 times a second for the whole delay (a ten-minute

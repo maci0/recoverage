@@ -12,7 +12,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 from test_ops_retained import request_for, retained_unsupported_on_windows
@@ -323,7 +323,8 @@ class _Collector:
                 self.send_header("Content-Length", "0")
                 self.end_headers()
 
-            def log_message(self, format: str, *args: object) -> None:  # noqa: A002  # overrides the stdlib name
+            @override
+            def log_message(self, format: str, *args: object) -> None:  # overrides the stdlib name
                 pass
 
         self.server = HTTPServer(("127.0.0.1", 0), Handler)

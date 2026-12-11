@@ -30,7 +30,7 @@ import tarfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 
 import pytest
 from coverage_fixture import build_synthetic_coverage, rebrew_export, write_coverage
@@ -665,6 +665,7 @@ class TestArchiveSizeBounds:
         class ObservedArchive(io.BufferedReader):
             """Observe extension reads through the real archive's public stream API."""
 
+            @override
             def read(self, size: Any = -1) -> bytes:
                 """Record a read starting after the first 512-byte extension header."""
                 if self.tell() == 512:

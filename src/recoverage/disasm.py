@@ -13,7 +13,7 @@ import functools
 import importlib.util
 import logging
 import threading
-lazy from typing import Any
+from typing import Any, override
 
 from recoverage import metrics
 from recoverage.config import RecoError
@@ -555,9 +555,11 @@ class _LoadedData:
     def __init__(self, data: bytes) -> None:
         self.data = data
 
+    @override
     def __hash__(self) -> int:
         return object.__hash__(self)
 
+    @override
     def __eq__(self, other: object) -> bool:
         return self is other
 
