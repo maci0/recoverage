@@ -224,3 +224,35 @@ def test_a_checker_that_validates_no_html_fails_the_html_pass(
     assert lint_html.lint_static_assets(tmp_path) == 1
     assert "validated nothing" in capsys.readouterr().out
     assert any(any("index-canary" in part for part in call) for call in calls)
+
+
+def test_a_checker_that_validates_nothing_fails_the_served_canary(
+    monkeypatch: Any, capsys: Any, tmp_path: Path
+) -> None:
+    """The served pass needs its planted-error proof in this file too.
+
+    ``lint_served_canary`` runs under each served pass's own arguments, so a
+    checker (or filterpattern) that waves every served document through
+    must fail here before any served document is trusted -- the served twin
+    of the two static canary tests above. Accept-everything is the planted
+    fault: if the canary stopped rejecting, this test fails.
+    """
+    calls: list[list[str]] = []
+
+    def accept_everything(args: list[str], paths: list[str | Path]) -> int:
+        calls.append([*args, *(str(p) for p in paths)])
+        return 0
+
+    monkeypatch.setattr(lint_html, "run_vnu", accept_everything)
+    assert lint_html.lint_served_canary(tmp_path) == 1
+    assert "validated nothing" in capsys.readouterr().out
+    canary = tmp_path / "served-canary.html"
+    assert canary.read_text(encoding="utf-8") == lint_html.SERVED_CANARY
+    assert calls == [
+        [
+            "--also-check-css",
+            "--filterpattern",
+            lint_html.TAILWIND_OUTPUT_FILTER,
+            str(canary),
+        ]
+    ]

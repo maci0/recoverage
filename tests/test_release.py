@@ -1023,10 +1023,11 @@ _REQUIRE_BUN = os.environ.get("RECOVERAGE_REQUIRE_BUN") == "1"
 def _skip_or_fail_without_bun() -> None:
     """Skip without bun, or fail where this file is the gate.
 
-    The two bun drivers below are the only rerunnable proof that the
-    capped search sort and the sorted-cells memo keep their output (a
-    proof made once by hand misses the next edit). A plain skip reads as
-    covered in a suite summary, so a checkout without bun passes them
+    The bun drivers below are the only rerunnable proof that the
+    capped search sort, the sorted-cells memo and the inspector-text memo
+    keep their output (a proof made once by hand misses the next edit).
+    A plain skip reads as covered in a suite summary, so a checkout
+    without bun passes them
     without running them. ``RECOVERAGE_REQUIRE_BUN=1`` -- set by
     ``make test``/``make test-one``, whose recipes own the bun pin --
     turns the skip into a failure: a gate target that cannot run its
@@ -1218,6 +1219,79 @@ class TestCellIndexMemoSurvivesInPlaceMutation:
             f"cellIndexForVa mutation harness failed: {proc.stdout} {proc.stderr}"
         )
         assert proc.stdout.strip() == "cases=6"
+
+
+class TestInspectorTextMatchesTheUnmemoizedSpelling:
+    """`inspectorText` memoizes by array identity plus label/value pairs.
+
+    The text is what Copy/Open hands the reader, so a stale hit files the
+    previous slice's readings under the new selection's label. Executes the
+    shipped function under bun over fresh, repeated and in-place-mutated
+    arrays (element replaced, row pushed, field edited in place) and
+    requires agreement with the unmemoized join on every case, plus the
+    empty cases. Planted fault: filing by identity alone, or fingerprinting
+    only length/first/last, fails the mid-array mutation lane. Skipped
+    without bun, except that ``RECOVERAGE_REQUIRE_BUN=1`` turns the skip
+    into a failure (see `_skip_or_fail_without_bun`).
+    """
+
+    def test_inspector_text_matches_the_reference_on_every_lane(self) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            _skip_or_fail_without_bun()
+            bun = ""  # unreachable: the skip above always raises
+        driver = (
+            "const { inspectorText } = await import("
+            + json.dumps((_WEB_APP / "components" / "DataInspector.tsx").resolve().as_uri())
+            + ");\n"
+            + "function ref(items) {\n"
+            + "  if (items === null || items.length === 0) return '';\n"
+            + "  return items.map((it) => it.label + ': ' + it.value).join('\\n');\n"
+            + "}\n"
+            + "let failures = 0;\n"
+            + "function check(label, items) {\n"
+            + "  const got = inspectorText(items);\n"
+            + "  const want = ref(items);\n"
+            + "  if (got !== want) { failures += 1;"
+            + " console.error('FAIL', label, JSON.stringify(got), JSON.stringify(want)); }\n"
+            + "}\n"
+            + "check('null', null);\n"
+            + "check('empty', []);\n"
+            + "const rows = [\n"
+            + "  {label:'u32', value:'1'}, {label:'u16', value:'2'}, {label:'u8', value:'3'}];\n"
+            + "check('fresh', rows);\n"
+            + "check('repeat-hit', rows);\n"
+            + "rows[1] = {label:'u16', value:'CHANGED'};\n"
+            + "check('mid-replaced', rows);\n"
+            + "rows[0].value = 'EDITED';\n"
+            + "check('field-edited-in-place', rows);\n"
+            + "rows.push({label:'s', value:'x'});\n"
+            + "check('pushed', rows);\n"
+            + "check('pushed-repeat', rows);\n"
+            + "const other = [{label:'a', value:'b'}];\n"
+            + "check('other-array', other);\n"
+            + "check('first-again', rows);\n"
+            + "if (failures > 0) process.exit(1);\n"
+            + "console.log('cases=10');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "inspector_text.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [
+                    bun,
+                    "run",
+                    "--tsconfig-override",
+                    str(_MANIFEST.parent / "web" / "tsconfig.json"),
+                    str(script),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        assert proc.returncode == 0, f"inspectorText harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "cases=10"
 
 
 class TestGenFullFoldWriteRefusesAConcurrentEdit:
