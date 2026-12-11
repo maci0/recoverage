@@ -1040,6 +1040,14 @@ def _png_ground_uncached(path: Path) -> int:
         if stride + 1 > len(raw) - pos:
             raise UnreadablePngError(f"unreadable PNG {path}: verdict refused, not ground 0")
         previous = bytearray(stride)
+        # Unfiltering byte x reads only bytes at or before x (left, up,
+        # up-left), so only the prefix holding the sampled columns needs
+        # the loop: bytes past it never feed a sample, and every row's
+        # prefix depends on the previous row's prefix alone. The full
+        # stride loop spent the Paeth arithmetic over 22x the bytes read
+        # on a 1440px shot sampled at 64px.
+        take = min(pass_width, max(0, (64 - x_start + x_step - 1) // x_step))
+        prefix = min(stride, (take * bits_per_pixel + 7) // 8)
         for row in range(pass_height):
             # Rows past the 64px block are decoded only to advance `pos`
             # past their filter byte: no sample reads them, and the
@@ -1064,10 +1072,10 @@ def _png_ground_uncached(path: Path) -> int:
             line = bytearray(raw[pos + 1 : pos + 1 + stride])
             pos += stride + 1
             if filter_type == 1:
-                for x in range(bpp, stride):
+                for x in range(bpp, prefix):
                     line[x] = (line[x] + line[x - bpp]) & 0xFF
             elif filter_type in (2, 3, 4):
-                for x in range(stride):
+                for x in range(prefix):
                     left = line[x - bpp] if x >= bpp else 0
                     up = previous[x]
                     if filter_type == 2:
@@ -1091,8 +1099,7 @@ def _png_ground_uncached(path: Path) -> int:
                 continue
             # Pass columns whose image x is inside the 64-wide block: the
             # first ceil((64 - x_start) / x_step) columns, capped by the
-            # pass width and by 64 itself.
-            take = min(pass_width, max(0, (64 - x_start + x_step - 1) // x_step))
+            # pass width and by 64 itself (`take`, computed per pass above).
             for x in range(take):
                 if x_start + x * x_step >= 64:
                     break
