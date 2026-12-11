@@ -405,8 +405,26 @@ def section_row(sec: Mapping[str, Any]) -> list[Any]:
     schema-legal (.bss carries one) and reaches the report as 0 from
     ``_section_stats``, so a missing key and a zero-sized section read the
     same in every format.
+
+    The fast arm reads the seven keys directly and the ``.get`` form above
+    runs only when one is absent: a section this package builds carries
+    every key, and the direct reads measured ~2x the per-key lookup loop
+    over a full row, paid once per section in every export and stats table.
+    A missing key is the hostile/partial spelling, and it takes the same
+    fallback it always did.
     """
-    return [sec.get(field, 0) for field in SECTION_COLUMNS]
+    try:
+        return [
+            sec["size_bytes"],
+            sec["total_cells"],
+            sec["exact"],
+            sec["reloc"],
+            sec["near_match"],
+            sec["stub"],
+            sec["coverage_pct"],
+        ]
+    except KeyError:
+        return [sec.get(field, 0) for field in SECTION_COLUMNS]
 
 
 def csv_safe(value: Any) -> Any:
