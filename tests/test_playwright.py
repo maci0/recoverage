@@ -251,8 +251,7 @@ def test_asm_pane_renders_disassembly(page: Any):
 
     canvas = page.locator(".grid-canvas")
     box = canvas.bounding_box()
-    if box is None:
-        pytest.skip("coverage map canvas did not layout")
+    assert box is not None, "coverage map canvas did not layout"
     # Click the first cell (padding 8 + half a cell). Selecting whatever
     # lives at 0,0 is enough to exercise the asm pane.
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
@@ -336,8 +335,7 @@ def test_a_selected_block_can_be_closed(page: Any):
 
     canvas = page.locator(".grid-canvas")
     box = canvas.bounding_box()
-    if box is None:
-        pytest.skip("coverage map canvas did not layout")
+    assert box is not None, "coverage map canvas did not layout"
     corner = {"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)}
 
     def panel_is_open() -> bool:
@@ -418,8 +416,7 @@ def test_code_modal_names_one_scroll_region(page: Any):
 
     canvas = page.locator(".grid-canvas")
     box = canvas.bounding_box()
-    if box is None:
-        pytest.skip("coverage map canvas did not layout")
+    assert box is not None, "coverage map canvas did not layout"
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
 
     opener = page.locator("#panel .section", has_text="C Source").locator("button", has_text="Open")
@@ -446,8 +443,7 @@ def test_a_pane_message_is_not_reported_as_unhighlighted_code(page: Any):
     page.wait_for_selector(".grid-canvas")
     canvas = page.locator(".grid-canvas")
     box = canvas.bounding_box()
-    if box is None:
-        pytest.skip("coverage map canvas did not layout")
+    assert box is not None, "coverage map canvas did not layout"
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
     source = page.locator("#panel .section", has_text="C Source")
     expect(source.locator("button", has_text="Open")).to_be_enabled(timeout=15000)
@@ -543,8 +539,7 @@ def test_the_code_modal_takes_focus_and_gives_it_back(page: Any):
     page.wait_for_selector(".grid-canvas")
     canvas = page.locator(".grid-canvas")
     box = canvas.bounding_box()
-    if box is None:
-        pytest.skip("coverage map canvas did not layout")
+    assert box is not None, "coverage map canvas did not layout"
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
 
     opener = page.locator("#panel .section", has_text="C Source").locator("button", has_text="Open")
@@ -559,10 +554,14 @@ def test_the_code_modal_takes_focus_and_gives_it_back(page: Any):
 
 # Web Vitals' "good" ceiling for cumulative layout shift; Lighthouse scores
 # the load against it. The ceiling is for the SESSION-WINDOW value (the
-# largest sum over windows spanning under a second with under five seconds
-# between shifts), not a lifetime sum: shifts spread over a multi-second
-# load sum past 0.1 while every window stays good, and a lifetime sum then
-# fails an unchanged build for work no reader sees as instability.
+# largest sum over windows spanning under five seconds with under one
+# second between shifts), not a lifetime sum: shifts spread over a
+# multi-second load sum past 0.1 while every window stays good, and a
+# lifetime sum then fails an unchanged build for work no reader sees as
+# instability. The two constants are transposed easily and the swap
+# passes a load that drifts indefinitely (each gap under a second, the
+# span split every second) while Lighthouse fails it, so the unit test
+# below pins a continuous-drift stream against the web-vitals rule.
 GOOD_CLS = 0.1
 PHONE_VIEWPORT = {"width": 412, "height": 823}
 
@@ -594,8 +593,8 @@ def _session_window_cls(shifts: list[list[float]]) -> float:
     """Web Vitals' session-window CLS over ``[startTime, value]`` shifts.
 
     A window starts at a shift, extends while the next shift lands under
-    one second after the window's first and under five seconds after the
-    previous shift, and the metric is the largest window sum. Public
+    one second after the previous shift and under five seconds after the
+    window's first, and the metric is the largest window sum. Public
     shifts arrive in startTime order; sorting here keeps a reordered
     delivery from deciding the verdict.
 
@@ -619,8 +618,8 @@ def _session_window_cls(shifts: list[list[float]]) -> float:
             return math.inf
         if (
             window_start is None
-            or start - window_start >= 1000
-            or (previous is not None and start - previous >= 5000)
+            or start - window_start >= 5000
+            or (previous is not None and start - previous >= 1000)
         ):
             current = value
             window_start = start
@@ -629,6 +628,28 @@ def _session_window_cls(shifts: list[list[float]]) -> float:
         previous = start
         best = max(best, current)
     return best
+
+
+def test_the_session_window_cls_follows_the_web_vitals_rule() -> None:
+    """Pin the window constants against the rule the ceiling names.
+
+    Continuous drift -- a small shift every 900 ms for five seconds -- is
+    one session window under web-vitals (gaps under a second, span capped
+    at five) and sums to 0.12, over the good ceiling. The transposed
+    reading (span capped at one second, gap at five) splits it every
+    second and reports 0.04, passing a build Lighthouse fails. These
+    streams are the planted cases: each asserts the exact window sum, so
+    swapping the constants back fails here, not on a phone.
+    """
+    # Continuous drift: one window until the five-second span caps it.
+    drift = [[i * 900, 0.02] for i in range(6)]
+    assert _session_window_cls(drift) == pytest.approx(0.12)
+    # A gap of a second or more starts a new window.
+    assert _session_window_cls([[0, 0.09], [2000, 0.09]]) == 0.09
+    # Two shifts inside a second share a window.
+    assert _session_window_cls([[0, 0.06], [500, 0.06]]) == pytest.approx(0.12)
+    # An empty run measured nothing and shifted nothing.
+    assert _session_window_cls([]) == 0.0
 
 
 def test_phone_load_holds_its_layout(page: Any):
