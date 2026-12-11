@@ -10356,6 +10356,144 @@ class TestPruneToleratesAClockNoFloatCanHold:
         assert not stale_tmp.exists(), "a working prune left the stale tmp behind"
 
 
+class TestRelativePatternsMemoSkipsTheResolve:
+    """The per-root memo must spare the repeat ``Path.resolve`` walk.
+
+    ``_relative_patterns`` exists because ``snapshot_set`` runs it per
+    failure per request over one root, and a resolve is a symlink walk
+    per call while a stat is not. No gate held that claim: deleting the
+    memo (resolving on every call) passed every test, because the
+    OUTPUT is identical -- only the work differs. The gate is a work
+    count, in the shape ``TestPausedGcGateReachesTheWork`` uses for the
+    collector pause: a counted ``Path.resolve`` over a warmed root,
+    with the cold arm as its own A/A control (the counter must see the
+    resolve the warm arm then spares, so a counter that never fires
+    reads inconclusive rather than green).
+    """
+
+    def test_a_warmed_root_resolves_no_more(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from recoverage import documents
+
+        root = tmp_path.resolve()
+        # A fresh root the memo cannot already hold, so the cold arm
+        # below is a genuine first resolve and not a hit on a root an
+        # earlier test warmed.
+        monkeypatch.setattr(documents, "_RELATIVE_CACHE", None)
+
+        resolves = 0
+        real_resolve = Path.resolve
+
+        def counting_resolve(self: Path, *args: Any, **kwargs: Any) -> Path:
+            nonlocal resolves
+            if self == root:
+                resolves += 1
+            return real_resolve(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", counting_resolve)
+
+        # Cold arm (the A/A control): a first call for this root must
+        # resolve it -- the counter has to move, or the warm arm below
+        # passes on a counter that never fires.
+        cold = documents._relative_patterns(root)
+        assert resolves == 1, (
+            "the cold arm resolved zero times, so the counter decides nothing: "
+            "the memo may already hold this root or the count is not wired"
+        )
+        assert cold, "an empty pattern set decides nothing"
+
+        # Warm arm: the repeat call for the same root (same stat) must
+        # not resolve again, and must return the very patterns the cold
+        # arm built -- a fresh compile would spell the same strings, so
+        # identity is what separates a memo hit from a rebuild.
+        resolves = 0
+        warm = documents._relative_patterns(root)
+        assert warm is cold, "the repeat call rebuilt the patterns instead of reusing the memo"
+        assert resolves == 0, (
+            "the warm arm resolved the root again, so the memo no longer "
+            "spares the walk it exists to spare"
+        )
+
+        # The memo's whole point is the output, so pin it too: a root
+        # repeated through ``relative_text`` rewrites under a spelling
+        # the cold arm compiled.
+        assert documents.relative_text(f"{root}/src/f.c:2", root) == "src/f.c:2"
+        assert resolves == 0, "relative_text resolved the root outside the memo"
+
+
+def _load_license_inventory() -> Any:
+    """`tools/license_inventory.py` as a module, loaded the way the supply-chain
+    gate loads it (``_license_inventory_module``), so this file can hold the
+    record-reading arms to the equivalence the gate's verdict depends on."""
+    import importlib.util
+
+    path = Path(__file__).resolve().parents[1] / "tools" / "license_inventory.py"
+    spec = importlib.util.spec_from_file_location("license_inventory", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TestRecordRowReadsAsDistFilesReadsIt:
+    """``_declared_license``'s RECORD arm must answer as ``dist.files`` does.
+
+    The arm reads the shipped RECORD text instead of ``dist.files`` (which
+    re-reads and re-parses it per access). That is a speed claim only if the
+    two readings agree: RECORD is CSV and ``importlib.metadata`` parses it
+    as CSV, so a first-field ``split(",")`` reads a quoted path back as
+    ``"capstone-.../LICENSE..."`` (or ``"weird`` for a comma in the name) --
+    never ending in the license suffix -- and the gate answered "" (no
+    license declared) for a distribution whose license file the
+    ``dist.files`` arm and the stale-entry gate both find present. No real
+    distribution in the resolved tree quotes a RECORD row today, so the
+    planted rows below are the only witnesses; the unquoted arm is checked
+    against the same suffix, never as a bare non-empty.
+    """
+
+    def test_quoted_and_comma_paths_answer_as_the_files_arm_does(self) -> None:
+        module = _load_license_inventory()
+        license_id, path = module._UNDECLARED_METADATA["capstone"]
+        tail = module._after_dist_info(path)
+        shipped = f"capstone-5.0.9.dist-info/{tail}"
+
+        class _File:
+            def __str__(self) -> str:
+                return shipped
+
+        class _Dist:
+            """A capstone stand-in: RECORD text in, ``files`` out, nothing else."""
+
+            def __init__(self, record: str | None) -> None:
+                self._record = record
+                self.metadata = {"Name": "capstone"}
+
+            def read_text(self, name: str) -> str | None:
+                return self._record if name == "RECORD" else None
+
+            @property
+            def files(self) -> list[_File]:
+                return [_File()]
+
+        quoted = f'"{shipped}",sha256=abc,120\n'
+        comma = f'"weird,{shipped}",sha256=abc,120\n'
+        plain = f"{shipped},sha256=abc,120\n"
+        absent = "other.txt,sha256=abc,1\n"
+        for record, want in (
+            (quoted, license_id),
+            (comma, license_id),
+            (plain, license_id),
+            (absent, ""),
+            ("", ""),
+        ):
+            got = module._declared_license(_Dist(record))
+            assert got == want, f"RECORD {record!r} answered {got!r}, want {want!r}"
+        # The no-RECORD arm is the reference the rows above must match:
+        # the same shipped path through ``files`` answers the license.
+        assert module._declared_license(_Dist(None)) == license_id
+
+
 class TestMethodProbeTracksLateRoutes:
     """The 405 probe must see routes registered after webapp imported.
 

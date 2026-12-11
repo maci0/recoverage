@@ -42,6 +42,8 @@ stdout and exits non-zero naming every license it refuses.
 
 from __future__ import annotations
 
+import csv
+import io
 import re
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -322,12 +324,20 @@ def _declared_license(
     # ``dist.files`` re-reads and re-parses RECORD on every access (a
     # one-off ~0.5 ms reading for capstone's 65 rows, same caveat as the
     # metadata figure above: historical reason only, no gate reads it);
-    # the raw RECORD text carries the same paths as
-    # the first CSV field of each line, read once.  A distribution with no
-    # RECORD still answers through ``files``.
+    # the raw RECORD text carries the same paths as the first CSV field of
+    # each row, read once.  The field is read with a real CSV reader, not
+    # ``split(",", 1)``: RECORD is CSV, ``importlib.metadata`` parses it as
+    # CSV, and a path the writer had to quote (a comma in the name) or chose
+    # to quote reads back through the split as ``"weird`` or
+    # `"capstone-.../LICENSE.TXT"` -- never ending in *suffix* -- so the
+    # split arm returned "" for a license file the ``dist.files`` arm
+    # (and the stale-entry gate in tests/test_supply_chain.py, which reads
+    # ``dist.files``) both found present.  A distribution with no RECORD
+    # still answers through ``files``.
     record = dist.read_text("RECORD")
     if record is not None:
-        if not any(line.split(",", 1)[0].endswith(suffix) for line in record.splitlines()):
+        paths = (row[0] for row in csv.reader(io.StringIO(record)) if row)
+        if not any(path.endswith(suffix) for path in paths):
             return ""
         return license_id
     files = dist.files
