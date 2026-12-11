@@ -22,10 +22,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TypedDict
 lazy import argparse
+lazy import contextlib
 lazy import fnmatch
 lazy import hashlib
 lazy import json
+lazy import os
 lazy import sys
+lazy import tempfile
 
 REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 TOOLS_DIR = REPO_ROOT / "tools"
@@ -133,11 +136,31 @@ def main(argv: list[str] | None = None) -> int:
     # read a stack instead of the file and the errno that says which of the two
     # it was.  Non-zero, and it names the file, matching the refusals above.
     try:
-        # newline="" because the body is LF by construction (json.dumps with
-        # a trailing "\n"): text mode's default translates every \n to
-        # os.linesep, so a run on Windows would rewrite the manifest with
-        # CRLF line endings.
-        MANIFEST.write_text(body, encoding="utf-8", newline="")
+        # Atomic publish, mirroring tools/bundled_js_inventory.py: a sibling
+        # mkstemp (unique per run, so two concurrent re-vendors never share
+        # a staging file), fsynced, then renamed over the manifest. An
+        # in-place write_text truncates first, so a crash or a second
+        # concurrent run mid-write leaves a truncated manifest with no
+        # rollback, and tests/test_supply_chain.py then reads corrupt JSON.
+        # newline="" because the body is LF by construction (json.dumps
+        # with a trailing "\n"): text mode's default translates every \n
+        # to os.linesep, so a run on Windows would rewrite the manifest
+        # with CRLF line endings.
+        handle, tmp_name = tempfile.mkstemp(
+            dir=MANIFEST.parent, prefix=".anti-slop.manifest.", suffix=".tmp"
+        )
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
+                out.write(body)
+                out.flush()
+                os.fsync(out.fileno())
+            tmp.chmod(0o644)
+            tmp.replace(MANIFEST)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+            raise
     except OSError as exc:
         print(f"cannot write {MANIFEST} ({exc.strerror or exc})", file=sys.stderr)
         return 1

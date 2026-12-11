@@ -974,13 +974,19 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     # identical member digests instead. The manifest's created stamp differs
     # per attempt, so compare member digests, not blob bytes.
     if stamped_default:
-        found = _find_identical_archive(
-            destination.parent,
-            members,
-            {entry["name"]: entry["sha256"] for entry in manifest["members"]},
-        )
-        if found is not None:
-            return replace(verify_backup(found), left_out=left_out)
+        # Scan and verify under the archive-directory lock (innermost,
+        # consistent with the prune below): without it a concurrent
+        # cross-process prune can unlink the identical archive between
+        # this listing, its manifest read, and the verify, turning a
+        # converged retry into a spurious "does not verify" failure.
+        with _archive_dir_lock(destination.parent):
+            found = _find_identical_archive(
+                destination.parent,
+                members,
+                {entry["name"]: entry["sha256"] for entry in manifest["members"]},
+            )
+            if found is not None:
+                return replace(verify_backup(found), left_out=left_out)
     try:
         _atomic_write(destination, blob)
     except BackupError:
@@ -1273,6 +1279,26 @@ def verify_backup(path: Path) -> BackupInfo:
     return info
 
 
+def verify_archive_command(archive: Path) -> BackupInfo:
+    """Verify *archive* without restoring it; the CLI ``verify`` command's core.
+
+    A scheduled job and a restore drill both need to prove an archive is
+    readable without putting its documents anywhere. This is the same
+    :func:`verify_backup` a restore runs first, exposed as its own
+    operation rather than requiring a restore to a scratch directory to
+    get the proof.
+    """
+    # Under the archive-directory lock when the directory exists, so a
+    # concurrent prune cannot unlink the archive mid-read and fail a
+    # healthy verify as corrupt (the window verify_all_backups closes
+    # for its sweep). A missing directory keeps the unlocked read,
+    # which fails as not-readable exactly as before.
+    if archive.parent.is_dir():
+        with _archive_dir_lock(archive.parent):
+            return verify_backup(archive)
+    return verify_backup(archive)
+
+
 def _archive_stamp_instant(name: str) -> datetime | None:
     """The instant the stamped archive *name* names, or None when it names none.
 
@@ -1546,27 +1572,28 @@ def drill_restore(archive: Path, drill_dir: Path) -> list[Path]:
     what a retry did not write could drop an operator's files, so the
     refusal stays the answer for everything but the converged state.
     """
-    # Verify here, not in the restore: the comparison below needs the
-    # archive's member bytes, and the restore verifies again under its
-    # lock exactly as it did before this rerun existed.  The member pull
-    # holds the archive's directory lock: a prune of that directory
-    # (a concurrent ``write_backup``) unlinking the archive between the
-    # open and the last member read would otherwise fail a healthy drill
-    # as corrupt.  The restore re-verifies under the drill directory's
-    # locks, which do not include this one, recopying the lesson the file
-    # lock below already teaches: the destination lock never guarded the
-    # archive's own directory, and a prune there is a second writer.
+    # Verify here, once: the comparison below needs the archive's member
+    # bytes, and the restore reuses this verified pull instead of opening
+    # the archive a second time.  The pull holds the archive's directory
+    # lock: a prune of that directory (a concurrent ``write_backup``)
+    # unlinking the archive between the open and the last member read
+    # would otherwise fail a healthy drill as corrupt.  The restore runs
+    # under the drill directory's locks, which do not include this one:
+    # a second, unlocked verify there read the same prune window the
+    # first pull closed, failing a healthy drill as corrupt.
     if archive.parent.is_dir():
         with _archive_dir_lock(archive.parent):
-            _info, members = _verify_archive(archive)
+            info, members = _verify_archive(archive)
     else:
         # No directory to lock (the lock would create it): the read fails
         # as not-readable exactly as it did unlocked.
-        _info, members = _verify_archive(archive)
-    return _drill_into(archive, drill_dir, members)
+        info, members = _verify_archive(archive)
+    return _drill_into(archive, drill_dir, info, members)
 
 
-def _drill_into(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> list[Path]:
+def _drill_into(
+    archive: Path, drill_dir: Path, info: BackupInfo, members: dict[str, bytes]
+) -> list[Path]:
     """The emptiness/converged check and the restore it guards, under one lock.
 
     The check and the restore must hold ``_BACKUP_LOCK`` and the advisory
@@ -1585,10 +1612,12 @@ def _drill_into(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> li
     directly rather than re-taking them.
     """
     with _BACKUP_LOCK, _backup_file_lock(drill_dir):
-        return _drill_under_lock(archive, drill_dir, members)
+        return _drill_under_lock(archive, drill_dir, info, members)
 
 
-def _drill_under_lock(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> list[Path]:
+def _drill_under_lock(
+    archive: Path, drill_dir: Path, info: BackupInfo, members: dict[str, bytes]
+) -> list[Path]:
     if drill_dir.exists():
         if not drill_dir.is_dir():
             raise BackupError(
@@ -1619,7 +1648,7 @@ def _drill_under_lock(archive: Path, drill_dir: Path, members: dict[str, bytes])
             drill_dir.mkdir(parents=True)
         except OSError as exc:
             raise BackupError(f"cannot create drill directory {drill_dir}: {exc}") from exc
-    return _restore_backup(archive, drill_dir)
+    return _restore_backup(archive, drill_dir, info=info, members=members)
 
 
 def _is_converged_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
@@ -1674,7 +1703,14 @@ def restore_backup(archive: Path, db_dir: Path, *, force: bool = False) -> list[
         return _restore_backup(archive, db_dir, force=force)
 
 
-def _restore_backup(archive: Path, db_dir: Path, *, force: bool = False) -> list[Path]:
+def _restore_backup(
+    archive: Path,
+    db_dir: Path,
+    *,
+    force: bool = False,
+    info: BackupInfo | None = None,
+    members: dict[str, bytes] | None = None,
+) -> list[Path]:
     if db_dir.is_dir():
         for leftover in sorted(db_dir.glob(".restore-*")):
             if leftover.is_dir():
@@ -1684,7 +1720,18 @@ def _restore_backup(archive: Path, db_dir: Path, *, force: bool = False) -> list
                     "of the pre-restore documents. Inspect it, restore those files "
                     "by hand if needed, then remove it and retry"
                 )
-    info, members = _verify_archive(archive)
+    if members is None or info is None:
+        # Under the archive-directory lock (innermost, after the
+        # caller's destination locks -- the same order write_backup's
+        # prune uses): a concurrent prune unlinking the archive
+        # mid-read would otherwise fail a healthy restore as corrupt.
+        # Else: caller already verified this archive under its directory
+        # lock (drill_restore) and hands over its info and bytes.
+        if archive.parent.is_dir():
+            with _archive_dir_lock(archive.parent):
+                info, members = _verify_archive(archive)
+        else:
+            info, members = _verify_archive(archive)
     existing = {name: (db_dir / name) for name, _s, _d in info.members}
     for path in existing.values():
         if path.exists() and not path.is_file():
