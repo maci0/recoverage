@@ -131,7 +131,7 @@ help:
 		'  make web-dev            # vite dev server for web/ on 127.0.0.1:5173 (see CONTRIBUTING)' \
 		'  make regen-oxlint       # regenerate tools/oxlint/rikalabs-strict.json after a preset bump' \
 		'  make vendor-manifest    # regenerate tools/oxlint/anti-slop.manifest.json after a re-vendor' \
-		'  make shell-lint         # shellcheck over tools/*.sh (CI lint job)' \
+		'  make shell-lint         # shellcheck over tools/*.sh + action scripts (CI lint job)' \
 		'  make yaml-lint          # yamllint over .github/ (CI lint job)' \
 		'  make smoke              # boot the dashboard against a sample db and probe it' \
 		'  make smoke-fail         # the same probe against a corrupt db: must degrade, not lie' \
@@ -390,7 +390,7 @@ ensure-lint-tools:
 	fi
 
 shell-lint: ensure-lint-tools
-	shellcheck -x tools/*.sh
+	shellcheck -x tools/*.sh .github/actions/*/*.sh
 
 # No --list-files: that flag makes yamllint print the paths and exit, so the
 # gate passed on every workflow it was pointed at and linted none of them.

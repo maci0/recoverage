@@ -867,9 +867,10 @@ def _answer(config: WorkerConfig, name: str, body: bytes) -> Mapping[str, Any]:
                             ) from None
                         reply = op.run(config, staged, trusted)
                         validate()
-                        return reply
                     except CoverageInputError as exc:
                         raise ConflictError(str(exc)) from None
+                    else:
+                        return reply
             except RebrewOpsError as exc:
                 raise OpsError(str(exc), code=exc.code, status=exc.status) from None
         with worker_address_comments():

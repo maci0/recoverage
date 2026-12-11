@@ -277,10 +277,10 @@ allowed-confusables = ["×", "ſ"]
 #   than a style nit — the rebinding is what makes the two spellings read as
 #   one variable when the body narrows it — and the three sites it found were
 #   renamed to say which is the split element and which the narrowed one.
-#   PLC0207 (a split that makes more tokens than the code reads) is NOT among
-#   them: 34 sites in tests/test_fuzz.py discard every token but the first, so
-#   enabling it is a tree-wide mechanical edit for a perf nit, which belongs
-#   with the review that owns those call sites rather than in this config.
+#   PLC0207 (a split that makes more tokens than the code reads) joined them
+#   once the three `status.split()[0]` sites in tests/test_fuzz.py spelled
+#   `split(maxsplit=1)`; the other `split()[0]` sites split a status line
+#   that carries exactly one token, so the rule does not fire there.
 #   PLR0916, PLC1901, PLC2701, PLC2801, PLR1702, PLR1712, PLW0717, PLW3201
 #   are preview-only: selecting one is a no-op that reads as coverage, so they
 #   stay off rather than being written down as if they checked anything.
@@ -300,7 +300,7 @@ select = [
     "S321", "S323", "S324",
     "S601", "S602", "S604", "S605", "S606", "S609", "S610", "S611", "S612",
     "PLC0105", "PLC0131", "PLC0132",
-    "PLC0205", "PLC0206", "PLC0208", "PLC0414", "PLC1802",
+    "PLC0205", "PLC0206", "PLC0207", "PLC0208", "PLC0414", "PLC1802",
     "PLC2401", "PLC3002",
     "PLW0120", "PLW0127", "PLW0128", "PLW0129", "PLW0131", "PLW0133",
     "PLW0177", "PLW0211", "PLW0245", "PLW0406", "PLW0602", "PLW0604",
@@ -323,9 +323,10 @@ select = [
     # tryceratops: vanilla-raise, type-check-without-type-error, verbose
     # raise, useless try/except, logging the exception class instead of the
     # instance. TRY200 (reraise without cause) is B904, already covered by the
-    # B group; TRY300 (return in try) and TRY003 (long message in raise) are
-    # the two this tree does not pass yet.
-    "TRY002", "TRY004", "TRY201", "TRY203", "TRY400", "TRY401",
+    # B group; TRY003 (long message in raise) is the one this tree does
+    # not pass yet. TRY300 (return in try) joined once its three sites
+    # moved the return into the try's else arm.
+    "TRY002", "TRY004", "TRY201", "TRY203", "TRY300", "TRY400", "TRY401",
     # flake8-type-checking: the TYPE_CHECKING block is what keeps an
     # annotation-only import out of the request path, and these are the rules
     # that say when the block has stopped being one. TC005 finds a block
@@ -379,7 +380,7 @@ python-version = "3.15"
 extra-paths = ["src", "tests", "tools"]
 
 [tool.ty.src]
-include = ["src/recoverage", "tools", "tests/conftest.py", "tests/coverage_fixture.py", "tests/test_backup.py", "tests/test_clispec.py", "tests/test_concurrency.py", "tests/test_coverage_map_once.py", "tests/test_frontend_import_graph.py", "tests/test_import_graph.py", "tests/test_lint_html.py", "tests/test_opened_file_etag.py", "tests/test_ops.py", "tests/test_paths.py", "tests/test_target_files.py", "tests/test_documents.py"]
+include = ["src/recoverage", "tools", "tests/conftest.py", "tests/coverage_fixture.py", "tests/test_backup.py", "tests/test_clispec.py", "tests/test_concurrency.py", "tests/test_config.py", "tests/test_coverage_map_once.py", "tests/test_frontend_import_graph.py", "tests/test_import_graph.py", "tests/test_lint_html.py", "tests/test_opened_file_etag.py", "tests/test_ops.py", "tests/test_ops_serve.py", "tests/test_paths.py", "tests/test_release.py", "tests/test_serve_harness.py", "tests/test_target_files.py", "tests/test_documents.py"]
 
 [tool.ty.rules]
 unused-ignore-comment = "error"

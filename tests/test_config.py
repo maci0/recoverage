@@ -704,12 +704,14 @@ class TestConfigureSecurityValidatesLikeTheCli:
             {"cors_allowed_origins": ["localhost:5173"]},
         ],
     )
-    def test_refuses_values_no_client_could_use(self, kwargs: dict) -> None:
+    def test_refuses_values_no_client_could_use(self, kwargs: dict[str, object]) -> None:
         from recoverage import server
 
         expected = "auth_token" if "auth_token" in kwargs else "cors_allowed_origins"
         with pytest.raises(config.ConfigError, match=expected):
-            server.configure_security(**kwargs)
+            # The parametrized cases are the two signatures configure_security
+            # takes; spelling their union here would restate the function.
+            server.configure_security(**kwargs)  # type: ignore[arg-type]
 
     def test_stores_normalized_origins_and_a_usable_token(self) -> None:
         from recoverage import server

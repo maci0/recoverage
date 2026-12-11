@@ -1618,10 +1618,6 @@ def handle_potato() -> bytes | Any:
             Vary="Accept-Encoding",
         )
 
-        if etag:
-            response.set_header("ETag", etag)
-        return resp_body
-
     except CoverageTomlError:
         # A directory whose documents cannot be read is the same
         # db_unavailable condition render_potato's load guard reports as
@@ -1650,6 +1646,10 @@ def handle_potato() -> bytes | Any:
             body=_RENDER_ERROR_BODY,
             headers={"Content-Type": "text/html; charset=utf-8", "Cache-Control": CACHE_NO_STORE},
         )
+
+    if etag:
+        response.set_header("ETag", etag)
+    return resp_body
 
 
 #: The per-section descriptor table and the metadata blob every Potato render

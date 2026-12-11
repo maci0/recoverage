@@ -1293,12 +1293,13 @@ class _SSEStream:
         for _ in range(_SSE_QUEUE_MAX + 1):
             try:
                 self._queue.put_nowait(_SSE_STOP_FRAME)
-                return
             except queue.Full:
                 try:
                     self._queue.get_nowait()
                 except queue.Empty:
                     return
+            else:
+                return
 
     def _release(self) -> None:
         if self._released:

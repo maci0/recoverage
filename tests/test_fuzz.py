@@ -443,7 +443,7 @@ def _assert_envelope(payload: Any, status: str, path: str) -> None:
 
 
 def _assert_ok(status: str, headers: dict[str, str], body: bytes, path: str) -> Any:
-    code = int(status.split()[0])
+    code = int(status.split(maxsplit=1)[0])
     assert code < 500, f"{path}: handler crashed with {status}: {body[:400]!r}"
     assert code in _ALLOWED_STATUSES, f"{path}: unexpected status {status}"
     payload = _body_json(body, headers, path)
@@ -4245,7 +4245,7 @@ class TestCoverageDocumentContents:
     def _assert_response(
         self, status: str, headers: dict[str, str], body: bytes, path: str
     ) -> None:
-        code = int(status.split()[0])
+        code = int(status.split(maxsplit=1)[0])
         text = decode_body(body, headers).decode("utf-8", errors="replace")
         assert code != 500, f"{path}: handler crashed with {status}: {text[:300]!r}"
         assert code in (200, 404, 503), f"{path}: unexpected status {status}"
@@ -4890,7 +4890,7 @@ class TestProjectConfigDocument:
         _clear_derived_caches()
 
     def _assert_response(self, status: str, headers: dict[str, str], body: bytes, path: str) -> str:
-        code = int(status.split()[0])
+        code = int(status.split(maxsplit=1)[0])
         text = decode_body(body, headers).decode("utf-8", errors="replace")
         assert code != 500, f"{path}: handler crashed with {status}: {text[:300]!r}"
         assert code in _ALLOWED_STATUSES, f"{path}: unexpected status {status}"

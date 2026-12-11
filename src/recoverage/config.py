@@ -28,7 +28,7 @@ import os
 import re
 from collections.abc import Mapping, Sequence
 from ipaddress import IPv6Address, ip_address
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Final
 
 __all__ = [
@@ -798,7 +798,7 @@ def active_config(
     cors: bool,
     cors_origin: Sequence[str],
     token: str | None,
-    snapshots: Path | None,
+    snapshots: PurePath | None,
     log_level: int,
     max_connections: int,
     client_timeout: int,

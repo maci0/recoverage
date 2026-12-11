@@ -54,7 +54,7 @@ def _count(directory: Path) -> int:
 
 def load_functions(directory: Path) -> tuple[Any, ...]:
     """Functions the synthetic document carries."""
-    return _snapshot(directory).functions
+    return tuple(_snapshot(directory).functions)
 
 
 class TestBuildSampleDbRerun:

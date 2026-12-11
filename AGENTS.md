@@ -215,7 +215,7 @@ make lint                   # uv run --locked --extra dev python -m ruff check s
 make type-check             # uv run --locked --extra dev ty check (src/ + tools/ + the annotated test modules, strict)
 make format-check           # uv run --locked --extra dev python -m ruff format --check src/ tests/ tools/
 make format                 # uv run --locked --extra dev python -m ruff format (writes)
-make shell-lint             # shellcheck -x tools/*.sh (needs shellcheck on PATH)
+make shell-lint             # shellcheck -x tools/*.sh .github/actions/*/*.sh (needs shellcheck on PATH)
 make yaml-lint              # yamllint -c .yamllint.yaml .github/ (needs yamllint on PATH)
 make web-build              # bun install --frozen-lockfile && bun run build:web (the dashboard bundle)
 make web-dev                # bun install --frozen-lockfile && bun run dev:web (the frontend edit loop)
@@ -729,8 +729,9 @@ explicit upstream development only; it is never the default package source.
   setting and reported as stale. `tests/conftest.py`,
   `tests/coverage_fixture.py` and the test modules that build no fixture and
   passed the same settings on the day they joined
-  (`test_concurrency`, `test_frontend_import_graph`, `test_import_graph`,
-  `test_lint_html`, `test_paths`) are under the gate; the remaining test files
+  (`test_concurrency`, `test_config`, `test_frontend_import_graph`,
+  `test_import_graph`, `test_lint_html`, `test_ops_serve`, `test_paths`,
+  `test_release`, `test_serve_harness`) are under the gate; the remaining test files
   are outside it until their fixtures carry annotations, so a suppression added
   there belongs with the first ty run that covers it, and the existing
   `# type: ignore[...]` comments there are still the record of what needed

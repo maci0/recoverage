@@ -138,18 +138,14 @@ _UNTYPED_TEST_MODULES = {
     "test_api.py": "untyped WSGI request helpers and a read that cannot be narrowed",
     "test_coverage_input.py": "untyped retained input fixtures",
     "test_ops_retained.py": "untyped retained operation fixtures",
-    "test_ops_serve.py": "subprocess and HTTP helpers over the untyped retained fixtures",
     "test_build.py": "sdist and wheel helpers that hand back untyped values",
     "test_cli.py": "stub buffers passed where the stdlib declares a concrete buffer type",
-    "test_config.py": "a PurePosixPath handed to a reader declared to take a Path",
     "test_fuzz.py": "a campaign whose token lists and status arguments vary per surface",
     "test_lifecycle.py": "monkeypatched attributes on rebrew's modules, which carry no py.typed",
     "test_metrics.py": "hand-built log records and counter dicts standing in for the real ones",
     "test_perf.py": "counting stand-ins installed over module-level functions",
     "test_playwright.py": "playwright ships no py.typed, so every page object is Any",
     "test_potato.py": "direct writes into the private grid cache and unannotated helpers",
-    "test_release.py": "re.Match results indexed without the None arm",
-    "test_serve_harness.py": "a tools/ module imported off sys.path, whose return is Any",
     "test_server.py": "the largest module in the suite; its fixtures are not annotated yet",
     "test_supply_chain.py": "TOML and JSON documents read into bare dicts, which strict rejects",
 }
@@ -1283,15 +1279,20 @@ class TestToolchainPins:
         )
 
     def test_every_shell_script_declares_its_interpreter(self) -> None:
-        """Every tools/*.sh names the shell it is written for.
+        """Every shell script names the shell it is written for.
 
         shellcheck reports a script with neither a shebang nor a
         `# shellcheck shell=` directive as SC2148, which is what `make
-        shell-lint` runs. It is an optional host tool, so on a checkout
-        without it the only gate is the CI lint job, one push after the
-        edit; the suite is not optional and runs in the edit-test loop.
+        shell-lint` runs -- over tools/*.sh and the composite action's
+        script (`.github/actions/*/*.sh`), so the one script CI runs
+        before any checkout-side gate cannot escape the gate either.
+        It is an optional host tool, so on a checkout without it the only
+        gate is the CI lint job, one push after the edit; the suite is
+        not optional and runs in the edit-test loop.
         """
-        scripts = sorted((_ROOT / "tools").glob("*.sh"))
+        scripts = sorted((_ROOT / "tools").glob("*.sh")) + sorted(
+            (_ROOT / ".github" / "actions").glob("*/*.sh")
+        )
         assert scripts, "tools/*.sh is empty; the clone script is gone?"
         without = [p.name for p in scripts if not p.read_text(encoding="utf-8").startswith("#!")]
         assert not without, (

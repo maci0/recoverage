@@ -196,7 +196,9 @@ class TestShippedArtifactsNameTheVersion:
     def test_the_gate_fires_on_a_header_one_release_behind(self) -> None:
         """A guard nothing has seen fail is not known to work."""
         stale = '.TH RECOVERAGE 1 "2026-09-29" "recoverage 1.0.0" "User Commands"\n.SH NAME\n'
-        assert _TH_VERSION_RE.match(stale)["version"] == "1.0.0"
+        stale_match = _TH_VERSION_RE.match(stale)
+        assert stale_match is not None
+        assert stale_match["version"] == "1.0.0"
         assert _TH_VERSION_RE.match(".SH NAME\n") is None
 
 

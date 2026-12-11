@@ -359,7 +359,7 @@ def test_serve_exports_one_server_span_per_post_to_the_collector(tmp_path: Path)
     ]
     assert {r["service.name"] for r in resources} == {ops.OTEL_SERVICE_NAME}
     assert all(r["service.version"] == __version__ for r in resources)
-    by_name = {}
+    by_name: dict[str, list[dict[str, Any]]] = {}
     for span in collector.spans():
         by_name.setdefault(span["name"], []).append(span)
     assert sorted(by_name) == ["POST /recoverage.coverage_plan", "POST /unknown"]
