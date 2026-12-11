@@ -61,7 +61,28 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     return -1;
   }
   const relative = va - base;
-  return cells.findIndex((cell) => relative >= cell.start && relative < cell.end);
+  // Cells arrive sorted by start (rebrew's `dedupe_cell_rows` sorts, and the
+  // writer emits that order), so binary-search for the last cell starting at
+  // or before the address and check its end: O(log n) over a 40k-cell `.text`
+  // per jump, where the linear scan was O(n). The end stays exclusive, so a
+  // miss between cells or past the last end still matches nothing.
+  let lo = 0;
+  let hi = cells.length - 1;
+  let candidate = -1;
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const cell = cells[mid];
+    if (cell === undefined) break;
+    if (relative >= cell.start) {
+      candidate = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  if (candidate < 0) return -1;
+  const cell = cells[candidate];
+  return cell !== undefined && relative >= cell.start && relative < cell.end ? candidate : -1;
 }
 
 function bytesMissMessage(dll: OriginalBinary): string {

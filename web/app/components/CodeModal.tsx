@@ -64,18 +64,33 @@ export function CodeModal({
     if (dialog === null) {
       return;
     }
-    const focusable = [
-      ...dialog.querySelectorAll<HTMLElement>(
-        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    ].filter((element) => element.offsetParent !== null || element === document.activeElement);
-    if (focusable.length === 0) {
-      event.preventDefault();
-      return;
+    // The trap only needs the first and last visible controls. Reading
+    // `offsetParent` (a forced layout) on every match per Tab press bought
+    // the middle entries nothing reads; stop at both ends instead — a
+    // control that is neither end cannot change the wrap.
+    const candidates = dialog.querySelectorAll<HTMLElement>(
+      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+    );
+    const { activeElement } = document;
+    const isVisible = (element: HTMLElement): boolean =>
+      element.offsetParent !== null || element === activeElement;
+    let first: HTMLElement | undefined = undefined;
+    for (const element of candidates) {
+      if (isVisible(element)) {
+        first = element;
+        break;
+      }
     }
-    const [first] = focusable;
-    const last = focusable.at(-1);
+    let last: HTMLElement | undefined = undefined;
+    for (let index = candidates.length - 1; index >= 0; index -= 1) {
+      const element = candidates[index];
+      if (element !== undefined && isVisible(element)) {
+        last = element;
+        break;
+      }
+    }
     if (first === undefined || last === undefined) {
+      event.preventDefault();
       return;
     }
     const active = document.activeElement;
