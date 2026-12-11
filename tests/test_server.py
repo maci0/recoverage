@@ -10076,6 +10076,64 @@ class TestPruneDoesNotDeleteARefreshedSlot:
         assert len(list(root.glob("*" + suffix))) == 2
 
 
+class TestPruneKeepsExactlyTheFullSortSurvivors:
+    """The bounded heap in ``documents._prune`` keeps the newest slots.
+
+    ``_prune`` states its contract as an exact set: the newest
+    ``_CACHE_MAX_SLOTS`` slots by ``(mtime_ns, name)``, name breaking an
+    mtime tie so the survivor set does not depend on directory listing
+    order (``documents._prune``). A full sort is the scalar reference for
+    that set; the heap must agree with it on every lane -- including the
+    tie lane, where a candidate that merely equals the weakest kept slot
+    must not displace it, and the fewer-rows-than-cap lane, where nothing
+    is evicted. The two neighbouring classes pin the refreshed-slot race
+    and a bad clock; neither pins which slots survive. Planted fault:
+    comparing on mtime alone (``candidate[0] > kept[0][0]``) keeps the
+    first-seen name of a tied tick and drops the stronger name the
+    reference keeps, failing the tie cases here.
+    """
+
+    def test_prune_keeps_the_newest_slots_by_mtime_then_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Seeded by a fixed stream so the cases are the same on every run;
+        # the reference is recomputed from the stamps actually written,
+        # not from the stream, so a filesystem that rounds a stamp is
+        # still judged against the stamps on disk.
+        import random
+
+        from recoverage import documents
+
+        rnd = random.Random(20261211)
+        base_ns = 1_700_000_000_000_000_000
+        suffix = documents._SLOT_SUFFIX
+        slot_len = documents._SLOT_HEX_CHARS + len(suffix)
+        for trial in range(40):
+            cap = rnd.choice([1, 2, 3, 5])
+            count = rnd.randint(0, 2 * cap + 3)
+            root = tmp_path / f"prune-{trial}"
+            root.mkdir()
+            for _ in range(count):
+                name = f"{rnd.getrandbits(256):0{documents._SLOT_HEX_CHARS}x}{suffix}"
+                if len(name) != slot_len or (root / name).exists():
+                    continue
+                slot = root / name
+                slot.write_text("{}")
+                # Ties are the point: most stamps share one of a handful
+                # of ticks, so the name tie-break decides the survivors.
+                stamp_ns = base_ns + rnd.choice([0, 0, 1, 2, 10]) * 1_000_000
+                os.utime(slot, ns=(stamp_ns, stamp_ns))
+            ranked = sorted((slot.stat().st_mtime_ns, slot.name) for slot in root.iterdir())
+            want = {name for _, name in ranked[-cap:]} if cap else set()
+            monkeypatch.setattr(documents, "_CACHE_MAX_SLOTS", cap)
+            documents._prune(root)
+            got = {slot.name for slot in root.iterdir()}
+            assert got == want, (
+                f"trial {trial} (cap={cap}): prune survivors differ from the "
+                f"full-sort reference: kept={sorted(got)}, want={sorted(want)}"
+            )
+
+
 class TestPruneToleratesAClockNoFloatCanHold:
     """``math.isfinite`` raises before it can answer on a huge clock.
 
