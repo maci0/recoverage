@@ -74,6 +74,19 @@ _VALIDATED_LOCK = threading.Lock()
 #: re-walks (or raises) exactly as before.
 _CACHED_ROOT: tuple[str, Path, int, int, int, int] | None = None
 
+#: The resolved portable override for the raw value it was resolved from:
+#: ``(raw, resolved)``.  ``Path.resolve`` walks and stats every ancestor (and,
+#: on a path through a symlink, re-reads the link), and ``coverage_source``
+#: runs on every request thread, so a portable deployment paid that walk per
+#: request to resolve the one string the environment names.  The entry is
+#: replaced whole when the raw value differs, so a changed
+#: ``RECOVERAGE_SNAPSHOTS`` re-resolves exactly once and a symlink retargeted
+#: to a new directory under the same spelling is -- like the live root above,
+#: whose validity is its config stat -- not re-read per request.  Keyed on the
+#: raw string rather than on a stat: the override is a directory the operator
+#: names, and its contents are versioned by their own digests downstream.
+_CACHED_OVERRIDE: tuple[Path, Path] | None = None
+
 
 def coverage_source() -> Path:
     """Use the containing project by default; offline snapshots require an override.
@@ -81,13 +94,18 @@ def coverage_source() -> Path:
     A running op's explicit project wins over both: it names the project it
     answers for, and an environment setting cannot redirect that call.
     """
-    global _VALIDATED, _CACHED_ROOT
+    global _VALIDATED, _CACHED_ROOT, _CACHED_OVERRIDE
     named = current_project_override()
     if named is not None:
         return named
     override = config.snapshot_override()
     if override is not None:
-        return override.resolve()
+        cached_override = _CACHED_OVERRIDE
+        if cached_override is not None and cached_override[0] == override:
+            return cached_override[1]
+        resolved = override.resolve()
+        _CACHED_OVERRIDE = (override, resolved)
+        return resolved
     cwd = str(Path.cwd())
     cached = _CACHED_ROOT
     if cached is not None and cached[0] == cwd:

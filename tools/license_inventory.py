@@ -42,6 +42,7 @@ stdout and exits non-zero naming every license it refuses.
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import NamedTuple
 lazy import sys
@@ -240,6 +241,12 @@ def _license_of(dist: Distribution) -> str:
     return ""
 
 
+#: The separators a compound SPDX expression joins ids with: grouping
+#: parentheses and the two operators, each with the whitespace around it, so
+#: one compiled split replaces two whole-string replacements per expression.
+_LEAF_SPLIT = re.compile(r"\s*(?:\(|\)|\bAND\b|\bOR\b)\s*")
+
+
 def _leaves(expression: str) -> set[str]:
     """The license ids a compound SPDX expression names.
 
@@ -249,9 +256,7 @@ def _leaves(expression: str) -> set[str]:
     hold, which is the refusing answer.
     """
     return {
-        part.strip()
-        for part in expression.replace("(", " ").replace(")", " ").split()
-        if part.strip() not in {"AND", "OR"}
+        part for part in _LEAF_SPLIT.split(expression.strip()) if part and part not in {"AND", "OR"}
     }
 
 

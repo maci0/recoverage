@@ -1140,6 +1140,11 @@ class TestProcessGrowthIsBounded:
         inserted into it, for the message to name.
         """
         growing: dict[str, str] = {}
+        # One compiled subscript pattern per name, built once for the whole
+        # walk rather than re-compiled per container: `re.search` caches
+        # internally, but the f-string pattern construction ran per
+        # container per test-file import of this class.
+        subscript_patterns: dict[str, re.Pattern[str]] = {}
         for module in self._modules():
             source = self._source(module)
             if not source:
@@ -1154,9 +1159,13 @@ class TestProcessGrowthIsBounded:
                 # `NAME[key] = value` inserts into NAME; `NAME[a][b] = c`
                 # inserts into NAME's VALUES, so only a plain subscript whose
                 # contents close on the first bracket counts.
-                if re.search(
-                    rf"^[ \t]*{re.escape(name)}\[[^\]\n]*\]\s*=(?!=)", source, re.MULTILINE
-                ):
+                pattern = subscript_patterns.get(name)
+                if pattern is None:
+                    pattern = re.compile(
+                        rf"^[ \t]*{re.escape(name)}\[[^\]\n]*\]\s*=(?!=)", re.MULTILINE
+                    )
+                    subscript_patterns[name] = pattern
+                if pattern.search(source):
                     growing[qualified] = source
         return growing
 
