@@ -505,7 +505,16 @@ def _disassemble_slice(
     it loaded beside the stamp it keyed on, and a rebuild racing between the
     two can no longer file new bytes under the old key (or vice versa).
     """
-    if file_offset < 0 or size < 0 or va < 0 or va >= 2**64 or va + size > 2**64:
+    if (
+        type(file_offset) is not int
+        or type(size) is not int
+        or type(va) is not int
+        or file_offset < 0
+        or size < 0
+        or va < 0
+        or va >= 2**64
+        or va + size > 2**64
+    ):
         # A negative offset or length is a negative-index slice, and a negative
         # index counts back from the END of the buffer: `data[-10:-5]` is five
         # bytes near the tail of the binary, so a hand-edited document carrying
@@ -534,6 +543,18 @@ def _disassemble_slice(
         # through at ``size == 0``, where capstone still takes that start as
         # a ``uint64_t`` (wrapping it to 0) and the empty decode renders as a
         # truthy "(no instructions)" under an address no image names.
+        #
+        # ``type(x) is int`` first, for the same reason: a float VA/size/offset
+        # is not a slice this decoder can name -- ``va + size`` and the length
+        # check pass for 4096.7, the slice itself raises TypeError for a float
+        # size, and capstone raises ArgumentError for a float VA, each a 500
+        # where this function's contract is the "" refusal -- and ``bool`` is
+        # an ``int`` subclass, so ``True`` would otherwise decode one byte at
+        # address 1 instead of refusing.  Potato already gates its three
+        # document columns with ``type(x) is int``; the API parses ints; a
+        # fourth caller reaching here with either spelling gets the refusal
+        # rather than a decode of a truncated value (4096.9 must not silently
+        # become 4096).
         return ""
 
     code_bytes = target_data[file_offset : file_offset + size]
@@ -562,7 +583,19 @@ def _disassemble_slice(
     address_limit = 1 << 64
     for insn in md.disasm(code_bytes, va):
         address = insn.address
-        spelled = f"0x{address:08x}" if 0 <= address < address_limit else hex_addr(address)
+        # ``type(address) is int`` guards the fast arm: ``0 <= nan`` is False
+        # so a NaN falls to ``hex_addr`` (whose ``:08x`` format raises on a
+        # float), ``0 <= inf < limit`` is False likewise, and ``-inf`` takes
+        # hex_addr's masking arm into ``&`` and raises TypeError there.
+        # Routing the range test through the type keeps every non-int on the
+        # helper, whose negative/over-wide int arms spell what the format
+        # spec would not; a non-int address still raises there, loudly,
+        # rather than rendering a truncated spelling.
+        spelled = (
+            f"0x{address:08x}"
+            if type(address) is int and 0 <= address < address_limit
+            else hex_addr(address)
+        )
         append(f"{spelled}  {insn.mnemonic:8s} {insn.op_str}")
 
     return "\n".join(asm_lines) if asm_lines else "  (no instructions)"

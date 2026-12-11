@@ -1627,6 +1627,44 @@ class TestDisassemblyBandsAreOneThread:
         assert disasm._disassemble_slice(2**64 - 1, 1, 0, data) != ""
         assert disasm._disassemble_slice(2**64 - 1, 2, 0, data) == ""
 
+    def test_a_float_or_bool_slice_is_refused_not_truncated_or_raised(self) -> None:
+        """A non-int VA/size/offset answers ``""``, never a truncated decode.
+
+        ``va + size`` and the length check pass for ``4096.7``, the slice
+        raises ``TypeError`` for a float size/offset, and capstone raises
+        ``ArgumentError`` for a float VA -- each a 500 where the slice
+        function's contract is the ``""`` refusal its negative and
+        over-the-top arms already return.  ``bool`` is an ``int`` subclass,
+        so ``True`` decoded one byte at address 1 rather than refusing.
+        Truncating with ``int()`` would be worse: ``4096.9`` silently
+        becoming the decode of ``4096`` is a plausible-looking answer to
+        bytes nobody asked for.
+        """
+        from recoverage import disasm
+
+        data = b"\x90" * 8
+        for va, size, offset in (
+            (4096.7, 4, 0),
+            (4096.9, 4, 0),
+            (float("nan"), 4, 0),
+            (float("inf"), 4, 0),
+            (0x1000, 4.9, 0),
+            (0x1000, float("nan"), 0),
+            (0x1000, 4, 0.9),
+            (True, 4, 0),
+            (0x1000, True, 0),
+            (0x1000, 4, True),
+        ):
+            assert disasm._disassemble_slice(va, size, offset, data) == "", (
+                va,
+                size,
+                offset,
+            )
+        # The genuine int neighbours still decode: the refusal is the type,
+        # not a widened range.
+        assert disasm._disassemble_slice(0x1000, 4, 0, data) != ""
+        assert disasm._disassemble_slice(2**64 - 1, 1, 0, data) != ""
+
     def test_threaded_handles_decode_each_band_like_the_inline_ones(self) -> None:
         """Every band on its own thread decodes byte-identically to inline.
 
