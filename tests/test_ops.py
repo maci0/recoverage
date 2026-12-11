@@ -1076,3 +1076,67 @@ class TestTwoDirectoryLockOrder:
         restore_order = taken[:2]
         assert write_order[0] == restore_order[0]
         assert sorted(write_order) == write_order
+
+    def test_write_backup_and_verify_sweep_do_not_deadlock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The archive thread lock is innermost, never taken before a flock.
+
+        write_backup holds both directories flocks for the whole write and
+        takes the archive-directory lock inside; verify_all_backups takes
+        that same lock standalone. With the thread lock acquired first, a
+        verifier queued behind a writer held the thread lock and waited on
+        the writers flock while the writer waited on the thread lock: a
+        same-process deadlock neither timeout reaches. The writer is held
+        inside its member read (flocks held, thread lock not yet taken)
+        while the verifier starts, so the verifier queues first.
+        """
+        import threading
+
+        from recoverage import backup
+
+        db = build_synthetic_coverage(tmp_path / "db").parent
+        arch_dir = tmp_path / "arch"
+        arch_dir.mkdir()
+        backup.write_backup(db, arch_dir)
+
+        entered, release = threading.Event(), threading.Event()
+        real_members = backup._members
+
+        def slow_members(directory: Path) -> Any:
+            members = real_members(directory)
+            entered.set()
+            release.wait(timeout=30)
+            return members
+
+        monkeypatch.setattr(backup, "_members", slow_members)
+        outcomes: dict[str, object] = {}
+
+        def run(label: str, fn: Any) -> None:
+            try:
+                outcomes[label] = fn()
+            except BaseException as exc:
+                outcomes[label] = exc
+
+        writer = threading.Thread(
+            target=run,
+            args=("write", lambda: backup.write_backup(db, arch_dir)),
+            name="writer",
+            daemon=True,
+        )
+        verifier = threading.Thread(
+            target=run,
+            args=("verify", lambda: backup.verify_all_backups(arch_dir)),
+            name="verifier",
+            daemon=True,
+        )
+        writer.start()
+        assert entered.wait(timeout=10), "writer never reached its member read"
+        verifier.start()
+        release.set()
+        writer.join(timeout=15)
+        verifier.join(timeout=15)
+        assert not writer.is_alive(), "write_backup deadlocked against the verify sweep"
+        assert not verifier.is_alive(), "verify sweep deadlocked against write_backup"
+        assert not isinstance(outcomes["write"], BaseException), outcomes["write"]
+        assert not isinstance(outcomes["verify"], BaseException), outcomes["verify"]

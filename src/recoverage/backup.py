@@ -341,14 +341,18 @@ def _archive_dir_lock(archive_dir: Path) -> Generator[None]:
                 del depths[key]
         return
     # Flock before the threading lock, always: ``restore_backup`` and
-    # ``write_backup`` reach this lock already holding the directory's
-    # flock (taken by ``_backup_file_locks`` in resolved-path order), so
-    # the flock-first order they imply is the only one that cannot invert
-    # against a free-standing verify taking both halves here -- with the
-    # threading lock first, that verify holds it while blocking on the
-    # flock the restore holds, and the restore blocks on the threading
-    # lock the verify holds: a two-lock deadlock. The threading lock is
-    # taken nowhere else, so making it innermost here orders every path.
+    # ``write_backup`` reach this lock already holding ``_BACKUP_LOCK``
+    # and both directories' flocks (taken by ``_backup_file_locks`` in
+    # resolved-path order) while the prune / read-back inside takes this
+    # lock, so the flock-first order they imply is the only one that
+    # cannot invert against a free-standing verify taking both halves
+    # here -- with the threading lock first, that verify holds it while
+    # blocking on the flock the restore holds, and the restore blocks on
+    # the threading lock the verify holds: a same-process two-lock
+    # deadlock. The threading lock is taken nowhere else, so acquiring
+    # the flock first makes it innermost -- the last lock taken on every
+    # path -- which orders every path.
+
     with _backup_file_lock(archive_dir), _ARCHIVE_DIR_LOCK:
         depths[key] = depths.get(key, 0) + 1
         try:
