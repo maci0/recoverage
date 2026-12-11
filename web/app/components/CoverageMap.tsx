@@ -203,6 +203,27 @@ export function CoverageMap({
     return hit;
   }, [matchedFns, pack]);
 
+  // First cell per function name, built once per pack. The paint's
+  // `activeFn` arm outlined the FIRST cell whose `functions[0]` equalled the
+  // open function by scanning `fns` from 0 on every repaint (hover, cursor,
+  // click) while no cell was selected — O(n) per frame for a function that
+  // sits near the end of a 40k-cell section, re-asked on every paint. One
+  // `Map` per pack answers it in one lookup; the first occurrence wins, which
+  // is exactly the index the scan broke on, so the outline lands on the same
+  // cell. Cells with no function (`""`) file under `""`, never read back:
+  // `activeFn` is null when no function is open, and `""` is not a function
+  // key `useSelection` hands over.
+  const firstCellOf = useMemo(() => {
+    const first = new Map<string | number, number>();
+    for (let i = 0; i < pack.n; i += 1) {
+      const name = pack.fns[i] ?? "";
+      if (!first.has(name)) {
+        first.set(name, i);
+      }
+    }
+    return first;
+  }, [pack]);
+
   /** How many blocks the lattice is still showing at full strength.
    *
    * A filter or a search that leaves nothing lit painted an empty map that read as
@@ -348,7 +369,7 @@ export function CoverageMap({
       state.marks = MARK_CLASS.map((mark) => markPattern(ctx, mark, mark === "mark-rule" ? muted : ink));
     }
     const { cell } = geo;
-    const { states, fns, n } = pack;
+    const { states, n } = pack;
     const { pCell, pX, pY, pW, parts } = geo;
     // `dimmed` is the one answer `isDimmed` gave for this filter and search.
     // Reading it here keeps the paint and the caption on that one pass.
@@ -404,11 +425,12 @@ export function CoverageMap({
     if (selectedIndex !== null && selectedIndex >= 0 && selectedIndex < n) {
       stroke(selectedIndex, false);
     } else if (activeFn !== null) {
-      for (let i = 0; i < n; i += 1) {
-        if (fns[i] === activeFn) {
-          stroke(i, false);
-          break;
-        }
+      // The first cell naming the open function, from the per-pack index
+      // above: the same cell the scan-from-0 broke on, without re-walking
+      // the section on every repaint.
+      const first = firstCellOf.get(activeFn);
+      if (first !== undefined) {
+        stroke(first, false);
       }
     }
     if (
@@ -419,7 +441,7 @@ export function CoverageMap({
     ) {
       stroke(state.focus, true);
     }
-  }, [activeFn, dimmed, geometry, pack, selectedIndex]);
+  }, [activeFn, dimmed, firstCellOf, geometry, pack, selectedIndex]);
 
   // Rebuild the state on section change, then paint on every input change.
   //
