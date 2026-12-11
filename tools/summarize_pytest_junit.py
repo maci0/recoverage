@@ -148,13 +148,20 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     # covers: the loops below only walk suite children, so a stray case
     # was silently dropped while the suite reconciled clean. Refuse a
     # report carrying cases the verdict never counted, the same way a
-    # short report is refused: fewer results than cases present.
-    in_suites = {id(case) for suite in suites for case in suite.iter("testcase")}
-    stray = sum(1 for case in root.iter("testcase") if id(case) not in in_suites)
-    if stray:
-        return _refusal(
-            path, f"{stray} testcase element(s) outside any testsuite; not counted"
-        ), True
+    # short report is refused: fewer results than cases present. The
+    # count itself is taken after the case loop below (``case_count``):
+    # the refusal precedence is unchanged because it still precedes the
+    # nameless/duplicate checks, and when the suites are top-level
+    # (pytest's shape: the root, or root's direct children, whose
+    # subtrees are disjoint) the stray count is the root's testcase
+    # total minus the loop's -- one counting walk, no per-case identity
+    # set held beside the tree. A suite nested inside another takes the
+    # identity-set form, whose distinct count the subtraction cannot name.
+    child_ids = {id(child) for child in root}
+    top_level = root.tag == "testsuite" or all(id(suite) in child_ids for suite in suites)
+    in_suites: set[int] | None = None
+    if not top_level:
+        in_suites = {id(case) for suite in suites for case in suite.iter("testcase")}
     # One walk over the cases collects every fact the verdict and the
     # rendering read, instead of re-walking the tree per fact (identity,
     # duration, element counts, skip reasons, slowest list). The refusal
@@ -241,6 +248,14 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
                     skipped_lines.append(
                         f"  skipped: {display}: {raw_message or '(no reason recorded)'}"
                     )
+    if in_suites is not None:
+        stray = sum(1 for case in root.iter("testcase") if id(case) not in in_suites)
+    else:
+        stray = sum(1 for _case in root.iter("testcase")) - case_count
+    if stray:
+        return _refusal(
+            path, f"{stray} testcase element(s) outside any testsuite; not counted"
+        ), True
     if nameless:
         return _refusal(path, "a testcase carries no classname or name"), True
     if duplicates:
