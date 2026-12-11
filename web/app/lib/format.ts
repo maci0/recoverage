@@ -635,6 +635,8 @@ export function isolate(documentText: string): string {
   return `${FSI}${documentText}${PDI}`;
 }
 
+const HEX_DIGITS = /^[0-9a-fA-F]+$/u;
+
 /** VAs cross the API boundary as hex strings ("0x10001000") or plain numbers
  * (/functions/<va> emits a decimal number). Parse only strings as hex: routing
  * a number through parseInt(x, 16) reads its decimal digits as base-16.
@@ -668,7 +670,7 @@ export function toVa(raw: string | number): number {
     body = text.slice(1);
   }
   const digitsText = body.startsWith("0x") || body.startsWith("0X") ? body.slice(2) : body;
-  if (digitsText === "" || !/^[0-9a-fA-F]+$/u.test(digitsText)) {
+  if (digitsText === "" || !HEX_DIGITS.test(digitsText)) {
     return Number.NaN;
   }
   const value = Number.parseInt(digitsText, 16);

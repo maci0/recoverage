@@ -140,11 +140,11 @@ _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 #: concurrent ops naming different projects evict each other on every call:
 #: each load re-parses the whole directory and the memo its caller was keyed
 #: on never hits again (proven: 469 of 480 alternating reads re-parsed).
-#: Holding this lock across ``load_all``/``unreadable``/``refused`` makes the
+#: Holding this lock across ``snapshot_set``/``refused`` makes the
 #: eviction pay once per project switch instead of once per request, and the
-#: three readers answer from one load instead of straddling an eviction.
+#: readers answer from one load instead of straddling an eviction.
 #: The live path keys its own per-project cache in rebrew and is unaffected:
-#: ``load_all`` returns the cached view there without re-parsing, so the lock
+#: the read returns the cached view there without re-parsing, so the lock
 #: is held only across a stat-and-poll, never across a build.  This lock is
 #: the outermost acquisition in an op; nothing it guards acquires it back.
 _SNAPSHOT_LOCK = threading.Lock()
@@ -484,19 +484,21 @@ def _resolve_target(root: Path, sha256: str) -> str:
 
 def _target_snapshot(root: Path, target: str) -> Any:
     """Load one target, or refuse with the reason it is missing."""
-    from recoverage.documents import load_all, refused, relative_text, unreadable
+    from recoverage.documents import refused, relative_text, snapshot_set
 
     # Inside an op the request's project is authoritative: RECOVERAGE_SNAPSHOTS
     # selects the dashboard's portable exports, not this call's project.
-    # _SNAPSHOT_LOCK serializes the three reads that share documents' one
+    # _SNAPSHOT_LOCK serializes the reads that share documents' one
     # directory slot (see its definition): without it two concurrent ops for
-    # different projects evict each other between load_all and unreadable,
-    # and every alternating call re-parses both directories.
+    # different projects evict each other between reads, and every
+    # alternating call re-parses both directories.  One snapshot_set read
+    # returns snapshots and failures from one load, so the second read's
+    # _project_view poll (the live config + input fingerprint walk) and
+    # _stat_key glob are not paid again per op.
     with _SNAPSHOT_LOCK:
         try:
             with project_override(root):
-                snapshots = load_all(root)
-                failures = unreadable(root)
+                snapshots, failures, _versions = snapshot_set(root)
         except CoverageTomlError as exc:
             raise OpsError(
                 f"cannot read coverage for project_dir: {relative_text(str(exc), root)}",

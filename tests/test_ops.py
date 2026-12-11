@@ -67,8 +67,7 @@ def _project(
 def _load(root: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Make the project's live view the document set just written."""
     snapshots = documents.load_all(coverage_dir(root))
-    monkeypatch.setattr(documents, "load_all", lambda _source: snapshots)
-    monkeypatch.setattr(documents, "unreadable", lambda _source: ())
+    monkeypatch.setattr(documents, "snapshot_set", lambda _source: (snapshots, (), ()))
     monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
     return root
 
@@ -273,15 +272,16 @@ class TestTargetResolution:
         assert "sha256" in body["detail"]
 
     def test_missing_document(self, project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(documents, "load_all", lambda _source: {})
+        monkeypatch.setattr(documents, "snapshot_set", lambda _source: ({}, (), ()))
         body = _refusal(_gate(project))
         assert body["error"] == "coverage-not-found"
         assert body["status"] == 404
 
     def test_unreadable_document(self, project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.setattr(documents, "load_all", lambda _source: {})
         monkeypatch.setattr(
-            documents, "unreadable", lambda _source: (("coverage-FAKEDLL.toml", PROJECT, "bad"),)
+            documents,
+            "snapshot_set",
+            lambda _source: ({}, (("coverage-FAKEDLL.toml", PROJECT, "bad"),), ()),
         )
         body = _refusal(_gate(project))
         assert body["error"] == "engine-error"
@@ -292,9 +292,10 @@ class TestTargetResolution:
         self, project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A 5xx refusal raises no exception the worker logs, so dispatch names it once."""
-        monkeypatch.setattr(documents, "load_all", lambda _source: {})
         monkeypatch.setattr(
-            documents, "unreadable", lambda _source: (("coverage-FAKEDLL.toml", PROJECT, "bad"),)
+            documents,
+            "snapshot_set",
+            lambda _source: ({}, (("coverage-FAKEDLL.toml", PROJECT, "bad"),), ()),
         )
         with caplog.at_level("ERROR", logger="recoverage"):
             detail = _refusal(_gate(project))["detail"]
@@ -546,12 +547,12 @@ class TestProjectOverride:
         original = documents.load_all
         snapshots = original(coverage_dir(project))
 
-        def fake_load_all(source: Path) -> Mapping[str, Any]:
+        def fake_snapshot_set(source: Path) -> tuple[Mapping[str, Any], Any, Any]:
             seen.append(source)
-            return snapshots
+            return snapshots, (), ()
 
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(exported))
-        monkeypatch.setattr(documents, "load_all", fake_load_all)
+        monkeypatch.setattr(documents, "snapshot_set", fake_snapshot_set)
         reply = _reply(_gate(project, min_coverage=0))
         assert reply["passed"] is True
         assert seen == [project.resolve()]

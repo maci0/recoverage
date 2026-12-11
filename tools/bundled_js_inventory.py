@@ -40,6 +40,12 @@ lazy import json
 lazy import os
 lazy import sys
 
+_COMMENT_LINE = re.compile(r"^\s*//.*$", flags=re.MULTILINE)
+_TRAILING_COMMA = re.compile(r",(\s*[}\]])")
+_INTEGRITY = re.compile(r"sha\d{3}-.+")
+_VERSION_LINE = re.compile(r'^__version__ = "([^"]+)"', flags=re.MULTILINE)
+_SPDX_BAD = re.compile(r"[^A-Za-z0-9.-]")
+
 REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 PACKAGE_JSON = REPO_ROOT / "package.json"
 BUN_LOCK = REPO_ROOT / "bun.lock"
@@ -169,8 +175,8 @@ def _bun_lock() -> dict[str, Any]:
     the parser. Strip both, which is all the file ever carries.
     """
     text = BUN_LOCK.read_text(encoding="utf-8")
-    text = re.sub(r"^\s*//.*$", "", text, flags=re.MULTILINE)
-    text = re.sub(r",(\s*[}\]])", r"\1", text)
+    text = _COMMENT_LINE.sub("", text)
+    text = _TRAILING_COMMA.sub(r"\1", text)
     return _as_object(json.loads(text), BUN_LOCK)
 
 
@@ -189,7 +195,7 @@ def resolve() -> list[tuple[Shipped, str, str]]:
         if locked is None:
             raise InventoryError(f"{entry.package} is declared but bun.lock does not resolve it")
         digest = locked[-1]
-        if not (isinstance(digest, str) and re.fullmatch(r"sha\d{3}-.+", digest)):
+        if not (isinstance(digest, str) and _INTEGRITY.fullmatch(digest)):
             raise InventoryError(
                 f"{entry.package} resolves without an integrity digest; run `bun install` "
                 "so the lock records the tarball hash"
@@ -304,11 +310,7 @@ def created() -> str:
 
 def _version() -> str:
     """The version this build is, read off the one place it is written."""
-    match = re.search(
-        r'^__version__ = "([^"]+)"',
-        PACKAGE_INIT.read_text(encoding="utf-8"),
-        flags=re.MULTILINE,
-    )
+    match = _VERSION_LINE.search(PACKAGE_INIT.read_text(encoding="utf-8"))
     if match is None:
         raise InventoryError(f"{PACKAGE_INIT.name} declares no __version__")
     return match.group(1)
@@ -370,7 +372,7 @@ def spdx_document(rows: list[tuple[Shipped, str, str]]) -> dict[str, Any]:
 
 def _spdx_id(package: str) -> str:
     """An SPDXRef element id, whose alphabet is `[A-Za-z0-9.-]+`."""
-    return re.sub(r"[^A-Za-z0-9.-]", "-", package)
+    return _SPDX_BAD.sub("-", package)
 
 
 def main(argv: list[str] | None = None) -> int:
