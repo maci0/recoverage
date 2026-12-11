@@ -3752,7 +3752,7 @@ def _names_served_etag(raw: str, etag: str) -> bool:
     """
     for item in raw.split(","):
         candidate = item.strip()
-        if candidate == "*" or candidate == etag:
+        if candidate in ("*", etag):
             return True
         if candidate.startswith("W/") and candidate[2:].strip() == etag:
             return True

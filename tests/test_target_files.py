@@ -252,7 +252,7 @@ class TestTargetFileRoutes:
         # binary (a fallback would be a 200 with one of those bytes).
         assert status.startswith("404"), (binary, status)
         assert json.loads(decode_body(body, headers))["code"] == "not_found"
-        assert body != b"secret" and body != b"game binary"
+        assert body not in {b"secret", b"game binary"}
 
     @pytest.mark.parametrize(
         "source_root", ["/reversed/\x00bad", "/reversed/loop", "../outside", "C:/outside"]

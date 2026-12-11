@@ -148,7 +148,7 @@ def _shared_snapshot() -> CoverageSnapshot:
 def _have_html5_tidy() -> bool:
     """HTML Tidy 5 understands <main>; Apple's 2006 tidy does not."""
     try:
-        proc = subprocess.run(["tidy", "-version"], capture_output=True, timeout=5)
+        proc = subprocess.run(["tidy", "-version"], capture_output=True, timeout=5, check=False)
     except FileNotFoundError, subprocess.TimeoutExpired:
         return False
     text = b"".join((proc.stdout, proc.stderr)).decode("utf-8", "replace").lower()
@@ -166,6 +166,7 @@ def _test_tidy(html: str) -> tuple[bool | None, str]:
             input=html.encode("utf-8"),
             capture_output=True,
             timeout=30,
+            check=False,
         )
     except FileNotFoundError:
         return None, "tidy not installed"

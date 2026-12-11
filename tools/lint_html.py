@@ -121,7 +121,7 @@ def run_vnu(args: list[str], paths: list[str | Path]) -> int:
     cmd = ["java", "-jar", str(VNU_JAR), *args, *(str(p) for p in paths)]
     print(f"vnu: {' '.join(cmd)}")
     try:
-        return subprocess.run(cmd, timeout=VNU_TIMEOUT_SECONDS).returncode
+        return subprocess.run(cmd, timeout=VNU_TIMEOUT_SECONDS, check=False).returncode
     except subprocess.TimeoutExpired:
         print(
             f"vnu did not finish within {VNU_TIMEOUT_SECONDS:.0f}s and was killed; "

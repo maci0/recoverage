@@ -97,11 +97,11 @@ def json_depth_exceeds(raw: bytes) -> bool:
     depth = 0
     for match in _JSON_STRING_RE.finditer(raw):
         token = match.group()
-        if token == b"{" or token == b"[":
+        if token in {b"{", b"["}:
             depth += 1
             if depth > MAX_JSON_DEPTH:
                 return True
-        elif (token == b"}" or token == b"]") and depth:
+        elif (token in {b"}", b"]"}) and depth:
             depth -= 1
     return False
 

@@ -10,10 +10,10 @@ import json
 import logging
 import pkgutil
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import AbstractContextManager as ContextManager
 from types import ModuleType
-from typing import ClassVar
+from typing import ClassVar, cast
 from unittest.mock import patch
 
 import pytest
@@ -24,7 +24,7 @@ from recoverage import clock, metrics, server
 
 
 @pytest.fixture(autouse=True)
-def _reset_counters() -> None:
+def _reset_counters() -> Generator[None]:
     """Zero the RED registry around every test in this module.
 
     ``RequestStats.reset`` deliberately leaves the ``in_flight`` GAUGE alone
@@ -90,7 +90,7 @@ def _one_slow_request(
 
 
 @contextlib.contextmanager
-def _swap_route(rule: str, wrapper: Callable[[Callable], object]) -> Iterator[None]:
+def _swap_route(rule: str, wrapper: Callable[[Callable], object]) -> Generator[None]:
     for route in server.app.routes:
         if route.rule == rule and "GET" in route.method:
             break
@@ -179,7 +179,7 @@ class TestRequestId:
             wsgi_get("/api/health", headers={"X-Request-ID": "trace-me"})
         errors = [r for r in caplog.records if r.levelno >= logging.ERROR]
         assert errors, "the unhandled error produced no log record"
-        assert errors[0].request_id == "trace-me"
+        assert cast("str", getattr(errors[0], "request_id", "")) == "trace-me"
         assert errors[0].exc_info is not None, "the traceback did not reach the log"
 
     def test_a_5xx_request_logs_at_warning_without_debug(
@@ -207,7 +207,7 @@ class TestRequestId:
             and " /api/targets/FAKEDLL/stats -> 503" in r.getMessage()
         ]
         assert lines, "the 5xx left no WARNING line at the default level"
-        assert lines[0].request_id
+        assert cast("str", getattr(lines[0], "request_id", ""))
 
     def test_every_module_logs_on_the_package_logger(self) -> None:
         """No module names itself, or it silently loses the correlation.
@@ -248,7 +248,7 @@ class TestRequestId:
                 server._REQUEST_TLS.request_id = None
         stamped = [r for r in caplog.records if r.getMessage() == "a module line inside a request"]
         assert stamped, "the line reached no handler"
-        assert stamped[0].request_id == "mid-request"
+        assert cast("str", getattr(stamped[0], "request_id", "")) == "mid-request"
 
 
 class TestRedCounters:
@@ -1123,7 +1123,7 @@ class TestProcessGrowthIsBounded:
         containers grow on the same clock as the rest; walking is what stops a
         new module from being outside the check by being new.
         """
-        pending = [importlib.import_module("recoverage")]
+        pending: list[ModuleType] = [importlib.import_module("recoverage")]
         seen: set[str] = set()
         out: list[ModuleType] = []
         while pending:
@@ -1138,10 +1138,11 @@ class TestProcessGrowthIsBounded:
             # growing container.
             paths = getattr(module, "__path__", None)
             for info in pkgutil.walk_packages(paths, module.__name__ + ".") if paths else ():
-                try:
+                # A submodule that will not import (an optional extra that
+                # is absent) is skipped, not a failure: the walk only hunts
+                # for containers that DID import.
+                with contextlib.suppress(Exception):
                     pending.append(importlib.import_module(info.name))
-                except Exception:
-                    continue
         return out
 
     def _source(self, module: ModuleType) -> str:

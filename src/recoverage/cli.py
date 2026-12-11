@@ -206,7 +206,7 @@ def _argv_requests_json() -> bool:
         tok = argv[i]
         if tok in ("--", "-h", "--help"):
             break
-        if tok == "-o" or tok == "--output":
+        if tok in {"-o", "--output"}:
             if i + 1 < len(argv):
                 choice = argv[i + 1]
                 i += 2

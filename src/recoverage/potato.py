@@ -556,7 +556,7 @@ def _detail_rows(
         # carries ~8 of them (ghidra_name, similarity, size_reason...), which
         # buried the rows that name the function.  The SPA panel renders the
         # same fields conditionally, so both surfaces omit the same absence.
-        if v is None or v == "" or v == [] or v == {}:
+        if v is None or v in ("", [], {}):
             continue
         if k in hex_fields:
             val = _esc(_format_va(v))

@@ -136,18 +136,13 @@ _NO_GIT = "<git unavailable>"
 # (TestPythonAnalysisIsEnforced::test_a_new_test_module_cannot_join_untyped).
 _UNTYPED_TEST_MODULES = {
     "test_api.py": "untyped WSGI request helpers and a read that cannot be narrowed",
-    "test_coverage_input.py": "untyped retained input fixtures",
-    "test_ops_retained.py": "untyped retained operation fixtures",
-    "test_build.py": "sdist and wheel helpers that hand back untyped values",
     "test_cli.py": "stub buffers passed where the stdlib declares a concrete buffer type",
     "test_fuzz.py": "a campaign whose token lists and status arguments vary per surface",
     "test_lifecycle.py": "monkeypatched attributes on rebrew's modules, which carry no py.typed",
-    "test_metrics.py": "hand-built log records and counter dicts standing in for the real ones",
     "test_perf.py": "counting stand-ins installed over module-level functions",
     "test_playwright.py": "playwright ships no py.typed, so every page object is Any",
     "test_potato.py": "direct writes into the private grid cache and unannotated helpers",
     "test_server.py": "the largest module in the suite; its fixtures are not annotated yet",
-    "test_supply_chain.py": "TOML and JSON documents read into bare dicts, which strict rejects",
 }
 
 
@@ -1824,12 +1819,20 @@ class TestPythonAnalysisIsEnforced:
             assert f"ensure-{tool}" in recipe.group(1), (
                 f"`make {target}` does not preflight {tool} alone"
             )
-        assert "yamllint" not in re.search(
+        shellcheck_recipe = re.search(
             r"^ensure-shellcheck:(.*?)(?=^\S)", makefile, re.MULTILINE | re.DOTALL
-        ).group(1), "ensure-shellcheck still demands yamllint"
-        assert "shellcheck" not in re.search(
+        )
+        assert shellcheck_recipe, "the Makefile no longer defines ensure-shellcheck"
+        assert "yamllint" not in shellcheck_recipe.group(1), (
+            "ensure-shellcheck still demands yamllint"
+        )
+        yamllint_recipe = re.search(
             r"^ensure-yamllint:(.*?)(?=^\S)", makefile, re.MULTILINE | re.DOTALL
-        ).group(1), "ensure-yamllint still demands shellcheck"
+        )
+        assert yamllint_recipe, "the Makefile no longer defines ensure-yamllint"
+        assert "shellcheck" not in yamllint_recipe.group(1), (
+            "ensure-yamllint still demands shellcheck"
+        )
 
 
 class TestCommittedBundleIsVerified:
@@ -2075,7 +2078,9 @@ def _declared_distributions() -> dict[str, str]:
         requirements.extend(extra)
     names: dict[str, str] = {}
     for requirement in requirements:
-        dist = re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", requirement).group()
+        matched = re.match(r"[A-Za-z0-9][A-Za-z0-9._-]*", requirement)
+        assert matched, f"requirement names no distribution: {requirement!r}"
+        dist = matched.group()
         names[re.sub(r"[-_.]+", "-", dist).lower()] = dist.lower().replace("-", "_")
     return names
 

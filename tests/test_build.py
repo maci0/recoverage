@@ -21,9 +21,10 @@ import tarfile
 import tempfile
 import tomllib
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import lru_cache
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -406,10 +407,18 @@ class TestManPage:
         from recoverage.cli import app
 
         group = get_command(app)
-        names = set(group.commands)
+        # typer's get_command returns a click Command; the app's root is a
+        # Group, whose `commands` click's stubs do not declare on Command.
+        commands = cast("Mapping[str, object]", getattr(group, "commands", {}))
+        names = set(commands)
         flags = {opt for param in group.params for opt in param.opts if opt.startswith("--")}
-        for command in group.commands.values():
-            flags |= {opt for param in command.params for opt in param.opts if opt.startswith("--")}
+        for command in commands.values():
+            flags |= {
+                opt
+                for param in getattr(command, "params", [])
+                for opt in param.opts
+                if opt.startswith("--")
+            }
         return names, flags
 
     def test_the_man_page_is_a_man_page(self) -> None:
@@ -1299,7 +1308,11 @@ class TestReproducibleBuild:
             normalize.normalize_archive(archive, EPOCH)
             with tarfile.open(archive) as tar:
                 members = tar.getmembers()
-                bodies = {m.name: tar.extractfile(m).read() for m in members if m.isreg()}
+                bodies = {
+                    m.name: member.read()
+                    for m in members
+                    if m.isreg() and (member := tar.extractfile(m)) is not None
+                }
 
         assert [m.name for m in members] == sorted(m.name for m in members)
         for member in members:

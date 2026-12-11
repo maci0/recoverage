@@ -305,7 +305,7 @@ select = [
     "PLE", "INT", "C4", "RET", "RSE", "PERF", "PIE", "ISC", "FURB", "RUF",
     "T20", "ERA", "LOG", "FA", "Q", "TD", "PT",
     "S2", "S5", "S7", "S101", "S102", "S103", "S104", "S105", "S106", "S107",
-    "S108", "S110", "S310", "S311",
+    "S108", "S110", "S112", "S310", "S311",
     "S301", "S302", "S303", "S304", "S305", "S306", "S307", "S308",
     "S312", "S313", "S314", "S315", "S316", "S317", "S318", "S319",
     "S321", "S323", "S324",
@@ -316,7 +316,7 @@ select = [
     "PLW0120", "PLW0127", "PLW0128", "PLW0129", "PLW0131", "PLW0133",
     "PLW0177", "PLW0211", "PLW0245", "PLW0406", "PLW0602", "PLW0604",
     "PLW0642", "PLW0711", "PLW1501", "PLW1507", "PLW1508", "PLW1509",
-    "PLW1641", "PLW2101", "PLW2901", "PLW3301",
+    "PLW1510", "PLW1641", "PLW2101", "PLW2901", "PLW3301",
     # pylint refactor rules that are defect classes rather than size limits:
     # comparing a value with itself, comparing two constants, a property that
     # takes arguments, an argument rebound from a local, a bool chain that
@@ -324,8 +324,12 @@ select = [
     # empty comment, a dict or list index lookup whose key is known to exist,
     # and an explicit `raise StopIteration` inside a generator, which PEP 479
     # turns into a RuntimeError mid-iteration instead of ending it.
-    "PLR0124", "PLR0133", "PLR0206", "PLR1704", "PLR1708", "PLR1716",
+    "PLR0124", "PLR0133", "PLR0206", "PLR1704", "PLR1708", "PLR1714", "PLR1716",
     "PLR1722", "PLR1733", "PLR1736", "PLR2044",
+    # EXE: a shebang whose file is not executable is a script nobody can run
+    # the way its first line promises; tools/gen_full_fold.py carries the
+    # tree's only shebang and is run directly by hand.
+    "EXE",
     # A trailing `return` at the end of a function hides the statement that
     # was meant to be the last one, which is how an assignment or a log line
     # silently stops running. It ran clean before it was written here, so it
@@ -391,7 +395,7 @@ python-version = "3.15"
 extra-paths = ["src", "tests", "tools"]
 
 [tool.ty.src]
-include = ["src/recoverage", "tools", "tests/conftest.py", "tests/coverage_fixture.py", "tests/test_backup.py", "tests/test_clispec.py", "tests/test_concurrency.py", "tests/test_config.py", "tests/test_coverage_map_once.py", "tests/test_frontend_import_graph.py", "tests/test_import_graph.py", "tests/test_lint_html.py", "tests/test_opened_file_etag.py", "tests/test_ops.py", "tests/test_ops_serve.py", "tests/test_paths.py", "tests/test_release.py", "tests/test_serve_harness.py", "tests/test_target_files.py", "tests/test_documents.py"]
+include = ["src/recoverage", "tools", "tests/conftest.py", "tests/coverage_fixture.py", "tests/test_backup.py", "tests/test_build.py", "tests/test_clispec.py", "tests/test_concurrency.py", "tests/test_config.py", "tests/test_coverage_input.py", "tests/test_coverage_map_once.py", "tests/test_documents.py", "tests/test_frontend_import_graph.py", "tests/test_import_graph.py", "tests/test_lint_html.py", "tests/test_metrics.py", "tests/test_opened_file_etag.py", "tests/test_ops.py", "tests/test_ops_retained.py", "tests/test_ops_serve.py", "tests/test_paths.py", "tests/test_release.py", "tests/test_serve_harness.py", "tests/test_supply_chain.py", "tests/test_target_files.py"]
 
 [tool.ty.rules]
 unused-ignore-comment = "error"

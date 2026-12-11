@@ -47,6 +47,10 @@ WORKERS = 8
 _IDENTITY = {"Accept-Encoding": "identity"}
 
 
+def _discard(value: object) -> None:
+    """Drop a worker result a test only calls for its side effects."""
+
+
 def _in_parallel(worker: Callable[[int], None], workers: int = WORKERS) -> None:
     """Run *worker(index)* on *workers* threads, released at the same instant.
 
@@ -1299,7 +1303,7 @@ class TestListenFamilySingleFlight:
         devserver._LISTEN_FAMILY_MEMO.clear()
         devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
         try:
-            _in_parallel(lambda _i: devserver.listen_family("herd-host.invalid"))
+            _in_parallel(lambda _i: _discard(devserver.listen_family("herd-host.invalid")))
             assert calls == 1, f"the herd resolved one host {calls} times"
             assert devserver.listen_family("herd-host.invalid") is socket.AF_INET6
             assert calls == 1, "a decided answer was re-resolved"
