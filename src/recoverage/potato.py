@@ -86,7 +86,7 @@ from recoverage.server import (
 )
 lazy from recoverage import __version__
 lazy from recoverage._paths import coverage_source
-lazy from recoverage.config import parse_ascii_int
+lazy from recoverage.config import parse_ascii_int, strip_sign
 lazy from recoverage.disasm import disassembly_available, get_disassembly
 lazy from recoverage.reporting import coverage_pct, pct_1dp, truncate_text
 
@@ -1011,13 +1011,22 @@ def _format_va(val: int | str) -> str:
     spelling, and second-guessing one the writer chose is not this
     function's call.
     """
+    if isinstance(val, bool):
+        return str(val)
     if isinstance(val, int):
         return hex_addr(val)
-    s = str(val)
+    if not isinstance(val, str):
+        return str(val)
+    s = val
     if s.startswith(("0x", "0X")):
         return s
+    # int() also takes "_" separators, surrounding whitespace and digits
+    # from every Unicode Nd set ("١٢٣"), none of which a VA column spells;
+    # parse_ascii_int is the one integer parse, with strip_sign keeping
+    # the negative reading hex_addr already takes for an int.
+    sign, digits = strip_sign(s)
     try:
-        return hex_addr(int(s))
+        return hex_addr(sign * parse_ascii_int(digits))
     except ValueError:
         return s
 
@@ -1228,7 +1237,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
     <td valign="top" width="100%">
       <table role="presentation" id="map" width="100%" border="1" cellpadding="0" cellspacing="0" bgcolor="{{PANEL_COLOR}}" bordercolor="{{BORDER_COLOR}}">        <tr><td id="map-header" bgcolor="{{RAISED_COLOR}}" cellpadding="8">&nbsp;<font color="{{MUTED_COLOR}}" size="2"><b>Coverage Map - {{section}}</b></font> <font color="{{MUTED_COLOR}}" size="2"> ({{block_count}} blocks)</font>
         % if sec_stats.get('total', 0) > 0:
-          <br>&nbsp;<font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">E:<font color="{{STATE_INK['exact']}}">{{sec_stats['exact']}}</font> R:<font color="{{STATE_INK['reloc']}}">{{sec_stats['reloc']}}</font> N:<font color="{{STATE_INK['near_match']}}">{{sec_stats['near_match']}}</font> S:<font color="{{STATE_INK['stub']}}">{{sec_stats['stub']}}</font> P:<font color="{{STATE_INK['padding']}}">{{sec_stats.get('padding', 0)}}</font> &#x2502; {{"%.1f".format(sec_stats.get('pct_1dp', sec_stats.get('pct', 0)))}}% covered</font>
+          <br>&nbsp;<font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">E:<font color="{{STATE_INK['exact']}}">{{sec_stats['exact']}}</font> R:<font color="{{STATE_INK['reloc']}}">{{sec_stats['reloc']}}</font> N:<font color="{{STATE_INK['near_match']}}">{{sec_stats['near_match']}}</font> S:<font color="{{STATE_INK['stub']}}">{{sec_stats['stub']}}</font> P:<font color="{{STATE_INK['padding']}}">{{sec_stats.get('padding', 0)}}</font> &#x2502; {{"{:.1f}".format(sec_stats.get('pct_1dp', sec_stats.get('pct', 0)))}}% covered</font>
         % end
         </td></tr>
         <tr><td bgcolor="{{PANEL_COLOR}}" cellpadding="8">
@@ -2071,8 +2080,26 @@ def _section_pct(summary: dict[str, Any], sections: dict[str, dict[str, Any]], n
     which then raises TypeError on ``> 0`` and 500s the whole page.
     """
     descriptor = sections.get(name, {})
-    covered = descriptor.get("summary", summary).get("coveredBytes") or 0
-    size = descriptor.get("size") or 0
+    # The same funnel _build_progress takes: coverage_pct raises TypeError
+    # on a string count and ``size > 0`` on a string size, and a missing
+    # summary's stored None has no .get at all -- each a raw 500 on a
+    # document worded that way, where pct 0 is the answer a NULL size
+    # already gets. Only a plain, non-negative int is a count.
+    summ = descriptor.get("summary", summary)
+    if not isinstance(summ, dict):
+        summ = {}
+    covered_raw = summ.get("coveredBytes")
+    covered = (
+        covered_raw
+        if isinstance(covered_raw, int) and not isinstance(covered_raw, bool) and covered_raw >= 0
+        else 0
+    )
+    size_raw = descriptor.get("size")
+    size = (
+        size_raw
+        if isinstance(size_raw, int) and not isinstance(size_raw, bool) and size_raw >= 0
+        else 0
+    )
     # server.coverage_pct, the rounding /stats serves this section's row with:
     # int() floor made the map header read "87% covered" beside the topbar's
     # "88.0%" for the same section, and round() made a section three bytes
@@ -2373,6 +2400,19 @@ def _build_progress(
     if not sections:
         return None
 
+    def _count(value: Any) -> Any:
+        # A count or size a document spelled as a string, a bool, a
+        # non-finite float or a negative reads as 0, not as a share: a
+        # string crashed ``total_fn > 0``, True read as 1, NaN made
+        # ``100 - seg`` NaN and the segments sum to NaN, and a negative
+        # byte count painted a negative-width segment. The funnel the
+        # span reader and _cell_file_offset take: only a plain int is a
+        # count. A huge int stays: int/int division is exact, and
+        # coverage_pct saturates past float range instead of raising.
+        if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+            return 0
+        return value
+
     summary = data.get("summary", {})
     if not isinstance(summary, dict):
         # Valid JSON of another type (foreign DB): .get() below would raise
@@ -2381,16 +2421,20 @@ def _build_progress(
     # `or 0`, not .get("size", 0): a NULL size is schema-legal and .get would
     # return the stored None, crashing every `sec_size > 0` guard below with
     # TypeError (which escapes handle_potato's except tuple as a raw 500).
-    sec_size = sec_data.get("size") or 0
+    sec_size = _count(sec_data.get("size"))
     sec_summ = sec_data.get("summary", summary)
+    if not isinstance(sec_summ, dict):
+        sec_summ = {}
     # `or 0` on every count for the reason the size above uses it: a NULL
     # count is schema-legal, and .get's default only covers a MISSING key.
-    covered_bytes = sec_summ.get("coveredBytes") or 0
-    total_fn = sec_summ.get("totalFunctions") or 0
-    exact_matches = sec_summ.get("exactMatches") or 0
-    reloc_matches = sec_summ.get("relocMatches") or 0
-    near_match_matches = sec_summ.get("nearMatchCount") or 0
-    stub_matches = sec_summ.get("stubCount") or 0
+    # _count on top of it: a count is a quantity, so only a plain,
+    # non-negative int is one (see _count above).
+    covered_bytes = _count(sec_summ.get("coveredBytes"))
+    total_fn = _count(sec_summ.get("totalFunctions"))
+    exact_matches = _count(sec_summ.get("exactMatches"))
+    reloc_matches = _count(sec_summ.get("relocMatches"))
+    near_match_matches = _count(sec_summ.get("nearMatchCount"))
+    stub_matches = _count(sec_summ.get("stubCount"))
     matched_fn = exact_matches + reloc_matches  # NEAR_MATCHING/STUB are not matched
 
     # ONE denominator for the whole bar.  .text's bar tracks FUNCTIONS (the
@@ -2405,7 +2449,7 @@ def _build_progress(
     # clipped them.  Padding is a cell state with no function counterpart, so
     # it belongs only to the byte-denominated bar; on .text those bytes are
     # already inside the "none" remainder.
-    padding_bytes = sec_summ.get("paddingBytes") or 0
+    padding_bytes = _count(sec_summ.get("paddingBytes"))
     if section == ".text" and total_fn > 0:
         seg_exact = exact_matches / total_fn * 100
         seg_reloc = reloc_matches / total_fn * 100
@@ -2413,10 +2457,10 @@ def _build_progress(
         seg_stub = stub_matches / total_fn * 100
         seg_padding = 0.0
     elif sec_size > 0:
-        seg_exact = (sec_summ.get("exactBytes") or 0) / sec_size * 100
-        seg_reloc = (sec_summ.get("relocBytes") or 0) / sec_size * 100
-        seg_near_match = (sec_summ.get("nearMatchBytes") or 0) / sec_size * 100
-        seg_stub = (sec_summ.get("stubBytes") or 0) / sec_size * 100
+        seg_exact = _count(sec_summ.get("exactBytes")) / sec_size * 100
+        seg_reloc = _count(sec_summ.get("relocBytes")) / sec_size * 100
+        seg_near_match = _count(sec_summ.get("nearMatchBytes")) / sec_size * 100
+        seg_stub = _count(sec_summ.get("stubBytes")) / sec_size * 100
         seg_padding = padding_bytes / sec_size * 100
     else:
         seg_exact = seg_reloc = seg_near_match = seg_stub = seg_padding = 0.0
@@ -3353,7 +3397,13 @@ def _render_grid_view(
     # A NULL columns value (schema-legal, like the NULL va/fileOffset a .bss
     # section carries) must fall back to the default, not TypeError on
     # None <= 0 — which escapes handle_potato's except tuple as a raw HTML 500.
-    grid_columns = sec_data.get("columns") or _DEFAULT_GRID_COLUMNS
+    # Only a plain positive int is a lattice width: the funnel _cell_span
+    # takes. A string columns crashed ``<= 0``, a float survived min()
+    # and page_cells/slicing then took a float, and True read as width 1.
+    # rebrew's reader already defaults a non-int columns to 0, which the
+    # ``or`` arm reads as the default here.
+    _cols = sec_data.get("columns")
+    grid_columns = _cols if isinstance(_cols, int) and not isinstance(_cols, bool) else 0
     if grid_columns <= 0:
         grid_columns = _DEFAULT_GRID_COLUMNS
     grid_columns = min(grid_columns, _MAX_RENDERED_COLUMNS)
