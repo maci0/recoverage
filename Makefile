@@ -608,8 +608,17 @@ browser-sbom-spdx:
 # artifact a contributor could not reproduce without CI.
 #
 # Export the validated lock plus the source tag/commit of its public Rebrew release archive.
+#
+# LC_ALL/TZ/umask, the same three `build` and `web-build` pin: this target
+# writes the sbom job's uploaded Python half, so its bytes are an artifact a
+# consumer diffs between runs of one commit. `uv export`'s ordering is its
+# own today, but a non-C locale's collation or a 077 umask on a redirected
+# file made the recipe's output a function of the caller's shell, exactly
+# what `browser-sbom`/`browser-sbom-spdx` above already guard against.
 python-sbom: ensure-uv
 	@$(SET_STRICT) \
+	export LC_ALL=C TZ=UTC; \
+	umask 022; \
 	uv export --frozen --all-extras --format requirements-txt --hashes; \
 	ref=$$(sed -n 's/^REBREW_REF="$${REBREW_REF:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \
 	sha=$$(sed -n 's/^REBREW_SHA="$${REBREW_SHA:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \

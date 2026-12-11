@@ -1229,6 +1229,19 @@ class TestReproducibleBuild:
             assert var in recipe, f"the build recipe does not export {var}"
         assert "normalize_sdist.py" in recipe, "the sdist is not normalized after the build"
 
+    def test_the_python_sbom_recipe_pins_locale_timezone_and_umask(self) -> None:
+        """`python-sbom` writes the sbom job's uploaded Python half.
+
+        Every sibling artifact recipe (`build`, `web-build`, `browser-sbom`,
+        `browser-sbom-spdx`, `vendor-manifest`, `regen-oxlint`) pins
+        `LC_ALL=C`, `TZ=UTC` and `umask 022`; `python-sbom` was the one
+        artifact recipe that did not, so its bytes were a function of the
+        caller's locale, timezone and umask rather than of uv.lock alone.
+        """
+        recipe = _MAKEFILE.split("\npython-sbom:", 1)[1].split("\n\n", 1)[0]
+        for var in ("LC_ALL=C", "TZ=UTC", "umask 022"):
+            assert var in recipe, f"the python-sbom recipe does not pin {var}"
+
     def test_the_build_recipe_pins_the_umask(self) -> None:
         """The wheel is normalized for time but not for permissions.
 
