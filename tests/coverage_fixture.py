@@ -15,7 +15,9 @@ written directly.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
@@ -237,8 +239,33 @@ def write_coverage_bytes(path: Path, text: str) -> Path:
     reads are the same on every host.  ``Path.write_text`` opens in text mode
     with ``newline=None``, which translates ``\\n`` to ``os.linesep`` on the way
     out; this writes the encoded bytes instead.
+
+    The write is atomic within *path*'s directory: the bytes land in a unique
+    sibling temp file and are renamed over *path*, so a concurrent reader
+    (``documents.load_all`` on a request thread, a fuzz round rebuilding while
+    a handler serves) sees the previous document whole or this one whole,
+    never a truncated half — an in-place ``write_bytes`` truncates on open and
+    a reader interleaved there reads an empty or mixed document.  The temp
+    name carries the pid and thread id so two writers to one path neither
+    share a staging file nor leave ``.tmp`` litter a glob can mistake for a
+    document (it never matches ``coverage-*.toml``).
     """
-    path.write_bytes(coverage_bytes(text))
+    import threading
+
+    suffix = f".tmp-{os.getpid()}-{threading.get_ident()}"
+    # A hostile target can already sit at the 255-byte name ceiling (the fuzz
+    # corpus spells one 190 chars long), so the suffix rides the budget: trim
+    # the stem, never the extension the reader globs on.
+    keep = 255 - len(path.suffix.encode("utf-8")) - len(suffix.encode("utf-8"))
+    stem = path.stem.encode("utf-8")[: max(keep, 0)].decode("utf-8", "ignore")
+    staging = path.with_name(f".{stem}{path.suffix}{suffix}")
+    try:
+        staging.write_bytes(coverage_bytes(text))
+        staging.replace(path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            staging.unlink(missing_ok=True)
+        raise
     return path
 
 
