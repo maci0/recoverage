@@ -4980,6 +4980,21 @@ def _evict_spent_peer_window(now: float) -> None:
     _evict_oldest(_auth_failures, _AUTH_FAIL_MAX_PEERS)
 
 
+def _auth_throttle_retry_after(peer: str, now: float) -> float:
+    """Seconds until *peer*'s oldest live failure ages out (0.0 if not full).
+
+    The 429's ``Retry-After`` must name this remainder, not the whole
+    window: failures spread over the window expire one by one, so the
+    first slot frees when the OLDEST ages out.  Advertising the full
+    window on every refusal overstates the wait by up to a window.
+    """
+    with _AUTH_FAILURES_LOCK:
+        window = _auth_failures.get(peer)
+        if not window or len(window) < _AUTH_FAIL_MAX:
+            return 0.0
+        return max(0.0, _AUTH_FAIL_WINDOW_SECONDS - (now - window[0]))
+
+
 def _auth_throttle(peer: str, now: float, reserve_slot: bool) -> bool:
     """Prune expired failures, enforce the window cap, optionally take a slot.
 
@@ -5139,8 +5154,12 @@ def _require_auth() -> None:
         # Ceiled, never truncated, like ``api._retry_after_seconds``: the
         # window is a float, so ``int()`` would tell a client to retry inside
         # a fractional remainder the gate still holds, and ``max(1, ...)``
-        # keeps a sub-second window from reading as no wait at all.
-        retry_after = max(1, math.ceil(_AUTH_FAIL_WINDOW_SECONDS))
+        # keeps a sub-second remainder from reading as no wait at all.
+        # The remainder is time to the OLDEST failure aging out (the first
+        # slot that frees), not the whole window: advertising the full
+        # window made the header the verdict clients timed against,
+        # overstating the gate's own wait whenever failures were spread.
+        retry_after = max(1, math.ceil(_auth_throttle_retry_after(peer, now)))
         raise _json_err(
             429,
             {
