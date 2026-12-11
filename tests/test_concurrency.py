@@ -1734,7 +1734,9 @@ class TestDisassemblyGenerationRetry:
         monkeypatch.setattr(disasm, "load_dll", lambda target: state["binary"])
         monkeypatch.setattr(disasm, "binary_stamp", lambda target: state["stamp"])
 
-        def slice_with_overtakes(va: int, size: int, file_offset: int, data: bytes) -> str:
+        def slice_with_overtakes(
+            va: int, size: int, file_offset: int, data: bytes, _loaded: object = None
+        ) -> str:
             if data is old and not state.get("old_done"):
                 state["old_done"] = True
                 state["binary"] = fresh
