@@ -661,9 +661,15 @@ _SCHEMA_TYPES: dict[str, tuple[type, ...]] = {
 }
 
 
+_CONTRACT: dict[str, Any] = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
+
+
 def _contract() -> dict[str, Any]:
-    contract: dict[str, Any] = json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
-    return contract
+    # Loaded once at import: the fixture is a pinned copy no test mutates
+    # (callers read ["ops"]/["max_request_bytes"] only), so re-reading and
+    # re-parsing it on every call (and again for the parametrize list at
+    # collection) was repeated file I/O for one immutable fact.
+    return _CONTRACT
 
 
 def _schema_errors(value: Any, schema: Mapping[str, Any], where: str = "$") -> list[str]:
@@ -853,7 +859,7 @@ class TestDispatchContract:
 
         assert sorted(_contract()["ops"]) == sorted(ops.OPS)
 
-    @pytest.mark.parametrize("name", sorted(json.loads(CONTRACT_PATH.read_text())["ops"]))
+    @pytest.mark.parametrize("name", sorted(_CONTRACT["ops"]))
     def test_request_fields_follow_the_contract(self, name: str) -> None:
         from dataclasses import fields, is_dataclass
 
