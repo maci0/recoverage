@@ -39,7 +39,11 @@ def test_an_opened_file_builds_its_etag_once(
     assert len(original) >= 1024
 
     monkeypatch.setattr(ui, "_project_dir", lambda: root)
-    server._OPENED_FILE_ETAGS.clear()
+    # Under the cache's own lock, the one every request thread takes in
+    # _opened_file_etag: an unlocked clear() racing a locked _touch
+    # (pop + reinsert) silently loses the entries between the two.
+    with server._OPENED_FILE_ETAG_LOCK:
+        server._OPENED_FILE_ETAGS.clear()
     builds = 0
     real = server._build_opened_file_etag
 
@@ -90,4 +94,5 @@ def test_an_opened_file_builds_its_etag_once(
         assert _etag(third_headers) != _etag(first_headers)
         assert third_body != first_body
     finally:
-        server._OPENED_FILE_ETAGS.clear()
+        with server._OPENED_FILE_ETAG_LOCK:
+            server._OPENED_FILE_ETAGS.clear()

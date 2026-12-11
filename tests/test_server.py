@@ -375,8 +375,11 @@ class TestCompressPayload:
         threads = [threading.Thread(target=worker, args=(i,)) for i in range(len(payloads))]
         for t in threads:
             t.start()
+        # Bounded join, as in TestAuthThrottle: a wedged compressor thread
+        # must fail this test, never hang the suite on an unbounded join().
         for t in threads:
-            t.join()
+            t.join(timeout=30)
+        assert [t for t in threads if t.is_alive()] == [], "worker thread wedged"
 
         assert not errors
         dctx = zstd.ZstdDecompressor()
@@ -811,8 +814,11 @@ class TestClearTargetCache:
         threads = [threading.Thread(target=_clear) for _ in range(4)]
         for t in threads:
             t.start()
+        # Bounded join, as in TestAuthThrottle: a wedged worker must fail
+        # this test, never hang the suite on an unbounded join().
         for t in threads:
-            t.join()
+            t.join(timeout=30)
+        assert [t for t in threads if t.is_alive()] == [], "worker thread wedged"
         assert not errors
 
 
