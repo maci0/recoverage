@@ -44,7 +44,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 lazy import sys
 lazy import tomllib
 lazy from importlib.metadata import Distribution, PackageNotFoundError, distribution
@@ -290,22 +290,36 @@ def _after_dist_info(path: str) -> str:
     return tail.lstrip("/")
 
 
-def _declared_license(dist: Distribution) -> str:
+def _declared_license(dist: Distribution, metadata: Any | None = None) -> str:
     """The license `_UNDECLARED_METADATA` records, once the file it names is checked.
 
     Returns an empty string when the entry is stale: a distribution that moves
     or renames its LICENSE file fails the run rather than leaving a claim in
-    place that nobody re-reads.
+    place that nobody re-reads.  *metadata* is the one ``Message`` ``_license_of``
+    already read for this distribution, passed down so the walk pays one
+    metadata re-parse per distribution rather than two (``Distribution.metadata``
+    rebuilds and re-parses the email ``Message`` on every access).
     """
-    entry = _UNDECLARED_METADATA.get((dist.metadata["Name"] or "").lower())
+    entry = _UNDECLARED_METADATA.get(
+        (((metadata if metadata is not None else dist.metadata)["Name"]) or "").lower()
+    )
     if entry is None:
         return ""
     license_id, path = entry
     tail = _after_dist_info(path)
+    suffix = f".dist-info/{tail}" if tail else ".dist-info"
+    # ``dist.files`` re-reads and re-parses RECORD on every access (~0.5 ms
+    # for capstone's 65 rows); the raw RECORD text carries the same paths as
+    # the first CSV field of each line, read once.  A distribution with no
+    # RECORD still answers through ``files``.
+    record = dist.read_text("RECORD")
+    if record is not None:
+        if not any(line.split(",", 1)[0].endswith(suffix) for line in record.splitlines()):
+            return ""
+        return license_id
     files = dist.files
     if files is None:
         return ""
-    suffix = f".dist-info/{tail}" if tail else ".dist-info"
     if not any(str(f).endswith(suffix) for f in files):
         return ""
     return license_id
@@ -322,16 +336,14 @@ def _license_of(dist: Distribution) -> str:
     capstone, python-flirt and tree-sitter actually are, so it is not nothing,
     but the file it points at is what the gate records.
     """
-    declared = _declared_license(dist)
+    # One ``metadata`` read for the whole distribution: ``Distribution.metadata``
+    # rebuilds and re-parses the email ``Message`` on every access, so
+    # ``_declared_license``'s own read plus two gets here paid that rebuild
+    # per distribution per field.  The one local is handed down.
+    metadata = dist.metadata
+    declared = _declared_license(dist, metadata)
     if declared:
         return declared
-    # One ``metadata`` read: ``Distribution.metadata`` rebuilds and re-parses
-    # the email ``Message`` on every access, so spelling the two fields as
-    # two gets (plus ``_declared_license``'s own) paid that rebuild per
-    # distribution per field.  ``_declared_license`` keeps its own read (it
-    # is also the entry point the stale-entry check hangs off); the two
-    # license fields here share the one local.
-    metadata = dist.metadata
     expression = metadata.get("License-Expression")
     if expression:
         return str(expression).strip()
