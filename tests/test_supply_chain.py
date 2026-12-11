@@ -2863,6 +2863,80 @@ class TestBrowserBundleInventory:
         assert proc.returncode == 0, f"packSection lane harness failed: {proc.stdout} {proc.stderr}"
         assert proc.stdout.strip() == "ok"
 
+    def test_pack_lanes_hold_their_defaults_on_sparse_cells(self, tmp_path: Path) -> None:
+        """Run shipped `packSection` over sparse/short batches, every lane exact.
+
+        The lane harness above walks only fully populated cells, so the
+        `cell === undefined` arm and the typed-array spare lanes it leaves
+        behind were pattern-matched, not executed: drop that `continue` (or
+        write a shifted lane into the hole) and the geometry walk still
+        agrees, because it builds its own cells and derives its oracle from
+        the same spans. A hole must leave its lanes at the constructed
+        defaults -- starts/ends/spans/states/ground 0, fns "" -- and every
+        other lane, including an object-valued `functions[0]` (the declared
+        `string | number` lane: stored by reference, never stringified) and
+        a missing `cells` (n 0, lanes empty), must equal the scalar rule
+        lane-for-lane (`Object.is`, `-0` included). Short batches (one
+        cell, an all-holes batch) are the spare-lane case: nothing past
+        `n` may be written or read back as a cell.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        pack_uri = (_ROOT / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ packSection }} from {json.dumps(pack_uri)};\n"
+            # Sparse middle hole, a trailing hole, and a one-cell batch:
+            # the hole lanes stay at their constructed defaults.
+            "const hole = packSection({cells: ["
+            "{start:5,end:9,span:3,state:'exact',functions:[{name:'A'}]},"
+            " undefined,"
+            "{start:7,end:8,span:1,state:'none',functions:[]},"
+            " undefined]});\n"
+            "const wantHole = {starts:[5,0,7,0], ends:[9,0,8,0],"
+            " spans:[3,0,1,0], states:[1,0,0,0], ground:[0,0,1,0]};\n"
+            "for (const [name,got] of Object.entries(wantHole)) {\n"
+            " if ([...got].length!==got.length)"
+            " {console.error('FAIL len',name);process.exit(1);}\n"
+            " for (let i=0;i<got.length;i+=1)"
+            " if (!Object.is(hole[name][i],got[i]))"
+            " {console.error('FAIL hole',name,i,hole[name][i],got[i]);process.exit(1);}\n"
+            "}\n"
+            "if (hole.n!==4 || hole.fns[1]!=='' || hole.fns[3]!=='')"
+            " {console.error('FAIL hole-fns',hole.n,hole.fns);process.exit(1);}\n"
+            # functions[0] is the declared string|number lane, stored as-is:
+            # an object element passes by reference, numbers keep their type.
+            "const fnObj = {name:'Obj'};\n"
+            "const fnPack = packSection({cells: ["
+            "{start:0,end:1,span:1,state:'exact',functions:[fnObj]},"
+            "{start:0,end:1,span:1,state:'exact',functions:[42]},"
+            "{start:0,end:1,span:1,state:'exact',functions:[0]}]});\n"
+            "if (fnPack.fns[0]!==fnObj || fnPack.fns[1]!==42"
+            " || typeof fnPack.fns[1]!=='number' || fnPack.fns[2]!==0)"
+            " {console.error('FAIL fn-lane',fnPack.fns);process.exit(1);}\n"
+            # No cells at all: n is 0 and every lane is empty, never a
+            # one-slot default a reader could mistake for a cell.
+            "const empty = packSection({});\n"
+            "if (empty.n!==0 || empty.starts.length!==0 || empty.fns.length!==0)"
+            " {console.error('FAIL empty',empty.n);process.exit(1);}\n"
+            # All holes: n counts the slots, every lane is its default.
+            "const allHoles = packSection({cells: [undefined, undefined]});\n"
+            "if (allHoles.n!==2 || [...allHoles.spans].some((v)=>v!==0)"
+            " || allHoles.fns.some((v)=>v!==''))"
+            " {console.error('FAIL all-holes',[...allHoles.spans],allHoles.fns);"
+            "process.exit(1);}\n"
+            "console.log('ok');\n"
+        )
+        script = tmp_path / "pack-sparse-lanes.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, (
+            f"packSection sparse-lane harness failed: {proc.stdout} {proc.stderr}"
+        )
+        assert proc.stdout.strip() == "ok"
+
 
 def _locked_version(package: str) -> str:
     """The version bun.lock resolves, which is the only one a build can ship."""
