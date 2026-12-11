@@ -26,8 +26,10 @@ Run it after a Unicode version bump:
 from __future__ import annotations
 
 import argparse
+import os
 import pathlib
 import sys
+import tempfile
 import unicodedata
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -153,7 +155,24 @@ def main(argv: list[str] | None = None) -> int:
         # newline="" because the body is LF by construction: text mode's
         # default translates every \n to os.linesep, so a run on Windows
         # would rewrite format.ts with CRLF line endings.
-        _FORMAT_TS.write_text(source[:start] + block + source[end:], encoding="utf-8", newline="")
+        #
+        # Written to a sibling temp file, fsynced, then renamed over the
+        # target: an in-place write_text truncates format.ts first, so a
+        # crash or power loss mid-write left a truncated source file with
+        # no rollback, where the rename leaves either the whole old file
+        # or the whole new one.  The temp file sits in the same directory
+        # so the rename never crosses filesystems.
+        payload = source[:start] + block + source[end:]
+        handle, tmp_name = tempfile.mkstemp(dir=_FORMAT_TS.parent, prefix=".format.", suffix=".tmp")
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8", newline="") as tmp:
+                tmp.write(payload)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            pathlib.Path(tmp_name).replace(_FORMAT_TS)
+        except BaseException:
+            pathlib.Path(tmp_name).unlink(missing_ok=True)
+            raise
         print(f"rewrote {_FORMAT_TS.relative_to(_ROOT)}")
         return 0
 

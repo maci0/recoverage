@@ -2233,36 +2233,42 @@ def _get_targets_config() -> dict[str, Any]:
     root = _project_dir()
     toml_path = root / CONFIG_NAME
     current = config_fingerprint(root)
+    # The read itself stays under the lock: it is the single-flight that
+    # keeps a cold herd from parsing the same file once per thread.  Only
+    # the transition LOG moves outside it — _log_config_error releases its
+    # own lock before emitting, but emitting it here, under this lock,
+    # still held the config/target memos (and every binary_stamp reader)
+    # behind a log handler's I/O.  The outcome and its reason are decided
+    # under the lock and reported after it, so the log-once rule is kept
+    # by _log_config_error's own compare under its lock, not by this one.
+    log_reason: str | None = None
     with _RESOLVED_TARGETS_CACHE_LOCK:
         if _TOML_CONFIG_CACHE is not None and current == _TOML_CACHE_MTIME:
-            _log_config_error(None)
-            return _TOML_CONFIG_CACHE
-
-        try:
-            config = read_config(root)
-        except (WorkspaceConfigError, WorkspaceNotFound) as exc:
-            # A present file that is not readable UTF-8 TOML. The shared
-            # reader raises rather than returning {}: the defaults that
-            # would fill in name a different workspace. Targets contributed
-            # by the file are dropped; an explicit RECOVERAGE_SNAPSHOTS still serves.
-            _log_config_error(_log_safe(str(exc)))
-            return {}
-        if toml_path.is_file() and not config:
-            # A present file that parses to nothing names no targets. This one
-            # IS memoized: it read successfully, and an empty document stays
-            # empty until it is rewritten, which moves the stat.
-            _log_config_error("unreadable or invalid TOML")
+            result = _TOML_CONFIG_CACHE
         else:
-            _log_config_error(None)
-
-        targets_info: dict[str, Any] = {}
-        for tid, entry in targets_table(config).items():
-            binary = target_binary(root, entry)
-            targets_info[tid] = {"filename": str(binary) if binary is not None else ""}
-
-        _TOML_CONFIG_CACHE = targets_info
-        _TOML_CACHE_MTIME = current
-        return targets_info
+            try:
+                config = read_config(root)
+            except (WorkspaceConfigError, WorkspaceNotFound) as exc:
+                # A present file that is not readable UTF-8 TOML. The shared
+                # reader raises rather than returning {}: the defaults that
+                # would fill in name a different workspace. Targets contributed
+                # by the file are dropped; an explicit RECOVERAGE_SNAPSHOTS still serves.
+                log_reason = _log_safe(str(exc))
+                result = {}
+            else:
+                if toml_path.is_file() and not config:
+                    # A present file that parses to nothing names no targets. This one
+                    # IS memoized: it read successfully, and an empty document stays
+                    # empty until it is rewritten, which moves the stat.
+                    log_reason = "unreadable or invalid TOML"
+                result = {}
+                for tid, entry in targets_table(config).items():
+                    binary = target_binary(root, entry)
+                    result[tid] = {"filename": str(binary) if binary is not None else ""}
+                _TOML_CONFIG_CACHE = result
+                _TOML_CACHE_MTIME = current
+    _log_config_error(log_reason)
+    return result
 
 
 def clear_target_cache() -> None:
@@ -2559,13 +2565,18 @@ def _cache_dll_unavailable(
                 break
             del DLL_DATA[oldest]
             _DLL_STAMPS.pop(oldest, None)
-        _log.warning(warning, *(_log_safe(a) if isinstance(a, str) else a for a in args))
         DLL_DATA[target] = None
         if stamp is None:
             _DLL_STAMPS.pop(target, None)
         else:
             _DLL_STAMPS[target] = stamp
-        return None
+    # The warning is emitted after the lock is released, not under it: the
+    # verdict above is decided and recorded in one critical section, and
+    # only the thread that records a fresh verdict reaches this line (the
+    # once-only semantics), while a log handler's I/O no longer stalls
+    # every concurrent load_dll caller queued on DLL_LOCK.
+    _log.warning(warning, *(_log_safe(a) if isinstance(a, str) else a for a in args))
+    return None
 
 
 def load_dll(target: str) -> bytes | None:
