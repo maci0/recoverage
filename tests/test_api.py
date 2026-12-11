@@ -8517,6 +8517,73 @@ class TestNumericInputBoundaries:
             )
         assert proc.returncode == 0, f"percent harness failed: {proc.stdout} {proc.stderr}"
 
+    def test_the_spa_percent_clamps_a_negative_figure_to_zero(self) -> None:
+        """`pct_1dp`/`floor_pct` answer 0.0 for a non-positive ratio; flooring
+        a negative in the browser read -0.001 as -0.1 and -99.99 as -100.0."""
+        import shutil
+        import subprocess
+        import tempfile
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        fmt = (
+            Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
+        ).resolve()
+        driver = (
+            "import { percent1, percentLabel } from " + json.dumps(fmt.as_uri()) + ";\n"
+            "for (const v of [-0.001, -1, -99.99]) {\n"
+            "  if (percent1(v).replace(/[\\u2068\\u2069]/g, '') !== '0.0') {\n"
+            "    console.error('FAIL pct', String(v), percent1(v)); process.exit(1); }\n"
+            "  const label = percentLabel(v).replace(/[\\u2068\\u2069]/g, '');\n"
+            "  if (!label.includes('0.0')) {\n"
+            "    console.error('FAIL label', String(v), label); process.exit(1); }\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "pctneg.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+            )
+        assert proc.returncode == 0, f"percent harness failed: {proc.stdout} {proc.stderr}"
+
+    def test_the_spa_hex_survives_a_non_integer_width(self) -> None:
+        """`Math.max(1, NaN)` is NaN: `BigInt(NaN)` threw on the negative arm
+        and `"0".repeat(Infinity)` threw on the zero arm; a fractional width
+        read at 8.5 digits instead of truncating to whole digits."""
+        import shutil
+        import subprocess
+        import tempfile
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        fmt = (
+            Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
+        ).resolve()
+        driver = (
+            "import { hex } from " + json.dumps(fmt.as_uri()) + ";\n"
+            "const cases = [[-1, 2.9, '0xff'], [-1, 8.5, '0xffffffff'],"
+            " [-1, NaN, '0xf'], [-1, Infinity, '0xf'], [0, Infinity, '0x0'],"
+            " [-1, 8, '0xffffffff']];\n"
+            "for (const [a, w, want] of cases) {\n"
+            "  const got = hex(a, w);\n"
+            "  if (got !== want) {\n"
+            "    console.error('FAIL', String(a), String(w), got, want);"
+            " process.exit(1); }\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "hexw.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+            )
+        assert proc.returncode == 0, f"hex harness failed: {proc.stdout} {proc.stderr}"
+
 
 class TestOpsConcurrentSchemaCache:
     """Concurrent cold ``parse_request`` calls build the schema once.

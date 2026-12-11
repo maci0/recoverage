@@ -53,7 +53,14 @@ export function errorMessage(error: unknown): string {
  * the width the caller supplied, so a 64-bit image reads back the low bits
  * the precision did not lose rather than a 17-digit widening. */
 export function hex(address: number, width: number): string {
-  const digits = Math.max(1, width);
+  // Width is a digit count, so it truncates like `address` does and a
+  // non-finite one falls back to a single digit: `Math.max(1, NaN)` is NaN,
+  // whose `BigInt(NaN * 4)` in `twoComplement` throws `RangeError: Not an
+  // integer` on the negative arm and whose `"0".repeat(Infinity)` throws
+  // `RangeError: Out of memory` on the zero arm — a width no caller passes
+  // today (every call site spells a literal) still took the whole render
+  // down instead of spelling one digit.
+  const digits = Number.isFinite(width) ? Math.max(1, Math.trunc(width)) : 1;
   if (!Number.isFinite(address)) {
     return `0x${"0".repeat(digits)}`;
   }
@@ -118,7 +125,12 @@ const PERCENT1_FORMAT = new Intl.NumberFormat(undefined, {
 });
 
 export function percent1(percentage: number): string {
-  if (!Number.isFinite(percentage)) {
+  // A negative figure has no coverage ratio: `floor_pct` answers 0.0 for
+  // `part <= 0`, and flooring a negative here instead read `-0.001` as
+  // `-0.1` and `-99.99` as `-100.0` — a full point below the floor the
+  // Python half spells — so the clamp goes through the same zero the
+  // non-finite arm writes.
+  if (!Number.isFinite(percentage) || percentage <= 0) {
     return (0).toLocaleString(undefined, {
       minimumFractionDigits: PERCENT_DECIMALS,
       maximumFractionDigits: PERCENT_DECIMALS,
@@ -160,7 +172,8 @@ const PERCENT_LABEL_FORMAT = new Intl.NumberFormat(undefined, {
 });
 
 export function percentLabel(percentage: number): string {
-  if (!Number.isFinite(percentage)) {
+  // Same negative clamp as `percent1`: `floor_pct` has no negative ratio.
+  if (!Number.isFinite(percentage) || percentage <= 0) {
     // Same fallback as percent1: the zero it writes, with the sign the
     // locale spells, so the column stays numeric.
     return isolate(
