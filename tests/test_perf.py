@@ -977,36 +977,103 @@ def test_the_binary_fast_lane_floors_every_lane_like_the_exact_arm():
     # floors those a cent low and fails here, where the values above
     # never saw it.
     import math
+    from decimal import Decimal as _RealDecimal
+    from fractions import Fraction as _RealFraction
+    from types import SimpleNamespace
+
+    # Count each arm by construction, not by restating its predicate.  The
+    # shipped function has three arms for a float figure -- the binary lane
+    # (``math.floor``), the integer fold of the repr spelling (neither), and
+    # the ``Fraction`` arm (exponent spellings, Decimals) -- and the lane is
+    # the only one that calls ``math.floor``, so a figure that entered the
+    # lane moves the floor counter exactly once, a figure the lane refused
+    # moves it not at all, and a ``Fraction`` build marks the exact arm.
+    # Counting the predicate the sweep wishes the lane had -- as this sweep
+    # did before -- reads green over a lane that was removed or narrowed
+    # outright, because the exact arms floor every figure the lane does,
+    # only slower: the count moved with the test's own spelling, never with
+    # the shipped branch (verified by replacing ``_floored_pct`` with an
+    # exact-arm-only spelling, which passed the old count unchanged).
+    # ``_reporting.math`` / ``_reporting.Fraction`` are the names the arms
+    # resolve at call time, so the probes see every entry; both arms are
+    # tied to the counters before the sweep trusts them, and the namespace
+    # shim (not the stdlib ``math`` module, whose ``floor`` this test also
+    # calls for its own slack count) is restored in ``finally`` either way.
+    lane_entries = 0
+    fraction_entries = 0
+    _real_math = _reporting.math
+    _real_fraction = _reporting.Fraction
+
+    def _counting_floor(value):  # type: ignore[no-untyped-def]
+        nonlocal lane_entries
+        lane_entries += 1
+        return _real_math.floor(value)
+
+    def _counting_fraction(*args, **kwargs):  # type: ignore[no-untyped-def]
+        nonlocal fraction_entries
+        fraction_entries += 1
+        return _RealFraction(*args, **kwargs)
 
     lane_checks = 0
     slack_decisive = 0
-    for cents in range(1_000_001):
-        value = cents / 100.0
-        spelling = repr(value)
-        if value > 10000.0 or "e" in spelling or len(spelling.partition(".")[2]) > 2:
-            continue
-        for places in (1, 2):
-            scale = 10**places
-            if math.floor(value * scale) != math.floor(value * scale + 1e-9):
-                slack_decisive += 1
-            lane_checks += 1
-            # The exact arm's integer fold (``num``/``den`` over the cent
-            # spelling), not a second Fraction per figure: 2M Fraction
-            # builds put the sweep near ten seconds, and the fold it
-            # checks against is the same rational ``exact_floor`` above
-            # states, tied back to it on a strided sample below so the
-            # fold cannot drift from the Fraction arm it stands in for.
-            units = (cents * scale * 10**9 + 100) // (100 * 10**9)
-            expected = units / scale
-            assert _reporting._floored_pct(value, places) == expected, (
-                f"_floored_pct({value!r}, {places}) disagrees with the exact repr arm"
-            )
-            if cents % 9973 == 0:
-                assert expected == exact_floor(value, places), (
-                    f"lane sweep fold disagrees with exact_floor at {value!r}, {places}"
+    _reporting.math = SimpleNamespace(floor=_counting_floor, isfinite=_real_math.isfinite)  # type: ignore[assignment]
+    _reporting.Fraction = _counting_fraction  # type: ignore[assignment]
+    try:
+        lane_before, fraction_before = lane_entries, fraction_entries
+        assert _reporting._floored_pct(50.4, 1) == exact_floor(50.4, 1)
+        assert lane_entries == lane_before + 1 and fraction_entries == fraction_before, (
+            "probe never saw the lane run: 50.4 skipped math.floor or built a Fraction"
+        )
+        assert _reporting._floored_pct(50.3999999999, 1) == exact_floor(50.3999999999, 1)
+        assert lane_entries == lane_before + 1 and fraction_entries == fraction_before, (
+            "probe misread the exact arm: a long repr floored or built a Fraction"
+        )
+        assert _reporting._floored_pct(_RealDecimal("50.4"), 1) == 50.4
+        assert fraction_entries > fraction_before and lane_entries == lane_before + 1, (
+            "probe never saw the Fraction arm run: a Decimal built no Fraction"
+        )
+        lane_entries = 0
+        fraction_entries = 0
+        # From one cent: 0.0 returns before the lane (``value <= 0``), so
+        # it is counted nowhere here -- the old whole-range count included
+        # its two figures and read 2,000,002 over work the lane never did.
+        for cents in range(1, 1_000_001):
+            value = cents / 100.0
+            spelling = repr(value)
+            if value > 10000.0 or "e" in spelling or len(spelling.partition(".")[2]) > 2:
+                continue
+            for places in (1, 2):
+                scale = 10**places
+                if math.floor(value * scale) != math.floor(value * scale + 1e-9):
+                    slack_decisive += 1
+                lane_checks += 1
+                # The exact arm's integer fold (``num``/``den`` over the cent
+                # spelling), not a second Fraction per figure: 2M Fraction
+                # builds put the sweep near ten seconds, and the fold it
+                # checks against is the same rational ``exact_floor`` above
+                # states, tied back to it on a strided sample below so the
+                # fold cannot drift from the Fraction arm it stands in for.
+                units = (cents * scale * 10**9 + 100) // (100 * 10**9)
+                expected = units / scale
+                assert _reporting._floored_pct(value, places) == expected, (
+                    f"_floored_pct({value!r}, {places}) disagrees with the exact repr arm"
                 )
-    assert lane_checks == 2_000_002, (
+                if cents % 9973 == 0:
+                    assert expected == exact_floor(value, places), (
+                        f"lane sweep fold disagrees with exact_floor at {value!r}, {places}"
+                    )
+    finally:
+        _reporting.math = _real_math  # type: ignore[assignment]
+        _reporting.Fraction = _real_fraction  # type: ignore[assignment]
+    assert lane_checks == 2_000_000, (
         f"lane sweep checked {lane_checks} figures, not its whole range"
+    )
+    assert lane_entries == lane_checks, (
+        f"lane sweep entered the binary lane {lane_entries}x over {lane_checks} figures: "
+        "the lane was removed or narrowed over figures it claims to take"
+    )
+    assert fraction_entries == 0, (
+        f"lane sweep built a Fraction {fraction_entries}x: lane figures took the exact arm"
     )
     assert slack_decisive > 0, (
         "lane sweep held no slack-decisive value, so dropping the slack passes"
