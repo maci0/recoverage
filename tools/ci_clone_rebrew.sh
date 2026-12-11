@@ -113,10 +113,11 @@ printf '%s\n' "$$" >"${LOCK_DIR}/pid"
 # disk.  The test is the same one a fresh clone is held to below, so a restored
 # or stale tree is accepted only when it is that exact commit with nothing
 # uncommitted in it; anything else falls through to the clone.
+dest_status=""
 if [ -e "${dest}/.git" ]; then
   have_sha="$(git "${git_safe[@]}" -C "${dest}" rev-parse HEAD 2>/dev/null || true)"
-  if [ "${have_sha}" = "${REBREW_SHA}" ] &&
-     [ -z "$(git "${git_safe[@]}" -C "${dest}" status --porcelain)" ]; then
+  dest_status="$(git "${git_safe[@]}" -C "${dest}" status --porcelain)"
+  if [ "${have_sha}" = "${REBREW_SHA}" ] && [ -z "${dest_status}" ]; then
     exit 0
   fi
 fi
@@ -129,7 +130,7 @@ fi
 # that is not the pinned commit, and a workstation through a checkout that has
 # moved off it.  The status probe runs under
 # git_safe so a repository's own core.fsmonitor cannot execute on checkout.
-if [ -e "${dest}/.git" ] && [ -n "$(git "${git_safe[@]}" -C "${dest}" status --porcelain)" ]; then
+if [ -n "${dest_status}" ]; then
   if [ "${REBREW_FORCE:-0}" != "1" ]; then
     echo "refusing to overwrite ${dest}: the checkout has uncommitted changes." >&2
     echo "Commit, stash or move them, or re-run with REBREW_FORCE=1." >&2

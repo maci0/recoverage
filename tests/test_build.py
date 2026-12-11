@@ -22,6 +22,7 @@ import tempfile
 import tomllib
 import zipfile
 from collections.abc import Callable
+from functools import lru_cache
 from pathlib import Path
 
 import pytest
@@ -42,6 +43,16 @@ _SCRATCH = _ROOT / ".scratch"
 EPOCH = 1_000_000_000
 _ROOT_NAME = "recoverage-1.6.0"
 _BUILD_CONSTRAINTS = _ROOT / "build-constraints.txt"
+
+
+#: pyproject.toml is parsed by seven tests; one read+parse serves all of
+#: them.  Nothing under test rewrites it mid-run (the manifest is a
+#: checked-in fixture), so the memo cannot go stale within a run.
+@lru_cache(maxsize=1)
+def _pyproject() -> dict:
+    return tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+
 _ENTRIES = (
     # (name, mode, body); the third entry arrives executable but is data by
     # path, so it normalizes to 0o644 -- see the mode-invariance test below.
@@ -125,7 +136,7 @@ class TestManifestCoversShippedFiles:
         """A vendored asset the server serves but the manifest omits is a 404
         for every user of the installed package, while the source tree still
         looks complete."""
-        manifest = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        manifest = _pyproject()
         patterns = manifest["tool"]["setuptools"]["package-data"]["recoverage"]
         assets = {p.name for p in _ASSETS.iterdir() if p.is_file()}
         assert assets, "no assets to check; the pattern check would pass vacuously"
@@ -165,9 +176,7 @@ class TestOnePackageShips:
         assert found == ["recoverage"], f"a second package under src/ ships: {found}"
 
     def test_package_discovery_names_the_one_package(self) -> None:
-        find = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["tool"][
-            "setuptools"
-        ]["packages"]["find"]
+        find = _pyproject()["tool"]["setuptools"]["packages"]["find"]
         assert find.get("include") == ["recoverage*"], (
             "package discovery is unbounded, so the next directory under src/ is "
             f"packaged without review: {find.get('include')}"
@@ -276,7 +285,7 @@ class TestTypingMarker:
 
     @staticmethod
     def _patterns() -> list[str]:
-        manifest = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        manifest = _pyproject()
         return manifest["tool"]["setuptools"]["package-data"]["recoverage"]
 
     def test_the_marker_is_in_the_tree(self) -> None:
@@ -309,8 +318,9 @@ class TestSdistContents:
     """
 
     @staticmethod
-    def _rules() -> list[str]:
-        return (_ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines()
+    @lru_cache(maxsize=1)
+    def _rules() -> tuple[str, ...]:
+        return tuple((_ROOT / "MANIFEST.in").read_text(encoding="utf-8").splitlines())
 
     def test_the_backend_pin_ships_in_the_sdist(self) -> None:
         assert "include build-constraints.txt" in self._rules(), (
@@ -380,12 +390,14 @@ class TestManPage:
     )
 
     @staticmethod
+    @lru_cache(maxsize=1)
     def _page() -> str:
         """The page as its reader sees it: roff spells a literal hyphen
         `\\-`, so a flag is matched against the unescaped text."""
         return (_ROOT / "man" / "recoverage.1").read_text(encoding="utf-8").replace("\\-", "-")
 
     @staticmethod
+    @lru_cache(maxsize=1)
     def _cli() -> tuple[set[str], set[str]]:
         """The subcommand names and the long flags `recoverage --help`
         renders, read off the click command typer builds from the app."""
@@ -406,7 +418,7 @@ class TestManPage:
         assert ".SH NAME" in raw and ".SH SYNOPSIS" in raw and ".SH DESCRIPTION" in raw
 
     def test_it_ships_in_the_wheel_and_the_sdist(self) -> None:
-        manifest = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        manifest = _pyproject()
         installed = manifest["tool"]["setuptools"]["data-files"]
         assert installed.get("share/man/man1") == ["man/recoverage.1"], (
             f"the man page installs nowhere: {installed}"
@@ -544,7 +556,8 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
         for image in sorted((_ROOT / "docs").iterdir()):
             if not image.is_file() or image.suffix == ".md":
                 continue
-            head = image.read_bytes()[:8]
+            with image.open("rb") as fh:
+                head = fh.read(8)
             for magic, suffix in self._SIGNATURES:
                 if head.startswith(magic):
                     if image.suffix != suffix:
@@ -780,7 +793,7 @@ class UnreadablePngError(ValueError):
     """A capture the ground reader cannot decode, so it decides nothing."""
 
 
-def _png_ground(path: Path) -> int:
+def _png_ground_uncached(path: Path) -> int:
     """The mean channel of a PNG's top-left 64x64 block, the page chrome.
 
     Enough to tell a light ground from a dark one, and stdlib only, so the
@@ -970,6 +983,13 @@ def _png_ground(path: Path) -> int:
     return (total + samples // 2) // samples
 
 
+#: Two tests decode the same committed screenshots (40-60 ms each: full
+#: file read + zlib inflate of the whole IDAT).  Memoised on the path --
+#: the shots are checked-in fixtures, not files a test rewrites, so the
+#: cache cannot go stale within a run.
+_png_ground = lru_cache(maxsize=None)(_png_ground_uncached)
+
+
 class TestShippedMetadataNamesItsAuthor:
     """Who wrote the package, as an installed copy can see it.
 
@@ -1008,15 +1028,16 @@ class TestShippedMetadataNamesItsAuthor:
         what a distributor reads to attribute the code. One name, or the
         artifact contradicts itself about who wrote it.
         """
-        project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        project = _pyproject()["project"]
         names = sorted(entry["name"] for entry in project.get("authors", []) if entry.get("name"))
         assert names, (
             "pyproject.toml declares no author, so the index lists the package "
             "as authored by nobody"
         )
-        assert names == [self._holder()], (
+        holder = self._holder()
+        assert names == [holder], (
             f"the declared author(s) {names} and the LICENSE holder "
-            f"{self._holder()!r} are not the same name"
+            f"{holder!r} are not the same name"
         )
 
     def test_the_python_3_only_classifier_is_declared(self) -> None:
@@ -1025,7 +1046,7 @@ class TestShippedMetadataNamesItsAuthor:
         index, and a package with only per-minor entries reads as if it also
         supports 2.x.
         """
-        project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
+        project = _pyproject()["project"]
         assert "Programming Language :: Python :: 3 :: Only" in project["classifiers"]
 
 
@@ -1205,7 +1226,7 @@ class TestReproducibleBuild:
         version, so it can contradict the hashed wheel pyproject.toml names.
         setuptools 77 is the first release implementing PEP 639, which the
         SPDX license field needs; validating against an older backend fails."""
-        manifest = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+        manifest = _pyproject()
         (backend,) = manifest["build-system"]["requires"]
         wheel = re.fullmatch(
             r"setuptools @ https://files\.pythonhosted\.org/\S+/setuptools-([0-9.]+)-py3-none-any"
