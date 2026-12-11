@@ -7426,6 +7426,103 @@ class TestSpaSearchFoldsLikeTheServer:
             "SearchEntry.symbol is required, so an omitted key is a type error"
         )
 
+    def test_search_result_rows_match_the_full_sort_reference(self) -> None:
+        """The bounded selection in `searchResultRows` returns the full sort's rows.
+
+        `searchResultRows` keeps only the `limit` smallest rows instead of
+        collecting and fully sorting every hit, and claims the kept set and
+        its reading order are byte-identical to that full sort (VA, then the
+        base-sensitivity name tie-break). Nothing executed that claim: a
+        discard arm that compared on VA alone, or a tie-break that dropped
+        the name, kept every source spelling below (`worst`, `compare`,
+        `shown.length = cap`) while returning a different top-`limit` in a
+        different order -- the verdict "same output, less work" passed on a
+        changed output. The reference here is the full-sort form restated
+        from the order the doc comment names, run over both, so agreement
+        is recomputed rather than restated. Planted fault: discarding
+        every equal-VA candidate at the cap (the name compare forced true)
+        keeps the first-seen twin over the smaller-named row the full sort
+        keeps first, and fails the twin cases below.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        rows_uri = (WEB_APP / "components" / "SearchResults.tsx").resolve().as_uri()
+        driver = (
+            f"import {{ searchResultRows }} from {json.dumps(rows_uri)};\n"
+            "const collator = new Intl.Collator(undefined, { sensitivity: 'base' });\n"
+            "const reference = (names, index, sectionOf, limit) => {\n"
+            "  const cap = Math.trunc(limit);\n"
+            "  if (!(cap > 0)) return [];\n"
+            "  const rows = [];\n"
+            "  for (const name of names) {\n"
+            "    const entry = index[name];\n"
+            "    if (entry === undefined) continue;\n"
+            "    const va = Number(entry.va);\n"
+            "    if (!Number.isFinite(va)) continue;\n"
+            "    rows.push({ name, symbol: entry.symbol ?? null, va, section: null });\n"
+            "  }\n"
+            "  rows.sort((a, b) => a.va !== b.va ? (a.va < b.va ? -1 : 1)\n"
+            "    : collator.compare(a.name, b.name));\n"
+            "  const kept = rows.slice(0, cap);\n"
+            "  for (const row of kept) row.section = sectionOf(row.va);\n"
+            "  return kept;\n"
+            "};\n"
+            "let seed = 987654321;\n"
+            "const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff;"
+            " return seed / 0x7fffffff; };\n"
+            "let checked = 0;\n"
+            "for (let trial = 0; trial < 120; trial++) {\n"
+            "  const names = new Set(); const index = {};\n"
+            "  const pool = [4096, 8192, 12288, 4096, 8192];\n"
+            "  const total = 1 + Math.floor(rnd() * 48);\n"
+            "  for (let i = 0; i < total; i++) {\n"
+            "    const name = rnd() < 0.35\n"
+            "      ? 'Fn' + Math.floor(rnd() * 4)\n"
+            "      : 'fn_' + i + '_' + trial;\n"
+            "    if (names.has(name)) continue;\n"
+            "    names.add(name);\n"
+            "    const va = pool[Math.floor(rnd() * pool.length)]\n"
+            "      + Math.floor(rnd() * 3);\n"
+            "    index[name] = rnd() < 0.25 ? { va } : { va, symbol: 'sym' + i };\n"
+            "  }\n"
+            "  names.add('ghost_missing_from_index');\n"
+            "  names.add('bad_non_finite');\n"
+            "  index.bad_non_finite = { va: Infinity, symbol: 'bad' };\n"
+            "  const sectionOf = (va) => va < 10240 ? '.text' : null;\n"
+            "  for (const limit of [0, 1, 2, 3, 7, 20, 2.5, -1, NaN, Infinity]) {\n"
+            "    const got = searchResultRows(names, index, sectionOf, limit);\n"
+            "    const want = reference(names, index, sectionOf, limit);\n"
+            "    checked += 1;\n"
+            "    if (JSON.stringify(got) !== JSON.stringify(want)) {\n"
+            "      console.error('MISMATCH', trial, limit,\n"
+            "        JSON.stringify(got), JSON.stringify(want));\n"
+            "      process.exit(1);\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+            "console.log(JSON.stringify({ checked }));\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "search_rows.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [
+                    bun,
+                    "run",
+                    "--tsconfig-override",
+                    str(REPO_ROOT / "web" / "tsconfig.json"),
+                    str(script),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        assert proc.returncode == 0, f"searchResultRows harness failed: {proc.stdout} {proc.stderr}"
+        checked = json.loads(proc.stdout)["checked"]
+        assert checked == 1200, f"the equivalence proof checked {checked} cases, not every lane"
+
     def test_the_fold_agrees_with_the_server_on_the_nfd_pair(self) -> None:
         """The property the fold exists for, asserted on the server's side.
 
