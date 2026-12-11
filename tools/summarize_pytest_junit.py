@@ -423,6 +423,28 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
         # Count reconciliation above passed trivially (0 == 0); an empty
         # report decides nothing and must not read as a clean suite.
         return _refusal(path, "declares 0 tests; an empty report is not a passing suite"), True
+    if failures or errors:
+        # A matched failure/error is a suite that decided against the
+        # code, not a clean run: the plain line names only tests,
+        # skipped and suite-sum, so exit 0 printed ``1 tests, 0 skipped``
+        # over a failed case and CI/`make test` read a switched or
+        # merged report as the passing suite's times.
+        return _refusal(
+            path,
+            f"carries {failures} failure(s) and {errors} error(s); "
+            "a failed report is not a passing suite",
+        ), True
+    if skipped == tests:
+        # Every case skipped: the run did no work, so its times prove
+        # nothing about the gate that supposedly passed. The full-suite
+        # callers (`make test`, CI) set RECOVERAGE_REQUIRE_*=1, which
+        # turns a missing tool into a failure rather than a skip, so a
+        # passing run there cannot legitimately be all-skipped; a
+        # partial skip still summarizes above.
+        return _refusal(
+            path,
+            f"all {tests} test(s) skipped; a run that did no work is not a passing suite",
+        ), True
     # Only the slowest ten rows are ever rendered (five in markdown), so
     # select them rather than sorting every case. ``nlargest`` is the
     # documented equivalent of ``sorted(cases, reverse=True)[:10]`` on

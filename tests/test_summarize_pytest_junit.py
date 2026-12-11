@@ -136,6 +136,52 @@ class TestDeclaredCountsAreReconciled:
         assert "no report" in result.stdout
         assert "Traceback" not in result.stderr
 
+    @pytest.mark.parametrize("results", [["<failure/>"], ["<error/>"], ["<failure/>", "<error/>"]])
+    def test_a_failed_report_is_not_a_passing_suite(
+        self, tmp_path: Path, results: list[str]
+    ) -> None:
+        # Declared counts match their elements, so reconciliation passes;
+        # exit 0 then printed a clean line naming only tests and skipped
+        # over a failed case, and CI/`make test` (which propagate only a
+        # nonzero summary) read a switched/merged report as a pass. One
+        # result element per case (two on one case refuses earlier, for
+        # a different reason, and would not pin this arm).
+        failures = results.count("<failure/>")
+        errors = results.count("<error/>")
+        cases = "".join(
+            f'<testcase classname="a" name="t{i}" time="0.5">{result}</testcase>'
+            for i, result in enumerate(results, 1)
+        )
+        path = _write(
+            tmp_path,
+            f'<testsuite tests="{len(results)}" failures="{failures}" errors="{errors}" '
+            f'skipped="0" time="0.5">{cases}</testsuite>',
+        )
+        for extra in ((), ("--markdown",)):
+            result = _run(path, *extra)
+            assert result.returncode == 2, result.stdout
+            assert "refused" in result.stdout
+            assert "pytest: 1 tests" not in result.stdout
+
+    def test_an_all_skipped_report_is_refused_in_both_modes(self, tmp_path: Path) -> None:
+        # Reconciliation passes (1 declared skip, 1 <skipped/> element)
+        # but no case ran: a run that did no work decides nothing, and
+        # the full-suite callers set RECOVERAGE_REQUIRE_*=1 so a genuine
+        # passing run there is never all-skipped. A partial skip still
+        # summarizes (test_matching_counts_summarize).
+        path = _write(
+            tmp_path,
+            '<testsuite tests="1" failures="0" errors="0" skipped="1" time="0.5">'
+            '<testcase classname="a" name="t1" time="0.5">'
+            '<skipped message="why"/></testcase></testsuite>',
+        )
+        for extra in ((), ("--markdown",)):
+            result = _run(path, *extra)
+            assert result.returncode == 2, result.stdout
+            assert "refused" in result.stdout
+            assert "skipped" in result.stdout
+            assert "pytest: 1 tests" not in result.stdout
+
     def test_missing_report_exit_propagates_through_make_recipe(self) -> None:
         # The `make test` recipe must not mask a summarizer refusal (exit 2)
         # behind a passing pytest exit (0): the recipe captures both.
