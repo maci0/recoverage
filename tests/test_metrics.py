@@ -1177,6 +1177,12 @@ class TestProcessGrowthIsBounded:
         # more hosts than askers -- the same _LISTEN_FAMILY_MEMO_MAX hosts
         # startup ever asks about, each at most once at a time.
         "recoverage.devserver._LISTEN_FAMILY_IN_FLIGHT": ("_LISTEN_FAMILY_MEMO_MAX", "count"),
+        # Live snapshots already integrity-checked, keyed on id(snap).
+        # No count constant: entries are pruned to the live view's ids on
+        # every live call (`snapshot_set` drops every key the current
+        # view no longer holds), so the map holds at most one entry per
+        # target in the current view -- the view's own size is the bound.
+        "recoverage.documents._LIVE_CHECKED": ("", "imports"),
     }
 
     #: For each `keys` row, the function that turns a request-supplied value

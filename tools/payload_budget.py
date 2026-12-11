@@ -111,7 +111,17 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    payload = ui._build_index_payload()
+    # The build's budget check compresses the payload in every supported
+    # encoding (brotli at quality 11 alone is ~250 ms on the shipped shell);
+    # taking those same bodies back means this tool compresses once, not
+    # twice over one payload.  A replaced ``_build_index_payload`` (the test
+    # seam ``warm_index_cache``/``handle_index`` already honour the same way)
+    # keeps the plain-bytes entry, and the bodies are compressed below.
+    bodies: dict[str, bytes] | None = None
+    if ui._build_index_payload is ui._real_build_index_payload:
+        payload, bodies = ui._build_index_payload_with_bodies(ui._read_index_payload())
+    else:
+        payload = ui._build_index_payload()
     # The three reads above were checked for presence and content, and
     # ``_build_index_payload`` has just re-read the same three files to
     # build the payload: a ``make web-build`` (or a hand edit) landing
@@ -184,7 +194,8 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    bodies = server.compress_static_bodies(payload)
+    if bodies is None:
+        bodies = server.compress_static_bodies(payload)
     # Refuse fewer results than cases: every supported encoding is a served
     # case (a client accepting only that encoding receives that body), so a
     # variant dropped or renamed upstream of this tool must fail here rather
