@@ -1216,3 +1216,144 @@ def test_section_row_fast_lane_agrees_with_get_on_every_mapping() -> None:
         )
     finally:
         _reporting.SECTION_COLUMNS = real_columns  # type: ignore[assignment]
+
+
+def test_section_row_fast_lane_is_taken_for_a_plain_dict() -> None:
+    """The plain-dict fast lane must be shown to run, not only to agree.
+
+    Output equality alone passes a lane deleted outright: the ``.get``
+    fallback floors every figure the fast lane does, only slower, so
+    the sibling equality gate stays green over a plain dict that took
+    the fallback.  A plain ``dict`` overrides neither ``__getitem__``
+    nor ``get`` per instance, so the lane is counted by line:
+    ``sys.settrace`` records the fast return's line for a full row and
+    the fallback line for a missing key, tying the count to the shipped
+    branch.  The traced lines are read from the function's own source,
+    so a reshaped lane fails here naming the pin rather than counting
+    stale lines.
+    """
+    import inspect
+    import sys
+
+    source_lines, first = inspect.getsourcelines(_reporting.section_row)
+    fast_line = next(
+        number
+        for number, line in enumerate(source_lines, start=first)
+        if 'sec["size_bytes"]' in line
+    )
+    get_lines = {
+        number for number, line in enumerate(source_lines, start=first) if "sec.get(field" in line
+    }
+    assert len(get_lines) == 2, (
+        f"section_row spells the .get fallback {len(get_lines)}x, not the "
+        "non-dict and missing-key arms; update this pin with the lane"
+    )
+    full = {
+        "size_bytes": 1,
+        "total_cells": 2,
+        "exact": 3,
+        "reloc": 4,
+        "near_match": 5,
+        "stub": 6,
+        "coverage_pct": 7,
+    }
+    seen: list[int] = []
+
+    def tracer(frame, event, arg):  # type: ignore[no-untyped-def]
+        if frame.f_code is _reporting.section_row.__code__ and event == "line":
+            seen.append(frame.f_lineno)
+        return tracer
+
+    sys.settrace(tracer)
+    try:
+        assert _reporting.section_row(dict(full)) == [full[f] for f in _reporting.SECTION_COLUMNS]
+        assert fast_line in seen, (
+            f"plain dict never took the fast lane (lines {seen!r}); "
+            "the lane was removed or narrowed over rows it claims to take"
+        )
+        assert not get_lines.intersection(seen), (
+            f"plain full dict took the .get fallback (lines {seen!r})"
+        )
+        seen.clear()
+        partial = {"size_bytes": 1}
+        assert _reporting.section_row(partial) == [1, 0, 0, 0, 0, 0, 0]
+        assert get_lines.intersection(seen), (
+            f"missing-key dict never took the .get fallback (lines {seen!r})"
+        )
+    finally:
+        sys.settrace(None)
+
+
+def test_spa_state_slot_probe_matches_the_map_on_every_spelling(tmp_path) -> None:
+    """The object probe behind ``stateSlot`` must answer as the Map does.
+
+    ``stateSlot`` runs once per cell and answers through a plain-object
+    probe instead of the ``STATE_SLOTS`` Map, claimed at about half the
+    Map's time.  The vocabulary tests parse the Map literal and never
+    execute the probe, so dropping the ``hasOwnProperty`` guard --
+    handing ``constructor``/``toString``/``__proto__`` back a function
+    or ``Object.prototype`` as a palette slot -- passes every pin while
+    painting cells at an index no table has.  Bun runs the shipped
+    ``states.ts`` here, so the verdict is the behaviour a browser sees:
+    every table entry answers its slot, and every inherited or unknown
+    spelling answers the unknown-state slot 7, as a number.
+    """
+    import re
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    from conftest import skip_or_fail_without_bun
+
+    bun = shutil.which("bun")
+    if bun is None:
+        skip_or_fail_without_bun()
+
+    repo = Path(__file__).resolve().parent.parent
+    states_path = (repo / "web" / "app" / "states.ts").resolve()
+    driver = (
+        "import { stateSlot } from "
+        + json.dumps(states_path.as_uri())
+        + ";\n"
+        + "const cases = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+        + "const row = (name) => [name, stateSlot(name), typeof stateSlot(name)];\n"
+        + "console.log(JSON.stringify(cases.map(row)));\n"
+    )
+    script = tmp_path / "state_slot.ts"
+    script.write_text(driver, encoding="utf-8")
+    block = re.search(
+        r"const STATE_SLOTS = new Map<string, number>\(\[(.*?)\]\);",
+        states_path.read_text(encoding="utf-8"),
+        re.DOTALL,
+    )
+    assert block is not None, "states.ts no longer defines STATE_SLOTS"
+    table = {name: int(slot) for name, slot in re.findall(r'\["(\w+)",\s*(\d+)\]', block.group(1))}
+    assert table, "the parsed STATE_SLOTS table is empty, so the probe checked no entries"
+    inherited = ["__proto__", "constructor", "toString", "hasOwnProperty", "valueOf", "prototype"]
+    cases = [*table, *inherited, "no_such_state_xyz", ""]
+    cases_path = tmp_path / "cases.json"
+    cases_path.write_text(json.dumps(cases), encoding="utf-8")
+    proc = subprocess.run(
+        [bun, "run", str(script), str(cases_path)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stateSlot harness failed to run: {proc.stderr}"
+    actual = {name: (slot, kind) for name, slot, kind in json.loads(proc.stdout)}
+    for name, expected_slot in table.items():
+        assert actual[name] == (expected_slot, "number"), (
+            f"stateSlot({name!r}) answered {actual[name]!r}, expected ({expected_slot}, 'number')"
+        )
+    for name in inherited:
+        if name in table:
+            continue
+        assert actual[name] == (7, "number"), (
+            f"stateSlot({name!r}) answered {actual[name]!r}, "
+            "expected the unknown slot (7, 'number')"
+        )
+    assert actual["no_such_state_xyz"] == (7, "number"), (
+        f"unknown state answered {actual['no_such_state_xyz']!r}, not the unknown slot"
+    )
+    assert actual[""] == (7, "number"), f"empty state answered {actual['']!r}, not the unknown slot"
