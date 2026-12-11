@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import math
+import struct
 import threading
+import unicodedata
 from typing import Any
 
 import pytest
@@ -240,6 +243,291 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
         "formatBytes diverged from the Python hex dump (a lane, spare lane, "
         f"offset or gutter differs):\ngot={got!r}\nexpected={expected!r}"
     )
+
+
+def test_warmup_thread_matches_inline_cold_build_byte_for_byte() -> None:
+    """The threaded warmup result equals the inline cold build, variant for variant.
+
+    ``serve`` forks ``warm_index_cache`` to a daemon thread before the
+    listener binds (``cli.py``); the request path's inline cold build is
+    the same function, so the two must agree on every byte: the payload
+    and every ``CACHED_INDEX_COMPRESSED`` variant (body, encoding, etag).
+    The every-job-once test above stubs the payload builder, which proves
+    the lock but cannot prove this equality -- a threaded build that
+    published a half-built or differently-selected variant set would pass
+    it and serve different bytes than a cold first request. This runs the
+    real build on a worker thread and inline, from the same cold state,
+    and refuses to judge a run where the threaded path fell back to the
+    inline one (the thread must have built).
+    """
+    import recoverage.ui as ui
+
+    original_payload = ui.CACHED_INDEX_PAYLOAD
+    original_compressed = ui.CACHED_INDEX_COMPRESSED
+    try:
+        # Threaded: the exact shape ``serve`` launches -- a daemon thread
+        # started before any request, joined here as the listener would
+        # have raced it. Start from a cold cache (None/{}) like a fresh
+        # process; the threaded build must publish the full variant set.
+        ui.CACHED_INDEX_PAYLOAD = None
+        ui.CACHED_INDEX_COMPRESSED = {}
+        errors: list[BaseException] = []
+
+        def run_threaded() -> None:
+            try:
+                ui.warm_index_cache()
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=run_threaded, name="recoverage-index-warmup-test")
+        thread.start()
+        thread.join(timeout=60)
+        assert not thread.is_alive(), "the threaded warmup never finished"
+        assert not errors, errors
+        threaded_payload = ui.CACHED_INDEX_PAYLOAD
+        threaded_variants = dict(ui.CACHED_INDEX_COMPRESSED)
+        assert threaded_payload is not None and b"<html" in threaded_payload.lower(), (
+            "the threaded warmup published no shell; the comparison would "
+            "judge the inline build against itself"
+        )
+        assert len(threaded_variants) == (1 << len(ui.SUPPORTED_ENCODINGS)), (
+            "the threaded warmup published an incomplete variant set"
+        )
+
+        # Inline cold build from the same cold state.
+        ui.CACHED_INDEX_PAYLOAD = None
+        ui.CACHED_INDEX_COMPRESSED = {}
+        ui.warm_index_cache()
+
+        assert threaded_payload == ui.CACHED_INDEX_PAYLOAD, (
+            "threaded and inline warmups built different payloads"
+        )
+        assert dict(ui.CACHED_INDEX_COMPRESSED) == threaded_variants, (
+            "threaded and inline warmups published different variants "
+            "(body, encoding or etag differs)"
+        )
+    finally:
+        ui.CACHED_INDEX_PAYLOAD = original_payload
+        ui.CACHED_INDEX_COMPRESSED = original_compressed
+
+
+def _plain_number(text: str) -> str:
+    """Locale-free spelling of an inspector number for comparison.
+
+    ``count``/``reading`` group digits and use the reader's separators, so
+    the raw string cannot be compared against a Python spelling: a
+    de-DE reader gets ``65.535`` and an ar-EG reader Arabic-Indic digits.
+    Normalise both to a plain ``-``/digits/``.`` spelling: Nd digits become
+    their value, the Arabic decimal/grouping separators become ``.``/empty,
+    and commas (the grouping separator ``count`` writes in the default
+    locale) are dropped. A value the format renders as ``0`` for a tiny
+    magnitude (``maximumFractionDigits: 20`` cannot spell ``5e-324``) is
+    handled by the caller, which knows the lane's exact bits.
+    """
+    out: list[str] = []
+    for ch in text:
+        if unicodedata.category(ch) == "Nd":
+            out.append(str(unicodedata.digit(ch)))
+        elif ch == "\u066b":  # Arabic decimal separator
+            out.append(".")
+        elif ch in {",", "\u066c", " ", "\u00a0"}:  # grouping separators
+            continue
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def _inspector_cases() -> list[tuple[str, bytes]]:
+    """Buffers whose every inspector lane must match a scalar reference."""
+
+    def f32(value: float) -> bytes:
+        return struct.pack("<f", value)
+
+    def f64(value: float) -> bytes:
+        return struct.pack("<d", value)
+
+    return [
+        ("empty", b""),
+        ("one", b"\x7f"),
+        ("two", b"\x00\x80"),
+        ("neg_all_ff", b"\xff" * 8),
+        ("pi32", f32(3.141592653589793)),
+        ("pi64", f64(3.141592653589793)),
+        ("tenth32", f32(0.1)),
+        ("tenth64", f64(0.1)),
+        ("big64", f64(1234567.5)),
+        ("negzero64", f64(-0.0)),
+        ("negzero32", f32(-0.0)),
+        ("small64", f64(1.5e-10)),
+        ("inf32", f32(math.inf)),
+        ("nan32", f32(math.nan)),
+        ("inf64", f64(math.inf)),
+        ("neginf64", f64(-math.inf)),
+        ("nan64", f64(math.nan)),
+        ("sub64", f64(5e-324)),
+        ("max64", f64(1.7976931348623157e308)),
+        ("text64", b"A" * 64),
+        ("text65", b"B" * 65),
+        ("high", bytes([0x80, 0xFF, 0x20, 0x7E, 0x7F, 0x00, 0x7A, 0x7A])),
+        ("textnul", b"hello\x00world" + b"x" * 60),
+        ("rand8", bytes([13, 202, 77, 240, 9, 161, 88, 3])),
+        ("rand3", bytes([250, 1, 99])),
+        ("rand16", bytes(range(1, 17))),
+    ]
+
+
+def _inspector_reference(buf: bytes) -> dict[str, object]:
+    """The scalar lane reference for ``inspectBytes``.
+
+    Re-spelled from ``web/app/lib/bytes.ts`` + ``format.ts`` (not imported),
+    so a drift on either side fails. Integers must match exactly (value and,
+    for uint32, the ``(0x...)`` hex suffix); floats must match bit for bit
+    after parsing the rendered digits back -- except that a magnitude below
+    the 20-fraction-digit floor renders as ``0``/``-0``, which is an exact
+    spelling of every such value and is accepted only with that sign; NaN
+    matches any NaN spelling, infinity is signed. The string lane stops at
+    the first NUL, caps at 64 bytes, and shows ``.`` outside printable
+    ASCII -- spare lanes past the end render nothing, never stale bytes.
+    """
+
+    def le(fmt: str) -> object:
+        size = struct.calcsize("<" + fmt)
+        return struct.unpack_from("<" + fmt, buf, 0)[0] if len(buf) >= size else None
+
+    chars: list[str] = []
+    for byte in buf[:64]:
+        if byte == 0:
+            break
+        chars.append(chr(byte) if 0x20 <= byte < 0x7F else ".")
+    return {
+        "int8": le("b"),
+        "uint8": le("B"),
+        "int16": le("h"),
+        "uint16": le("H"),
+        "int32": le("i"),
+        "uint32": le("I"),
+        "float32": le("f"),
+        "float64": le("d"),
+        "string": '"' + "".join(chars) + '"',
+    }
+
+
+@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
+def test_inspect_bytes_matches_scalar_reference_on_every_lane() -> None:
+    """``inspectBytes`` equals a scalar reference on every lane.
+
+    The sibling ``formatBytes`` lane is executed against the Python hex
+    dump above; ``inspectBytes`` (the Data Inspector readings beside it)
+    was only source-checked, never executed -- so a lane fault (a wrong
+    endianness, a wide read past the end, a stale spare lane, a string
+    that runs past its NUL) could hide behind the neighbouring dump.
+    This drives the shipped function under ``bun`` and judges every
+    lane: integers exactly, floats by bit pattern (sign of zero
+    included), the uint32 hex suffix, and the ASCII string lane,
+    on empty/short/exact (1/2/4/8-byte) buffers, non-finite and
+    subnormal floats, and text at the 64-byte cap. Without bun it
+    fails rather than passing on source invariants, for the same
+    reason the ``formatBytes`` gate does.
+    """
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    cases = _inspector_cases()
+    expected = [_inspector_reference(buf) for _name, buf in cases]
+    bun = shutil.which("bun")
+    if bun is None:
+        pytest.fail(
+            "bun is required to execute inspectBytes against the Python reference; "
+            "install it (package.json packageManager pin) instead of passing on invariants"
+        )
+    bytes_ts = str(Path(__file__).parent.parent / "web" / "app" / "lib" / "bytes.ts")
+    cases_js = json.dumps([[list(buf)] for _name, buf in cases])
+    script = (
+        f"import {{ inspectBytes }} from {bytes_ts!r};\n"
+        f"const cases = {cases_js};\n"
+        "for (const [data] of cases) {\n"
+        "  console.log(JSON.stringify(inspectBytes(new Uint8Array(data).buffer)));\n"
+        "}\n"
+    )
+    proc = subprocess.run(
+        [bun, "-e", script],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    got_rows = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+    assert len(got_rows) == len(expected), (
+        f"inspectBytes printed {len(got_rows)} of {len(expected)} cases; "
+        "refusing to judge a partial run whole"
+    )
+    labels = [
+        "int8",
+        "uint8",
+        "int16",
+        "uint16",
+        "int32",
+        "uint32",
+        "float32",
+        "float64",
+        "string (ascii)",
+    ]
+    for (name, _buf), ref, items in zip(cases, expected, got_rows, strict=True):
+        assert [item["label"] for item in items] == labels, f"{name}: lane labels drifted"
+        by_label = {item["label"]: item["value"] for item in items}
+        string_item = next(i for i in items if i["label"] == "string (ascii)")
+        assert string_item.get("fullWidth") is True, f"{name}: string lane lost fullWidth"
+        for label in ("int8", "uint8", "int16", "uint16", "int32"):
+            want = ref[label]
+            if want is None:
+                assert by_label[label] == "N/A", f"{name} {label}: want N/A got {by_label[label]!r}"
+            else:
+                assert int(_plain_number(by_label[label])) == want, (
+                    f"{name} {label}: want {want} got {by_label[label]!r}"
+                )
+        want32 = ref["uint32"]
+        if want32 is None:
+            assert by_label["uint32"] == "N/A", f"{name} uint32: want N/A"
+        else:
+            assert int(_plain_number(by_label["uint32"].split(" (0x")[0])) == want32, (
+                f"{name} uint32: want {want32} got {by_label['uint32']!r}"
+            )
+            assert f"(0x{want32:08x})" in by_label["uint32"], (
+                f"{name} uint32 hex: want 0x{want32:08x} got {by_label['uint32']!r}"
+            )
+        for label, fmt in (("float32", "f"), ("float64", "d")):
+            want_f = ref[label]
+            got_text = by_label[label]
+            if want_f is None:
+                assert got_text == "N/A", f"{name} {label}: want N/A got {got_text!r}"
+                continue
+            assert isinstance(want_f, float)
+            if math.isnan(want_f):
+                assert got_text == "NaN", f"{name} {label}: want NaN got {got_text!r}"
+                continue
+            if math.isinf(want_f):
+                assert got_text == ("Infinity" if want_f > 0 else "-Infinity"), (
+                    f"{name} {label}: want signed Infinity got {got_text!r}"
+                )
+                continue
+            parsed = float(_plain_number(got_text))
+            # ``maximumFractionDigits: 20`` floors a tiny magnitude to a
+            # signed zero; that spelling is exact only with the right sign.
+            if parsed == 0.0 and want_f != 0.0:
+                assert math.copysign(1.0, parsed) == math.copysign(1.0, want_f), (
+                    f"{name} {label}: tiny magnitude lost its sign: "
+                    f"want {want_f!r} got {got_text!r}"
+                )
+                continue
+            assert struct.pack("<" + fmt, parsed) == struct.pack("<" + fmt, want_f), (
+                f"{name} {label}: want bits of {want_f!r} got {got_text!r} ({parsed!r})"
+            )
+        assert by_label["string (ascii)"] == ref["string"], (
+            f"{name} string: want {ref['string']!r} got {by_label['string (ascii)']!r}"
+        )
 
 
 @pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
