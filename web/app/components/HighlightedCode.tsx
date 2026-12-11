@@ -55,13 +55,6 @@ type Highlighter = Awaited<ReturnType<typeof loadHighlighter>>;
  * hoisted to module scope, and `replaceAll` resets `lastIndex` on a global
  * RegExp, so sharing one across renders is safe. */
 const ESCAPABLE_RE = /[&<>]/gu;
-const ESCAPE_SPELLING = {
-  "&": "&amp;",
-  "<": "&lt;",
-  ">": "&gt;",
-} satisfies Readonly<Record<string, string>>;
-
-type EscapeCharacter = keyof typeof ESCAPE_SPELLING;
 
 export function HighlightedCode({
   text,
@@ -201,11 +194,15 @@ function escapeHtml(text: string): string {
   // so the gate bought only a shorter plain-pane scan (three `includes`
   // passes, ~2x) at the cost of up to three extra full scans before the
   // replaceAll scan on every pane that does hold an escapable.
-  return text.replaceAll(ESCAPABLE_RE, (character: string): string => {
-    if (character !== "&" && character !== "<" && character !== ">") {
-      return character;
-    }
-    const key: EscapeCharacter = character;
-    return ESCAPE_SPELLING[key];
-  });
+  return text.replaceAll(
+    ESCAPABLE_RE,
+    // ESCAPABLE_RE matches only &, < and >, so the fallback arm is unreachable
+    // and spells the matched character itself rather than widening to a
+    // record lookup per match.
+    (character: string): string => {
+      if (character === "&") return "&amp;";
+      if (character === "<") return "&lt;";
+      return "&gt;";
+    },
+  );
 }
