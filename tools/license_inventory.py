@@ -303,8 +303,10 @@ def _declared_license(dist: Distribution) -> str:
     license_id, path = entry
     tail = _after_dist_info(path)
     files = dist.files
+    if files is None:
+        return ""
     suffix = f".dist-info/{tail}" if tail else ".dist-info"
-    if files is None or not any(str(f).endswith(suffix) for f in files):
+    if not any(str(f).endswith(suffix) for f in files):
         return ""
     return license_id
 
@@ -323,10 +325,17 @@ def _license_of(dist: Distribution) -> str:
     declared = _declared_license(dist)
     if declared:
         return declared
-    expression = dist.metadata.get("License-Expression")
+    # One ``metadata`` read: ``Distribution.metadata`` rebuilds and re-parses
+    # the email ``Message`` on every access, so spelling the two fields as
+    # two gets (plus ``_declared_license``'s own) paid that rebuild per
+    # distribution per field.  ``_declared_license`` keeps its own read (it
+    # is also the entry point the stale-entry check hangs off); the two
+    # license fields here share the one local.
+    metadata = dist.metadata
+    expression = metadata.get("License-Expression")
     if expression:
         return str(expression).strip()
-    text = dist.metadata.get("License")
+    text = metadata.get("License")
     if text:
         # Strip once into a name: ``dict.get(key, default)`` evaluates its
         # default eagerly, so spelling the fallback as a second strip paid

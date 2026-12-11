@@ -132,11 +132,20 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
         # In expect_failure mode degraded IS the pass; in full mode it is
         # a failure this probe must keep waiting for healthy — and then
         # fail — rather than accepting the first 200 it sees.
+        wanted_health = "degraded" if expect_failure else "healthy"
+
         def _health_ok() -> bool:
             status, body = probe("/api/health")
             if status != 200:
                 return False
-            return _health_status(body) == ("degraded" if expect_failure else "healthy")
+            # One parse: ``_parse_health`` reads the body and the status
+            # field off that parse, instead of ``_health_status`` parsing
+            # the same bytes a second time inside the wait's every poll.
+            parsed = _parse_health(body)
+            if parsed is None:
+                return False
+            status_value = parsed.get("status")
+            return isinstance(status_value, str) and status_value == wanted_health
 
         if not wait_for(_health_ok):
             print("server never became healthy")
@@ -152,9 +161,8 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
             # so a later healthy flip cannot pass on an earlier degraded.
             status, body = probe("/api/health")
             # One parse serves both reads below (status and db.unreadable):
-            # the body was already parsed by _health_ok's wait probe on an
-            # earlier body, and re-parsing this one twice cost two parses
-            # for one verdict.
+            # ``_health_status`` re-parsing this body would cost a second
+            # parse for the same verdict.
             parsed = _parse_health(body)
             health_status = parsed.get("status") if parsed is not None else None
             if status != 200 or health_status != "degraded":

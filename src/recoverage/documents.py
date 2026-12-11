@@ -161,6 +161,8 @@ _State = tuple[
     dict[str, _Doc],
     MappingProxyType[str, CoverageSnapshot],
     dict[str, str],
+    tuple[tuple[str, str, str], ...],
+    tuple[tuple[str, str, int], ...],
 ]
 _STATE: _State | None = None
 
@@ -1167,20 +1169,11 @@ def snapshot_set(
             ),
             project.versions,
         )
-    _dir, key, docs, snapshots, failures = _current(db_dir)
-    unreadable_rows = tuple(
-        (name, unicodedata.normalize("NFC", name[len(_PREFIX) : -len(_SUFFIX)]), reason)
-        for name, reason in sorted(failures.items())
-    )
-    version_rows = tuple(
-        (
-            name,
-            doc.digest if doc else f"stat:{mtime_ns}:{size}:{ino}:{ctime_ns}",
-            size,
-        )
-        for name, mtime_ns, size, ino, ctime_ns in key
-        for doc in (docs.get(name),)
-    )
+    # The rows are precomputed at rebuild (``_rebuild``) and stored on the
+    # state: an unchanged directory returns the same tuple here instead of
+    # re-sorting ``failures`` and re-deriving every version spelling per
+    # request.  ``_current`` guarantees the state matches ``db_dir``'s key.
+    _dir, _key, _docs, snapshots, _failures, unreadable_rows, version_rows = _current(db_dir)
     return snapshots, unreadable_rows, version_rows
 
 
@@ -1374,7 +1367,23 @@ def _rebuild(db_dir: Path, key: tuple[_StatKey, ...]) -> _State:
         docs[name] = doc
         snapshots[target] = doc.snapshot
     handed_out: MappingProxyType[str, CoverageSnapshot] = MappingProxyType(dict(snapshots))
-    _STATE = (db_dir, key, docs, handed_out, failures)
+    # Precomputed beside the state they describe (see ``snapshot_set``): the
+    # sort and the per-document version spelling happen once per rebuild,
+    # not once per request that reads an unchanged directory.
+    unreadable_rows = tuple(
+        (name, unicodedata.normalize("NFC", name[len(_PREFIX) : -len(_SUFFIX)]), reason)
+        for name, reason in sorted(failures.items())
+    )
+    version_rows = tuple(
+        (
+            name,
+            doc.digest if doc else f"stat:{mtime_ns}:{size}:{ino}:{ctime_ns}",
+            size,
+        )
+        for name, mtime_ns, size, ino, ctime_ns in key
+        for doc in (docs.get(name),)
+    )
+    _STATE = (db_dir, key, docs, handed_out, failures, unreadable_rows, version_rows)
     return _STATE
 
 
