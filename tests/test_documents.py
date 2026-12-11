@@ -395,6 +395,16 @@ def test_cell_index_for_va_matches_the_linear_reference_on_every_lane() -> None:
         " {start:16,end:32}] }, BASE + 20],\n"
         "  [{ va: BASE, cells: [{start:8,end:16}] }, BASE + 4],\n"
         "  [undefined, BASE],\n"
+        "  [{ va: BASE, cells: [{start:-Infinity,end:0},{start:0,end:Infinity}] }, BASE],\n"
+        "  [{ va: BASE, cells: [{start:-Infinity,end:0},{start:0,end:Infinity}] }, Infinity],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16}] }, NaN],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16}] }, BASE + 2**53],\n"
+        "  [{ va: BASE, cells: [{start:0,end:2**53},{start:2**53,end:2**53+16}] }, BASE + 2**53],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:Infinity,end:Infinity}] }, BASE + 8],\n"
+        "  [{ va: Infinity, cells: [{start:0,end:16}] }, BASE],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16}] }, -Infinity],\n"
+        "  [{ va: BASE, cells: [{start:-0,end:16}] }, BASE],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:16,end:32}] }, BASE + 2**32],\n"
         "];\n"
         "let seed = 987654321;\n"
         "const rnd = () => {\n"
@@ -441,8 +451,12 @@ def test_cell_index_for_va_matches_the_linear_reference_on_every_lane() -> None:
     # search keep its speed claim with no equivalence proof behind it. The
     # named cases above are 22 and the seeded sweep pushes 500 more, so a
     # driver that compared fewer -- a dropped loop, a truncated list --
-    # fails here rather than passing as a run that did no work.
-    assert proc.stdout.strip() == "cases=522", (
+    # fails here rather than passing as a run that did no work. The named
+    # cases are now 32 (the 22 above plus ten extreme-magnitude lanes:
+    # +-Infinity ends, a NaN query, 2**53 and 2**32 offsets -- the document
+    # columns are plain ints with no ceiling, and `(lo + hi) / 2` in the
+    # search is where a widened midpoint would differ from the scan).
+    assert proc.stdout.strip() == "cases=532", (
         f"cellIndexForVa driver compared the wrong number of cases: {proc.stdout.strip()!r}"
     )
 
@@ -485,6 +499,8 @@ def test_cn_fast_path_matches_its_slow_path_on_every_lane() -> None:
         '  ["a\\fb"], ["a\\vb"], ["a\\tb"], ["a\\nb"], [["p-3 p-4"]],\n'
         '  ["rounded-control", "rounded-chip"], ["leading-body", "leading-snug"],\n'
         '  ["p-3 "], ["a/b"],\n'
+        '  ["\\u1680"], ["a\\u1680b"], ["\\u2000"], ["a\\u2007b"], ["\\u2029"],\n'
+        '  ["a\\u202fb"], ["\\u3000"], ["a\\ufeffb"], ["\\ufeff"], ["a\\u205fb"],\n'
         "];\n"
         "let failures = 0;\n"
         "for (const c of cases) {\n"
@@ -513,8 +529,8 @@ def test_cn_fast_path_matches_its_slow_path_on_every_lane() -> None:
     # Exact count, for the same reason as the cellIndex driver above: a
     # non-empty `cases=0` line would pass a check that only asks the driver
     # to have printed something, letting the fast path keep its speed claim
-    # with no comparison behind it. The list above holds 27 cases.
-    assert proc.stdout.strip() == "cases=27", (
+    # with no comparison behind it. The list above holds 37 cases.
+    assert proc.stdout.strip() == "cases=37", (
         f"cn driver compared the wrong number of cases: {proc.stdout.strip()!r}"
     )
 
