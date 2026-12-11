@@ -15,19 +15,13 @@ from recoverage.cli import app
 
 runner = CliRunner()
 
+_EFFECTS = {"read_only", "idempotent", "non_idempotent"}
+
 # Captured at import, before conftest's autouse fixture drops every
 # RECOVERAGE_* variable: reading it in the test body always saw None, so
 # the fail arm below never fired and the skip passed silently on the
 # case-insensitive runner this case exists for. Same capture shape as
 # `conftest._REQUIRE_BUN`.
-_REQUIRE_CASE_SENSITIVE_FS = os.environ.get("RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS") == "1"
-
-_EFFECTS = {"read_only", "idempotent", "non_idempotent"}
-
-# Captured at import, before the autouse fixture drops RECOVERAGE_* (the
-# conftest pattern): reading the env inside the test body would always see
-# None, so a gate run demanding a case-sensitive filesystem read its own
-# requirement as "not required" and skipped green on the very host it gates.
 _REQUIRE_CASE_SENSITIVE_FS = os.environ.get("RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS") == "1"
 
 

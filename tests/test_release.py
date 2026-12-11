@@ -161,8 +161,8 @@ def _section_headings() -> tuple[tuple[str, str | None, int, int], ...]:
     The one `_SECTION_RE` scan of the changelog, shared by
     `_release_sections` (which slices bodies between headings) and the
     dated-sections gate (which reads only the dates): each re-scanned the
-    263 KB text for the same headings (~2 ms a scan, measured), so both
-    now derive from this single cached pass.
+    263 KB text for the same headings, so both now derive from this
+    single cached pass.
     """
     return tuple(
         (match["version"], match["date"], match.start(), match.end())
@@ -191,7 +191,7 @@ def _release_sections() -> tuple[tuple[str, str], ...]:
 # Cached like the changelog reads above: the descending-versions gate parses
 # every heading once, `_breaking_in_non_major` parses each major twice (as
 # `version` and as the next pair's `previous`), and the floor gates re-parse
-# the same spellings -- each `Version(...)` is ~5 us of pure re-parse.
+# the same spellings.
 @functools.cache
 def _version_key(value: str) -> Version:
     """Comparable form of a version, so 2.10.0 sorts above 2.9.0.
@@ -628,7 +628,7 @@ def _upgrade_guide_sections() -> tuple[str, ...]:
 
     Cached like `_upgrade_guide` itself: the gates above call it three
     times, and each call re-scanned the 23 KB guide for the same 13
-    headings (~115 us measured). A test that monkeypatches `_upgrade_guide`
+    headings. A test that monkeypatches `_upgrade_guide`
     must clear this cache, or it reads the real guide's headings.
     """
     return tuple(_UPGRADE_HEADING_RE.findall(_upgrade_guide()))
@@ -645,7 +645,7 @@ def _recorded_public_surface() -> frozenset[str]:
 
 
 # One walk of the package sources, shared by the two surface gates below:
-# each used to re-read and re-parse every module (~90 ms) and the suite
+# each used to re-read and re-parse every module and the suite
 # called them a dozen times. The trees are immutable sets, cached behind a
 # frozenset so a caller cannot mutate the shared result (the surface gate
 # subtracts from it; subtraction builds a new set either way).
@@ -739,8 +739,7 @@ def _removal_tokens(changelog: str) -> frozenset[str]:
     (13 KB at the last count) for each gone name, compiling a fresh pattern
     per name besides. A `\\w+` token IS that lookbehind/lookahead pair --
     `FOO` inside `xFOO` or `FOO2` belongs to a longer token, never to `FOO`
-    alone -- so set membership answers the same question in O(1) (measured:
-    ~10^4x on the miss path, `/tmp/bench_removal.py`).
+    alone -- so set membership answers the same question in O(1).
     """
     recorded = "\n".join(m[0] for m in _REMOVAL_GROUP_RE.finditer(changelog))
     return frozenset(_WORD_RE.findall(recorded))
