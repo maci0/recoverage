@@ -195,6 +195,10 @@ def main(argv: list[str] | None = None) -> int:
                 tmp.write(payload)
                 tmp.flush()
                 os.fsync(tmp.fileno())
+            # mkstemp creates 0o600; publishing it would silently make the
+            # tracked source private to its builder (`git` keeps only the
+            # exec bit, so status stays clean while the mode flips).
+            pathlib.Path(tmp_name).chmod(0o644)
             pathlib.Path(tmp_name).replace(_FORMAT_TS)
         except BaseException:
             pathlib.Path(tmp_name).unlink(missing_ok=True)

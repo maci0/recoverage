@@ -3011,7 +3011,15 @@ class TestToolWritesReportTheirFailures:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
     ) -> None:
         module = _js_inventory_module()
-        self._deny_writes(monkeypatch)
+
+        # The inventory publishes through a sibling mkstemp renamed over
+        # the target, never `write_text`, so denying that method cannot
+        # reach the write: deny the temp-file creation it actually uses, as
+        # a read-only parent directory would present.
+        def refuse_temp(*_args: object, **_kwargs: object) -> tuple[int, str]:
+            raise OSError(30, "Read-only file system")
+
+        monkeypatch.setattr(module.tempfile, "mkstemp", refuse_temp)
         target = tmp_path / "unwritable.json"
         assert module.main(["--output", str(target)]) == 1
         assert "unwritable.json" in capsys.readouterr().err, (

@@ -171,6 +171,10 @@ def main() -> int:
             fh.write("\n")
             fh.flush()
             os.fsync(fh.fileno())
+        # mkstemp creates 0o600; publishing it would silently make the
+        # committed preset private to its builder (`git` keeps only the
+        # exec bit, so status stays clean while the mode flips).
+        tmp.chmod(0o644)
         tmp.replace(OUT)
     except BaseException:
         # Best effort, and it must not REPLACE what is unwinding: an OSError

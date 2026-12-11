@@ -1353,6 +1353,19 @@ class TestReproducibleBuild:
             "empty successful git log readout would stamp silently"
         )
 
+    def test_the_normalized_sdist_lands_at_the_wheel_mode(self) -> None:
+        """mkstemp creates 0600, and the rename published it: the wheel
+        beside the sdist landed 0644 under the recipe's pinned umask while
+        the normalized sdist was readable only by its builder. The bytes
+        agreed; the file's own mode did not follow the pin the recipe
+        exists to enforce."""
+        normalize = _normalizer()
+        with _scratch_dir() as td:
+            archive = Path(td) / "run.tar.gz"
+            _build_sdist(archive, 1_600_000_000, 1000)
+            normalize.normalize_archive(archive, EPOCH)
+            assert stat.S_IMODE(archive.stat().st_mode) == 0o644
+
     def test_normalizing_twice_yields_the_same_bytes(self) -> None:
         """The point of the normalizer: the host metadata it strips is the
         only thing left that can differ between two builds."""

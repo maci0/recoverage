@@ -455,6 +455,10 @@ def main(argv: list[str] | None = None) -> int:
                     tmp.write(body)
                     tmp.flush()
                     os.fsync(tmp.fileno())
+                # mkstemp creates 0o600, which the rename would publish: the
+                # uploaded SBOM landed readable only by its builder, unlike
+                # every other artifact the jobs write.
+                Path(tmp_name).chmod(0o644)
                 Path(tmp_name).replace(args.output)
             except BaseException:
                 Path(tmp_name).unlink(missing_ok=True)

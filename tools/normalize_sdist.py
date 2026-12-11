@@ -134,6 +134,11 @@ def normalize_archive(path: Path, epoch: int) -> None:
         with contextlib.suppress(OSError):
             tmp.unlink(missing_ok=True)
         raise
+    # mkstemp creates 0o600; the rename would publish the sdist at that mode
+    # while the wheel beside it lands 0o644 under the recipe's pinned umask.
+    # The bytes are normalized either way; the file's own mode was not, so a
+    # consumer or a `make build` rerun read a mode no other dist file has.
+    tmp.chmod(0o644)
     tmp.replace(path)
 
 
