@@ -300,7 +300,25 @@ jobs:
       - name: Build the distribution twice and compare
         run: |
           set -euo pipefail
-          export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+          # Validated, not merely exported: `set -e` does not stop on a
+          # failing command substitution inside `export`, so a git that
+          # failed (or a tree with no commits) exported an EMPTY
+          # SOURCE_DATE_EPOCH, which `make build` reads as "no stamp" and
+          # falls back to its own value -- and the two builds below were
+          # then stamped alike by accident while the job read as if the
+          # commit stamp had been used. The sbom job's stamp step below is
+          # the same refusal, because the same silent fallback there stamps
+          # an uploaded artifact with the wall clock.
+          stamp="$(git log -1 --format=%ct 2>/dev/null || true)"
+          case "$stamp" in
+            ''|*[!0-9]*)
+              echo "::error::no commit timestamp (got '${stamp}')"
+              echo "SOURCE_DATE_EPOCH would be empty/non-numeric"
+              echo "and the build would not carry the commit stamp"
+              exit 1
+              ;;
+          esac
+          export SOURCE_DATE_EPOCH="$stamp"
           # Every destination is removed, not merely created. RUNNER_TEMP
           # outlives one execution of this step (a self-hosted runner, a
           # retried step, a local reproduction of it), and the two steps below

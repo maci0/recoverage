@@ -184,19 +184,39 @@ _LISTEN_FAMILY_MEMO_MAX = 8
 
 
 def listen_family(host: str) -> socket.AddressFamily:
-    """The decided family for *host*, from the memo when one was taken."""
+    """The decided family for *host*, from the memo when one was taken.
+
+    Only a DECIDED family is memoised: ``_listen_family`` answers ``AF_INET``
+    for a resolution that timed out or failed as well as for a name that
+    genuinely offers IPv4, and the undecided answer must not read as a
+    resolution on the next ask either.  Memoising it pinned a transient
+    resolver failure (or one slow answer past ``_LISTEN_FAMILY_TIMEOUT_SECONDS``)
+    to the wrong family for the life of the process: an IPv6-only bind host
+    that answers one second late then fails in ``bind()`` forever, while a
+    second ``listen_family`` call a second later would have decided
+    ``AF_INET6``.  An undecided ask is re-resolved next time; a decided one
+    is asked once, as the memo exists to ensure.
+    """
     decided = _LISTEN_FAMILY_MEMO.get(host)
     if decided is not None:
         return decided
-    family = _listen_family(host)
+    family, decided_flag = _listen_family(host)
+    if not decided_flag:
+        return family
     if len(_LISTEN_FAMILY_MEMO) >= _LISTEN_FAMILY_MEMO_MAX:
         _LISTEN_FAMILY_MEMO.clear()
     _LISTEN_FAMILY_MEMO[host] = family
     return family
 
 
-def _listen_family(host: str) -> socket.AddressFamily:
-    """The address family the listener for *host* binds.
+def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
+    """The family for *host*, and whether it was DECIDED.
+
+    The flag is False exactly on the paths that log "deciding nothing, using
+    AF_INET anyway" (the timeout and the ``gaierror`` arm): those answers are
+    a fallback, not a resolution, and :func:`listen_family` must not memoise
+    them (see there).  A literal, and a resolution that returned answers,
+    are decided.
 
     Probed through ``getaddrinfo`` rather than sniffed off the spelling, so a
     hostname that resolves to IPv6 only is covered as well as a literal, and a
@@ -227,7 +247,7 @@ def _listen_family(host: str) -> socket.AddressFamily:
     except ValueError:
         pass
     else:
-        return socket.AF_INET6 if version == 6 else socket.AF_INET
+        return (socket.AF_INET6 if version == 6 else socket.AF_INET), True
     result: list[tuple[socket.AddressFamily, Any, Any, Any, Any]] = []
     errors: list[BaseException] = []
 
@@ -269,7 +289,7 @@ def _listen_family(host: str) -> socket.AddressFamily:
                 decided=False,
             ),
         )
-        return socket.AF_INET
+        return socket.AF_INET, False
     if errors:
         exc = errors[0]
         if isinstance(exc, socket.gaierror):
@@ -288,12 +308,12 @@ def _listen_family(host: str) -> socket.AddressFamily:
                     decided=False,
                 ),
             )
-            return socket.AF_INET
+            return socket.AF_INET, False
         raise exc
     families = {info[0] for info in result}
     if families == {socket.AF_INET6}:
-        return socket.AF_INET6
-    return socket.AF_INET
+        return socket.AF_INET6, True
+    return socket.AF_INET, True
 
 
 def resolve_listen_port(port: int, host: str) -> int:

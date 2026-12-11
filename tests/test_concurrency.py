@@ -1095,6 +1095,41 @@ class TestListenFamilyHelperThread:
         with pytest.raises(RuntimeError, match="stub resolver blew up"):
             devserver.listen_family("broken.invalid")
 
+    def test_a_transient_failure_is_not_memoised_as_a_decision(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An undecided AF_INET fallback must not pin the family for the process.
+
+        The first ask fails (a transient ``gaierror``) and answers the
+        historical default; the resolver then answers IPv6-only, as it does
+        one second later when the resolver has recovered.  Memoising the
+        undecided answer made the second ask return ``AF_INET`` without
+        re-resolving, so an IPv6-only bind host failed in ``bind()`` for the
+        life of the process over one transient failure -- while the same
+        undecided answer, asked once, is exactly the fallback the log line
+        promises.  The decided second answer IS memoised: a third ask
+        resolves nothing.
+        """
+        from recoverage import devserver
+
+        calls = [0]
+
+        def flaky(*args: Any, **kwargs: Any) -> Any:
+            calls[0] += 1
+            if calls[0] == 1:
+                raise socket.gaierror("transient stub failure")
+            return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 0))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", flaky)
+        devserver._LISTEN_FAMILY_MEMO.clear()
+        try:
+            assert devserver.listen_family("v6only-later.invalid") is socket.AF_INET
+            assert devserver.listen_family("v6only-later.invalid") is socket.AF_INET6
+            assert devserver.listen_family("v6only-later.invalid") is socket.AF_INET6
+            assert calls[0] == 2, calls
+        finally:
+            devserver._LISTEN_FAMILY_MEMO.clear()
+
 
 class TestTransportPublishIsAtomic:
     """``configure_transport`` publishes cap+deadline as one value.

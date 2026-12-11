@@ -229,6 +229,25 @@ export function dimSummary(
   filters: ReadonlySet<string>,
   searching: boolean,
 ): string | null {
+  // A count that is not a finite, non-negative block count names no caption:
+  // NaN fails both comparisons below (``NaN >= total`` is false, ``total ===
+  // 0`` is false for NaN total), so without this arm `count(NaN)` rendered
+  // "Showing 0 of 821 blocks" and a negative lit rendered "-3 of 821" --
+  // numbers the walk never produced. `lit > total` / `groundLit > lit` are
+  // the same class: the walk counts a subset, so a larger number is a walk
+  // that disagreed with itself, and the honest caption for it is none.
+  if (
+    !Number.isFinite(lit) ||
+    !Number.isFinite(total) ||
+    !Number.isFinite(groundLit) ||
+    lit < 0 ||
+    total < 0 ||
+    groundLit < 0 ||
+    lit > total ||
+    groundLit > lit
+  ) {
+    return null;
+  }
   if (total === 0 || lit >= total) {
     return null;
   }
