@@ -127,8 +127,11 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+    # Hoisted verbatim: the version is read from package.json once, not
+    # re-read (and re-parsed) once per dropped rule.
+    version = oxlint_version()
     for rule in sorted(dropped):
-        print(f"dropped (not in oxlint {oxlint_version()}): {rule}", file=sys.stderr)
+        print(f"dropped (not in oxlint {version}): {rule}", file=sys.stderr)
 
     tsgolint = [r for r in merged["rules"] if "tsgolint" in r]
     if tsgolint:

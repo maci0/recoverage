@@ -250,7 +250,15 @@ def csv_safe(value: Any) -> Any:
     if isinstance(value, str):
         if value.startswith(_CSV_FORMULA_PREFIXES):
             return f"'{value}"
-        if value.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@"):
+        # Exact-zero skip: lstrip+slicing the whole cell is wasted when
+        # its first character cannot, after stripping only whitespace,
+        # become a formula prefix.
+        if value[:1] in (" ", "\t", "\r", "\n") and value.lstrip(" \t\r\n")[:1] in (
+            "=",
+            "+",
+            "-",
+            "@",
+        ):
             return f"'{value}"
     return value
 
