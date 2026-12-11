@@ -202,8 +202,8 @@ def main() -> int:
     # than shrink the judged set to the sizes that still fit.  ``test_api.py``
     # refuses the same drop on the cached variants; this tool is the CI gate
     # (`make payload-budget`), so its verdict needs the same count check.
-    missing_cases = sorted(set(server.SUPPORTED_ENCODINGS) - set(bodies))
-    extra_cases = sorted(set(bodies) - set(server.SUPPORTED_ENCODINGS))
+    missing_cases = sorted(name for name in server.SUPPORTED_ENCODINGS if name not in bodies)
+    extra_cases = sorted(name for name in bodies if name not in server.SUPPORTED_ENCODINGS)
     if missing_cases or extra_cases:
         print(
             f"REFUSED: judged encodings {sorted(bodies)} are not the served cases "

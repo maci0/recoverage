@@ -260,8 +260,8 @@ def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None
     # SUPPORTED_ENCODINGS then raised a bare KeyError that 500'd the shell
     # instead of naming the encoding the run never measured.  Same count
     # check as tools/payload_budget.py's gate; this one covers the live warn.
-    missing = sorted(set(SUPPORTED_ENCODINGS) - set(bodies))
-    extra = sorted(set(bodies) - set(SUPPORTED_ENCODINGS))
+    missing = sorted(name for name in SUPPORTED_ENCODINGS if name not in bodies)
+    extra = sorted(name for name in bodies if name not in SUPPORTED_ENCODINGS)
     if missing or extra:
         raise ValueError(
             "payload budget judged encodings "

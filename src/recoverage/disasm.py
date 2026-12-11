@@ -121,8 +121,7 @@ def _width_fallback(data: bytes, reason: str) -> int:
     with _WIDTH_LOCK:
         if key not in _WIDTH_FALLBACK_WARNED:
             if len(_WIDTH_FALLBACK_WARNED) >= _WIDTH_FALLBACK_WARNED_MAX:
-                for oldest in list(_WIDTH_FALLBACK_WARNED)[:1]:
-                    del _WIDTH_FALLBACK_WARNED[oldest]
+                del _WIDTH_FALLBACK_WARNED[next(iter(_WIDTH_FALLBACK_WARNED))]
             _WIDTH_FALLBACK_WARNED[key] = None
             warn = True
         else:
@@ -201,8 +200,8 @@ def _target_width_bits(data: bytes) -> int:
         if cached is not None:
             return cached
         if len(_WIDTH_MEMO) >= _WIDTH_MEMO_MAX:
-            for oldest in list(_WIDTH_MEMO)[: len(_WIDTH_MEMO) - _WIDTH_MEMO_MAX + 1]:
-                del _WIDTH_MEMO[oldest]
+            for _ in range(len(_WIDTH_MEMO) - _WIDTH_MEMO_MAX + 1):
+                del _WIDTH_MEMO[next(iter(_WIDTH_MEMO))]
         _WIDTH_MEMO[header] = width
     return width
 
