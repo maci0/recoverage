@@ -7130,7 +7130,7 @@ class TestReportNumericEdges:
         assert reporting.coverage_pct(Decimal(150), 100) == 100.0
 
     def test_a_tiny_negative_threshold_spells_zero_at_2dp(self) -> None:
-        for tiny in (1e-25, -1e-25, 5e-324, -5e-324):
+        for tiny in (-1e-25, -5e-324):
             threshold = reporting._threshold_rational(tiny)
             assert threshold is not None
             assert reporting._threshold_text(threshold) == ("0.00", 2), tiny
@@ -7138,6 +7138,23 @@ class TestReportNumericEdges:
             False, False, -5e-324, target="T", section=".text", covered=50, total=100
         )
         assert verdict.human == "coverage 50.00% >= 0.00%"
+
+    def test_a_tiny_positive_threshold_spells_its_exponent(self) -> None:
+        """A positive sub-0.01 threshold must not read ``0.00% < 0.00%``.
+
+        Truncating ``5e-324`` to ``0.00`` made a FAIL line quote the
+        same figure on both sides; scientific notation names the
+        deciding value without a 324-place decimal.
+        """
+        for tiny, spelling in ((1e-25, "1e-25"), (5e-324, "5e-324")):
+            threshold = reporting._threshold_rational(tiny)
+            assert threshold is not None
+            assert reporting._threshold_text(threshold) == (spelling, 2), tiny
+        verdict = reporting.section_verdict(
+            False, False, 5e-324, target="T", section=".text", covered=1, total=10**330
+        )
+        assert verdict.status == "FAIL"
+        assert verdict.human == "coverage 0.00% < 5e-324%", verdict.human
 
 
 class TestLeftOutPathsParse:

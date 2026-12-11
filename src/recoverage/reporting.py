@@ -557,10 +557,15 @@ def csv_text(stats: Iterable[Mapping[str, Any]]) -> str:
             # product) is unchanged by the floor.
             row[-1] = _floor2(row[-1])
             if with_verified:
+                # The Markdown arm collapses a non-int verified count to
+                # 0 through ``_byte_count``; the raw value here wrote
+                # ``inf``/``True`` into a numeric column (and a leading
+                # ``=``/``@`` string reached the file as a formula).
+                verified_bytes = _byte_count(sec.get("verified_bytes", 0))
                 row.extend(
                     (
                         "identified",
-                        sec.get("verified_bytes", 0),
+                        verified_bytes if verified_bytes is not None else 0,
                         _floor2(sec.get("verified_pct", 0)),
                     )
                 )
@@ -709,6 +714,30 @@ def _threshold_text(threshold: Fraction) -> tuple[str, int | None]:
             # a hundredth of a point the threshold never carried.
             cents = abs(scaled.numerator) // scaled.denominator
             sign = "-" if threshold < 0 and cents else ""
+            # A positive sub-0.01 threshold truncates to 0 cents AND
+            # would read "0.00% < 0.00%" FAIL in section_verdict (the
+            # shown coverage floors to the same 2 places).  Spell it
+            # in scientific notation -- the float's own ``repr`` shape
+            # -- rather than a 324-place decimal.  ``places`` stays 2:
+            # the shown coverage keeps its 2dp figure, so only the
+            # threshold side carries the finer spelling.
+            if threshold > 0 and cents == 0:
+                # Exact decimal digits: grow until the denominator
+                # divides the scaled numerator (the terminating
+                # place this arm's loop was seeking).  The reduced
+                # numerator alone shortens the mantissa
+                # (``3.238327648331624e-26``): 3/2*10**25 reduced.
+                scaled_digits = numerator
+                places = 0
+                power = 1
+                while power % denominator != 0:
+                    places += 1
+                    power *= 10
+                digits = str(scaled_digits * (power // denominator)).rstrip("0")
+                exponent = len(digits) - 1 - places
+                rest = digits[1:].rstrip("0")
+                mantissa = digits[0] + (f".{rest}" if rest else "")
+                return f"{mantissa}e{exponent}", 2
             return f"{sign}{cents // 100}.{cents % 100:02d}", 2
         power *= 10
     digits = str(numerator * (power // denominator)).rjust(places + 1, "0")

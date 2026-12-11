@@ -335,8 +335,15 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
             and text.isalnum()
             and not (text[:1] == "0" and text[1:2] in ("x", "X"))
         ):
+            # Strip leading zeros first, as the decimal arm does: the
+            # hex arm is exempt from the digit limit only for its
+            # significant digits, so a zero-padded VA past 4300 digits
+            # raised where the decimal twin parsed.
+            digits = text.lstrip("0")
+            if not digits:
+                return 0
             try:
-                return int(text, 16)
+                return int(digits, 16)
             except ValueError:
                 pass
         raise ValueError(f"not an ASCII base-{base} integer: {text!r}")
