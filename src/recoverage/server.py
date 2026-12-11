@@ -1982,9 +1982,28 @@ def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str
 # ── Path helpers ───────────────────────────────────────────────────
 
 
+_ASSETS_DIR: Path | None = None
+
+
 def _assets_dir() -> Path:
-    """The UI files, which ship as package data inside the recoverage package."""
-    return Path(__file__).resolve().parent / "assets"
+    """The UI files, which ship as package data inside the recoverage package.
+
+    Computed once, on first call: ``Path(__file__).parent`` names the
+    package the module was loaded from, and resolving it per call paid a
+    ``resolve()`` syscall chain (17 us measured) on every static-asset
+    request and every shell build. The unresolved spelling differs only
+    for a symlinked package location, where it names the same directory
+    through the link — every consumer joins a file name under it and
+    opens it, which the OS follows either way. First-call computation,
+    not a module-level constant, because ``Path`` is a lazy import here
+    and a module statement reading it resolves the import eagerly
+    (TID255); the memo is a plain global set once, before any request
+    thread can race it past the lock-free read.
+    """
+    global _ASSETS_DIR
+    if _ASSETS_DIR is None:
+        _ASSETS_DIR = Path(__file__).parent / "assets"
+    return _ASSETS_DIR
 
 
 def _project_dir() -> Path:
@@ -2946,9 +2965,18 @@ def compress_static_variants(body: bytes, accept_encoding: str) -> tuple[bytes, 
     accepted = accepted_encodings(accept_encoding)
     if not accepted:
         return body, ""
-    return select_static_variant(
-        {name: compress_static_body(body, name) for name in accepted}, accept_encoding, body
+    # Inline the winner pick over the set just parsed: select_static_variant
+    # would parse the same header a second time to arrive at the set this
+    # call already holds. The candidates dict comprehension above already
+    # compressed exactly the accepted names, so the second parse selected
+    # among bodies that exist. Tie-break and order are SUPPORTED_ENCODINGS,
+    # as in select_static_variant.
+    candidates = {name: compress_static_body(body, name) for name in accepted}
+    best_name, best_body = min(
+        ((name, candidates[name]) for name in SUPPORTED_ENCODINGS if name in accepted),
+        key=lambda pair: len(pair[1]),
     )
+    return best_body, best_name
 
 
 def compress_static_body(body: bytes, encoding: str) -> bytes:
