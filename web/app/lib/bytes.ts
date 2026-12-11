@@ -50,14 +50,24 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
     const right: Array<string> = [];
     let ascii = "";
     for (let j = i; j < i + 16; j += 1) {
-      const lane = j < rowEnd ? (HEX_PAIR[bytes[j] ?? 0] ?? BLANK_LANE) : BLANK_LANE;
-      if (j < i + 8) {
-        left.push(lane);
-      } else {
-        right.push(lane);
-      }
+      // Read the byte once, not three times (lane, `??` fallback and gutter):
+      // in-bounds it is a number, and both tables are dense over 0..255, so
+      // the fallbacks never fired. The probe in
+      // test_format_bytes_matches_python_hex_dump_on_every_lane pins the
+      // output byte for byte against the Python dump.
       if (j < rowEnd) {
-        ascii += ASCII_GUTTER[bytes[j] ?? 0] ?? UNPRINTABLE;
+        const byte = bytes[j] ?? 0;
+        const lane = HEX_PAIR[byte] ?? BLANK_LANE;
+        if (j < i + 8) {
+          left.push(lane);
+        } else {
+          right.push(lane);
+        }
+        ascii += ASCII_GUTTER[byte] ?? UNPRINTABLE;
+      } else if (j < i + 8) {
+        left.push(BLANK_LANE);
+      } else {
+        right.push(BLANK_LANE);
       }
     }
     rows.push(`${offset}  ${left.join(" ")}  ${right.join(" ")}  |${ascii}|`);
