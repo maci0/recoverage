@@ -586,15 +586,19 @@ class TestUpgradeGuideCoversEveryMajor:
         """
         guide = "## Before upgrading\n\n## [2.0.0]\n\n- one\n\n## [3.0.0]\n\n- two\n"
         monkeypatch.setattr(sys.modules[__name__], "_upgrade_guide", lambda: guide)
-        _upgrade_guide_sections.cache_clear()
-        headings = set(_upgrade_guide_sections())
-        # The prose heading names no release, so it is not one of these.
-        assert headings == {"2.0.0", "3.0.0"}
-        assert ({"2.0.0", "4.0.0"} - headings) == {"4.0.0"}
-        # monkeypatch restored `_upgrade_guide` but not this cache: the fake
-        # guide's headings would be filed under the real guide for every
-        # later gate in the process (verdict on the wrong workload).
-        _upgrade_guide_sections.cache_clear()
+        try:
+            _upgrade_guide_sections.cache_clear()
+            headings = set(_upgrade_guide_sections())
+            # The prose heading names no release, so it is not one of these.
+            assert headings == {"2.0.0", "3.0.0"}
+            assert ({"2.0.0", "4.0.0"} - headings) == {"4.0.0"}
+        finally:
+            # monkeypatch restored `_upgrade_guide` but not this cache: the fake
+            # guide's headings would be filed under the real guide for every
+            # later gate in the process (verdict on the wrong workload). In a
+            # `finally`, so a failed assertion above -- the failure this test
+            # exists to report -- still clears it instead of poisoning them.
+            _upgrade_guide_sections.cache_clear()
 
     def test_the_pending_change_is_in_the_guide_before_it_ships(self) -> None:
         """The Unreleased block is the release being prepared, not a draft.
