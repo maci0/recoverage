@@ -56,9 +56,14 @@ _WIDTH_MEMO_MAX = 64
 #: put the PE header anywhere past 0x80, so a 64-byte read — the length of the
 #: smallest legal DOS header — names no ``Machine`` field and every PE would
 #: read as unknown. 4096 is the window Microsoft's own loader tooling reads a
-#: PE header out of, it bounds the read whatever the binary's size, and the
-#: buffer is already in memory, so the cost is one short slice.
+#: PE header out of, it bounds the leading read whatever the binary's size,
+#: and the buffer is already in memory, so the cost is one short slice.
+#: ``e_lfanew`` itself is then followed to a second, small window at that
+#: offset (``_PE_HEADER_WINDOW_BYTES``): truncating the memo key to the
+#: leading window alone filed a long DOS stub's 64-bit verdict as the
+#: 32-bit fallback, because the truncated bytes named no ``Machine`` field.
 _CONTAINER_HEADER_BYTES = 4096
+_PE_HEADER_WINDOW_BYTES = 16
 
 #: The container machine fields, read little-endian at these offsets: PE/COFF
 #: puts a 16-bit ``Machine`` 4 bytes past its ``PE\0\0`` signature, and ELF puts
@@ -103,6 +108,25 @@ class CapstoneUnavailableError(RecoError, RuntimeError):
     """
 
 
+def _width_key(data: bytes) -> bytes:
+    """The header bytes a width verdict is computed from (memo and log key).
+
+    The leading ``_CONTAINER_HEADER_BYTES`` plus, for a PE, the small window
+    at ``e_lfanew`` where the ``Machine`` field lives.  Keying on the leading
+    window alone made ``_target_width_bits`` truncate a long DOS stub to the
+    fallback while ``binary_width_bits`` on the same buffer answered 64:
+    one buffer, two widths, the threaded lane (``_LoadedData``) taking the
+    wrong one.  Following ``e_lfanew`` here keeps the key exactly the bytes
+    the verdict read, for every container, at every stub length.
+    """
+    header = bytes(data[:_CONTAINER_HEADER_BYTES])
+    if len(header) >= 0x40 and header[:2] == b"MZ":
+        pe_offset = int.from_bytes(header[0x3C:0x40], "little", signed=True)
+        if 0 <= pe_offset < len(data):
+            header += bytes(data[pe_offset : pe_offset + _PE_HEADER_WINDOW_BYTES])
+    return header
+
+
 def _width_fallback(data: bytes, reason: str) -> int:
     """The default width, with the fallback arm named once per distinct header.
 
@@ -115,7 +139,7 @@ def _width_fallback(data: bytes, reason: str) -> int:
     without bound and the log stays one line per header.
     """
     try:
-        key = bytes(data[:_CONTAINER_HEADER_BYTES])
+        key = _width_key(data)
     except TypeError:
         key = b""
     with _WIDTH_LOCK:
@@ -184,17 +208,22 @@ def binary_width_bits(data: bytes) -> int:
 def _target_width_bits(data: bytes) -> int:
     """:func:`binary_width_bits` over *data*'s container header, memoized.
 
-    Only the leading :data:`_CONTAINER_HEADER_BYTES` of *data* is read, which
-    covers every field in both headers; the memo keys on those bytes (see
+    Only the bytes :func:`_width_key` names are read, which covers every
+    field in both headers (the leading window, plus the PE header at
+    ``e_lfanew``); the memo keys on those bytes (see
     :data:`_WIDTH_MEMO`), so a rebuild carrying a different header misses and
     is decoded at its own width.
     """
-    header = bytes(data[:_CONTAINER_HEADER_BYTES])
+    header = _width_key(data)
     with _WIDTH_LOCK:
         cached = _WIDTH_MEMO.get(header)
     if cached is not None:
         return cached
-    width = binary_width_bits(header)
+    # The verdict reads the full buffer, not the memo key: the key carries
+    # the PE window appended after the leading bytes, where no offset in
+    # the buffer names it, so computing from the key would fall back on
+    # exactly the long-stub headers the key exists to resolve.
+    width = binary_width_bits(data)
     with _WIDTH_LOCK:
         cached = _WIDTH_MEMO.get(header)
         if cached is not None:
@@ -231,7 +260,15 @@ def _new_cs(bits: int = _DEFAULT_WIDTH_BITS) -> Any:
     """
     import capstone as _capstone
 
-    mode = _capstone.CS_MODE_64 if bits == 64 else _capstone.CS_MODE_32
+    # Only the exact ``64`` an ``int`` names is the wide lane: ``True``,
+    # ``64.0`` and ``"64"`` all compare oddly against it (``True == 1``,
+    # ``64.0 == 64``) and would alias a handle across widths in the
+    # per-thread dict beside the mode test.  Anything else is the floor.
+    mode = (
+        _capstone.CS_MODE_64
+        if isinstance(bits, int) and not isinstance(bits, bool) and bits == 64
+        else _capstone.CS_MODE_32
+    )
     md = _capstone.Cs(_capstone.CS_ARCH_X86, mode)
     md.detail = False
     return md

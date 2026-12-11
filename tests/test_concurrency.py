@@ -1509,13 +1509,21 @@ class TestListenFamilySingleFlight:
             devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
 
 
-def _pe_image(machine: int, payload: bytes) -> bytes:
-    """A minimal PE whose header ``binary_width_bits`` reads, plus *payload*."""
-    head = bytearray(0x200)
+def _pe_image(machine: int, payload: bytes, pe_offset: int = 0x80) -> bytes:
+    """A minimal PE whose header ``binary_width_bits`` reads, plus *payload*.
+
+    *pe_offset* names where the PE header sits: the default stubs at the
+    usual short offset, and a long DOS stub (a ``pe_offset`` past the
+    leading header window) must resolve to the same verdict as the full
+    buffer, not truncate to the 32-bit fallback on the bands that read
+    through ``_target_width_bits``.
+    """
+    size = max(pe_offset + 64, 0x200)
+    head = bytearray(size)
     head[:2] = b"MZ"
-    head[0x3C:0x40] = (0x80).to_bytes(4, "little", signed=True)
-    head[0x80:0x84] = b"PE\x00\x00"
-    head[0x84:0x86] = machine.to_bytes(2, "little")
+    head[0x3C:0x40] = pe_offset.to_bytes(4, "little", signed=True)
+    head[pe_offset : pe_offset + 4] = b"PE\x00\x00"
+    head[pe_offset + 4 : pe_offset + 6] = machine.to_bytes(2, "little")
     return bytes(head) + payload
 
 
@@ -1886,6 +1894,107 @@ class TestDisassemblyBandsAreOneThread:
                 "one worker thread filed both widths under a single handle",
             )
             assert rendered[index] == expected, (index, rendered[index])
+
+    def test_long_dos_stub_bands_decode_at_the_declared_width(self) -> None:
+        """A PE header past the leading window still bands at 64 bits.
+
+        ``_target_width_bits`` keys its memo on the leading header bytes,
+        so a DOS stub longer than that window truncated the key to bytes
+        naming no ``Machine`` field and every band decoded the 64-bit
+        image at 32 bits, while ``binary_width_bits`` on the same buffer
+        answered 64.  The banded forms here (``_disassemble_slice`` via
+        ``_LoadedData``, the real ``/asm`` lane) must equal the one-thread
+        decode at the declared width for every stub length, including
+        one straddling the window edge, with the destination pre-filled
+        so an unwritten band shows.
+        """
+        import recoverage.disasm as disasm
+
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            skip_or_fail_without_capstone(reason)
+        disasm.clear_disassembly_cache()
+        disasm.clear_width_cache()
+        code = bytes.fromhex("4889e55dc3")
+        # The first instruction alone discriminates the width (a 32-bit
+        # decode reads the REX byte as `dec eax`), so pinning it stays
+        # exact without restating the whole literal above.
+        first_line = "0x00001000  mov      rbp, rsp"
+        for pe_offset in (0x80, 4092, 4096, 8192):
+            data = _pe_image(0x8664, code, pe_offset=pe_offset)
+            offset = len(data) - len(code)
+            assert disasm.binary_width_bits(data) == 64, (pe_offset,)
+            assert disasm._target_width_bits(data) == 64, (
+                pe_offset,
+                "memoized width disagrees with the full-buffer verdict",
+            )
+            assert disasm._disassemble_slice(0x1000, len(code), offset, data).startswith(
+                first_line
+            ), (pe_offset,)
+            # Banded: every worker decodes the same slice through the
+            # memoized-width lane; a silently single-threaded or
+            # unwritten band shows against the noise prefill.
+            rendered: list[Any] = ["<noise: unwritten band>"] * WORKERS
+
+            def run_band(
+                index: int,
+                rendered: list[Any] = rendered,
+                offset: int = offset,
+                data: bytes = data,
+            ) -> None:
+                rendered[index] = disasm._disassemble_slice(0x1000, len(code), offset, data)
+
+            _in_parallel(run_band)
+            assert all(text.startswith(first_line) for text in rendered), (
+                pe_offset,
+                rendered,
+            )
+            assert len(set(rendered)) == 1, (pe_offset, rendered)
+        # Two images identical in the leading window but naming different
+        # machines at a far PE offset must not collide in the width memo:
+        # the key window at ``e_lfanew`` is what separates them.
+        wide = _pe_image(0x8664, code, pe_offset=8192)
+        narrow = _pe_image(0x014C, code, pe_offset=8192)
+        assert wide[:4096] == narrow[:4096], "leading windows differ; collision case is vacuous"
+        assert disasm._target_width_bits(wide) == 64
+        assert disasm._target_width_bits(narrow) == disasm._DEFAULT_WIDTH_BITS
+        assert disasm._target_width_bits(wide) == 64
+
+    def test_width_spelling_cannot_alias_a_lane(self) -> None:
+        """Only the exact ``64`` an ``int`` names is the wide lane.
+
+        ``64.0 == 64`` and ``True == 1`` in Python, so a width spelled
+        ``64.0`` (or a bool) filed into the per-thread handle dict under
+        the wide lane while ``_new_cs`` built the narrow handle — or
+        vice versa — and a band decoded at the other width through a
+        handle the cache believed was its own.  Every non-``int``-``64``
+        spelling must take the 32-bit floor, and the two exact spellings
+        must stay two handles on one thread.
+        """
+        import recoverage.disasm as disasm
+
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            skip_or_fail_without_capstone(reason)
+        disasm.clear_disassembly_cache()
+        for bits, wide in ((64, True), (32, False), (64.0, False), (True, False), (1, False)):
+            md = disasm._new_cs(bits)  # ty: ignore[invalid-argument-type]
+            is_wide = bool(md.mode & 8)
+            assert is_wide == wide, (bits, "handle built at the wrong width")
+        # On one worker thread, the exact spellings stay distinct lanes:
+        # asking for 64 then 32 then 64 again must return the first
+        # wide handle, not refile either width under the other's key.
+        seen: list[Any] = [None]
+
+        def run_once(index: int, seen: list[Any] = seen) -> None:
+            if index:
+                return
+            wide = disasm.get_capstone_md(64)
+            narrow = disasm.get_capstone_md(32)
+            again = disasm.get_capstone_md(64)
+            seen[0] = (wide, narrow, again)
+
+        _in_parallel(run_once)
+        wide, narrow, again = seen[0]
+        assert wide is again and wide is not narrow, "per-thread lanes aliased across widths"
 
 
 class TestDisassemblyAddressSpelling:
