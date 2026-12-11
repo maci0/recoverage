@@ -61,10 +61,12 @@ def _start(
     # join carries the timeout, and take the line only when one arrived.
     # A verdict that never arrives must fail at START_TIMEOUT, not hang the
     # suite on a silent child's pipe.
+    stdout = proc.stdout
+    assert stdout is not None
     lines: list[str] = []
 
     def _readline() -> None:
-        lines.append(proc.stdout.readline())  # type: ignore[union-attr]
+        lines.append(stdout.readline())
 
     reader = threading.Thread(target=_readline, daemon=True)
     reader.start()

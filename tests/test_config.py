@@ -694,24 +694,29 @@ class TestConfigureSecurityValidatesLikeTheCli:
     than a silent lockout or a one-entry-short allowlist."""
 
     @pytest.mark.parametrize(
-        "kwargs",
+        ("auth_token", "cors_allowed_origins"),
         [
-            {"auth_token": "  padded  "},
-            {"auth_token": "a b"},
-            {"cors_allowed_origins": ["not an origin"]},
-            {"cors_allowed_origins": ["http://evil@x"]},
-            {"cors_allowed_origins": ["http://localhost:5173/"]},
-            {"cors_allowed_origins": ["localhost:5173"]},
+            ("  padded  ", ()),
+            ("a b", ()),
+            ("", ("not an origin",)),
+            ("", ("http://evil@x",)),
+            ("", ("http://localhost:5173/",)),
+            ("", ("localhost:5173",)),
         ],
     )
-    def test_refuses_values_no_client_could_use(self, kwargs: dict[str, object]) -> None:
+    def test_refuses_values_no_client_could_use(
+        self, auth_token: str, cors_allowed_origins: tuple[str, ...]
+    ) -> None:
         from recoverage import server
 
-        expected = "auth_token" if "auth_token" in kwargs else "cors_allowed_origins"
+        expected = "auth_token" if auth_token else "cors_allowed_origins"
         with pytest.raises(config.ConfigError, match=expected):
-            # The parametrized cases are the two signatures configure_security
-            # takes; spelling their union here would restate the function.
-            server.configure_security(**kwargs)  # type: ignore[arg-type]
+            # Each parametrized case sets exactly one of the two kwargs the
+            # function validates; the other takes its default, so the call
+            # is fully typed and reads the same value either way.
+            server.configure_security(
+                auth_token=auth_token, cors_allowed_origins=cors_allowed_origins
+            )
 
     def test_stores_normalized_origins_and_a_usable_token(self) -> None:
         from recoverage import server

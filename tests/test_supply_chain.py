@@ -1652,6 +1652,51 @@ class TestPythonAnalysisIsEnforced:
         assert rules.get("unused-ignore-comment") == "error"
         assert rules.get("unused-type-ignore-comment") == "error"
 
+    def test_a_blanket_ignore_that_silences_everything_fails_the_run(self) -> None:
+        rules = self._ty().get("rules", {})
+        assert rules.get("blanket-ignore-comment") == "error", (
+            "a bare `# ty: ignore` silences every diagnostic on its line; the "
+            "scoped form names the rule it means to silence"
+        )
+
+    def test_rules_the_tree_already_passes_stay_errors(self) -> None:
+        """Each of these was promoted from ty's default (ignore) to error by
+        running the gate with it on: the tree passed, so the rule stays on
+        rather than waiting for a first violation to arrive unnoticed."""
+        rules = self._ty().get("rules", {})
+        for rule in (
+            "redundant-cast",
+            "redundant-condition",
+            "zero-stepsize-in-slice",
+            "index-out-of-bounds",
+            "invalid-implicit-return",
+            "truthiness-test-of-callable",
+            "single-overload",
+            "useless-overload-body",
+            "unused-awaitable",
+            "deprecated",
+            "abstract-class-instantiation",
+            "abstract-method-call",
+            "abstract-method-in-final-class",
+            "ambiguous-protocol-member",
+            "conflicting-declarations",
+            "conflicting-metaclass",
+            "cyclic-class-definition",
+            "cyclic-type-alias-definition",
+            "duplicate-base",
+            "duplicate-kw-only",
+            "invalid-argument-type",
+            "invalid-assignment",
+            "invalid-type-form",
+            "missing-attribute",
+            "missing-argument",
+            "unresolved-reference",
+            "unsupported-operator",
+            "invalid-await",
+            "call-to-function-with-unknown-signature",
+        ):
+            assert rules.get(rule) == "error", f"{rule} dropped back from error"
+
     def test_no_module_is_exempted_from_the_gate(self) -> None:
         config = self._ty()
         assert not config.get("overrides")

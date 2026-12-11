@@ -24,6 +24,15 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+
+class _StagingCounters(threading.local):
+    """One counter per writer thread; see ``write_coverage_bytes``."""
+
+    counter: itertools.count[int] | None = None
+
+
+_STAGING_COUNTERS = _StagingCounters()
+
 #: Schema version the reader accepts.  Spelled out rather than imported so a
 #: test that pins the served ``known_schema`` list states the number it expects.
 TOML_VERSION = 1
@@ -263,13 +272,13 @@ def write_coverage_bytes(path: Path, text: str) -> Path:
     that the first rename then publishes half-written — the exact outcome
     the rename exists to prevent.
     """
-    counter = getattr(threading.current_thread(), "_coverage_staging_counter", None)
+    counter = _STAGING_COUNTERS.counter
     # Per-thread itertools.count: no lock, no process-global mutable counter
     # contended by every writer thread, and each value is unique within the
     # (pid, thread) the rest of the suffix already names.
     if counter is None:
         counter = itertools.count()
-        threading.current_thread()._coverage_staging_counter = counter  # type: ignore[attr-defined]
+        _STAGING_COUNTERS.counter = counter
     suffix = f".tmp-{os.getpid()}-{threading.get_ident()}-{next(counter)}"
     # A hostile target can already sit at the 255-byte name ceiling (the fuzz
     # corpus spells one 190 chars long), so the suffix rides the budget: trim

@@ -8089,10 +8089,10 @@ class TestTrustedVerificationFold:
                 code = exc.code
                 assert code == "invalid-request", f"wrong refusal code {code!r}"
                 assert any(
-                    type(r.va) is not int or type(r.size) is not int
+                    type(r.va) is not int or type(r.size) is not int or r.size <= 0
                     for r in records
                     if r.status == "EXACT"
-                ), f"a well-typed EXACT record was refused: {records!r}"
+                ), f"a well-typed positive EXACT record was refused: {records!r}"
                 return
             except BaseException as exc:
                 raise AssertionError(
@@ -8102,8 +8102,10 @@ class TestTrustedVerificationFold:
             assert type(got) is int, f"non-int verified_bytes {got!r} for {records!r}"
             assert got >= 0, f"negative verified_bytes {got} for {records!r}"
             assert all(
-                type(r.va) is int and type(r.size) is int for r in records if r.status == "EXACT"
-            ), f"a non-integer EXACT extent was counted as {got} for {records!r}"
+                type(r.va) is int and type(r.size) is int and r.size > 0
+                for r in records
+                if r.status == "EXACT"
+            ), f"a non-integer or non-positive EXACT extent was counted as {got} for {records!r}"
             want = expected(records)
             assert got == want, (
                 f"verified_bytes {got} != independent {want} for records {records!r}"

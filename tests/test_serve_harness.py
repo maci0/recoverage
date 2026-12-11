@@ -19,9 +19,16 @@ import io
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
+
+
+class PopenWithTail(subprocess.Popen[bytes]):
+    """A child whose stderr log rides on the handle, as the harness defines it."""
+
+    stderr_tail: Path
+
 
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from _serve_harness import (  # noqa: E402
@@ -97,7 +104,7 @@ def _finished_proc(tmp_path: Path, stderr_bytes: bytes) -> Any:
     log.write_bytes(stderr_bytes)
     proc = subprocess.Popen([sys.executable, "-c", "pass"])
     proc.wait()
-    proc.stderr_tail = log  # type: ignore[attr-defined]
+    cast(PopenWithTail, proc).stderr_tail = log
     return proc
 
 
@@ -141,7 +148,7 @@ class TestServerBootFailureIsReported:
         log = tmp_path / "serve.log"
         log.write_bytes(b"Starting recoverage server\n")
         proc = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
-        proc.stderr_tail = log  # type: ignore[attr-defined]
+        cast(PopenWithTail, proc).stderr_tail = log
         try:
             out = io.StringIO()
             report_server_exit(proc, out)

@@ -9,11 +9,11 @@ documents over HTTP, and always stop the server process.
 from __future__ import annotations
 
 import contextlib
+import subprocess
 from pathlib import Path
 lazy import http.client
 lazy import os
 lazy import socket
-lazy import subprocess
 lazy import sys
 lazy import tempfile
 lazy import threading
@@ -130,6 +130,19 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
 SERVER_STDERR_CAPTURE_BYTES = 64 * 1024
 
 
+class PopenWithTail(subprocess.Popen[bytes]):
+    """A served child whose stderr log rides on the handle.
+
+    ``running_server`` stamps the log path onto the very ``Popen`` a caller
+    holds, so a boot failure still names its cause after the harness has
+    closed its own handle; the attribute exists only on children this
+    harness spawned that way, which is why :func:`server_stderr` reads it
+    with ``getattr`` and returns "" for a child without one.
+    """
+
+    stderr_tail: Path | None = None
+
+
 def server_stderr(proc: subprocess.Popen[bytes]) -> str:
     """What the server under *proc* wrote to stderr, decoded for the failure report.
 
@@ -223,7 +236,7 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
 
 
 @contextlib.contextmanager
-def running_server(project_dir: Path) -> Generator[tuple[int, subprocess.Popen[bytes]]]:
+def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
     """Run ``recoverage serve`` in *project_dir*; yield ``(port, process)``, stop it.
 
     stderr goes to a file under the system temp dir rather than to
@@ -250,7 +263,7 @@ def running_server(project_dir: Path) -> Generator[tuple[int, subprocess.Popen[b
     # spawn failure, the yield's finally — closes and unlinks it exactly once.
     log = tempfile.NamedTemporaryFile(prefix="recoverage-serve-", suffix=".log", delete=False)  # noqa: SIM115
     try:
-        proc = subprocess.Popen(
+        proc = PopenWithTail(
             [sys.executable, "-m", "recoverage", "serve", "--no-open", "--port", "0"],
             cwd=str(project_dir),
             env={**os.environ, "RECOVERAGE_SNAPSHOTS": str(project_dir / "db")},
@@ -260,7 +273,7 @@ def running_server(project_dir: Path) -> Generator[tuple[int, subprocess.Popen[b
         # Carried on the handle rather than yielded as a third element, so
         # every existing caller keeps its two and a call site that forgets to
         # report still gets a file it can read.
-        proc.stderr_tail = Path(log.name)  # ty: ignore[missing-attribute]
+        proc.stderr_tail = Path(log.name)
         port = _banner_port(proc, log)
     except BaseException:
         log.close()

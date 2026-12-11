@@ -101,7 +101,7 @@ def test_warmup_job_runs_exactly_once_and_matches_cold_build() -> None:
     original_build = ui._build_index_payload
     original_payload = ui.CACHED_INDEX_PAYLOAD
     original_compressed = ui.CACHED_INDEX_COMPRESSED
-    ui._build_index_payload = counting_build
+    ui._build_index_payload = counting_build  # ty: ignore[invalid-assignment]
     try:
         ui.CACHED_INDEX_PAYLOAD = None
         ui.CACHED_INDEX_COMPRESSED = {}
