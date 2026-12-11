@@ -23,26 +23,46 @@ function asciiChar(byte: number): string {
     : UNPRINTABLE;
 }
 
+/** Every byte's two-digit hex lane and gutter char, built once.
+ * formatBytes is the per-row inner loop of a dump; the old spelling
+ * allocated an Array.from array, a closure and two slices per row.
+ * Tables make the row fixed lookups plus two joins. */
+const HEX_PAIR: Array<string> = Array.from({ length: 256 }, (_, b) =>
+  b.toString(16).padStart(2, "0"),
+);
+const ASCII_GUTTER: Array<string> = Array.from({ length: 256 }, (_, b) => asciiChar(b));
+const BLANK_LANE = "  ";
+
 /** A classic 16-byte-per-row dump: offset, two hex columns, ASCII gutter, in
  * the lowercase `server._format_hex_dump` prints for Potato Mode and `/bytes`. */
 export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
   const bytes = new Uint8Array(buffer);
-  let out = "";
+  const rows: Array<string> = [];
   for (let i = 0; i < bytes.length; i += 16) {
-    const slice = bytes.subarray(i, i + 16);
     // `hex`, not the open-coded `toString(16)` this used to spell: the row
     // offset is a document-derived address (`section.va + cell.start`), and
     // `(-4096).toString(16)` is `"-1000"`, which `padStart` pads on the left
     // of the MINUS into `"000-1000"`. One spelling per address, so the gutter
     // cannot go on rendering an address the debugger will not accept.
     const offset = hex(baseOffset + i, 8).slice(2);
-    const parts = Array.from({ length: 16 }, (_, j) =>
-      j < slice.length ? (slice[j] ?? 0).toString(16).padStart(2, "0") : "  ",
-    );
-    const ascii = Array.from(slice, asciiChar).join("");
-    out += `${offset}  ${parts.slice(0, 8).join(" ")}  ${parts.slice(8, 16).join(" ")}  |${ascii}|\n`;
+    const rowEnd = Math.min(i + 16, bytes.length);
+    const left: Array<string> = [];
+    const right: Array<string> = [];
+    let ascii = "";
+    for (let j = i; j < i + 16; j += 1) {
+      const lane = j < rowEnd ? (HEX_PAIR[bytes[j] ?? 0] ?? BLANK_LANE) : BLANK_LANE;
+      if (j < i + 8) {
+        left.push(lane);
+      } else {
+        right.push(lane);
+      }
+      if (j < rowEnd) {
+        ascii += ASCII_GUTTER[bytes[j] ?? 0] ?? UNPRINTABLE;
+      }
+    }
+    rows.push(`${offset}  ${left.join(" ")}  ${right.join(" ")}  |${ascii}|`);
   }
-  return out.trimEnd();
+  return rows.join("\n");
 }
 
 /** The little-endian readings of the first bytes, plus the printable prefix. */

@@ -376,14 +376,8 @@ class StructuredFormatter(logging.Formatter):
     """
 
     def formatMessage(self, record: logging.LogRecord) -> str:  # noqa: N802
-        # Imported here, not at module scope: the CLI deliberately reaches for
-        # the server lazily so `recoverage stats` does not import bottle.  By
-        # the time a record is formatted, ``serve`` has already imported it, so
-        # this is a sys.modules lookup on a path that is writing to stderr.
-        from recoverage.server import LOG_FIELDS_ATTR
-
         message = super().formatMessage(record)
-        fields = getattr(record, LOG_FIELDS_ATTR, None)
+        fields = getattr(record, metrics.LOG_FIELDS_ATTR, None)
         if not fields:
             return message
         rendered = " ".join(f"{key}={json.dumps(value)}" for key, value in sorted(fields.items()))
