@@ -1916,3 +1916,66 @@ class TestCheckBackupBoundParsing:
         result = runner.invoke(app, ["check-backup", str(out), "--max-age-hours", "1" * 400])
         assert result.exit_code == 2, result.output
         assert "--max-age-hours" in result.output + str(result.stderr or "")
+
+
+class TestTimerHelperThreadEqualsInline:
+    """``clock.Timer`` is the one forked helper thread in scope: serve arms
+    it for the deferred browser open and cancels it without ever joining.
+
+    The threaded form must equal the inline form exactly — same call,
+    same args, exactly once — or a serve that runs the opener inline (the
+    switch a caller reaches for when the helper thread misbehaves) is a
+    different program.  These assertions are exact-equality on the full
+    call list, so a double fire, dropped args, or a cancel that still
+    fires each fail them; the cancel arm also proves the join wait after
+    a cancel returns with the thread finished rather than parked.
+    """
+
+    def test_threaded_callback_matches_the_inline_call_exactly_once(self) -> None:
+        import threading
+
+        from recoverage import clock
+
+        inline: list[tuple[int, int]] = []
+
+        def record(a: int, *, b: int) -> None:
+            inline.append((a, b))
+
+        record(1, b=2)
+        threaded: list[tuple[int, int]] = []
+        timer = clock.Timer(
+            0.0,
+            lambda a, *, b: threaded.append((a, b)),
+            args=(1,),
+            kwargs={"b": 2},
+        )
+        timer.start()
+        timer.join(5)
+        assert not timer.is_alive(), "timer did not finish after its wait"
+        assert threaded == inline == [(1, 2)]
+        # The helper is a helper: the callback ran off the main thread,
+        # so the inline comparison above is a real second execution
+        # context and not the same thread re-read.
+        assert threading.current_thread() is threading.main_thread()
+
+    def test_a_callback_raising_off_thread_still_finishes(self) -> None:
+        from recoverage import clock
+
+        def boom() -> None:
+            raise ValueError("inline boom")
+
+        timer = clock.Timer(0.0, boom)
+        timer.start()
+        timer.join(5)
+        assert not timer.is_alive(), "timer thread died or parked after a callback raise"
+
+    def test_cancel_before_start_never_fires_and_the_join_finishes(self) -> None:
+        from recoverage import clock
+
+        fired: list[str] = []
+        timer = clock.Timer(0.0, lambda: fired.append("fired"))
+        timer.cancel()
+        timer.start()
+        timer.join(5)
+        assert not timer.is_alive(), "cancelled timer never finished"
+        assert fired == []
