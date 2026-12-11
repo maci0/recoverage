@@ -11,7 +11,10 @@ import ast
 import functools
 import json
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import tomllib
 from itertools import pairwise
 from pathlib import Path
@@ -838,3 +841,104 @@ class TestPayloadBudgetRefusesADegradedShell:
 
         assert tool.main() == 0
         assert "inlined shell:" in capsys.readouterr().out
+
+
+_WEB_APP = _MANIFEST.parent / "web" / "app"
+
+
+class TestSearchResultRowsMatchTheFullSort:
+    """`searchResultRows` keeps only the `limit` smallest rows by VA, then
+    name, discarding the rest against the current worst without allocating
+    them. The served list is exact output -- the row Enter jumps to is its
+    first element -- so the cap must not change which rows survive or their
+    order. Executes the shipped function over seeded random match sets
+    (duplicate VAs, names that collate equal at base sensitivity, missing
+    index entries, unreadable VAs, fractional/empty caps) and requires
+    agreement with the collect-then-sort-then-slice reference on every case.
+    A planted fault -- inserting at the binary-search lower bound instead
+    of the upper bound -- fails here. Skipped without bun.
+    """
+
+    def test_search_result_rows_match_the_full_sort_on_every_lane(self) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        driver = (
+            "const { searchResultRows } = await import("
+            + json.dumps((_WEB_APP / "components" / "SearchResults.tsx").resolve().as_uri())
+            + ");\n"
+            + "const { toVa } = await import("
+            + json.dumps((_WEB_APP / "lib" / "format.ts").resolve().as_uri())
+            + ");\n"
+            + "const coll = new Intl.Collator(undefined, { sensitivity: 'base' });\n"
+            + "function ref(names, index, sectionOf, limit) {\n"
+            + "  const cap = Math.trunc(limit);\n"
+            + "  if (!(cap > 0)) return [];\n"
+            + "  const rows = [];\n"
+            + "  for (const name of names) {\n"
+            + "    const entry = index[name];\n"
+            + "    if (entry === undefined) continue;\n"
+            + "    const va = toVa(entry.va);\n"
+            + "    if (!Number.isFinite(va)) continue;\n"
+            + "    rows.push({ name, symbol: entry.symbol ?? null, va, section: null });\n"
+            + "  }\n"
+            + "  rows.sort((a, b) => a.va !== b.va ? (a.va < b.va ? -1 : 1)"
+            + " : coll.compare(a.name, b.name));\n"
+            + "  const shown = rows.slice(0, cap);\n"
+            + "  for (const r of shown) r.section = sectionOf(r.va);\n"
+            + "  return shown;\n"
+            + "}\n"
+            + "let seed = 1234567;\n"
+            + "const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff;"
+            + " return seed / 0x7fffffff; };\n"
+            + "const vas = ['0x10','0x20','0x10','10','0XFF','-0x10','0x0','bad','',"
+            + "'0x20000000000000','0x20000000000001'];\n"
+            + "const stems = ['a','A','b','B','\\u00e1','init','Init','INIT','x',"
+            + "'\\u00b5','\\u03bc','\\u017f','s','\\u00df','ss','f1','f2'];\n"
+            + "const limits = [0,1,2,3,5,20,2.5,-1,NaN,Infinity];\n"
+            + "const secOf = (va) => va >= 0x20 ? '.text' : null;\n"
+            + "let failures = 0;\n"
+            + "for (let trial = 0; trial < 3000; trial++) {\n"
+            + "  const names = new Set(); const index = {};\n"
+            + "  const n = Math.floor(rnd() * 30);\n"
+            + "  for (let i = 0; i < n; i++) {\n"
+            + "    const nm = stems[Math.floor(rnd() * stems.length)]"
+            + " + (rnd() < 0.3 ? String(Math.floor(rnd() * 3)) : '');\n"
+            + "    names.add(nm);\n"
+            + "    index[nm] = { va: vas[Math.floor(rnd() * vas.length)],"
+            + " symbol: rnd() < 0.5 ? nm + '_s' : undefined };\n"
+            + "  }\n"
+            + "  for (const nm of [...names]) if (rnd() < 0.1) delete index[nm];\n"
+            + "  const limit = limits[Math.floor(rnd() * limits.length)];\n"
+            + "  const got = searchResultRows(names, index, secOf, limit);\n"
+            + "  const want = ref(names, index, secOf, limit);\n"
+            + "  if (JSON.stringify(got) !== JSON.stringify(want)) {\n"
+            + "    failures += 1;\n"
+            + "    if (failures === 1) {\n"
+            + "      console.error('FAIL limit', limit);\n"
+            + "      console.error(' got ', JSON.stringify(got));\n"
+            + "      console.error(' want', JSON.stringify(want));\n"
+            + "    }\n"
+            + "  }\n"
+            + "}\n"
+            + "if (failures > 0) process.exit(1);\n"
+            + "console.log('cases=3000');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "rows.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [
+                    bun,
+                    "run",
+                    "--tsconfig-override",
+                    str(_MANIFEST.parent / "web" / "tsconfig.json"),
+                    str(script),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        assert proc.returncode == 0, f"searchResultRows harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "cases=3000"
