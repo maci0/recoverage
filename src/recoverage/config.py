@@ -342,9 +342,12 @@ class RecoError(Exception):
     """Base for all recoverage errors.
 
     A consumer can catch ``RecoError`` to handle any failure the package
-    raises without enumerating each subclass; each subclass retains its
-    documented builtin base (``ValueError``/``RuntimeError``) so existing
-    ``except ValueError``/``except RuntimeError`` handlers keep working.
+    raises without enumerating each subclass. Subclasses whose pre-RecoError
+    builtin base was documented keep it (``ConfigError`` is a ``ValueError``;
+    the regen, backup, disassembly and missing-asset errors are
+    ``RuntimeError``\\ s), so existing ``except ValueError``/``except
+    RuntimeError`` handlers keep working for those. ``OpsError`` and
+    ``RequestBodyError`` never had a builtin base and have none.
     """
 
 

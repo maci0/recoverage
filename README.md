@@ -152,11 +152,13 @@ configure_security(allowed_hosts=set(LOOPBACK_HOSTS))  # fail-fast: raises RecoE
 ```
 
 Every error this package raises derives from `recoverage.config.RecoError`
-(`ConfigError`, `RegenError`, `BackupError`, `CapstoneUnavailableError`,
-`OpsError`, `RequestBodyError`, `MissingAssetError`), so a single
-`except RecoError` handles any recoverage failure without enumerating
-subclasses; each subclass keeps its builtin base (`ValueError`/`RuntimeError`)
-so existing handlers keep working. See [the reference](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md#mounting-the-app-in-your-own-wsgi-server)
+(`ConfigError`, `RegenError` and its subclass `RegenBusyError`, `BackupError`,
+`CapstoneUnavailableError`, `OpsError`, `RequestBodyError`, `MissingAssetError`),
+so a single `except RecoError` handles any recoverage failure without enumerating
+subclasses. The subclasses that had a documented builtin base keep it
+(`ConfigError` is a `ValueError`; the regen, backup, disassembly and
+missing-asset errors are `RuntimeError`s), so existing handlers for those keep
+working; `OpsError` and `RequestBodyError` have no builtin base. See [the reference](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md#mounting-the-app-in-your-own-wsgi-server)
 for transport bounds and the full WSGI-mount walkthrough.
 
 ## Documentation

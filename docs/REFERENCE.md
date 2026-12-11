@@ -673,11 +673,11 @@ double-clicked Regenerate button rather than a broken pipeline, so it is kept of
 `failures`. `streams` reports live-reload saturation: each connected SSE
 stream pins a server thread for its whole life, so `clients` against
 `max_clients` is the distance to the 503 the next tab gets.
-`serve` starts the poller thread at startup. While no `/api/events` client is
-connected, that thread does not wait on the poll interval; the first subscriber
+The poller thread starts lazily on the first `/api/events` client. While no
+client is connected, that thread does not wait on the poll interval; the first subscriber
 wakes it, and a connected client keeps the interval. An interval already in
 progress ends when the last client disconnects. `watcher_alive` is `null`
-only in a process that never ran `serve`. A connected client with a dead poller
+before the first client. A connected client with a dead poller
 answers `degraded`: every page still renders, none of them will ever refresh
 again.
 

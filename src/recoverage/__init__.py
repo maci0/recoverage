@@ -90,7 +90,9 @@ def __getattr__(name: str) -> object:
     """Lazy attribute access for the public library surface.
 
     ``RecoError``/``ConfigError`` come from :mod:`recoverage.config`, the
-    five remaining error subclasses from their own modules, ``app`` from
+    seven remaining error subclasses (``BackupError``, ``CapstoneUnavailableError``,
+    ``MissingAssetError``, ``OpsError``, ``RegenBusyError``, ``RegenError`` and
+    ``RequestBodyError``) from their own modules, ``app`` from
     :mod:`recoverage.webapp` (the composition root that mounts every route),
     and ``configure_security``/``LOOPBACK_HOSTS`` from :mod:`recoverage.server`;
     each is imported only on first access so importing ``recoverage`` does

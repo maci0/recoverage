@@ -818,7 +818,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
         # No shared encoding: hand off to bottle, which still does Range and
         # If-Modified-Since on the raw file.  The validator is minted here
         # rather than left to bottle, which sends neither ETag nor
-        # Cache-Control: the documented contract for these four assets is
+        # Cache-Control: the documented contract for these assets is
         # `no-cache` with a strong ETag, and a client that negotiates no
         # shared encoding (or sends `identity`, which `accepted_encodings`
         # counts as accepting nothing) got heuristic freshness instead of a

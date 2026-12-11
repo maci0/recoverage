@@ -155,8 +155,8 @@ make web-dev                        # http://127.0.0.1:5173
 ```
 
 Without the dev server a `web/` change is only visible after `make web-build`
-rewrites the committed `app.js` and `style.css`, because the Python server
-inlines those two files rather than serving the sources. `make web-lint` and
+rewrites the committed `app.js`, `style.css` and `highlight.js`, because the Python server
+inlines `app.js` and `style.css` rather than serving the sources (and serves `highlight.js` as a standalone asset). `make web-lint` and
 `make typecheck-web` are the gates a frontend change still has to pass either
 way.
 
@@ -181,7 +181,7 @@ Each target is the command CI runs:
 | `make test` | test | `pytest tests/ -v --ignore=tests/test_playwright.py` (plus `pyproject.toml` addopts: `-rs --durations=25`, so skip reasons and per-test times print on every full-suite run) |
 | `make web-lint` | web-lint | `bun install --frozen-lockfile && bun run lint` |
 | `make typecheck-web` | web-lint | `bun install --frozen-lockfile && bun run typecheck:web` (`tsc --noEmit`) |
-| `make web-build` | build | `bun install --frozen-lockfile && bun run build:web` (rebuilds `src/recoverage/assets/app.js` and `style.css`) |
+| `make web-build` | build | `bun install --frozen-lockfile && bun run build:web` (rebuilds `src/recoverage/assets/app.js`, `style.css` and `highlight.js`) |
 | `make build` | build | `make web-build`, then `uv build` (reproducible) and `tools/normalize_sdist.py` |
 | `make check-bundle-clean` | build | `git status --porcelain -- src/recoverage/assets` |
 | `make smoke` | smoke | `python tools/smoke.py` |
@@ -200,12 +200,12 @@ The `sbom` job runs those commands rather than spelling the export out again,
 so the file it uploads and the one a contributor prints are the same command.
 
 The built bundle is committed, so a change under `web/` is not served until
-`make web-build` rewrites `src/recoverage/assets/app.js` and `style.css`. The
+`make web-build` rewrites `src/recoverage/assets/app.js`, `style.css` and `highlight.js`. The
 `build` job copies the tracked tree and rebuilds in both copies, so a bundle
 left stale fails that job rather than shipping.
 
 `check-bundle-clean` is the one target here that is not a linter: `make build`
-rebuilds `src/recoverage/assets/app.js` and `style.css` from `web/` before
+rebuilds `src/recoverage/assets/app.js`, `style.css` and `highlight.js` from `web/` before
 packaging, so a commit whose committed bundle is out of date still produces a
 good artifact and would pass every other check. It fails when the build changed
 a tracked file under `src/recoverage/assets`, and names the file.
