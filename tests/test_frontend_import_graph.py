@@ -195,9 +195,13 @@ def test_every_module_declares_its_level() -> None:
 
 @pytest.mark.parametrize("importer", sorted(_sources()))
 def test_imports_point_one_way(importer: str) -> None:
+    # The importer's own level is frame-constant for this case: hoisted
+    # verbatim instead of re-derived per dependency (and again in the
+    # message), so the comparisons and the failure text read the same value.
+    importer_level = _level(importer)
     for dependency in sorted(_shared_graph()[importer]):
-        assert _level(importer) >= _level(dependency), (
-            f"web/app/{importer} (level {_level(importer)}) imports "
+        assert importer_level >= _level(dependency), (
+            f"web/app/{importer} (level {importer_level}) imports "
             f"web/app/{dependency} (level {_level(dependency)}), which points "
             f"the wrong way"
         )

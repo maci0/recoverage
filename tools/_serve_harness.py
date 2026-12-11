@@ -269,7 +269,10 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
             break
         if not _banner_now < deadline:
             break
-        reader.join(timeout=0.1)
+        # Cap the park at the time left, as ``wait_for`` does: a flat 0.1 s
+        # join overshot every timed-out banner wait by up to that much and
+        # spent it past the deadline the harness named.
+        reader.join(timeout=min(0.1, deadline - _banner_now))
         if lines:
             break
         if proc.poll() is not None:
