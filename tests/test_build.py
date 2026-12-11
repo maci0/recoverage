@@ -570,6 +570,112 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
         ]
         assert not mislabelled, mislabelled
 
+    def test_the_ground_reader_decodes_the_encodings_a_capture_can_arrive_in(self) -> None:
+        """Palette indices, packed samples and Adam7 passes are not colours.
+
+        Every shot this gate judges is re-encoded by whatever tool took it,
+        and three of those encodings made ``_png_ground`` read a light
+        ground as 0 -- within tolerance of the dark ground, so a white
+        palette shot captioned as dark passed both gates above. A palette
+        index 0 is white when PLTE says so (and index 255 black), a 4-bit
+        grey sample of 15 is 255 once scaled, and an interlaced stream is
+        seven sub-images, not full rows. Each fixture here is built by hand
+        so the encoding under test is the one named, not whatever the
+        current shots happen to use.
+        """
+        import struct
+        import zlib
+
+        def chunk(kind: bytes, body: bytes) -> bytes:
+            return (
+                struct.pack(">I", len(body))
+                + kind
+                + body
+                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+            )
+
+        def png(
+            width: int,
+            height: int,
+            bit_depth: int,
+            colour_type: int,
+            raw: bytes,
+            *,
+            interlace: int = 0,
+            extra: bytes = b"",
+        ) -> Path:
+            ihdr = struct.pack(">IIBBBBB", width, height, bit_depth, colour_type, 0, 0, interlace)
+            blob = (
+                b"\x89PNG\r\n\x1a\n"
+                + chunk(b"IHDR", ihdr)
+                + extra
+                + chunk(b"IDAT", zlib.compress(raw))
+                + chunk(b"IEND", b"")
+            )
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as fh:
+                fh.write(blob)
+                return Path(fh.name)
+
+        cases: list[tuple[str, Path, int]] = []
+        # 8-bit palette: index 0 spelled white, index 255 spelled black.
+        cases.append(
+            (
+                "palette index 0 is white",
+                png(
+                    8,
+                    8,
+                    8,
+                    3,
+                    b"\x00" * 8 + bytes(8) * 8,
+                    extra=chunk(b"PLTE", bytes([255, 255, 255])),
+                ),
+                255,
+            )
+        )
+        cases.append(
+            (
+                "palette index 255 is black",
+                png(
+                    8,
+                    8,
+                    8,
+                    3,
+                    b"\x00".join([b"", b"\xff" * 8] * 8),
+                    extra=chunk(b"PLTE", bytes([0, 0, 0] * 256)),
+                ),
+                0,
+            )
+        )
+        # 4-bit greyscale: 15 is white once the packed sample is scaled.
+        cases.append(
+            (
+                "4-bit grey 15 is white",
+                png(8, 8, 4, 0, (b"\x00\xff\xff\xff\xff") * 8),
+                255,
+            )
+        )
+        # Interlaced RGB, all white: seven passes of partial rows.
+        raw = b""
+        for x0, y0, xs, ys in (
+            (0, 0, 8, 8),
+            (4, 0, 8, 8),
+            (0, 4, 4, 8),
+            (2, 0, 4, 4),
+            (0, 2, 2, 4),
+            (1, 0, 2, 2),
+            (0, 1, 1, 2),
+        ):
+            for _ in range(y0, 8, ys):
+                raw += b"\x00" + bytes([255] * (len(range(x0, 8, xs)) * 3))
+        cases.append(("interlaced white", png(8, 8, 8, 2, raw, interlace=1), 255))
+
+        wrong = [
+            f"{name}: ground {got}, expected {expected}"
+            for name, path, expected in cases
+            if (got := _png_ground(path)) != expected
+        ]
+        assert not wrong, wrong
+
     def test_a_light_shot_is_not_captioned_as_the_default(self) -> None:
         """The theme default is the OS preference, not whichever file is
         first, so a heading that calls a capture the default is asserting
@@ -645,7 +751,7 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
 
 
 def _png_ground(path: Path) -> int:
-    """The mean channel of a PNG's top-left 64 rows, the page chrome.
+    """The mean channel of a PNG's top-left 64x64 block, the page chrome.
 
     Enough to tell a light ground from a dark one, and stdlib only, so the
     gate needs no image library. The PNG filters are un-applied because a
@@ -658,95 +764,158 @@ def _png_ground(path: Path) -> int:
     palette-true) were answering off misread pixels for every format but
     8-bit RGB. The filter step is the byte step (``bpp``), for the same
     reason -- a PNG filter predicts from the byte one pixel back, which is
-    ``bpp`` bytes for RGBA, not 3. A header naming no pixels, a packed
-    sub-8-bit depth (several pixels per byte, so no per-channel byte to
-    mean), an unknown filter, or a stream too short for the rows claimed
-    all read as ground 0 -- an unreadable shot fails the dark-caption
-    check loudly instead of dividing by an empty sample or indexing past
-    the decompressed bytes. The mean is ROUNDED, not floored: flooring
-    biases every ground down by up to one step (255 less one
-    channel-step over 64x64x3 read 254), in the same direction as the
-    tolerance, so the tolerance was spent on the reader before the shot
-    was judged. The mean runs over the first channel only -- for
-    greyscale it is the pixel, for RGB/RGBA the red the palette grounds
-    are quoted in -- which is what the old all-channels sum averaged
-    away when a coloured ground's channels differed.
+    ``bpp`` bytes for RGBA, not 3. A palette sample is an index, not a
+    channel: it is read through the PLTE chunk (white is often index 0 and
+    black index 255, so the index itself reads inversely), and a sub-8-bit
+    sample is unpacked and scaled to a byte, because every one of those
+    encodings read as ground 0, which is within tolerance of the dark
+    ground and so satisfied both verdicts for a light shot. An interlaced
+    (Adam7) stream is seven sub-images with their own strides, decoded pass
+    by pass; read as full rows it likewise read short and returned 0. A
+    header naming no pixels, an unknown colour type or bit depth, a
+    palette index with no PLTE entry, an unknown filter, or a stream too
+    short for the rows claimed all read as ground 0. The mean is ROUNDED,
+    not floored: flooring biases every ground down by up to one step, in
+    the same direction as the tolerance, so the tolerance was spent on the
+    reader before the shot was judged. The mean runs over the first
+    channel only -- for greyscale it is the pixel, for RGB/RGBA the red
+    the palette grounds are quoted in.
     """
     import struct
     import zlib
 
     # Channels per pixel by PNG colour type (0 grey, 2 RGB, 3 palette,
-    # 4 grey+alpha, 6 RGBA). The palette type carries one index channel,
-    # whose value is not a channel of the ground at all.
+    # 4 grey+alpha, 6 RGBA).
     channels_by_type = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
     data = path.read_bytes()
     if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) < 29:
         return 0
     width, height = struct.unpack(">II", data[16:24])
-    bit_depth, colour_type = data[24], data[25]
+    bit_depth, colour_type, interlace = data[24], data[25], data[28]
     channels = channels_by_type.get(colour_type, 0)
-    if width == 0 or height == 0 or channels == 0 or bit_depth not in (1, 2, 4, 8, 16):
-        return 0
-    if bit_depth < 8:
+    if (
+        width == 0
+        or height == 0
+        or channels == 0
+        or bit_depth not in (1, 2, 4, 8, 16)
+        or interlace not in (0, 1)
+        or (colour_type == 3 and bit_depth == 16)
+    ):
         return 0
     idat = b""
+    palette = b""
     offset = 8
     while offset + 12 <= len(data):
         length = struct.unpack(">I", data[offset : offset + 4])[0]
-        if data[offset + 4 : offset + 8] == b"IDAT":
+        kind = data[offset + 4 : offset + 8]
+        if kind == b"IDAT":
             idat += data[offset + 8 : offset + 8 + length]
+        elif kind == b"PLTE":
+            palette = data[offset + 8 : offset + 8 + length]
         offset += 12 + length
     try:
         raw = zlib.decompress(idat)
     except zlib.error:
         return 0
-    bytes_per_channel = bit_depth // 8
-    bpp = channels * bytes_per_channel
-    stride = width * bpp
-    columns = min(64, width)
-    rows = min(64, height)
-    if len(raw) < rows * (stride + 1):
+    if colour_type == 3 and not palette:
         return 0
+    bits_per_pixel = channels * bit_depth
+    # The filter byte step is bytes per pixel rounded up: a sub-byte pixel
+    # still filters one byte at a time, and a 16-bit channel is two bytes.
+    bpp = max(1, (bits_per_pixel + 7) // 8)
+
+    def first_channel(line: bytearray, x: int) -> int | None:
+        """First channel at column *x* of a decoded pass row, as a byte."""
+        if bit_depth == 16:
+            # Big-endian channels; the high byte is the 8-bit reading.
+            return line[x * channels * 2]
+        if bit_depth == 8:
+            value = line[x * channels]
+            if colour_type == 3:
+                at = value * 3
+                return palette[at] if at + 3 <= len(palette) else None
+            return value
+        # Packed sub-byte samples, most-significant first.
+        byte = line[(x * bit_depth) // 8]
+        shift = 8 - bit_depth * ((x % (8 // bit_depth)) + 1)
+        value = (byte >> shift) & ((1 << bit_depth) - 1)
+        if colour_type == 3:
+            at = value * 3
+            return palette[at] if at + 3 <= len(palette) else None
+        return value * 255 // ((1 << bit_depth) - 1)
+
+    passes = (
+        [(0, 0, 1, 1)]
+        if interlace == 0
+        else [
+            (0, 0, 8, 8),
+            (4, 0, 8, 8),
+            (0, 4, 4, 8),
+            (2, 0, 4, 4),
+            (0, 2, 2, 4),
+            (1, 0, 2, 2),
+            (0, 1, 1, 2),
+        ]
+    )
     total = 0
-    previous = bytearray(stride)
-    for y in range(rows):
-        start = y * (stride + 1)
-        filter_type = raw[start]
-        line = bytearray(raw[start + 1 : start + 1 + stride])
-        if filter_type == 1:
-            for x in range(bpp, stride):
-                line[x] = (line[x] + line[x - bpp]) & 0xFF
-        elif filter_type in (2, 3, 4):
-            for x in range(stride):
-                left = line[x - bpp] if x >= bpp else 0
-                up = previous[x]
-                if filter_type == 2:
-                    line[x] = (line[x] + up) & 0xFF
-                elif filter_type == 3:
-                    line[x] = (line[x] + ((left + up) >> 1)) & 0xFF
-                else:
-                    upper_left = previous[x - bpp] if x >= bpp else 0
-                    estimate = left + up - upper_left
-                    da = abs(estimate - left)
-                    db = abs(estimate - up)
-                    dc = abs(estimate - upper_left)
-                    nearest = left if da <= db and da <= dc else (up if db <= dc else upper_left)
-                    line[x] = (line[x] + nearest) & 0xFF
-        elif filter_type != 0:
-            return 0
-        if bytes_per_channel == 1:
-            total += sum(line[::bpp][:columns])
-        else:
-            # 16-bit channels are big-endian; the high byte is the 8-bit
-            # reading and the low byte is finer detail than a ground.
-            total += sum(line[x * bpp] for x in range(columns))
-        previous = line
-    samples = rows * columns
+    samples = 0
+    pos = 0
+    for x_start, y_start, x_step, y_step in passes:
+        pass_width = len(range(x_start, width, x_step))
+        pass_height = len(range(y_start, height, y_step))
+        if pass_width == 0 or pass_height == 0:
+            continue
+        stride = (pass_width * bits_per_pixel + 7) // 8
+        previous = bytearray(stride)
+        for row in range(pass_height):
+            if pos + stride + 1 > len(raw):
+                return 0
+            filter_type = raw[pos]
+            line = bytearray(raw[pos + 1 : pos + 1 + stride])
+            pos += stride + 1
+            if filter_type == 1:
+                for x in range(bpp, stride):
+                    line[x] = (line[x] + line[x - bpp]) & 0xFF
+            elif filter_type in (2, 3, 4):
+                for x in range(stride):
+                    left = line[x - bpp] if x >= bpp else 0
+                    up = previous[x]
+                    if filter_type == 2:
+                        line[x] = (line[x] + up) & 0xFF
+                    elif filter_type == 3:
+                        line[x] = (line[x] + ((left + up) >> 1)) & 0xFF
+                    else:
+                        upper_left = previous[x - bpp] if x >= bpp else 0
+                        estimate = left + up - upper_left
+                        da = abs(estimate - left)
+                        db = abs(estimate - up)
+                        dc = abs(estimate - upper_left)
+                        nearest = (
+                            left if da <= db and da <= dc else (up if db <= dc else upper_left)
+                        )
+                        line[x] = (line[x] + nearest) & 0xFF
+            elif filter_type != 0:
+                return 0
+            previous = line
+            if y_start + row * y_step >= 64:
+                continue
+            # Pass columns whose image x is inside the 64-wide block: the
+            # first ceil((64 - x_start) / x_step) columns, capped by the
+            # pass width and by 64 itself.
+            take = min(pass_width, max(0, (64 - x_start + x_step - 1) // x_step))
+            for x in range(take):
+                if x_start + x * x_step >= 64:
+                    break
+                value = first_channel(line, x)
+                if value is None:
+                    return 0
+                total += value
+                samples += 1
     if samples == 0:
         return 0
     # Rounded mean, half up, in integers: adding half the divisor before
-    # the floor division. ``samples`` is non-zero here because width and
-    # height both passed the guard above.
+    # the floor division ``samples`` is non-zero here because the block is
+    # non-empty (width and height both passed the guard above).
     return (total + samples // 2) // samples
 
 
