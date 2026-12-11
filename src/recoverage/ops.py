@@ -609,7 +609,33 @@ def _resolve_target(root: Path, sha256: str) -> str:
     )
 
 
-def _target_snapshot(root: Path, target: str) -> Any:
+def _check_binary_sha256(root: Path, target: str, sha256: str) -> None:
+    """Refuse when *target*'s current binary does not hash to *sha256*.
+
+    Resolution and snapshot load are two reads of a live project a rebuild
+    can land between: resolve hashes the binary that answers *sha256*,
+    then ``_target_snapshot`` loads coverage for the resolved name. A
+    rebuild in that window pairs the requested digest's verdict with the
+    next build's snapshot, and the named-target spelling never resolves
+    at all. Re-hashing after the load (memoized by ``_file_sha256``, so an
+    unchanged binary costs one stat) refuses that pairing; a binary swapped
+    after the recheck still yields a reply computed from the loaded
+    snapshot, whose binary is the one just hashed.
+    """
+    from rebrew.workspace import read_config, target_binary, targets_table
+
+    if not _SHA256.match(sha256):
+        raise _invalid("sha256 must be 64 lowercase hexadecimal characters")
+    entry = targets_table(read_config(root)).get(target)
+    binary = target_binary(root, entry) if entry is not None else None
+    if binary is None or not binary.is_file() or _file_sha256(binary) != sha256:
+        raise NotFoundError(
+            f"no target of project_dir has a binary with sha256 {sha256}",
+            code=TARGET_NOT_FOUND,
+        )
+
+
+def _target_snapshot(root: Path, target: str, sha256: str | None = None) -> Any:
     """Load one target, or refuse with the reason it is missing."""
     from recoverage.documents import refused, relative_text, snapshot_set
 
@@ -648,7 +674,12 @@ def _target_snapshot(root: Path, target: str) -> Any:
                 f"no coverage document for target {target}",
                 code=COVERAGE_NOT_FOUND,
             )
-        return snapshot
+    # Outside the lock: the snapshot is frozen, and the hash reads the
+    # binary file, which no other op thread may be made to wait behind.
+    if sha256 is not None:
+        with project_override(root):
+            _check_binary_sha256(root, target, sha256)
+    return snapshot
 
 
 def _trusted_snapshot(root: Path, target: str, trusted: Any) -> Any:
@@ -790,10 +821,12 @@ def _snapshot_stats(snap: Any, trusted: Any = None) -> dict[str, Any]:
     return stats
 
 
-def _target_stats(root: Path, target: str, trusted: Any = None) -> dict[str, Any]:
+def _target_stats(
+    root: Path, target: str, trusted: Any = None, sha256: str | None = None
+) -> dict[str, Any]:
     try:
         snap = (
-            _target_snapshot(root, target)
+            _target_snapshot(root, target, sha256)
             if trusted is None
             else _trusted_snapshot(root, target, trusted)
         )
@@ -924,7 +957,7 @@ def coverage_gate(
         )
     root = project_root(config, request.project_dir)
     target = request.rebrew_target or _resolve_target(root, request.sha256)
-    stats = _target_stats(root, target, trusted)
+    stats = _target_stats(root, target, trusted, request.sha256)
     # A wire ``Decimal`` threshold reaches ``gate`` unchanged and is
     # compared exactly there; the reply spells the deciding value
     # through ``float`` below, since JSON has no Decimal.
@@ -959,7 +992,7 @@ def coverage_map(
     root = project_root(config, request.project_dir)
     target = request.rebrew_target or _resolve_target(root, request.sha256)
     snap = (
-        _target_snapshot(root, target)
+        _target_snapshot(root, target, request.sha256)
         if trusted is None
         else _trusted_snapshot(root, target, trusted)
     )
@@ -994,10 +1027,14 @@ def coverage_export(
 
         # The document rebrew writes for `rebrew coverage report --decomp-dev`,
         # built in memory: the same bytes, no file written and read back.
+        # The retained arm staged and hashed this binary already; the live arm
+        # re-verifies it here, since no snapshot load follows to carry the check.
+        if trusted is None:
+            _check_binary_sha256(root, target, request.sha256)
         report, _summary = decomp_dev_report(load_config(root, target=target), trusted=trusted)
         body = json.dumps(report, indent=2)
         return {"format": request.format, "content_type": "application/json", "body": body}
-    stats = _target_stats(root, target, trusted)
+    stats = _target_stats(root, target, trusted, request.sha256)
     return {
         "format": request.format,
         "content_type": reporting.CONTENT_TYPES[request.format],
@@ -1634,5 +1671,11 @@ def serve_command(
                 ),
             )
         stop_telemetry()
+        # Restore only handlers this install still owns, mirroring
+        # cli._stop_on_sigterm: a second serve in this process displaced
+        # ``stop`` with its own, and restoring the stale previous handler
+        # unconditionally would clobber the successor's drain arm while it
+        # is still serving, leaving SIGTERM at its default disposition.
         for _signum, _handler in _previous.items():
-            signal.signal(_signum, _handler)
+            if signal.getsignal(_signum) is stop:
+                signal.signal(_signum, _handler)

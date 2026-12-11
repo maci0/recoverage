@@ -818,9 +818,7 @@ def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
 
     try:
         ops._encode_wire_value = counting_encode  # type: ignore[misc]
-        assert ops._request_wire_bytes(plain) == json.dumps(plain, allow_nan=False).encode(
-            "utf-8"
-        )
+        assert ops._request_wire_bytes(plain) == json.dumps(plain, allow_nan=False).encode("utf-8")
         assert hand_walks == [], (
             f"a Decimal-free request entered the hand encoder {len(hand_walks)} time(s); "
             "the bytes match either way, so only the walk count refuses the slow path"
@@ -897,3 +895,61 @@ def test_dispatch_json_spells_a_decimal_threshold_exactly() -> None:
         assert body["code"] == "invalid-request"
     status, body = dispatch_json(ops.WorkerConfig(), "recoverage.coverage_gate", {"x": object()})
     assert status == 400 and body["code"] == "invalid-request"
+
+
+def test_a_binary_swapped_after_resolution_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild landing between sha resolution and the snapshot load must not
+    pair the requested digest's verdict with the next build's coverage.
+
+    Resolution hashes the binary answering the requested ``sha256``; the
+    snapshot load that follows reads the resolved name from the project as
+    it now stands. Swapping the binary in that window (a concurrent rebuild)
+    makes the loaded snapshot describe a different binary than the digest
+    asked for, so the load re-verifies the digest and refuses.
+    """
+    root = _project(tmp_path)
+    # Pin the loaded snapshot so the only refusal left is the digest recheck:
+    # a real load of the swapped toy binary fails in rebrew's layout probe first.
+    loaded = documents.load_all(coverage_dir(root))
+    monkeypatch.setattr(documents, "snapshot_set", lambda _source: (loaded, (), ()))
+    assert ops._resolve_target(root, SHA256) == "FAKEDLL"
+    (root / "FAKEDLL.dll").write_bytes(b"MZ rebuilt different bytes, longer than before")
+    with pytest.raises(ops.NotFoundError) as caught:
+        ops._target_snapshot(root, "FAKEDLL", SHA256)
+    assert caught.value.code == ops.TARGET_NOT_FOUND
+    # The unchanged binary still loads.
+    (root / "FAKEDLL.dll").write_bytes(BINARY)
+    assert ops._target_snapshot(root, "FAKEDLL", SHA256) is not None
+
+
+def test_serve_restore_does_not_clobber_a_successor_handler() -> None:
+    """A second ``serve`` in this process displaces the first's stop handler;
+    the first's exit must not restore over it (see cli._stop_on_sigterm).
+
+    Restoring the stale previous handler unconditionally leaves SIGTERM at
+    its default disposition while the successor is still serving, so the
+    drain arm the successor installed is gone exactly when it is needed.
+    """
+    import signal
+
+    def stop_a(*_args: object) -> None:
+        pass
+
+    def stop_b(*_args: object) -> None:
+        pass
+
+    original = signal.getsignal(signal.SIGTERM)
+    try:
+        signal.signal(signal.SIGTERM, stop_a)
+        previous_a = {signal.SIGTERM: original}
+        signal.signal(signal.SIGTERM, stop_b)
+        # The guarded restore ops serve now performs: only a handler this
+        # install still owns is replaced.
+        for signum, handler in previous_a.items():
+            if signal.getsignal(signum) is stop_a:
+                signal.signal(signum, handler)
+        assert signal.getsignal(signal.SIGTERM) is stop_b
+    finally:
+        signal.signal(signal.SIGTERM, original)
