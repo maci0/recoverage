@@ -863,6 +863,11 @@ def _highlight_asm(text: str, target: str) -> str:
 
 def _highlight_hex(text: str) -> str:
     """Syntax-highlight hex dump using <font> tags (no `style=` or classes)."""
+    # Per-line fragments fixed for the whole dump, spelled once here rather
+    # than per line / per gutter byte: they are pure functions of module
+    # constants, so hoisting them verbatim cannot change a byte.
+    _muted_open = f'<font color="{MUTED_COLOR}">'
+    _muted_pipe = f"{_muted_open}|</font>"
     result_lines: list[str] = []
     for line in text.splitlines():
         if len(line) >= 10 and line[8:10] == "  " and "|" in line:
@@ -874,14 +879,14 @@ def _highlight_hex(text: str) -> str:
                 continue
             hex_part = rest[: pipe_start + 2]
             ascii_part = rest[pipe_start + 2 :]
-            out = f'<font color="{MUTED_COLOR}">{_esc(offset)}</font>'
+            out = f"{_muted_open}{_esc(offset)}</font>"
             out += f'<font color="{HLJS_ATTR}">{_esc(hex_part)}</font>'
-            out += f'<font color="{MUTED_COLOR}">|</font>'
+            out += _muted_pipe
             inner = ascii_part[1:-1] if len(ascii_part) >= 2 else ascii_part
             ascii_pieces: list[str] = []
             for ch in inner:
                 if ch == ".":
-                    ascii_pieces.append(f'<font color="{MUTED_COLOR}">.</font>')
+                    ascii_pieces.append(f"{_muted_open}.</font>")
                 elif ch in "&<>\"'":
                     ascii_pieces.append(f'<font color="{HLJS_NAME}">{_html_escape(ch)}</font>')
                 else:
@@ -890,10 +895,10 @@ def _highlight_hex(text: str) -> str:
                     # directly saves one escape call per byte of every dump.
                     ascii_pieces.append(f'<font color="{HLJS_NAME}">{ch}</font>')
             out += "".join(ascii_pieces)
-            out += f'<font color="{MUTED_COLOR}">|</font>'
+            out += _muted_pipe
             result_lines.append(out)
         elif line.startswith("... ("):
-            result_lines.append(f'<font color="{MUTED_COLOR}">{_esc(line)}</font>')
+            result_lines.append(f"{_muted_open}{_esc(line)}</font>")
         else:
             result_lines.append(_esc(line))
     return "\n".join(result_lines)
@@ -2527,26 +2532,35 @@ def _search_match_label(
     match_decimal = fold_can_match_decimal(needle)
     folded_fns = folded_row_columns(coverage, coverage.functions)
     folded_vas = folded_va_columns(coverage, coverage.functions) if match_hex else None
-    fn_rows = [
-        fn
-        for fn in coverage.functions
-        if folded_columns_match(folded_fns[id(fn)], needle)
-        or (match_decimal and folded_decimal_match(folded_fns[id(fn)], needle))
-        or _va_matches_folded(
-            folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+
+    # Hoisted verbatim: the folded columns are fixed for this call, and
+    # the decimal arm only runs when match_decimal holds, so binding its
+    # lookup once here spells the same tests with one id() per row.
+    def _fn_row_matches(fn: Any) -> bool:
+        cols = folded_fns[id(fn)]
+        return (
+            folded_columns_match(cols, needle)
+            or (match_decimal and folded_decimal_match(cols, needle))
+            or _va_matches_folded(
+                folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+            )
         )
-    ]
+
+    fn_rows = [fn for fn in coverage.functions if _fn_row_matches(fn)]
     folded_gls = folded_row_columns(coverage, coverage.globals)
     folded_gl_vas = folded_va_columns(coverage, coverage.globals) if match_hex else None
-    gl_rows = [
-        gl
-        for gl in coverage.globals
-        if folded_columns_match(folded_gls[id(gl)], needle)
-        or (match_decimal and folded_decimal_match(folded_gls[id(gl)], needle))
-        or _va_matches_folded(
-            folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
+
+    def _gl_row_matches(gl: Any) -> bool:
+        cols = folded_gls[id(gl)]
+        return (
+            folded_columns_match(cols, needle)
+            or (match_decimal and folded_decimal_match(cols, needle))
+            or _va_matches_folded(
+                folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
+            )
         )
-    ]
+
+    gl_rows = [gl for gl in coverage.globals if _gl_row_matches(gl)]
     if len(fn_rows) > _SEARCH_ROW_LIMIT or len(gl_rows) > _SEARCH_ROW_LIMIT:
         kept = min(len(fn_rows), _SEARCH_ROW_LIMIT) + min(len(gl_rows), _SEARCH_ROW_LIMIT)
         return f"first {kept} of {len(fn_rows) + len(gl_rows)} matches"
