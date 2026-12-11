@@ -2601,9 +2601,9 @@ class TestStaticAssetRevalidation:
         assert body
 
     def test_identity_encoding_carries_the_same_contract(self) -> None:
-        """The `no-cache` + strong ETag contract is the asset's, not the
-        negotiated encoding's: a client that names no shared encoding gets
-        bottle's static_file, and it sends no validator at all."""
+        """The one-hour lifetime + strong ETag contract is the asset's, not
+        the negotiated encoding's: a client that names no shared encoding
+        gets bottle's static_file, and it sends no validator at all."""
         from conftest import wsgi_get
 
         status, headers, body = wsgi_get("/app.js", headers={"Accept-Encoding": "identity"})
@@ -2611,7 +2611,7 @@ class TestStaticAssetRevalidation:
         assert body
         etag = headers["Etag"]
         assert etag
-        assert "no-cache" in headers["Cache-Control"]
+        assert headers["Cache-Control"] == "public, max-age=3600, stale-while-revalidate=86400"
         status_304, headers_304, body_304 = wsgi_get(
             "/app.js", headers={"Accept-Encoding": "identity", "If-None-Match": etag}
         )
@@ -2724,6 +2724,10 @@ class TestStaticAssetRevalidation:
         assert status.startswith("200")
         assert headers["Content-Type"] == "application/javascript; charset=utf-8"
         assert "Accept-Encoding" in headers["Vary"]
+        # A one-hour freshness lifetime on top of the strong ETag: a repeat
+        # pane answers from cache with no round trip, and the ETag still
+        # revalidates after the hour so a deploy is never pinned.
+        assert headers["Cache-Control"] == "public, max-age=3600, stale-while-revalidate=86400"
         assert body
         etag = headers["Etag"]
         revalidated, _, revalidated_body = wsgi_get(
@@ -2731,6 +2735,25 @@ class TestStaticAssetRevalidation:
         )
         assert revalidated == "304 Not Modified"
         assert not revalidated_body
+        assert (
+            wsgi_get("/highlight.js", headers={"Accept-Encoding": "br"})[1]["Cache-Control"]
+            == "public, max-age=3600, stale-while-revalidate=86400"
+        )
+
+    def test_the_lazy_assets_are_low_priority_and_the_binary_is_not_high(self) -> None:
+        """First-use-only fetches must not outrank the map's own fetches.
+
+        The highlighter (44,681 B raw) paints over text already on screen,
+        and the original binary (megabytes) only backs byte slices behind
+        a pane: at high priority both delayed the `/data` request the
+        first frame waits on. The text/asm panes the reader is looking
+        at stay high."""
+        hl = _web("lib/highlight.ts")
+        assert 'script.fetchPriority = "low"' in hl
+        api = _web("api.ts")
+        assert 'priority: "low"' in api
+        # The selection panes keep the high arm.
+        assert api.count('priority: "high"') >= 2
 
     def test_index_etag_differs_per_encoding(self) -> None:
         """Same rule as the static assets: a strong validator must not match
@@ -9694,19 +9717,25 @@ console.log(JSON.stringify(out));
 
 
 class TestSpaPaneFetchPriority:
-    """The pane fetches are the ones a selection waits on, so they ask high."""
+    """The pane fetches are the ones a selection waits on, so they ask high.
+
+    The one exception is the original binary: megabytes fetched on
+    selection only so byte slices are ready if the reader opens the
+    bytes pane, so it asks low and cannot outrank the `/data` fetch the
+    first frame waits on."""
 
     def test_both_pane_fetches_ask_high_priority(self) -> None:
-        assert _web("api.ts").count('{ ...init(signal), priority: "high" }') == 3
+        assert _web("api.ts").count('{ ...init(signal), priority: "high" }') == 2
+        assert '{ ...init(signal), priority: "low" }' in _web("api.ts")
 
     def test_the_function_and_asm_fetches_ask_high_priority(self) -> None:
         """`fetchFunction` gates the source and disassembly panes.
 
-        The C source and the binary already asked high priority, but the
+        The C source already asked high priority, but the
         function detail they depend on and the disassembly fetched beside
         them ran at the default priority, so the browser scheduled the
-        gating fetch behind work nothing was waiting on. Four high-priority
-        pane call sites in all.
+        gating fetch behind work nothing was waiting on. (The binary
+        fetch is the deliberate exception: low, see the class docstring.)
         """
         api = _web("api.ts")
         for name in ("fetchFunction", "fetchAsm"):
@@ -9722,7 +9751,7 @@ class TestSpaPaneFetchPriority:
         were fetched at the default priority, so the browser scheduled the
         largest wait on the path behind the low-priority font preloads. The
         pane fetches already asked high for the same reason; `/data` now
-        follows them, which is three high-priority call sites in all.
+        follows them.
         """
         api = _web("api.ts")
         fetch_data = api.split("export async function fetchData(", 1)[1].split(

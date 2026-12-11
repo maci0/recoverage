@@ -24,6 +24,7 @@ lazy from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError
 from recoverage.config import RecoError
 from recoverage.server import (
     CACHE_REVALIDATE,
+    CACHE_SHORT_LIVED,
     SUPPORTED_ENCODINGS,
     HTTPResponse,
     _assets_dir,
@@ -839,10 +840,10 @@ def _asset_etag(filename: str, encoding: str, raw: bytes) -> str:
     return _safe_etag("static", filename, encoding, hashlib.sha256(raw).hexdigest())
 
 
-def _not_modified(etag: str) -> HTTPResponse:
+def _not_modified(etag: str, cache_control: str = CACHE_REVALIDATE) -> HTTPResponse:
     return HTTPResponse(
         status=304,
-        headers={"ETag": etag, "Vary": "Accept-Encoding", "Cache-Control": CACHE_REVALIDATE},
+        headers={"ETag": etag, "Vary": "Accept-Encoding", "Cache-Control": cache_control},
     )
 
 
@@ -867,6 +868,12 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
 
     ``no-cache`` with a strong ``ETag``, negotiated against the encodings the
     client accepts; a font is already compressed and is served as the file.
+    The standalone URLs (``app.js``/``style.css`` when a client asks for them
+    directly, ``highlight.js``, the fonts, ``favicon.svg``) carry a one-hour
+    freshness lifetime on top of the same ETag (``CACHE_SHORT_LIVED``): they
+    are fetched on first use, not on the critical path, so a repeat pane or
+    page load answers from cache with no round trip, and a deploy still
+    lands within the hour. The inlined shell itself keeps ``no-cache``.
     """
     accept_encoding = _header("Accept-Encoding", "")
     # A woff2 font is already brotli inside, and compressing it again made it
@@ -922,7 +929,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
                     del _IDENTITY_ETAGS[stale]
                 _IDENTITY_ETAGS[key] = etag
         if _if_none_match_matches(_header("If-None-Match", ""), etag):
-            return _not_modified(etag)
+            return _not_modified(etag, CACHE_SHORT_LIVED)
         # The stdlib `mimetypes` table has no entry for woff2, so bottle's
         # guess would send the font with no Content-Type at all, and
         # `mimetype="auto"` does the same for every route file: bottle guesses
@@ -935,7 +942,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
             mimetype=_STATIC_TYPES[Path(filename).suffix],
         )
         if isinstance(raw, HTTPResponse):
-            raw.set_header("Cache-Control", CACHE_REVALIDATE)
+            raw.set_header("Cache-Control", CACHE_SHORT_LIVED)
             raw.set_header("ETag", etag)
             raw.set_header("Vary", "Accept-Encoding")
         return raw
@@ -959,10 +966,10 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
 
     body, encoding, etag = entry
     if _if_none_match_matches(_header("If-None-Match", ""), etag):
-        return _not_modified(etag)
+        return _not_modified(etag, CACHE_SHORT_LIVED)
 
     suffix = PurePosixPath(filename).suffix.lower()
     content_type = _STATIC_TYPES.get(suffix, "application/octet-stream")
     return _finalized(
-        response, body, content_type, encoding, ETag=etag, Cache_Control=CACHE_REVALIDATE
+        response, body, content_type, encoding, ETag=etag, Cache_Control=CACHE_SHORT_LIVED
     )

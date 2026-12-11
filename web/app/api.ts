@@ -437,7 +437,13 @@ export async function fetchArrayBufferSafe(
   signal?: AbortSignal,
 ): Promise<ArrayBuffer | null> {
   try {
-    const res = await fetch(url, { ...init(signal), priority: "high" });
+    // Low priority, unlike the text panes above: this is the whole PE
+    // (several megabytes) for byte slices the reader may never look at,
+    // started on selection only so it is ready if they do. At high
+    // priority it outranked the /data and /stats fetches the map itself
+    // was still waiting on and delayed the first paintable frame for
+    // bytes behind a pane the reader had not opened.
+    const res = await fetch(url, { ...init(signal), priority: "low" });
     if (!res.ok) {
       return null;
     }

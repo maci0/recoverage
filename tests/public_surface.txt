@@ -121,6 +121,7 @@ recoverage.server::BROTLI_DYNAMIC_QUALITY
 recoverage.server::BROTLI_STATIC_QUALITY
 recoverage.server::CACHE_NO_STORE
 recoverage.server::CACHE_REVALIDATE
+recoverage.server::CACHE_SHORT_LIVED
 recoverage.server::DATA_MARKER_TYPES
 recoverage.server::DLL_DATA
 recoverage.server::DLL_LOCK

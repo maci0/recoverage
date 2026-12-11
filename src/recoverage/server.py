@@ -4410,6 +4410,15 @@ def _format_hex_dump(raw_bytes: bytes, base_offset: int, max_bytes: int | None =
 # that a browser may keep but must re-verify with If-None-Match every time.
 CACHE_NO_STORE = "no-cache, no-store, must-revalidate"
 CACHE_REVALIDATE = "no-cache, must-revalidate"
+#: Lazy, first-use-only assets (the highlighter, the fonts, the favicon):
+#: the same strong ETag still revalidates after the lifetime, but within
+#: an hour the browser answers the repeat pane load from its cache with
+#: no round trip at all. An hour, not longer: the URLs are not
+#: content-hashed, so a package upgrade still lands within the hour, and
+#: the ETag keeps the stale window to a revalidation, never stale code.
+#: The shell document and its inlined bundle keep CACHE_REVALIDATE: they
+#: are what a deploy must reach immediately.
+CACHE_SHORT_LIVED = "public, max-age=3600, stale-while-revalidate=86400"
 
 
 def _finalized(
