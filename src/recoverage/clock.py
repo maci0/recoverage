@@ -44,12 +44,17 @@ lazy import time
 
 __all__ = ["Timer", "monotonic", "sleep", "wait_event", "wall_time"]
 
-#: Longest single park :class:`Timer` asks of :func:`sleep` at once.  One
-#: day is far past every deferred callback this package schedules (the
-#: browser opener waits half a second) and far inside the range
-#: ``time.sleep`` accepts on every platform, so an ordinary timer is
-#: still exactly one park; only an interval measured in years is sliced.
-_MAX_TIMER_PARK_SECONDS = 86_400.0
+#: Longest single park :class:`Timer` asks of :func:`sleep` at once, and the
+#: slice :func:`sleep` itself parks a huge finite value in.  One day is far
+#: past every deferred callback this package schedules (the browser opener
+#: waits half a second) and far inside the range ``time.sleep`` accepts on
+#: every platform, so an ordinary timer is still exactly one park; only an
+#: interval measured in years is sliced.  A finite value past ~292 years
+#: (``1e10`` seconds) is past the platform ``time_t``/``PyTime_t`` range and
+#: ``time.sleep`` raises ``OverflowError`` on it, so slicing is what keeps a
+#: merely huge finite park a park instead of a crash.
+_MAX_PARK_SECONDS = 86_400.0
+_MAX_TIMER_PARK_SECONDS = _MAX_PARK_SECONDS
 
 
 def monotonic() -> float:
@@ -81,6 +86,13 @@ def sleep(seconds: float) -> None:
     A value with no float spelling (``10**400``, text) is the same refusal:
     ``float(10**400)`` raised ``OverflowError`` before the finite check
     could collapse it, so the conversion is guarded here, not by callers.
+
+    A finite value past the platform's range (``1e10`` seconds, ~316 years)
+    is NOT that refusal: it is a real, if absurd, wait, and ``time.sleep``
+    raises ``OverflowError`` on it.  It parks in day-long slices instead,
+    re-reading the remaining time from this module's own clock between
+    slices, so a patched :func:`monotonic` still ends the park at the
+    simulated deadline.  Every ordinary value is still one ``time.sleep``.
     """
     try:
         park = float(seconds)
@@ -88,7 +100,15 @@ def sleep(seconds: float) -> None:
         return
     if not park > 0.0 or not math.isfinite(park):
         return
-    time.sleep(park)
+    if park <= _MAX_PARK_SECONDS:
+        time.sleep(park)
+        return
+    deadline = monotonic() + park
+    while True:
+        remaining = deadline - monotonic()
+        if not remaining > 0:
+            return
+        time.sleep(min(remaining, _MAX_PARK_SECONDS))
 
 
 def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -> bool:
@@ -176,9 +196,21 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
             if event.wait():
                 return True
             return event.is_set()
-        if event.wait(timeout=remaining):
-            return True
-        return event.is_set()
+        # Park in slices no longer than _MAX_PARK_SECONDS, re-reading the
+        # deadline between them: a finite remaining past the platform's
+        # range (1e10 s) raises OverflowError out of Event.wait, killing
+        # the waiter this bound exists to answer.  The first slice uses the
+        # entry ``remaining`` above, so a parked wait still reads the clock
+        # exactly once before it parks.
+        while True:
+            if event.wait(timeout=min(remaining, _MAX_PARK_SECONDS)):
+                return True
+            try:
+                remaining = deadline_f - float(monotonic())
+            except OverflowError, TypeError, ValueError, ArithmeticError:
+                return event.is_set()
+            if not remaining > 0:
+                return event.is_set()
     if not have_deadline:
         return event.is_set()
     while True:
@@ -188,7 +220,10 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
             return event.is_set()
         if not remaining > 0:
             return event.is_set()
-        if event.wait(timeout=min(remaining, quantum)):
+        # The slice is capped like the park above: a finite quantum (or
+        # remaining) past the platform range raises out of Event.wait
+        # instead of bounding the wait.
+        if event.wait(timeout=min(remaining, quantum, _MAX_PARK_SECONDS)):
             return True
 
 
