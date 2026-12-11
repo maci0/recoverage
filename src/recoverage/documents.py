@@ -689,7 +689,12 @@ def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
     copy (``_check_sorted_cells``).
     """
     known = _CELL_STATE_KNOWN
-    previous_end: int | None = None
+    # ``size`` is fixed for the section, so ``size > 0`` is hoisted out of the
+    # per-cell loop (the ``previous_end`` sentinel likewise: every accepted
+    # cell has ``end > start >= 0``, so -1 names no previous end). Both are
+    # the same tests the loop made per cell, spelled once.
+    bounded = size > 0
+    previous_end = -1
     previous_start: int | None = None
     previous_pair_end: int | None = None
     for cell in cells:
@@ -708,7 +713,7 @@ def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
                 f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
                 f"has span {cell.span} < 1"
             )
-        if size > 0 and cell.end > size:
+        if bounded and cell.end > size:
             raise CoverageTomlError(
                 f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
                 f"{name!r} ({size} bytes)"
@@ -726,7 +731,7 @@ def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
         previous_pair_end = cell.end
         if cell.start == cell.end:
             continue
-        if previous_end is not None and cell.start < previous_end:
+        if previous_end >= 0 and cell.start < previous_end:
             raise CoverageTomlError(
                 f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
                 f"a cell ending at {previous_end}"
@@ -743,7 +748,8 @@ def _check_sorted_cells(path: Path, cells: Any, name: str, size: int) -> None:
     ``_check_cell`` inlined for the same reason as ``_check_first_cell``.
     """
     known = _CELL_STATE_KNOWN
-    previous_end: int | None = None
+    bounded = size > 0
+    previous_end = -1
     for cell in sorted(cells, key=lambda c: (c.start, c.end)):
         state = cell.state
         if state not in known and state.strip().casefold() not in known:
@@ -760,14 +766,14 @@ def _check_sorted_cells(path: Path, cells: Any, name: str, size: int) -> None:
                 f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
                 f"has span {cell.span} < 1"
             )
-        if size > 0 and cell.end > size:
+        if bounded and cell.end > size:
             raise CoverageTomlError(
                 f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
                 f"{name!r} ({size} bytes)"
             )
         if cell.start == cell.end:
             continue
-        if previous_end is not None and cell.start < previous_end:
+        if previous_end >= 0 and cell.start < previous_end:
             raise CoverageTomlError(
                 f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
                 f"a cell ending at {previous_end}"
