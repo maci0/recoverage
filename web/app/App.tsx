@@ -392,9 +392,9 @@ export function App() {
   // attribute before the first paint, from the same stored value.
   useEffect(() => {
     if (pinned === null) {
-      delete document.documentElement.dataset.theme;
+      delete document.documentElement.dataset["theme"];
     } else {
-      document.documentElement.dataset.theme = pinned;
+      document.documentElement.dataset["theme"] = pinned;
     }
   }, [pinned]);
 

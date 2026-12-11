@@ -711,24 +711,21 @@ explicit upstream development only; it is never the default package source.
   while loading (decorator, base class, default, class body, module statement)
   or imports it only for side effects. Tests stay eager.
 - Python 3.15+, ruff for linting, ty for types, 100-char line length.
-  The type gate is `strict = true` over `src/recoverage` and `tools/`, with
-  two checks off and the reason next to them in `[tool.ty]`:
-  `disallow_untyped_decorators` (every route handler wears a `@app.route`,
-  and bottle is untyped, so the decorator erases the signature), and
-  `no_implicit_reexport` (api.py, ui.py and potato.py import the shared
-  `request`/`response`/`HTTPResponse` from `recoverage.server` on purpose).
-  `warn_return_any` is ON: the four untyped boundaries whose values reach a
-  return (bottle's `headers.get` and `SimpleTemplate.render`, `brotli.compress`,
-  `json.load`, `socket.getsockname`) are narrowed by an explicit `cast` at the
-  call, so a new untyped call returning into a declared type is a finding
-  rather than an invisible `Any`.
-  `warn_unused_ignores` is ON, which makes every `type: ignore` in
-  `src/recoverage` and `tools/` a checked claim: one whose error is gone
-  fails `make type-check` instead of outliving the finding it silences. The
-  runtime deps ship no `py.typed`, so they are covered tree-wide by
-  `ignore_missing_imports` rather than by a per-import
-  `# type: ignore[import-untyped]`, which would be redundant under that
-  setting and reported as stale. `tests/conftest.py`,
+  The type gate is `[tool.ty.rules]` in `pyproject.toml` over
+  `src/recoverage`, `tools/` and the test modules in `[tool.ty.src] include`:
+  every stable rule ty ships is at `error` except the eight that judge
+  `Any`/`Unknown` values untyped boundaries hand back
+  (`unsound-assignment`, `unsound-return`, `unsound-yield`,
+  `dynamic-function-decorator-return`, `redundant-condition-strict`,
+  `truthiness-test-of-none-union`, `division-by-zero`, `disjoint-cast`),
+  named with the reason there. `unused-ignore-comment` and
+  `unused-type-ignore-comment` are `error`, which makes every
+  `# ty: ignore[...]` a checked claim: one whose diagnostic is gone fails
+  `make type-check` instead of outliving the finding it silences, and
+  `blanket-ignore-comment` refuses an unscoped ignore outright. Values
+  crossing an untyped boundary (bottle's `headers.get` and
+  `SimpleTemplate.render`, `brotli.compress`, `json.load`,
+  `socket.getsockname`) are narrowed by an explicit `cast` at the call. `tests/conftest.py`,
   `tests/coverage_fixture.py` and the test modules that build no fixture and
   passed the same settings on the day they joined
   (`test_concurrency`, `test_config`, `test_frontend_import_graph`,

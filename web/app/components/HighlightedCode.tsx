@@ -161,7 +161,7 @@ export function HighlightedCode({
             return;
           }
           const { dataset } = target.closest<HTMLElement>(".asm-link") ?? {};
-          const address = dataset?.addr;
+          const address = dataset?.["addr"];
           if (address !== undefined) {
             event.preventDefault();
             onAddressClick(address);

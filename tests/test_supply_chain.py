@@ -144,7 +144,6 @@ _UNTYPED_TEST_MODULES = {
     "test_playwright.py": "playwright ships no py.typed, so every page object is Any",
     "test_potato.py": "direct writes into the private grid cache and unannotated helpers",
     "test_server.py": "the largest module in the suite; its fixtures are not annotated yet",
-    "test_summarize_pytest_junit.py": "loads the summarizer from tools/ by path; dynamic type",
 }
 
 
@@ -1655,6 +1654,10 @@ class TestFrontendAnalysisIsEnforced:
         bundler resolves resolves to nothing. `erasableSyntaxOnly` is the seventh: it
         bans enums, namespaces and parameter properties, so the frontend stays
         standard syntax rather than runtime-emitting TypeScript extensions.
+        `noPropertyAccessFromIndexSignature` is the eighth: `dataset.theme`,
+        `dataset.addr` and `env.SOMETHING` reached through an index signature
+        by dot notation, so a typo'd key reads as `undefined` instead of
+        erroring; the tree spells every one bracketed.
         """
         options = json.loads(_TSCONFIG.read_text(encoding="utf-8"))["compilerOptions"]
         for flag in (
@@ -1665,6 +1668,7 @@ class TestFrontendAnalysisIsEnforced:
             "noFallthroughCasesInSwitch",
             "forceConsistentCasingInFileNames",
             "noUncheckedSideEffectImports",
+            "noPropertyAccessFromIndexSignature",
             "erasableSyntaxOnly",
         ):
             assert options.get(flag) is True, f"web/tsconfig.json no longer sets {flag}"

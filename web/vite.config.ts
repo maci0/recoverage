@@ -85,7 +85,7 @@ function libBuild(entry: string, fileName: string) {
    constant it mirrors, and
    `tests/test_config.py::TestBindValidation::test_the_dev_proxy_target_matches_the_server_default`
    holds the two in step instead. */
-const devApi = process.env.RECOVERAGE_DEV_API ?? "http://127.0.0.1:8001";
+const devApi = process.env["RECOVERAGE_DEV_API"] ?? "http://127.0.0.1:8001";
 
 const devServer = {
   // Binds the IPv4 literal: the default `localhost` resolves to ::1 here,

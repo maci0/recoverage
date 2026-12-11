@@ -374,6 +374,12 @@ select = [
     # exception. ANN401 (Any) is NOT here: Any at a trust boundary is this
     # tree's documented spelling and ty's rules above judge its uses.
     "ANN001", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
+    # SIM108 (`if`/`else` -> ternary), RET504 (assignment then immediate
+    # return), and PGH004 (a bare `# noqa` naming no rule) each ran clean
+    # on the whole tree before being written here, so the tree enforces
+    # them rather than relying on review to notice the shape. PGH004 is
+    # the rest of the PGH group the blanket-`noqa` ban already belongs to.
+    "SIM108", "RET504", "PGH004",
 ]
 # `ignore` is the one severity-downgrade list here, and the reason each entry
 # is in it is held by `recorded` in
@@ -412,7 +418,7 @@ python-version = "3.15"
 extra-paths = ["src", "tests", "tools"]
 
 [tool.ty.src]
-include = ["src/recoverage", "tools", "tests/conftest.py", "tests/coverage_fixture.py", "tests/test_backup.py", "tests/test_build.py", "tests/test_clispec.py", "tests/test_concurrency.py", "tests/test_config.py", "tests/test_coverage_input.py", "tests/test_coverage_map_once.py", "tests/test_documents.py", "tests/test_frontend_import_graph.py", "tests/test_import_graph.py", "tests/test_lint_html.py", "tests/test_metrics.py", "tests/test_opened_file_etag.py", "tests/test_ops.py", "tests/test_ops_retained.py", "tests/test_ops_serve.py", "tests/test_paths.py", "tests/test_release.py", "tests/test_serve_harness.py", "tests/test_supply_chain.py", "tests/test_target_files.py"]
+include = ["src/recoverage", "tools", "tests/conftest.py", "tests/coverage_fixture.py", "tests/test_backup.py", "tests/test_build.py", "tests/test_clispec.py", "tests/test_concurrency.py", "tests/test_config.py", "tests/test_coverage_input.py", "tests/test_coverage_map_once.py", "tests/test_documents.py", "tests/test_frontend_import_graph.py", "tests/test_import_graph.py", "tests/test_lint_html.py", "tests/test_metrics.py", "tests/test_opened_file_etag.py", "tests/test_ops.py", "tests/test_ops_retained.py", "tests/test_ops_serve.py", "tests/test_paths.py", "tests/test_release.py", "tests/test_serve_harness.py", "tests/test_summarize_pytest_junit.py", "tests/test_supply_chain.py", "tests/test_target_files.py"]
 
 [tool.ty.rules]
 unused-ignore-comment = "error"
@@ -453,3 +459,45 @@ possibly-unresolved-reference = "error"
 # so a typo'd name or a base-class signature change fails here instead of
 # silently becoming a fresh, never-called method.
 missing-override-decorator = "error"
+# The remaining stable rules ty defaults to `warn` or `ignore`, each run
+# with it at `error` over the whole gate before being written here: the
+# tree passed, so the rule stays on rather than waiting for a first
+# violation to arrive unnoticed. The rules not in this list
+# (`division-by-zero`, `disjoint-cast`, `dynamic-function-decorator-return`,
+# `redundant-condition-strict`, `truthiness-test-of-none-union`,
+# `unsound-assignment`, `unsound-return`, `unsound-yield`) judge values
+# only the `Any`/`Unknown` narrowing of untyped boundaries can settle
+# (bottle's untyped decorators hand those back), so promoting them is the
+# work of narrowing those boundaries, not a config line. Error-default
+# rules (the rest ty already fails on) need no line: restating a default
+# reads as coverage where there is none to add.
+invalid-ignore-comment = "error"
+unknown-rule-in-ignore-comment = "error"
+renamed-rule-in-ignore-comment = "error"
+undefined-reveal = "error"
+unresolved-global = "error"
+unsupported-base = "error"
+unsupported-dynamic-base = "error"
+ineffective-final = "error"
+redundant-final-classvar = "error"
+experimental-syntax = "error"
+pydantic-discarded-extra-argument = "error"
+invalid-named-tuple-override = "error"
+invalid-enum-member-annotation = "error"
+subclass-of-dataclass-with-order = "error"
+truthiness-test-of-iterable = "error"
+suspicious-type-is-narrowing = "error"
+possibly-missing-submodule = "error"
+possibly-missing-implicit-call = "error"
+possibly-missing-import = "error"
+possibly-missing-attribute = "error"
+invalid-legacy-positional-parameter = "error"
+mismatched-enum-name = "error"
+mismatched-namedtuple-name = "error"
+mismatched-sentinel-name = "error"
+mismatched-newtype-name = "error"
+mismatched-paramspec-name = "error"
+mismatched-type-alias-name = "error"
+mismatched-typeddict-name = "error"
+mismatched-typevar-name = "error"
+mismatched-typevartuple-name = "error"

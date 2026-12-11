@@ -106,7 +106,7 @@ def json_depth_exceeds(raw: bytes) -> bool:
         first = raw[match.start()]
         if first == 34:  # "
             continue
-        if first == 123 or first == 91:  # { [
+        if first in {123, 91}:  # { [
             depth += 1
             if depth > MAX_JSON_DEPTH:
                 return True

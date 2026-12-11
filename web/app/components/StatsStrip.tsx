@@ -243,10 +243,10 @@ function Summary({
   return (
     <p className="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <b
-        key={moves.coverage ?? 0}
+        key={moves["coverage"] ?? 0}
         className={cn(
           "text-figure font-semibold leading-title tracking-figure tabular-nums text-text",
-          moves.coverage !== undefined && "count-changed",
+          moves["coverage"] !== undefined && "count-changed",
         )}
       >
         {coverageLabel}
