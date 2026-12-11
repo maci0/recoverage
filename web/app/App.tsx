@@ -617,7 +617,15 @@ export function App() {
     (name: string): number | null => {
       const entry = coverage.searchIndex[name];
       if (entry !== undefined) {
-        return toVa(entry.va);
+        // Same safe-integer fence as the hex-name arm below: a blanked or
+        // non-finite wire ``va`` reads back through ``toVa`` as NaN or
+        // Infinity, and one past ``2^53`` has already lost its low digits
+        // to the double.  Returned unchecked, the panel renders a jump
+        // button for it and the jump flashes ``0x00000000`` (``hex``'s
+        // non-finite fallback) or selects the rounded block instead of
+        // the parent's; ``null`` keeps the parent as plain text.
+        const address = toVa(entry.va);
+        return Number.isSafeInteger(address) ? address : null;
       }
       if (!/^0x[\da-f]+$/iu.test(name)) {
         return null;

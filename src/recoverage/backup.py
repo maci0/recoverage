@@ -1265,6 +1265,16 @@ def _archive_stamp_instant(name: str) -> datetime | None:
         inner, _, _suffix = inner.rpartition("-")
         if not _suffix.isascii() or not _suffix.isdigit():
             return None
+        # ``_default_archive_path`` writes only ``-2`` .. ``-999`` with no
+        # leading zero, and the retry number is the sort key that orders
+        # same-instant archives: ``-0`` would sort before the unsuffixed
+        # archive it follows, ``-1`` would tie it (leaving "newest" to
+        # directory order), and ``-007``/``-1000`` are spellings no writer
+        # here emits.  Refuse them like the short fraction below rather
+        # than count a hand-made name as the backup index.  The length
+        # bound keeps ``int()`` off an arbitrarily long digit string.
+        if len(_suffix) > 3 or _suffix.startswith("0") or int(_suffix) < 2:
+            return None
     # ``_stamp`` always writes a fixed-width stamp (``%f`` is six digits), and
     # ``strptime``'s ``%f`` accepts one to six, right-padding a short fraction
     # (``.99999`` reads as 999990 microseconds).  A shorter fraction is a name
