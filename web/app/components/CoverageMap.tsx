@@ -153,6 +153,12 @@ type GridState = {
   accent: string;
   ink: string;
   focus: number;
+  /** Placement buckets for the last paint, keyed on the geometry, the dimmed
+   * column and the slot count that built them. */
+  buckets: Array<Array<number>> | null;
+  bucketGeo: Geometry | null;
+  bucketDimmed: Uint8Array | null;
+  bucketSlots: number;
 };
 
 export function CoverageMap({
@@ -396,15 +402,30 @@ export function CoverageMap({
     // same order, so the fills and marks are unchanged. The old form scanned
     // every placement once per slot per pass (20 walks of a 40k-cell map on
     // every repaint: hover, cursor move, click) to keep only one slot's.
+    // The buckets are a pure function of the geometry, the packed states and
+    // the dimmed column, so they are kept on the grid state and rebuilt only
+    // when one of those changes: a hover, cursor move or selection repaint
+    // with the same dimmed column replays the same rects in the same order
+    // without re-walking every placement to re-bucket it.
     const slotCount = state.palette.length;
-    const buckets: Array<Array<number>> = Array.from({ length: slotCount * 2 }, () => []);
-    for (let k = 0; k < parts; k += 1) {
-      const index = pCell[k] ?? -1;
-      const slot = states[index] ?? 0;
-      if (slot < 0 || slot >= slotCount) {
-        continue;
+    if (state.bucketGeo !== geo || state.bucketDimmed !== dimmed || state.bucketSlots !== slotCount) {
+      const buckets: Array<Array<number>> = Array.from({ length: slotCount * 2 }, () => []);
+      for (let k = 0; k < parts; k += 1) {
+        const index = pCell[k] ?? -1;
+        const slot = states[index] ?? 0;
+        if (slot < 0 || slot >= slotCount) {
+          continue;
+        }
+        buckets[(dimmed[index] === 1 ? slotCount : 0) + slot]?.push(k);
       }
-      buckets[(dimmed[index] === 1 ? slotCount : 0) + slot]?.push(k);
+      state.buckets = buckets;
+      state.bucketGeo = geo;
+      state.bucketDimmed = dimmed;
+      state.bucketSlots = slotCount;
+    }
+    const { buckets } = state;
+    if (buckets === null) {
+      return;
     }
     ctx.clearRect(0, 0, geo.width, geo.height);
     for (let pass = 0; pass < 2; pass += 1) {
@@ -486,6 +507,10 @@ export function CoverageMap({
       accent: "",
       ink: "",
       focus: 0,
+      buckets: null,
+      bucketGeo: null,
+      bucketDimmed: null,
+      bucketSlots: -1,
     };
     geometry(true);
     paint();
