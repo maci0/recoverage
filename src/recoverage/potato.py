@@ -3219,6 +3219,22 @@ class _CoverageMap(NamedTuple):
     head: str
     pieces: tuple[_MapPiece, ...]
     tail: str
+    #: Every piece spelled plain and joined, so a render whose selection
+    #: matches no piece's first fragment is one join instead of a per-piece
+    #: loop over the page.  ``_render_coverage_map`` is the only reader
+    #: besides the builder that writes it.
+    plain_body: str = ""
+    #: ``orig_idx -> position in pieces`` for a piece that is its block's
+    #: first fragment (``outlined``), so the selected piece is one lookup
+    #: instead of a scan of every piece on every click.  The builder fills
+    #: it as it walks; a hand-built map with no first pieces leaves it empty.
+    #: A shared empty proxy: a mutable ``{}`` default on a NamedTuple would be
+    #: process-wide state every hand-built map shares a write with.
+    first_piece_at: Mapping[int, int] = MappingProxyType({})
+    #: ``pieces[i].plain`` spelled out beside the pieces, so the hit arm
+    #: joins the plains before and after the outlined piece with C-level
+    #: joins instead of a Python loop over every piece.
+    plain_parts: tuple[str, ...] = ()
 
 
 #: ``(snapshot, target, section, columns, page, filters, search, matched names)``.
@@ -3263,8 +3279,41 @@ def _render_coverage_map(cmap: _CoverageMap, sel_idx: int | None) -> str:
     """The map with *sel_idx* outlined, or with no outline when *sel_idx* matches nothing.
 
     Only the selected block's first piece is rebuilt outlined; every other
-    piece serves the plain spelling the builder stored.
+    piece serves the plain spelling the builder stored.  The builder filed
+    the index of each block's first piece, so the outlined piece is one dict
+    lookup rather than a scan over every piece of the page, and the plain
+    runs beside it are joins over the plains the builder already spelled:
+    the render joins those runs where it used to walk ~2k pieces to join
+    the same bytes.  A map built without the index
+    (``first_piece_at`` empty, a direct ``_CoverageMap`` construction) keeps
+    the scan, so its bytes are the scan's bytes either way.
     """
+    pos = cmap.first_piece_at.get(sel_idx) if sel_idx is not None else None
+    indexed = bool(cmap.plain_parts) and len(cmap.plain_parts) == len(cmap.pieces)
+    if pos is None and indexed and cmap.first_piece_at:
+        # The index is present and this selection is not in it: the plain
+        # body is the whole answer, spelled identically to the scan's
+        # all-plain join.
+        return cmap.head + cmap.plain_body + cmap.tail
+    if pos is not None and indexed:
+        piece = cmap.pieces[pos]
+        outlined = _map_piece(
+            piece.take,
+            piece.w,
+            outlined=True,
+            link=piece.link,
+            escaped_title=piece.escaped_title,
+            bgcolor=piece.bgcolor,
+        )
+        return "".join(
+            (
+                cmap.head,
+                "".join(cmap.plain_parts[:pos]),
+                outlined,
+                "".join(cmap.plain_parts[pos + 1 :]),
+                cmap.tail,
+            )
+        )
     parts = [cmap.head]
     for piece in cmap.pieces:
         if piece.outlined and piece.orig_idx == sel_idx:
@@ -3340,6 +3389,12 @@ def _coverage_map(
     _none_color = COLORS["none"]
 
     pieces: list[_MapPiece] = []
+    # orig_idx -> pieces position for each block's first fragment, filed as
+    # the builder walks so a later selection is one lookup (see
+    # _render_coverage_map).  A block spans several pieces only when it
+    # wraps the row, and only its first is outlineable, which is the one
+    # ``first_piece`` marks.
+    first_piece_at: dict[int, int] = {}
     curr_col = 0
     # Sections without file backing (.bss) carry a NULL va (the api.py /asm
     # and /bytes endpoints document and guard this shape): fall back to 0 so
@@ -3464,6 +3519,8 @@ def _coverage_map(
                 room = grid_columns
             take = min(left, room)
             w = cell_w * take
+            if first_piece:
+                first_piece_at[orig_idx] = len(pieces)
             # Only the plain spelling is built here. The outlined spelling is
             # rebuilt by _render_coverage_map for the one selected block, so
             # every other piece no longer pays its markup build — and keeps
@@ -3499,7 +3556,16 @@ def _coverage_map(
             f' height="{cell_h}" colspan="{remaining}"></td>'
         )
     tail_parts.append("</tr></table>")
-    return _CoverageMap(head, tuple(pieces), "".join(tail_parts))
+    frozen = tuple(pieces)
+    plains = tuple(piece.plain for piece in frozen)
+    return _CoverageMap(
+        head,
+        frozen,
+        "".join(tail_parts),
+        "".join(plains),
+        first_piece_at,
+        plains,
+    )
 
 
 def _build_grid_html(
