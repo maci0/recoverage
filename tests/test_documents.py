@@ -633,6 +633,36 @@ def test_overlapping_cells_make_the_document_unreadable(
     assert "overlaps a cell ending at" in why
 
 
+@pytest.mark.parametrize(
+    ("size", "cells"),
+    [
+        # A negative declared size: the portable reader takes the int verbatim
+        # (`_int`), and the writer's `clamp_nonneg_int` never writes one, so
+        # only a corrupt or hand-edited document carries it. Read as -16 it
+        # fell through the `size > 0` bounds arm as "unrecorded" and every
+        # cell passed unchecked -- 64 covered bytes over a -16 denominator.
+        (-16, [cell(0, 16, "exact")]),
+        # The cell-past-the-end case under the same size: the bounds arm must
+        # not be the thing that refuses it, the size itself is the corruption.
+        (-16, [cell(0, 64, "exact")]),
+        (-1, []),
+    ],
+)
+def test_a_negative_section_size_makes_the_document_unreadable(
+    db: Path, size: int, cells: list[dict[str, Any]]
+) -> None:
+    write_coverage(
+        db,
+        "BROKEN",
+        {".text": {"va": 0x1000, "size": size, "cells": cells}},
+    )
+
+    assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
+    [(name, target, why)] = documents.unreadable(db)
+    assert (name, target) == ("coverage-BROKEN.toml", "BROKEN")
+    assert f"declares a negative size ({size} bytes)" in why
+
+
 def test_abutting_and_unsorted_cells_are_read(db: Path) -> None:
     write_coverage(
         db,

@@ -528,7 +528,15 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
     bound check, so a cell past its section's end (a corrupt or hand-edited file,
     or one that wrote addresses) is refused here as unreadable rather than folded
     into every snapshot-keyed route.  A section whose size the catalog did not
-    record reads as 0 and bounds nothing.
+    record reads as 0 (``""`` in the file, ``_int``'s default) and bounds
+    nothing -- a ``.bss`` carries no file extent, the reader cannot tell that
+    0 from a recorded empty section, and its cells stay unbounded either way.
+    A NEGATIVE size is not that absence: the portable reader takes the int
+    verbatim (``_int``), so ``size = -16`` reached this check as -16, and the
+    ``size > 0`` arm below then read it as "unrecorded" and waved every cell
+    through -- a 64-byte cell in a -16-byte section reported 64 covered bytes
+    over a negative denominator.  The writer's ``clamp_nonneg_int`` never
+    writes one, so only a corrupt or hand-edited document carries it.
 
     Overlapping cells are refused for the same reason: the bucket fold sums
     ``cell.size`` per state and ``covered_bytes`` is total minus the uncovered
@@ -539,6 +547,10 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
     Zero-length cells (``start == end``) overlap nothing.
     """
     for name, section in snapshot.sections.items():
+        if section.size < 0:
+            raise CoverageTomlError(
+                f"{path}: section {name!r} declares a negative size ({section.size} bytes)"
+            )
         previous_end: int | None = None
         # The grid writer emits cells in (start, end) order, so the common
         # case is already sorted: scan it as stored and sort only a section
