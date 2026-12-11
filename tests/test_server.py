@@ -1632,7 +1632,10 @@ class TestSpaDimmedMapSaysSo:
         # cell when the filter or the search changes; the paint reads the byte.
         assert "isDimmed(pack.states[i] ?? 0" in map_source
         assert "dimmed[index] === 1" in map_source
-        assert "for (const [index, byte] of dimmed.entries())" in map_source
+        # The indexed walk that replaced `dimmed.entries()`: it counts the
+        # same column, without allocating an iterator pair per cell.
+        assert "for (let index = 0; index < dimmed.length; index += 1)" in map_source
+        assert "if (dimmed[index] === 0)" in map_source
 
     def test_the_caption_separates_the_undocumented_ground(self, tmp_path: Path) -> None:
         """A status filter never dims the undocumented ground, so those blocks

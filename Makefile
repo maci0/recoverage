@@ -124,7 +124,7 @@ help:
 		'  make test-one T=<node>  # one file or nodeid, e.g. T=tests/test_api.py::TestX' \
 		'                           # pytest options go in FLAGS="-k name", never bare on' \
 		'                           # the command line: make eats a leading-dash argument' \
-		'  make test-browser       # browser tests: installs playwright + chromium, then runs them' \
+		'  make test-browser       # browser tests: needs a live server (see CONTRIBUTING); installs playwright + chromium, then runs them' \
 		'  make fuzz              # the seeded fuzz campaigns (SEED= / ITERATIONS= widen one)' \
 		'  make lint               # ruff check src/ tests/ tools/ (CI lint job)' \
 		'  make type-check         # ty over src/, tools/ and the shared fixtures (CI lint job)' \
@@ -350,6 +350,16 @@ test-one: ensure-rebrew
 # pass could silently run a chromium some other project (or a stale
 # playwright version) left there, and no target ever removed it.
 test-browser: ensure-rebrew
+	@$(SET_STRICT) \
+	port=$$(printf '%s' "$${BASE_URL:-http://localhost:8787}" | sed -n 's|.*://[^/:]*:\([0-9][0-9]*\).*|\1|p'); \
+	if [ -n "$$port" ] && ! $(UV_RUN) python -c "import socket,sys; s=socket.socket(); s.settimeout(2); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" "$$port" 2>/dev/null; then \
+	  echo "ERROR: no server listening on 127.0.0.1:$$port (BASE_URL=$${BASE_URL:-http://localhost:8787})."; \
+	  echo "tests/test_playwright.py needs a live dashboard; start one in another shell:"; \
+	  echo "  uv run --frozen --extra dev recoverage serve --port $$port --no-open"; \
+	  echo "Checking before the playwright sync/install below so a missing server fails"; \
+	  echo "in seconds instead of after a Chromium download."; \
+	  exit 1; \
+	fi
 	$(UV_SYNC) --locked --extra dev --extra playwright
 	PLAYWRIGHT_BROWSERS_PATH="$(CURDIR)/.playwright-browsers" $(UV_RUN) playwright install chromium
 	PLAYWRIGHT_BROWSERS_PATH="$(CURDIR)/.playwright-browsers" RECOVERAGE_REQUIRE_PLAYWRIGHT=1 $(UV_RUN) python -m pytest tests/test_playwright.py -v -rs --tb=short
