@@ -152,9 +152,13 @@ export function StatsStrip({
  * fractional or negative count a document carried would otherwise render
  * verbatim ("2.5", "-3") through `count` beside whole sibling counts. A
  * non-whole count is not a count the bucket fold produced, so it renders as
- * no figure (null) rather than a fractional block count. */
+ * no figure (null) rather than a fractional block count. The whole figure
+ * must also survive as a JS number exactly: an integer past 2^53 is an
+ * integer to `Number.isInteger` once JSON has rounded it to the nearest
+ * double (9007199254740993 reads back as 9007199254740992), so rendering it
+ * would print a block count the document never carried. */
 function blockCount(served: number | null): number | null {
-  return served !== null && Number.isInteger(served) && served >= 0 ? served : null;
+  return served !== null && Number.isSafeInteger(served) && served >= 0 ? served : null;
 }
 
 /** How many times each served figure has changed since its target and section

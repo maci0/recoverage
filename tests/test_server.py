@@ -6273,18 +6273,24 @@ class TestCellFillsAreDrawnPerTheme:
             assert light != dark, f"{name} is one value read over two grounds"
 
     def test_dark_fills_clear_the_non_text_floor(self) -> None:
+        # The floor is judged on the unrounded ratio: rounding first would
+        # read a 2.999 fill as 3.0 and pass a fill below the floor.
         low = {
-            name: round(_contrast(_token(name, "dark"), _token("surface", "dark")), 2)
+            name: round(ratio, 2)
             for name in self._fills()
+            if (ratio := _contrast(_token(name, "dark"), _token("surface", "dark")))
+            < self.NON_TEXT_FLOOR
         }
-        assert all(ratio >= self.NON_TEXT_FLOOR for ratio in low.values()), low
+        assert not low, low
 
     def test_light_fills_clear_the_non_text_floor(self) -> None:
         low = {
-            name: round(_contrast(_token(name, "light"), _token("surface", "light")), 2)
+            name: round(ratio, 2)
             for name in self._fills()
+            if (ratio := _contrast(_token(name, "light"), _token("surface", "light")))
+            < self.NON_TEXT_FLOOR
         }
-        assert all(ratio >= self.NON_TEXT_FLOOR for ratio in low.values()), low
+        assert not low, low
 
     @pytest.mark.parametrize("theme", _THEMES)
     def test_fills_that_share_a_hue_carry_different_marks(self, theme: str) -> None:

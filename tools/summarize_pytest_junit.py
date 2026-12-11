@@ -48,9 +48,13 @@ def _num(value: str | None) -> float:
     ):
         return float("nan")
     try:
-        return float(value)
+        parsed = float(value)
     except ValueError:
         return float("nan")
+    # A digit run past float range (`"9" * 400`) parses to inf, not an
+    # exception: spell it nan so this helper's non-finite contract holds
+    # for every caller, not only the ones that re-check finiteness.
+    return parsed if math.isfinite(parsed) else float("nan")
 
 
 def _count(value: str | None) -> int:
