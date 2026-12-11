@@ -2186,14 +2186,21 @@ class TestEphemeralPort:
             family = devserver.listen_family(host)
             assert _server_class_for(host).address_family is family, host
 
-    def test_a_bind_the_probe_cannot_make_keeps_the_zero(self) -> None:
+    def test_a_bind_the_probe_cannot_make_keeps_the_zero(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """A host that resolves but is not bindable reports 0, not a number.
 
         The listener fails on that address with the resolver's and the OS's
         own error and a better message; a port taken off a socket this process
-        could not open would be a number nothing ever answers on.
+        could not open would be a number nothing ever answers on.  The 0 is a
+        fallback, not a resolution, so the fallback says it decides nothing:
+        :func:`devserver.listen_family` logs its undecided arms the same way,
+        and a silent 0 reads in the banner as a resolved free port.
         """
-        assert devserver.resolve_listen_port(0, "192.0.2.1") == 0
+        with caplog.at_level(logging.DEBUG, logger="recoverage"):
+            assert devserver.resolve_listen_port(0, "192.0.2.1") == 0
+        assert any("deciding nothing" in r.getMessage() for r in caplog.records)
 
     def test_banner_and_config_name_the_bound_port(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]

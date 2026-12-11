@@ -326,7 +326,11 @@ def test_search_lists_its_matches(page: Any):
         BASE_URL,
     )
     if term is None:
-        pytest.skip("no shared name prefix in the sample database to search for")
+        # A case that never reaches the search work is not a pass.  Under
+        # the gate (``make test-browser``) the shared fixture guarantees a
+        # shared prefix, so its absence is a broken gate, not an empty
+        # sample; a foreign ``BASE_URL`` keeps the skip.
+        _skip_or_fail("no shared name prefix in the sample database to search for")
 
     page.fill("#search-input", term)
     results = page.locator(".search-results .search-result")
@@ -829,7 +833,10 @@ def test_a_map_wider_than_the_screen_says_so(page: Any):
         "() => { const g = document.querySelector('.grid'); return g.scrollWidth > g.clientWidth; }"
     )
     if not overflows:
-        pytest.skip("the served section fits a phone; nothing to say")
+        # Same rule: the gate's synthetic section overflows a phone by
+        # construction (28 columns at the 12px floor), so a fit there is a
+        # broken gate, while a foreign ``BASE_URL`` may honestly fit.
+        _skip_or_fail("the served section fits a phone; nothing to say")
     expect(page.get_by_text(hint)).to_be_visible()
     page.set_viewport_size({"width": 1440, "height": 900})
     expect(page.get_by_text(hint)).to_have_count(0)
@@ -944,7 +951,7 @@ def test_enter_on_a_search_closes_its_list(page: Any):
         BASE_URL,
     )
     if name is None:
-        pytest.skip("the sample database has no function to search for")
+        _skip_or_fail("the sample database has no function to search for")
     page.fill("#search-input", name)
     expect(page.locator(".search-results")).to_have_count(1, timeout=15000)
     page.keyboard.press("Enter")

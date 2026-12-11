@@ -401,12 +401,29 @@ def resolve_listen_port(port: int, host: str) -> int:
     with socket.socket(listen_family(host)) as probe:
         try:
             probe.bind((host, config.MIN_PORT))
-        except OSError:
+        except OSError as exc:
             # An address the probe cannot bind (a host that resolves but is not
             # a local interface, a family the OS refuses). The listener will
             # fail on the same address with the same error and a better
             # message; keep the 0 rather than reporting a port from a socket
-            # this process could not actually open.
+            # this process could not actually open.  The 0 is a fallback, not
+            # a resolution, so say so here -- the way :func:`listen_family`
+            # logs its undecided arms -- rather than letting the banner print
+            # it as the requested free port with no number behind it.
+            _log.error(
+                "port probe for host %r failed (%s: %s); deciding nothing, "
+                "keeping the requested port 0",
+                host,
+                type(exc).__name__,
+                exc,
+                extra=metrics.log_fields(
+                    event="port_probe_failed",
+                    host=host,
+                    error=f"{type(exc).__name__}: {exc}",
+                    port=config.MIN_PORT,
+                    decided=False,
+                ),
+            )
             return port
         return int(probe.getsockname()[1])
 
