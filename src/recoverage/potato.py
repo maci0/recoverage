@@ -3061,6 +3061,8 @@ def _coverage_map(
     # ~2k cells, and _state_survives_filter is the per-cell form of it.
     lit_states = _lit_states(active_filters)
     _state_words: dict[str, str] = {}
+    _state_word_clean: dict[str, bool] = {}
+    _fn_clean: dict[Any, bool] = {}
     # Hoisted out of the per-cell loop: COLORS.get's default is evaluated on
     # every call even when the state is present, so the unlisted-state colour
     # is one subscript per page instead of ~2k.
@@ -3093,8 +3095,15 @@ def _coverage_map(
         state = _get(cell, "state", "none")
         funcs = _get(cell, "functions", [])
 
-        dimmed = (not _state_survives_lit_states(state, lit_states)) or (
-            bool(search_query) and not any(fn in search_matched_fns for fn in funcs)
+        # _state_survives_lit_states spelled inline: its two tests verbatim
+        # (no filter, or the "none" gap, survives; anything else survives iff
+        # it is lit), so the common cell pays no call.  The ``or`` keeps the
+        # old short-circuit: a filter-dimmed cell never runs the search arm.
+        # ``not funcs or not any(...)`` is the old ``not any(...)`` verbatim:
+        # any() over no functions is False, so the empty list -- the common
+        # cell -- takes no generator at all.
+        dimmed = (lit_states is not None and state != "none" and state not in lit_states) or (
+            bool(search_query) and (not funcs or not any(fn in search_matched_fns for fn in funcs))
         )
         bgcolor = BG_COLOR if dimmed else COLORS.get(state, _none_color)
         link = f"{link_prefix}&idx={orig_idx}{link_suffix}"
@@ -3112,23 +3121,43 @@ def _coverage_map(
         # hex_addr(v, 1) for a non-negative v is f"0x{v:x}" verbatim (width 1
         # is a floor the magnitude already clears), so the common cell needs
         # no call; a negative address still takes hex_addr, which masks it at
-        # the caller's width -- the one arm the f-string cannot spell.
+        # the caller's width -- the one arm the f-string cannot spell.  The
+        # alt text IS the link's accessible name here, so it carries the same
+        # address range the title does; with state alone, thousands of links
+        # announced as "none" with no way to tell them apart (WCAG 2.4.4).
         _va0 = sec_va + (_get(cell, "start") or 0)
         _va1 = sec_va + (_get(cell, "end") or 0)
+        # The pieces of the title and which one can carry a special: the
+        # addresses are hex digits and the separators are ".." / " | ", so
+        # only the verdict word and the function name can.  Both are tested
+        # once per distinct value (the word beside its memo above, the name
+        # in _fn_clean) rather than the assembled title once per cell, and
+        # a title whose word and name are both clean escapes to itself
+        # exactly as the whole-title search answered.  Any special still
+        # takes _esc on the whole title, so the spelling cannot drift.
+        word_clean = _state_word_clean.get(state)
+        if word_clean is None:
+            word_clean = _ESC_SPECIALS.search(st_word) is None
+            _state_word_clean[state] = word_clean
+        suffix = ""
+        if funcs:
+            _fn0 = funcs[0]
+            clean = _fn_clean.get(_fn0)
+            if clean is None:
+                clean = _ESC_SPECIALS.search(_fn0) is None
+                _fn_clean[_fn0] = clean
+            if not clean:
+                word_clean = False
+            suffix = f" | {_fn0}"
+        # hex_addr(v, 1) for a non-negative v is f"0x{v:x}" verbatim (width 1
+        # is a floor the magnitude already clears), so the common cell needs
+        # no call; a negative address still takes hex_addr, which masks it at
+        # the caller's width -- the one arm the f-string cannot spell.
         title = (
             f"{f'0x{_va0:x}' if _va0 >= 0 else hex_addr(_va0, 1)}.."
-            f"{f'0x{_va1:x}' if _va1 >= 0 else hex_addr(_va1, 1)} | {st_word}"
+            f"{f'0x{_va1:x}' if _va1 >= 0 else hex_addr(_va1, 1)} | {st_word}{suffix}"
         )
-        if funcs:
-            title += f" | {funcs[0]}"
-        # The alt text IS the link's accessible name here, so it carries the
-        # same address range the title does.  With state alone, thousands of
-        # links announced as "none" with no way to tell them apart (WCAG 2.4.4).
-        # A title with none of html.escape's five specials escapes to itself,
-        # so the common cell (an address range and a verdict word) takes no
-        # escape call; a title carrying one -- a function name with & or < --
-        # still takes _esc, so the spelling cannot drift.
-        escaped_title = title if _ESC_SPECIALS.search(title) is None else _esc(title)
+        escaped_title = title if word_clean else _esc(title)
 
         # A cell wider than the lattice cannot be one <td>. A colspan past
         # grid_columns adds columns the sizing row never declared, so the row
@@ -3146,10 +3175,12 @@ def _coverage_map(
         left = span
         first_piece = True
         while left > 0:
-            if curr_col >= grid_columns:
+            room = grid_columns - curr_col
+            if room <= 0:
                 pieces.append(_MapPiece(None, "</tr><tr>", False))
                 curr_col = 0
-            take = min(left, grid_columns - curr_col)
+                room = grid_columns
+            take = min(left, room)
             w = cell_w * take
             # Only the plain spelling is built here. The outlined spelling is
             # rebuilt by _render_coverage_map for the one selected block, so
