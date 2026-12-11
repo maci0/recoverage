@@ -3637,7 +3637,11 @@ def _coverage_map(
         frozen,
         "".join(tail_parts),
         "".join(plains),
-        first_piece_at,
+        # Filed in _COVERAGE_MAP_CACHE and shared across request threads:
+        # publish a read-only view, as _parent_index does for its memo, so
+        # no holder of ``cmap.first_piece_at`` can mutate the index every
+        # concurrent render reads (``_render_coverage_map`` does ``.get``).
+        MappingProxyType(first_piece_at),
         plains,
     )
 

@@ -108,14 +108,14 @@ const sectionNamesCache = new WeakMap<
 
 function sectionNames(
   sections: Record<string, { va: number | null }>,
-): Array<string> {
+): ReadonlyArray<string> {
   const cached = sectionNamesCache.get(sections);
   if (cached !== undefined) {
     return cached;
   }
-  sectionNamesCache.set(sections, computeSectionNames(sections));
-  // SAFETY: the value set on the line above is the one returned here.
-  return sectionNamesCache.get(sections) as Array<string>;
+  const computed = computeSectionNames(sections);
+  sectionNamesCache.set(sections, computed);
+  return computed;
 }
 
 /** One navigation key of the section tab row, mapped to the index it moves
