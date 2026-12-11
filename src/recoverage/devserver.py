@@ -38,6 +38,22 @@ if TYPE_CHECKING:
 
 _log = logging.getLogger("recoverage")
 
+#: Guards the transport bounds below: :func:`configure_transport` replaces
+#: the pair while request threads read it, so the publish and every compound
+#: read take this lock rather than observing a new cap beside the old deadline
+#: (or a health limit naming a cap the accept path is not enforcing).  Readers
+#: that need both values take :func:`_transport` once; it reads the module
+#: globals under the lock, so a direct assignment to either name (as tests
+#: patching one bound do) is still the value a reader observes.
+_TRANSPORT_LOCK = threading.Lock()
+
+
+def _transport() -> tuple[int, int]:
+    """The published transport bounds, taken as one value: ``(cap, timeout)``."""
+    with _TRANSPORT_LOCK:
+        return (_MAX_CONNECTIONS, _CLIENT_SOCKET_TIMEOUT_SECONDS)
+
+
 #: Upper bound on a single DNS resolution in :func:`listen_family`.  The
 #: stdlib resolver has no timeout knob, so the call runs on a daemon thread
 #: and is abandoned past this limit: a resolver that hangs (a black-holing
@@ -81,19 +97,36 @@ def configure_transport(*, max_connections: int, client_timeout_seconds: int) ->
     construction and the per-request reset in
     :meth:`_KeepAliveRequestHandler._serve_requests` reads the module global.
     """
+    # One locked publish of the pair: a compound reader (:func:`_transport`,
+    # the refusal's cap-plus-log read) takes the lock and so cannot observe a
+    # new cap beside the old deadline, nor a health limit naming a cap the
+    # accept path is not enforcing.
     global _MAX_CONNECTIONS, _CLIENT_SOCKET_TIMEOUT_SECONDS
-    _MAX_CONNECTIONS = max_connections
-    _CLIENT_SOCKET_TIMEOUT_SECONDS = client_timeout_seconds
-    _QuietTimeoutRequestHandler.timeout = client_timeout_seconds
-    # So /api/health's `connections.max` names the enforced cap before the
-    # first accept rather than reading 0 until one lands.
-    metrics.CONNECTIONS.set_limit(max_connections)
+    with _TRANSPORT_LOCK:
+        _MAX_CONNECTIONS = max_connections
+        _CLIENT_SOCKET_TIMEOUT_SECONDS = client_timeout_seconds
+        _QuietTimeoutRequestHandler.timeout = client_timeout_seconds
+        # So /api/health's `connections.max` names the enforced cap before the
+        # first accept rather than reading 0 until one lands.
+        metrics.CONNECTIONS.set_limit(max_connections)
 
 
 #: What the next listener runs once its socket is bound and listening, before
 #: the first accept; taken (and cleared) by that listener.  See
 #: :func:`on_listening`.
 _ON_LISTENING: Callable[[], None] | None = None
+#: Guards _ON_LISTENING: the arm (serve thread) and the take-and-clear in
+#: ``server_activate`` are a read-modify-write pair, so an arm landing between
+#: the take's read and its clear would be discarded without ever firing.
+_ON_LISTENING_LOCK = threading.Lock()
+
+
+def _take_on_listening() -> Callable[[], None] | None:
+    """Atomically take (and clear) the armed callback, or None."""
+    with _ON_LISTENING_LOCK:
+        global _ON_LISTENING
+        callback, _ON_LISTENING = _ON_LISTENING, None
+        return callback
 
 
 def on_listening(callback: Callable[[], None] | None) -> None:
@@ -104,8 +137,9 @@ def on_listening(callback: Callable[[], None] | None) -> None:
     ``bind()`` first, and the operator reads the failure alone rather than a
     banner announcing a dashboard followed by "Failed to start".
     """
-    global _ON_LISTENING
-    _ON_LISTENING = callback
+    with _ON_LISTENING_LOCK:
+        global _ON_LISTENING
+        _ON_LISTENING = callback
 
 
 #: Bound on DNS resolution for the listener.  ``getaddrinfo`` carries no
@@ -278,9 +312,8 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
 
     def server_activate(self) -> None:
         """Listen, then hand the bound port to whoever :func:`on_listening` named."""
-        global _ON_LISTENING
         super().server_activate()
-        callback, _ON_LISTENING = _ON_LISTENING, None
+        callback = _take_on_listening()
         if callback is not None:
             callback()
 
@@ -295,7 +328,7 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         branch; the superclass's own ``process_request`` releases it on every
         other one, including the thread's failure paths.
         """
-        if not metrics.CONNECTIONS.admit(_MAX_CONNECTIONS):
+        if not metrics.CONNECTIONS.admit(_transport()[0]):
             self._refuse_connection(request, client_address)
             return
         try:
@@ -345,18 +378,23 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
                 + f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
                 + body
             )
+        # One snapshot for the line and its fields: reading the cap (and the
+        # gauge) twice could file a refusal against a cap that was replaced
+        # between the reads, so the operator's log, the structured fields and
+        # the admission decision name the same numbers.
+        open_connections, max_connections = metrics.CONNECTIONS.open, _transport()[0]
         _log.warning(
             "Refusing a connection from %s: %d/%d already open",
             (client_address[0] if client_address else "") or "unknown peer",
             # The same gauge /api/health publishes, so the admission decision
             # and the saturation reading cannot be two numbers that disagree.
-            metrics.CONNECTIONS.open,
-            _MAX_CONNECTIONS,
+            open_connections,
+            max_connections,
             extra=metrics.log_fields(
                 event="connection_admission_refused",
                 peer=((client_address[0] if client_address else "") or "unknown peer"),
-                open_connections=metrics.CONNECTIONS.open,
-                max_connections=_MAX_CONNECTIONS,
+                open_connections=open_connections,
+                max_connections=max_connections,
             ),
         )
         self.shutdown_request(request)
@@ -454,7 +492,7 @@ class _QuietTimeoutRequestHandler(WSGIRequestHandler):
     ``serve`` always runs with quiet=True.
     """
 
-    timeout = _CLIENT_SOCKET_TIMEOUT_SECONDS
+    timeout = config.DEFAULT_CLIENT_TIMEOUT_SECONDS
 
     def address_string(self) -> str:
         return self.client_address[0]
@@ -596,7 +634,7 @@ class _KeepAliveRequestHandler(_QuietTimeoutRequestHandler):
                 return
             # The request is in flight now, so the full per-connection
             # deadline applies to its reads and writes again.
-            self.connection.settimeout(_CLIENT_SOCKET_TIMEOUT_SECONDS)
+            self.connection.settimeout(_transport()[1])
             self._run_wsgi()
             if self.close_connection:
                 return

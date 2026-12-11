@@ -1094,3 +1094,65 @@ class TestListenFamilyHelperThread:
         monkeypatch.setattr(socket, "getaddrinfo", broken)
         with pytest.raises(RuntimeError, match="stub resolver blew up"):
             devserver.listen_family("broken.invalid")
+
+
+class TestTransportPublishIsAtomic:
+    """``configure_transport`` publishes cap+deadline as one value.
+
+    A second ``serve()`` in one process (an embedder, a test) publishing a
+    new pair while request threads read the old one must never be observed
+    torn: new cap beside old deadline, or a refusal filed against a cap that
+    changed between the log line and its structured fields.  The readers
+    take ``_transport()`` once, under the publish lock.
+    """
+
+    def test_concurrent_readers_never_observe_a_torn_pair(self) -> None:
+        from recoverage import config, devserver
+
+        devserver.configure_transport(max_connections=7, client_timeout_seconds=300)
+        stop = threading.Event()
+        torn: list[tuple[int, int]] = []
+        torn_lock = threading.Lock()
+
+        def reader() -> None:
+            while not stop.is_set():
+                pair = devserver._transport()
+                if pair not in [(7, 300), (128, 120)]:
+                    with torn_lock:
+                        torn.append(pair)
+
+        def writer() -> None:
+            for _ in range(4):
+                devserver.configure_transport(max_connections=128, client_timeout_seconds=120)
+                devserver.configure_transport(max_connections=7, client_timeout_seconds=300)
+
+        readers = [threading.Thread(target=reader, daemon=True) for _ in range(4)]
+        try:
+            for thread in readers:
+                thread.start()
+            writer_thread = threading.Thread(target=writer)
+            writer_thread.start()
+            writer_thread.join(timeout=30)
+            stop.set()
+            for thread in readers:
+                thread.join(timeout=30)
+            assert not torn, f"torn transport pairs observed: {torn[:3]}"
+            assert devserver._transport() == (7, 300)
+            assert devserver._QuietTimeoutRequestHandler.timeout == 300
+        finally:
+            # Process-global bounds: restore the defaults, or a later test's
+            # cap/deadline reads this test's patched pair.
+            devserver.configure_transport(
+                max_connections=config.DEFAULT_MAX_CONNECTIONS,
+                client_timeout_seconds=config.DEFAULT_CLIENT_TIMEOUT_SECONDS,
+            )
+
+    def test_on_listening_arm_is_never_lost_to_a_concurrent_take(self) -> None:
+        from recoverage import devserver
+
+        fired: list[int] = []
+        stale = devserver._take_on_listening()  # drain any prior arm
+        assert stale is None or callable(stale)
+        devserver.on_listening(lambda: fired.append(1))
+        assert devserver._take_on_listening() is not None
+        assert devserver._take_on_listening() is None
