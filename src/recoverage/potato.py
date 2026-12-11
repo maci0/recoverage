@@ -604,12 +604,17 @@ def _highlight_tokens(tokens: Iterable[tuple[Any, str]], color_map: dict[Any, st
     repeating it per token re-walked the same parent chain per token.
     """
     parts: list[str] = []
-    resolved: dict[Any, str | None] = {}
+    # ``prefixes`` maps a token type to its ``<font ...>`` open tag ("" for
+    # a type with no colour).  Caching the tag, not the colour, drops the
+    # per-token f-string and the colour test: the open tag is the same
+    # string every repeat reuses.  The five-way clean test is `_esc`'s own,
+    # inlined so a token that needs no escape pays no call; `_esc` returns
+    # the string itself on exactly that test and `_html_escape(s)` otherwise.
+    prefixes: dict[Any, str] = {}
+    append = parts.append
     for ttype, value in tokens:
-        escaped = _esc(value)
-        try:
-            color = resolved[ttype]
-        except KeyError:
+        prefix = prefixes.get(ttype)
+        if prefix is None:
             color = None
             tt = ttype
             while tt:
@@ -617,11 +622,19 @@ def _highlight_tokens(tokens: Iterable[tuple[Any, str]], color_map: dict[Any, st
                     color = color_map[tt]
                     break
                 tt = getattr(tt, "parent", None)
-            resolved[ttype] = color
-        if color:
-            parts.append(f'<font color="{color}">{escaped}</font>')
-        else:
-            parts.append(escaped)
+            prefix = f'<font color="{color}">' if color else ""
+            prefixes[ttype] = prefix
+        # Pygments token values are always `str`.
+        escaped = (
+            value
+            if "&" not in value
+            and "<" not in value
+            and ">" not in value
+            and '"' not in value
+            and "'" not in value
+            else _html_escape(value)
+        )
+        append(prefix + escaped + "</font>" if prefix else escaped)
     return "".join(parts)
 
 
