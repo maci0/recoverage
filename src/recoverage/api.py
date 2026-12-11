@@ -109,6 +109,18 @@ def _retry_after_seconds(seconds: float) -> int:
     return max(1, math.ceil(seconds))
 
 
+def _regen_elapsed_s(elapsed: float) -> float | None:
+    """*elapsed* if it can be quoted, else ``None`` (decides nothing).
+
+    A broken ``clock.monotonic()`` read (non-finite or negative) is already
+    refused by ``RegenStats.finish`` through ``metrics._finite_duration``,
+    so the health snapshot reads ``last_duration_ms: None``; quoting
+    ``nan``/``inf``/a negative in the lifecycle prose would let the log
+    line read as a measured duration beside a counter that refused it.
+    """
+    return elapsed if math.isfinite(elapsed) and elapsed >= 0 else None
+
+
 # ── Cache invalidation ─────────────────────────────────────────────
 
 #: Invalidators for caches this module does not own.  ``_clear_derived_caches``
@@ -3579,9 +3591,10 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # as a traceback.
         if e.precondition:
             elapsed = clock.monotonic() - started_at
+            shown = _regen_elapsed_s(elapsed)
             _log.warning(
-                "Regen refused after %.1fs: %s",
-                elapsed,
+                "Regen refused after %s: %s",
+                f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
                 e,
                 extra=_metrics.regen_log_fields("rejected", elapsed),
             )
@@ -3638,9 +3651,10 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # this handler's to swallow.
         elapsed = clock.monotonic() - started_at
         _metrics.REGEN.finish(False, elapsed * 1000.0)
+        shown = _regen_elapsed_s(elapsed)
         _log.error(
-            "Regen interrupted after %.1fs: %s",
-            elapsed,
+            "Regen interrupted after %s: %s",
+            f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
             type(e).__name__,
             extra=_metrics.regen_log_fields("interrupted", elapsed),
         )
@@ -3664,9 +3678,10 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
     # recorded by every run this one logs as completed.
     if key:
         _record_completed_key(key)
+    shown = _regen_elapsed_s(elapsed)
     _log.info(
-        "Regen completed successfully in %.1fs",
-        elapsed,
+        "Regen completed successfully in %s",
+        f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
         extra=_metrics.regen_log_fields("ok", elapsed),
     )
     return _json_ok({"ok": True})
@@ -3716,9 +3731,12 @@ def _regen_failed(started_at: float, reason: str, *args: object) -> None:
     the operator has a class name and no way to find the line that raised it.
     """
     elapsed = clock.monotonic() - started_at
+    shown = _regen_elapsed_s(elapsed)
     _log.error(
-        "Regen failed after %.1fs: " + reason,
-        elapsed,
+        "Regen failed after "
+        + (f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)")
+        + ": "
+        + reason,
         *args,
         exc_info=True,
         extra=_metrics.regen_log_fields("failed", elapsed),

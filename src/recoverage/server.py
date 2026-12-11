@@ -4747,8 +4747,8 @@ def _finish_request() -> None:
     that much CPU work.  ``timed`` below excludes only the unbounded
     routes (``metrics.UNBOUNDED_ROUTES``, the SSE stream); every other
     route's duration enters the windowed p50/p95.  An empty window reads
-    p50/p95 as 0.0, which is "no timed requests yet" (see
-    ``latency_window`` in the snapshot), not a measured 0 ms.
+    p50/p95 as ``None`` in the snapshot (inconclusive, never a measured
+    0 ms; see ``latency_window`` there).
     """
     request_id = getattr(_REQUEST_TLS, "request_id", None)
     started_at = getattr(_REQUEST_TLS, "started_at", None)
@@ -4771,19 +4771,21 @@ def _finish_request() -> None:
     timed = route not in metrics.UNBOUNDED_ROUTES
     metrics.REQUESTS.finish(route, status, duration_ms, timed=timed, rule_matched=rule is not None)
     _REQUEST_TLS.counted = (route, status)
+    duration_ok = math.isfinite(duration_ms) and duration_ms >= 0
     if status >= 500:
-        level, template = logging.WARNING, "%s %s -> %d in %.0fms"
-    elif timed and math.isfinite(duration_ms) and duration_ms >= metrics.SLOW_REQUEST_MS:
-        level, template = logging.WARNING, "Slow request: %s %s -> %d in %.0fms"
+        level, template = logging.WARNING, "%s %s -> %d in %s"
+    elif timed and duration_ok and duration_ms >= metrics.SLOW_REQUEST_MS:
+        level, template = logging.WARNING, "Slow request: %s %s -> %d in %s"
     # `_log_safe` is two `str.translate` calls over the control-character
     # table, and the arguments are evaluated before logging can discard them:
     # every request paid it whether or not DEBUG was enabled.  The guard is the
     # same check logging does internally, hoisted so the escaping is skipped
     # with it.
     elif _log.isEnabledFor(logging.DEBUG):
-        level, template = logging.DEBUG, "%s %s -> %d in %.0fms"
+        level, template = logging.DEBUG, "%s %s -> %d in %s"
     else:
         return
+    suffix = f"{duration_ms:.0f}ms" if duration_ok else "?ms"
     _log.log(
         level,
         template,
@@ -4792,9 +4794,11 @@ def _finish_request() -> None:
         status,
         # A broken clock read (non-finite/negative, already refused by
         # ``metrics.finish`` above) must not render as "nanms"/"infms" in
-        # prose either; the field omission in ``request_log_fields`` covers
-        # the structured half.
-        duration_ms if math.isfinite(duration_ms) and duration_ms >= 0 else 0.0,
+        # prose, nor as a measured "0ms" that reads as the fastest sample
+        # in a latency verdict: it decides nothing, so the suffix above
+        # reads "?ms".  The field omission in ``request_log_fields``
+        # covers the structured half.
+        suffix,
         extra=request_log_fields(status, duration_ms, route=route),
     )
 
