@@ -24,6 +24,7 @@ from socketserver import ThreadingMixIn
 from typing import IO, TYPE_CHECKING, Any, cast
 from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer
 lazy import contextlib
+lazy import ipaddress
 lazy from collections.abc import Callable
 lazy from wsgiref.types import InputStream
 
@@ -85,10 +86,9 @@ _MAX_CONNECTIONS = config.DEFAULT_MAX_CONNECTIONS
 #: contract gets the same field whichever limit it hit).
 _REFUSAL_RETRY_AFTER_SECONDS = 5
 
-#: The admission-refusal wire bytes, built once: every field is a constant
-#: of the refusal (the body carries no peer, count or cap), so spelling the
-#: response out per refusal rebuilt identical bytes.  Built from the same
-#: ``json.dumps`` the refusal used, so the bytes are unchanged.
+#: The admission-refusal body, built once: it names no count and no peer, so
+#: every refusal sends identical bytes.  Built from the same ``json.dumps``
+#: the refusal used, so the bytes are unchanged.
 _REFUSAL_BODY = json.dumps(
     {
         "error": "too many connections",
@@ -97,7 +97,10 @@ _REFUSAL_BODY = json.dumps(
         "retry_after": _REFUSAL_RETRY_AFTER_SECONDS,
     }
 ).encode("utf-8")
-_REFUSAL_WIRE = (
+#: The whole refusal response, headers and body, ready to ``sendall``: every
+#: field is a constant of the refusal, so spelling the response out per
+#: refusal rebuilt identical bytes.
+_REFUSAL_WIRE: bytes = (
     b"HTTP/1.1 503 Service Unavailable\r\n"
     b"Content-Type: application/json\r\n"
     b"Connection: close\r\n"
@@ -105,6 +108,7 @@ _REFUSAL_WIRE = (
     + f"Content-Length: {len(_REFUSAL_BODY)}\r\n\r\n".encode("ascii")
     + _REFUSAL_BODY
 )
+_REFUSAL_RESPONSE = _REFUSAL_WIRE
 
 
 def configure_transport(*, max_connections: int, client_timeout_seconds: int) -> None:
@@ -170,7 +174,28 @@ _LISTEN_RESOLVE_TIMEOUT_SECONDS = 5.0
 _LISTEN_RESOLVE_POLL_SECONDS = 0.05
 
 
+#: Decided families by bind host.  ``serve`` asks twice for the one host it
+#: binds (the ``--port 0`` probe and the server class), and each uncached ask
+#: spawned a helper thread and a ``getaddrinfo``; the bind host is fixed for
+#: the process, so the decision is taken once.  A bounded memo, not a dict:
+#: the key is an operator-supplied string and nothing may grow without limit.
+_LISTEN_FAMILY_MEMO: dict[str, socket.AddressFamily] = {}
+_LISTEN_FAMILY_MEMO_MAX = 8
+
+
 def listen_family(host: str) -> socket.AddressFamily:
+    """The decided family for *host*, from the memo when one was taken."""
+    decided = _LISTEN_FAMILY_MEMO.get(host)
+    if decided is not None:
+        return decided
+    family = _listen_family(host)
+    if len(_LISTEN_FAMILY_MEMO) >= _LISTEN_FAMILY_MEMO_MAX:
+        _LISTEN_FAMILY_MEMO.clear()
+    _LISTEN_FAMILY_MEMO[host] = family
+    return family
+
+
+def _listen_family(host: str) -> socket.AddressFamily:
     """The address family the listener for *host* binds.
 
     Probed through ``getaddrinfo`` rather than sniffed off the spelling, so a
@@ -193,6 +218,16 @@ def listen_family(host: str) -> socket.AddressFamily:
     then is treated as unresolvable (``AF_INET``, the historical default)
     rather than holding startup for the OS resolver's own wait.
     """
+    # A literal needs no resolver and no helper thread: ``ipaddress`` reads
+    # the version off the spelling the resolver would only echo back, and
+    # ``127.0.0.1`` is the default bind.  Anything it refuses (a hostname, a
+    # leading-zero IPv4) takes the probe below unchanged.
+    try:
+        version = ipaddress.ip_address(host).version
+    except ValueError:
+        pass
+    else:
+        return socket.AF_INET6 if version == 6 else socket.AF_INET
     result: list[tuple[socket.AddressFamily, Any, Any, Any, Any]] = []
     errors: list[BaseException] = []
 
@@ -381,7 +416,11 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         # The same `error` / `code` / `detail` trio every `_json_err` body
         # carries, plus the `retry_after` the header below already sends: this
         # response is written by hand because no WSGI request exists yet, not
-        # because the documented envelope does not apply to it.
+        # because the documented envelope does not apply to it.  The wire
+        # bytes are one module constant: a saturated server refuses many
+        # peers, and serialising the same envelope per refusal was work the
+        # admission path paid exactly when it could least afford it.
+        peer = (client_address[0] if client_address else "") or "unknown peer"
         with contextlib.suppress(OSError):
             request.sendall(_REFUSAL_WIRE)
         # One snapshot for the line and its fields: reading the cap (and the
@@ -391,14 +430,14 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         open_connections, max_connections = metrics.CONNECTIONS.open, _transport()[0]
         _log.warning(
             "Refusing a connection from %s: %d/%d already open",
-            (client_address[0] if client_address else "") or "unknown peer",
+            peer,
             # The same gauge /api/health publishes, so the admission decision
             # and the saturation reading cannot be two numbers that disagree.
             open_connections,
             max_connections,
             extra=metrics.log_fields(
                 event="connection_admission_refused",
-                peer=((client_address[0] if client_address else "") or "unknown peer"),
+                peer=peer,
                 open_connections=open_connections,
                 max_connections=max_connections,
             ),
@@ -538,14 +577,18 @@ class _QuietTimeoutRequestHandler(WSGIRequestHandler):
         id is minted in ``before_request``, which a transport rejection never
         reaches.
         """
+        # Formatted once: the message and the `reason` field are the same
+        # string, and a scanner in a rejection loop pays for it per request.
+        reason = format % args
+        peer = self.address_string() or "unknown peer"
         _log.warning(
             "Transport rejected a request from %s: %r",
-            self.address_string() or "unknown peer",
-            format % args,
+            peer,
+            reason,
             extra=metrics.log_fields(
                 event="transport_rejected",
-                peer=self.address_string() or "unknown peer",
-                reason=format % args,
+                peer=peer,
+                reason=reason,
             ),
         )
         # Counted, because this line is the only trace and one rejection reads

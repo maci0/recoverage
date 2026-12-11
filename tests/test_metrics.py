@@ -1074,6 +1074,11 @@ class TestProcessGrowthIsBounded:
         # so the map never needs emptying; the closed key space is the bound.
         "recoverage.ui.CACHED_INDEX_COMPRESSED": ("SUPPORTED_ENCODINGS", "keys"),
         "recoverage.ui._STATIC_CACHE": ("SUPPORTED_ENCODINGS", "keys"),
+        # The decided listener family per bind host, taken once per host at
+        # startup and cleared whole at its cap: `serve` asks for the one host
+        # it binds twice (the `--port 0` probe and the server class), and the
+        # cap keeps an operator-supplied key from growing the map past it.
+        "recoverage.devserver._LISTEN_FAMILY_MEMO": ("_LISTEN_FAMILY_MEMO_MAX", "count"),
     }
 
     #: For each `keys` row, the function that turns a request-supplied value

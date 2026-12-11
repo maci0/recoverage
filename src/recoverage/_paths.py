@@ -61,6 +61,19 @@ _VALIDATED: tuple[Path, int, int, int, int] | None = None
 #: concurrent caller.
 _VALIDATED_LOCK = threading.Lock()
 
+#: The resolved live root for the cwd it was found from, valid while the
+#: config stat in its key still matches: ``(cwd, root, mtime_ns, ctime_ns,
+#: size, ino)``.  ``coverage_source`` runs on every request thread and
+#: ``find_root`` re-walks and re-resolves the cwd on every call (~13-48 µs,
+#: the walk growing with depth below the root), so the walk is paid once per
+#: (cwd, config stamp) instead of once per request.  Only the
+#: cwd-is-the-root shape is cached -- the shape ``serve`` runs in -- because
+#: there the root config's own stamp proves no nearer config can have
+#: appeared: a cwd below the root keeps today's per-call walk.  The stat
+#: still runs on every call, so a replaced or deleted config misses and
+#: re-walks (or raises) exactly as before.
+_CACHED_ROOT: tuple[str, Path, int, int, int, int] | None = None
+
 
 def coverage_source() -> Path:
     """Use the containing project by default; offline snapshots require an override.
@@ -68,13 +81,32 @@ def coverage_source() -> Path:
     A running op's explicit project wins over both: it names the project it
     answers for, and an environment setting cannot redirect that call.
     """
-    global _VALIDATED
+    global _VALIDATED, _CACHED_ROOT
     named = current_project_override()
     if named is not None:
         return named
     override = config.snapshot_override()
     if override is not None:
         return override.resolve()
+    cwd = str(Path.cwd())
+    cached = _CACHED_ROOT
+    if cached is not None and cached[0] == cwd:
+        try:
+            stamp = (cached[1] / CONFIG_NAME).stat()
+        except OSError:
+            stamp = None
+        if (
+            stamp is not None
+            and (
+                stamp.st_mtime_ns,
+                stamp.st_ctime_ns,
+                stamp.st_size,
+                stamp.st_ino,
+            )
+            == cached[2:]
+        ):
+            return cached[1]
+        _CACHED_ROOT = None
     root = find_root()
     stamp = (root / CONFIG_NAME).stat()
     key = (root, stamp.st_mtime_ns, stamp.st_ctime_ns, stamp.st_size, stamp.st_ino)
@@ -83,4 +115,13 @@ def coverage_source() -> Path:
             if key != _VALIDATED:
                 read_config(root)
                 _VALIDATED = key
+    if str(root) == cwd:
+        _CACHED_ROOT = (
+            cwd,
+            root,
+            stamp.st_mtime_ns,
+            stamp.st_ctime_ns,
+            stamp.st_size,
+            stamp.st_ino,
+        )
     return root
