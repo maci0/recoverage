@@ -1179,13 +1179,17 @@ class TestToolchainPins:
         no pinned tool out of the image, and a version label there would be
         swapped on a schedule this tree does not own.
         """
-        for path in sorted((_ROOT / ".github" / "workflows").glob("*.y*ml")):
+        workflows = sorted((_ROOT / ".github" / "workflows").glob("*.y*ml"))
+        assert workflows, "no workflow to check; the runner-image gate would pass vacuously"
+        labelled = 0
+        for path in workflows:
             for line in path.read_text(encoding="utf-8").splitlines():
                 # A comment can name the label it forbids, so only the part
                 # of the line the runner reads is checked.
                 label = re.search(r"ubuntu[-\w.]*", line.split("#", 1)[0])
                 if label is None:
                     continue
+                labelled += 1
                 image = label.group(0)
                 where = f"{path.relative_to(_ROOT)}: {image}"
                 assert not image.endswith("-latest"), (
@@ -1194,6 +1198,7 @@ class TestToolchainPins:
                 assert re.fullmatch(r"ubuntu-\d\d\.\d\d", image), (
                     f"{where} is not a versioned image label"
                 )
+        assert labelled, "no ubuntu-* runner label found; the runner-image gate checked nothing"
 
     def test_flatten_script_does_not_pin_an_oxlint_version(self) -> None:
         """The preset flattener reads the oxlint version, it does not restate it.
@@ -1342,11 +1347,16 @@ class TestToolchainPins:
         # third such step instead of pinning the one that exists today, and it
         # does not match the test job, whose command line starts with `uv run`
         # and is covered by the check above.
+        bare_python = 0
         for name, text in _jobs().items():
             if re.search(r"^\s+python \S", text, re.MULTILINE):
+                bare_python += 1
                 assert "PYTHONHASHSEED" in text, (
                     f"the {name} job starts a Python interpreter without the pinned seed"
                 )
+        assert bare_python, (
+            "no bare `python ` step found; the hash-seed gate for direct interpreters checked nothing"
+        )
         # The Windows bootstrap spells the suite without make, so it has no
         # recipe to export the seed for it: a contributor there runs the bare
         # pytest with a random hash seed and meets set-order flakes CI never
@@ -1755,11 +1765,16 @@ class TestCheckedInLintPreset:
 
 def _python_sources() -> list[Path]:
     """Every first-party Python file: the package, the tests, the tools."""
-    return [
+    sources = [
         path
         for directory in ("src", "tests", "tools")
         for path in sorted((_ROOT / directory).rglob("*.py"))
     ]
+    # A gate iterating this list (a declared-but-unused check, an undeclared
+    # import check) passes vacuously over an empty one: a renamed tree or a
+    # moved sources root must fail here, not read as "nothing depends".
+    assert sources, "no Python sources found; dependency-reachability gates would pass vacuously"
+    return sources
 
 
 def _is_type_checking(test: ast.expr) -> bool:
@@ -1867,7 +1882,12 @@ def _js_sources() -> list[Path]:
         for pattern in ("*.ts", "*.tsx", "*.js", "*.css")
         for path in sorted((_ROOT / "web").rglob(pattern))
     ]
-    return [*sources, _ROOT / "oxlint.config.ts", *sorted(_VENDOR_TREE.rglob("*.ts"))]
+    vendored = sorted(_VENDOR_TREE.rglob("*.ts"))
+    # Same vacuity guard as _python_sources: an empty web/ or vendored tree
+    # would let the frontend dependency-reachability gate pass unchecked.
+    assert sources, "no web sources found; frontend dependency gates would pass vacuously"
+    assert vendored, "no vendored TypeScript found; frontend dependency gates would pass vacuously"
+    return [*sources, _ROOT / "oxlint.config.ts", *vendored]
 
 
 def _imported_js_packages() -> set[str]:
