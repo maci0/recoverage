@@ -75,6 +75,17 @@ _CANONICAL_GROUPS = (
 
 
 @functools.cache
+def _manifest_project() -> dict[str, object]:
+    """Parsed `[project]` of pyproject.toml, read once for the whole run.
+
+    Four gates re-parsed the full manifest (read + TOML decode) each; the
+    file is constant within a test run (same reason as :func:`_changelog`).
+    A shallow copy is returned so a caller cannot drop a key from the cache.
+    """
+    return dict(tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"])
+
+
+@functools.cache
 def _released_versions() -> tuple[str, ...]:
     """Changelog section versions, newest first, excluding Unreleased."""
     return tuple(
@@ -274,7 +285,7 @@ class TestSingleVersionSource:
     """
 
     def test_the_python_manifest_takes_its_version_from_the_package(self) -> None:
-        project = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]
+        project = _manifest_project()
         assert project.get("dynamic") == ["version"], "pyproject no longer reads __version__"
         assert "version" not in project, "a literal version in pyproject is a second source"
 
@@ -335,7 +346,7 @@ class TestDeclaredFloorsAreRecorded:
     """A raised floor drops consumers on upgrade; the notes have to say so."""
 
     def test_python_floor_appears_in_the_changelog(self) -> None:
-        floor = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]["requires-python"]
+        floor = _manifest_project()["requires-python"]
         version = re.search(r">=\s*(\d+\.\d+)", floor)
         assert version, f"unreadable requires-python: {floor!r}"
         assert version[1] in _changelog()
@@ -347,7 +358,7 @@ class TestDeclaredFloorsAreRecorded:
         runs in the direction that can fail: every `name>=X` the notes claim has
         to be met or beaten by what pyproject actually requires.
         """
-        deps = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]["dependencies"]
+        deps = _manifest_project()["dependencies"]
         # A prefix match, not fullmatch: every registry dep carries an upper
         # bound ("bottle>=0.13,<1"), which fullmatch excluded wholesale, so a
         # claimed floor for one compared against () and failed a manifest
@@ -377,7 +388,7 @@ class TestDeclaredFloorsAreRecorded:
 
     def test_requires_python_matches_the_classifiers(self) -> None:
         """A floor above a claimed classifier, or a classifier below it, misdirects install."""
-        project = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]
+        project = _manifest_project()
         floor = re.search(r">=\s*(\d+)\.(\d+)", project["requires-python"])
         assert floor, f"unreadable requires-python: {project['requires-python']!r}"
         minor = int(floor[2])
