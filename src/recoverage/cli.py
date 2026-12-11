@@ -2582,8 +2582,8 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
     return parsed
 
 
-def _exact_min_coverage(value: str, fallback: float) -> Decimal | float:
-    """The typed threshold as an exact ``Decimal``, or *fallback*.
+def _exact_min_coverage(value: str, json_output: bool, fallback: float) -> Decimal:
+    """The typed threshold as an exact ``Decimal``, refusing excess precision.
 
     ``_checked_min_coverage`` validates the spelling and range and returns
     a float, but a threshold typed with more significant digits than a
@@ -2592,11 +2592,13 @@ def _exact_min_coverage(value: str, fallback: float) -> Decimal | float:
     above it, and ``99.99999999999999999`` became ``100.0``, failing a
     section that meets the typed bound.  ``reporting.gate`` compares an
     exact ``Decimal`` threshold against the exact byte ratio, so the
-    decision never has to go through a binary float.  Spellings with very
-    long digit runs keep the float: past 40 significant digits the exact
-    ``Fraction`` the gate builds would dwarf the counts it is compared
-    against, and the float's shortest round-trip spelling is the value
-    those digits can distinguish anyway.
+    decision never has to go through a binary float.
+
+    Past 40 significant digits the gate refuses (exit 2) rather than
+    falling back to the float: the fallback silently decides on a
+    threshold nobody typed — ``57.5`` + 40 zeros + ``1`` collapsing to
+    ``57.5`` passes a section at exactly 57.5% that the typed bound
+    fails.  A deciding value that is not the typed value decides nothing.
     """
     text = value.strip()
     if text[:1] in ("+", "-"):
@@ -2604,11 +2606,17 @@ def _exact_min_coverage(value: str, fallback: float) -> Decimal | float:
     whole, _, frac = text.partition(".")
     significant = (whole + frac).lstrip("0")
     if len(significant) > 40:
-        return fallback
+        _fail(
+            "Error: --min-coverage carries more than 40 significant digits; "
+            "refusing to decide on a rounded threshold.",
+            "--min-coverage carries more than 40 significant digits",
+            2,
+            json_output,
+        )
     # The caller has already validated the grammar and the 0..100 range,
     # so the stripped text is a plain ASCII decimal ``Decimal`` reads
     # exactly; a sign can only precede zero here, which reads the same.
-    return Decimal(text) if text else fallback
+    return Decimal(text) if text else Decimal(fallback)
 
 
 @app.command()
@@ -2645,10 +2653,10 @@ def check(
     # check command cannot disagree about which message a bad gate gets.
     threshold = _checked_min_coverage(min_coverage, json_output)
     # The decision compares the typed digits exactly (see
-    # ``_exact_min_coverage``); the float stays the fallback for digit
-    # runs too long to carry exactly, and the JSON document below spells
-    # whichever value decided through ``float``.
-    exact_threshold = _exact_min_coverage(min_coverage, threshold)
+    # ``_exact_min_coverage``), which refuses a run too long to carry
+    # exactly rather than deciding on the float; the JSON document below
+    # spells the deciding value through ``float``.
+    exact_threshold = _exact_min_coverage(min_coverage, json_output, threshold)
 
     with _open_targets(target, missing_exit_code=2, json_output=json_output) as (
         snapshots,

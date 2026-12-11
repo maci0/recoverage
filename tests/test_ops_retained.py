@@ -424,6 +424,70 @@ def test_coverage_plan_reports_staged_readset_and_absences(tmp_path):
 
 
 @retained_unsupported_on_windows
+def test_coverage_plan_shared_dir_is_listed_once_and_in_full(tmp_path):
+    """The one-walk plan lists shared sources, whichever way ``shared_dir`` sits.
+
+    ``coverage_plan`` reuses one ``scan_files`` walk for the source and header
+    passes, with a second walk only when the shared tree is a different
+    directory. Both shapes must list every source and header exactly once:
+    a shared directory distinct from ``reversed_dir``, and one equal to it
+    (where listing it twice would double-count, and listing the union once
+    is the whole point of the reuse). A regression that dropped the shared
+    walk, or counted the shared tree twice on the equal shape, passed every
+    other plan test, which all stage ``shared_dir = ""``.
+    """
+    for shared_rel, extra, expected in (
+        (
+            "shared",
+            {"shared/common.c": "common", "shared/common.h": "header"},
+            ["shared/common.c", "shared/common.h", "src/marker.c"],
+        ),
+        ("src", {"src/extra.c": "extra"}, ["src/extra.c", "src/marker.c"]),
+    ):
+        workspace = tmp_path / f"ws-{shared_rel.replace('/', '-')}"
+        store = tmp_path / f"store-{shared_rel.replace('/', '-')}"
+        workspace.mkdir(parents=True)
+        store.mkdir(parents=True)
+        project = workspace / "project"
+        request = request_for(project, store, "retained")
+        # Point the staged config at the shared tree under test and stage it.
+        config_text = (
+            (project / "rebrew-project.toml")
+            .read_text()
+            .replace('shared_dir = ""', f'shared_dir = "{shared_rel}"')
+        )
+        (project / "rebrew-project.toml").write_text(config_text)
+        request["files"] = [
+            file for file in request["files"] if file["path"] != "rebrew-project.toml"
+        ]
+        data = config_text.encode()
+        key = digest(data)
+        (store / key).write_bytes(data)
+        request["files"].append(
+            {"path": "rebrew-project.toml", "digest": key, "size": len(data), "key": key}
+        )
+        for rel, content in extra.items():
+            target = project / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(content)
+            payload = content.encode()
+            payload_key = digest(payload)
+            (store / payload_key).write_bytes(payload)
+            request["files"].append(
+                {
+                    "path": rel,
+                    "digest": payload_key,
+                    "size": len(payload),
+                    "key": payload_key,
+                }
+            )
+        config = ops.WorkerConfig(workspace=workspace, filestore=store)
+        status, body = call(config, "recoverage.coverage_plan", request)
+        assert status == 200, body
+        assert body["source_paths"] == expected, body["source_paths"]
+
+
+@retained_unsupported_on_windows
 def test_retained_scoring_requires_bound_envelope(tmp_path):
     from rebrew.coverage.input_contract import coverage_input_digest
 
