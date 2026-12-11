@@ -1157,7 +1157,9 @@ class TestSearchResultRowsMatchTheFullSort:
             + "const limits = [0,1,2,3,5,20,2.5,-1,NaN,Infinity];\n"
             + "const secOf = (va) => va >= 0x20 ? '.text' : null;\n"
             + "let failures = 0;\n"
+            + "let cases = 0;\n"
             + "for (let trial = 0; trial < 3000; trial++) {\n"
+            + "  cases += 1;\n"
             + "  const names = new Set(); const index = {};\n"
             + "  const n = Math.floor(rnd() * 30);\n"
             + "  for (let i = 0; i < n; i++) {\n"
@@ -1181,7 +1183,9 @@ class TestSearchResultRowsMatchTheFullSort:
             + "  }\n"
             + "}\n"
             + "if (failures > 0) process.exit(1);\n"
-            + "console.log('cases=3000');\n"
+            # Counted per comparison, not restated: a hard-coded count
+            # passes while a shortened loop compares nothing.
+            + "console.log('cases=' + cases);\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "rows.ts"
@@ -1241,7 +1245,9 @@ class TestCellIndexMemoSurvivesInPlaceMutation:
             + "  return section.cells.findIndex((c) => rel >= c.start && rel < c.end);"
             + "}\n"
             + "let failures = 0;\n"
+            + "let cases = 0;\n"
             + "function check(label, section, va) {\n"
+            + "  cases += 1;\n"
             + "  const got = cellIndexForVa(section, va);\n"
             + "  const want = ref(section, va);\n"
             + "  if (got !== want) { failures += 1;"
@@ -1266,7 +1272,7 @@ class TestCellIndexMemoSurvivesInPlaceMutation:
             + "check('mid-swapped-rel20', midSec, 0x1014);\n"
             + "check('mid-swapped-rel28', midSec, 0x101C);\n"
             + "if (failures > 0) process.exit(1);\n"
-            + "console.log('cases=9');\n"
+            + "console.log('cases=' + cases);\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "cell_memo.ts"
@@ -1318,7 +1324,9 @@ class TestInspectorTextMatchesTheUnmemoizedSpelling:
             + "  return items.map((it) => it.label + ': ' + it.value).join('\\n');\n"
             + "}\n"
             + "let failures = 0;\n"
+            + "let cases = 0;\n"
             + "function check(label, items) {\n"
+            + "  cases += 1;\n"
             + "  const got = inspectorText(items);\n"
             + "  const want = ref(items);\n"
             + "  if (got !== want) { failures += 1;"
@@ -1341,7 +1349,7 @@ class TestInspectorTextMatchesTheUnmemoizedSpelling:
             + "check('other-array', other);\n"
             + "check('first-again', rows);\n"
             + "if (failures > 0) process.exit(1);\n"
-            + "console.log('cases=10');\n"
+            + "console.log('cases=' + cases);\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "inspector_text.ts"

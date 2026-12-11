@@ -56,8 +56,10 @@ MISSING_IN_OXLINT = {
     "unicorn/prefer-logical-operator-over-short-circuit",
 }
 # oxc/no-new-buffer exists in oxlint under unicorn; the consuming config
-# enables unicorn/no-new-buffer to preserve the preset's intent.
-REMAP = {"oxc/no-new-buffer": "unicorn/no-new-buffer"}
+# enables unicorn/no-new-buffer to preserve the preset's intent. There is
+# no remap entry here: a dropped rule is skipped before any rename, so a
+# rename table entry for one would never fire and would read as if the
+# flattened preset carried the intent itself.
 
 
 def load(path: Path) -> dict[str, Any]:
@@ -110,13 +112,35 @@ def main() -> int:
             elif key == "plugins":
                 merged["plugins"].update(val)
             elif key == "categories":
-                merged["categories"].update(val)
+                # A category named twice at different severities is the
+                # preset chain disagreeing with itself: `update` would let
+                # visitation order pick the winner silently, and a bump
+                # reordering `extends` would flip a whole category's
+                # strictness with no diff naming the rule. Refuse it the
+                # same way an unhandled key is refused. (Rules may be
+                # overridden deliberately -- strict-ts turns four hard-mode
+                # rules off after its extends -- so only categories, which
+                # no preset in the chain overrides, are held to one voice.
+                # Recorded conflicts fail here instead of passing silently.)
+                for category, sev in val.items():
+                    prior = merged["categories"].get(category)
+                    if prior is not None and prior != sev:
+                        print(
+                            f"error: preset {name} sets category {category!r} to "
+                            f"{sev!r}, already set to {prior!r} by an earlier preset "
+                            "in the chain; the flattener would keep whichever it "
+                            "visited last. Resolve the conflict in the preset, or "
+                            "record why order decides it here.",
+                            file=sys.stderr,
+                        )
+                        raise SystemExit(1)
+                    merged["categories"][category] = sev
             elif key == "rules":
                 for rule, sev in val.items():
                     if rule in MISSING_IN_OXLINT:
                         dropped.add(rule)
                         continue
-                    merged["rules"][REMAP.get(rule, rule)] = sev
+                    merged["rules"][rule] = sev
             elif key == "overrides":
                 merged["overrides"].extend(val)
 
