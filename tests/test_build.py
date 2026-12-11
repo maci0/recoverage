@@ -1357,6 +1357,11 @@ class TestReproducibleBuild:
             )
             for forbidden in (
                 "WebAssembly",
+                # The streaming instantiate/compile spellings a wasm lane
+                # reaches through without the bare `WebAssembly` name above.
+                "instantiateStreaming",
+                "compileStreaming",
+                ".wasm",
                 "SharedArrayBuffer",
                 "Atomics",
                 "OffscreenCanvas",
@@ -1395,8 +1400,15 @@ class TestReproducibleBuild:
                 "-mcpu ",
                 "target-cpu=",
                 "target_cpu=",
+                # The wasm/Rust spellings of the same pick: a `-msimd128` or
+                # `target-feature` bit selects a lane level exactly as
+                # `-march=` does, and `-mfpu=` is the ARM spelling.
+                "-msimd128",
+                "target-feature",
+                "-mfpu=",
                 "-mavx",
                 "-mfma",
+                "-msse",
                 "-Ofast",
                 "-ffast-math",
                 "-ffp-contract=fast",
