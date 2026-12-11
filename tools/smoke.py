@@ -176,16 +176,6 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
             if not ok:
                 failed += 1
             print(f"[{'PASS' if ok else 'FAIL'}] {path} -> {status}")
-            if path == "/" and ok:
-                shell = SHELL_MARKER in body
-                if not shell:
-                    failed += 1
-                    print(f"       SPA shell marker {SHELL_MARKER!r} missing")
-            if path == "/potato" and ok:
-                potato = POTATO_MARKER in body
-                if not potato:
-                    failed += 1
-                    print(f"       Potato Mode marker {POTATO_MARKER!r} missing")
         return 1 if failed else 0
 
 

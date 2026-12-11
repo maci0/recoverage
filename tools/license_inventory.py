@@ -209,34 +209,6 @@ def _is_extra_guarded(requirement: str) -> bool:
     return _EXTRA_MARKER in _MARKER_TOKEN_SPLIT.split(tail)
 
 
-def _dependencies(dist: Distribution) -> list[str]:
-    """The distribution names `dist` requires, minus the extra-guarded ones."""
-    names = []
-    for requirement in dist.requires or ():
-        if _is_extra_guarded(requirement):
-            continue
-        name = requirement_name(requirement)
-        if name:
-            names.append(name)
-    return names
-
-
-def _is_always_required(requirement: str) -> bool:
-    """Whether *requirement* carries no environment marker at all.
-
-    An unmarked transitive must be installed wherever its parent is: there
-    is no platform or version on which a consumer of the parent lacks it,
-    so its absence here is a broken sync, not a platform guard. A MARKED
-    requirement (`colorama` on Windows, `exceptiongroup` below Python 3.11)
-    is absent on this platform by design and stays skipped: it is not
-    installed here, so no consumer here installs it, and the platform that
-    installs it runs this gate there. `_UNDECLARED_METADATA`'s colorama
-    entry is exactly that case. Extra-guarded requirements never reach
-    here (``_dependencies`` drops them first).
-    """
-    return not _marker_after_requirement(requirement).strip()
-
-
 def _walk(roots: list[str]) -> list[Distribution]:
     """Every distribution the roots resolve to, roots and transitives alike.
 
@@ -246,8 +218,8 @@ def _walk(roots: list[str]) -> list[Distribution]:
     root means the walk judged fewer packages than the manifest declares
     and the allowlist verdict over the remainder decides nothing about the
     absent one -- a broken sync would otherwise pass as a clean tree. An
-    UNMARKED transitive the environment does not have is the same refusal
-    for the same reason (:func:`_is_always_required`): nothing guards it, so
+    UNMARKED transitive the environment does not have is the same refusal:
+    nothing guards it, so
     every consumer of its parent installs it, and silently skipping it let
     a broken sync pass as a clean tree over fewer packages than the walk
     reached. A transitive behind a platform or version marker stays
@@ -279,12 +251,18 @@ def _walk(roots: list[str]) -> list[Distribution]:
             continue
         found[name] = dist
         for requirement in dist.requires or ():
-            if _is_extra_guarded(requirement):
+            # One tail read serves both marker questions: ``partition`` here
+            # replaces a second one inside ``_is_always_required``, which
+            # re-partitioned every requirement on the walk (the extra-guard
+            # test above already read the tail) for the emptiness answer
+            # this arm needs when it promotes the name.
+            tail = _marker_after_requirement(requirement)
+            if _EXTRA_MARKER in tail and _EXTRA_MARKER in _MARKER_TOKEN_SPLIT.split(tail):
                 continue
             dependency = requirement_name(requirement)
             if not dependency:
                 continue
-            if _is_always_required(requirement):
+            if not tail.strip():
                 always_required.add(dependency)
             if dependency not in seen:
                 seen.add(dependency)

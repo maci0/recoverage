@@ -634,6 +634,11 @@ _MAX_REQUEST_LINE = 65536
 #: missing Content-Length on one is correct and the connection stays usable.
 #: Strings, because the wire status line is the only place they are read.
 _BODYLESS_STATUS_CODES = frozenset(("204", "304"))
+# Hoisted beside the bodyless set: membership here allocates nothing per
+# request, where a set literal in ``_response_is_framed`` would allocate
+# one per header on that per-request arm.
+_FRAMING_HEADER_NAMES = frozenset(("Content-Length", "Transfer-Encoding"))
+_FRAMING_HEADER_NAMES_LOWER = frozenset(("content-length", "transfer-encoding"))
 
 
 class _QuietTimeoutRequestHandler(WSGIRequestHandler):
@@ -908,9 +913,19 @@ class _KeepAliveServerHandler(ServerHandler):
         super().send_headers()
 
     def _response_is_framed(self) -> bool:
-        # wsgiref's Headers.__contains__ is case-insensitive; iterating it is not.
-        if "content-length" in self.headers or "transfer-encoding" in self.headers:
-            return True
+        # One pass over the headers instead of two case-insensitive probes:
+        # ``__contains__`` is a ``get`` (a header walk) each, this runs once
+        # per request, and ``keys()`` yields the same names the probe
+        # matched against, folded here.  The exact Title-Case spelling takes
+        # the fast path for the same measured reason ``_run_wsgi`` spells it:
+        # ``lower()`` allocates per header where the compare alone is free.
+        # ``Headers.__iter__`` is not key iteration (it iterates values by
+        # index), so the names come off ``keys()`` despite ``SIM118``.
+        for name in self.headers.keys():  # noqa: SIM118  # Headers.__iter__ yields values
+            if name in _FRAMING_HEADER_NAMES:
+                return True
+            if name.lower() in _FRAMING_HEADER_NAMES_LOWER:
+                return True
         if self.environ.get("REQUEST_METHOD") == "HEAD":
             return True
         return self.status[:3] in _BODYLESS_STATUS_CODES

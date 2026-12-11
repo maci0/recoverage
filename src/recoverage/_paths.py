@@ -170,6 +170,7 @@ def coverage_source() -> Path:
     # measured on the build machine, paid on every request thread that
     # reaches the live arm.
     cwd = os.getcwd()  # noqa: PTH109  # measured hot-path spelling, see above
+    stamp: os.stat_result | None = None
     with _CACHED_LOCK:
         cached = _CACHED_ROOT
     if cached is not None and cached[0] == cwd:
@@ -192,7 +193,14 @@ def coverage_source() -> Path:
             if _CACHED_ROOT is cached:
                 _CACHED_ROOT = None
     root = find_root()
-    stamp = (root / CONFIG_NAME).stat()
+    # The stamp the cached entry's key was just checked against (when the
+    # cwd check above ran) is this same file's: ``find_root`` returned
+    # ``root`` for this cwd, so ``root / CONFIG_NAME`` stats the same inode
+    # the joined spelling named, and the four fields read there need no
+    # second ``os.stat`` on this per-request arm.  A cache miss above left
+    # ``stamp`` None, and a different cwd never reached the check.
+    if stamp is None:
+        stamp = (root / CONFIG_NAME).stat()
     key = (root, stamp.st_mtime_ns, stamp.st_ctime_ns, stamp.st_size, stamp.st_ino)
     if key != _VALIDATED:
         with _VALIDATED_LOCK:
