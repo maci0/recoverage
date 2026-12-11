@@ -3083,7 +3083,7 @@ class TestBrowserBundleInventory:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            skip_or_fail_without_bun()
         pack_uri = (_ROOT / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
         driver = (
             f"import {{ layoutSection, packSection, hitTest }} from {json.dumps(pack_uri)};\n"
