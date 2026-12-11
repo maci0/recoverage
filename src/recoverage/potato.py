@@ -7,6 +7,7 @@ highlighting via inline <font> tags.
 
 from __future__ import annotations
 
+import copy
 import logging
 import re
 import threading
@@ -1891,11 +1892,11 @@ def _copy_section_data(
     """A caller-owned copy of a memoized ``(sections, data)`` pair.
 
     The descriptors are copied with their ``summary`` and ``cells`` arms,
-    and the metadata blob with its own dict arms (``summary``, ``paths``,
-    ``function_stats``), so no assignment a caller makes reaches the
-    filed objects.  Values below that depth (a summary's own lists) stay
-    shared: no reader writes there, and copying them would re-pay the
-    thaw the memo exists to skip.
+    and the metadata blob is deep-copied, so no assignment a caller makes
+    reaches the filed objects.  A shallow copy of the blob left its
+    ``summary``/``paths`` values (and the lists ``_plain`` thawed into
+    them) shared with the memo, and a caller mutating one raced every
+    concurrent reader of the filed copy.
     """
     sections, data = cached
     copied_sections = {
@@ -1910,10 +1911,7 @@ def _copy_section_data(
         }
         for name, descriptor in sections.items()
     }
-    copied_data = {
-        key: (dict(value) if isinstance(value, dict) else value) for key, value in data.items()
-    }
-    return copied_sections, copied_data
+    return copied_sections, copy.deepcopy(data)
 
 
 def _load_section_data(
@@ -2130,10 +2128,12 @@ def _load_grid_cells(
         if cached is not None:
             # Caller-owned copies (see _copy_section_data's rationale):
             # the filed lists and cell dicts must not be reachable for
-            # mutation by any one render.
+            # mutation by any one render.  ``dict(cell)`` alone left the
+            # nested ``functions`` list shared with the filed copy, so a
+            # caller appending to it corrupted every later reader.
             return (
-                [dict(cell) for cell in cached[0]],
-                [dict(cell) for cell in cached[1]],
+                [copy.deepcopy(cell) for cell in cached[0]],
+                [copy.deepcopy(cell) for cell in cached[1]],
                 cached[2],
             )
 
@@ -2164,7 +2164,11 @@ def _load_grid_cells(
             _evict_oldest(_GRID_CACHE, _GRID_CACHE_MAX)
             _GRID_CACHE[key] = (cells, merged, key)
         # Published: hand out copies, not the filed lists (see the hit arm).
-        return [dict(cell) for cell in cells], [dict(cell) for cell in merged], key
+        return (
+            [copy.deepcopy(cell) for cell in cells],
+            [copy.deepcopy(cell) for cell in merged],
+            key,
+        )
     return cells, merged, key
 
 

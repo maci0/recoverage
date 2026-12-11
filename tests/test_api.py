@@ -2886,6 +2886,7 @@ class TestSseEvents:
         import recoverage.api as api
 
         errors: list[BaseException] = []
+        errors_lock = threading.Lock()
         barrier = threading.Barrier(4)
 
         def churn(ensure: bool) -> None:
@@ -2897,7 +2898,8 @@ class TestSseEvents:
                     else:
                         api._stop_db_watcher()
             except BaseException as exc:  # surfaced via errors below
-                errors.append(exc)
+                with errors_lock:
+                    errors.append(exc)
 
         threads = [
             threading.Thread(target=churn, args=(i % 2 == 0,), daemon=True) for i in range(4)
