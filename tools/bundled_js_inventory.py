@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import threading
 from pathlib import Path
 from typing import Any, NamedTuple
 lazy import argparse
@@ -175,12 +176,19 @@ def _as_object(loaded: Any, path: Path) -> dict[str, Any]:
 #: One entry per path (a stale digest for the same path is evicted on insert):
 #: the inventory reads exactly two files.
 _JSON_CACHE: dict[tuple[Path, str], dict[str, Any]] = {}
+_JSON_CACHE_LOCK = threading.Lock()
 
 
 def _cache_json(key: tuple[Path, str], parsed: dict[str, Any]) -> dict[str, Any]:
-    for stale in [cached for cached in _JSON_CACHE if cached[0] == key[0]]:
-        del _JSON_CACHE[stale]
-    _JSON_CACHE[key] = parsed
+    # The eviction and the insert are one critical section: the list
+    # comprehension snapshots keys another thread's insert may already
+    # have evicted, so an unlocked ``del`` raised ``KeyError`` (and the
+    # snapshot itself ``dictionary changed size during iteration``)
+    # under contention.
+    with _JSON_CACHE_LOCK:
+        for stale in [cached for cached in _JSON_CACHE if cached[0] == key[0]]:
+            del _JSON_CACHE[stale]
+        _JSON_CACHE[key] = parsed
     return parsed
 
 

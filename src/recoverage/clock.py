@@ -168,6 +168,15 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     and every later request for the key parked behind it.  An expired
     deadline answers ``event.is_set()`` whichever quantum it carries;
     only an unexpired wait parks on the event's own wake.
+
+    An infinite deadline has no bound to expire at, so neither arm
+    answers it as expired: both park on the event's own wake (the
+    finite-quantum arm in ``quantum`` slices).  Answering
+    ``event.is_set()`` there made the answer depend on the quantum
+    — a finite slicing wait returned at once for an unset event
+    while a bad-quantum wait parked — and a caller that computed
+    its deadline as ``monotonic() + inf`` read a lost wakeup as a
+    timeout no thread ever timed out at.
     """
     try:
         quantum = float(quantum)
@@ -212,7 +221,14 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
             if not remaining > 0:
                 return event.is_set()
     if not have_deadline:
-        return event.is_set()
+        # No finite deadline bounds the wait either: park on the event's
+        # own wake, as the bad-quantum arm above does, instead of
+        # answering expired for an event nobody has set yet.  ``quantum``
+        # still slices that park (re-reading the clock between slices
+        # is harmless), but no slice can end it: only the set can.
+        while not event.wait(timeout=min(quantum, _MAX_PARK_SECONDS)):
+            pass
+        return True
     while True:
         try:
             remaining = deadline_f - float(monotonic())
