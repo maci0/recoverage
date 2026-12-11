@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from types import ModuleType
 
@@ -17,19 +18,28 @@ _TOOL = _ROOT / "tools" / "summarize_pytest_junit.py"
 _MODULE: ModuleType | None = None
 
 
+_LOAD_LOCK = threading.Lock()
+
+
 def _load() -> ModuleType:
     # Loaded once: re-execing the tool per test re-ran its module body
     # (spec, importlib, exec) for every caller that only needed ``main``.
+    # The check-then-exec is under a lock: two concurrent first callers
+    # otherwise each exec the body and publish distinct module objects
+    # (``sys.modules`` naming the loser's while the winner returns its own).
     global _MODULE
     if _MODULE is not None:
         return _MODULE
-    spec = importlib.util.spec_from_file_location("summarize_pytest_junit", _TOOL)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    _MODULE = module
-    return module
+    with _LOAD_LOCK:
+        if _MODULE is not None:
+            return _MODULE
+        spec = importlib.util.spec_from_file_location("summarize_pytest_junit", _TOOL)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[spec.name] = module
+        spec.loader.exec_module(module)
+        _MODULE = module
+        return module
 
 
 def _write(tmp_path: Path, body: str) -> Path:
@@ -366,6 +376,37 @@ def test_a_case_with_two_results_is_refused(tmp_path: Path) -> None:
         result = _run(_write(tmp_path, body))
         assert result.returncode == 2, result.stdout
         assert "more than one" in result.stdout
+
+
+def test_concurrent_first_load_publishes_one_module() -> None:
+    """Concurrent first ``_load()`` callers share one exec, not one per thread.
+
+    Without the guard each racer exec'd the tool body and published a
+    distinct module object while ``sys.modules`` named another's.
+    """
+    import threading
+
+    global _MODULE
+    saved, _MODULE = _MODULE, None
+    sys.modules.pop("summarize_pytest_junit", None)
+    try:
+        barrier = threading.Barrier(8)
+        got: list[ModuleType] = []
+
+        def load() -> None:
+            barrier.wait()
+            got.append(_load())
+
+        threads = [threading.Thread(target=load) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=10)
+        assert not any(thread.is_alive() for thread in threads)
+        assert len({id(module) for module in got}) == 1
+        assert sys.modules["summarize_pytest_junit"] is got[0]
+    finally:
+        _MODULE = saved
 
 
 @pytest.mark.parametrize("markdown", [False, True])
