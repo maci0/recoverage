@@ -1776,11 +1776,7 @@ class TestDisassemblyBandsAreOneThread:
         import recoverage.disasm as disasm
 
         if (reason := disasm.capstone_unavailable_reason()) is not None:
-            pytest.skip(
-                f"capstone unavailable: {reason}"
-                "; install with 'make setup"
-                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
-            )
+            skip_or_fail_without_capstone(reason)
         for bits in (64, 32):
             # Each width decodes its OWN payload against its own literal:
             # decoding only _CODE64 at both widths and comparing threaded to
@@ -1859,11 +1855,7 @@ class TestDisassemblyBandsAreOneThread:
         import recoverage.disasm as disasm
 
         if (reason := disasm.capstone_unavailable_reason()) is not None:
-            pytest.skip(
-                f"capstone unavailable: {reason}"
-                "; install with 'make setup"
-                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
-            )
+            skip_or_fail_without_capstone(reason)
         codes = {64: self._CODE64, 32: self._CODE32}
         expected = {64: self._TEXT64, 32: self._TEXT32}
         handles: list[Any] = [None] * WORKERS

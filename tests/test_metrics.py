@@ -20,7 +20,7 @@ from typing import Any, ClassVar, cast
 from unittest.mock import patch
 
 import pytest
-from conftest import security_policy, wsgi_get, wsgi_request
+from conftest import security_policy, skip_or_fail_without_bun, wsgi_get, wsgi_request
 
 from recoverage import api as _api
 from recoverage import clock, metrics, server
@@ -1471,14 +1471,15 @@ class TestHighlightedCodeEscapeProof:
     the input's `&`, never a character an earlier replacement inserted.
     The probe runs the shipped file's own function (sliced from the
     `ESCAPABLE_RE` declaration to EOF), so a spelling edit there fails this
-    test rather than passing a copy. Skips only where bun is absent, as the
-    other SPA pins do.
+    test rather than passing a copy. Where bun is absent the gate env
+    (`RECOVERAGE_REQUIRE_BUN=1`, set by `make test` and CI) fails rather
+    than reading the optimized escape as proved.
     """
 
     def test_the_single_pass_spells_what_the_chain_spelled(self) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH: the escape proof runs the shipped TSX under bun")
+            skip_or_fail_without_bun()
         root = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
         source = (root / "web/app/components/HighlightedCode.tsx").read_text(encoding="utf-8")
         decls = source[
