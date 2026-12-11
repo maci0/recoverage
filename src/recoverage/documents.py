@@ -601,7 +601,15 @@ def relative_text(text: str, root: Path) -> str:
     not Windows' ``src\\fn.c:2``); it runs to the ``:`` rebrew writes after it,
     a quote or the end of the line.
     """
-    for spelling in sorted({str(root), str(root.resolve())}, key=len, reverse=True):
+    spellings = sorted({str(root), str(root.resolve())}, key=len, reverse=True)
+    # Almost every reason names no path under *root* (a parse error quoted
+    # from the document, a refusal rebrew spells without one): skip both
+    # regex compilations and the two scans for those spellings unless one
+    # actually occurs.  A spelling that occurs still goes through the same
+    # substitutions in the same order.
+    if not any(spelling in text for spelling in spellings):
+        return text
+    for spelling in spellings:
         text = re.sub(
             re.escape(spelling) + r"[\\/]([^:\"'\r\n]*)",
             lambda match: match.group(1).replace(os.sep, "/"),

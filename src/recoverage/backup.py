@@ -264,6 +264,49 @@ class BackupInfo:
     left_out: tuple[tuple[str, str, str], ...] = ()
 
 
+def _manifest_digests(path: Path) -> dict[str, str] | None:
+    """The manifest's member digests in *path*, or None when it has none readable.
+
+    Only the manifest member is read: the idempotency scan compares digests,
+    and reading every member would pull up to ``_MAX_ARCHIVE_BYTES`` per
+    candidate archive (30 retained) just to compare names against hashes
+    already in the manifest.  A candidate is only returned to
+    :func:`verify_backup` by the caller, which re-reads and checks every
+    member, so a manifest that lies about its digests cannot smuggle a
+    corrupt archive past verification.
+    """
+    try:
+        with tarfile.open(path, mode="r:", tarinfo=_BoundedTarInfo) as tar:
+            member = tar.getmember(MANIFEST_NAME)
+            if member.size > _MAX_MEMBER_BYTES:
+                return None
+            handle = tar.extractfile(member)
+            if handle is None:
+                return None
+            with handle:
+                raw = handle.read(member.size + 1)
+            if len(raw) > member.size or json_depth_exceeds(raw):
+                return None
+            manifest: Any = json.loads(raw)
+    except BackupError, OSError, ValueError, tarfile.TarError, RecursionError, KeyError:
+        return None
+    if not isinstance(manifest, dict) or manifest.get("format") != FORMAT_VERSION:
+        return None
+    entries = manifest.get("members")
+    if not isinstance(entries, list):
+        return None
+    have: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            return None
+        name = entry.get("name")
+        digest = entry.get("sha256")
+        if not isinstance(name, str) or not isinstance(digest, str) or name in have:
+            return None
+        have[name] = digest
+    return have
+
+
 def _find_identical_archive(archive_dir: Path, members: list[tuple[str, bytes]]) -> Path | None:
     """Newest stamped archive whose member digests match *members*, or None.
 
@@ -272,7 +315,7 @@ def _find_identical_archive(archive_dir: Path, members: list[tuple[str, bytes]])
     are skipped. Bounded by _RETENTION_COUNT via the directory contents:
     no ledger grows without bound.
     """
-    want = {name: hashlib.sha256(data).hexdigest() for name, data in members}
+    want = {name: _digest(data) for name, data in members}
     try:
         candidates = _stamped_archives(archive_dir)
     except OSError as exc:
@@ -288,16 +331,7 @@ def _find_identical_archive(archive_dir: Path, members: list[tuple[str, bytes]])
         )
         return None
     for _instant, _name, path in reversed(candidates):
-        try:
-            manifest, _contents = _read_archive(path)
-        except BackupError, OSError, ValueError, tarfile.TarError:
-            continue
-        have = {
-            str(m.get("name")): str(m.get("sha256"))
-            for m in manifest.get("members", [])
-            if isinstance(m, dict)
-        }
-        if have == want:
+        if _manifest_digests(path) == want:
             return path
     return None
 
@@ -1294,9 +1328,22 @@ def check_backup_freshness(directory: Path, *, max_age_hours: float = BACKUP_OVE
         )
     if not directory.is_dir():
         raise BackupError(f"no backup directory at {directory}; no backup has been taken there")
-    age = newest_archive_age_hours(directory)
-    if age is None:
+    # One listing serves both the age and the newest path: listing twice
+    # (``newest_archive_age_hours`` then ``_newest_stamped_archive``) re-globs
+    # and re-parses every stamp for one filename.  The empty-listing and
+    # unreadable-directory arms are _newest_stamped_archive's own, so the
+    # refusals stay word-for-word what they were.
+    newest = _newest_stamped_archive(directory)
+    if newest is None:
         raise BackupError(f"no stamped backup in {directory}; no backup has been taken there")
+    instant = _archive_stamp_instant(newest.name)
+    if instant is None:
+        raise BackupError(f"no stamped backup in {directory}; no backup has been taken there")
+    seconds, remainder = divmod(clock.wall_time(), 1.0)
+    now_ns = int(seconds) * 1_000_000_000 + int(remainder * 1_000_000_000)
+    delta = instant - _EPOCH
+    instant_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
+    age = max(0.0, (now_ns - instant_ns) / 3_600_000_000_000)
     if age > max_age_hours:
         raise BackupError(
             f"newest backup in {directory} is {age:.1f}h old, past the "
@@ -1305,7 +1352,6 @@ def check_backup_freshness(directory: Path, *, max_age_hours: float = BACKUP_OVE
     # Age alone is not freshness: a corrupt or truncated newest archive is the
     # backup that will fail the restore, and it must fail this monitor too.
     # The check that makes a backup a backup is reading it back.
-    newest = _newest_stamped_archive(directory)
     if newest is not None:
         try:
             verify_backup(newest)
