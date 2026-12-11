@@ -982,11 +982,18 @@ class TestDataEntryPublication:
         ]
         for thread in threads:
             thread.start()
+        # Bounded joins: an unbounded join here hangs the suite to the CI
+        # timeout instead of failing this test, and a reader that never
+        # observed `stop` would be scored only by that timeout.  The
+        # writer join is checked before `stop` is set so a hung writer
+        # fails here rather than leaving readers parked.
         for thread in threads[readers:]:
-            thread.join()
+            thread.join(timeout=30)
+            assert not thread.is_alive(), "a cache writer never finished"
         stop.set()
         for thread in threads[:readers]:
-            thread.join()
+            thread.join(timeout=30)
+            assert not thread.is_alive(), "a cache reader never finished"
         assert not errors, errors
 
     def test_duplicate_insert_keeps_the_first_variant(self) -> None:
@@ -1632,6 +1639,56 @@ class TestRefusalWriteIsBounded:
         assert seen["timeout"] == devserver._REFUSAL_SEND_TIMEOUT_SECONDS
         assert seen["sent"].startswith(b"HTTP/1.1 503 Service Unavailable")
         assert seen["down"] is True
+
+
+class TestCountlessMemoWarning:
+    """A memo replaced by a plain callable must not read as zero traffic.
+
+    ``get_disassembly`` counts hit/miss from ``lru_cache.cache_info``.  A
+    harness that swaps in a callable without it makes every verdict
+    unattributable; the code warns once that the counter decides nothing.
+    The warning is once per cache-clear epoch, not once per process: a
+    clear (the rebuild broadcast path) re-arms it, so a second such swap
+    after a clear warns again instead of the health snapshot reading as
+    zero disassembly traffic for the rest of the process.  The planted
+    fault is the missing warning on the second epoch: resetting the flag
+    only at first-call time (never in ``clear_disassembly_cache``) fails
+    the second assertion, which is what keeps the silence from passing.
+    """
+
+    def test_the_warning_refires_after_a_clear(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from recoverage import disasm
+
+        def plain(
+            va: int, size: int, file_offset: int, target: str, stamp: object, data: object = None
+        ) -> str:
+            return "  (no instructions)"
+
+        # The plain callable gains a no-op cache_clear so the real
+        # clear_disassembly_cache (the epoch boundary) runs end to end.
+        plain.cache_clear = lambda: None  # type: ignore[attr-defined]
+        monkeypatch.setattr(disasm, "_disassemble_loaded", plain)
+        monkeypatch.setattr(disasm, "_countless_memo_warned", False)
+        try:
+            with caplog.at_level("WARNING", logger="recoverage"):
+                disasm._counted_disassemble(
+                    0x1000, 1, 0, "T", None, b"MZ", disasm._disassembly_generation()
+                )
+            assert any("cache_info" in r.message for r in caplog.records), caplog.records
+            caplog.clear()
+            disasm.clear_disassembly_cache()
+            with caplog.at_level("WARNING", logger="recoverage"):
+                disasm._counted_disassemble(
+                    0x1000, 1, 0, "T", None, b"MZ", disasm._disassembly_generation()
+                )
+            assert any("cache_info" in r.message for r in caplog.records), (
+                "second epoch after a clear stayed silent"
+            )
+        finally:
+            with disasm._countless_memo_lock:
+                disasm._countless_memo_warned = False
 
 
 class TestLoadedDataWrappers:

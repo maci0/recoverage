@@ -653,9 +653,16 @@ def clear_disassembly_cache() -> None:
     again itself, which is the path that closes the window anyway. Holding the
     lock across the lru sweep would only make every other build wait for it.
     """
-    global _DISASSEMBLY_GENERATION
+    global _DISASSEMBLY_GENERATION, _countless_memo_warned
     with _GENERATION_LOCK:
         _DISASSEMBLY_GENERATION += 1
+    # A clear ends the epoch a countless fallback could hide behind: the
+    # warning is once-per-epoch, not once-per-process, so a harness that
+    # swaps in a plain callable after a clear warns again rather than
+    # reading as zero traffic forever.  Taking `_countless_memo_lock` here
+    # keeps the reset from racing a concurrent first caller.
+    with _countless_memo_lock:
+        _countless_memo_warned = False
     # The memoized widths with it: a rebuild is exactly when the binary's
     # architecture can have changed, and the width is read off the SAME file
     # the memoized disassembly was decoded from.  The stamp keying them would
