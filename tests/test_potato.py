@@ -1145,6 +1145,128 @@ def _dashboard_docs(workdir: Path, cases: list[dict[str, Any]]) -> list[str | No
     return parsed
 
 
+_COVERAGE_PANEL_TSX = (
+    Path(__file__).resolve().parent.parent / "web" / "app" / "components" / "CoveragePanel.tsx"
+)
+
+
+def test_spa_status_ink_memo_matches_the_direct_fold(tmp_path: Path) -> None:
+    """``statusInk``'s memo and fold give the direct lookup's answer on every lane.
+
+    ``CoveragePanel.tsx`` folds each distinct status spelling once into
+    ``STATUS_INK_MEMO`` (bounded at 64 entries) and otherwise recomputes
+    ``STATUS_INK.get(status.toUpperCase())``. The only executed proof before
+    this driver was one canonical spelling (``NEAR_MATCHING``) through the
+    panel: a memo keyed on the raw spelling but read back folded, a bound
+    that evicted a live verdict, or a fallback that named a verdict colour
+    for an unknown status all passed it while painting the wrong ink beside
+    the same status word. This driver runs the shipped ``FunctionMeta`` for
+    every verdict spelling in the lowercase and canonical forms, repeats
+    each one so the second render is a memo hit, and drives more than 64
+    distinct unknown spellings first so the bound's recompute arm is the
+    path under test for the verdict lanes that follow. A short run (fewer
+    chip rows than cases) is refused whole, like the sibling harnesses.
+    """
+    bun = shutil.which("bun")
+    if bun is None:
+        skip_or_fail_without_bun()
+    verdicts = {
+        "EXACT": "text-st-exact",
+        "VERIFIED": "text-st-exact",
+        "RELOC": "text-st-reloc",
+        "PROVEN": "text-st-proven",
+        "NEAR": "text-st-near",
+        "NEAR_MATCH": "text-st-near",
+        "NEAR_MATCHING": "text-st-near",
+        "MATCHING": "text-st-near",
+        "SIZE_MISMATCH": "text-st-fail",
+        "STUB": "text-st-stub",
+        "LIBRARY": "text-st-library",
+        "COMPILE_ERROR": "text-st-fail",
+        "EXTRACT_ERROR": "text-st-fail",
+    }
+    cases: list[tuple[str, str]] = []
+    for spelling, ink in verdicts.items():
+        cases.append((spelling, ink))
+        cases.append((spelling.lower(), ink))
+        cases.append((spelling.capitalize(), ink))
+    # Unknown spellings take the muted fallback on both the memo miss and
+    # the memo hit; 70 of them also saturate the 64-entry bound.
+    cases.extend((f"BOGUS_{index}", "text-text-muted") for index in range(70))
+    cases.append(("bogus_0", "text-text-muted"))
+    driver = (
+        "const { FunctionMeta } = await import("
+        + json.dumps(_COVERAGE_PANEL_TSX.resolve().as_uri())
+        + ");\n"
+        + "const cases = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+        + "function chipFor(status) {\n"
+        + "  const fn = { name: 'f', va: 4096, vaStart: '0x1000', size: 16, fileOffset: 0,"
+        + " status, isGlobal: false, files: [], owners: [], referenced_in: [], declared_in: [],"
+        + " sha256: null, symbol: null, ghidra_name: null, list_name: null, module: null,"
+        + " cflags: null, markerType: null, blocker: null, blockerDelta: null,"
+        + " size_reason: null, updated_by: null, updated_at: null, similarity: null,"
+        + " is_thunk: 0, is_export: 0, last_verify: null };\n"
+        + "  const found = [];\n"
+        + "  const walk = (node) => {\n"
+        + "    if (Array.isArray(node)) node.forEach(walk);\n"
+        + "    else if (node !== null && typeof node === 'object' && 'props' in node) {\n"
+        + "      if (node.props.children === status) found.push(node.props.className);\n"
+        + "      walk(node.props.children);\n"
+        + "    }\n"
+        + "  };\n"
+        + "  walk(FunctionMeta({ fn, target: 'T', docs: null, onJumpToAddress: () => {} }));\n"
+        + "  return found;\n"
+        + "}\n"
+        + "const out = [];\n"
+        + "for (const c of cases) {\n"
+        + "  const first = chipFor(c);\n"
+        + "  const second = chipFor(c);\n"
+        + "  out.push([first, second]);\n"
+        + "}\n"
+        + "console.log(JSON.stringify(out));\n"
+    )
+    program = tmp_path / "statusink.ts"
+    program.write_text(driver, encoding="utf-8")
+    payload = tmp_path / "statusink.json"
+    payload.write_text(json.dumps([case for case, _ink in cases]), encoding="utf-8")
+    proc = subprocess.run(
+        [
+            bun,
+            "run",
+            "--tsconfig-override",
+            str(Path(__file__).resolve().parent.parent / "web" / "tsconfig.json"),
+            str(program),
+            str(payload),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    rendered = json.loads(proc.stdout)
+    assert isinstance(rendered, list)
+    assert len(rendered) == len(cases), (
+        f"statusInk harness printed {len(rendered)} rows for {len(cases)} cases"
+    )
+    for (status, want_ink), (first, second) in zip(cases, rendered, strict=True):
+        assert first == second, (
+            f"statusInk({status!r}) changed between miss and hit: {first!r} != {second!r}"
+        )
+        assert len(first) == 1, f"statusInk({status!r}) chip rows {first!r}"
+        assert want_ink in first[0].split(), (
+            f"statusInk({status!r}) = {first[0]!r}, want {want_ink}"
+        )
+        # Exactly one verdict/muted ink per chip: a second ink token would
+        # let stylesheet order, not the table, pick the colour.
+        inks = [
+            token
+            for token in first[0].split()
+            if token.startswith("text-st-") or token == "text-text-muted"
+        ]
+        assert inks == [want_ink], f"statusInk({status!r}) inks {inks!r}, want [{want_ink!r}]"
+
+
 @pytest.mark.parametrize(
     ("backend", "registry"),
     [("toml", "src/rebrew-functions.toml"), ("sqlite", "rebrew-metadata.sqlite3")],
