@@ -1885,6 +1885,37 @@ _SECTION_DATA_CACHE_LOCK = threading.Lock()
 _SECTION_DATA_CACHE_MAX = 4
 
 
+def _copy_section_data(
+    cached: tuple[dict[str, dict[str, Any]], dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """A caller-owned copy of a memoized ``(sections, data)`` pair.
+
+    The descriptors are copied with their ``summary`` and ``cells`` arms,
+    and the metadata blob with its own dict arms (``summary``, ``paths``,
+    ``function_stats``), so no assignment a caller makes reaches the
+    filed objects.  Values below that depth (a summary's own lists) stay
+    shared: no reader writes there, and copying them would re-pay the
+    thaw the memo exists to skip.
+    """
+    sections, data = cached
+    copied_sections = {
+        name: {
+            **descriptor,
+            "cells": list(descriptor.get("cells") or ()),
+            **(
+                {"summary": dict(descriptor["summary"])}
+                if isinstance(descriptor.get("summary"), dict)
+                else {}
+            ),
+        }
+        for name, descriptor in sections.items()
+    }
+    copied_data = {
+        key: (dict(value) if isinstance(value, dict) else value) for key, value in data.items()
+    }
+    return copied_sections, copied_data
+
+
 def _load_section_data(
     coverage: CoverageSnapshot,
     *,
@@ -1911,7 +1942,13 @@ def _load_section_data(
             if cached is not None:
                 _touch(_SECTION_DATA_CACHE, key)
         if cached is not None:
-            return cached
+            # The memo's objects are shared across request threads, so a
+            # caller mutating its result would corrupt every later render
+            # (and race a concurrent reader).  Hand out copies: the
+            # descriptors and their summaries are per-section small, and
+            # the metadata blob's mutable arms are copied one level down,
+            # which is as deep as any reader reaches.
+            return _copy_section_data(cached)
 
     data: dict[str, Any] = load_metadata(coverage)
 
@@ -1947,6 +1984,8 @@ def _load_section_data(
         with _SECTION_DATA_CACHE_LOCK:
             _evict_oldest(_SECTION_DATA_CACHE, _SECTION_DATA_CACHE_MAX)
             _SECTION_DATA_CACHE[key] = (sections, data)
+        # Published: the caller gets its own copy, not the filed objects.
+        return _copy_section_data((sections, data))
     return sections, data
 
 
@@ -2089,7 +2128,14 @@ def _load_grid_cells(
             if cached is not None:
                 _touch(_GRID_CACHE, key)
         if cached is not None:
-            return cached[0], cached[1], cached[2]
+            # Caller-owned copies (see _copy_section_data's rationale):
+            # the filed lists and cell dicts must not be reachable for
+            # mutation by any one render.
+            return (
+                [dict(cell) for cell in cached[0]],
+                [dict(cell) for cell in cached[1]],
+                cached[2],
+            )
 
     # An unknown or cell-less section has no cells and the grid renders empty.
     # The join is on section_key (NFC) on both sides, like the API's
@@ -2117,6 +2163,8 @@ def _load_grid_cells(
         with _GRID_CACHE_LOCK:
             _evict_oldest(_GRID_CACHE, _GRID_CACHE_MAX)
             _GRID_CACHE[key] = (cells, merged, key)
+        # Published: hand out copies, not the filed lists (see the hit arm).
+        return [dict(cell) for cell in cells], [dict(cell) for cell in merged], key
     return cells, merged, key
 
 
@@ -2202,7 +2250,7 @@ def _section_stats_cached(
             if cached is not None:
                 _touch(_POTATO_STATS_CACHE, key)
         if cached is not None:
-            return cached
+            return {name: dict(row) for name, row in cached.items()}
     stats = _compute_section_stats(coverage, sections, data)
     # Same watermark re-check as _load_grid_cells, over the same token: a
     # rebuild that committed after this render pinned its read snapshot must
@@ -2211,6 +2259,7 @@ def _section_stats_cached(
         with _POTATO_STATS_CACHE_LOCK:
             _evict_oldest(_POTATO_STATS_CACHE, _POTATO_STATS_CACHE_MAX)
             _POTATO_STATS_CACHE[key] = stats
+        return {name: dict(row) for name, row in stats.items()}
     return stats
 
 
