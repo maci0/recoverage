@@ -59,7 +59,12 @@ def test_an_unread_body_cannot_become_another_request(chunked: bool) -> None:
         server_class=devserver._ThreadingWSGIServer,
         handler_class=devserver._KeepAliveRequestHandler,
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # poll_interval=0.01, not serve_forever()'s 0.5s default: shutdown()
+    # only wakes the accept loop on its next poll, so every test server
+    # here paid up to 0.5s of pure poll quantisation in teardown (five
+    # deadline tests measured 0.50-0.55s for a sub-millisecond wait).
+    # The loop is test-local, so tightening it changes no production path.
+    thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True)
     thread.start()
     inner = b"GET /body-is-not-a-request HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
     if chunked:
@@ -106,7 +111,7 @@ def test_unframed_http_request_exposes_an_empty_body(monkeypatch: pytest.MonkeyP
         server_class=devserver._ThreadingWSGIServer,
         handler_class=devserver._KeepAliveRequestHandler,
     )
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread = threading.Thread(target=lambda: server.serve_forever(poll_interval=0.01), daemon=True)
     thread.start()
     connection = http.client.HTTPConnection(*server.server_address, timeout=5)
     try:
@@ -1133,7 +1138,9 @@ class TestClientConnectionDeadline:
 
         monkeypatch.setattr(server, "process_request_thread", recording_request_thread)
         port = server.server_address[1]
-        accept_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        accept_thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.01), daemon=True
+        )
         accept_thread.start()
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=5):
@@ -1195,7 +1202,9 @@ class TestClientConnectionDeadline:
             handler_class=devserver._QuietTimeoutRequestHandler,
         )
         server.block_on_close = False
-        accept_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        accept_thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.01), daemon=True
+        )
         accept_thread.start()
         try:
             conn = socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=30)
@@ -1283,7 +1292,9 @@ class TestClientConnectionDeadline:
             handler_class=devserver._QuietTimeoutRequestHandler,
         )
         server.block_on_close = False
-        accept_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        accept_thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.01), daemon=True
+        )
         accept_thread.start()
         port = server.server_address[1]
         # Well under both caps, so the burst is admitted rather than refused.
@@ -1372,7 +1383,9 @@ class TestClientConnectionDeadline:
         )
         server.block_on_close = False
         port = server.server_address[1]
-        accept_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        accept_thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.01), daemon=True
+        )
         accept_thread.start()
         held: list[socket.socket] = []
         try:
@@ -1436,7 +1449,9 @@ class TestClientConnectionDeadline:
         )
         server.block_on_close = False
         port = server.server_address[1]
-        accept_thread = threading.Thread(target=server.serve_forever, daemon=True)
+        accept_thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.01), daemon=True
+        )
         accept_thread.start()
         try:
             with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:

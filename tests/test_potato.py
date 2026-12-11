@@ -761,6 +761,15 @@ def test_the_spa_percent_lanes_match_the_python_scalar(tmp_path: Path) -> None:
         + json.dumps(_FORMAT_TS.resolve().as_uri())
         + ";\n"
         "const values = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+        # The non-finite lanes ride in this same process: JSON cannot spell
+        # NaN/Infinity, so they were a second `bun run` of the same module
+        # per test (a process spawn + module resolve to check three values).
+        # Failing there exits non-zero, which the caller asserts below.
+        "for (const v of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {\n"
+        "  if (percent1(v, 'en-US') !== '0.0') process.exit(1);\n"
+        "  if (percentLabel(v, 'en-US').replace(/[\\u2068\\u2069]/g, '') !== '0.0%')\n"
+        "    process.exit(1);\n"
+        "}\n"
         "console.log(JSON.stringify(values.map((v) => [\n"
         "  percent1(v, 'en-US'),\n"
         "  percentLabel(v, 'en-US').replace(/[\\u2068\\u2069]/g, ''),\n"
@@ -785,29 +794,9 @@ def test_the_spa_percent_lanes_match_the_python_scalar(tmp_path: Path) -> None:
         want = f"{pct_1dp(value):,.1f}"
         assert got1 == want, f"percent1({value!r}) = {got1!r}, scalar {want!r}"
         assert gotlabel == want + "%", f"percentLabel({value!r}) = {gotlabel!r}"
-    # The rare lanes the JSON batch cannot spell: non-finite figures clamp
-    # to the scalar's zero on both surfaces, never an infinity glyph.
-    special = (
-        "import { percent1, percentLabel } from "
-        + json.dumps(_FORMAT_TS.resolve().as_uri())
-        + ";\n"
-        "for (const v of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {\n"
-        "  if (percent1(v, 'en-US') !== '0.0') process.exit(1);\n"
-        "  if (percentLabel(v, 'en-US').replace(/[\\u2068\\u2069]/g, '') !== '0.0%')\n"
-        "    process.exit(1);\n"
-        "}\n"
-        "console.log('ok');\n"
-    )
-    special_program = tmp_path / "pctspecial.ts"
-    special_program.write_text(special, encoding="utf-8")
-    proc = subprocess.run(
-        [bun, "run", str(special_program)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
-    assert proc.returncode == 0, f"percent special lanes failed: {proc.stdout} {proc.stderr}"
+    # The non-finite lanes the JSON batch cannot spell ran inside the bun
+    # process above (a non-zero exit there fails the returncode assert);
+    # their scalar twins are pinned here.
     assert pct_1dp(math.nan) == 0.0
     assert pct_1dp(math.inf) == 0.0
 
