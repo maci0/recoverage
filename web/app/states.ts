@@ -215,9 +215,11 @@ function dimCauseKey(filtering: boolean, searching: boolean): keyof typeof DIM_C
  * through `count` and `plural` like every other number on the page.
  *
  * `groundLit` is how many of the `lit` blocks are undocumented ground, which a
- * status filter never dims (`survivesFilter`). Under a filter alone those
- * blocks are lit without matching it, so a section holding none of the chosen
- * states read "Showing 268 of 821 blocks" beside a pill that counted 0. */
+ * status filter never dims (`survivesFilter`). Under a filter those blocks are
+ * lit without matching it — under a search too, where a lit ground block
+ * matched the search rather than the filter — so a section holding none of
+ * the chosen states read "Showing 268 of 821 blocks" beside a pill that
+ * counted 0. */
 export function dimSummary(
   lit: number,
   total: number,
@@ -234,7 +236,7 @@ export function dimSummary(
   if (lit === 0) {
     return `${shown} Every block here is dimmed; ${cause[1]} to see them again.`;
   }
-  const exempt = filters.size > 0 && !searching ? groundLit : 0;
+  const exempt = filters.size > 0 ? groundLit : 0;
   if (exempt === 0) {
     return shown;
   }
