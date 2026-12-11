@@ -65,6 +65,7 @@ from conftest import (
     decode_body,
     get_first_target,
     path_the_filesystem_holds,
+    pe_image,
     require_target,
     security_policy,
     wsgi_get,
@@ -483,35 +484,19 @@ class TestRegenOriginValidation:
             "::ffff:192.168.1.100",  # mapped EXTERNAL peer must stay rejected
             "::ffff:c0a8:164",  # same address in hex spelling — classify by value
             "not-an-ip",  # unparseable: reject, never crash
-        ],
-    )
-    def test_ipv4_mapped_and_garbage_non_loopback_rejected(self, remote_addr: str) -> None:
-        status, headers, body = wsgi_request("POST", "/api/regen", remote_addr=remote_addr)
-        assert status.startswith("403")
-        data = json.loads(decode_body(body, headers))
-        # The peer arm, not an Origin arm: no Origin is sent here, so a guard
-        # that refused on the later arms (or crashed on the garbage spelling)
-        # would still answer 403 and pass a status-only check.
-        assert data["error"] == "Forbidden: localhost only"
-        assert remote_addr in data["detail"]
-
-    @pytest.mark.parametrize(
-        "remote_addr",
-        [
             "10.0.0.1",
             "192.168.1.1",
             "0.0.0.0",
-            "127.0.0.2",
+            "127.0.0.2",  # sharp case: a "127." prefix check would admit it
         ],
     )
     def test_non_loopback_remote_addrs_rejected(self, remote_addr: str) -> None:
+        # The peer arm, not an Origin arm: no Origin is sent here, so a guard
+        # that refused on the later arms (or crashed on the garbage spelling)
+        # would still answer 403 and pass a status-only check.
         status, headers, body = wsgi_request("POST", "/api/regen", remote_addr=remote_addr)
         assert status.startswith("403")
         data = json.loads(decode_body(body, headers))
-        # The peer arm, not an Origin arm (none is sent): a guard that let
-        # the peer through but refused downstream would still answer 403.
-        # 127.0.0.2 is the sharp case: a prefix check on "127." admits it as
-        # loopback, and only the peer arm's classification refuses it.
         assert data["error"] == "Forbidden: localhost only"
         assert remote_addr in data["detail"]
 
@@ -6836,13 +6821,7 @@ class TestImageWidthIsReadFromTheContainerHeader:
     the host's byte order.
     """
 
-    @staticmethod
-    def _pe(machine: int) -> bytes:
-        head = bytearray(b"MZ" + bytes(0x3A))
-        head[0x3C:0x40] = (0x80).to_bytes(4, "little")
-        head += bytes(0x80 - len(head))
-        head += b"PE\x00\x00" + machine.to_bytes(2, "little")
-        return bytes(head)
+    _pe = staticmethod(pe_image)
 
     @staticmethod
     def _elf(machine: int) -> bytes:

@@ -119,7 +119,7 @@ _CACHED_ROOT: tuple[str, Path, str, int, int, int, int] | None = None
 #: that reader name one answer and one error wording.  A monkeypatched
 #: ``snapshot_override`` is not the seam this memo reads, so a test that
 #: stubs it (rather than the environment) must clear this cache too.
-_CACHED_OVERRIDE: tuple[str, Path, Path] | None = None
+_CACHED_OVERRIDE: tuple[str | None, Path, Path] | None = None
 
 
 def coverage_source() -> Path:

@@ -2477,11 +2477,6 @@ def _decimal_parts_to_float(whole: str, frac: str) -> float:
     return float(f"{stripped_whole}.{zeros}{head}{tail}")
 
 
-def _fraction_is_nonzero(frac: str) -> bool:
-    """Whether the fraction digits *frac* spell a value above zero."""
-    return any(digit != "0" for digit in frac)
-
-
 def _checked_max_age_hours(value: str, json_output: bool) -> float:
     """*value* as a backup overdue bound in hours, or exit 2 through ``_fail``.
 
@@ -2553,7 +2548,7 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
             # 40-digit whole part overflowed to 1e40 instead of missing the
             # 0..100 range check as a clean usage error.
             whole_int = parse_ascii_int(whole)
-            frac_nonzero = _fraction_is_nonzero(frac)
+            frac_nonzero = any(digit != "0" for digit in frac)
             # Range-check on the digit runs before converting to float:
             # ``100.0000000000000000001`` (>100, a usage error) rounds to
             # exactly ``100.0`` in binary floating point, so a float-only

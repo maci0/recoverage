@@ -357,3 +357,12 @@ def path_the_filesystem_holds(parent: Path, name: str | bytes) -> Path | None:
         return None
     path.unlink()
     return path
+
+
+def pe_image(machine: int) -> bytes:
+    """A minimal PE header declaring *machine* at the standard offsets."""
+    head = bytearray(b"MZ" + bytes(58))
+    head[60:64] = (128).to_bytes(4, "little")
+    head += bytes(128 - len(head))
+    head += b"PE\x00\x00" + machine.to_bytes(2, "little")
+    return bytes(head)

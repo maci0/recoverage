@@ -424,25 +424,14 @@ class TestSleepAndTimerFiniteBounds:
         assert clock.sleep(0.05) is None
         assert calls == [0.05], calls
 
-    @pytest.mark.parametrize("interval", [-1.0, float("nan"), float("inf")])
-    def test_a_non_finite_interval_fires_at_once(self, interval: float) -> None:
-        fired: list[str] = []
-        timer = clock.Timer(interval, lambda: fired.append("fired"))
-        timer.start()
-        timer.join(5)
-        assert not timer.is_alive(), "timer did not finish after its wait"
-        assert fired == ["fired"]
+    @pytest.mark.parametrize("interval", [-1.0, float("nan"), float("inf"), "soon", None, object()])
+    def test_a_bad_interval_fires_at_once(self, interval: Any) -> None:
+        """Non-finite and non-numeric intervals both fire at once.
 
-    @pytest.mark.parametrize("interval", ["soon", None, object()])
-    def test_a_non_numeric_interval_fires_instead_of_killing_the_thread(
-        self, interval: Any
-    ) -> None:
-        """``float(interval)`` raised ``TypeError``/``ValueError`` out of ``run``.
-
-        Only ``OverflowError`` was collapsed, so a non-numeric interval
-        died with an uncaught ``Exception in thread`` and the callback
-        never fired — the same lost-callback fault the non-finite arms
-        above fixed, through the arm they missed.
+        Non-finite values used to die with an uncaught ``OverflowError``
+        in the timer thread; non-numeric ones died the same way through
+        ``float(interval)`` — the same lost callback, through the arm
+        the non-finite fix missed.
         """
         fired: list[str] = []
         timer = clock.Timer(interval, lambda: fired.append("fired"))

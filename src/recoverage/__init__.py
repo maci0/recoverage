@@ -105,57 +105,26 @@ def __getattr__(name: str) -> object:
     gate reads that figure), and ``dir()`` above already
     promises these names as ordinary module members.
     """
-    resolved: object
-    if name == "RecoError":
-        from recoverage.config import RecoError
-
-        resolved = RecoError
-    elif name == "ConfigError":
-        from recoverage.config import ConfigError
-
-        resolved = ConfigError
-    elif name == "BackupError":
-        from recoverage.backup import BackupError
-
-        resolved = BackupError
-    elif name == "CapstoneUnavailableError":
-        from recoverage.disasm import CapstoneUnavailableError
-
-        resolved = CapstoneUnavailableError
-    elif name == "MissingAssetError":
-        from recoverage.ui import MissingAssetError
-
-        resolved = MissingAssetError
-    elif name == "OpsError":
-        from recoverage.ops import OpsError
-
-        resolved = OpsError
-    elif name == "RegenBusyError":
-        from recoverage.regen import RegenBusyError
-
-        resolved = RegenBusyError
-    elif name == "RegenError":
-        from recoverage.regen import RegenError
-
-        resolved = RegenError
-    elif name == "RequestBodyError":
-        from recoverage.server import RequestBodyError
-
-        resolved = RequestBodyError
-    elif name == "LOOPBACK_HOSTS":
-        from recoverage.server import LOOPBACK_HOSTS
-
-        resolved = LOOPBACK_HOSTS
-    elif name == "configure_security":
-        from recoverage.server import configure_security
-
-        resolved = configure_security
-    elif name == "app":
-        from recoverage.webapp import app
-
-        resolved = app
-    else:
+    origins = {
+        "RecoError": "recoverage.config",
+        "ConfigError": "recoverage.config",
+        "BackupError": "recoverage.backup",
+        "CapstoneUnavailableError": "recoverage.disasm",
+        "MissingAssetError": "recoverage.ui",
+        "OpsError": "recoverage.ops",
+        "RegenBusyError": "recoverage.regen",
+        "RegenError": "recoverage.regen",
+        "RequestBodyError": "recoverage.server",
+        "LOOPBACK_HOSTS": "recoverage.server",
+        "configure_security": "recoverage.server",
+        "app": "recoverage.webapp",
+    }
+    module_name = origins.get(name)
+    if module_name is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+
+    resolved: object = getattr(import_module(module_name), name)
     # One dict operation publishes the name, so two threads racing a
     # first access converge on the first published object instead of
     # each returning its own import result while the last store wins

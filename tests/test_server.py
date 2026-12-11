@@ -61,6 +61,7 @@ from conftest import (
     SYNTHETIC_DB_DIR,
     WSGI_PEER,
     path_the_filesystem_holds,
+    pe_image,
     security_policy,
 )
 from coverage_fixture import (
@@ -3705,17 +3706,10 @@ class TestGetDisassemblyNoNegativeCache:
         """
         import recoverage.disasm as disasm
 
-        def pe(machine: int) -> bytes:
-            head = bytearray(b"MZ" + bytes(0x3A))
-            head[0x3C:0x40] = (0x80).to_bytes(4, "little")
-            head += bytes(0x80 - len(head))
-            head += b"PE\x00\x00" + machine.to_bytes(2, "little")
-            return bytes(head)
-
         disasm.clear_width_cache()
         try:
-            assert disasm._target_width_bits(pe(0x014C)) == 32
-            assert disasm._target_width_bits(pe(0x8664)) == 64
+            assert disasm._target_width_bits(pe_image(0x014C)) == 32
+            assert disasm._target_width_bits(pe_image(0x8664)) == 64
         finally:
             disasm.clear_width_cache()
 

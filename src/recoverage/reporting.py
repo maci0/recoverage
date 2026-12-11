@@ -757,18 +757,6 @@ def _coverage_meets(covered: int, total: int, min_coverage: float) -> bool:
     return _meets_threshold(covered, total, _threshold_rational(min_coverage))
 
 
-def _shown_pct(covered: int, total: int) -> float:
-    """The floored-to-2dp percent *covered* of *total* for a verdict line.
-
-    The exact integer fold :func:`coverage_pct` takes, so the figure a
-    verdict quotes is the figure ``/stats`` serves for the same counts:
-    ``floor_pct(covered/total*100, 100, 2)`` read 29 of 100 as 28.99%
-    (``29/100*100`` undershoots in binary float) beside a dashboard
-    showing 29.0%, and decided the wide-int overflow arm by hand.
-    """
-    return coverage_pct(covered, total)
-
-
 def section_verdict(
     untracked: bool,
     section_requested: bool,
@@ -825,8 +813,8 @@ def section_verdict(
     # the value is floored, so 99.9997% cannot be quoted as 100.00% beside a
     # FAIL verdict that just compared it against 100.00%.  The decided
     # comparison and the quoted figure are the one function of the counts
-    # (_coverage_meets, _shown_pct).
-    shown = _shown_pct(covered, total)
+    # (_coverage_meets, coverage_pct).
+    shown = coverage_pct(covered, total)
     if _threshold_ready:
         meets = _meets_threshold(covered, total, _threshold)
     else:
@@ -970,7 +958,7 @@ def gate(
             if not untracked:
                 compared += 1
             # The verdict compares and quotes from the counts in integers
-            # (_meets_threshold, _shown_pct), so this loop computes no
+            # (_meets_threshold, coverage_pct), so this loop computes no
             # ``covered / total_bytes * 100`` per section — a division
             # whose only readers were an OverflowError fallback for
             # counts wider than a float.
