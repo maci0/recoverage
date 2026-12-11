@@ -4910,6 +4910,9 @@ class TestHexAddr:
         )
 
 
+_WEB_CACHE: dict[str, str] = {}
+
+
 def _web(relative: str) -> str:
     """One frontend source file, as written.
 
@@ -4917,8 +4920,17 @@ def _web(relative: str) -> str:
     the contracts below are pinned against the sources the bundle is built from
     rather than against minified output.  Behaviour a browser can observe has
     moved to `tests/test_playwright.py`, which drives the served page.
+
+    Memoized per path: ~160 callers re-read the same sources (``format.ts``
+    alone is 64 KiB and is read by dozens of guards), and no test writes
+    under ``WEB_APP`` at runtime, so the second read of a file in one
+    process can only race a source edit that no running test observes.
     """
-    return (WEB_APP / relative).read_text(encoding="utf-8")
+    cached = _WEB_CACHE.get(relative)
+    if cached is None:
+        cached = (WEB_APP / relative).read_text(encoding="utf-8")
+        _WEB_CACHE[relative] = cached
+    return cached
 
 
 def _packed_slots() -> dict[str, int]:

@@ -174,14 +174,16 @@ _STATE: _State | None = None
 #: which every live request makes.  The value is the refusal reason, or
 #: ``None`` for a clean snapshot.  One slot's worth of entries in practice
 #: (the current view's targets), never a walk of history.
-#: ``_LIVE_CHECKED_MAX`` is the hard ceiling beside that liveness sweep:
-#: an id the current view still holds is never evicted (its verdict is
-#: still the answer), so the sweep alone bounds the common case and this
-#: constant only stops a sequence of views each holding more targets
-#: than the cap from accumulating every checked id without an
-#: intervening prune -- past the cap the oldest checked entry is
+#: ``_LIVE_CHECKED_MAX`` is the hard ceiling beside that liveness sweep,
+#: set above any one view's target count it must hold whole: the sweep
+#: alone bounds the common case (it drops every id the current view no
+#: longer holds), and this constant only stops a sequence of views from
+#: accumulating checked ids without an intervening prune.  A cap at or
+#: below one view's target count evicted entries that view still holds,
+#: so the next call re-paid the cell walk for the evicted tail on every
+#: request.  Past the cap the
 #: dropped and its snapshot simply revalidates on its next appearance.
-_LIVE_CHECKED_MAX = 64
+_LIVE_CHECKED_MAX = 4096
 _LIVE_CHECKED: dict[int, str | None] = {}
 #: Serializes every read and write of :data:`_LIVE_CHECKED`.  The memo is
 #: swept (stale ids deleted, oldest evicted past the cap) and then read back
@@ -307,16 +309,32 @@ def _stat_key(db_dir: Path) -> tuple[_StatKey, ...]:
     siblings, which keep serving.  The sentinel carries no errno text: the
     key is computed per request, and the reason is re-read once, at rebuild.
     """
+    # Names come from ``scandir`` (no ``Path`` construction per entry, the
+    # cost ``_prune`` already avoids on the cache directory), but the stat
+    # itself stays ``Path.stat``: the cannot-stat sentinel above is pinned
+    # by a fault-injection test that refuses ``coverage-GAME.toml`` at
+    # ``Path.stat``, and ``entry.stat()`` would walk past that seam and
+    # serve a file the contract says must read unreadable.  A directory
+    # that cannot be listed yields no entries here exactly as an empty
+    # glob did.
     entries: list[_StatKey] = []
-    for path in db_dir.glob(COVERAGE_GLOB):
-        try:
-            st = path.stat()
-        except FileNotFoundError:
-            continue
-        except OSError:
-            entries.append((path.name, -1, -1, -1, -1))
-            continue
-        entries.append((path.name, st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns))
+    try:
+        scan = os.scandir(db_dir)
+    except OSError:
+        return ()
+    with scan:
+        for entry in scan:
+            name = entry.name
+            if not (name.startswith(_PREFIX) and name.endswith(_SUFFIX)):
+                continue
+            try:
+                st = (db_dir / name).stat()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                entries.append((name, -1, -1, -1, -1))
+                continue
+            entries.append((name, st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns))
     entries.sort()
     return tuple(entries)
 
