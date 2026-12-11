@@ -127,6 +127,33 @@ export function useCoverage(target: string, section: string): Coverage {
     async (name: string, signal: AbortSignal): Promise<void> => {
       const token = reloadTokenRef.current;
       const key = requestKey(target, name, token);
+      // The main load and ensureCells ask for the same `/data` row. Register
+      // this load as the section's in-flight claim (when the caller did not
+      // already register one for us) so a tab switch landing while it is on
+      // the wire joins it instead of issuing a second, identical request
+      // whose index flag is decided before either reply lands. Only a claim
+      // this load installed is cleared here; ensureCells' own claim is
+      // cleared in its finally.
+      // The map holds AbortControllers (reload and the target switch abort
+      // through it); this load's signal is not one, so wrap it: the wrapper
+      // is aborted exactly when the caller's signal aborts. The finally
+      // identifies the claim by identity and always releases it, aborted or
+      // not: a claim left behind by an aborted load would make ensureCells
+      // join a dead request and never fetch the section again.
+      let wrapper: AbortController | null = null;
+      let onAbort: (() => void) | null = null;
+      if (name !== "" && !inflight.current.has(name)) {
+        wrapper = new AbortController();
+        onAbort = (): void => {
+          wrapper?.abort();
+        };
+        if (signal.aborted) {
+          wrapper.abort();
+        } else {
+          signal.addEventListener("abort", onAbort, { once: true });
+        }
+        inflight.current.set(name, wrapper);
+      }
       try {
         const payload = await fetchData(target, name, signal, !indexIsCurrent(target));
         if (!signal.aborted && token === reloadTokenRef.current) {
@@ -138,6 +165,12 @@ export function useCoverage(target: string, section: string): Coverage {
           setLoadError(errorMessage(error));
         }
       } finally {
+        if (onAbort !== null) {
+          signal.removeEventListener("abort", onAbort);
+        }
+        if (wrapper !== null && inflight.current.get(name) === wrapper) {
+          inflight.current.delete(name);
+        }
         if (!signal.aborted && token === reloadTokenRef.current) {
           setSettledKey(key);
         }

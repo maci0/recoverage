@@ -110,17 +110,54 @@ export function useSelection({
   dll,
 }: SelectionInput): Panes {
   const [panes, setPanes] = useState<Panes>(IDLE);
+  // The settled bytes slice for the current selection, recorded when the
+  // fetch effect decides it. It carries the dll's buffer identity, so the
+  // bytes effect below knows whether the pane already shows these bytes,
+  // shows a miss, or is waiting on a download that has not landed.
+  const [byteSlice, setByteSlice] = useState<{
+    buffer: ArrayBuffer | null;
+    start: number | null;
+    size: number | null;
+    base: number | null;
+  } | null>(null);
   const row = sections[section];
   const cells = row?.cells;
+
+  /** A slice of the original binary, or null when the offset is not file
+   * backed or starts outside it. `fileOffset` and `size` are nullable, and
+   * `null < 0` is false, so an unchecked null would slice from byte 0 and
+   * label the start of the binary with this block's address. A size that
+   * overshoots the tail is CLIPPED to what the file holds, not refused: the
+   * documented `.data` fallback reads a native word at the cell, and at the
+   * last cell of the last section fewer than that many bytes remain in a
+   * file whose declared sections end exactly there, so refusing the whole
+   * range read the bytes that ARE present as "(byte range falls outside
+   * the original binary)" — the same clipping `/bytes` applies server-side.
+   * `inspectBytes` already renders a short buffer as `N/A` readings, so a
+   * clipped slice degrades row by row instead of vanishing. */
+  const sliceAt = (buffer: ArrayBuffer | null, start: number | null | undefined, size: number | null | undefined): ArrayBuffer | null => {
+    if (buffer === null || start === null || start === undefined || size === null || size === undefined) {
+      return null;
+    }
+    if (!Number.isInteger(start) || !Number.isInteger(size) || size <= 0) {
+      return null;
+    }
+    if (start < 0 || start >= buffer.byteLength) {
+      return null;
+    }
+    return buffer.slice(start, start + Math.min(size, buffer.byteLength - start));
+  };
 
   useEffect(() => {
     if (cellIndex === null || row === undefined || cells === undefined) {
       setPanes(IDLE);
+      setByteSlice((current) => (current === null ? current : null));
       return;
     }
     const { [cellIndex]: cell } = cells;
     if (cell === undefined) {
       setPanes(IDLE);
+      setByteSlice((current) => (current === null ? current : null));
       return;
     }
     const control = new AbortController();
@@ -129,37 +166,22 @@ export function useSelection({
     const sectionBase = row.va ?? 0;
     const sectionOffset = row.fileOffset;
 
-    /** A slice of the original binary, or null when the offset is not file
-     * backed or starts outside it. `fileOffset` and `size` are nullable, and
-     * `null < 0` is false, so an unchecked null would slice from byte 0 and
-     * label the start of the binary with this block's address. A size that
-     * overshoots the tail is CLIPPED to what the file holds, not refused: the
-     * documented `.data` fallback reads a native word at the cell, and at the
-     * last cell of the last section fewer than that many bytes remain in a
-     * file whose declared sections end exactly there, so refusing the whole
-     * range read the bytes that ARE present as "(byte range falls outside
-     * the original binary)" — the same clipping `/bytes` applies server-side.
-     * `inspectBytes` already renders a short buffer as `N/A` readings, so a
-     * clipped slice degrades row by row instead of vanishing. */
-    const sliceAt = (start: number | null | undefined, size: number | null | undefined): ArrayBuffer | null => {
-      const { buffer } = dll;
-      if (buffer === null || start === null || start === undefined || size === null || size === undefined) {
-        return null;
+    const bytesPane = (buffer: ArrayBuffer | null, start: number | null, size: number | null, base: number): Pick<Panes, "bytes" | "inspector"> => {
+      const sliced = sliceAt(buffer, start, size);
+      if (!signal.aborted) {
+        setByteSlice({ buffer, start, size, base });
       }
-      if (!Number.isInteger(start) || !Number.isInteger(size) || size <= 0) {
-        return null;
+      if (sliced === null) {
+        // While no buffer is held the miss is "still loading" and the bytes
+        // effect re-slices on arrival; `buffer !== null` means the range
+        // itself missed. dll.failed is settled here: the bytes effect
+        // re-reads it once the download settles (see below).
+        return {
+          bytes: bytesMissMessage({ buffer, failed: false, loading: false, path: dll.path }),
+          inspector: null,
+        };
       }
-      if (start < 0 || start >= buffer.byteLength) {
-        return null;
-      }
-      return buffer.slice(start, start + Math.min(size, buffer.byteLength - start));
-    };
-
-    const bytesPane = (buffer: ArrayBuffer | null, base: number): Pick<Panes, "bytes" | "inspector"> => {
-      if (buffer === null) {
-        return { bytes: bytesMissMessage(dll), inspector: null };
-      }
-      return { bytes: formatBytes(buffer, base), inspector: inspectBytes(buffer) };
+      return { bytes: formatBytes(sliced, base), inspector: inspectBytes(sliced) };
     };
 
     void (async () => {
@@ -172,10 +194,9 @@ export function useSelection({
           section === ".bss"
             ? { bytes: MSG.BYTES_BSS, inspector: null }
             : bytesPane(
-                sliceAt(
-                  sectionOffset === null ? null : sectionOffset + cell.start,
-                  section === ".text" ? size : 16,
-                ),
+                dll.buffer,
+                sectionOffset === null ? null : sectionOffset + cell.start,
+                section === ".text" ? size : 16,
                 base,
               );
         setPanes({
@@ -227,7 +248,7 @@ export function useSelection({
           const bytes =
             section === ".bss"
               ? { bytes: MSG.BYTES_BSS, inspector: null }
-              : bytesPane(sliceAt(sectionOffset === null ? null : start, 16), address);
+              : bytesPane(dll.buffer, sectionOffset === null ? null : start, 16, address);
           setPanes({
             fn: { ...detail, isGlobal: true },
             fnKey: firstFn,
@@ -256,7 +277,7 @@ export function useSelection({
         if (signal.aborted) {
           return;
         }
-        const bytes = bytesPane(sliceAt(detail.fileOffset, size), toVa(address));
+        const bytes = bytesPane(dll.buffer, detail.fileOffset ?? null, size, toVa(address));
         setPanes({
           fn: detail,
           fnKey: firstFn,
@@ -280,29 +301,73 @@ export function useSelection({
           source: MSG.ERROR_PREFIX + (errorMessage(error)),
           docs: MSG.NO_DOCS,
           asm: global ? MSG.DATA_SECTION_NO_ASM : MSG.ASM_PLACEHOLDER,
-          bytes: bytesMissMessage(dll),
+          bytes: bytesMissMessage({ buffer: dll.buffer, failed: false, loading: dll.loading, path: dll.path }),
           inspector: null,
         });
       }
     })();
 
     return () => control.abort();
-    // `dll` participates: the bytes pane waits for the download, so a late
-    // arrival has to re-run the selection that asked for it. `cells`, not the
-    // `row` it hangs off: `merge` in useCoverage replaces a sibling row object
-    // on every payload while keeping the already-loaded cells array, so keying
-    // on the row re-fetched this selection's function, source and disassembly
-    // for a section switch that changed none of them. The row's own scalars
-    // (`va`, `fileOffset`) ride along with `cells` — they are fields of the
-    // same payload row the cells arrived on, and a payload that replaces the
-    // row replaces its cells array too (the sibling merge above keeps the
-    // prior cells only when the new row carries none).
+    // `dll` is deliberately NOT a dependency. The fetch effect reads the
+    // buffer it was started against (the closure above) and records the slice
+    // it decided in `byteSlice`; the bytes effect below re-slices from the
+    // recorded start/size when the download lands. Depending on `dll` here
+    // re-ran the whole selection — fetchFunction, the C source and /asm —
+    // every time the multi-megabyte binary arrived, discarding the replies
+    // already on screen for identical ones. The snapshot the effect started
+    // against is part of `byteSlice`, so a late arrival can never be filed
+    // under a selection that has since moved on.
+    //
+    // `cells`, not the `row` it hangs off: `merge` in useCoverage replaces a
+    // sibling row object on every payload while keeping the already-loaded
+    // cells array, so keying on the row re-fetched this selection's function,
+    // source and disassembly for a section switch that changed none of them.
+    // The row's own scalars (`va`, `fileOffset`) ride along with `cells` —
+    // they are fields of the same payload row the cells arrived on, and a
+    // payload that replaces the row replaces its cells array too (the sibling
+    // merge above keeps the prior cells only when the new row carries none).
     //
     // `row` itself stays out of the list: it is read above only for the
     // `row === undefined` guard (which `cells === undefined` already implies —
     // `cells` is `row?.cells`) and to take `cells`, so the dep that moves when
     // the effect's inputs move is the array.
-  }, [cellIndex, cells, dll, section, target]);
+  }, [cellIndex, cells, section, target]);
+
+  // The bytes pane alone follows the download: when the buffer arrives (or
+  // the download settles as failed) re-slice the recorded range and patch
+  // only `bytes`/`inspector`, leaving source, docs and asm — already fetched
+  // — untouched. A recorded slice whose buffer is already the current one
+  // was decided with the bytes in hand and needs no second pass.
+  const { buffer: dllBuffer, failed: dllFailed } = dll;
+  useEffect(() => {
+    // A null base is the .bss slice, which has no bytes to re-read; a stale
+    // slice from the previous selection is likewise left alone here — the
+    // fetch effect replaces it (or nulls it, on deselect) before this one
+    // commits against it, and the buffer-identity guard below makes a slice
+    // decided against the current buffer a no-op in any case.
+    if (byteSlice === null || byteSlice.base === null) {
+      return;
+    }
+    if (byteSlice.buffer === dllBuffer) {
+      // Decided with this buffer (or with none, on the failure arm): only a
+      // settled failure changes the message, from the loading miss to the
+      // "not found" one. A miss decided with no buffer and no failure yet
+      // is still the loading text the fetch effect showed.
+      if (byteSlice.buffer === null && dllFailed) {
+        setPanes((current) => ({ ...current, bytes: MSG.BYTES_LOAD_FAILED, inspector: null }));
+      }
+      return;
+    }
+    const sliced = sliceAt(dllBuffer, byteSlice.start, byteSlice.size);
+    const { base } = byteSlice;
+    setByteSlice({ ...byteSlice, buffer: dllBuffer });
+    setPanes((current) => ({
+      ...current,
+      ...(sliced === null
+        ? { bytes: bytesMissMessage(dll), inspector: null }
+        : { bytes: formatBytes(sliced, base), inspector: inspectBytes(sliced) }),
+    }));
+  }, [byteSlice, dll, dllBuffer, dllFailed]);
 
   return panes;
 }

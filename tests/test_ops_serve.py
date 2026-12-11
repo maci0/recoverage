@@ -133,9 +133,14 @@ def test_sigterm_drains_the_call_in_flight_and_exits_0(tmp_path: Path) -> None:
         conn.endheaders()
         conn.send(body[:1])
         # The server holds the call's slot while it reads the rest of the body.
+        # Poll at a bounded cadence: a bare spin here is thousands of
+        # /metrics requests a second for as long as the server takes to
+        # read the partial body, each one a connection the ops server has
+        # to admit, route and meter.
         deadline = time.monotonic() + CALL_TIMEOUT
         while _in_flight(port, token) != 1:
             assert time.monotonic() < deadline, "the call never took a slot"
+            time.sleep(0.05)
         proc.terminate()
         conn.send(body[1:])
         response = conn.getresponse()
