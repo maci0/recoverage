@@ -25,6 +25,28 @@ _EFFECTS = {"read_only", "idempotent", "non_idempotent"}
 _REQUIRE_CASE_SENSITIVE_FS = os.environ.get("RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS") == "1"
 
 
+def _gate_demands_case_sensitive_fs(require_case: bool, require_bun: bool) -> bool:
+    """Whether a gate-demanding run must refuse the case-insensitive skip.
+
+    The dedicated flag is set by no gate run: `make test`/`test-one` and
+    the CI test job arm their verdicts with RECOVERAGE_REQUIRE_BUN=1
+    (pinned at tests/test_supply_chain.py), never with the case flag, so
+    a case-insensitive gate leg (Windows CI) skipped this case green and
+    the identity proof never ran on the host it exists for. Any
+    gate-demanding run therefore demands this case too: a leg that
+    cannot hold both spellings fails loudly instead of passing on zero
+    targets, while a plain clone without the gate env still skips and
+    collects.
+    """
+    return require_case or require_bun
+
+
+_GATE_DEMANDS_CASE_SENSITIVE_FS = _gate_demands_case_sensitive_fs(
+    _REQUIRE_CASE_SENSITIVE_FS,
+    os.environ.get("RECOVERAGE_REQUIRE_BUN") == "1",
+)
+
+
 def test_schema_is_json_without_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RECOVERAGE_TOKEN", "")
     monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
@@ -121,7 +143,7 @@ def test_cli_preserves_exact_target_identity(
         # which is exactly the host this case exists for: make the skip
         # loud here and in CI by failing when the gate demands it, the
         # same shape as `conftest.skip_or_fail_without_bun`.
-        if _REQUIRE_CASE_SENSITIVE_FS:
+        if _GATE_DEMANDS_CASE_SENSITIVE_FS:
             pytest.fail(
                 "filesystem does not distinguish target case; "
                 "run on a case-sensitive filesystem or unset "
@@ -140,6 +162,45 @@ def test_cli_preserves_exact_target_identity(
         else:
             assert result.exit_code == 0, result.output
             assert json.loads(result.stdout)["items"][0]["target"] == target
+
+
+def test_gate_demanding_env_arms_the_case_sensitive_fail_arm() -> None:
+    """Planted-fault proof for the case-sensitive skip above.
+
+    The fail arm is the only thing stopping a case-insensitive gate leg
+    from passing on zero cases. Arming it on the dedicated flag alone
+    (set by no gate run) is exactly the silent skip this guards: with
+    neither signal the verdict must stay disarmed for a plain clone,
+    and with either signal captured it must arm.
+    """
+    for require_case, require_bun, want in (
+        (False, False, False),
+        (True, False, True),
+        (False, True, True),
+        (True, True, True),
+    ):
+        got = _gate_demands_case_sensitive_fs(require_case, require_bun)
+        assert got is want, (require_case, require_bun, got, want)
+    # The shipped capture, taken at import before conftest strips the
+    # env, must arm under the env every gate run sets and stay disarmed
+    # without it. A fresh interpreter per env settles which capture the
+    # module actually took; a tautology over the helper cannot.
+    import subprocess
+    import sys
+
+    probe = "import tests.test_clispec as m; print(m._GATE_DEMANDS_CASE_SENSITIVE_FS)"
+    for gate_env, want in (({}, "False\n"), ({"RECOVERAGE_REQUIRE_BUN": "1"}, "True\n")):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("RECOVERAGE_")}
+        env.update(gate_env)
+        proc = subprocess.run(
+            [sys.executable, "-c", probe],
+            capture_output=True,
+            text=True,
+            env=env,
+            timeout=120,
+            check=False,
+        )
+        assert proc.stdout == want, (gate_env, proc.stdout, proc.stderr)
 
 
 def test_partial_cells_do_not_pass_a_complete_coverage_gate(
