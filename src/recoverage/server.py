@@ -2321,7 +2321,10 @@ def _get_targets_config() -> dict[str, Any]:
                 _TOML_CONFIG_CACHE = result
                 _TOML_CACHE_MTIME = current
     _log_config_error(log_reason)
-    return result
+    # Copy out (outer + inner dicts): the memo is process-shared, so handing
+    # back the cached object lets any caller mutate the memo every other
+    # thread then reads. The copy is small (one entry per target).
+    return {tid: dict(info) if isinstance(info, dict) else info for tid, info in result.items()}
 
 
 def clear_target_cache() -> None:
@@ -2399,7 +2402,10 @@ def resolve_targets() -> list[dict[str, str]]:
     with _RESOLVED_TARGETS_CACHE_LOCK:
         cached = _RESOLVED_TARGETS_CACHE
         if cached is not None and cached[0] == key:
-            return cached[1]
+            # Copy out: the cached list is shared with every concurrent
+            # caller, and one caller appending to / mutating it would
+            # corrupt the memo for all of them.
+            return [dict(entry) for entry in cached[1]]
 
     # Past the cache check, because a hit needs neither the reader nor the
     # merge, and ``coverage_snapshots`` is a fresh ``glob`` plus a ``stat`` per
@@ -2415,7 +2421,7 @@ def resolve_targets() -> list[dict[str, str]]:
         # whichever landed first, so every caller sees one list.
         cached = _RESOLVED_TARGETS_CACHE
         if cached is not None and cached[0] == key:
-            return cached[1]
+            return [dict(entry) for entry in cached[1]]
 
         targets_info = {} if portable else _get_targets_config()
 
@@ -2440,7 +2446,9 @@ def resolve_targets() -> list[dict[str, str]]:
 
         if _snapshot_db_mtime() == key[1] and (portable or _config_read_ok(key[0])):
             _RESOLVED_TARGETS_CACHE = (key, targets_list)
-        return targets_list
+        # Copy out for the same reason as the cache-hit arms above: this
+        # thread's list may be the very object just filed in the memo.
+        return [dict(entry) for entry in targets_list]
 
 
 def _find_dll_path(target: str) -> Path | None:
@@ -2547,7 +2555,8 @@ def _is_known_target(target: str) -> bool:
 
     resolve_targets is the membership rule every route uses; caching against
     any other key lets an attacker grow DLL_DATA one entry per distinct path
-    segment until config_fp moves.  Caller holds DLL_LOCK.
+    segment until config_fp moves.  Callers decide this BEFORE taking
+    DLL_LOCK (see _cache_dll_unavailable), never under it.
 
     An empty or unreadable coverage set (no project yet) reads as "no targets
     known", and load_dll is still called straight from tests with a
@@ -2603,12 +2612,18 @@ def _cache_dll_unavailable(
     the edit that fixes it.  String arguments are control-char escaped
     on the way to the log; numbers are passed through for %d.
     """
+    # Membership is decided BEFORE DLL_LOCK: _is_known_target walks
+    # resolve_targets (filesystem glob/stat) and the config memo, and
+    # holding DLL_LOCK across it both stalls every load_dll caller behind
+    # that I/O and nests DLL_LOCK -> _RESOLVED_TARGETS_CACHE_LOCK, the
+    # reverse of resolve_targets' own nesting.
+    known = _is_known_target(target)
     with DLL_LOCK:
         if config_fp != _DLL_CONFIG_MTIME:
             return None
         if target in DLL_DATA and _stamp_current(target, stamp):
             return DLL_DATA[target]
-        if not _is_known_target(target):
+        if not known:
             return None
         # Bound the memo: drop the oldest entries past _DLL_DATA_MAX so a
         # large but legitimate target set cannot grow it without limit.
@@ -2724,13 +2739,16 @@ def load_dll(target: str) -> bytes | None:
             extra=request_log_fields(500, target=_log_safe(target)),
         )
         return None
+    # As in _cache_dll_unavailable: membership before the lock (no I/O or
+    # second lock under DLL_LOCK).
+    known = _is_known_target(target)
     with DLL_LOCK:
         # A config edit landing during the read resolves this load against a
         # path that is no longer current; caching its bytes would serve the
         # binary the edit just replaced.  Hand them back uncached instead.
         if config_fp != _DLL_CONFIG_MTIME:
             return data
-        if not _is_known_target(target):
+        if not known:
             return data
         while len(DLL_DATA) >= _DLL_DATA_MAX and target not in DLL_DATA:
             oldest = next(iter(DLL_DATA))
