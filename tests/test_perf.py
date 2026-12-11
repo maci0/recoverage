@@ -200,6 +200,36 @@ def test_potato_grid_build_resolves_library_keys_once():
     assert calls == 0, f"grid memo miss: library keys resolved {calls}x on a hit"
 
 
+def test_parent_index_publish_skips_a_superseded_snapshot():
+    """A rebuild committing mid-walk must not file the stale parent index.
+
+    ``_parent_index`` is keyed by the grid memo's key, whose first two items
+    are the render's snapshot token.  Its four sibling Potato memos re-check
+    that token before publishing; this one did not, so a rebuild landing
+    during the walk filed the superseded build's ``name -> cell`` map under
+    the old key, and a later render asking for that key linked a parent name
+    to the cell it held in the old build.  The token is patched on the
+    ``potato`` name the publish reads.
+    """
+    _clear(_potato._PARENT_INDEX, _potato._PARENT_INDEX_LOCK)
+    key = (111, 222, "FAKEDLL", ".text", 64)
+    cells = [{"functions": ["stale_parent"]}]
+    orig = _potato._snapshot_db_mtime
+    try:
+        _potato._snapshot_db_mtime = lambda: (999, 999)  # type: ignore[method-assign]
+        index = _potato._parent_index(key, cells)  # type: ignore[arg-type]
+        assert index == {"stale_parent": 0}
+        assert key not in _potato._PARENT_INDEX, (
+            "parent index built across a rebuild was published under the superseded snapshot key"
+        )
+        _potato._snapshot_db_mtime = lambda: (111, 222)  # type: ignore[method-assign]
+        _potato._parent_index(key, cells)  # type: ignore[arg-type]
+        assert _potato._PARENT_INDEX[key] == {"stale_parent": 0}
+    finally:
+        _potato._snapshot_db_mtime = orig
+        _clear(_potato._PARENT_INDEX, _potato._PARENT_INDEX_LOCK)
+
+
 def test_potato_grid_memo_skips_decode():
     # Count BOTH halves of the derived pair, not one.  ``_load_grid_cells``
     # projects every cell through ``_cell_json`` and then merges the result

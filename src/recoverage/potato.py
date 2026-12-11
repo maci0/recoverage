@@ -1983,6 +1983,21 @@ def _parent_index(key: _GridKey | None, cells: list[dict[str, Any]]) -> dict[str
             index.setdefault(name, i)
     if key is None:
         return index
+    # Same watermark re-check as the grid memo this index is derived from:
+    # *key* carries the render's pre-read snapshot token as its first two
+    # items, so a rebuild that committed while this walk ran moves the
+    # current token and the stale index must not be filed under the old key
+    # (a later render asking for that key would then link a parent name to
+    # the cell it held in the superseded build). A key whose first items are
+    # not the token's ints (a direct caller with no snapshot) has nothing to
+    # re-check and publishes as before.
+    snap_key = key[:2]
+    if (
+        isinstance(snap_key[0], int)
+        and isinstance(snap_key[1], int)
+        and _snapshot_db_mtime() != snap_key
+    ):
+        return index
     with _PARENT_INDEX_LOCK:
         _evict_oldest(_PARENT_INDEX, _PARENT_INDEX_MAX)
         _PARENT_INDEX[key] = index
