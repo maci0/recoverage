@@ -124,7 +124,16 @@ _CACHED_ROOT: tuple[str, Path, str, int, int, int, int] | None = None
 #: that reader name one answer and one error wording.  A monkeypatched
 #: ``snapshot_override`` is not the seam this memo reads, so a test that
 #: stubs it (rather than the environment) must clear this cache too.
-_CACHED_OVERRIDE: tuple[str | None, Path, Path] | None = None
+_CACHED_OVERRIDE: tuple[str | None, Path, Path, int] | None = None
+#: Ticket each override miss mints under ``_CACHED_LOCK`` before it resolves,
+#: stored in the entry above.  Identity cannot order two publishers that
+#: both missed on the same empty cache: whichever resumed first filed (the
+#: ``is None`` arm), and the peer resuming second -- resolved under a newer
+#: ``HOME`` -- saw a live entry it never read and skipped, so the stale
+#: first publication won forever.  A publisher files only over an entry
+#: minted earlier than its own miss, so the newest resolver wins in either
+#: resume order.  Tests reset it beside the cache.
+_OVERRIDE_TICKET = 0
 
 
 def coverage_source() -> Path:
@@ -133,7 +142,7 @@ def coverage_source() -> Path:
     A running op's explicit project wins over both: it names the project it
     answers for, and an environment setting cannot redirect that call.
     """
-    global _VALIDATED, _CACHED_ROOT, _CACHED_OVERRIDE
+    global _VALIDATED, _CACHED_ROOT, _CACHED_OVERRIDE, _OVERRIDE_TICKET
     named = current_project_override()
     if named is not None:
         return named
@@ -145,8 +154,10 @@ def coverage_source() -> Path:
     if raw_override is not None:
         with _CACHED_LOCK:
             cached_override = _CACHED_OVERRIDE
-        if cached_override is not None and cached_override[0] == raw_override:
-            return cached_override[2]
+            if cached_override is not None and cached_override[0] == raw_override:
+                return cached_override[2]
+            _OVERRIDE_TICKET += 1
+            ticket = _OVERRIDE_TICKET
         expanded = config.snapshot_override()
         # ``snapshot_override`` re-reads the environ at its own start, so a
         # peer flipping the variable between the read above and that one
@@ -181,22 +192,24 @@ def coverage_source() -> Path:
             with _CACHED_LOCK:
                 # Publish only while the environ still spells the raw value
                 # this entry was resolved from, and only over the entry
-                # this caller read: a thread paused in ``resolve`` while
-                # the environ flipped (and a peer re-resolved the new
-                # value) must not clobber the fresh entry with its stale
-                # one.  The identity check alone (no ``is None`` arm): a
-                # peer evicting this caller's entry to ``None`` while it
-                # was paused means a fresher entry was published and
-                # dropped in between, so publishing over ``None`` would
-                # file this caller's stale resolution under a key the hit
-                # arm trusts alone -- the next caller re-resolves instead.
+                # this caller read, an empty cache, a different spelling,
+                # or an entry minted before this call's ticket: a thread
+                # paused in ``resolve`` while the environ flipped (and a
+                # peer re-resolved the new value), or a peer publishing a
+                # fresher resolution under the same spelling while this
+                # thread was paused, must not clobber the fresh entry with
+                # its stale one.  The ticket orders two publishers that
+                # both missed on the same empty cache, so the newest
+                # resolver wins in either resume order.
                 # The return below still answers this call's own read; the
                 # next caller re-resolves the current value.
                 if (
                     _CACHED_OVERRIDE is cached_override
-                    and os.environ.get("RECOVERAGE_SNAPSHOTS") == raw_override
-                ):
-                    _CACHED_OVERRIDE = (raw_override, expanded, resolved)
+                    or _CACHED_OVERRIDE is None
+                    or _CACHED_OVERRIDE[0] != raw_override
+                    or _CACHED_OVERRIDE[3] < ticket
+                ) and os.environ.get("RECOVERAGE_SNAPSHOTS") == raw_override:
+                    _CACHED_OVERRIDE = (raw_override, expanded, resolved, ticket)
             return resolved
     # ``os.getcwd()``, not ``str(Path.cwd())``: the same string (the cwd the
     # ``find_root`` walk below starts from) without a ``Path`` construction,
@@ -248,12 +261,13 @@ def coverage_source() -> Path:
             # while a peer published a fresher stamp must not overwrite
             # it with the stamp it statted before the pause.  The entry
             # it built is still returned below; it is simply not cached.
-            # No ``is None`` arm, for the same reason as the override
-            # publish above: a peer evicting to ``None`` after publishing
-            # fresher means this caller's stamp is stale, and the next
-            # caller re-walks rather than trusting it on its stat alone
-            # -- a stale stamp stat-matches the file it statted, so the
-            # hit arm would serve it as current until the config moved.
+            # No ``is None`` arm here (unlike the override publish above,
+            # which orders publishers by ticket): a peer evicting to
+            # ``None`` after publishing fresher means this caller's stamp
+            # is stale, and the next caller re-walks rather than trusting
+            # it on its stat alone -- a stale stamp stat-matches the file
+            # it statted, so the hit arm would serve it as current until
+            # the config moved.
             if _CACHED_ROOT is cached:
                 _CACHED_ROOT = (
                     cwd,

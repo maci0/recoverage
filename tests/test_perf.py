@@ -1500,3 +1500,143 @@ def test_snapshot_override_stale_publisher_cannot_overwrite_fresh_entry(
     assert slow_result == [_Path("/home/a/snapdir")], slow_result
     assert _config.snapshot_override() == _Path("/home/b/snapdir")
     _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+
+
+def test_snapshot_override_newer_miss_publishes_over_earlier_miss(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two publishers that both missed on one empty cache: the newer wins.
+
+    The existing stale-publisher gate pauses the OLD resolver and lets the
+    fresh one publish first, so identity alone refuses the stale resume.
+    Mirror it: pause BOTH resolvers inside ``expanduser`` over the same
+    empty cache (A under the old ``HOME``, B under the new one), release A
+    first.  Identity then refuses B -- the entry is live and it is not the
+    tuple B read -- so A's stale path won every later call.  The ticket
+    minted at each miss orders them instead: B's later ticket files over
+    A's earlier one whichever order they resume in.
+    """
+    import threading as _threading
+    from pathlib import Path as _Path
+
+    from recoverage import config as _config
+
+    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+    monkeypatch.setenv("HOME", "/home/a")
+    monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
+    real_expand = _Path.expanduser
+    entered = {"first-publisher": _threading.Event(), "second-publisher": _threading.Event()}
+    release = {"first-publisher": _threading.Event(), "second-publisher": _threading.Event()}
+    results: dict[str, object] = {}
+    errors: list[BaseException] = []
+
+    def fake_expanduser(self: _Path) -> _Path:
+        resolved = real_expand(self)
+        name = _threading.current_thread().name
+        if name in entered:
+            entered[name].set()
+            release[name].wait(timeout=10)
+        return resolved
+
+    def call(name: str) -> None:
+        try:
+            results[name] = _config.snapshot_override()
+        except BaseException as exc:
+            errors.append(exc)
+
+    first = _threading.Thread(target=call, args=("first-publisher",), name="first-publisher")
+    second = _threading.Thread(target=call, args=("second-publisher",), name="second-publisher")
+    monkeypatch.setattr(_Path, "expanduser", fake_expanduser)
+    try:
+        first.start()
+        assert entered["first-publisher"].wait(timeout=10)
+        monkeypatch.setenv("HOME", "/home/b")
+        second.start()
+        assert entered["second-publisher"].wait(timeout=10)
+        release["first-publisher"].set()
+        first.join(timeout=10)
+        assert not first.is_alive(), "first publisher did not finish"
+        release["second-publisher"].set()
+        second.join(timeout=10)
+        assert not second.is_alive(), "second publisher did not finish"
+    finally:
+        for event in release.values():
+            event.set()
+        for thread in (first, second):
+            if thread.is_alive():
+                thread.join(timeout=10)
+    assert not errors, f"publisher failed: {errors!r}"
+    assert results == {
+        "first-publisher": _Path("/home/a/snapdir"),
+        "second-publisher": _Path("/home/b/snapdir"),
+    }
+    assert _config.snapshot_override() == _Path("/home/b/snapdir")
+    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+
+
+def test_coverage_source_newer_miss_publishes_over_earlier_miss(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The ``_paths`` override memo has the same two-miss lock-in.
+
+    ``coverage_source`` reads the raw environ string itself, so pause both
+    publishers inside ``expanduser`` over its empty memo (and ``config``'s,
+    which a miss runs through), release the stale one first, and require
+    the newest resolver's directory to answer the next call.
+    """
+    import threading as _threading
+    from pathlib import Path as _Path
+
+    from recoverage import _paths
+
+    _paths._CACHED_OVERRIDE = None
+    monkeypatch.setenv("HOME", "/home/a")
+    monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
+    real_expand = _Path.expanduser
+    entered = {"first-publisher": _threading.Event(), "second-publisher": _threading.Event()}
+    release = {"first-publisher": _threading.Event(), "second-publisher": _threading.Event()}
+    results: dict[str, object] = {}
+    errors: list[BaseException] = []
+
+    def fake_expanduser(self: _Path) -> _Path:
+        resolved = real_expand(self)
+        name = _threading.current_thread().name
+        if name in entered:
+            entered[name].set()
+            release[name].wait(timeout=10)
+        return resolved
+
+    def call(name: str) -> None:
+        try:
+            results[name] = _paths.coverage_source()
+        except BaseException as exc:
+            errors.append(exc)
+
+    first = _threading.Thread(target=call, args=("first-publisher",), name="first-publisher")
+    second = _threading.Thread(target=call, args=("second-publisher",), name="second-publisher")
+    monkeypatch.setattr(_Path, "expanduser", fake_expanduser)
+    try:
+        first.start()
+        assert entered["first-publisher"].wait(timeout=10)
+        monkeypatch.setenv("HOME", "/home/b")
+        second.start()
+        assert entered["second-publisher"].wait(timeout=10)
+        release["first-publisher"].set()
+        first.join(timeout=10)
+        assert not first.is_alive(), "first publisher did not finish"
+        release["second-publisher"].set()
+        second.join(timeout=10)
+        assert not second.is_alive(), "second publisher did not finish"
+    finally:
+        for event in release.values():
+            event.set()
+        for thread in (first, second):
+            if thread.is_alive():
+                thread.join(timeout=10)
+    assert not errors, f"publisher failed: {errors!r}"
+    assert results == {
+        "first-publisher": _Path("/home/a/snapdir"),
+        "second-publisher": _Path("/home/b/snapdir"),
+    }
+    assert _paths.coverage_source() == _Path("/home/b/snapdir")
+    _paths._CACHED_OVERRIDE = None

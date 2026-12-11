@@ -5314,6 +5314,14 @@ def _serve_wire(data: bytes) -> tuple[list[dict[str, Any]], bytes]:
             reader.join(timeout=10)
             server_side.close()
         writer.join(timeout=10)
+        # Refuse a still-alive peer before reading the lists it appends to:
+        # past its bounded join a wedged reader can still ``chunks.append``
+        # (and a writer ``client_errors.append``) while the join below
+        # iterates them, so the verdict read a torn response instead of
+        # failing the round.  The finally closes both sockets, which is
+        # what unblocks the parked peer; the assert names it.
+        still_alive = [t.name for t in (writer, reader) if t.is_alive()]
+        assert not still_alive, f"wire threads did not finish: {still_alive!r}"
         if client_errors:
             raise client_errors[0]
         return handler.dispatched, b"".join(chunks)

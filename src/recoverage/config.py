@@ -919,7 +919,9 @@ def log_level() -> int:
 #: ``HOME`` retarget under the same spelling is not re-read per request --
 #: the same freeze ``_paths.coverage_source`` already takes on its resolve.
 #: A refused value is never filed, so the refusal still raises per call.
-_SNAPSHOT_OVERRIDE_CACHE: tuple[str, Path] | None = None
+_SNAPSHOT_OVERRIDE_CACHE: tuple[str, Path, int] | None = None
+#: Ticket the cached entry was minted at; see ``snapshot_override``.
+_SNAPSHOT_OVERRIDE_TICKET = 0
 #: Guards ``_SNAPSHOT_OVERRIDE_CACHE``: ``snapshot_override`` is read on
 #: every request thread, so the publish check and the assignment must be
 #: one critical section -- apart, a thread paused in ``expanduser`` (or
@@ -934,7 +936,7 @@ _SNAPSHOT_OVERRIDE_CACHE_LOCK = threading.Lock()
 
 def snapshot_override() -> Path | None:
     """Explicit portable snapshot directory; unset means live project metadata."""
-    global _SNAPSHOT_OVERRIDE_CACHE
+    global _SNAPSHOT_OVERRIDE_CACHE, _SNAPSHOT_OVERRIDE_TICKET
     raw = _raw("RECOVERAGE_SNAPSHOTS")
     if raw is None:
         return None
@@ -942,8 +944,14 @@ def snapshot_override() -> Path | None:
         raise ConfigError("RECOVERAGE_SNAPSHOTS: set but empty (unset it, or give it a path)")
     with _SNAPSHOT_OVERRIDE_CACHE_LOCK:
         cached = _SNAPSHOT_OVERRIDE_CACHE
-    if cached is not None and cached[0] == raw:
-        return cached[1]
+        if cached is not None and cached[0] == raw:
+            return cached[1]
+        # Mint this miss's ticket under the same lock that reads the cache,
+        # before resolving: two publishers paused in ``expanduser`` over
+        # one empty cache are ordered by it (see the cache's comment), and
+        # a hit arm needs none.
+        _SNAPSHOT_OVERRIDE_TICKET += 1
+        ticket = _SNAPSHOT_OVERRIDE_TICKET
     try:
         resolved = Path(raw).expanduser()
     except RuntimeError:
@@ -968,9 +976,9 @@ def snapshot_override() -> Path | None:
     with _SNAPSHOT_OVERRIDE_CACHE_LOCK:
         current = _SNAPSHOT_OVERRIDE_CACHE
         if _raw("RECOVERAGE_SNAPSHOTS") == raw and (
-            current is cached or (current is not None and current[0] != raw)
+            current is cached or current is None or current[0] != raw or current[2] < ticket
         ):
-            _SNAPSHOT_OVERRIDE_CACHE = (raw, resolved)
+            _SNAPSHOT_OVERRIDE_CACHE = (raw, resolved, ticket)
     return resolved
 
 
