@@ -25,18 +25,48 @@ from pathlib import Path
 
 
 def _num(value: str | None) -> float:
-    """Parsed float, or nan when absent/malformed/non-finite (refused by caller)."""
+    """Parsed float, or nan when absent/malformed/non-finite (refused by caller).
+
+    pytest writes plain decimal spellings, so the spelling is checked
+    (ASCII digits, one optional fraction, no sign, whitespace, separator
+    or non-ASCII digit that ``float()`` would also take): ``"1_0"``,
+    ``" 5 "`` and an Arabic-Indic run are refused rather than read as
+    10, 5 and 12, and an empty or absent attribute is nan rather than
+    the 0 ``float(value or 0)`` used to hand back. A negative duration
+    is finite, so finiteness alone passed it through as a ``-5.00s``
+    slowest case; the caller refuses it with the other malformed fields.
+    """
+    if value is None or value == "":
+        return float("nan")
+    whole, dot, frac = value.partition(".")
+    if (
+        "." in frac
+        or not (whole.isascii() and frac.isascii())
+        or not (whole or frac)
+        or (whole and not whole.isdigit())
+        or (dot and frac and not frac.isdigit())
+    ):
+        return float("nan")
     try:
-        out = float(value or 0)
+        return float(value)
     except ValueError:
         return float("nan")
-    return out
 
 
 def _count(value: str | None) -> int:
-    """Parsed int, or -1 when malformed (refused by caller)."""
+    """Parsed int, or -1 when absent/malformed (refused by caller).
+
+    The spelling check is the same one ``_num`` makes: ``int()`` alone
+    takes a sign, surrounding whitespace, ``_`` separators and digits
+    from every Unicode Nd set, so ``"1_0"`` read as 10 tests and an
+    Arabic-Indic count as its value. A negative count is also -1 here,
+    so it cannot cancel a malformed suite's -1 against another suite's
+    tests to reconcile a total no suite declared.
+    """
+    if value is None or value == "" or not value.isascii() or not value.isdigit():
+        return -1
     try:
-        return int(value or 0)
+        return int(value)
     except ValueError:
         return -1
 
@@ -66,13 +96,24 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
     failures = sum(_count(suite.get("failures")) for suite in suites)
     errors = sum(_count(suite.get("errors")) for suite in suites)
     skipped = sum(_count(suite.get("skipped")) for suite in suites)
+    # A malformed count contributes one -1; checking the sums for a
+    # negative total let a second suite's count cancel it back to the
+    # declared total (``tests="x"`` beside ``tests="3"`` read as 2).
+    # Each suite's spelling is judged on its own. A duration is
+    # likewise never negative: ``time="-5"`` on a suite or a case is
+    # malformed, not a finite -5.00s slowest entry.
     if (
-        tests < 0
-        or failures < 0
-        or errors < 0
-        or skipped < 0
+        any(
+            _count(suite.get(name)) < 0
+            for suite in suites
+            for name in ("tests", "failures", "errors", "skipped")
+        )
+        or total < 0
         or not math.isfinite(total)
-        or any(not math.isfinite(_num(case.get("time"))) for case in raw_cases)
+        or any(
+            not math.isfinite(case_time) or case_time < 0
+            for case_time in (_num(case.get("time")) for case in raw_cases)
+        )
     ):
         return _refusal(path, "malformed or non-finite numeric field")
     if tests != len(raw_cases):
