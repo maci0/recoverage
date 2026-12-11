@@ -207,6 +207,15 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
         (b"a" * 16, 0x2000_0000_0000_0000),
         (b"a" * 16, 0x1_0000_0000),
         (b"a" * 17, -0x1_0000_0000),
+        # Exact powers of sixteen past the safe bound (``2^56``, ``2^60``):
+        # ``ceil(log2(address) / 4)`` undercounts the digits by one there
+        # (14 for ``2^56``, which needs 15; 15 for ``2^60``, which needs
+        # 16), and ``hex`` reads an unsafe positive at the width supplied,
+        # so the gutter printed all zeros for the address the bytes sit
+        # at while the Python dump spelled it in full.
+        (b"a" * 16, 0x100_0000_0000_0000),
+        (b"a" * 16, 0x1000_0000_0000_0000),
+        (b"a" * 16, 0xFFF_FFFF_FFFF_FFF0),
     ]
     # The JS side holds ``base`` as a double, so a base past 2**53 arrives
     # rounded (``2**53 + 1`` -> ``2**53``): the reference must spell the

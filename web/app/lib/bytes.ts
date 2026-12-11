@@ -35,9 +35,18 @@ const BLANK_LANE = "  ";
 
 /** Hex digits *address* needs at the dump's floor width: 8 below 2^32, else
  * just enough for the value. Verbatim per-row expression, factored so the
- * row loop can hoist it when every row shares one width. */
+ * row loop can hoist it when every row shares one width.
+ *
+ * The count is `floor(log2(address)) + 1` nibbles, not a ceiling of the
+ * ratio: `2^56` is one followed by fourteen zeros (15 digits), but
+ * `ceil(56 / 4)` is 14, and at that width `hex` reads an unsafe positive
+ * as its low bits -- all zeros -- so a slice at `2^56` or `2^60` printed
+ * a gutter of zeros while the Python dump spelled the address in full.
+ * Only an exact power of sixteen exposes the off-by-one; every other
+ * value rounds the same either way, which is why the widening cases
+ * that already passed (``2^33``, ``2^61``) never saw it. */
 function offsetDigits(address: number): number {
-  return address > 0xFF_FF_FF_FF ? Math.max(8, Math.ceil(Math.log2(address) / 4)) : 8;
+  return address > 0xFF_FF_FF_FF ? Math.max(8, Math.floor(Math.log2(address)) / 4 + 1) : 8;
 }
 
 /** A classic 16-byte-per-row dump: offset, two hex columns, ASCII gutter, in
