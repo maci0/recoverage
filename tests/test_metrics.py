@@ -1479,6 +1479,26 @@ class TestPayloadBudgetRefusesAPartialJudgedSet:
         assert "undecided" in caplog.text.lower()
         assert "not measured" in caplog.text.lower()
 
+    def test_a_placeholder_shell_does_not_read_as_a_pass(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A template whose INJECT placeholders survived measured no bundle.
+
+        ``_read_index_payload`` splices both bundles at those markers; a
+        template revised to drop one inlines nothing for it, and the
+        template alone compresses under budget.  The CI tool refuses such
+        a run; the live check must at least say undecided rather than
+        passing a regression it never measured.
+        """
+        from recoverage import ui
+
+        bodies = dict.fromkeys(ui.SUPPORTED_ENCODINGS, b"y" * 10)
+        with caplog.at_level("WARNING", logger="recoverage"):
+            caplog.clear()
+            ui._check_payload_budget(b"<!-- INJECT_JS -->" + b"x" * 100, bodies)
+        assert "undecided" in caplog.text.lower()
+        assert "not measured" in caplog.text.lower()
+
 
 class TestHighlightedCodeEscapeProof:
     """The single-pass escape must spell bytes exactly as the chain did.

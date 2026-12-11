@@ -2045,6 +2045,10 @@ class TestDisassemblyBandsAreOneThread:
         # On one worker thread, the exact spellings stay distinct lanes:
         # asking for 64 then 32 then 64 again must return the first
         # wide handle, not refile either width under the other's key.
+        # And every aliased spelling must resolve to the lane ``_new_cs``
+        # builds for it, not merely to a handle ``get_capstone_md`` filed:
+        # ``64.0 == 64`` filed a 32-bit handle under the wide lane, so the
+        # mode check runs on the returned handle itself.
         seen: list[Any] = [None]
 
         def run_once(index: int, seen: list[Any] = seen) -> None:
@@ -2053,11 +2057,17 @@ class TestDisassemblyBandsAreOneThread:
             wide = disasm.get_capstone_md(64)
             narrow = disasm.get_capstone_md(32)
             again = disasm.get_capstone_md(64)
-            seen[0] = (wide, narrow, again)
+            aliased = [
+                disasm.get_capstone_md(b) for b, _w in ((64.0, False), (True, False), (1, False))
+            ]
+            seen[0] = (wide, narrow, again, aliased)
 
         _in_parallel(run_once)
-        wide, narrow, again = seen[0]
+        wide, narrow, again, aliased = seen[0]
         assert wide is again and wide is not narrow, "per-thread lanes aliased across widths"
+        assert all(h is narrow and not (h.mode & 8) for h in aliased), (
+            "a non-int-64 spelling took the wide lane on the threaded path"
+        )
 
 
 class TestDisassemblyAddressSpelling:

@@ -358,11 +358,18 @@ def get_capstone_md(bits: int = _DEFAULT_WIDTH_BITS) -> Any:
         if reason is not None:
             raise CapstoneUnavailableError(reason)
         handle = _CAPSTONE_MD_TLS.handles = {}
-    # Normalize to the two modes ``_new_cs`` builds: keying on the raw
-    # ``bits`` filed a second 32-bit handle under every other spelling
-    # (``16``, ``True``) the mode test folds to 32, so the per-thread cache
-    # grew past the two handles above it claims.
-    width = 64 if bits == 64 else _DEFAULT_WIDTH_BITS
+    # Normalize to the two modes ``_new_cs`` builds, with ``_new_cs``'s own
+    # test: only the exact ``64`` an ``int`` names is the wide lane, so
+    # ``64.0`` (== 64) takes the 32-bit floor here as it does at construction.
+    # ``bits == 64`` alone filed a 32-bit build under the wide lane. Keying
+    # on the raw ``bits`` likewise filed a second 32-bit handle under every
+    # other spelling (``16``, ``True``) the mode test folds to 32, so the
+    # per-thread cache grew past the two handles above it claims.
+    width = (
+        64
+        if isinstance(bits, int) and not isinstance(bits, bool) and bits == 64
+        else _DEFAULT_WIDTH_BITS
+    )
     md = handle.get(width)
     if md is None:
         md = handle[width] = _new_cs(width)

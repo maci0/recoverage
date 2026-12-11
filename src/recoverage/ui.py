@@ -227,9 +227,22 @@ def _read_index_payload() -> bytes:
     # in a string can never be eaten here; the two injection placeholders are
     # comments themselves and survive by name.
     html = _SHELL_COMMENT.sub("", html)
-    html = html.replace("<!-- INJECT_CSS -->", f"<style>{rcssmin.cssmin(css)}</style>")
+    minified_css = rcssmin.cssmin(css)
+    html = html.replace("<!-- INJECT_CSS -->", f"<style>{minified_css}</style>")
     html = html.replace("<!-- INJECT_JS -->", f"<script>{js.strip()}</script>")
-    return html.encode("utf-8")
+    encoded = html.encode("utf-8")
+    # A template revised to drop a placeholder inlines nothing for that
+    # bundle (no sibling read failed, so the arms above said nothing) and
+    # the result compresses under budget by leaving the work out.  The
+    # budget check on the serving path refuses the same shape as
+    # undecided; this arm names the placeholder case where the splice is
+    # known.  A blank sibling already warned above and is not warned twice.
+    if "<!-- INJECT_CSS -->" in html or "<!-- INJECT_JS -->" in html:
+        _log.warning(
+            "SPA shell carries no complete inlined bundle (INJECT placeholder left in shell); "
+            "the payload budget cannot judge this shell"
+        )
+    return encoded
 
 
 def _build_index_payload() -> bytes:
@@ -316,7 +329,22 @@ def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None
     # never run. tools/payload_budget.py refuses such a run outright; the
     # live ratchet warns instead of raising, so this verdict decides
     # nothing rather than passing.
-    if not payload or any(not bodies[name] for name in SUPPORTED_ENCODINGS):
+    # A placeholder surviving into the judged payload means the splice did
+    # not run on this build: the payload is the template alone, which
+    # compresses under budget precisely because the bundles were left out.
+    # Same sink as tools/payload_budget.py's refusal; here it is a warning
+    # because this check runs on the serving path.
+    if not payload or b"<!-- INJECT_CSS -->" in payload or b"<!-- INJECT_JS -->" in payload:
+        _log.warning(
+            "Inlined index payload budget undecided: empty payload or INJECT placeholder "
+            "left in payload (placeholder: %s, payload %d B, bodies %s); "
+            "the shell was not measured",
+            b"<!-- INJECT_CSS -->" in payload or b"<!-- INJECT_JS -->" in payload,
+            len(payload),
+            {name: len(bodies[name]) for name in sorted(SUPPORTED_ENCODINGS)},
+        )
+        return
+    if any(not bodies[name] for name in SUPPORTED_ENCODINGS):
         _log.warning(
             "Inlined index payload budget undecided: empty payload/body "
             "(payload %d B, bodies %s); the shell was not measured",
