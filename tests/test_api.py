@@ -2437,6 +2437,60 @@ class TestDetailProjectionIsTheWholeColumn:
         assert isinstance(data["detected_by"], list)
 
 
+class TestEscFastPathMatchesHtmlEscape:
+    """``potato._esc`` clean fast arm must equal ``html.escape`` exactly.
+
+    ``_esc_clean`` skips the escape call when a text carries none of the
+    five specials, on the strength that such a text escapes to itself.
+    That is an optimization claiming unchanged output, so it owes a
+    rerun proof, not a hand check: every lane below compares the shipped
+    ``_esc`` against ``html.escape`` itself, clean and special-carrying
+    alike, plus the non-``str`` arm ``_esc`` coerces.  A fast arm that
+    misjudged a special -- dropping one from its five, say -- would
+    serve that character raw and fail here while a grep for the new
+    spelling still passes.  The clean/hostile arms are both forced, so
+    neither branch can pass by never running.
+    """
+
+    def test_esc_matches_html_escape_on_every_lane(self) -> None:
+        import html as _html
+
+        from recoverage import potato as _potato
+
+        lanes: list[object] = [
+            "",
+            "plain text 123",
+            "UNDOCUMENTED",
+            "0x1000..0x1010 | EXACT",
+            "café μ ß",
+            "&",
+            "&amp;",
+            "a & b",
+            "<",
+            '<a href="x">',
+            ">",
+            '"quoted"',
+            "'single'",
+            'a<b>&"x"\'y',
+            "&<>\"'",
+            0,
+            42,
+            1.5,
+            True,
+            None,
+        ]
+        clean_seen = False
+        escaped_seen = False
+        for lane in lanes:
+            text = lane if type(lane) is str else str(lane)
+            expected = _html.escape(text)
+            assert _potato._esc(lane) == expected, lane
+            assert _potato._esc_clean(text) == (expected == text), lane
+            clean_seen = clean_seen or expected == text
+            escaped_seen = escaped_seen or expected != text
+        assert clean_seen and escaped_seen, "a lane class never ran, so the fast arm is unproven"
+
+
 def test_an_unmeasured_verify_figure_is_served_as_null() -> None:
     """A verify record writes "" for a figure it did not measure; served as-is,
     the SPA and Potato Mode both drew a labelled row with no value."""

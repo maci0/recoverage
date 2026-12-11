@@ -28,6 +28,13 @@ from rebrew.coverage.toml import CoverageTomlError, load_all_coverage_from, load
 
 from recoverage import clock, documents, metrics, server
 
+# Captured at import, before conftest's autouse fixture drops every
+# RECOVERAGE_* variable: reading it in the test body always saw None, so
+# the fail arm below never fired and the case-spelling proofs skipped
+# green on the very host they exist for. Same capture shape as
+# `conftest._REQUIRE_BUN` and `test_clispec._REQUIRE_CASE_SENSITIVE_FS`.
+_REQUIRE_CASE_SENSITIVE_FS = os.environ.get("RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS") == "1"
+
 
 def _sections(size: int) -> dict[str, dict[str, Any]]:
     return {
@@ -92,6 +99,12 @@ def test_an_exact_failed_target_does_not_serve_a_healthy_case_sibling(db: Path) 
     good = write_coverage(db, "Broken", _sections(64))
     bad = db / "coverage-broken.toml"
     if bad.exists():
+        if _REQUIRE_CASE_SENSITIVE_FS:
+            pytest.fail(
+                "filesystem does not distinguish target case; run on a case-sensitive "
+                "filesystem or unset "
+                "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS"
+            )
         pytest.skip("filesystem does not distinguish target case")
     bad.write_text("broken = [", encoding="utf-8")
     with pytest.raises(CoverageTomlError):
@@ -104,6 +117,12 @@ def test_a_decomposed_request_prefers_the_exact_target_case(db: Path) -> None:
     write_coverage(db, "CAFÉ", _sections(64))
     lower = db / "coverage-café.toml"
     if lower.exists():
+        if _REQUIRE_CASE_SENSITIVE_FS:
+            pytest.fail(
+                "filesystem does not distinguish target case; run on a case-sensitive "
+                "filesystem or unset "
+                "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS"
+            )
         pytest.skip("filesystem does not distinguish target case")
     write_coverage(db, "café", _sections(128))
     target = unicodedata.normalize("NFD", "café")
@@ -121,6 +140,12 @@ def test_two_spellings_of_one_target_are_both_unreadable(db: Path) -> None:
     second = write_coverage(db, target, _sections(128))
     assert second.name == f"coverage-{nfc}.toml"
     if not (db / f"coverage-{nfd}.toml").exists():
+        if _REQUIRE_CASE_SENSITIVE_FS:
+            pytest.fail(
+                "filesystem does not hold both spellings; run on a case-sensitive "
+                "filesystem or unset "
+                "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS"
+            )
         pytest.skip("filesystem does not hold both spellings")
     documents._STATE = None
     snapshots = documents.load_all(db)

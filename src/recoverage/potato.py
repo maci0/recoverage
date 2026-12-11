@@ -1028,11 +1028,14 @@ _ESC_SPECIALS = ("&", "<", ">", '"', "'")
 def _esc_clean(s: str) -> bool:
     """Whether *s* carries none of ``html.escape``'s five specials.
 
-    Five substring tests, not a regex search: each is a memchr-speed C scan
+    Five substring tests, not a regex search: each is a C substring scan
     that stops at its first hit, and the common clean text pays five short
-    scans against the regex engine's setup plus one full scan.  The test is
-    the same five-way check the escape itself makes, so a clean text still
-    escapes to itself.
+    scans against the regex engine's setup plus one full scan.  No figure
+    is claimed for the saving itself; the exactness is what is pinned
+    (``tests/test_api.py``, ``TestEscFastPathMatchesHtmlEscape``): a clean
+    text escapes to itself here exactly as ``html.escape`` spells it, and
+    any text carrying a special takes the escape.  The test is the same
+    five-way check the escape itself makes.
     """
     return "&" not in s and "<" not in s and ">" not in s and '"' not in s and "'" not in s
 

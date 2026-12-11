@@ -3,8 +3,9 @@
  * `app.js` is a single IIFE (the shell inlines it into a classic `<script>`),
  * and an IIFE cannot code-split: Vite defaults `codeSplitting` to false for
  * the format, so a dynamic `import()` of highlight.js is flattened straight
- * back into the entry. The only way to keep the highlighter (once ~10 KB
- * brotli, one-off; see `web/vite.config.ts`) out of the one document on the critical path is to build it
+ * back into the entry. The only way to keep the highlighter (sized by the
+ * payload budget in `tools/payload_budget.py`, not by the figure this
+ * comment once quoted) out of the one document on the critical path is to build it
  * separately and load it later.
  *
  * This entry is that second build. It registers highlight.js and the three
