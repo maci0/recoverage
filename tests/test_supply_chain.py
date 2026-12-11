@@ -3268,6 +3268,91 @@ class TestBrowserBundleInventory:
         assert proc.returncode == 0, f"hitTest lane harness failed: {proc.stdout} {proc.stderr}"
         assert proc.stdout.strip() == "ok"
 
+    def test_a_huge_finite_usable_width_cannot_size_the_lattice_out_of_memory(
+        self, tmp_path: Path
+    ) -> None:
+        """Run shipped `layoutSection` at a finite but absurd usable width.
+
+        The width-derived column count is capped at `MAX_GRID_COLUMNS` so
+        `new Int32Array(rows * cols)` stays allocatable: at `usable=1e12`
+        the uncapped term is ~83 billion columns and the allocation throws
+        `RangeError` even for a one-cell section. The declared-column
+        ceiling (`1e9` declared) is executed in `test_server.py`, but the
+        width-derived term was only pattern-matched — every harness here
+        stays at usable <= 5000, where the cap and the declared count (or
+        the wrapper) land on the same `cols` and cannot be told apart.
+        Here the declared count is 64, so `cols === 256` can only come
+        from the width cap, and the map must be exactly `rows * cols`.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        pack_uri = (_ROOT / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ layoutSection, packSection }} from {json.dumps(pack_uri)};\n"
+            "const mk = () => packSection({cells: [{start: 0, end: 1,"
+            " span: 1, state: 'none', functions: []}]});\n"
+            "const wide = layoutSection(mk(), 1e12, 64, 1024);\n"
+            "if (wide.cols !== 256 || wide.map.length !== wide.rows * wide.cols"
+            " || !Number.isFinite(wide.width) || !Number.isFinite(wide.height)"
+            " || !Number.isFinite(wide.cell)) {\n"
+            "  console.error('FAIL huge-usable', wide.cols, wide.map.length,"
+            " wide.width, wide.height, wide.cell);\n"
+            "  process.exit(1);\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        script = tmp_path / "huge-usable.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, (
+            f"layoutSection huge-usable harness failed: {proc.stdout} {proc.stderr}"
+        )
+        assert proc.stdout.strip() == "ok"
+
+    def test_an_infinite_span_saturates_rather_than_wrapping(self, tmp_path: Path) -> None:
+        """Run shipped `packSection` over infinite spans, every lane exact.
+
+        An infinite span is the twin of the NaN arm the pack-lane oracle
+        executes: `Math.floor(Infinity)` is `Infinity`,
+        `Math.min(Infinity, 65535)` saturates to the ceiling, and
+        `-Infinity` floors under the lower bound to 1 — but a store that
+        dropped the ceiling would wrap `Infinity` into a `Uint16Array` as
+        0, laying the cell out over no dots (missing from the map and
+        every hit test), and no harness spelled an infinite span. The
+        oracle is the scalar clamp restated lane-for-lane (`Object.is`),
+        with finite past-ceiling spans as controls that must saturate
+        the same way.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        pack_uri = (_ROOT / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ packSection }} from {json.dumps(pack_uri)};\n"
+            "const cells = [\n"
+            " {start:0,end:1,span:Infinity,state:'none',functions:[]},\n"
+            " {start:0,end:1,span:-Infinity,state:'none',functions:[]},\n"
+            " {start:0,end:1,span:65536,state:'none',functions:[]},\n"
+            " {start:0,end:1,span:1e9,state:'none',functions:[]}];\n"
+            "const p = packSection({cells});\n"
+            "const want = [65535, 1, 65535, 65535];\n"
+            "for (let i=0;i<want.length;i+=1) if (!Object.is(p.spans[i],want[i])) "
+            "{console.error('FAIL span',i,p.spans[i],want[i]);process.exit(1);}\n"
+            "console.log('ok');\n"
+        )
+        script = tmp_path / "infinite-span.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, (
+            f"packSection infinite-span harness failed: {proc.stdout} {proc.stderr}"
+        )
+        assert proc.stdout.strip() == "ok"
+
 
 def _locked_version(package: str) -> str:
     """The version bun.lock resolves, which is the only one a build can ship."""
