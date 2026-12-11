@@ -2480,9 +2480,8 @@ class TestSnapshotIndexHoldsOneSnapshotsWorkingSet:
             f"snapshot ({len(kinds)} kinds), so this memo never hits"
         )
 
-    @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
     def test_the_bound_covers_every_kind_the_routes_ask_for(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The kind list is the bound's input, so it must not fall behind.
 
@@ -2491,11 +2490,31 @@ class TestSnapshotIndexHoldsOneSnapshotsWorkingSet:
         smaller than its working set.  The kinds are recorded from the routes a
         page, a search, a batch and a name lookup drive, so a kind passed
         through a variable (the name indices) is seen too.
+
+        Gated on ``HAS_DB`` this verdict skipped inside a real project --
+        the only checkout where a merge verdict is read -- so a kind added
+        to the Literal without the bound (or a route that stopped asking
+        for the two name indices) passed there with every assertion
+        behind the skip.  The routes run against this test's own
+        documents instead: the fixture document is written here and
+        ``RECOVERAGE_SNAPSHOTS`` points at it, so the gate decides on
+        every machine rather than on the absence of a project.
         """
-        from conftest import require_target, wsgi_get, wsgi_post
+        from conftest import wsgi_get, wsgi_post
         from coverage_fixture import FUNCTIONS, GLOBALS
 
         import recoverage.server as srv
+
+        directory = tmp_path / "db"
+        write_coverage(
+            directory,
+            "T",
+            {".text": _cell_section(["exact"])},
+            functions=FUNCTIONS,
+            globals_=GLOBALS,
+        )
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+        clear_target_cache()
 
         asked: set[str] = set()
         real = srv._snapshot_index
@@ -2505,7 +2524,7 @@ class TestSnapshotIndexHoldsOneSnapshotsWorkingSet:
             return real(snap, kind, build)
 
         monkeypatch.setattr(srv, "_snapshot_index", recording)
-        target = require_target()
+        target = "T"
         function_name, global_name = FUNCTIONS[0]["name"], GLOBALS[0]["name"]
         for path in (
             f"/api/targets/{target}/stats",
@@ -3368,12 +3387,30 @@ class TestBinaryIsPartOfTheCacheKey:
 
         monkeypatch.setattr(Path, "open", counting)
         try:
-            assert srv.load_dll(key) == srv.load_dll(key) == b"MZ-bytes"
+            # The cold arm reads once: a counter wired to a read that never
+            # happens (a memo restored from an earlier test, a loader that
+            # moved to ``os.open``) would otherwise read ``reads == []``
+            # against a warm-only verdict and the ``== [path]`` below would
+            # be the only thing refusing it -- which it does, but only
+            # after the verdict has already been taken from two hits.
+            # Name the cold read explicitly so a failure says the counter
+            # never saw the work, not that the memo re-read the file.
+            assert srv.load_dll(key) == b"MZ-bytes"
+            assert reads == [path], (
+                "the cold load never opened the binary through Path.open, so "
+                "the read-once verdict below decides nothing about the "
+                "second load -- the counter is not wired to the read the "
+                "production loader performs"
+            )
+            assert srv.load_dll(key) == b"MZ-bytes"
         finally:
             with srv.DLL_LOCK:
                 srv.DLL_DATA.pop(key, None)
                 srv._DLL_STAMPS.pop(key, None)
-        assert reads == [path]
+        assert reads == [path], (
+            f"an unchanged binary was read {len(reads)} times across two "
+            "loads; the second load must be served from DLL_DATA"
+        )
 
     def test_a_smaller_binary_replaces_a_refused_oversize_one(
         self, tmp_path: Path, monkeypatch: Any
@@ -10048,6 +10085,11 @@ class TestPausedGcGateReachesTheWork:
         # deltas are a work count, readable on every machine. The load is
         # the cold fixture above; whether it allocates enough to collect
         # when enabled is proven by the control arm below, not assumed.
+        # Snapshot the counters immediately before the load (no spy setup
+        # between the snapshot and the call), so the delta is the load's
+        # own and a wrapping test's allocations cannot be folded into
+        # either arm's verdict.
+        gc.collect()
         before = [row["collections"] for row in gc.get_stats()]
         # The timed region is the parse inside ``_load``, not the rebuild's
         # entry: observing only at ``_rebuild``'s door passes a pause that
@@ -10232,7 +10274,10 @@ class TestPruneDoesNotDeleteARefreshedSlot:
 
         monkeypatch.setattr(documents, "_prune", counting_prune)
         documents._write_cached(document, "d" * 64, {"version": 1})
-        assert sweeps == 0, "a rewrite at the cap swept the whole directory"
+        assert sweeps == 0, (
+            "a rewrite at the cap swept the whole directory; the counter is "
+            "wired (the junk and over-cap arms below must move it to 1 and 2)"
+        )
         # A non-finite float has no JSON spelling either: TOML `inf`/`nan`
         # must parse (uncached), never write an `Infinity` token into the
         # slot or raise out of the write that triggered the parse.
