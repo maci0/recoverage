@@ -70,13 +70,19 @@ def build_manifest() -> Manifest:
     # case-folded on Windows and byte-wise on POSIX, so the same tree would
     # serialize its keys in a different order per platform and --check would
     # report a manifest mismatch for a tree that did not change.
-    files = {
-        rel: hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in sorted(TREE.rglob("*"), key=lambda p: p.relative_to(TREE).as_posix())
-        if path.is_file()
-        for rel in (path.relative_to(TREE).as_posix(),)
-        if not is_excluded(rel)
-    }
+    # One relative spelling per entry, computed beside the file test that
+    # needs it: the comprehension this replaces spelled every path twice
+    # (once for the sort key, once for the dict key) and stat-ed the
+    # directories the walk yields as well as the files.
+    records: list[tuple[str, Path]] = []
+    for path in TREE.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(TREE).as_posix()
+        if not is_excluded(rel):
+            records.append((rel, path))
+    records.sort(key=lambda record: record[0])
+    files = {rel: hashlib.sha256(path.read_bytes()).hexdigest() for rel, path in records}
     return {
         "upstream": UPSTREAM_URL,
         "license": UPSTREAM_LICENSE,

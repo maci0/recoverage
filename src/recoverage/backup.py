@@ -1003,7 +1003,6 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
         destination = _default_archive_path(destination, now)
     created = _created_stamp(now)
     manifest = _manifest(members, created)
-    blob = _tar_bytes(members, manifest)
     _require_outside_coverage_dir(db_dir, destination)
     # Idempotency: a retry (cron redelivery, replayed drill) whose documents
     # have not changed must not mint a new archive and prune a distinct older
@@ -1024,6 +1023,12 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
             )
             if found is not None:
                 return replace(verify_backup(found), left_out=left_out)
+    # Built only here, past the identical-archive return above: a retry
+    # whose documents have not changed previously paid to copy every
+    # member through a TarFile into a blob it discarded unread.  The blob
+    # is compared byte-for-byte only against an explicit destination
+    # below, which is the one read that needs it before the write.
+    blob = _tar_bytes(members, manifest)
     try:
         _atomic_write(destination, blob)
     except BackupError:
@@ -1377,7 +1382,22 @@ def _archive_stamp_instant(name: str) -> datetime | None:
     if not inner[16:22].isascii() or not inner[16:22].isdigit():
         return None
     try:
-        return datetime.strptime(inner, "%Y%m%dT%H%M%S.%fZ").replace(tzinfo=UTC)
+        # The fields are already known ASCII digits at known offsets, so the
+        # constructor reads them directly: ``strptime`` re-parses the format
+        # string per call (~4x the constructor measured here) on a listing
+        # that runs per backup/freshness probe.  The constructor validates
+        # the same ranges (including day-of-month and leap years), so a
+        # calendar-impossible stamp refuses exactly as before.
+        return datetime(
+            int(inner[0:4]),
+            int(inner[4:6]),
+            int(inner[6:8]),
+            int(inner[9:11]),
+            int(inner[11:13]),
+            int(inner[13:15]),
+            int(inner[16:22]),
+            tzinfo=UTC,
+        )
     except ValueError:
         return None
 
