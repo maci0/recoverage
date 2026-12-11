@@ -1972,7 +1972,12 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
             "textSize": text_size,
         }
 
-    return _snapshot_index(snap, "summary", build)
+    # Copy out: the memo is process-shared, so handing back the cached dict
+    # lets any caller mutate the figures every other concurrent holder then
+    # reads (same rule as :func:`_get_targets_config`'s copy-out).  The copy
+    # is twelve scalars; ``_section_stats`` and ``load_metadata`` embed the
+    # result in payloads whose builders treat it as their own.
+    return dict(_snapshot_index(snap, "summary", build))
 
 
 def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str, Any]:
@@ -3888,12 +3893,16 @@ SnapshotIndexKind = Literal[
 ]
 _SNAPSHOT_INDEX_KINDS = frozenset(get_args(SnapshotIndexKind))
 _SNAPSHOT_INDEX_MAX = 2 * len(_SNAPSHOT_INDEX_KINDS)
-#: In-flight builds, key -> event the builder sets when it publishes or
-#: abandons the claim.  Guarded by _SNAPSHOT_INDEX_LOCK.  Single-flight,
-#: like api's /data claim: a cold snapshot's first herd otherwise folds the
-#: same 50k-row index once per waiting thread (measured: 8 builds for 8
-#: threads), paying the whole fold N times to keep one result.
-_SNAPSHOT_INDEX_BUILDING: dict[tuple[int, str], threading.Event] = {}
+#: In-flight builds, key -> (builder thread id, event the builder sets when
+#: it publishes or abandons the claim).  Guarded by _SNAPSHOT_INDEX_LOCK.
+#: Single-flight, like api's /data claim: a cold snapshot's first herd
+#: otherwise folds the same 50k-row index once per waiting thread (measured:
+#: 8 builds for 8 threads), paying the whole fold N times to keep one result.
+#: The thread id is what keeps a builder that re-enters its own kind (a build
+#: that reads the index it is building) from waiting on its own event
+#: forever: the nested call sees its own id and builds inline instead, and
+#: the outer publish then keeps the first result.
+_SNAPSHOT_INDEX_BUILDING: dict[tuple[int, str], tuple[int, threading.Event]] = {}
 
 
 def _snapshot_index[IndexT](
@@ -3906,18 +3915,27 @@ def _snapshot_index[IndexT](
     # touches interleave and drop an entry a concurrent reader just read.
     # The lock is uncontended on the hot path (a dict get under a mutex),
     # so the second acquisition bought no isolation.
+    ident = threading.get_ident()
     while True:
         with _SNAPSHOT_INDEX_LOCK:
             hit = _SNAPSHOT_INDEX.get(key)
             if hit is not None:
                 _touch(_SNAPSHOT_INDEX, key)
                 return cast(IndexT, hit[1])
-            event = _SNAPSHOT_INDEX_BUILDING.get(key)
-            if event is None:
+            claim = _SNAPSHOT_INDEX_BUILDING.get(key)
+            if claim is None:
                 event = threading.Event()
-                _SNAPSHOT_INDEX_BUILDING[key] = event
+                _SNAPSHOT_INDEX_BUILDING[key] = (ident, event)
                 owner = True
+            elif claim[0] == ident:
+                # This thread is already building this key above us on the
+                # stack: waiting would park the builder on its own event.
+                # Build inline; the outer publish keeps the first result
+                # (its ``hit is None`` check), so the nested value is only
+                # handed to this inner caller.
+                return build()
             else:
+                event = claim[1]
                 owner = False
         if not owner:
             event.wait()
@@ -3926,12 +3944,14 @@ def _snapshot_index[IndexT](
             index = build()
         except BaseException:
             with _SNAPSHOT_INDEX_LOCK:
-                if _SNAPSHOT_INDEX_BUILDING.get(key) is event:
+                current = _SNAPSHOT_INDEX_BUILDING.get(key)
+                if current is not None and current[1] is event:
                     del _SNAPSHOT_INDEX_BUILDING[key]
             event.set()
             raise
         with _SNAPSHOT_INDEX_LOCK:
-            if _SNAPSHOT_INDEX_BUILDING.get(key) is event:
+            current = _SNAPSHOT_INDEX_BUILDING.get(key)
+            if current is not None and current[1] is event:
                 del _SNAPSHOT_INDEX_BUILDING[key]
             hit = _SNAPSHOT_INDEX.get(key)
             if hit is None:
