@@ -1143,6 +1143,10 @@ def test_quantiles_paired_form_matches_scalar_on_every_lane() -> None:
         )
     windows.append(deque([float(v) for v in range(512)]))
     windows.append(deque([float(v) for v in reversed(range(512))]))
+    # Every assertion below is inside this loop, so an emptied ``windows``
+    # (a shrunk size range) would pass having compared nothing. Count the
+    # cases the construction above was written to produce.
+    assert len(windows) == 3 + 40 * 25 + 2, f"only {len(windows)} quantile windows built"
     for samples in windows:
         assert metrics._quantile(samples, metrics.P50) == scalar_reference(samples, metrics.P50), (
             list(samples)

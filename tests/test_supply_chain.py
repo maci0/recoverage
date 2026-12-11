@@ -748,7 +748,13 @@ def _git_lines(*args: str) -> list[str]:
         return [_NO_GIT]
     if proc.returncode != 0:
         return [_NO_GIT]
-    return [line for line in proc.stdout.splitlines() if line]
+    lines = [line for line in proc.stdout.splitlines() if line]
+    # A successful query over an empty index prints nothing, and an empty
+    # list reads exactly like "no tracked paths, nothing to check" to every
+    # caller below: the tracked-path and symlink gates would iterate
+    # nothing and pass. Empty success is no data like a failed query, so it
+    # takes the same marker rather than a clean-looking empty answer.
+    return lines or [_NO_GIT]
 
 
 def _tracked_paths() -> set[str]:
@@ -3871,6 +3877,17 @@ class TestVendoredLintPlugin:
         script = _vendor_manifest_module()
         recorded = self._manifest()
         expected = script.build_manifest()
+        # Both sides empty reads as agreement: a tree stripped to its
+        # LICENSE would "match" an equally empty manifest while recording
+        # no rules at all, the vacuous manifest `vendor_manifest.main`
+        # already refuses. The comparison below decides nothing over it.
+        assert expected["files"], (
+            "the vendored tree records no files; the manifest gate checked nothing"
+        )
+        assert any(name.startswith("rules/") for name in expected["files"]), (
+            "the vendored tree records no rule files under rules/; "
+            "the manifest gate checked nothing"
+        )
         assert recorded["files"] == expected["files"], (
             "the vendored tree and its manifest disagree; run tools/vendor_manifest.py "
             "after a re-vendor, and review what changed against upstream"

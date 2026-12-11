@@ -109,6 +109,13 @@ def normalize_archive(path: Path, epoch: int) -> None:
             handle = tar_in.extractfile(member) if member.isreg() else None
             payload = handle.read() if handle is not None else None
             members.append((member, payload))
+    if not members:
+        # An archive holding no members normalizes to an equally empty
+        # archive and `main` reports it normalized: a build whose sdist
+        # came out empty would pass the reproducibility step having
+        # normalized nothing. Refuse it through TarError, the refusal
+        # `main` already reports per archive, before any temp file exists.
+        raise tarfile.TarError(f"{path} holds no members; there is no sdist to normalize")
     members.sort(key=lambda item: item[0].name)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
