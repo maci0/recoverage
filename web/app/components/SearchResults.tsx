@@ -58,6 +58,18 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
   // it spelled ``in ${isolate(section)}`` anew: one isolation, computed
   // once, spells the same string on every such row.
   const currentSectionLabel = section === null ? null : `in ${isolate(section)}`;
+  // The two class strings the row list alternates between, fixed for this
+  // render: spelling them inside the map paid a `cn` (and its merge) per
+  // row for a string that cannot change between rows. Verbatim: the same
+  // two inputs, the same outputs. The active row wears the FIELD's focus
+  // ring, not a fill (`surface-2` on `surface` is 1.05:1, WCAG 1.4.11);
+  // the 3px inset in the stylesheet keeps it inside the row's padding.
+  const rowClass = cn(
+    "search-result flex min-h-8 w-full cursor-pointer items-baseline gap-2 rounded-chip px-2 py-1.5 text-start font-mono text-micro text-text",
+  );
+  const activeRowClass = cn(rowClass, "is-active");
+  const currentSectionClass = "shrink-0 text-st-exact";
+  const otherSectionClass = "shrink-0 text-text-muted";
   // The row the arrows walked to is announced through `aria-activedescendant`
   // and worn as a ring, but a row below the fold of the list's own scroll
   // area is neither seen nor announced: the ring is on a row the reader cannot
@@ -111,17 +123,7 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
               id={optionId(index)}
               role="option"
               aria-selected={isActive}
-              className={cn(
-                // The active row wears the FIELD's focus ring, not a fill. The
-                // option is never focused, so the ring the reader can see on the
-                // field is the one that says where the arrows are, and the fills
-                // a selection could use (`surface-2` on `surface` is 1.05:1)
-                // told a low-vision reader nothing (WCAG 1.4.11). The 3px inset
-                // keeps it inside the list's own padding, so no row shifts when
-                // the arrow moves.
-                "search-result flex min-h-8 w-full cursor-pointer items-baseline gap-2 rounded-chip px-2 py-1.5 text-start font-mono text-micro text-text",
-                isActive && "is-active",
-              )}
+              className={isActive ? activeRowClass : rowClass}
               data-active={isActive ? "" : undefined}
               // Keep combobox focus until the click selects this row. Moving
               // focus to a non-focusable option blurs the field and removes
@@ -162,7 +164,7 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
               {result.section === null ? null : (
                 <span
                   className={
-                    result.section === section ? "shrink-0 text-st-exact" : "shrink-0 text-text-muted"
+                    result.section === section ? currentSectionClass : otherSectionClass
                   }
                 >
                   {result.section === section ? currentSectionLabel : isolate(result.section)}
