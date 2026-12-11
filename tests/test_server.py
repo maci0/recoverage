@@ -8661,8 +8661,13 @@ class TestSpaUrlEncodingSurvivesAFilenameOutsideUtf8:
         ``encodeURIComponent`` raises on exactly the value every one of these
         call sites receives, so a new URL built with it reintroduces the crash
         for the one target the rest of the dashboard now handles.  The helper
-        itself keeps its one call — that is the whole of what encodes a
-        character that decodes — so ``format.ts`` is exempt.
+        itself is the only place it may be called, and only in two places:
+        the whole-string fast path, which a refused (lone-surrogate) input
+        falls out of into the per-character loop, and that loop's own per-
+        character call. A third call would be a second spelling of the
+        encoding the surrogate cases never reach, so the count is the guard.
+        The behavioural arm above drives the shipped helper over every
+        surrogate code unit, so the fast path cannot change what it spells.
         """
         for relative in ("api.ts", "hooks/useOriginalBinary.ts"):
             body = (WEB_APP / relative).read_text(encoding="utf-8")
@@ -8670,7 +8675,7 @@ class TestSpaUrlEncodingSurvivesAFilenameOutsideUtf8:
             assert not offenders, f"{relative} builds a URL with encodeURIComponent: {offenders}"
         helper = self._module_path().read_text(encoding="utf-8")
         calls = [line for line in helper.splitlines() if "encodeURIComponent(" in line]
-        assert len(calls) == 1, f"encodeUrlValue delegates {len(calls)} times: {calls}"
+        assert len(calls) == 2, f"encodeUrlValue delegates {len(calls)} times: {calls}"
 
 
 class TestSpaStoredDocumentationPresentation:

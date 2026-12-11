@@ -217,10 +217,17 @@ export function reading(measurement: number, locale?: string | ReadonlyArray<str
   if (locale === undefined) {
     return READING_FORMAT.format(measurement);
   }
-  const key = Array.isArray(locale) ? locale.join("\u0001") : locale;
+  // `_localeList` is the one narrowing of a locale argument: a single string
+  // becomes a one-element list, and `Intl.NumberFormat` given that list
+  // resolves the same locale (and therefore spells the same digits) as given
+  // the string. It is spelled a list here rather than the string so the
+  // readonly caller list reaches the mutable `string[]` the constructor
+  // takes without a second spelling of the guard.
+  const locales = _localeList(locale);
+  const key = locales.join("\u0001");
   let format = READING_FORMATS.get(key);
   if (format === undefined) {
-    format = new Intl.NumberFormat(locale, {
+    format = new Intl.NumberFormat(locales, {
       useGrouping: false,
       maximumFractionDigits: 20,
     });
@@ -756,6 +763,20 @@ export function sameOriginPath(rawPath: string, fallback: string): string {
  * that decodes — which is every value a document can hold, since TOML rejects
  * `\uD800`. */
 export function encodeUrlValue(text: string): string {
+  // Whole-string native encode is the common case — every value that decodes
+  // — and spells byte-for-byte what the per-character loop below spells (the
+  // loop's only other arms are the two lone-surrogate cases, which are exactly
+  // the inputs this call refuses). Trying it first keeps the loop for those
+  // inputs alone instead of paying iterator + per-character encode on every
+  // URL the dashboard builds. `URIError` is the refusal, never a result.
+  try {
+    return encodeURIComponent(text);
+    // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- only the URIError a lone surrogate raises falls through to the per-character spelling below; any other failure is re-thrown, not swallowed
+  } catch (error: unknown) {
+    if (!(error instanceof URIError)) {
+      throw error;
+    }
+  }
   let encoded = "";
   for (const character of text) {
     // A lone surrogate is the one character `encodeURIComponent` refuses; the
