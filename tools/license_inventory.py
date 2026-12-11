@@ -79,7 +79,8 @@ _ALLOWED = frozenset(
 # followed an extra-only requirement as if it were runtime -- reporting a
 # package this environment never installed, or, where that package is
 # absent, narrowing the walk below. The marker is parsed, not searched:
-# :func:`_is_extra_guarded` asks whether the marker mentions `extra` at all.
+# ``_walk`` asks whether the marker tail carries the `extra` token at all
+# before running the token search.
 _EXTRA_MARKER = "extra"
 
 # `License` is a free-text field and predates the SPDX expression, so the
@@ -123,7 +124,6 @@ _UNDECLARED_METADATA = {
 # interleaving and no saved samples, so it decides nothing on its own --
 # the search is kept because its Python-level cost does not grow with the
 # name the way the loop's did, not because 1.5x re-measures today).
-_NAME_END = "<>=!~,;([ \t"
 _NAME_END_RE = re.compile(r"[<>=!~,;([ \t]")
 
 
@@ -192,29 +192,6 @@ def _marker_after_requirement(requirement: str) -> str:
 #: that never spells ``extra`` still exits on the cheaper substring test
 #: in the callers below.
 _MARKER_TOKEN_SPLIT = re.compile(r"(?<![A-Za-z0-9_])extra(?![A-Za-z0-9_])")
-
-
-def _is_extra_guarded(requirement: str) -> bool:
-    """Whether *requirement*'s marker guards it on an extra.
-
-    Spacing-insensitive by construction: the marker tail is split into its
-    name tokens and the guard is the token ``extra`` itself, so
-    `extra=="x"`, `extra == "x"` and `extra=='x'` all count, while a marker
-    over another variable (`python_version`, `sys_platform`) does not -- any
-    OTHER marker is followed (see the module docstring). A marker that
-    mentions `extra` in a value rather than as a variable would need the
-    full PEP 508 grammar to tell apart; the tail tokens are split on the
-    comparison operators and quotes too, so a quoted `"extra"` value reads
-    guarded -- the refusing side: it narrows nothing the gate must judge,
-    because an extra value is only reachable by asking for that extra.
-    Most requirements carry no marker mention at all, so the token split
-    runs only when the tail even spells ``extra``: the substring test is a
-    necessary condition for the token, never a sufficient one.
-    """
-    tail = _marker_after_requirement(requirement)
-    if _EXTRA_MARKER not in tail:
-        return False
-    return _MARKER_TOKEN_SPLIT.search(tail) is not None
 
 
 def _walk(roots: list[str]) -> list[Distribution]:

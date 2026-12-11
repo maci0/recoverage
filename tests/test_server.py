@@ -10720,6 +10720,85 @@ class TestRecordRowReadsAsDistFilesReadsIt:
         assert module._declared_license(_Dist(None)) == license_id
 
 
+class TestLicenseWalkReadsMetadataOnce:
+    """The inventory walk pays one metadata parse and one RECORD read per dist.
+
+    ``inventory()`` reads ``dist.metadata`` once and hands that parse to
+    ``_license_of``/``_declared_license``; the RECORD arm reads the raw
+    RECORD text once instead of ``dist.files`` (which re-reads and
+    re-parses RECORD on every access). Both are speed claims with no
+    gate: dropping the pass-down (re-reading ``dist.metadata`` per
+    lookup) or falling back to ``dist.files`` keeps every license
+    answer identical, so the correctness gates above pass while the
+    re-parses return. This class counts the reads through the real
+    ``inventory()`` path over counting stand-ins, with the exact-count
+    assertions as the control that the counters fire. Planted faults:
+    ``inventory()`` calling ``_license_of(dist)`` without its parse
+    (metadata reads double) or the RECORD arm reading ``dist.files``
+    while RECORD is present (files reads appear) both fail here.
+    """
+
+    def test_one_metadata_parse_and_one_record_read_per_distribution(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        module = _load_license_inventory()
+        license_id, path = module._UNDECLARED_METADATA["capstone"]
+        shipped = f"capstone-5.0.9.dist-info/{module._after_dist_info(path)}"
+
+        class _CountingDist:
+            """A stand-in whose every metadata/RECORD/files read is counted."""
+
+            def __init__(self, metadata: dict[str, str], record: str | None) -> None:
+                self._metadata = metadata
+                self._record = record
+                self.version = "1.0"
+                self.metadata_reads = 0
+                self.record_reads = 0
+                self.files_reads = 0
+
+            @property
+            def metadata(self) -> dict[str, str]:
+                self.metadata_reads += 1
+                return self._metadata
+
+            def read_text(self, name: str) -> str | None:
+                self.record_reads += 1
+                return self._record if name == "RECORD" else None
+
+            @property
+            def files(self) -> list[str]:
+                self.files_reads += 1
+                return [shipped]
+
+        capstone = _CountingDist({"Name": "capstone"}, f"{shipped},sha256=abc,120\n")
+        plain = _CountingDist({"Name": "plainpkg", "License-Expression": "MIT"}, None)
+        monkeypatch.setattr(module, "declared_roots", list)
+        monkeypatch.setattr(module, "_walk", lambda _roots: [capstone, plain])
+
+        entries = module.inventory()
+
+        assert [(entry.name, entry.license) for entry in entries] == [
+            ("capstone", license_id),
+            ("plainpkg", "MIT"),
+        ]
+        for dist in (capstone, plain):
+            assert dist.metadata_reads == 1, (
+                f"{dist._metadata['Name']} paid {dist.metadata_reads} metadata "
+                "parses: the one parse inventory() read was not handed down"
+            )
+            assert dist.files_reads == 0, (
+                f"{dist._metadata['Name']} read dist.files, which re-parses "
+                "RECORD per access, while the RECORD arm answers"
+            )
+        assert capstone.record_reads == 1, (
+            f"capstone paid {capstone.record_reads} RECORD reads for its "
+            "declared-license check, want the single raw read"
+        )
+        assert plain.record_reads == 0, (
+            "a distribution with a declared license paid a RECORD read its lookup never needs"
+        )
+
+
 class TestMethodProbeTracksLateRoutes:
     """The 405 probe must see routes registered after webapp imported.
 
