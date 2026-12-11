@@ -166,12 +166,11 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
 
     The TS lane code lives in ``web/app/lib/bytes.ts`` (scanner-checked
     for the shared ``hex`` helper, but never executed against the
-    scalar reference). This drives the shipped function under ``bun``
-    when available, and otherwise pins the source's lane invariants
-    (16-wide rows, blank spare lanes, printable-range gutter) that the
-    executed comparison depends on. Empty, exact-row, short-last-batch,
-    all-bytes, and negative-base cases are included so a spare-lane or
-    offset fault cannot hide behind a final trim.
+    scalar reference). This drives the shipped function under ``bun``;
+    without bun it fails rather than passing on source invariants, so a
+    green run always means the executed comparison ran. Empty, exact-row,
+    short-last-batch, all-bytes, and negative-base cases are included so a
+    spare-lane or offset fault cannot hide behind a final trim.
     """
     import json
     import shutil
@@ -191,14 +190,17 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
     expected = [_python_hex_dump(data, base) for data, base in cases]
     bun = shutil.which("bun")
     if bun is None:
-        # No JS runtime: pin the lane invariants the executed form needs.
-        source = (Path(__file__).parent.parent / "web" / "app" / "lib" / "bytes.ts").read_text(
-            encoding="utf-8"
+        # No JS runtime: the executed comparison this gate owes cannot run,
+        # so it must fail loudly, never pass on source invariants. A pass
+        # here merged as proof the TS and Python dumps agree byte for byte
+        # on a machine where that proof never ran (section 3: a harness
+        # skipping for a missing tool on the gating machine). The bun pin
+        # is in package.json and CI's test job installs it, so a missing
+        # bun is a broken environment, not a case to skip over.
+        pytest.fail(
+            "bun is required to execute formatBytes against the Python reference; "
+            "install it (package.json packageManager pin) instead of passing on invariants"
         )
-        assert "i += 16" in source
-        assert '"  "' in source, "spare lanes must render blank, not a stale byte"
-        assert "PRINTABLE_HIGH = 0x7E" in source
-        return
     bytes_ts = str(Path(__file__).parent.parent / "web" / "app" / "lib" / "bytes.ts")
     cases_js = json.dumps([[list(data), base] for data, base in cases])
     script = (

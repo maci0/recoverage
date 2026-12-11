@@ -87,19 +87,22 @@ def status_bucket(status: int) -> str:
     return f"{max(0, status) // 100}xx"
 
 
-def _finite_duration(duration_ms: float) -> float:
-    """*duration_ms* if it can enter a latency figure, else ``0.0``.
+def _finite_duration(duration_ms: float) -> float | None:
+    """*duration_ms* if it can enter a latency figure, else ``None``.
 
     A duration comes from ``clock.monotonic()`` differences, so a non-finite
     or negative value is a broken clock read, not a measurement.  Left in,
     NaN poisons ``_sum_ms`` forever (every later mean and quantile is NaN,
     which ``json.dumps`` writes as the non-JSON token ``NaN``), ``inf``
     pins ``max_ms`` at infinity, and a negative drags the mean below zero.
-    Coercing at the one entry point keeps persistence and decisions from
-    ever seeing a non-finite duration.
+    Refusing it here keeps persistence from ever seeing a non-finite
+    duration, and keeps an inconclusive read inconclusive: the caller files
+    it under ``invalid_durations``/``last_ms=None``, never as a measured
+    0 ms that would pass every latency verdict as the fastest sample in the
+    window.
     """
     if not math.isfinite(duration_ms) or duration_ms < 0:
-        return 0.0
+        return None
     return duration_ms
 
 
@@ -159,6 +162,7 @@ class RequestStats:
         self._max_ms = 0.0
         self._sum_ms = 0.0
         self._timed = 0
+        self._invalid_durations = 0
         self._in_flight = 0
         self._stale_claims = 0
         self._transport_rejected = 0
@@ -193,20 +197,27 @@ class RequestStats:
         (see :data:`ROUTE_LABEL_MAX`); the request is still counted in the
         totals and in ``by_status``.
         """
-        duration_ms = _finite_duration(duration_ms)
-        slow = timed and duration_ms >= SLOW_REQUEST_MS
+        finite = _finite_duration(duration_ms)
+        if finite is None:
+            # A broken clock read decides nothing: count it apart, never as
+            # a 0 ms sample in the window/mean/max or the slow-rate
+            # denominator, where it would read as the fastest request seen.
+            timed = False
+        slow = timed and finite is not None and finite >= SLOW_REQUEST_MS
         with self._lock:
             self._in_flight -= 1
             self._total += 1
+            if finite is None:
+                self._invalid_durations += 1
             if status >= 500:
                 self._errors += 1
             if slow:
                 self._slow += 1
-            if timed:
+            if timed and finite is not None:
                 self._timed += 1
-                self._sum_ms += duration_ms
-                self._max_ms = max(self._max_ms, duration_ms)
-                self._recent_ms.append(duration_ms)
+                self._sum_ms += finite
+                self._max_ms = max(self._max_ms, finite)
+                self._recent_ms.append(finite)
             bucket = status_bucket(status)
             self._by_status[bucket] = self._by_status.get(bucket, 0) + 1
             if route in self._by_route:
@@ -220,9 +231,9 @@ class RequestStats:
             route_row.requests += 1
             if status >= 500:
                 route_row.errors += 1
-            if timed:
-                route_row.max_ms = max(route_row.max_ms, duration_ms)
-                route_row.recent_ms.append(duration_ms)
+            if timed and finite is not None:
+                route_row.max_ms = max(route_row.max_ms, finite)
+                route_row.recent_ms.append(finite)
 
     def reclassify(self, route: str, from_status: int, to_status: int) -> None:
         """Re-bucket a finished request under its real status.
@@ -331,6 +342,7 @@ class RequestStats:
                 # an error spike, and the alert has to be tuned on the one
                 # number that moves.  ``None`` until the first timed request.
                 "slow_rate": round(self._slow / self._timed, RATE_DIGITS) if self._timed else None,
+                "invalid_durations": self._invalid_durations,
                 "in_flight": self._in_flight,
                 "stale_claims": self._stale_claims,
                 "transport_rejected": self._transport_rejected,
@@ -357,6 +369,7 @@ class RequestStats:
             self._slow = 0
             self._sum_ms = 0.0
             self._timed = 0
+            self._invalid_durations = 0
             self._max_ms = 0.0
             self._stale_claims = 0
             self._transport_rejected = 0
@@ -387,7 +400,7 @@ class RegenStats:
         self._failures = 0
         self._rejected = 0
         self._in_flight = 0
-        self._last_ms = 0.0
+        self._last_ms: float | None = None
         self._last_ok: bool | None = None
 
     def start(self) -> None:
@@ -410,6 +423,8 @@ class RegenStats:
             self._in_flight -= 1
             if ok is False:
                 self._failures += 1
+            # None for a broken clock read: "decides nothing" stays apart
+            # from a measured 0 ms, beside last_ok=None.
             self._last_ms = _finite_duration(duration_ms)
             self._last_ok = ok
 
@@ -435,7 +450,7 @@ class RegenStats:
                 "failures": self._failures,
                 "rejected": self._rejected,
                 "in_flight": self._in_flight,
-                "last_duration_ms": round(self._last_ms, 3),
+                "last_duration_ms": round(self._last_ms, 3) if self._last_ms is not None else None,
                 "last_ok": self._last_ok,
             }
 
@@ -452,7 +467,7 @@ class RegenStats:
             self._runs = 0
             self._failures = 0
             self._rejected = 0
-            self._last_ms = 0.0
+            self._last_ms = None
             self._last_ok = None
 
 
