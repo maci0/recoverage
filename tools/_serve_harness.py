@@ -14,6 +14,7 @@ import tempfile
 import threading
 from pathlib import Path
 lazy import http.client
+lazy import json
 lazy import math
 lazy import os
 lazy import sys
@@ -183,6 +184,34 @@ def get(port: int, path: str) -> tuple[int, bytes]:
             if result is not None:
                 return result
         return 0, b""  # pragma: no cover - the loop returns on every path
+
+
+def wait_for_health(port: int, timeout: float = 30.0) -> bool:
+    """Poll `/api/health` until it says healthy: status 200 AND parsed body.
+
+    A bare ``wait_for(lambda: get(port, "/api/health")[0] == 200)`` judges a
+    truncated body, a non-JSON error page, or a ``degraded`` health payload
+    as healthy, so a gate waiting on status alone passes a server that never
+    loaded its coverage.  This waiter takes the same ruling as
+    ``smoke._health_ok``: only a complete 200 whose parsed JSON says
+    ``status == "healthy"`` ends the wait.  A degraded payload is kept
+    waiting until the timeout, exactly as a refused connection is.
+    """
+
+    def _healthy() -> bool:
+        status, body = get(port, "/api/health")
+        if status != 200 or not body:
+            return False
+        try:
+            parsed = json.loads(body)
+        except UnicodeDecodeError, json.JSONDecodeError:
+            return False
+        if not isinstance(parsed, dict):
+            return False
+        value = parsed.get("status")
+        return isinstance(value, str) and value == "healthy"
+
+    return wait_for(_healthy, timeout)
 
 
 def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
