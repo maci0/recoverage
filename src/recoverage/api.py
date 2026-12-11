@@ -2041,9 +2041,11 @@ def _build_data_raw(
     # document in the other), so the join is on section_key on both sides,
     # the same NFC rule coverage_for applies to a target id.
     wanted = _server.section_key(section_filter) if section_filter is not None else None
-    if section_filter is not None and not any(
-        _server.section_key(name) == wanted for name in data["sections"]
-    ):
+    # One folded pass over the section names: the filter membership test, the
+    # cells loop and the stats comprehension below each called section_key per
+    # section, so a cold /data build normalized every name three times.
+    keys = {name: _server.section_key(name) for name in data["sections"]}
+    if section_filter is not None and wanted not in keys.values():
         # Mirror /asm: an unknown section must 404, not return a silent
         # empty grid (which would also get memoized under that key).
         raise _section_not_found(target, section_filter)
@@ -2054,7 +2056,7 @@ def _build_data_raw(
     cells_json: dict[str, str | None] = {}
     library = _server.library_keys(snap)
     for name, sec in snap.sections.items():
-        if section_filter and _server.section_key(name) != wanted:
+        if section_filter and keys[name] != wanted:
             # Siblings are omitted (absent key), which is the SPA's lazy-load
             # signal, not an empty grid.
             cells_json[name] = None
@@ -2083,7 +2085,7 @@ def _build_data_raw(
     data["section_cell_stats"] = {
         name: _server._painted_bucket_row(sec, library)
         for name, sec in snap.sections.items()
-        if sec.cells and (not section_filter or _server.section_key(name) == wanted)
+        if sec.cells and (not section_filter or keys[name] == wanted)
     }
 
     return _dumps_with_cells(data, cells_json)

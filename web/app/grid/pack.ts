@@ -115,15 +115,23 @@ function latticeCount(pack: Packed, cols: number): Lattice {
     if (left < 1) {
       left = 1;
     }
-    while (left > 0) {
-      const take = Math.min(left, cols - col);
+    dots += left;
+    const room = cols - col;
+    if (left <= room) {
       parts += 1;
-      dots += take;
-      left -= take;
-      col += take;
+      col += left;
       if (col >= cols) {
         col = 0;
       }
+    } else {
+      // The first row takes `room` dots; the rest fill whole rows plus one
+      // partial row (or stop exactly on a row boundary). Closed form, so the
+      // pass is O(cells) rather than O(total dots): a span of 65535 at 64
+      // columns was ~1024 iterations here before the filling walk, which
+      // must visit every dot for the hit map anyway.
+      const rest = left - room;
+      parts += 1 + Math.ceil(rest / cols);
+      col = rest % cols;
     }
   }
   return { parts, rows: parts === 0 ? 0 : Math.ceil(dots / cols) };

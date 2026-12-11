@@ -364,7 +364,7 @@ def _counted_disassemble(
     """
     cache_info = getattr(_disassemble_loaded, "cache_info", None)
     before = cache_info() if cache_info is not None else None
-    text = _disassemble_loaded(va, size, file_offset, target, stamp, data)
+    text = _disassemble_loaded(va, size, file_offset, target, stamp, _loaded_data(data))
     # The per-slice memo is a cache like the payload memos, so it is counted
     # beside them: a disassembly panel that stopped hitting rebuilt capstone
     # decodes per slice with no counter to say so.  lru_cache counts a hit
@@ -420,7 +420,7 @@ def _counted_disassemble(
     fresh_data = load_dll(target)
     if fresh_data is None:
         return ""
-    return _disassemble_loaded(va, size, file_offset, target, fresh_stamp, fresh_data)
+    return _disassemble_loaded(va, size, file_offset, target, fresh_stamp, _loaded_data(fresh_data))
 
 
 def _disassemble_slice(
@@ -484,6 +484,52 @@ def _disassemble_slice(
 _DISASSEMBLY_MEMO_MAX = 128
 
 
+class _LoadedData:
+    """A loaded binary carried beside the memo key without hashing in it.
+
+    ``lru_cache`` hashes every argument, and hashing a multi-megabyte binary
+    on every ``/asm`` call cost more than the decode it memoizes (measured:
+    200 hits with a 20 MiB ``bytes`` argument took 8.3 ms hashing alone,
+    0.024 ms without).  The wrapper hashes by identity; the bytes ride here
+    for the build, keyed by *stamp* in the memo key as before, so a replaced
+    binary is still a different key.  Correctness rests on the stamp naming
+    the bytes beside it — one resolution in :func:`get_disassembly` — exactly
+    as the ``bytes`` argument did.
+    """
+
+    __slots__ = ("data",)
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+
+    def __hash__(self) -> int:
+        return object.__hash__(self)
+
+    def __eq__(self, other: object) -> bool:
+        return self is other
+
+
+#: Wrappers by ``id(data)``, so repeat calls with the same loaded binary (the
+#: object ``load_dll`` caches in ``DLL_DATA``) share one wrapper and hit the
+#: memo.  An entry is reused only while it wraps that very object; a rebuilt
+#: binary is a new object under a new stamp.  Bounded: a miss on a full map
+#: drops it (wrappers are cheap to remake, and the memo keys that named the
+#: dropped ones simply miss once).
+_LOADED_DATA_WRAPPERS: dict[int, _LoadedData] = {}
+_LOADED_DATA_WRAPPERS_MAX = 64
+
+
+def _loaded_data(data: bytes) -> _LoadedData:
+    wrapper = _LOADED_DATA_WRAPPERS.get(id(data))
+    if wrapper is not None and wrapper.data is data:
+        return wrapper
+    if len(_LOADED_DATA_WRAPPERS) >= _LOADED_DATA_WRAPPERS_MAX:
+        _LOADED_DATA_WRAPPERS.clear()
+    wrapper = _LoadedData(data)
+    _LOADED_DATA_WRAPPERS[id(data)] = wrapper
+    return wrapper
+
+
 @functools.lru_cache(maxsize=_DISASSEMBLY_MEMO_MAX)
 def _disassemble_loaded(
     va: int,
@@ -491,26 +537,30 @@ def _disassemble_loaded(
     file_offset: int,
     target: str,
     stamp: tuple[int, int, int, int] | None,
-    target_data: bytes | None = None,
+    target_data: _LoadedData | None = None,
 ) -> str:
     """Cached disassembly; :func:`get_disassembly` verified the DLL loads.
 
     *stamp* is :func:`recoverage.server.binary_stamp`, here only to key the memo
     on the binary the slice was read from: a replaced binary is a different key,
     where the target alone would serve the old binary's text.  *target_data*
-    is the bytes that stamp was resolved beside (see :func:`_disassemble_slice`);
-    a caller without them — the generation-retry arm — loads here, once.
+    carries the bytes that stamp was resolved beside (see
+    :func:`_disassemble_slice`), identity-hashed so the key does not re-hash
+    the whole binary per call; a caller without them — the generation-retry
+    arm — loads here, once.
     """
     if target_data is None:
-        target_data = load_dll(target)
-        if target_data is None:
+        loaded = load_dll(target)
+        if loaded is None:
             # Raced a rebuild's DLL_DATA.clear() between the two loads, so this
             # slice is unresolvable rather than empty.  The "" lands in the memo
             # behind the broadcast's clear_disassembly_cache(), so it survives
             # until the next rebuild; the client refetches after the db-updated
             # frame.
             return ""
-    return _disassemble_slice(va, size, file_offset, target_data, stamp, target)
+    else:
+        loaded = target_data.data
+    return _disassemble_slice(va, size, file_offset, loaded, stamp, target)
 
 
 def clear_disassembly_cache() -> None:

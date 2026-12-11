@@ -68,9 +68,11 @@ def build_manifest() -> Manifest:
     # serialize its keys in a different order per platform and --check would
     # report a manifest mismatch for a tree that did not change.
     files = {
-        path.relative_to(TREE).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+        rel: hashlib.sha256(path.read_bytes()).hexdigest()
         for path in sorted(TREE.rglob("*"), key=lambda p: p.relative_to(TREE).as_posix())
-        if path.is_file() and not is_excluded(path.relative_to(TREE).as_posix())
+        if path.is_file()
+        for rel in (path.relative_to(TREE).as_posix(),)
+        if not is_excluded(rel)
     }
     return {
         "upstream": UPSTREAM_URL,
