@@ -2307,3 +2307,86 @@ class TestLoadedDataWrappers:
             assert len(disasm._LOADED_DATA_WRAPPERS) <= disasm._LOADED_DATA_WRAPPERS_MAX
         finally:
             disasm._LOADED_DATA_WRAPPERS.clear()
+
+
+class TestLoadedDataBuildOutsideLock:
+    """``_loaded_data`` must not log (or parse a header) under its lock.
+
+    Building the wrapper resolves the image width, whose fallback arm
+    logs a WARNING; firing that log while ``_LOADED_DATA_LOCK`` is held
+    inverts the order every other logging path in this package uses
+    (package lock held, then logging's module lock) against the probe's
+    release-before-logging arm, and parks every wrapper miss behind an
+    unparseable-header parse.  The width spy and the log probe both run
+    on the calling thread, inside the window being judged, so a nested
+    build shows as a held lock rather than as a slow miss.
+    """
+
+    def test_the_fallback_warning_fires_outside_the_loaded_lock(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import logging as _logging
+
+        from recoverage import disasm
+
+        # A header ``binary_width_bits`` cannot read: the fallback arm (and
+        # its WARNING) is the path under test, and a decidable header would
+        # never reach the log this class exists to keep outside the lock.
+        undecidable = b"MZ" + b"\x00" * 5000
+        disasm._WIDTH_FALLBACK_WARNED.clear()
+        disasm._LOADED_DATA_WRAPPERS.clear()
+
+        held: list[bool] = []
+
+        class _Probe(_logging.Handler):
+            @override
+            def emit(self, record: _logging.LogRecord) -> None:
+                if "binary width undecidable" in record.getMessage():
+                    held.append(disasm._LOADED_DATA_LOCK.locked())
+
+        probe = _Probe()
+        logger = _logging.getLogger("recoverage")
+        logger.addHandler(probe)
+        try:
+            wrapper = disasm._loaded_data(undecidable)
+        finally:
+            logger.removeHandler(probe)
+            disasm._LOADED_DATA_WRAPPERS.clear()
+        assert wrapper.data is undecidable
+        assert wrapper.width_bits == disasm._DEFAULT_WIDTH_BITS
+        assert held == [False], "the width-fallback warning fired while _LOADED_DATA_LOCK was held"
+
+    def test_a_herd_on_the_same_bytes_files_one_wrapper(self) -> None:
+        """Racing builders for one blob agree on the filed wrapper.
+
+        The build now runs outside the lock, so several threads may each
+        build a wrapper for the same bytes; the insert re-check must
+        return the ONE filed wrapper to every caller, or two wrappers
+        for one binary reach the memo as two identities and the memo
+        misses on the loser's copies.
+        """
+        from recoverage import disasm
+
+        blob = b"MZ" + b"\x00" * 5000
+        disasm._LOADED_DATA_WRAPPERS.clear()
+        results: list[disasm._LoadedData] = []
+        # Hold a reference per result so no blob object is freed (and its
+        # id reused) while the herd is deciding.
+        keep: list[bytes] = []
+        results_lock = threading.Lock()
+
+        def worker(index: int) -> None:
+            with results_lock:
+                keep.append(blob)
+            built = disasm._loaded_data(blob)
+            with results_lock:
+                results.append(built)
+
+        try:
+            _in_parallel(worker)
+            _ = keep
+            assert len(results) == WORKERS
+            assert all(wrapper is results[0] for wrapper in results)
+            assert disasm._LOADED_DATA_WRAPPERS.get(id(blob)) is results[0]
+        finally:
+            disasm._LOADED_DATA_WRAPPERS.clear()

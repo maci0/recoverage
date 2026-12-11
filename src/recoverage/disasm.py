@@ -772,9 +772,24 @@ def _loaded_data(data: bytes) -> _LoadedData:
             return wrapper
         if len(_LOADED_DATA_WRAPPERS) >= _LOADED_DATA_WRAPPERS_MAX:
             _LOADED_DATA_WRAPPERS.clear()
-        wrapper = _LoadedData(data)
-        _LOADED_DATA_WRAPPERS[id(data)] = wrapper
-        return wrapper
+    # Build outside the lock: ``_LoadedData`` resolves the image width,
+    # whose fallback arm logs a WARNING, and a log line must never fire
+    # while ``_LOADED_DATA_LOCK`` is held -- the probe above releases its
+    # lock for the same reason (logging takes a module-wide lock every
+    # other path here takes while holding one of its own).  The insert
+    # below re-checks under the lock, so a herd racing the same bytes
+    # files one wrapper and the losers return the winner's; a wrapper
+    # built here is discarded unused in that case, its width resolution
+    # already memoized (and its fallback log already deduped) by then.
+    built = _LoadedData(data)
+    with _LOADED_DATA_LOCK:
+        wrapper = _LOADED_DATA_WRAPPERS.get(id(data))
+        if wrapper is not None and wrapper.data is data:
+            return wrapper
+        if len(_LOADED_DATA_WRAPPERS) >= _LOADED_DATA_WRAPPERS_MAX:
+            _LOADED_DATA_WRAPPERS.clear()
+        _LOADED_DATA_WRAPPERS[id(data)] = built
+        return built
 
 
 @functools.lru_cache(maxsize=_DISASSEMBLY_MEMO_MAX)
