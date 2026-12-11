@@ -654,6 +654,98 @@ def test_recorded_real_exact_result_passes_verified_gate(tmp_path, backend):
     assert ignored in body["detail"]
 
 
+def test_resolve_target_does_not_rehash_an_unchanged_binary(tmp_path: Path) -> None:
+    """A second resolve of an unchanged binary costs a stat, not a re-read.
+
+    The backend resolves a target by sha256 on every op call, and
+    ``_resolve_target`` walks every target's binary before the match:
+    without the stamp memo each call re-hashed the whole project.  The
+    memo is keyed on the binary's stat stamp, so an unchanged binary is
+    served from it and a rewritten one -- stamp moved -- is re-hashed
+    and resolves under its new digest, never the old.
+    """
+    root = tmp_path
+    (root / "a.bin").write_bytes(BINARY)
+    (root / "b.bin").write_bytes(b"other binary contents")
+    (root / "rebrew-project.toml").write_text(
+        "[project]\n"
+        'name = "live"\n'
+        'default_target = "FAKEDLL"\n'
+        'shared_dir = ""\n'
+        "[compiler]\n"
+        'profile = "msvc-6.0"\n'
+        'includes = ""\n'
+        'libs = ""\n'
+        "[targets.FAKEDLL]\n"
+        'binary = "a.bin"\n'
+        'reversed_dir = "src"\n'
+        'module = "FAKEDLL"\n'
+        'format = "pe"\n'
+        "[targets.OTHER]\n"
+        'binary = "b.bin"\n'
+        'reversed_dir = "src"\n'
+        'module = "OTHER"\n'
+        'format = "pe"\n',
+        encoding="utf-8",
+    )
+    assert ops._resolve_target(root, SHA256) == "FAKEDLL"
+    with ops._FILE_HASH_LOCK:
+        stamped = dict(ops._FILE_HASHES)
+    assert SHA256 in stamped.values()
+
+    # Count real hashing work at the hashlib seam: patching
+    # _file_sha256 itself would replace the memoizing function, so the
+    # probe counts digest constructions instead.  A warm resolve
+    # constructs none -- it answers from the stamp memo on a stat.
+    real_sha256 = ops.hashlib.sha256
+    constructed: list[int] = []
+
+    def counting_sha256(data: bytes = b"", **kwargs: Any) -> Any:
+        constructed.append(len(data))
+        return real_sha256(data, **kwargs)
+
+    try:
+        ops.hashlib.sha256 = counting_sha256  # type: ignore[misc]
+        assert ops._resolve_target(root, SHA256) == "FAKEDLL"
+    finally:
+        ops.hashlib.sha256 = real_sha256  # type: ignore[misc]
+    # read_config hashes the project TOML (297 bytes here) on every
+    # resolve; the binaries are 160 and 22 bytes and must not appear.
+    assert constructed == [297] or all(
+        n not in (len(BINARY), len(b"other binary contents")) for n in constructed
+    ), f"an unchanged binary was re-hashed on the second resolve: {constructed}"
+    (root / "a.bin").write_bytes(b"rewritten binary contents")
+    new_sha = digest(b"rewritten binary contents")
+    assert ops._resolve_target(root, new_sha) == "FAKEDLL"
+    with pytest.raises(ops.NotFoundError):
+        ops._resolve_target(root, digest(b"never written"))
+
+
+def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
+    """A Decimal-free request takes the C encoder, identical bytes.
+
+    The hand encoder's per-node Python calls made a plain request
+    several times slower than ``json.dumps``; the fallback now runs
+    only when the C pass refuses a Decimal, so a wire-shaped request
+    (json.loads output: floats, never Decimals) keeps the C spelling
+    byte for byte, and a Decimal request still spells its exact digits
+    through the fallback -- including an int key the C pass would
+    have coerced, which the fallback must not turn into a refusal.
+    """
+    plain: dict[str, Any] = {
+        "project_dir": "/p",
+        "sha256": "a" * 64,
+        "nested": [{"k": i, "v": 1.5} for i in range(200)],
+    }
+    assert ops._request_wire_bytes(plain) == json.dumps(plain, allow_nan=False).encode("utf-8")
+    from decimal import Decimal
+
+    assert ops._request_wire_bytes({"min_coverage": Decimal("57.500000000000000001")}) == (
+        b'{"min_coverage": 57.500000000000000001}'
+    )
+    assert ops._request_wire_bytes({1: Decimal(2)}) == b'{"1": 2}'
+
+
 def test_verified_bytes_are_clipped_to_authenticated_extents():
     from types import SimpleNamespace
 

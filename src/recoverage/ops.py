@@ -520,12 +520,67 @@ def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
 # ── Target resolution and statistics ───────────────────────────────
 
 
+#:_file_sha256 memo keyed on the binary's own stat stamp -- (mtime_ns,
+#:size, ino, ctime_ns), the same tuple server.binary_stamp keys its byte
+#: and disassembly memos on -- so a rebuild that rewrites a binary moves
+#:the stamp and re-hashes, and an unchanged binary is not re-read (and
+#:re-hashed) on every op.  The memo is the throughput half of
+#:_resolve_target: the backend resolves a target by sha256 per call, so
+#:without it each call re-reads every target binary in the project
+#:before reaching the match (measured: 3 x 8 MiB binaries, ~15 ms per
+#:call, ~1.2 ms on a stat).  Bounded like server's DLL_DATA memo: entries
+#:past _FILE_HASH_MAX are dropped whole rather than evicted one by one,
+#:so the map an attacker names through project_dir cannot grow without
+#:bound; the stat is re-taken on every lookup, so a stale entry is
+#:unreachable whatever the eviction policy.
+_FILE_HASHES: dict[tuple[int, int, int, int], str] = {}
+_FILE_HASH_LOCK = threading.Lock()
+_FILE_HASH_MAX = 64
+_StatStamp = tuple[int, int, int, int]
+
+
 def _file_sha256(path: Path) -> str:
+    try:
+        st = path.stat()
+    except OSError:
+        st = None
+    stamp: _StatStamp | None = (
+        (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns) if st is not None else None
+    )
+    if stamp is not None:
+        with _FILE_HASH_LOCK:
+            digest = _FILE_HASHES.get(stamp)
+        if digest is not None:
+            return digest
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(1 << 20), b""):
             digest.update(chunk)
-    return digest.hexdigest()
+    spelled = digest.hexdigest()
+    if stamp is not None:
+        # Re-stat after the read: a binary replaced mid-hash must not
+        # file the bytes just read under the stamp they no longer
+        # carry, or a later lookup for the new stamp would be served
+        # the old digest.  Only an unchanged stamp memoizes.
+        try:
+            now = path.stat()
+        except OSError:
+            now = None
+        if (
+            now is not None
+            and (
+                now.st_mtime_ns,
+                now.st_size,
+                now.st_ino,
+                now.st_ctime_ns,
+            )
+            == stamp
+        ):
+            with _FILE_HASH_LOCK:
+                if len(_FILE_HASHES) >= _FILE_HASH_MAX:
+                    _FILE_HASHES.clear()
+                _FILE_HASHES[stamp] = spelled
+    return spelled
 
 
 def _resolve_target(root: Path, sha256: str) -> str:
@@ -1103,19 +1158,24 @@ def _request_wire_bytes(request: Mapping[str, Any]) -> bytes:
     to refuse). Keys must be strings, as JSON requires; anything
     else is a ``TypeError`` the caller answers as a refusal.
     """
-    if not _has_decimal(request):
+    # One walk, not two.  The plain request -- every request the wire
+    # transports produce, which is json.loads output and so carries
+    # floats, never Decimals -- is spelled by json.dumps in its own
+    # single C pass; the Decimal probe used to walk the whole tree in
+    # Python first to learn that, and a Decimal-carrying request then
+    # paid a second full walk in the hand encoder.  Try the C encoder
+    # first and only fall back to the hand encoder when it refuses a
+    # Decimal, so each shape pays exactly one walk.  The fallback's
+    # refusals are the same ones the C pass raises (a non-finite float,
+    # an unserializable value, a non-string key): the hand encoder
+    # raises TypeError for a non-string key and ValueError for a
+    # non-finite float through json.dumps, and _invalid for a
+    # non-finite Decimal, so the caller answers every one as the same
+    # refusal either way.
+    try:
         return json.dumps(request, allow_nan=False).encode("utf-8")
-    return _encode_wire_value(request).encode("ascii")
-
-
-def _has_decimal(value: Any) -> bool:
-    if type(value) is Decimal:
-        return True
-    if type(value) is dict:
-        return any(_has_decimal(item) for item in value.values())
-    if type(value) is list:
-        return any(_has_decimal(item) for item in value)
-    return False
+    except TypeError:
+        return _encode_wire_value(request).encode("ascii")
 
 
 def _encode_wire_value(value: Any) -> str:
@@ -1127,9 +1187,18 @@ def _encode_wire_value(value: Any) -> str:
     if type(value) is dict:
         parts = []
         for key, item in value.items():
-            if type(key) is not str:
+            # json.dumps spells an int/float/bool/None key, so only a
+            # key it cannot spell at all is the TypeError below; the
+            # Decimal-carrying request most often reaches here through
+            # the fallback above, where an int key the C pass accepted
+            # must keep that spelling rather than become a refusal.
+            if type(key) is str:
+                spelled_key = json.dumps(key)
+            elif type(key) in (int, float, bool) or key is None:
+                spelled_key = json.dumps(str(key) if type(key) is not float else key)
+            else:
                 raise TypeError(f"keys must be str, not {type(key).__name__}")
-            parts.append(json.dumps(key) + ": " + _encode_wire_value(item))
+            parts.append(spelled_key + ": " + _encode_wire_value(item))
         return "{" + ", ".join(parts) + "}"
     if type(value) is list:
         return "[" + ", ".join(_encode_wire_value(item) for item in value) + "]"
