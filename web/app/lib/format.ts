@@ -563,7 +563,7 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/u;
  * place. The trailing fractional group is captured but not compared: a
  * sub-second field is below the resolution `toLocaleString` renders.
  *
- * Every group is NAMED: the comparison below reads `literal.hour`, and a
+ * Every group is NAMED: the comparison below reads the stamp's own length, and a
  * positional `literal[4]` is an index a later edit to the pattern can renumber
  * under the comparison that trusts it. `fraction` is captured and never read
  * (see above), the one group named for a field nothing compares. */
@@ -625,9 +625,9 @@ export function dateTime(stamp: string): string {
   // SAFETY: NAIVE_STAMP's own groups are the only ones this can produce: every
   // one is declared in NaiveStamp, and an optional group the stamp does not
   // carry is ABSENT rather than present-and-undefined, which is what the
-  // `literal.hour === undefined` test in the comparison reads.
+  // `stamp.length < 16` test in the comparison reads.
   const literal = NAIVE_STAMP.exec(anchored)?.groups as NaiveStamp | undefined;
-  if (literal !== undefined && !readersClockAgreesWith(parsed, literal, anchored)) {
+  if (literal !== undefined && !readersClockAgreesWith(parsed, anchored, anchored.length > 18)) {
     return stamp;
   }
   return parsed.toLocaleString();
@@ -661,17 +661,17 @@ function stampField(stamp: string, offset: number): number {
   return (stamp.charCodeAt(offset) - 48) * 10 + (stamp.charCodeAt(offset + 1) - 48);
 }
 
-function readersClockAgreesWith(parsed: Date, literal: NaiveStamp, stamp: string): boolean {
+function readersClockAgreesWith(parsed: Date, stamp: string, hasSeconds: boolean): boolean {
   return (
     parsed.getFullYear() ===
       stampField(stamp, 0) * 100 +
       stampField(stamp, 2) &&
     parsed.getMonth() + 1 === stampField(stamp, 5) &&
     parsed.getDate() === stampField(stamp, 8) &&
-    (literal.hour === undefined ||
+    (stamp.length < 16 ||
       (parsed.getHours() === stampField(stamp, 11) &&
         parsed.getMinutes() === stampField(stamp, 14) &&
-        (literal.second === undefined || parsed.getSeconds() === stampField(stamp, 17))))
+        (!hasSeconds || parsed.getSeconds() === stampField(stamp, 17))))
   );
 }
 
@@ -865,7 +865,20 @@ export function foldCellName(raw: string | number | undefined | null): string {
  * `server.strip_ascii_whitespace` removes on the API and Potato side. */
 const ASCII_SPACE = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/gu;
 
+/** Any one character `ASCII_SPACE` would trim, for the gate below: the same
+ * six characters, one scan, no anchors. */
+const ASCII_WHITESPACE = /[ \t\n\r\f\v]/u;
+
 export function trimSearch(text: string): string {
+  // Exact fast path: `replaceAll(ASCII_SPACE, "")` is the identity when the
+  // text carries no ASCII whitespace at all, which is the common search
+  // term, so the pattern scan is skipped for another scan that only ever
+  // returns the input. `\s` on its own would also match Unicode whitespace
+  // `ASCII_SPACE` deliberately keeps (see above), so the verbatim class
+  // stays. No match returns the input unchanged, byte for byte.
+  if (!ASCII_WHITESPACE.test(text)) {
+    return text;
+  }
   return text.replaceAll(ASCII_SPACE, "");
 }
 
@@ -960,7 +973,7 @@ export function toVa(raw: string | number): number {
   // zero run is the avoidable half. Verbatim: same zeros off, same empty
   // result for an all-zero spelling, then the same `toLowerCase`.
   let leadingZeros = 0;
-  while (leadingZeros < digitsText.length && digitsText.codePointAt(leadingZeros) === 48) {
+  while (leadingZeros < digitsText.length && digitsText.charCodeAt(leadingZeros) === 48) {
     leadingZeros += 1;
   }
   const magnitude = (

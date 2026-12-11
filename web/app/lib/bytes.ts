@@ -26,7 +26,7 @@ function asciiChar(byte: number): string {
 /** Every byte's two-digit hex lane and gutter char, built once.
  * formatBytes is the per-row inner loop of a dump; the old spelling
  * allocated an Array.from array, a closure and two slices per row.
- * Tables make the row fixed lookups plus two joins. */
+ * Tables make the row fixed lookups plus one string build. */
 const HEX_PAIR: Array<string> = Array.from({ length: 256 }, (_, b) =>
   b.toString(16).padStart(2, "0"),
 );
@@ -130,31 +130,29 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
         ? hex(baseOffset + i, digits).slice(2)
         : exactOffset(exactBase + BigInt(i), digits);
     const rowEnd = Math.min(i + 16, bytes.length);
-    const left: Array<string> = [];
-    const right: Array<string> = [];
+    // One string, not two arrays joined per row: the lane separator is a
+    // space, widened to two after the eighth lane, which spells the left
+    // eight lanes, "  ", then the right eight — byte-equal to joining two
+    // arrays that way, without allocating either per row. Spare lanes past
+    // rowEnd (a short final row) spell the blank lane either way, so the
+    // partial row comes out the same string; the probe
+    // test_format_bytes_matches_python_hex_dump_on_every_lane pins the
+    // output byte for byte against the Python dump. The byte is read once
+    // (lane and gutter), and both tables are dense over 0..255, so the
+    // fallbacks never fire in bounds.
+    let lanes = "";
     let ascii = "";
     for (let j = i; j < i + 16; j += 1) {
-      // Read the byte once, not three times (lane, `??` fallback and gutter):
-      // in-bounds it is a number, and both tables are dense over 0..255, so
-      // the fallbacks never fired. The probe in
-      // test_format_bytes_matches_python_hex_dump_on_every_lane pins the
-      // output byte for byte against the Python dump.
       if (j < rowEnd) {
         const byte = bytes[j] ?? 0;
-        const lane = HEX_PAIR[byte] ?? BLANK_LANE;
-        if (j < i + 8) {
-          left.push(lane);
-        } else {
-          right.push(lane);
-        }
+        lanes += HEX_PAIR[byte] ?? BLANK_LANE;
         ascii += ASCII_GUTTER[byte] ?? UNPRINTABLE;
-      } else if (j < i + 8) {
-        left.push(BLANK_LANE);
       } else {
-        right.push(BLANK_LANE);
+        lanes += BLANK_LANE;
       }
+      lanes += j === i + 15 ? "" : j === i + 7 ? "  " : " ";
     }
-    rows.push(`${offset}  ${left.join(" ")}  ${right.join(" ")}  |${ascii}|`);
+    rows.push(`${offset}  ${lanes}  |${ascii}|`);
   }
   return rows.join("\n");
 }
@@ -199,7 +197,9 @@ export function inspectBytes(buffer: ArrayBuffer): Array<InspectorItem> {
     if (code === 0) {
       break;
     }
-    text += asciiChar(code);
+    // The gutter table `asciiChar` spelled per byte, built once for the
+    // dump above: same character by construction, one lookup here.
+    text += ASCII_GUTTER[code] ?? UNPRINTABLE;
   }
   items.push({ label: "string (ascii)", value: `"${text}"`, fullWidth: true });
   return items;
