@@ -672,7 +672,7 @@ def test_toml_value_renders_every_lane_the_fixture_dispatch_accepts() -> None:
         pass
 
     class _Str(str):
-        pass
+        __slots__ = ()
 
     lanes: list[tuple[Any, str]] = [
         ("exact", '"exact"'),

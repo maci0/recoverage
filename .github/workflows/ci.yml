@@ -262,8 +262,12 @@ jobs:
         # The summarizer is tools/summarize_pytest_junit.py, the same one
         # `make test` runs locally: two copies of the reduction (this heredoc
         # and a local one) would drift apart and describe different halves
-        # of the gate. Stdlib-only, so a plain python3 needs no synced env.
-        run: python3 tools/summarize_pytest_junit.py --markdown >> "$GITHUB_STEP_SUMMARY"
+        # of the gate. It runs under setup-python's interpreter, the one
+        # .python-version pins and `make test`'s locked env uses; a bare
+        # `python3` is whatever the runner image carries (measured: 3.12
+        # beside this tree's 3.15.2), so the reduction's interpreter is the
+        # one input this pipeline left to the host.
+        run: python tools/summarize_pytest_junit.py --markdown >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

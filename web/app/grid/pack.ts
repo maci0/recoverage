@@ -49,7 +49,7 @@ export function packSection(section: Section): Packed {
   const spans = new Uint16Array(n);
   const states = new Uint8Array(n);
   const ground = new Uint8Array(n);
-  const fns: Array<string | number> = new Array<string | number>(n).fill("");
+  const fns: Array<string | number> = Array.from({ length: n }, () => "");
   for (let i = 0; i < n; i += 1) {
     const cell = cells[i];
     if (cell === undefined) {
@@ -251,8 +251,7 @@ export function layoutSection(
     let first = true;
     while (left > 0) {
       const span = Math.min(left, cols - col);
-      const at = row * cols + col;
-      map.fill(i, at, at + span);
+      map.fill(i, row * cols + col, row * cols + col + span);
       const x = PAD + col * (cell + GAP);
       const y = PAD + row * (cell + GAP);
       const w = span * cell + (span - 1) * GAP;

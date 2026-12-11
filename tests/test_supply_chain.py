@@ -1320,6 +1320,14 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "times, or skips, so CI and `make test` print a verdict without "
             "the gate's own time or the reason a test ran nowhere"
         )
+        assert "run: python tools/summarize_pytest_junit.py" in test_job, (
+            "the summarizer runs under an interpreter other than setup-python's, "
+            "so its version is the runner image's rather than .python-version's"
+        )
+        assert "python3 tools/summarize_pytest_junit.py" not in test_job, (
+            "the summarizer runs under bare `python3`, whose interpreter is "
+            "whatever the runner image carries, not the pinned one"
+        )
 
     def test_every_node_modules_cache_prints_its_verdict(self) -> None:
         """A restored cache says whether it hit, in the job that paid for it.
@@ -1537,21 +1545,30 @@ class TestToolchainPins:
         )
         assert job, "the test job's pytest step is gone"
         assert "PYTHONHASHSEED" in job.group(0) or pinned, "the suite runs unpinned"
-        # The other interpreter this workflow starts itself, rather than
+        # The other interpreters this workflow starts itself, rather than
         # through a make recipe that exports the seed: the sbom job's browser
-        # inventory, whose output is an uploaded artifact.  Matching a
-        # `python ` line rather than naming the job keeps this catching a
-        # third such step instead of pinning the one that exists today, and it
-        # does not match the test job, whose command line starts with `uv run`
-        # and is covered by the check above.
+        # inventory, whose output is an uploaded artifact, and the test job's
+        # JUnit summarizer. Matching a `python ` line rather than naming the
+        # job keeps this catching a third such step instead of pinning the
+        # ones that exist today; a step spelled `python3 ` would dodge the
+        # MULTILINE `python ` arm below while starting whatever interpreter
+        # the runner image carries, so no workflow step may spell it.
         bare_python = 0
         for name, text in _jobs().items():
+            assert not re.search(r"^\s+python3?\d*\s", text, re.MULTILINE) or re.search(
+                r"^\s+python \S", text, re.MULTILINE
+            ), f"the {name} job spells python3, whose interpreter the image picks"
             if re.search(r"^\s+python \S", text, re.MULTILINE):
                 bare_python += 1
                 assert "PYTHONHASHSEED" in text, (
                     f"the {name} job starts a Python interpreter without the pinned seed"
                 )
         assert bare_python, "no bare `python ` step found; the hash-seed gate checked nothing"
+        assert not re.search(r"^\s+python3\s", ci, re.MULTILINE), (
+            "ci.yml runs `python3`, whose interpreter is the runner image's "
+            "(measured beside .python-version: 3.12), not the version "
+            ".python-version pins and setup-python installed"
+        )
         # The Windows bootstrap spells the suite without make, so it has no
         # recipe to export the seed for it: a contributor there runs the bare
         # pytest with a random hash seed and meets set-order flakes CI never

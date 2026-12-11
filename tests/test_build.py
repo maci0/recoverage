@@ -1195,6 +1195,22 @@ class TestReproducibleBuild:
         )
         assert "bun run build:web" in recipe, "the bundle recipe no longer builds the bundle"
 
+    def test_every_bun_install_reads_the_in_tree_cache(self) -> None:
+        """Every `bun install` in the Makefile uses web-build's cache.
+
+        web-build pins BUN_INSTALL_CACHE_DIR to the in-tree .bun-cache so
+        the install reads the same bytes CI and a clean checkout read. A
+        target that installs without it reads $HOME's cache instead: a
+        local file outside the tree, whose contents no lockfile describes."""
+        for target in ("web-build", "web-dev", "web-lint", "typecheck-web", "regen-oxlint"):
+            recipe = _MAKEFILE.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
+            assert "bun install --frozen-lockfile" in recipe, (
+                f"{target} no longer installs with the frozen lockfile"
+            )
+            assert 'BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"' in recipe, (
+                f"{target} installs without the in-tree .bun-cache web-build pins"
+            )
+
     def test_ensure_bun_refuses_an_unpinned_bun(self) -> None:
         """The bundle is committed and rebuilt by `build` (via web-build), so
         a warned-about bun shipped different bytes for the same sources: the

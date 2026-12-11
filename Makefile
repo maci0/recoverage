@@ -314,7 +314,10 @@ web-build: ensure-bun
 # a module vite cannot resolve. Same install, same pin as the gates; the dev
 # server itself is a long-lived process the contributor stops with ^C.
 web-dev: ensure-bun
-	bun install --frozen-lockfile
+	@$(SET_STRICT) \
+	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
+	mkdir -p "$(CURDIR)/.bun-cache"; \
+	bun install --frozen-lockfile; \
 	bun run dev:web
 
 # Match CI's invocation so a local pass and a CI pass mean the same thing.
@@ -428,12 +431,14 @@ yaml-lint: ensure-yamllint
 # HTML lint imports recoverage through a locked Python environment.
 web-lint: ensure-bun ensure-rebrew
 	@$(SET_STRICT) \
+	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
+	mkdir -p "$(CURDIR)/.bun-cache"; \
 	if ! command -v java >/dev/null 2>&1; then \
 	  echo "ERROR: java not on PATH (vnu-jar runs the Nu Html Checker under java)."; \
 	  echo "Install a JDK, then re-run 'make web-lint'."; \
 	  exit 1; \
 	fi; \
-	bun install --frozen-lockfile
+	bun install --frozen-lockfile; \
 	bun run lint
 
 # The TypeScript gate. web/tsconfig.json is strict plus noUncheckedIndexedAccess,
@@ -443,7 +448,10 @@ web-lint: ensure-bun ensure-rebrew
 # else in the pipeline checks a type. Its own target, run by `make all` and by
 # the CI web-lint job, so a frontend type error blocks a merge.
 typecheck-web: ensure-bun
-	bun install --frozen-lockfile
+	@$(SET_STRICT) \
+	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
+	mkdir -p "$(CURDIR)/.bun-cache"; \
+	bun install --frozen-lockfile; \
 	bun run typecheck:web
 
 # The bun the bundle is built with builds a committed artifact, so a different
@@ -493,7 +501,8 @@ ensure-bun:
 # would then report the committed preset as differing from a regeneration.
 regen-oxlint: ensure-rebrew ensure-bun
 	@$(SET_STRICT) \
-	export LC_ALL=C TZ=UTC; \
+	export LC_ALL=C TZ=UTC BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
+	mkdir -p "$(CURDIR)/.bun-cache"; \
 	umask 022; \
 	bun install --frozen-lockfile; \
 	$(UV_RUN) python tools/flatten_rikalabs_strict.py
