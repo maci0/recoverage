@@ -398,6 +398,12 @@ export function App() {
     void (async () => {
       try {
         const listed = await fetchTargets(signal);
+        // Aborted by a newer load (retry / rebuild refresh): the fetch may
+        // still resolve with a response already in hand, and applying it
+        // would overwrite the newer load's list with this older one.
+        if (signal.aborted) {
+          return;
+        }
         setTargets(listed.targets);
         setUnreadable(listed.unreadable);
         setPortable(listed.portable ?? false);
@@ -1031,9 +1037,12 @@ export function App() {
    * otherwise. */
   const retryFailedLoad = useCallback((): void => {
     if (loadError !== null || targets.length === 0) {
-      if (targetsControl.current === null) {
-        targetsControl.current = new AbortController();
-      }
+      // A retry supersedes any load still in flight: aborting the previous
+      // controller cancels its fetch, and the fresh signal it replaces it
+      // with means a late answer from that load can no longer clear a newer
+      // load's error or overwrite its list.
+      targetsControl.current?.abort();
+      targetsControl.current = new AbortController();
       loadTargets(targetsControl.current.signal);
       return;
     }
@@ -1048,9 +1057,11 @@ export function App() {
    * has answered, not once a target is chosen, so that empty state hears it. */
   const { reload: reloadCoverage } = coverage;
   const onDbUpdated = useCallback((): void => {
-    if (targetsControl.current === null) {
-      targetsControl.current = new AbortController();
-    }
+    // A rebuild supersedes any target load still in flight, exactly as a
+    // retry does: the previous controller is aborted and a fresh one issued,
+    // so the older load's late answer cannot overwrite this newer list.
+    targetsControl.current?.abort();
+    targetsControl.current = new AbortController();
     loadTargets(targetsControl.current.signal);
     reloadCoverage();
   }, [loadTargets, reloadCoverage]);

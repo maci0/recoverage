@@ -1441,13 +1441,28 @@ def drill_restore(archive: Path, drill_dir: Path) -> list[Path]:
 
 
 def _drill_into(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> list[Path]:
-    """The emptiness/converged check and the restore it guards.
+    """The emptiness/converged check and the restore it guards, under one lock.
 
-    The restore below takes the advisory lock beside *drill_dir*, so
-    two concurrent drills into one directory serialize on it: the
-    comparison here and the restore it guards cannot be interleaved
-    by a second drill into the same directory.
+    The check and the restore must hold ``_BACKUP_LOCK`` and the advisory
+    file lock together: ``restore_backup`` takes both, but a drill restoring
+    into an EMPTY directory releases them between the emptiness check here
+    and the restore's own lock, and a second drill into the same directory
+    can land its documents in that window. The first drill then proceeds
+    under its lock over a directory it saw empty -- silently re-proving
+    over the other's set -- or, when the other set differs, its restore
+    hits the clashing/rollback refusal for a directory the first drill
+    never chose to roll over. Holding the locks across check-and-restore
+    serializes concurrent drills into one directory: the second waits,
+    then sees the converged state the first left and converges on the
+    comparison, exactly as a rerun does. ``restore_backup`` re-acquires
+    the same locks, so the restore runs under :func:`_restore_backup`
+    directly rather than re-taking them.
     """
+    with _BACKUP_LOCK, _backup_file_lock(drill_dir):
+        return _drill_under_lock(archive, drill_dir, members)
+
+
+def _drill_under_lock(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> list[Path]:
     if drill_dir.exists():
         if not drill_dir.is_dir():
             raise BackupError(
@@ -1455,7 +1470,12 @@ def _drill_into(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> li
                 "point the drill at a fresh directory"
             )
         try:
-            entries = sorted(drill_dir.iterdir())
+            # The file lock taken above lives in this directory while held;
+            # it is this drill's own lock file, not an entry a previous run
+            # left, so it neither dirties the directory nor breaks convergence.
+            entries = sorted(
+                entry for entry in drill_dir.iterdir() if entry.name != _BACKUP_LOCK_NAME
+            )
         except OSError as exc:
             raise BackupError(f"cannot list drill directory {drill_dir}: {exc}") from exc
         if entries:
@@ -1473,7 +1493,7 @@ def _drill_into(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> li
             drill_dir.mkdir(parents=True)
         except OSError as exc:
             raise BackupError(f"cannot create drill directory {drill_dir}: {exc}") from exc
-    return restore_backup(archive, drill_dir)
+    return _restore_backup(archive, drill_dir)
 
 
 def _is_converged_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
