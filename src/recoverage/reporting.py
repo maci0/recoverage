@@ -332,8 +332,8 @@ def _floored_pct(value: Any, decimals: int) -> float:
             # ``floor(exact*scale + 1/10**9)`` is
             # ``(num*scale*10**9 + den) // (den*10**9)``.  An exponent
             # spelling (very small/large magnitudes) keeps the Fraction
-            # arm below, whose answer this is proved equal to.
-            spelling = repr(value)
+            # arm below, whose answer this is proved equal to.  ``spelling``
+            # is the one computed above, reused here rather than re-deriving it.
             if "e" not in spelling and "E" not in spelling:
                 whole, dot, frac = spelling.partition(".")
                 scale = 10**decimals
