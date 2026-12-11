@@ -153,7 +153,7 @@ def coverage_source() -> Path:
         # interleaving a correct publish (this call resolved it) rather
         # than a poisoned entry.
         resolved_raw = os.environ.get("RECOVERAGE_SNAPSHOTS")
-        if expanded is None:  # raw read raced an environ mutation
+        if expanded is None or resolved_raw is None:  # raw read raced an environ mutation
             with _CACHED_LOCK:
                 # Evict only the entry this caller read: an unconditional
                 # clear drops a fresh entry another thread just published

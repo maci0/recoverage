@@ -1668,7 +1668,7 @@ class TestCountlessMemoWarning:
 
         # The plain callable gains a no-op cache_clear so the real
         # clear_disassembly_cache (the epoch boundary) runs end to end.
-        plain.cache_clear = lambda: None  # type: ignore[attr-defined]
+        plain.cache_clear = lambda: None  # ty: ignore[missing-attribute]
         monkeypatch.setattr(disasm, "_disassemble_loaded", plain)
         monkeypatch.setattr(disasm, "_countless_memo_warned", False)
         try:

@@ -53,6 +53,7 @@ export function packSection(section: Section): Packed {
   // defined cell, so the only slots the fill survives on are the holes it
   // skips — which is exactly the "" default they need.  Measured at
   // n=40k: ~7x below Array.from's per-element callback in bun.
+  // oxlint-disable-next-line unicorn/no-new-array -- the argument IS the length: every slot is filled below, so the ambiguity the rule guards against cannot arise, and the two spellings each refuse the other (no-new-array vs new-for-builtins)
   const fns: Array<string | number> = new Array<string | number>(n).fill("");
   for (let i = 0; i < n; i += 1) {
     const cell = cells[i];
