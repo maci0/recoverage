@@ -16,7 +16,7 @@
     "rules/no-module-mocking.ts": "052badfaa08b9c605ac506c9bc0fe786622947a6854bf03df39b036999206fa8",
     "rules/no-object-parameters.ts": "755fd897c570bf6f5675a8f1a546c6160d4f4f16572b43c0c1179f841e201075",
     "rules/no-reflect-apply.ts": "f7920a332106252d6a24cdc917a2c1a433eb438792996ccceb5a25cd6e591dbb",
-    "rules/no-reflect-get.ts": "08031593dbc0a2bb7ab6e24e848979f538f85ff78e539705a3ca63bff4cbe134",
+    "rules/no-reflect-get.ts": "5c9d689efba63961637b76407e624d99181e99d66735c90d7c9e98f3ecbb2966",
     "rules/no-runtime-typeof.ts": "eed63d5667763ddbc48a6b83662e446f100c444cddefc3d066ac0015670590b8",
     "rules/no-shape-in-symbol-names.ts": "54aebfebb25c1f8f2ce181f8f82fd05413a0a63f7cdac52e9d570ea1cd284510",
     "rules/no-unknown-parameters.ts": "ab5cd31a9a464dd12e4e930298fcd773c1c1badfaf66619915d5435b5d57db61",
@@ -27,6 +27,6 @@
     "rules/require-safety-comment-for-type-assertion.ts": "5c455a7be6fea46585819d6ea64517292ec3d656f249a9ddedb954aa76684210",
     "shared/dictionary-types.ts": "a57b964ab55a39396c8922f400b0912e3479cb9d28de716a4a536abcf7283966",
     "shared/lexical-type-parameters.ts": "1ae0aa3ec245f1dc43c4bbbd8be1e2e4230e5dc389d1ca4e8de8f51b62ceff29",
-    "shared/reflect-method.ts": "318f56b17d9063134860fe4c51c2e22cb0a55e7f421a0ff4ccedb5a9e9c2b2d9"
+    "shared/reflect-method.ts": "1650d20397eaef489457af6693e88dfdd026ba559a8d2f949a77680d544eace2"
   }
 }

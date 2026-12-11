@@ -148,6 +148,12 @@ def test_a_passing_test_named_unreadable_does_not_fail_the_summary(tmp_path: Pat
 
 @pytest.mark.parametrize("markdown", [False, True])
 def test_summarize_entrypoint(tmp_path: Path, markdown: bool) -> None:
+    """Exit 0 alone would pass with the two output shapes swapped.
+
+    Both modes must name the one case; the plain line and the markdown
+    bullets are distinct strings, so a dropped `--markdown` branch (or
+    inverted flag) fails here rather than in CI's step summary.
+    """
     _ = _load()
     path = _write(
         tmp_path,
@@ -156,4 +162,13 @@ def test_summarize_entrypoint(tmp_path: Path, markdown: bool) -> None:
     )
     args = ["--markdown"] if markdown else []
     result = _run(path, *args)
-    assert result.returncode == 0
+    assert result.returncode == 0, result.stdout + result.stderr
+    if markdown:
+        assert "### Suite time and skips" in result.stdout, result.stdout
+        assert "- slowest tests:" in result.stdout, result.stdout
+        assert "  - 0.10s a.t1" in result.stdout, result.stdout
+        assert "pytest: 1 tests" not in result.stdout, result.stdout
+    else:
+        assert "pytest: 1 tests, 0 skipped, suite 0.1s" in result.stdout, result.stdout
+        assert "    0.10s  a.t1" in result.stdout, result.stdout
+        assert "### Suite time" not in result.stdout, result.stdout

@@ -1178,7 +1178,10 @@ def test_globals_detail_panel():
             if match is None and any(fn in globals_set for fn in cell_row.functions):
                 match = (pos, sec)
     if not match:
-        pytest.skip("No global-mapped .data/.rdata cell in DB")
+        # The synthetic set guarantees a g_counter cell in .data gated by
+        # HAS_DB above: absence is a fixture regression, not a platform
+        # gap, and a skip would report green with the panel unasserted.
+        pytest.fail("synthetic .data carries no cell mapped to g_counter (GLOBALS)")
     idx, sec = match
     html = render_potato_url(f"/potato?target={target}&section={sec}&idx={idx}")
     assert "Global Variable" in html
@@ -1730,7 +1733,7 @@ def test_clickable_asm_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
     target = require_target()
     idx = _find_cell_idx(target, ".text", lambda funcs: len(funcs) > 0)
     if idx is None:
-        pytest.skip("No .text function cell found")
+        pytest.fail("synthetic .text carries no function cell (_func_a/_func_b/_func_c)")
     # Production renders the ASM block only when disassembly is available, so
     # a plain HAS_DB gate fails on installs without the optional capstone
     # extra.  Faking
@@ -2019,7 +2022,7 @@ def test_detail_panel_label_value_rows():
     target = require_target()
     idx = _find_cell_idx(target, ".text", lambda funcs: len(funcs) > 0)
     if idx is None:
-        pytest.skip("No function cell found")
+        pytest.fail("synthetic .text carries no function cell (_func_a/_func_b/_func_c)")
     html = render_potato_url(f"/potato?target={target}&section=.text&idx={idx}")
     assert "<b>Range:</b>" in html
     assert "<b>State:</b>" in html

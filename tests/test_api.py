@@ -4125,13 +4125,18 @@ class TestHostHeaderValidation:
                 "GET", "/api/health", headers={"Host": "evil.example.com"}, remote_addr=forged
             )
         assert any("unexpected Host header" in r.getMessage() for r in caplog.records)
-        for record in caplog.records:
-            message = record.getMessage()
-            if "unexpected Host header" in message:
-                assert forged not in message
-                assert "\x1b" not in message
-                assert "\r" not in message
-                assert "\n" not in message
+        # Fail, not vacuously pass, if no audit line ever named the Host:
+        # a conditional assert over an empty selection is the false-green
+        # this test exists to forbid (the _log_safe escaping of REMOTE_ADDR).
+        audit = [
+            r.getMessage() for r in caplog.records if "unexpected Host header" in r.getMessage()
+        ]
+        assert audit, [r.getMessage() for r in caplog.records]
+        for message in audit:
+            assert forged not in message
+            assert "\x1b" not in message
+            assert "\r" not in message
+            assert "\n" not in message
 
     def test_no_validation_when_remote_bind(self) -> None:
         # --allow-remote binds leave the Host allowlist None → any Host passes.
