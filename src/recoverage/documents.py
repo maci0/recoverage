@@ -1354,7 +1354,24 @@ def _current(db_dir: Path) -> _State:
         if state is not None and state[0] == db_dir and state[1] == fresh_key:
             return state
         with _paused_gc():
-            return _rebuild(db_dir, fresh_key)
+            state = _rebuild(db_dir, fresh_key)
+            # A document rewritten between ``fresh_key``'s stat and
+            # ``_rebuild``'s read must not stay filed under the pre-read
+            # stat: ``_rebuild`` pairs that stat's sizes with digests hashed
+            # from the NEW bytes, and ``_load``'s stat arm would then hand
+            # back the snapshot filed under it forever (the next key matches
+            # the stale filing, never the file).  Re-stat after the read and
+            # rebuild once on drift -- ``_load``'s digest arm re-files the
+            # same snapshot under the new stat without a re-parse -- bounded
+            # so a directory rewritten continuously still returns this
+            # state and lets the next request retry.
+            for _ in range(2):
+                live_key = _stat_key(db_dir)
+                if live_key == fresh_key:
+                    break
+                fresh_key = live_key
+                state = _rebuild(db_dir, fresh_key)
+        return state
 
 
 def target_key(target: str) -> str:

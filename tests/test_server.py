@@ -10395,6 +10395,64 @@ class TestPruneDoesNotDeleteARefreshedSlot:
         assert "fresh" in slot_a.read_text()
         assert slot_b.exists()
 
+    def test_a_document_rewritten_between_stat_and_read_is_not_filed_under_the_old_stat(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A rebuild committing mid-load must not strand the new bytes under the old key.
+
+        ``_current`` stats the directory, then ``_load`` reads it.  A writer
+        landing between the two left ``_STATE`` keyed by the pre-read stat
+        while ``version_rows`` paired that stat's size with the new digest;
+        the next request's key matched the stale filing, so ``_load``'s stat
+        arm handed back the mis-filed snapshot forever -- the new build
+        never served until a restart, and the version row lied about its
+        size in between.  The post-read re-stat rebuilds once, re-filing
+        the same snapshot (digest arm, no re-parse) under the live key.
+        """
+        from recoverage import documents
+
+        def sections(size: int) -> dict[str, dict[str, Any]]:
+            return {
+                ".text": {
+                    "va": 0x1000,
+                    "size": size,
+                    "fileOffset": 0x200,
+                    "unitBytes": 16,
+                    "columns": 8,
+                    "cells": [cell(0, 16, "exact"), cell(16, size, "none")],
+                }
+            }
+
+        directory = _coverage_dir(tmp_path, monkeypatch)
+        write_coverage(directory, "GAME", sections(64))
+        first = documents.load_all(directory)["GAME"]
+        assert first.sections[".text"].size == 64
+
+        real_load = documents._load
+        rewritten = False
+
+        def rewriting_load(path: Path, target: str, stat: Any, old: Any) -> Any:
+            nonlocal rewritten
+            if target == "GAME" and not rewritten:
+                rewritten = True
+                write_coverage(directory, "GAME", sections(128))
+            return real_load(path, target, stat, old)
+
+        monkeypatch.setattr(documents, "_load", rewriting_load)
+        monkeypatch.setattr(documents, "_STATE", None)
+        snapshots = documents.load_all(directory)
+        assert rewritten
+        assert snapshots["GAME"].sections[".text"].size == 128
+        digest, size = next(
+            (row[1], row[2])
+            for row in documents.versions(directory)
+            if row[0] == "coverage-GAME.toml"
+        )
+        assert (size, digest) == ((directory / "coverage-GAME.toml").stat().st_size, digest)
+        # The digest arm re-filed the snapshot rather than re-parsing, and
+        # the next load is the unchanged-directory fast path.
+        assert documents.load_all(directory)["GAME"] is snapshots["GAME"]
+
     def test_a_write_at_the_cap_without_junk_runs_no_sweep(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
