@@ -1454,7 +1454,19 @@ class TestReproducibleBuild:
         `Worker(`) catches a construction through a minified alias or a
         named constructor reference; the present bundles contain none, and
         a future lane arrives spelled one of these ways or is added here
-        with its bit test.
+        with its bit test. `MessageChannel`/`postMessage` are the other
+        half of that channel: a worker handed a blob URL can be reached
+        through a port, and a plain `postMessage` on a channel without a
+        `Worker` spelling is a band split across tasks the scalar thread
+        no longer orders. The wasm vector type is `v128` (and the feature
+        name the build spells `simd128`): a lane that arrives as a typed
+        array of `v128` values names neither `WebAssembly` nor a worker
+        constructor, so both spellings are refused here too. The two
+        bundles are the shipped level's output; the sources are checked
+        as well, because a lane spelled in `web/` that the compiled
+        bundle happened to tree-shake today is one import away from
+        shipping, and the guard that only reads the artifact would let
+        it land unmeasured and only catch it once it shipped.
         """
         bundles = {
             name: (_ASSETS / name).read_text(encoding="utf-8")
@@ -1475,6 +1487,13 @@ class TestReproducibleBuild:
                 "Atomics",
                 "OffscreenCanvas",
                 "hardwareConcurrency",
+                "MessageChannel",
+                "postMessage",
+                # The wasm vector type and its build-feature name: a lane
+                # spelled as `v128`/`simd128` values names neither the
+                # `WebAssembly` namespace nor a worker constructor.
+                "v128",
+                "simd128",
                 "AGFzbQ",
             ):
                 assert forbidden not in bundle, (
@@ -1485,6 +1504,49 @@ class TestReproducibleBuild:
                 f"shipped bundle {bundle_name} carries a Worker lane with no "
                 "scalar bit-for-bit reference test in this suite"
             )
+        # The same tokens in the sources that compile into those bundles:
+        # a lane present in `web/` is one import away from shipping, and it
+        # must arrive with its bit-for-bit reference test in the same
+        # change rather than after the bundle happens to carry it. The
+        # vendored brand copy under `web/app/system/` is excluded: it is
+        # upstream's, never edited here, and a token it carries is
+        # upstream's to answer for, not a lane this tree introduced. The
+        # check reads the source text, so a token named in a comment
+        # naming the rule is a hit the comment's author answers by
+        # rewording, exactly as the build-input flags below are read.
+        web_app = _ROOT / "web" / "app"
+        source_tokens = (
+            "WebAssembly",
+            "instantiateStreaming",
+            "compileStreaming",
+            ".wasm",
+            "SharedArrayBuffer",
+            "Atomics",
+            "OffscreenCanvas",
+            "hardwareConcurrency",
+            "MessageChannel",
+            "postMessage",
+            "v128",
+            "simd128",
+            "Worker",
+        )
+        sources_read = 0
+        for source in sorted(web_app.rglob("*")):
+            if not source.is_file() or source.suffix not in (".ts", ".tsx"):
+                continue
+            if "system" in source.relative_to(web_app).parts:
+                continue
+            text = source.read_text(encoding="utf-8")
+            assert text.strip(), f"web source {source} is empty, so this lane check checked nothing"
+            sources_read += 1
+            for token in source_tokens:
+                assert token not in text, (
+                    f"web source {source.relative_to(_ROOT)} carries a {token} lane with no "
+                    "scalar bit-for-bit reference test in this suite"
+                )
+        assert sources_read > 10, (
+            f"only {sources_read} web sources read, so this lane check checked almost nothing"
+        )
         assert "Float64Array" in bundles["app.js"], (
             "bundle lost the Float64Array offset columns: a Uint32Array there "
             "wraps a document offset past 2^32 to a different section"
@@ -1544,8 +1606,23 @@ class TestReproducibleBuild:
                 # same `target:` level the exact pin below governs.
                 "GOAMD64",
                 "GOARCH",
+                "GOARM",
                 "RUSTFLAGS",
                 "CFLAGS",
+                "CXXFLAGS",
+                "CPPFLAGS",
+                "LDFLAGS",
+                # The cross-compilation spelling: `--target=<triple>` picks
+                # the level as surely as `-march=` does, and a bare `native`
+                # as a flag value (`-march=native`, `--target=native`) is
+                # the build machine's CPU named outright. A bare `native`
+                # needle would also match prose (`alternative`), so the
+                # refusal carries the `=`/`:` separator a flag value takes.
+                "--target=",
+                "--target ",
+                "target=native",
+                "march=native",
+                "mcpu=native",
                 "buildTarget",
                 "-Ofast",
                 "-ffast-math",
