@@ -757,3 +757,52 @@ class TestPublicCallablesAreDocumented:
             "pkg::bare",
             "pkg::BareClass",
         }
+
+
+class TestPayloadBudgetRefusesADegradedShell:
+    """The payload-budget tool must refuse a shell whose measured work was
+    never done.
+
+    ``ui._build_index_payload`` substitutes ``""`` for an unreadable
+    ``style.css``/``app.js`` (a usable page, not a measurable one), so a tool
+    that measured that degraded payload reported a passing budget on a
+    truncated workload: the bundle that would bust the budget was left out,
+    and the sizes came back small.  Runs accepted though they did not do the
+    work must be refused, not passed.
+    """
+
+    def test_a_missing_bundle_is_refused_not_passed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import importlib.util
+
+        from recoverage import ui
+
+        tool_path = _MANIFEST.parent / "tools" / "payload_budget.py"
+        spec = importlib.util.spec_from_file_location("payload_budget_tool", tool_path)
+        assert spec is not None and spec.loader is not None
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+
+        assets = tmp_path / "assets"
+        assets.mkdir()
+        (assets / "index.html").write_text("<html></html>", encoding="utf-8")
+        (assets / "style.css").write_text("body{}", encoding="utf-8")
+        # app.js deliberately absent: the degraded arm inlines "" for it.
+        monkeypatch.setattr(ui, "_assets_dir", lambda: assets)
+
+        assert tool.main() == 1
+        assert "REFUSED (app.js)" in capsys.readouterr().err
+
+    def test_the_intact_shell_still_measures(self, capsys: pytest.CaptureFixture[str]) -> None:
+        """The refusal is for the degraded run only; the real shell passes."""
+        import importlib.util
+
+        tool_path = _MANIFEST.parent / "tools" / "payload_budget.py"
+        spec = importlib.util.spec_from_file_location("payload_budget_tool_intact", tool_path)
+        assert spec is not None and spec.loader is not None
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+
+        assert tool.main() == 0
+        assert "inlined shell:" in capsys.readouterr().out

@@ -13,6 +13,14 @@ pushes it over budget while brotli still fits must fail here — matching
 The smallest encoding is the winner only for size comparison; it never
 decides a pass.
 
+A shell built from a partial asset set (``app.js`` or ``style.css`` unreadable,
+the degraded arms in ``ui._build_index_payload`` that substitute an empty
+string) did not do the measured work, so its sizes are a verdict on nothing:
+a truncated shell compresses under the budget precisely because the bundle
+that would bust it was left out.  The tool refuses such a run (exit 1) by
+checking the assets ``_build_index_payload`` inlines are present and non-empty
+before measuring, rather than reporting the degraded sizes as a pass.
+
 Run it from the repository root through the locked interpreter:
 
     uv run --frozen --extra dev python tools/payload_budget.py
@@ -27,8 +35,42 @@ lazy from recoverage import server, ui
 
 def main() -> int:
     """Print one row per static encoding, plus the smallest and the budget."""
+    # Refuse a degraded install before measuring: a missing sibling is
+    # substituted with "" by _build_index_payload (a usable page, not a
+    # measurable one), so its compressed sizes pass the budget by leaving
+    # the bundle out.  The shell itself already raises; the two siblings are
+    # the ones that would otherwise read as a pass.
+    assets = ui._assets_dir()
+    missing = [name for name in ("style.css", "app.js") if not (assets / name).is_file()]
+    empty = [
+        name
+        for name in ("style.css", "app.js")
+        if (assets / name).is_file() and (assets / name).stat().st_size == 0
+    ]
+    if missing or empty:
+        for name in sorted([*missing, *empty]):
+            why = "missing" if name in missing else "empty"
+            print(
+                f"REFUSED ({name}): {why} at {assets / name}; the inlined shell was not measured",
+                file=sys.stderr,
+            )
+        return 1
     payload = ui._build_index_payload()
-    sizes = {name: len(body) for name, body in server.compress_static_bodies(payload).items()}
+    bodies = server.compress_static_bodies(payload)
+    # A variant that did not shrink the shell is not a measurement of it: an
+    # empty or incompressible stand-in body would otherwise fail (or, at zero
+    # bytes, pass) the budget on a workload that was never the shell.  The
+    # serving path legitimately serves incompressible bytes; only this
+    # verdict refuses them.
+    unshortened = {name: len(v) for name, v in bodies.items() if len(v) >= len(payload)}
+    if unshortened:
+        print(
+            f"REFUSED: static compression did not shorten the shell for "
+            f"{sorted(unshortened)}: input {len(payload)} B, got {unshortened}",
+            file=sys.stderr,
+        )
+        return 1
+    sizes = {name: len(body) for name, body in bodies.items()}
     winner = min(sizes, key=lambda name: sizes[name])
     print(f"inlined shell: {len(payload)} B uncompressed")
     for name in sorted(sizes, key=lambda key: sizes[key]):
