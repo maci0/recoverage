@@ -512,7 +512,11 @@ def markdown_lines(stats: Iterable[Mapping[str, Any]]) -> Iterator[str]:
 
 def markdown_text(stats: Iterable[Mapping[str, Any]]) -> str:
     """The whole Markdown document, ending in one newline per line."""
-    return "".join(line + "\n" for line in markdown_lines(stats))
+    # ``"\n".join`` over the lines, not a per-line ``line + "\n"``
+    # generator: the generator allocated one string per line on top of
+    # the join's own.  The trailing newline is unconditional, so an
+    # empty document joins to ``""`` and still ends in one, as before.
+    return "\n".join(markdown_lines(stats)) + "\n"
 
 
 def csv_text(stats: Iterable[Mapping[str, Any]]) -> str:

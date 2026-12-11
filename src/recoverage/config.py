@@ -315,8 +315,24 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
     # exactly as they were: a base past 10 other than 16 still rejects
     # its letters at the guard, and a digit the base cannot carry
     # still falls through to ``int``'s own refusal below.
-    digits = _ASCII_HEX_DIGIT_SET if base == 16 else _ASCII_DIGIT_SET
-    if not text or any(c not in digits for c in text):
+    if base == 16:
+        # C-speed lane with the same accepted set as the membership scan
+        # below: ``isascii`` + ``isalnum`` (both C) excludes the sign,
+        # whitespace, ``_`` and every non-ASCII digit that ``int``
+        # would otherwise take, and ``int`` itself then refuses any
+        # letter past ``f``.  The one spelling ``int`` accepts that
+        # ``isalnum`` does not exclude is a ``0x``/``0X`` prefix (after
+        # any leading zeros), and ``x``/``X`` is never a hex digit, so
+        # refusing its presence closes that hole without a scan.  The
+        # batch-VA path pays this per VA (500 per request), where the
+        # per-character generator measured ~5x the lane.
+        if text and text.isascii() and text.isalnum() and "x" not in text and "X" not in text:
+            try:
+                return int(text, 16)
+            except ValueError:
+                pass
+        raise ValueError(f"not an ASCII base-{base} integer: {text!r}")
+    if not text or any(c not in _ASCII_DIGIT_SET for c in text):
         raise ValueError(f"not an ASCII base-{base} integer: {text!r}")
     return int(text, base)
 
