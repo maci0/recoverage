@@ -5151,22 +5151,24 @@ def _serve_wire(data: bytes) -> tuple[list[dict[str, Any]], bytes]:
                 return
             chunks.append(part)
 
-    client = [threading.Thread(target=job, daemon=True) for job in (write, read)]
+    writer = threading.Thread(target=write, daemon=True)
+    reader = threading.Thread(target=read, daemon=True)
     try:
-        for thread in client:
-            thread.start()
+        writer.start()
+        reader.start()
         handler = _RecordingRequestHandler(server_side)
         try:
             handler.handle()
         finally:
             handler.wfile.flush()
             handler.rfile.close()
-            # wfile holds its own reference to the socket, so the client end
-            # never sees EOF while it is open.
             handler.wfile.close()
+            # Read the response through EOF before closing with unread input.
+            # A Windows TCP reset can otherwise discard the queued response.
+            server_side.shutdown(socket.SHUT_WR)
+            reader.join()
             server_side.close()
-        for thread in client:
-            thread.join()
+        writer.join()
         if client_errors:
             raise client_errors[0]
         return handler.dispatched, b"".join(chunks)
