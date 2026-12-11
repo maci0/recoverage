@@ -839,7 +839,7 @@ def _filtered_functions(
                 or fold_match_folded(fn.vaStart, needle)
                 or (
                     addresses is not None
-                    and (needle in addresses[id(fn)][0] or needle in addresses[id(fn)][1])
+                    and (needle in (spellings := addresses[id(fn)])[0] or needle in spellings[1])
                 )
             ]
         elif addresses is None:
