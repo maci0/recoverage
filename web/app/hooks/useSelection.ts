@@ -46,6 +46,11 @@ export type SelectionInput = {
   dll: OriginalBinary;
 };
 
+/** Hex-spelling gates for `vaDeltaFromSection`, hoisted so they compile once
+ * instead of on every global selection's delta. */
+const HEX_PREFIX_RE = /^0[xX][0-9a-fA-F]+$/u;
+const HEX_BODY_RE = /^[0-9a-fA-F]+$/u;
+
 /** `address - sectionBase` with the subtraction done before any double rounding.
  *
  * `toVa` parses a hex string through `parseInt`, so a VA past 2^53 comes back
@@ -74,9 +79,9 @@ function vaDeltaFromSection(
   const signed = negative || text.startsWith("+");
   const body = signed ? text.slice(1) : text;
   let digits: string | null = null;
-  if (/^0[xX][0-9a-fA-F]+$/u.test(body)) {
+  if (HEX_PREFIX_RE.test(body)) {
     digits = body;
-  } else if (/^[0-9a-fA-F]+$/u.test(body)) {
+  } else if (HEX_BODY_RE.test(body)) {
     digits = `0x${body}`;
   }
   if (digits === null) {

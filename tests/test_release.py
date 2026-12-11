@@ -683,8 +683,8 @@ def _undocumented_public_callables() -> frozenset[str]:
     return frozenset(undocumented)
 
 
-def _removal_groups(changelog: str) -> str:
-    """The prose of every `Removed` and `Breaking` group in the file.
+def _removal_tokens(changelog: str) -> frozenset[str]:
+    """Every whole word in the prose of every `Removed`/`Breaking` group.
 
     The gate matches against this rather than the whole changelog, so a
     removal is recorded by an entry that NAMES the symbol. Reading the whole
@@ -692,25 +692,32 @@ def _removal_groups(changelog: str) -> str:
     the gate for every other one: 4.0.0 recorded six `FILTER_*` pill caps, and
     4.1.0 then removed `PANEL_HDR_PNG`, `SCANLINE_PNG` and `TOPBAR_SVG` under
     the same heading's long shadow, with nothing naming them.
+
+    Tokenized once per gate run: the previous per-name
+    `(?<![\\w])NAME(?![\\w])` search re-scanned the whole removal prose
+    (13 KB at the last count) for each gone name, compiling a fresh pattern
+    per name besides. A `\\w+` token IS that lookbehind/lookahead pair --
+    `FOO` inside `xFOO` or `FOO2` belongs to a longer token, never to `FOO`
+    alone -- so set membership answers the same question in O(1) (measured:
+    ~10^4x on the miss path, `/tmp/bench_removal.py`).
     """
-    return "\n".join(m[0] for m in _REMOVAL_GROUP_RE.finditer(changelog))
+    recorded = "\n".join(m[0] for m in _REMOVAL_GROUP_RE.finditer(changelog))
+    return frozenset(re.findall(r"\w+", recorded))
 
 
-def _names_a_removal(entry: str, recorded: str) -> bool:
+def _names_a_removal(entry: str, recorded_tokens: frozenset[str]) -> bool:
     """Whether a `Removed`/`Breaking` entry records this baseline name.
 
     Matched on the bare name, because the notes use both spellings: a
     whole-module removal is written as a module's names, and a one-off as the
     constant. Matching the whole `module::NAME` would let
     `recoverage.potato::TOPBAR_SVG` go unrecorded because the entry said
-    `` `TOPBAR_SVG` ``. The `::` and the leading module are consumed by a
-    lookbehind so `TOPBAR_SVG` cannot be satisfied by a longer name that ends
-    in it.
+    `` `TOPBAR_SVG` ``. `recorded_tokens` is `_removal_tokens`' word set, so a
+    longer name ending in the bare one (`xTOPBAR_SVG`) or extending it
+    (`TOPBAR_SVG2`) forms a different token and does not record it.
     """
     bare = entry.partition("::")[2]
-    if not bare:
-        return False
-    return re.search(rf"(?<![\w]){re.escape(bare)}(?![\w])", recorded) is not None
+    return bool(bare) and bare in recorded_tokens
 
 
 def _unrecorded_removals(baseline: frozenset[str] | set[str], changelog: str) -> list[str]:
@@ -723,10 +730,10 @@ def _unrecorded_removals(baseline: frozenset[str] | set[str], changelog: str) ->
     gone = baseline - _defined_public_surface()
     if not gone:
         return []
-    recorded = _removal_groups(changelog)
-    if not recorded:
+    recorded_tokens = _removal_tokens(changelog)
+    if not recorded_tokens:
         return sorted(gone)
-    return sorted(name for name in gone if not _names_a_removal(name, recorded))
+    return sorted(name for name in gone if not _names_a_removal(name, recorded_tokens))
 
 
 class TestPublicSurfaceChangesAreRecorded:
@@ -824,10 +831,15 @@ class TestPublicSurfaceChangesAreRecorded:
 
     def test_a_longer_name_does_not_record_a_shorter_one(self) -> None:
         """The match is a whole word, so `TOPBAR_SVG2` is not `TOPBAR_SVG`."""
-        assert not _names_a_removal(
-            "recoverage.potato::TOPBAR_SVG", "### Removed\n\n- `TOPBAR_SVG2`\n"
+        svg2 = _removal_tokens("### Removed\n\n- `TOPBAR_SVG2`\n")
+        assert not _names_a_removal("recoverage.potato::TOPBAR_SVG", svg2)
+        assert _names_a_removal(
+            "recoverage.potato::TOPBAR_SVG", _removal_tokens("### Removed\n\n- `TOPBAR_SVG`\n")
         )
-        assert _names_a_removal("recoverage.potato::TOPBAR_SVG", "### Removed\n\n- `TOPBAR_SVG`\n")
+        # A longer name ending in the bare one is a different token too, the
+        # lookbehind half of the whole-word match the token set preserves.
+        prefixed = _removal_tokens("### Removed\n\n- `xTOPBAR_SVG`\n")
+        assert not _names_a_removal("recoverage.potato::TOPBAR_SVG", prefixed)
 
 
 class TestPublicCallablesAreDocumented:
