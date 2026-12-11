@@ -618,9 +618,7 @@ export function App() {
   // only on the index, so rebuilding it per query re-ran `normalize` +
   // `toLowerCase` + the full-fold replace over every function in the target on
   // every character typed, on the main thread, inside the render the keystroke
-  // triggered. Measured in `bun` over a synthetic index: 8.5 ms per keystroke
-  // at 2k entries, 17 ms at 5k, 90 ms at 20k, against 0.1 / 0.3 / 1.4 ms for the
-  // substring test alone. A large target is exactly the case where the index is
+  // triggered. A large target is exactly the case where the index is
   // big enough for that to be the long task that drops the frames the search
   // status line is animating into.
   const foldedIndex = useMemo(() => {
@@ -855,7 +853,7 @@ export function App() {
   // `active` is a fresh object on every sibling-cell merge (useCoverage spreads
   // rows), so keying on it re-folded 40k cells on a section switch that changed
   // no cell; `sectionMatches` used to fold inside the query memo too
-  // (0.49 ms p50 over 40k cells, bun, 21 runs). The cells array identity is
+  // The cells array identity is
   // the cells themselves: a reload replaces it, a merge keeps the loaded one.
   const foldedCellNames = useMemo(() => {
     const cells = active?.cells;

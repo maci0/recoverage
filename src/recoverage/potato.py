@@ -1030,9 +1030,9 @@ def _esc_clean(s: str) -> bool:
 
     Five substring tests, not a regex search: each is a memchr-speed C scan
     that stops at its first hit, and the common clean text pays five short
-    scans against the regex engine's setup plus one full scan (measured
-    2-4x on representative names).  The test is the same five-way check the
-    escape itself makes, so a clean text still escapes to itself.
+    scans against the regex engine's setup plus one full scan.  The test is
+    the same five-way check the escape itself makes, so a clean text still
+    escapes to itself.
     """
     return "&" not in s and "<" not in s and ">" not in s and '"' not in s and "'" not in s
 
@@ -2100,10 +2100,9 @@ def _db_updated_iso(mtime_ns: int | None) -> str:
 
 
 # Potato mode re-derived the grid input on EVERY page render: a per-cell JSON
-# projection plus a full-list merge pass (~120 ms measured at 25k cells)
-# dominated each request even though the snapshot beneath them was already
-# memoized — every filter toggle, search, and pager click
-# re-paid it.  Cache the derived (projected, merged) pair instead, keyed by the
+# projection plus a full-list merge pass dominated each request even though
+# the snapshot beneath them was already memoized — every filter toggle,
+# search, and pager click re-paid it.  Cache the derived (projected, merged) pair instead, keyed by the
 # snapshot fingerprint + target + section + column count: a rebuild changes
 # the fingerprint and misses, so the cache self-invalidates with the same
 # contract as /data's memo.  Entries are read-only after publication (grid,
@@ -2116,8 +2115,8 @@ _GridKey = tuple[int, int, str, str, int]
 #: One filed grid cell: a read-only view over the dict ``_cell_json`` built,
 #: with its ``functions`` list frozen to a tuple at the same moment.  The
 #: payload is filed once per rebuild and then read by every render until the
-#: next one, and copying 40k cell dicts per warm render was the render (22 ms
-#: of a 24 ms warm 40k-cell grid render measured, ~90%); consumers only read
+#: next one, and copying 40k cell dicts per warm render was the render;
+#: consumers only read
 #: (``_merge_cells`` builds fresh dicts for the runs it emits, the lattice
 #: builder and the panel read scalar fields), so the filed object itself is
 #: handed out and the proxy is what stops a writer corrupting it for every
@@ -2253,9 +2252,8 @@ def _load_grid_cells(
 #: link.  The grid memo already decoded the section's cells, so this is a
 #: derived index over those, keyed by the SAME grid key: it is built once per
 #: grid entry instead of re-walking the whole section on every ``?idx=`` render
-#: that opens a panel on a cell with a parent (measured 16 ms against a ~4 ms
-#: render on a 40k-cell .text).  Built on first use, not with the grid: a
-#: page with no parent link never pays for it.
+#: that opens a panel on a cell with a parent.  Built on first use, not with
+#: the grid: a page with no parent link never pays for it.
 _PARENT_INDEX: dict[_GridKey, Mapping[str, int]] = {}
 _PARENT_INDEX_LOCK = threading.Lock()
 _PARENT_INDEX_MAX = 4
@@ -2800,7 +2798,7 @@ def _build_filter_data(
     view_arg = view or None
     status_arg = status_filter or None
     # One quoted target/section pair for all ten pill links: each _build_url
-    # re-quoted the same two strings (measured 1.5x on this builder).
+    # re-quoted the same two strings.
     url_prefix = "?target=" + fs_url_quote(target) + "&section=" + fs_url_quote(section)
     filter_btn_data: list[tuple[str, str, str, bool, str, str, _AccessKey]] = [
         (
@@ -3042,7 +3040,7 @@ def _merge_cells(cells: list[_GridCell], grid_columns: int) -> list[_GridCell]:
     # wide margin: merging needs a real match state on BOTH cells (see the guard
     # below) and the large sections are 99.7-100% "none" cells, so a 39k-cell
     # .text grid produces ZERO merged runs — 38,919 flushes for 38,918 cells.
-    # Copying a row per cell cost ~26 ms of a ~49 ms cold render.
+    # Copying a row per cell was the cold render's dominant cost.
     #
     # Returning the parsed cells is safe because every consumer reads
     # span/end/state/functions off the cell (all present in the parsed JSON) and
@@ -3145,8 +3143,7 @@ def _block_position(merged_cells: Sequence[_GridCell], idx: int) -> int | None:
 
     That monotonicity is what makes the search logarithmic.  Walking the list
     instead cost one dict lookup per cell of the whole section on every click
-    that carries an ``?idx=``: 5.8 ms against a ~4 ms render on an 80k-cell
-    .text, growing with the section.
+    that carries an ``?idx=``, growing with the section.
     """
     lo, hi = 0, len(merged_cells)
     while lo < hi:
@@ -3841,11 +3838,11 @@ def _render_function_list(
     total = len(rows)
     truncated = total > _SEARCH_ROW_LIMIT
     order_key = _order_key(order_by)
-    if truncated:
-        select = nlargest if descending else nsmallest
-        rows = select(_SEARCH_ROW_LIMIT, rows, key=order_key)
-    else:
-        rows.sort(key=order_key, reverse=descending)
+    # One arm for both cases: below the cap select returns every row
+    # ordered (stable, same head as a full sort), above it the capped
+    # page, so no row set pays a full sort to keep one page.
+    select = nlargest if descending else nsmallest
+    rows = select(_SEARCH_ROW_LIMIT, rows, key=order_key)
     count_label = f"first {len(rows)} of {total} results" if truncated else f"{total} results"
     # `?status=` narrows this list and nothing else on the page says so: the
     # header count and the search box both read as if the list were the whole
@@ -4218,8 +4215,7 @@ def _render_potato_inner(
         # The highlight set is the GRID's own: it is what dims the cells whose
         # function matched, and the functions table below prints the matched
         # rows in full. Folding every function to build it is a per-keystroke
-        # pass over the whole list (measured 13 ms on a 6000-function target),
-        # and the functions view renders none of it.
+        # pass over the whole list, and the functions view renders none of it.
         #
         # The COUNT is the matched NAMES, one per row, which is what the reader
         # is told; the grid below is handed the wider dim set, which carries the

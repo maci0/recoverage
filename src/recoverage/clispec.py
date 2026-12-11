@@ -165,8 +165,7 @@ def _copy_command(command: dict[str, Any]) -> dict[str, Any]:
     # One fresh dict per command, with its nested ``output_fields`` copied
     # field by field: that is every mutable level a command holds (strings
     # and empty/singleton dicts besides), so the copy isolates the caller
-    # exactly as a deepcopy did at a fraction of its cost. ``build_schema``
-    # runs per ``schema`` invocation and measured ~7x the shallow cost here.
+    # exactly as a deepcopy did.
     copied = dict(command)
     fields = copied.get("output_fields")
     if fields is not None:

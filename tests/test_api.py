@@ -6374,8 +6374,8 @@ class TestKnownSchemaContract:
 
     def test_cells_omit_row_id(self) -> None:
         """No consumer reads cells.id, and as the only high-entropy column it
-        cost 4.3x on the wire (322 KB -> 75 KB zstd on a 39k-cell section).
-        Re-adding it would silently undo that, so pin the served key set."""
+        costs the most on the wire. Re-adding it would silently undo that,
+        so pin the served key set."""
         target = require_target()
         status, _, body = wsgi_get(f"/api/targets/{target}/data")
         assert status.startswith("200")
