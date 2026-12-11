@@ -81,7 +81,26 @@ def status_bucket(status: int) -> str:
     would put one request in two differently named buckets and the counts
     would stop reconciling.
     """
-    return f"{status // 100}xx"
+    # A negative status is not an HTTP class: floor-division would spell -1
+    # as "-1xx", a bucket no reader expects.  Clamp to ``0xx`` so the key
+    # stays in the ``[0-9]xx`` shape the snapshot promises.
+    return f"{max(0, status) // 100}xx"
+
+
+def _finite_duration(duration_ms: float) -> float:
+    """*duration_ms* if it can enter a latency figure, else ``0.0``.
+
+    A duration comes from ``clock.monotonic()`` differences, so a non-finite
+    or negative value is a broken clock read, not a measurement.  Left in,
+    NaN poisons ``_sum_ms`` forever (every later mean and quantile is NaN,
+    which ``json.dumps`` writes as the non-JSON token ``NaN``), ``inf``
+    pins ``max_ms`` at infinity, and a negative drags the mean below zero.
+    Coercing at the one entry point keeps persistence and decisions from
+    ever seeing a non-finite duration.
+    """
+    if not math.isfinite(duration_ms) or duration_ms < 0:
+        return 0.0
+    return duration_ms
 
 
 def _quantile(samples: deque[float], fraction: float) -> float:
@@ -174,6 +193,7 @@ class RequestStats:
         (see :data:`ROUTE_LABEL_MAX`); the request is still counted in the
         totals and in ``by_status``.
         """
+        duration_ms = _finite_duration(duration_ms)
         slow = timed and duration_ms >= SLOW_REQUEST_MS
         with self._lock:
             self._in_flight -= 1
@@ -390,7 +410,7 @@ class RegenStats:
             self._in_flight -= 1
             if ok is False:
                 self._failures += 1
-            self._last_ms = duration_ms
+            self._last_ms = _finite_duration(duration_ms)
             self._last_ok = ok
 
     def reject(self) -> None:
@@ -480,7 +500,7 @@ def regen_log_fields(outcome: str, elapsed_s: float | None = None) -> dict[str, 
     :meth:`RegenStats.finish`, which takes ``elapsed_ms``.
     """
     fields: dict[str, object] = {"event": "regen", "outcome": outcome}
-    if elapsed_s is not None:
+    if elapsed_s is not None and math.isfinite(elapsed_s):
         fields["duration_s"] = round(elapsed_s, 1)
     return {LOG_FIELDS_ATTR: fields}
 

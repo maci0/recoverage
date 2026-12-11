@@ -2355,6 +2355,26 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
             whole_int = parse_ascii_int(whole)
             frac_int = parse_ascii_int(frac) if frac else 0
             scale = 10 ** len(frac) if frac else 1
+            # Range-check in integers before converting to float:
+            # ``100.0000000000000000001`` (>100, a usage error) rounds to
+            # exactly ``100.0`` in binary floating point, so a float-only
+            # check admitted it as a 100% gate; likewise a negative sign on
+            # any non-zero fraction is < 0 however small.  Compare the
+            # exact rational ``whole + frac/scale`` against 0..100 first.
+            if sign == "-" and (whole_int or frac_int):
+                _fail(
+                    f"Error: --min-coverage must be between 0 and 100, got {value!r}.",
+                    "--min-coverage must be between 0 and 100",
+                    2,
+                    json_output,
+                )
+            if whole_int > 100 or (whole_int == 100 and frac_int):
+                _fail(
+                    f"Error: --min-coverage must be between 0 and 100, got {value!r}.",
+                    "--min-coverage must be between 0 and 100",
+                    2,
+                    json_output,
+                )
             parsed = whole_int + frac_int / scale if frac else float(whole_int)
             if sign == "-":
                 parsed = -parsed
