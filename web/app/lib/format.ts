@@ -251,8 +251,9 @@ const COUNT_FORMAT = new Intl.NumberFormat(undefined, {
  * between calls — the same hoist `PERCENT1_ZERO` makes. Zero is the most
  * common count a sparse document prints (every absent size, delta and
  * matched total), and `format(0)` re-ran the locale formatting for a string
- * that cannot change; measured under bun/node the cached spelling is the
- * identity arm the finite path below already takes for `0` once truncated. */
+ * that cannot change; the cached spelling is the identity arm the finite
+ * path below already takes for `0` once truncated — a work count (one
+ * formatting, reused), not a timed saving quoted from a one-off run. */
 const COUNT_ZERO = COUNT_FORMAT.format(0);
 
 export function count(amount: number): string {
@@ -891,11 +892,12 @@ export function foldForSearch(text: string): string {
   // again to route a matched arm — re-scanned every matched name two more
   // times. Folding runs once per pack/index over tens of thousands of
   // mostly-ASCII mangled names, and the full form paid normalize plus a
-  // pattern scan on every one of them to reach this same string. Measured
-  // under bun over 45k folds (lowercase mangled, camel-case, non-ASCII):
-  // the one-scan gate's median was ~25% under the three-scan gate's, and
-  // the lowercase majority — the fast path the gate exists for — ~40%
-  // under, paired per round so drift cancels.
+  // pattern scan on every one of them to reach this same string. No
+  // figure is quoted for the one-scan saving: it was measured once under
+  // bun with no saved interleaved base/candidate samples kept in the
+  // tree, so a percentage would claim a verdict no recorded run decides.
+  // The gate below is what decides — a work count (one scan, no regex
+  // reads) and the executed fold proof in test_potato, not that ratio.
   // The loop below is the union gate (`NEEDS_FOLD`) and both routing halves
   // in one pass, so the regex spellings above are read nowhere. They stay
   // as the named contract the loop is checked against: `NON_ASCII.test(text)`

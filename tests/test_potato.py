@@ -891,6 +891,87 @@ def test_to_va_refuses_a_spelling_past_the_signed_64_range(tmp_path: Path) -> No
     assert by_case[9007199254740993] == str(int(float(9007199254740993)))
 
 
+def test_the_spa_fold_fast_arms_match_the_full_fold(tmp_path: Path) -> None:
+    """The one-scan gate's arms fold byte-identically to the full fold.
+
+    ``foldForSearch`` skips ``normalize``/``toLowerCase``/the replace pass
+    for a lowercase-ASCII spelling and lowercases alone on the ASCII arm.
+    The shipped source proof only demanded the gate spellings appear in the
+    body — they survive as comments after the scan replaced the regex
+    reads — so a planted fault in the scan (an inverted A-Z range, a
+    ``0x7F`` bound off by one, a no-op ASCII arm) passed that proof while
+    search silently disagreed with the server. Executing the helper
+    against ``str.casefold``'d expectations (composed NFC via
+    ``unicodedata``) is the rerunnable proof §6 asks for: it runs the
+    shipped module, checks every arm actually reached the work, and fails
+    on the planted faults above. Full-description lanes (ligatures,
+    micro sign, NFD) ride along so an arm-routing fault cannot pass by
+    falling through to the correct full fold for the wrong reason.
+    """
+    import unicodedata
+
+    from recoverage.server import fold_text
+
+    bun = shutil.which("bun")
+    if bun is None:
+        skip_or_fail_without_bun()
+    cases = [
+        # Lowercase-ASCII identity arm: returned untouched, exactly.
+        "",
+        "_func_401000",
+        "sub_401000",
+        "g_cfg",
+        "0x401000",
+        # ASCII arm: upper-case (incl. the range ends) lowercases alone.
+        "A",
+        "Z",
+        "MiXeD_ABC",
+        "STRASSE",
+        "Sym_1@AZaz09_",
+        # Full arm: non-ASCII must compose, lower and expand like casefold.
+        "ß",
+        "ﬀ",
+        "µ",
+        "μ",
+        "ſ",
+        "CAFÉ",
+        "Café",
+        "Straße",
+        "ÀÉÎ",
+        # NFD spelling normalises to the NFC fold, not merely lowers.
+        "café",
+        "É",
+    ]
+    driver = (
+        "import { foldForSearch } from "
+        + json.dumps(_FORMAT_TS.resolve().as_uri())
+        + ";\n"
+        + "const cases = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+        + "console.log(JSON.stringify(cases.map((c) => foldForSearch(c))));\n"
+    )
+    program = tmp_path / "foldarms.ts"
+    program.write_text(driver, encoding="utf-8")
+    payload = tmp_path / "foldcases.json"
+    payload.write_text(json.dumps(cases), encoding="utf-8")
+    proc = subprocess.run(
+        [bun, "run", str(program), str(payload)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    folded = json.loads(proc.stdout)
+    assert isinstance(folded, list)
+    assert len(folded) == len(cases), "fold lanes printed fewer rows than cases"
+    for case, got in zip(cases, folded, strict=True):
+        # Server fold is NFC + casefold; JS toLowerCase diverges from
+        # casefold only where FULL_FOLD bridges it (the shipped table is
+        # held complete in test_server), so folded must equal fold_text.
+        want = fold_text(unicodedata.normalize("NFC", case))
+        assert got == want, f"foldForSearch({case!r}) = {got!r}, server fold {want!r}"
+
+
 def _dashboard_docs(workdir: Path, cases: list[dict[str, Any]]) -> list[str | None]:
     """Run the dashboard's ``extractDocs`` (``web/app/lib/format.ts``) on *cases*.
 
