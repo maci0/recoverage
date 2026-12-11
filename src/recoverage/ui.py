@@ -609,9 +609,14 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
         return static_file(filepath, root=str(root))
 
     accept_encoding = _header("Accept-Encoding", "")
+    # Parsed once: ``static_variant_key`` re-parses the header, and the
+    # etag below folds the same set in, so a compressible pane paid two
+    # parses of one header per request.  The variant key names the accepted
+    # set exactly, which is what ``_repo_file_etag`` folds in.
+    variant_key = static_variant_key(accept_encoding)
     if (
         suffix not in _REPO_COMPRESSIBLE
-        or not static_variant_key(accept_encoding)
+        or not variant_key
         # A Range request asks for a window of the file ON DISK, which a
         # compressed representation cannot describe; bottle answers it.
         or _header("Range", "") != ""
@@ -640,7 +645,7 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
             _server._log_safe(str(exc)),
         )
         return _uncompressed()
-    etag = _repo_file_etag(candidate, raw, accept_encoding)
+    etag = _repo_file_etag(candidate, raw, accept_encoding, variant_key=variant_key)
     if _if_none_match_matches(_header("If-None-Match", ""), etag):
         return _not_modified(etag)
     body, encoding = compress_payload(raw, accept_encoding)
@@ -700,7 +705,9 @@ def _repo_file_type(suffix: str) -> str:
     return _REPO_EXACT_TYPES.get(suffix, "text/plain; charset=utf-8")
 
 
-def _repo_file_etag(candidate: Path, raw: bytes, accept_encoding: str) -> str:
+def _repo_file_etag(
+    candidate: Path, raw: bytes, accept_encoding: str, *, variant_key: str | None = None
+) -> str:
     """Strong validator for a repo file: its bytes and its representation.
 
     Hashed from the CONTENT rather than from the stat, because the stat is not
@@ -718,7 +725,11 @@ def _repo_file_etag(candidate: Path, raw: bytes, accept_encoding: str) -> str:
     function of the same header that picks the encoding, so it separates every
     pair of bodies the two could ever differ over.
     """
-    return _opened_file_etag(str(candidate), static_variant_key(accept_encoding), raw)
+    return _opened_file_etag(
+        str(candidate),
+        variant_key if variant_key is not None else static_variant_key(accept_encoding),
+        raw,
+    )
 
 
 # Compressed static assets, memoized per (filename, accepted-encoding set).

@@ -981,12 +981,12 @@ def _file_backed_section(snap: CoverageSnapshot, section: str) -> dict[str, Any]
     spells an absent value as ``""`` and the reader keeps it as ``None`` — a
     stored 0 is a real offset and is NOT the same answer.
     """
+    # Folded once: ``section_key`` NFC+casefolds, and re-folding the request
+    # spelling per section made this O(sections) normalizations of one
+    # invariant string on every /asm and /bytes call.
+    wanted_key = _server.section_key(section)
     found = next(
-        (
-            sec
-            for name, sec in snap.sections.items()
-            if _server.section_key(name) == _server.section_key(section)
-        ),
+        (sec for name, sec in snap.sections.items() if _server.section_key(name) == wanted_key),
         None,
     )
     if found is None:
@@ -1654,14 +1654,20 @@ def handle_api_health() -> bytes:
     # number answers "how many targets did the last build write" and stays
     # narrower than the dropdown: `db_target_ids` omits a target the config
     # declares and no build has written, which `/api/targets` still serves.
-    target_count = len(_server.db_target_ids())
+    # One directory read answers the id count, the unreadable list and the
+    # snapshot token below: ``db_target_ids`` (``load_all``) and
+    # ``unreadable_documents`` each re-read the same state through
+    # ``snapshot_set``, so a polled probe paid two extra walks (in live mode
+    # a project load each) for values this one call already holds.
+    snapshots, unreadable_rows, _versions = _server.snapshot_set(db)
+    target_count = len(snapshots)
     # The documents the reader skipped, by name: a broken document beside
     # readable ones drops its target from every list while every route still
     # answers 200, so without this the probe called that deployment healthy.
     # Every failed live target's row names the project file; the target tells them apart.
     broken = [
         entry["target"] if entry["file"] == _server.CONFIG_NAME else entry["file"]
-        for entry in _server.unreadable_documents()
+        for entry in _server._unreadable_rows(unreadable_rows)
     ]
     db_info["unreadable"] = broken
     if documents:
@@ -1927,6 +1933,10 @@ def handle_api_targets() -> bytes | HTTPResponse:
     ``max-age`` stays at zero for the same reason the shell's does: this list
     changes under a running server, and only revalidation is honest about when.
     """
+    # Read once: the fallback arm and the payload's ``portable`` flag both
+    # spell this same env-derived value, and resolving it per use re-read
+    # ``RECOVERAGE_SNAPSHOTS`` (and re-expanded ``~``) twice on the miss path.
+    portable_override = _config.snapshot_override()
     try:
         targets_list = resolve_targets()
     except CoverageTomlError as exc:
@@ -1936,7 +1946,7 @@ def handle_api_targets() -> bytes | HTTPResponse:
         targets_list = [
             {"id": tid, "name": Path(_target_filename(tid, t_info)).name}
             for tid, t_info in (
-                {} if _config.snapshot_override() is not None else _server._get_targets_config()
+                {} if portable_override is not None else _server._get_targets_config()
             ).items()
         ]
     else:
@@ -1947,7 +1957,7 @@ def handle_api_targets() -> bytes | HTTPResponse:
     payload = {
         "targets": targets_list,
         "unreadable": _server.unreadable_documents(),
-        "portable": _config.snapshot_override() is not None,
+        "portable": portable_override is not None,
     }
 
     etag = _etag_or_304(
@@ -2992,9 +3002,12 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
     # The raw spelling (not the resolved int) keys the ETag: it is hashed, so
     # request data never reaches a header, and each spelling is just its own
     # revalidation identity.
-    asm_etag = _etag_or_304(
-        _snapshot_db_mtime(), target, section, raw_va, size, fmt, _server.binary_stamp(target)
-    )
+    # One binary stamp for the validator and, below, the disassembly memo
+    # key: ``binary_stamp`` resolves the binary path (config stat +
+    # ``resolve()``) and stats it, so asking twice per request paid that
+    # walk for the same file the second answer already named.
+    binary_stamp = _server.binary_stamp(target)
+    asm_etag = _etag_or_304(_snapshot_db_mtime(), target, section, raw_va, size, fmt, binary_stamp)
 
     with _target_snapshot(target) as coverage:
         sec = _file_backed_section(coverage, section)
@@ -3108,7 +3121,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
                 size,
                 file_offset,
                 target,
-                resolved_pair=(_server.binary_stamp(target), target_data),
+                resolved_pair=(binary_stamp, target_data),
             )
         else:
             asm_text = get_disassembly(va, size, file_offset, target)
@@ -3157,13 +3170,17 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
     # /bytes revalidates after a rebuild instead of serving year-immutable
     # stale bytes (one file's mtime missed a rebuild that rewrote any other
     # target's document).
+    # One stamp, taken before the snapshot read like its ``snap`` beside it:
+    # ``binary_stamp`` resolves and stats the binary, and the loader below
+    # reuses its stamp rather than re-resolving the path a second time.
+    binary_stamp = _server.binary_stamp(target)
     bytes_etag = _etag_or_304(
         _snapshot_db_mtime(),
         target,
         section,
         req_offset,
         req_size,
-        _server.binary_stamp(target),
+        binary_stamp,
     )
 
     with _target_snapshot(target) as coverage:
