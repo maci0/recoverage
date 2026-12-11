@@ -905,6 +905,51 @@ class TestApiFunctions:
         assert payload["total"] == 1
         assert payload["functions"][0]["name"] == "RealFn"
 
+    def test_status_filter_reads_the_snapshot_grouping(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``?status=`` answers from the snapshot's memoized status grouping.
+
+        The filter once re-canonicalized every row's status per request; the
+        grouping is folded once per build (``server.status_rows``) and the
+        list reads its subset off it, so the two spellings of one stored
+        status (`exact`/`EXACT`) land in one bucket and a second identical
+        request reuses the same cached tuples — including after the caller
+        sorts the page it was handed, which must not reorder the cache.
+        """
+        directory = tmp_path / "exports"
+        write_coverage(
+            directory,
+            "GRP",
+            {".text": {"va": 0x1000, "size": 0x300, "cells": []}},
+            functions=[
+                {"va": 0x1000, "vaStart": "0x1000", "name": "Alpha", "status": "exact"},
+                {"va": 0x1100, "vaStart": "0x1100", "name": "Beta", "status": "EXACT"},
+                {"va": 0x1200, "vaStart": "0x1200", "name": "Gamma", "status": "partial"},
+            ],
+        )
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+
+        def page(query: str) -> dict[str, Any]:
+            status, headers, body = wsgi_get(f"/api/targets/GRP/functions?{query}")
+            assert status.startswith("200")
+            return json.loads(decode_body(body, headers))
+
+        exact = page("status=EXACT")
+        assert exact["total"] == 2
+        assert {fn["name"] for fn in exact["functions"]} == {"Alpha", "Beta"}
+        assert all(fn["status"] == "EXACT" for fn in exact["functions"])
+        # A sorted page sorts the caller's copy, not the memoized tuples.
+        descending = page("status=EXACT&sort=name:desc")
+        assert [fn["name"] for fn in descending["functions"]] == ["Beta", "Alpha"]
+        assert page("status=EXACT") == exact
+        # Status narrows first, then search runs over the subset alone.
+        both = page("status=EXACT&search=alp")
+        assert both["total"] == 1
+        assert both["functions"][0]["name"] == "Alpha"
+        # A valid vocabulary status no row carries still answers, emptily.
+        assert page("status=STUB")["total"] == 0
+
     """Test /api/targets/<target>/functions with sort validation."""
 
     def test_default_sort(self) -> None:

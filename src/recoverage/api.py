@@ -813,7 +813,17 @@ def _filtered_functions(
     # not reorder the snapshot's own array.  Copying first and then filtering
     # copied the whole list twice for every keystroke.
     rows: list[Function] = list(functions) if status_filter is None and not search else []
-    if status_filter is not None and not search:
+    # With a snapshot, ``status_rows`` has every row's canonical status folded
+    # once per build, so a status filter reads its subset off that grouping
+    # instead of re-canonicalizing every row on every keystroke.  Without one
+    # the rows are the caller's own sequence and the per-row fold below is the
+    # only way to the same answer.  The search pass then runs over the subset
+    # alone, in the same document order the single-pass form returned.
+    if status_filter is not None and snapshot is not None:
+        functions = _server.status_rows(snapshot).get(status_filter, ())
+        if not search:
+            rows = list(functions)
+    elif status_filter is not None and not search:
         rows = [fn for fn in functions if canonical_fn_status(fn) == status_filter]
     if search:
         needle = _server.fold_needle(search)
