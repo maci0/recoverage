@@ -269,10 +269,21 @@ export function CoverageMap({
   // (rebrew.coverage_toml._section), and `layoutSection` sizes a
   // `new Int32Array(rows * cols)` from it, so a document declaring 1e9 columns
   // asks the renderer for gigabytes and leaves the map blank. Potato rendered
-  // the same document fine, so the two surfaces disagreed.
-  const declaredColumns = Math.min(
-    section.columns === 0 ? DEFAULT_GRID_COLUMNS : (section.columns ?? DEFAULT_GRID_COLUMNS),
-    MAX_GRID_COLUMNS,
+  // the same document fine, so the two surfaces disagreed. `layoutSection`
+  // re-narrows to an integer lattice internally, but this copy also seeds
+  // `layCols` (the fallback arrow-key step before the first layout) and the
+  // rendered `data-cols`, so it takes the same floor and lower bound here:
+  // a fractional 2.9 stepped focus by 2.9, a negative stepped it backwards,
+  // and a NaN disabled the arrows until the canvas measured — the layout
+  // itself never saw those values, only the keyboard did.
+  const declaredColumns = Math.max(
+    1,
+    Math.min(
+      Number.isFinite(section.columns) && section.columns !== 0
+        ? Math.floor(section.columns)
+        : DEFAULT_GRID_COLUMNS,
+      MAX_GRID_COLUMNS,
+    ),
   );
 
   const geometry = useCallback(

@@ -504,6 +504,8 @@ def _verified_section_bytes(section: Any, trusted: Any) -> int:
     """Count exact cells only inside authenticated function extents."""
     if section.va is None:
         return 0
+    from rebrew.metadata.functions import canonical_status
+
     ranges: list[list[int]] = []
     # ``TrustedVerification`` is an untyped rebrew dataclass — ``va``/``size`` arrive
     # verbatim off the JSON wire and nothing re-validates them after
@@ -512,9 +514,14 @@ def _verified_section_bytes(section: Any, trusted: Any) -> int:
     # A record whose ``va``/``size`` are not plain ints (str, list, None,
     # bool, float, NaN...) raises a bare ``TypeError`` out of the sort and
     # the ``va + size`` add below, landing as a 500 engine error.  Refuse it
-    # up front: only an int extent is a function extent.
+    # up front: only an int extent is a function extent.  The status goes
+    # through the same canonical fold ``bind`` applies, so a verdict spelled
+    # ``exact`` (or padded) counts exactly as the binding that admitted it
+    # does; a raw ``== "EXACT"`` skipped it and the section read 0 verified
+    # bytes under a gate the binding had passed.
+    exact_records: list[Any] = []
     for record in trusted.records:
-        if record.status != "EXACT":
+        if type(record.status) is not str or canonical_status(record.status) != "EXACT":
             continue
         va, size = record.va, record.size
         # Validate before the sort: a hostile ``va`` (str, list, None...) is not
@@ -522,9 +529,8 @@ def _verified_section_bytes(section: Any, trusted: Any) -> int:
         # raise a bare ``TypeError`` instead of the documented refusal.
         if type(va) is not int or type(size) is not int:
             raise _invalid(f"verification record for {record.source!r} names a non-integer extent")
-    for record in sorted(trusted.records, key=lambda item: item.va):
-        if record.status != "EXACT":
-            continue
+        exact_records.append(record)
+    for record in sorted(exact_records, key=lambda item: item.va):
         start, end = record.va, record.va + record.size
         if ranges and start <= ranges[-1][1]:
             ranges[-1][1] = max(ranges[-1][1], end)
