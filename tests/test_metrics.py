@@ -1501,3 +1501,47 @@ class TestHighlightedCodeEscapeProof:
         payload = json.loads(result.stdout.strip().splitlines()[-1])
         assert payload["got"] == payload["expected"], payload
         assert payload["got"][0] == "&amp;lt;"
+
+
+class TestRepoTreeRootMemo:
+    """ui._repo_tree_root resolves the project walk once per cwd.
+
+    _project_dir walks the parents of the cwd stat-ing the config at every
+    level, and every /src or /original request paid it.  The memo is keyed
+    on (cwd, resolver identity): a chdir or a patched resolver (the seam
+    test_target_files drives) must re-resolve, never serve the previous root.
+    """
+
+    def test_a_second_request_under_one_cwd_skips_the_walk(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from recoverage import ui
+
+        calls = 0
+
+        def counting_project_dir() -> Path:
+            nonlocal calls
+            calls += 1
+            return tmp_path
+
+        monkeypatch.setattr(ui, "_project_dir", counting_project_dir)
+        monkeypatch.setattr(ui, "_REPO_ROOT_MEMO", None)
+        monkeypatch.chdir(tmp_path)
+        first = ui._repo_tree_root("src")
+        second = ui._repo_tree_root("src")
+        assert first == second == (tmp_path / "src").resolve()
+        assert calls == 1, calls
+
+    def test_a_patched_resolver_is_not_served_the_previous_root(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        from recoverage import ui
+
+        other = tmp_path / "other"
+        other.mkdir()
+        monkeypatch.setattr(ui, "_REPO_ROOT_MEMO", None)
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(ui, "_project_dir", lambda: tmp_path)
+        assert ui._repo_tree_root("src") == (tmp_path / "src").resolve()
+        monkeypatch.setattr(ui, "_project_dir", lambda: other)
+        assert ui._repo_tree_root("src") == (other / "src").resolve()

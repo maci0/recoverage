@@ -54,7 +54,7 @@ def full_fold_table() -> dict[str, str]:
     alone, and a document cannot spell one (`tomllib` refuses `\\uD800`).
     """
     table: dict[str, str] = {}
-    for codepoint in range(0x110000):
+    for codepoint in range(0x80, 0x110000):
         if 0xD800 <= codepoint <= 0xDFFF:
             continue
         character = chr(codepoint)

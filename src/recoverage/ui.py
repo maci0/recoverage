@@ -45,6 +45,45 @@ from recoverage.server import (
 )
 lazy import recoverage.server as _server
 
+#: ``(cwd, resolver, roots)`` memo for :func:`_repo_tree_root`.  ``find_root``
+#: walks the parents of the cwd stat-ing ``rebrew-project.toml`` at every
+#: level (~59 µs measured in-repo), and every ``/src``/``/original`` request
+#: paid it.  Keyed on the cwd because that is ``find_root``'s only input
+#: when called with no start: a ``chdir`` re-resolves, a rebuild does not
+#: move the root.  The resolver identity is in the key because this module's
+#: ``_project_dir`` name is the seam tests patch: a patched resolver is a
+#: different root under the same cwd, and answering from the memo would
+#: serve one test's tree to another.  The lock guards the tuple so
+#: concurrent readers never pair one cwd with another's roots.
+_REPO_ROOT_MEMO: tuple[str, object, dict[str, Path]] | None = None
+_REPO_ROOT_LOCK = threading.Lock()
+
+
+def _repo_tree_root(prefix: str) -> Path:
+    """The resolved ``<project>/<prefix>`` tree root, memoized per cwd.
+
+    Calls ``_project_dir`` (this module's name, the one tests patch) on a
+    miss only; the walk it does is the cost the memo exists to skip.
+    """
+    global _REPO_ROOT_MEMO
+    cwd = str(Path.cwd())
+    resolver: object = _project_dir
+    with _REPO_ROOT_LOCK:
+        memo = _REPO_ROOT_MEMO
+        if memo is not None and memo[0] == cwd and memo[1] is resolver:
+            hit = memo[2].get(prefix)
+            if hit is not None:
+                return hit
+    root = (_project_dir() / prefix).resolve()
+    with _REPO_ROOT_LOCK:
+        memo = _REPO_ROOT_MEMO
+        if memo is not None and memo[0] == cwd and memo[1] is resolver:
+            memo[2].setdefault(prefix, root)
+            return memo[2][prefix]
+        _REPO_ROOT_MEMO = (cwd, resolver, {prefix: root})
+    return root
+
+
 # ── Index caching ──────────────────────────────────────────────────
 
 
@@ -523,7 +562,7 @@ def serve_repo_file(filepath: str) -> bytes | HTTPResponse:
     check, which refuses a path that escapes the tree it names.
     """
     prefix = "src" if request.path.startswith("/src/") else "original"
-    root = (_project_dir() / prefix).resolve()
+    root = _repo_tree_root(prefix)
     # The capture is the raw, still percent-encoded request path (PEP 3333),
     # so a source file whose name holds a space or a non-ASCII character
     # arrives as "weird%20name.c" and matches no file.  Decoded once, before
@@ -918,10 +957,10 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
             identity_bytes: bytes | None = None
             for _attempt in range(3):
                 try:
-                    # ``before`` is the stat above: this comes first call,
-                    # or ``after`` of the attempt that just failed the
-                    # equality check.  A second stat of the same instant
-                    # named the same fields the first read returned.
+                    # `stamp` (formerly ``before``) is the stat above: this
+                    # comes first call, or `after` of the attempt that just
+                    # failed the equality check.  A second stat of the same
+                    # instant named the same fields the first read returned.
                     identity_bytes = path.read_bytes()
                     after = path.stat()
                 except OSError as exc:
