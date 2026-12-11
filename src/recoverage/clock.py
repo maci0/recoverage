@@ -159,16 +159,32 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         return event.is_set()
     if not remaining > 0:
         return event.is_set()
-    # No governing slice: wait on the event itself, parking with
-    # no timeout rather than polling in zero-length slices.  The
-    # deadline bounds this only as far as any clock-bounded loop
-    # can: a clock that never advances never ends it either.
-    if (not math.isfinite(quantum) or quantum <= 0) and event.wait():
-        return True
     try:
         have_deadline = math.isfinite(float(deadline))
     except TypeError, ValueError, OverflowError, ArithmeticError:
         have_deadline = False
+    # No governing slice: one park rather than polling in zero-length
+    # slices.  A finite deadline bounds that park by the remaining time,
+    # so the wait still ends at its bound (a bad quantum must not park
+    # past it forever); only a non-finite deadline has no remaining to
+    # bound by, and there the park is on the event's own wake.  The
+    # deadline bounds the finite park only as far as any clock-bounded
+    # loop can: a clock that never advances never ends it either.
+    if not math.isfinite(quantum) or quantum <= 0:
+        if not have_deadline:
+            if event.wait():
+                return True
+            return event.is_set()
+        try:
+            timeout = float(remaining)
+        except TypeError, ValueError, OverflowError, ArithmeticError:
+            timeout = None
+        if timeout is None:
+            if event.wait():
+                return True
+        elif event.wait(timeout=timeout):
+            return True
+        return event.is_set()
     if not have_deadline:
         return event.is_set()
     while True:

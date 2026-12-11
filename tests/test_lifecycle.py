@@ -245,6 +245,31 @@ class TestWaitEventFiniteBounds:
         threading.Timer(0.05, event.set).start()
         assert clock.wait_event(event, clock.monotonic() + 30.0, quantum=float("nan")) is True
 
+    @pytest.mark.parametrize("quantum", [float("nan"), float("inf"), -1.0, 0.0])
+    def test_a_bad_quantum_still_ends_at_a_finite_deadline(self, quantum: float) -> None:
+        """A bad quantum must not park past a finite deadline.
+
+        The bad-quantum arm used to park on ``event.wait()`` with no
+        timeout unconditionally, so an unset event with a real deadline
+        0.2 s ahead never came back: the one wait whose contract is
+        bounding hung past its bound, and a follower behind a dead
+        leader's claim (the reclaim this wait exists to reach) parked
+        forever.  The park is bounded by the remaining time to the
+        deadline; a set event still wakes it at once, and only a
+        non-finite deadline has no remaining to bound it by.
+        """
+        import threading
+        import time
+
+        unset = threading.Event()
+        started = time.monotonic()
+        assert clock.wait_event(unset, started + 0.2, quantum=quantum) is False
+        assert time.monotonic() - started < 5.0, "the wait parked past its deadline"
+
+        event = threading.Event()
+        threading.Timer(0.05, event.set).start()
+        assert clock.wait_event(event, time.monotonic() + 30.0, quantum=quantum) is True
+
     def test_a_deadline_past_the_float_range_is_already_expired(self) -> None:
         """``10**400 - monotonic()`` raised ``OverflowError`` out of the wait.
 
