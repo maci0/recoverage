@@ -64,6 +64,14 @@ def monotonic() -> float:
     return time.monotonic()
 
 
+#: The production :func:`monotonic`, kept beside :data:`_REAL_SLEEP` below for
+#: the same reason: ``wait_event`` compares identity against it to tell a real
+#: clock from a patched one.  A test replaces this module's ``monotonic``
+#: attribute, so identity fails exactly when a simulation is driving, and
+#: holds in every production run.
+_REAL_MONOTONIC = monotonic
+
+
 def wall_time() -> float:
     """Seconds since the Unix epoch; carries no ordering guarantee."""
     return time.time()
@@ -253,7 +261,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
                 return event.is_set()
             if not remaining > 0:
                 return event.is_set()
-    if not have_deadline:
+    if not have_deadline or monotonic is _REAL_MONOTONIC:
         # No finite deadline bounds the wait either: park on the event's
         # own wake, as the bad-quantum arm above does, instead of
         # answering expired for an event nobody has set yet.  ``quantum``
@@ -261,9 +269,42 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         # deadline never expires -- so slicing it would only buy a wakeup
         # and a clock re-read every ``quantum`` for no bound at all:
         # one park on the event's own wake, as above.
-        if event.wait():
-            return True
-        return event.is_set()
+        #
+        # The real-clock finite-deadline arm joins it: ``Event.wait``
+        # wakes on the set at once, so slicing every ``quantum`` only
+        # re-reads a clock that advances on its own to learn what the
+        # wake already said -- 600 wakeups and clock reads for one
+        # 30 s follower wait (``api._await_build_event``, every SSE
+        # reconnect herd member parked 50 ms slices behind one leader).
+        # A finite remaining past ``Event.wait``'s platform range raises
+        # ``OverflowError`` out of the unbounded park, so that slice is
+        # kept in day-long parks, re-reading between them -- the same
+        # bound the bad-quantum arm above keeps.  The `is` identity is
+        # the seam test: a patched ``monotonic`` (a simulation advancing
+        # its fake inside the wait) keeps the slice loop below, where
+        # each slice is what lets the fake clock's next read land past
+        # the deadline; parking on the event there would wait real
+        # seconds the simulation never intends to spend -- the same
+        # real-vs-patched split ``Timer.run`` makes for ``sleep``.
+        if not have_deadline:
+            if event.wait():
+                return True
+            return event.is_set()
+        while True:
+            if remaining <= _MAX_PARK_SECONDS:
+                if event.wait(timeout=remaining):
+                    return True
+                return event.is_set()
+            # One day-long slice, then re-read: a remaining past the
+            # platform range cannot be handed to ``Event.wait`` whole.
+            if event.wait(timeout=_MAX_PARK_SECONDS):
+                return True
+            try:
+                remaining = deadline_f - float(monotonic())
+            except OverflowError, TypeError, ValueError, ArithmeticError:
+                return event.is_set()
+            if not remaining > 0:
+                return event.is_set()
     # The first slice reuses the entry ``remaining`` read above instead of
     # re-reading the clock at the loop top: that read only re-derived a
     # remaining the entry check had just computed (and already proved

@@ -116,9 +116,11 @@ def _sources() -> dict[str, str]:
     # re-read the whole tree a second time to ask the same question.
     global _SOURCES
     if _SOURCES is None:
+        # One walk, filtered by suffix: two ``rglob`` passes walk/stat the
+        # tree twice for the same files a single pass finds.
         _SOURCES = {
             _module_id(p): p.read_text(encoding="utf-8")
-            for p in sorted(_APP.rglob("*.ts")) + sorted(_APP.rglob("*.tsx"))
+            for p in sorted(q for q in _APP.rglob("*") if q.suffix in (".ts", ".tsx"))
         }
     return _SOURCES
 
