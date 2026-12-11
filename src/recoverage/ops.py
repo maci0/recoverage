@@ -695,7 +695,7 @@ def coverage_plan(config: WorkerConfig, request: PlanRequest) -> Mapping[str, An
         confined_snapshot_config,
         plan_coverage_readset,
     )
-    from rebrew.source.discovery import iter_headers, iter_sources
+    from rebrew.source.discovery import iter_headers, iter_sources, scan_files
 
     if (
         not request.files
@@ -737,8 +737,30 @@ def coverage_plan(config: WorkerConfig, request: PlanRequest) -> Mapping[str, An
             "external_libs": cfg.external_libs,
             "crt_sources": cfg.crt_sources,
         }
-        sources = {relative(path) for path in iter_sources(cfg.reversed_dir, cfg)}
-        sources.update(relative(path) for path in iter_headers(cfg.reversed_dir, cfg))
+        # One walk serves both filters: rebrew's discovery documents
+        # scan_files()+scanned= as the two-filters-one-walk reuse, and
+        # iter_sources/iter_headers each re-walked reversed_dir (and
+        # shared_dir) without it — four tree walks for two lists.
+        scanned = scan_files(cfg.reversed_dir)
+        shared_scanned = (
+            scanned
+            if cfg.shared_dir is None or Path(cfg.shared_dir) == Path(cfg.reversed_dir)
+            else scan_files(cfg.shared_dir)
+            if Path(cfg.shared_dir).is_dir()
+            else None
+        )
+        sources = {
+            relative(path)
+            for path in iter_sources(
+                cfg.reversed_dir, cfg, scanned=scanned, shared_scanned=shared_scanned
+            )
+        }
+        sources.update(
+            relative(path)
+            for path in iter_headers(
+                cfg.reversed_dir, cfg, scanned=scanned, shared_scanned=shared_scanned
+            )
+        )
         return {
             "readset": plan_coverage_readset(root, request.rebrew_target),
             "source_paths": sorted(sources, key=lambda path: path.encode("utf-8")),
