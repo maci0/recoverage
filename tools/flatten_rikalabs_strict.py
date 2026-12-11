@@ -21,7 +21,10 @@ through the locked interpreter) and re-run `make web-lint`.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import sys
+import tempfile
 from pathlib import Path
 lazy import json
 lazy from typing import Any, cast
@@ -146,12 +149,34 @@ def main() -> int:
         "rules": {key: merged["rules"][key] for key in sorted(merged["rules"])},
         "overrides": merged["overrides"],
     }
+    # Publish through a temp sibling and an atomic rename, never in place: opening
+    # OUT with "w" truncates the checked-in preset before a byte is written,
+    # so a crash, a full disk or a second concurrent run mid-dump leaves a
+    # half-written preset that `make web-lint` then reads as the config.  The
+    # temp is unique per run (mkstemp, O_EXCL) so two runs cannot interleave
+    # into one file, and the replace is atomic: a reader sees the previous
+    # preset or the complete new one, and a failed dump deletes its temp and
+    # leaves OUT untouched (the same shape backup._atomic_write publishes by).
     # newline="" because the body is LF by construction (the trailing fh.write
     # below): text mode's default translates every \n to os.linesep, so a run on
     # Windows would rewrite the committed generated file with CRLF line endings.
-    with OUT.open("w", encoding="utf-8", newline="") as fh:
-        json.dump(out, fh, indent=2)
-        fh.write("\n")
+    fd, tmp_name = tempfile.mkstemp(dir=OUT.parent, prefix=f".{OUT.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            json.dump(out, fh, indent=2)
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        tmp.replace(OUT)
+    except BaseException:
+        # Best effort, and it must not REPLACE what is unwinding: an OSError
+        # out of the unlink would hide the dump error that explains it.  The
+        # half-written temp beside the preset is the smaller problem next to
+        # an operator reading the wrong cause (normalize_sdist's same rule).
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+        raise
     print(f"wrote {OUT}: {len(out['rules'])} rules, {len(out['plugins'])} plugins")
     return 0
 

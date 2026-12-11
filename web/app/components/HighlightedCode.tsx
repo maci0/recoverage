@@ -92,16 +92,18 @@ export function HighlightedCode({
     };
   }, [plain, text]);
 
-  // An empty pane has nothing to colour and nothing to show, so it does not
-  // render a border around a blank box and does not fetch the highlighter.
-  if (text === "") {
-    return null;
-  }
-
   // A search keystroke re-renders the shell, and the panel is a child of it.
   // `highlight` on a 4,000-line pane is 34.8 ms p50 (highlight.js 11, bun, 11
   // runs), so re-running it for text that did not change drops frames the
   // keystroke is painting. The memo key is the text and the highlighter.
+  //
+  // The memo runs BEFORE the empty-pane return below, unconditionally: a
+  // hook skipped on one render and called on the next shifts every hook
+  // after it by one slot in preact's linked list, so a pane that fills in
+  // (empty -> text, the ordinary cell-switch sequence) reads the memo's
+  // storage as the state hooks' and renders the highlighter object (or the
+  // failed flag) as text.  Hooks are positional; the early return is after
+  // all of them.
   const html = useMemo(
     () =>
       highlighter === null || plain
@@ -109,6 +111,12 @@ export function HighlightedCode({
         : highlightCode(highlighter, text, language),
     [highlighter, language, plain, text],
   );
+
+  // An empty pane has nothing to colour and nothing to show, so it does not
+  // render a border around a blank box and does not fetch the highlighter.
+  if (text === "") {
+    return null;
+  }
 
   return (
     <pre

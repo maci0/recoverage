@@ -5177,3 +5177,28 @@ class TestCellStateSpellingInTheDetailPanel:
         )
         html = render_potato_url("/potato?target=MIXED&section=.text&idx=0")
         assert f'color="{STATE_INK["exact"]}"><b>EXACT</b>' in html
+
+
+class TestHighlightedCodeHookOrder:
+    """The empty-pane return in ``HighlightedCode`` comes AFTER every hook.
+
+    Hooks are positional in preact's linked list: skipping ``useMemo`` on the
+    empty render and calling it on the next one (empty -> text, the ordinary
+    cell-switch sequence, no unmount between) shifts the memo's storage onto
+    the state hooks after it, so the pane renders the highlighter object (or
+    the failed flag) where its text belongs.  The guard is positional, not a
+    substring: any hook call after the return is the same shift, whatever it
+    is called.
+    """
+
+    def test_no_hook_runs_after_the_empty_pane_return(self) -> None:
+        root = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
+        source = (root / "web/app/components/HighlightedCode.tsx").read_text(encoding="utf-8")
+        _, after = source.split('if (text === "") {', 1)
+        # The return block ends at its closing brace; a hook anywhere past
+        # the `return null;` that follows it is past the guard.
+        _, past_return = after.split("return null;", 1)
+        for hook in ("useState(", "useEffect(", "useMemo(", "useRef(", "useCallback("):
+            assert hook not in past_return, (
+                f"{hook} after the empty-pane return shifts the hook list"
+            )
