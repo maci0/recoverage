@@ -1183,6 +1183,9 @@ class TestClientConnectionDeadline:
             server.shutdown()
             server.server_close()
             accept_thread.join(timeout=5)
+            assert not accept_thread.is_alive(), (
+                "accept thread never finished (unbounded thread pinning)"
+            )
 
     def test_a_deadline_under_the_heartbeat_does_not_close_a_healthy_stream(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1264,6 +1267,9 @@ class TestClientConnectionDeadline:
             # The first /api/events subscriber started the DB watcher; this test owns it.
             api._stop_db_watcher()
             accept_thread.join(timeout=5)
+            assert not accept_thread.is_alive(), (
+                "accept thread never finished (unbounded thread pinning)"
+            )
 
     def test_a_dropped_event_stream_gives_its_slot_back(
         self, monkeypatch: pytest.MonkeyPatch
@@ -1388,6 +1394,9 @@ class TestClientConnectionDeadline:
             # The first /api/events subscriber started the DB watcher; this test owns it.
             api._stop_db_watcher()
             accept_thread.join(timeout=5)
+            assert not accept_thread.is_alive(), (
+                "accept thread never finished (unbounded thread pinning)"
+            )
 
     def test_connections_are_capped_and_the_slot_is_released(self, monkeypatch) -> None:
         """The deadlines above bound how LONG a handler thread lives, never how
@@ -1450,6 +1459,9 @@ class TestClientConnectionDeadline:
             server.shutdown()
             server.server_close()
             accept_thread.join(timeout=5)
+            assert not accept_thread.is_alive(), (
+                "accept thread never finished (unbounded thread pinning)"
+            )
             # The gauge is a process global and `refused`/`max` are LIFETIME
             # fields: this test's 503 refusal and its patched cap outlive it,
             # and a health assertion elsewhere reads them as its own zeros.
@@ -1497,6 +1509,9 @@ class TestClientConnectionDeadline:
             server.shutdown()
             server.server_close()
             accept_thread.join(timeout=5)
+            assert not accept_thread.is_alive(), (
+                "accept thread never finished (unbounded thread pinning)"
+            )
 
         rejections = [r for r in caplog.records if "Transport rejected" in r.message]
         assert rejections, f"the 414 was not logged; captured: {caplog.text}"

@@ -727,7 +727,10 @@ def test_the_spa_percent_lanes_match_the_python_scalar(tmp_path: Path) -> None:
 
     bun = shutil.which("bun")
     if bun is None:
-        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        # Same gate-aware refusal as every other bun proof: skip only on a
+        # bare probe without RECOVERAGE_REQUIRE_BUN, fail where this suite
+        # is the gate so a missing tool cannot read as a pass.
+        skip_or_fail_without_bun()
     values: list[float] = [
         0.0,
         -0.0,
