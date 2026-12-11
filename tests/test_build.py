@@ -1458,7 +1458,13 @@ class TestReproducibleBuild:
         half of that channel: a worker handed a blob URL can be reached
         through a port, and a plain `postMessage` on a channel without a
         `Worker` spelling is a band split across tasks the scalar thread
-        no longer orders. The wasm vector type is `v128` (and the feature
+        no longer orders. The off-the-main-thread half of that channel names
+        neither `Worker` nor `OffscreenCanvas` on its own: a canvas handed
+        to a worker by `transferControlToOffscreen`, a worker script loaded
+        by `importScripts`, and a `MessagePort` reached without a
+        `MessageChannel` spelling are all refused here too, as is the
+        relaxed-SIMD feature (`relaxed-simd`/`relaxedSimd`). The wasm vector
+        type is `v128` (and the feature
         name the build spells `simd128`): a lane that arrives as a typed
         array of `v128` values names neither `WebAssembly` nor a worker
         constructor, so both spellings are refused here too. The two
@@ -1488,7 +1494,12 @@ class TestReproducibleBuild:
                 "OffscreenCanvas",
                 "hardwareConcurrency",
                 "MessageChannel",
+                "MessagePort",
                 "postMessage",
+                "transferControlToOffscreen",
+                "importScripts",
+                "relaxed-simd",
+                "relaxedSimd",
                 # The wasm vector type and its build-feature name: a lane
                 # spelled as `v128`/`simd128` values names neither the
                 # `WebAssembly` namespace nor a worker constructor.
@@ -1525,7 +1536,12 @@ class TestReproducibleBuild:
             "OffscreenCanvas",
             "hardwareConcurrency",
             "MessageChannel",
+            "MessagePort",
             "postMessage",
+            "transferControlToOffscreen",
+            "importScripts",
+            "relaxed-simd",
+            "relaxedSimd",
             "v128",
             "simd128",
             "Worker",
@@ -1588,6 +1604,8 @@ class TestReproducibleBuild:
                 # and a `-mno-avx512f`-style negation prefix alike.
                 "-msimd128",
                 "simd128",
+                "relaxed-simd",
+                "relaxedSimd",
                 "-msimd",
                 "-mno-",
                 "target-feature",
@@ -1648,10 +1666,24 @@ class TestReproducibleBuild:
         # quoted levels, so they never match. A different level here is a
         # new shipped level and must arrive with a measurement on it; a
         # missing line fails too, since a dropped `target` silently falls
-        # back to the builder's generic default.
-        vite_targets = re.findall(
-            r"""target:\s*["']([^"']+)["']""", build_inputs["web/vite.config.ts"]
+        # back to the builder's generic default. A build `target:` whose
+        # value is not a quoted literal (`target: LEVEL`) is refused too:
+        # the quoted scan would never see the variable's value, so an
+        # `esnext` hiding behind an identifier shipped at a level this
+        # suite never measured while the literal scan still read `es2022`.
+        vite_text = build_inputs["web/vite.config.ts"]
+        non_literal_targets = [
+            match.group(0)
+            for match in re.finditer(r"target:[ \t]*([A-Za-z_$][\w$]*)", vite_text)
+            if match.group(1) != "devApi"
+        ]
+        assert not non_literal_targets, (
+            "web/vite.config.ts picks a build level through a variable "
+            f"({non_literal_targets}); the shipped level must be a quoted "
+            "literal this suite can pin, not an identifier whose value may "
+            "be a different level"
         )
+        vite_targets = re.findall(r"""target:\s*["']([^"']+)["']""", vite_text)
         assert vite_targets, (
             "web/vite.config.ts names no build target level, so the shipped "
             "level is the builder's generic default rather than a stated one"
