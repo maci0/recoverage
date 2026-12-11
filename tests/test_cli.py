@@ -906,6 +906,10 @@ class TestCheckCommand:
         payload = json.loads(result.output)
         assert payload["passed"] is True
         assert payload["min_coverage"] == 0.0
+        # A gate that checked nothing passes vacuously: `all(...)` over an
+        # empty results list is True, so require the synthetic sections
+        # (`.text`, `.data`) each carry a verdict before the per-row check.
+        assert {r["section"] for r in payload["results"]} == {".text", ".data"}, payload
         assert all("status" in r for r in payload["results"])
 
     def test_check_with_100_threshold(self) -> None:
@@ -1747,7 +1751,10 @@ class TestCheckFailureExit:
         assert result.exit_code == 1
         payload = json.loads(result.output)
         assert payload["passed"] is False
-        assert any(r["status"] == "FAIL" for r in payload["results"])
+        # `any(...)` over an empty list is False, so a FAIL verdict must be
+        # present, not merely not-absent: pin the synthetic `.text` FAIL.
+        by_section = {r["section"]: r for r in payload["results"]}
+        assert by_section[".text"]["status"] == "FAIL", payload
 
 
 @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
@@ -3812,6 +3819,7 @@ def test_the_root_help_examples_line_up_inside_80_columns(
     lines = Text.from_ansi(result.output).plain.splitlines()
     start = lines.index(next(line for line in lines if line.strip() == "Examples:"))
     block = [line for line in lines[start + 2 :] if line.strip()][: len(cli._HELP_EXAMPLES)]
+    assert len(block) == len(cli._HELP_EXAMPLES), block
     assert all(line.lstrip().startswith("recoverage") for line in block), block
     assert len({line.index("#") for line in block}) == 1, block
     assert all(len(line.rstrip()) <= 80 for line in lines), "a help line overflows 80 columns"

@@ -98,6 +98,7 @@ def test_sections_present(page: Any):
     # Potato UI
     page.goto(f"{BASE_URL}/potato")
     pt_tabs_text = page.locator("#section-tabs").inner_text()
+    assert pt_tabs_text.strip(), "Potato drew no section tabs, so the comparison checked nothing"
 
     # Both should have the same sections
     for tab in og_tabs:

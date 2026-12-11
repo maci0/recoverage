@@ -2227,7 +2227,19 @@ def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int] | None:
         return None
     try:
         st = path.stat()
-    except OSError, ValueError:
+    except (OSError, ValueError) as exc:
+        # A failed stat must not read as "no binary": callers key memos and
+        # validators on this stamp, and a None from a transient failure is
+        # indistinguishable from absent. Say so on the log (deciding nothing),
+        # the way devserver's undecided bind arms do, rather than letting a
+        # later verdict read the fallback as a resolution.
+        _log.debug(
+            "binary stamp for %s undecided (%s: %s); deciding nothing, "
+            "treating the binary as unstamped for this read",
+            _log_safe(str(path)),
+            type(exc).__name__,
+            _log_safe(str(exc)),
+        )
         return None
     return st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns
 
