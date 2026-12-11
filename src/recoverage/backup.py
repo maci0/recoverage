@@ -129,6 +129,14 @@ _BACKUP_LOCK = threading.Lock()
 #: glob nor a restore's doc removal ever treats it as a document.
 _BACKUP_LOCK_NAME: Final = ".recoverage-backup.lock"
 
+#: The in-process half of the archive-directory lock (see
+#: :func:`_archive_dir_lock`): serializes a directory's prune against its
+#: verification sweeps across this process's threads.  One lock for every
+#: archive directory rather than one per directory: the critical sections
+#: are short directory walks and reads, and a per-directory registry would
+#: itself need synchronization plus eviction.
+_ARCHIVE_DIR_LOCK = threading.Lock()
+
 
 @contextlib.contextmanager
 def _backup_file_lock(db_dir: Path) -> Generator[None]:
@@ -199,6 +207,44 @@ def _backup_file_lock(db_dir: Path) -> Generator[None]:
         # files without delete sharing), which leaves it for the last holder.
         with contextlib.suppress(OSError):
             lock_path.unlink()
+
+
+@contextlib.contextmanager
+def _archive_dir_lock(archive_dir: Path) -> Generator[None]:
+    """Hold the archive-directory lock for *archive_dir* (blocking).
+
+    The archive directory needs the coordination the coverage directory
+    already has, for the same reason: a prune deletes by name out of a
+    listing an unlocked reader took moments before.  ``verify_all_backups``
+    and ``check_backup_freshness`` list the directory and then open each
+    archive by path; a concurrent ``write_backup``'s prune unlinking
+    between the listing and the open made a healthy archive read as
+    corrupt ("not a readable backup: No such file or directory") -- a
+    false corruption alarm on the one monitor whose alarm must be
+    believed -- and two processes pruning one directory from two listings
+    could each delete the other's stale prefix.  The archive write itself
+    is already atomic (``os.link`` fail-if-exists), so nothing here guards
+    a publish; this serializes list-then-act sequences only.
+
+    ``_BACKUP_LOCK`` and the coverage directory's file lock are NOT taken
+    here, and never may be the other way round either: ``write_backup``
+    already holds both when it prunes, so taking them again would deadlock
+    on the thread lock, and the file lock is not reentrant.  The order is
+    always coverage-side locks first, archive-directory lock innermost --
+    the same shape ``drill_restore`` uses (its file lock is innermost).
+
+    The lock file lives beside the archives under the same dot-name the
+    coverage lock uses: ``_stamped_archives`` only counts files with this
+    module's stamped name shape, so the lock file is invisible to every
+    listing, the freshness age and the retention count.  Taking the lock
+    creates the directory (``_backup_file_lock`` does the same); every
+    caller here has already refused a missing directory before locking,
+    so creation only fires on a directory a concurrent prune just removed
+    -- the listing that follows then reads it empty, which is the refusal
+    those callers already give an empty directory.
+    """
+    with _ARCHIVE_DIR_LOCK, _backup_file_lock(archive_dir):
+        yield
 
 
 #: How many stamped archives to keep in the backup directory.  Unbounded
@@ -937,8 +983,14 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
         raise
     # Prune only after fsync+verify: retention deletes the oldest archives,
     # so a crash before the new one's directory entry is durable must not
-    # have already discarded a previous good backup.
-    _prune_old_archives(destination.parent)
+    # have already discarded a previous good backup.  Under the
+    # archive-directory lock (innermost, after ``_BACKUP_LOCK`` and the
+    # coverage file lock this caller already holds): a cross-process
+    # verifier listing this directory holds the same lock across its
+    # list-then-open sweep, so the prune's unlinks cannot land between
+    # its listing and its opens.
+    with _archive_dir_lock(destination.parent):
+        _prune_old_archives(destination.parent)
     return replace(info, left_out=left_out)
 
 
@@ -1360,6 +1412,16 @@ def check_backup_freshness(directory: Path, *, max_age_hours: float = BACKUP_OVE
         )
     if not directory.is_dir():
         raise _no_backup_dir(directory)
+    # The listing, the age and the read-back run under the archive-
+    # directory lock: a concurrent ``write_backup`` in another process
+    # prunes by name out of its own listing, and pruning the newest
+    # archive between this listing and the verify below read as
+    # corruption in the backup that is not corrupt.
+    with _archive_dir_lock(directory):
+        return _check_backup_freshness_locked(directory, max_age_hours)
+
+
+def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> None:
     # One listing serves both the age and the newest path: listing twice
     # (``newest_archive_age_hours`` then ``_newest_stamped_archive``) re-globs
     # and re-parses every stamp for one filename.  The empty-listing and
@@ -1412,15 +1474,20 @@ def verify_all_backups(directory: Path) -> list[Path]:
     """
     if not directory.is_dir():
         raise _no_backup_dir(directory)
-    try:
-        stamped = _stamped_archives(directory)
-    except OSError as exc:
-        raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
-    if not stamped:
-        raise _no_stamped_backup(directory)
-    for _instant, _name, archive in stamped:
-        verify_backup(archive)
-    return [archive for _instant, _name, archive in stamped]
+    # The listing and every open run under the archive-directory lock: a
+    # concurrent prune unlinking an archive between the listing and its
+    # open read as corruption in a healthy backup, the false alarm this
+    # monitor exists to avoid raising.
+    with _archive_dir_lock(directory):
+        try:
+            stamped = _stamped_archives(directory)
+        except OSError as exc:
+            raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
+        if not stamped:
+            raise _no_stamped_backup(directory)
+        for _instant, _name, archive in stamped:
+            verify_backup(archive)
+        return [archive for _instant, _name, archive in stamped]
 
 
 def drill_restore(archive: Path, drill_dir: Path) -> list[Path]:
@@ -1447,8 +1514,21 @@ def drill_restore(archive: Path, drill_dir: Path) -> list[Path]:
     """
     # Verify here, not in the restore: the comparison below needs the
     # archive's member bytes, and the restore verifies again under its
-    # lock exactly as it did before this rerun existed.
-    _info, members = _verify_archive(archive)
+    # lock exactly as it did before this rerun existed.  The member pull
+    # holds the archive's directory lock: a prune of that directory
+    # (a concurrent ``write_backup``) unlinking the archive between the
+    # open and the last member read would otherwise fail a healthy drill
+    # as corrupt.  The restore re-verifies under the drill directory's
+    # locks, which do not include this one, recopying the lesson the file
+    # lock below already teaches: the destination lock never guarded the
+    # archive's own directory, and a prune there is a second writer.
+    if archive.parent.is_dir():
+        with _archive_dir_lock(archive.parent):
+            _info, members = _verify_archive(archive)
+    else:
+        # No directory to lock (the lock would create it): the read fails
+        # as not-readable exactly as it did unlocked.
+        _info, members = _verify_archive(archive)
     return _drill_into(archive, drill_dir, members)
 
 
