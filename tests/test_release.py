@@ -1205,20 +1205,25 @@ class TestSearchResultRowsMatchTheFullSort:
 
 
 class TestCellIndexMemoSurvivesInPlaceMutation:
-    """The sorted-cells memo in `cellIndexForVa` is keyed by array identity.
+    """`cellIndexForVa` must answer the linear reference on a mutated array.
 
     Identity alone proved nothing about the current elements: replacing an
     element object or pushing a cell kept the identity, unsorted the array,
     and the binary search then answered -1 where the linear reference
     answers the covering cell -- a search jump opening nothing, from a fast
     path whose equivalence proof (`tests/test_documents.py`) only ever
-    called it on fresh, unmutated arrays, twice each. The memo now records
-    length plus first/last cell identities and re-verifies on any mismatch;
-    this driver mutates a verified array in place (element swap, push,
-    zero-width equal-start spelling) and requires the linear answer after
-    every mutation. Planted fault: filing by identity alone (the old
-    `WeakSet`) fails the first mutated lane. Skipped without bun, except
-    that ``RECOVERAGE_REQUIRE_BUN=1`` turns the skip into a failure (see
+    called it on fresh, unmutated arrays, twice each. A length/first/last
+    fingerprint memo then filed verified arrays, but a mid-array swap
+    keeping length and both endpoints passed it and still read -1 (the
+    same stale hit, one lane narrower). The memo is dropped: the
+    verification scan runs on the array actually handed in, every lookup.
+    This driver mutates an array in place (endpoint element swap, push,
+    zero-width equal-start spelling, and a mid-array swap keeping length
+    and endpoints) and requires the linear answer after every mutation.
+    Planted faults: filing by identity alone (the old `WeakSet`) fails the
+    first mutated lane; the length/first/last fingerprint fails the
+    mid-array lane. Skipped without bun, except that
+    ``RECOVERAGE_REQUIRE_BUN=1`` turns the skip into a failure (see
     `_skip_or_fail_without_bun`).
     """
 
@@ -1254,8 +1259,14 @@ class TestCellIndexMemoSurvivesInPlaceMutation:
             + "cells.push({start:2,end:4});\n"
             + "check('pushed', sec, 0x1003);\n"
             + "check('pushed-rel1', sec, 0x1001);\n"
+            + "const midCells = [{start:0,end:16},{start:16,end:24},{start:24,end:32},{start:32,end:40}];\n"
+            + "const midSec = { va: 0x1000, cells: midCells };\n"
+            + "check('mid-before', midSec, 0x1014);\n"
+            + "const midTmp = midCells[1]; midCells[1] = midCells[2]; midCells[2] = midTmp;\n"
+            + "check('mid-swapped-rel20', midSec, 0x1014);\n"
+            + "check('mid-swapped-rel28', midSec, 0x101C);\n"
             + "if (failures > 0) process.exit(1);\n"
-            + "console.log('cases=6');\n"
+            + "console.log('cases=9');\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "cell_memo.ts"
@@ -1276,7 +1287,7 @@ class TestCellIndexMemoSurvivesInPlaceMutation:
         assert proc.returncode == 0, (
             f"cellIndexForVa mutation harness failed: {proc.stdout} {proc.stderr}"
         )
-        assert proc.stdout.strip() == "cases=6"
+        assert proc.stdout.strip() == "cases=9"
 
 
 class TestInspectorTextMatchesTheUnmemoizedSpelling:

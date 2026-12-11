@@ -99,30 +99,14 @@ function vaDeltaFromSection(
  * PREVIOUS cell for every address on a cell boundary — which is what a
  * function's entry VA is, so every search hit and every parent-function link
  * opened the block before the one named. */
-/** Sorted-`cells` arrays already verified by `cellIndexForVa`, keyed by array
- * identity: the memo the verification scan below buys when the same `cells`
- * array is looked up again (every search jump and deferred retry against one
- * loaded section), at zero cost for a first look. A `WeakSet`, so an array the
- * payload dropped is collected with its entry rather than pinned. Only a
- * VERIFIED array is stored: an unsorted array re-scans (and re-falls-back)
- * every call. Identity alone cannot prove the array still holds what was
- * verified — an in-place edit (a replaced element object, a pushed cell)
- * keeps the identity and unsorts it, and the search then answers -1 where
- * the linear scan answers the covering cell (proven by mutating a verified
- * array in the bun driver in `tests/test_release.py`). The memo therefore
- * records the verified length and the first/last cell identities beside the
- * array, and a hit is trusted only when all three still match; any in-place
- * change re-verifies, so the fast path can never outlive the premise it was
- * filed under. A mid-array element swap keeping length and endpoints is the
- * one spelling this fingerprint cannot see — and it is also the spelling no
- * caller produces: `useCoverage.merge` builds a fresh map per payload and
- * never mutates a loaded `cells` array. (Ceiling: a fingerprint over every
- * element would be the O(n) scan the memo exists to skip; the upgrade path,
- * if a mutating caller ever appears, is to drop the memo, not widen it.) */
-const sortedCells = new WeakMap<
-  Array<{ start: number; end: number }>,
-  { length: number; first: unknown; last: unknown }
->();
+/* No `cells`-identity memo: the length/first/last fingerprint that keyed one
+ * could not see a mid-array swap keeping length and endpoints, which left
+ * the binary search below answering -1 over a verified-then-mutated array
+ * where the linear scan answers the covering cell (proven by the bun
+ * driver in `tests/test_release.py`). A fingerprint over every element is
+ * the O(n) scan the memo exists to skip, so the verification scan runs on
+ * every lookup instead: correct on the array actually handed in, at the
+ * cost of one pass per jump rather than per array. */
 
 export function cellIndexForVa(section: Section | undefined, va: number): number {
   const cells = section?.cells;
@@ -159,68 +143,35 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   // linear scan answers 0 — so equal starts with a covering cell among
   // them take the scan too, and the search's premise is the two
   // properties together, not sorted starts alone.
-  const filed = sortedCells.get(cells);
-  // Endpoint reads hoisted verbatim: the fingerprint check and the filing
-  // below both read them, and the verification scan already holds the first
-  // cell in `prev` — re-indexing `cells` for either repeats work the scan
-  // did. Direct indexing spells the same reads `at(0)`/`at(-1)` did,
-  // without the method call on every lookup: `[0]` is `at(0)`, and
-  // `[length - 1]` is `at(-1)` for every length including 0 (index -1
-  // reads `undefined`, the empty array's answer either way), holes
-  // included.
-  // oxlint-disable-next-line eslint/prefer-destructuring -- direct index is the read the scan below holds in `prev`; destructuring `const [firstCell] = cells` reads the same slot but the rule's fix would still leave the last cell indexed
+  // Direct indexing spells the `at(0)` read without the method call per
+  // lookup: `[0]` is `at(0)`, holes included. The last cell is no longer
+  // read here: it served only the dropped memo's endpoint fingerprint.
+  // oxlint-disable-next-line eslint/prefer-destructuring -- direct index is the read the scan below holds in `prev`
   const firstCell = cells[0];
-  // oxlint-disable-next-line unicorn/prefer-at -- direct index avoids a method call per lookup; `[length - 1]` is `at(-1)` for every length including 0
-  const lastCell = cells[cells.length - 1];
-  let sorted =
-    filed !== undefined &&
-    filed.length === cells.length &&
-    filed.first === firstCell &&
-    filed.last === lastCell;
-  if (!sorted) {
-    // One read per cell is possible here: `curr.start` is read once into
-    // `currStart` and both `>=` tests compare that same value, and the
-    // predecessor's `start`/`end` are carried in locals instead of being
-    // re-read off the predecessor on every boundary — each boundary's
-    // carried pair is the previous cell's own `start`/`end`, verbatim.
-    // The two `>=` reads stay verbatim — `!(a >= b)` is the NaN refusal
-    // above, where
-    // `a < b` would read a NaN start as sorted. Holding them verbatim is
-    // what keeps this scan bit-for-bit the uncut pair test: a getter that
-    // changed value between reads would answer differently, and no array
-    // this package loads carries one (`merge` builds plain payload rows).
-    sorted = true;
-    if (firstCell === undefined) {
-      // Empty reads sorted; a hole at index 0 of a non-empty array does
-      // not — the binary search below breaks on the first undefined it
-      // probes and answers -1 over cells that do cover the address. The
-      // linear fallback guards the hole the same way the scan does.
-      sorted = cells.length === 0;
-    } else {
-      const count = cells.length;
-      let prevStart = firstCell.start;
-      let prevEnd = firstCell.end;
-      for (let index = 1; index < count; index += 1) {
-        const curr = cells[index];
-        if (curr === undefined) {
-          sorted = false;
-          break;
-        }
-        const currStart = curr.start;
-        if (!(currStart >= prevStart) || !(currStart >= prevEnd)) {
-          sorted = false;
-          break;
-        }
-        prevStart = currStart;
-        prevEnd = curr.end;
+  let sorted = true;
+  if (firstCell === undefined) {
+    // Empty reads sorted; a hole at index 0 of a non-empty array does
+    // not — the binary search below breaks on the first undefined it
+    // probes and answers -1 over cells that do cover the address. The
+    // linear fallback guards the hole the same way the scan does.
+    sorted = cells.length === 0;
+  } else {
+    const count = cells.length;
+    let prevStart = firstCell.start;
+    let prevEnd = firstCell.end;
+    for (let index = 1; index < count; index += 1) {
+      const curr = cells[index];
+      if (curr === undefined) {
+        sorted = false;
+        break;
       }
-    }
-    if (sorted) {
-      sortedCells.set(cells, {
-        length: cells.length,
-        first: firstCell,
-        last: lastCell,
-      });
+      const currStart = curr.start;
+      if (!(currStart >= prevStart) || !(currStart >= prevEnd)) {
+        sorted = false;
+        break;
+      }
+      prevStart = currStart;
+      prevEnd = curr.end;
     }
   }
   if (!sorted) {
