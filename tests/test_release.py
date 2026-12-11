@@ -261,7 +261,10 @@ class TestChangelogTracksVersion:
 
     def test_every_released_version_appears_once(self) -> None:
         versions = _released_versions()
-        assert len(versions) == len(set(versions))
+        # Normalized, not raw: `_version_key` already holds that `1.5` and
+        # `1.5.0` are one version (PEP 440 equality), so a duplicate spelled
+        # two ways passed a raw-string check while naming one release twice.
+        assert len(versions) == len({_version_key(v) for v in versions})
 
     def test_released_versions_are_descending(self) -> None:
         """A release appended above a newer one misreports the release order.

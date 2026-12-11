@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from json import JSONDecodeError
 from pathlib import Path
 
@@ -107,6 +108,18 @@ def test_cli_preserves_exact_target_identity(
     write_coverage(directory, "Game", {})
     lower = directory / "coverage-game.toml"
     if lower.exists():
+        # A case-insensitive filesystem cannot hold both spellings, so the
+        # two-target case never runs there. Skipping silently reads as
+        # covered on a runner whose verdict gates merges (Windows CI),
+        # which is exactly the host this case exists for: make the skip
+        # loud here and in CI by failing when the gate demands it, the
+        # same shape as `conftest.skip_or_fail_without_bun`.
+        if os.environ.get("RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS") == "1":
+            pytest.fail(
+                "filesystem does not distinguish target case; "
+                "run on a case-sensitive filesystem or unset "
+                "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS"
+            )
         pytest.skip("filesystem does not distinguish target case")
     write_coverage(directory, "game", {})
     if corrupt:

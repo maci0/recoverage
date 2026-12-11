@@ -228,6 +228,74 @@ def test_a_checker_that_validates_no_html_fails_the_html_pass(
     assert any(any("index-canary" in part for part in call) for call in calls)
 
 
+@pytest.mark.parametrize("bad_rc", [0, 2, 4])
+def test_a_canary_returning_no_findings_fails(
+    monkeypatch: Any, capsys: Any, tmp_path: Path, bad_rc: int
+) -> None:
+    """A canary verdict is findings or refusal, never a pass at any other code.
+
+    ``lint_static_assets`` refuses ``canary_rc != VNU_FINDINGS`` (1) as
+    "validated nothing": vnu exits 0 only by accepting the planted error,
+    2 is its usage/IO error. The accept-everything canary tests above
+    plant only 0, so a mutation that special-cased 2 (or any other code)
+    to a pass -- or mapped it to ``RUNNER_UNAVAILABLE`` on the CSS arm
+    but not the HTML arm, or vice versa -- passed the suite while a
+    broken checker read clean. Each arm is driven with every
+    non-findings code; the planted fault is the return value itself.
+    """
+    findings = lint_html.VNU_FINDINGS
+
+    def stub(args: list[str], paths: list[str | Path]) -> int:
+        return bad_rc
+
+    monkeypatch.setattr(lint_html, "run_vnu", stub)
+    assert lint_html.lint_static_assets(tmp_path) == 1
+    assert "validated nothing" in capsys.readouterr().out
+
+    def html_bad(args: list[str], paths: list[str | Path]) -> int:
+        if any("index-canary" in str(p) for p in paths):
+            return bad_rc
+        return findings if any("style-canary" in str(p) for p in paths) else 0
+
+    monkeypatch.setattr(lint_html, "run_vnu", html_bad)
+    assert lint_html.lint_static_assets(tmp_path) == 1
+    assert "validated nothing" in capsys.readouterr().out
+
+    monkeypatch.setattr(lint_html, "run_vnu", stub)
+    assert lint_html.lint_served_canary(tmp_path) == 1
+    assert "validated nothing" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("arm", ["css", "html", "served"])
+def test_a_canary_that_cannot_start_is_unavailable_not_a_finding(
+    monkeypatch: Any, tmp_path: Path, arm: str
+) -> None:
+    """``RUNNER_UNAVAILABLE`` on a canary is refused as unavailable, not 1.
+
+    Collapsing 3 to the findings verdict would read a missing JRE as a
+    document vnu rejected; collapsing it to a pass would read an unrun
+    checker as clean. Each arm keeps its own mapping, so a mutation that
+    merged them on one arm only is caught here.
+    """
+
+    def unavailable(args: list[str], paths: list[str | Path]) -> int:
+        return lint_html.RUNNER_UNAVAILABLE
+
+    def css_ok_html_unavailable(args: list[str], paths: list[str | Path]) -> int:
+        if any("index-canary" in str(p) for p in paths):
+            return lint_html.RUNNER_UNAVAILABLE
+        return lint_html.VNU_FINDINGS
+
+    monkeypatch.setattr(lint_html, "run_vnu", unavailable)
+    if arm == "css":
+        assert lint_html.lint_static_assets(tmp_path) == lint_html.RUNNER_UNAVAILABLE
+    elif arm == "html":
+        monkeypatch.setattr(lint_html, "run_vnu", css_ok_html_unavailable)
+        assert lint_html.lint_static_assets(tmp_path) == lint_html.RUNNER_UNAVAILABLE
+    else:
+        assert lint_html.lint_served_canary(tmp_path) == lint_html.RUNNER_UNAVAILABLE
+
+
 def test_a_checker_that_validates_nothing_fails_the_served_canary(
     monkeypatch: Any, capsys: Any, tmp_path: Path
 ) -> None:
