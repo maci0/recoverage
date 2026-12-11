@@ -8131,6 +8131,11 @@ class TestSpaReconnectNoticeOwnership:
 
     def test_reconnect_preserves_a_newer_notice(self, tmp_path: Path) -> None:
         hook = _web("hooks/useLiveReload.ts")
+        # The effect is keyed only on `enabled` (callbacks are read through
+        # refs); the bracket below is its terminator. Assert the split landed
+        # so a reshaped hook fails here naming the test, not as a Bun
+        # parse error from spliced source.
+        assert "  }, [enabled]);" in hook, "useLiveReload effect dep array changed; update this pin"
         effect = hook.split("  useEffect(() => {", 1)[1].split("  }, [enabled]);", 1)[0]
         driver = (
             """
@@ -8146,6 +8151,8 @@ for (const replacement of [null, 'regeneration failed', 'regeneration in progres
   const onNotice = update => {
     notice = typeof update === 'function' ? update(notice) : update;
   };
+  // The hook reads callbacks through refs at fire time; the refs mirror the
+  // callbacks above, as useRef assignments do in the real hook.
   const onDbUpdatedRef = { current: onDbUpdated };
   const onNoticeRef = { current: onNotice };
   const MSG = { LIVE_RELOAD_OFF: 'live reload unavailable' };

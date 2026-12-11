@@ -691,7 +691,11 @@ class TestArchiveSizeBounds:
             mi = tarfile.TarInfo(MANIFEST_NAME)
             mi.size = len(manifest)
             sink.addfile(mi, io.BytesIO(manifest))
-        verify_backup(covers)
+        info = verify_backup(covers)
+        assert info.members == tuple(
+            (f"coverage-{i}.toml", len(payload), backup._digest(payload)) for i in range(3)
+        ), "verify must return the three paid members, manifest excluded"
+        assert info.total_bytes == 3 * len(payload)
 
     def test_prune_orders_by_stamped_instant_not_name(self, tmp_path: Path) -> None:
         """Same-microsecond neighbours (``-2`` suffix) prune by instant."""

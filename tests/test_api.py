@@ -8410,7 +8410,9 @@ class TestOpsConcurrentSnapshotReads:
         guard = threading.Lock()
         rendezvous = threading.Barrier(2, timeout=5)
 
-        def fake_load_all(_source: Path) -> dict[str, Any]:
+        def fake_snapshot_set(
+            _source: Path,
+        ) -> tuple[dict[str, Any], tuple[Any, ...], tuple[Any, ...]]:
             nonlocal inside, peak
             with guard:
                 inside += 1
@@ -8420,13 +8422,16 @@ class TestOpsConcurrentSnapshotReads:
                 # overlaps here (peak 2, the race) or waits on the lock.
                 with contextlib.suppress(threading.BrokenBarrierError):
                     rendezvous.wait()
-                return {}
+                return {}, (), ()
             finally:
                 with guard:
                     inside -= 1
 
-        original = documents.load_all
-        documents.load_all = fake_load_all  # type: ignore[assignment]
+        # _target_snapshot reads through snapshot_set (one load), not
+        # load_all; patch the seam it actually calls, or the fake never
+        # runs and peak reads 0 rather than proving serialization.
+        original = documents.snapshot_set
+        documents.snapshot_set = fake_snapshot_set  # type: ignore[assignment]
         failures: list[BaseException] = []
 
         def read(root: Path) -> None:
@@ -8445,10 +8450,10 @@ class TestOpsConcurrentSnapshotReads:
                 worker.join(timeout=30)
                 assert not worker.is_alive()
         finally:
-            documents.load_all = original
+            documents.snapshot_set = original  # type: ignore[assignment]
 
         assert failures == []
-        assert peak == 1
+        assert peak == 1, f"snapshots overlapped (peak {peak}) or fake never ran (peak 0)"
 
 
 class TestNumericInputBoundaries:
