@@ -96,8 +96,16 @@ def _module_id(path: Path) -> str:
 
 
 def _level(module_id: str) -> int:
-    """The layer of *module_id*, from its own entry or the directory holding it."""
+    """The layer of *module_id*, from its own entry or the directory holding it.
+
+    An escaped key (``../evil/sub``, from a climb above ``web/app``) is not
+    its own entry and not under a named directory: splitting it would key
+    the refusal on the bare ``..``, naming neither the importer nor the
+    module it escaped to.  Refuse it by its whole key instead.
+    """
     if module_id in _LEVELS:
+        return _LEVELS[module_id]
+    if module_id.startswith(("../", "..")):
         return _LEVELS[module_id]
     return _LEVELS[module_id.split("/", 1)[0]]
 
@@ -135,25 +143,87 @@ def _relative_target(importer: str, spec: str) -> str | None:
     the table and ``_level`` refuses it loudly rather than skipping it.
     """
     parts = importer.split("/")[:-1]
+    escaped: list[str] = []
     for segment in spec.split("/"):
         if segment in ("", "."):
             continue
         if segment == "..":
-            if not parts:
-                return "../" + "/".join(parts) or ".."
-            parts.pop()
+            if parts:
+                parts.pop()
+            else:
+                # Climbing above ``web/app``: keep the climb and every segment
+                # after it, spelled ``../<rest>``.  Returning a bare ``../``
+                # here dropped the escaped module's name, so the dependency
+                # read ``..`` to ``_level`` (a KeyError naming neither the
+                # importer nor the module it escaped to) and the cycle walk
+                # skipped it as unknown -- the crossing was red for the wrong
+                # reason in one case and invisible in the other.
+                escaped.append(segment)
+        elif escaped:
+            escaped.append(segment)
         else:
             parts.append(segment)
+    if escaped:
+        return "/".join(escaped)
     target = "/".join(parts)
     if target.endswith(".css"):
         return None
     return target.removesuffix(".ts").removesuffix(".tsx") or None
 
 
+def _specifiers_in_code(source: str) -> list[str]:
+    """Import specifiers spelled in code, not in a literal or a comment.
+
+    ``_IMPORT`` alone cannot tell code from a mention of code: a literal or
+    a comment spelling ``import x from "@/evil"`` counted as an edge the
+    gate judged (a wrong-way failure for prose), and a real edge quoted in
+    a comment passed for the same reason in reverse.  One quote-aware scan:
+    a match counts only while the scan is in code at its keyword, and a
+    literal the scan walks past (including a real specifier's own quotes)
+    is skipped whole, so ``@/api`` inside a string never counts and the
+    real ``from "@/api"`` still does.  Template literals are walked whole
+    too -- ``${...}`` interpolation holding a dynamic import is the one
+    form this loses, and no source here spells one; the multiline
+    ``import {`` form the gate exists for carries no backticks.
+    """
+    found: list[str] = []
+    i = 0
+    n = len(source)
+    while i < n:
+        ch = source[i]
+        if ch == "/" and source[i + 1 : i + 2] == "/":
+            end = source.find("\n", i)
+            i = n if end < 0 else end
+            continue
+        if ch == "/" and source[i + 1 : i + 2] == "*":
+            end = source.find("*/", i + 2)
+            i = n if end < 0 else end + 2
+            continue
+        if ch in "\"'`":
+            quote = ch
+            i += 1
+            while i < n:
+                if source[i] == "\\":
+                    i += 2
+                    continue
+                if source[i] == quote:
+                    i += 1
+                    break
+                i += 1
+            continue
+        match = _IMPORT.match(source, i)
+        if match is not None:
+            found.append(match.group(1))
+            i = match.end()
+            continue
+        i += 1
+    return found
+
+
 def _in_app_imports(source: str, importer: str = "") -> set[str]:
     """Modules under ``web/app`` that *source* imports, by module key."""
     found: set[str] = set()
-    for spec in _IMPORT.findall(source):
+    for spec in _specifiers_in_code(source):
         if spec.startswith(_ALIAS):
             target = spec[len(_ALIAS) :]
             if target.endswith(".css"):
@@ -210,3 +280,36 @@ def test_imports_point_one_way(importer: str) -> None:
 def test_no_import_cycles() -> None:
     cycles = _find_cycles(_shared_graph())
     assert not cycles, f"import cycles: {cycles}"
+
+
+def test_a_climb_above_app_names_the_module_it_escapes_to() -> None:
+    """A ``../`` crossing out of ``web/app`` keeps the escaped module's name.
+
+    The old spelling returned a bare ``../`` for every escape, so ``_level``
+    refused it with a ``KeyError`` naming only ``..`` -- neither the importer
+    nor the module outside the tree -- and the cycle walk treated the edge
+    as an unknown dependency and skipped it.  The escape must stay spelled
+    ``../<rest>`` so the refusal names what crossed.
+    """
+    assert _relative_target("App", "../evil/sub") == "../evil/sub"
+    assert _relative_target("lib/foo", "../../evil/sub") == "../evil/sub"
+    assert _relative_target("a/b/c", "../../../x/y") == "../x/y"
+    assert "../evil/sub" in _in_app_imports('import x from "../evil/sub"', "App")
+    with pytest.raises(KeyError, match=r"\.\./evil"):
+        _level("../evil/sub")
+
+
+def test_import_pattern_inside_a_string_or_comment_is_not_an_edge() -> None:
+    """The regex gate judges code, not mentions of code.
+
+    Stripping non-code first keeps a string literal or a comment that merely
+    spells an import from counting as work the gate judged: a wrong-way edge
+    named only in prose failed the gate, and a real edge quoted in a doc
+    comment was judged for the same reason in reverse.
+    """
+    source = (
+        "const s = \"import x from '@/evil'\";\n"
+        "// import y from '@/lib/x'\n"
+        "import z from '@/api';\n"
+    )
+    assert _in_app_imports(source, "App") == {"api"}
