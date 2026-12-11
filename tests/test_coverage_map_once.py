@@ -169,7 +169,6 @@ def _python_hex_dump(data: bytes, base_offset: int) -> str:
     return "\n".join(lines)
 
 
-@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
 def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
     """``formatBytes`` equals the Python hex dump byte for byte.
 
@@ -454,7 +453,6 @@ def _inspector_reference(buf: bytes) -> dict[str, object]:
     }
 
 
-@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
 def test_inspect_bytes_matches_scalar_reference_on_every_lane() -> None:
     """``inspectBytes`` equals a scalar reference on every lane.
 
@@ -572,7 +570,6 @@ def test_inspect_bytes_matches_scalar_reference_on_every_lane() -> None:
         )
 
 
-@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
 def test_python_hex_dump_reference_reproduces_itself() -> None:
     """The scalar reference above equals the canonical server renderer.
 
@@ -595,6 +592,29 @@ def test_python_hex_dump_reference_reproduces_itself() -> None:
         (b"a" * 32, -16),
         (bytes(range(31)), 0x7FFF_FFF0),
         (b"a" * 17, 0x1_0000_0000),
+        # Every wide-VA lane of the formatBytes comparison above, spelled at
+        # the exact int the double holds (``int(float(base))`` there), plus
+        # the exact powers and the mid-run crossings the TS width logic
+        # earns its keep on: a reference drift on a lane nothing here
+        # reproduces is a verdict against a fiction (section 6).
+        (b"a" * 16, 0x2000_0000_0000_0000),
+        (b"a" * 16, 0x1_0000_0000),
+        (b"a" * 17, -0x1_0000_0000),
+        (b"a" * 16, 0x100_0000_0000_0000),
+        (b"a" * 16, 0x1000_0000_0000_0000),
+        (b"a" * 16, 0xFFF_FFFF_FFFF_FFF0),
+        (b"a" * 16, (1 << 56) - 32),
+        (b"a" * 16, (1 << 56) - 16),
+        (b"a" * 32, 0xFFFF_FFF0),
+        (b"a" * 32, 0x1_0000_0000 - 16),
+        (b"a" * 16, 1 << 53),
+        (b"a" * 16, (1 << 53) + 1),
+        (b"a" * 16, 1 << 60),
+        (b"a" * 16, 1 << 63),
+        (b"a" * 16, (1 << 63) - 16),
+        (b"a" * 32, 0xFFFF_FFFF - 16),
+        (b"a" * 32, (1 << 56) - 16),
+        (b"a" * 32, -(1 << 53)),
     ]
     got = [_python_hex_dump(data, base) for data, base in cases]
     expected = [_format_hex_dump(data, base, max_bytes=None) for data, base in cases]
