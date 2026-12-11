@@ -174,6 +174,13 @@ export function useSelection({
     const bytesPane = (buffer: ArrayBuffer | null, start: number | null, size: number | null, base: number): Pick<Panes, "bytes" | "inspector"> => {
       const sliced = sliceAt(buffer, start, size);
       if (!signal.aborted) {
+        // Record every decision, including a miss: recording only a success
+        // left a stale slice from the previous selection standing, and the
+        // bytes effect below re-sliced THAT range onto this selection when
+        // the download landed (offsets are section-relative, so the old
+        // block's bytes painted under the new block's address). A slice
+        // recorded with this buffer can never be mistaken for one still
+        // waiting on it.
         setByteSlice({ buffer, start, size, base });
       }
       if (sliced === null) {
@@ -197,7 +204,17 @@ export function useSelection({
         const size = cell.end - cell.start;
         const bytes =
           section === ".bss"
-            ? { bytes: MSG.BYTES_BSS, inspector: null }
+            ? // Record the .bss decision under a null base (this effect's
+              // guard already treats null base as no bytes to re-read) so a
+              // stale slice from the previous selection cannot be re-sliced
+              // onto this .bss cell when the download lands after this arm
+              // runs (setPanes below already shows BYTES_BSS correctly).
+              ((): Pick<Panes, "bytes" | "inspector"> => {
+                if (!signal.aborted) {
+                  setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null });
+                }
+                return { bytes: MSG.BYTES_BSS, inspector: null };
+              })()
             : bytesPane(
                 dll.buffer,
                 sectionOffset === null ? null : sectionOffset + cell.start,
@@ -271,7 +288,14 @@ export function useSelection({
           const start = (sectionOffset ?? 0) + (address - sectionBase);
           const bytes =
             section === ".bss"
-              ? { bytes: MSG.BYTES_BSS, inspector: null }
+              ? // As in the undocumented arm: record the .bss decision so no
+                // stale slice survives onto it.
+                ((): Pick<Panes, "bytes" | "inspector"> => {
+                  if (!signal.aborted) {
+                    setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null });
+                  }
+                  return { bytes: MSG.BYTES_BSS, inspector: null };
+                })()
               : bytesPane(
                   dll.buffer,
                   sectionOffset === null || row.va === null ? null : start,
@@ -355,6 +379,10 @@ export function useSelection({
     // they are fields of the same payload row the cells arrived on, and a
     // payload that replaces the row replaces its cells array too (the sibling
     // merge above keeps the prior cells only when the new row carries none).
+    // Every arm records its bytes decision in `byteSlice` before its first
+    // await completes (`bytesPane` for the file-backed arms, a null-base
+    // record for .bss), so no stale slice from the previous selection
+    // survives onto an arm that decided nothing.
     //
     // `row` itself stays out of the list: it is read above only for the
     // `row === undefined` guard (which `cells === undefined` already implies —
@@ -369,11 +397,12 @@ export function useSelection({
   // was decided with the bytes in hand and needs no second pass.
   const { buffer: dllBuffer, failed: dllFailed } = dll;
   useEffect(() => {
-    // A null base is the .bss slice, which has no bytes to re-read; a stale
-    // slice from the previous selection is likewise left alone here — the
-    // fetch effect replaces it (or nulls it, on deselect) before this one
-    // commits against it, and the buffer-identity guard below makes a slice
-    // decided against the current buffer a no-op in any case.
+    // A null base is the .bss slice, which has no bytes to re-read. Every
+    // arm of the fetch effect above records its own slice (and nulls it on
+    // deselect) before this effect commits against it, and the
+    // buffer-identity guard below makes a slice decided against the current
+    // buffer a no-op in any case, so a slice reaching this effect is the
+    // current selection's, recorded against the buffer it was decided with.
     if (byteSlice === null || byteSlice.base === null) {
       return;
     }

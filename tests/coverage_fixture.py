@@ -246,13 +246,26 @@ def write_coverage_bytes(path: Path, text: str) -> Path:
     a handler serves) sees the previous document whole or this one whole,
     never a truncated half — an in-place ``write_bytes`` truncates on open and
     a reader interleaved there reads an empty or mixed document.  The temp
-    name carries the pid and thread id so two writers to one path neither
-    share a staging file nor leave ``.tmp`` litter a glob can mistake for a
-    document (it never matches ``coverage-*.toml``).
+    name carries the pid, the thread id and a monotonic counter so two
+    writers to one path neither share a staging file nor leave ``.tmp``
+    litter a glob can mistake for a document (it never matches
+    ``coverage-*.toml``): pid+thread alone repeats per call from one thread
+    and across a pid reuse after a crash left its staging file behind, and a
+    shared staging file is two concurrent writes interleaved into one file
+    that the first rename then publishes half-written — the exact outcome
+    the rename exists to prevent.
     """
+    import itertools
     import threading
 
-    suffix = f".tmp-{os.getpid()}-{threading.get_ident()}"
+    counter = getattr(threading.current_thread(), "_coverage_staging_counter", None)
+    # Per-thread itertools.count: no lock, no process-global mutable counter
+    # contended by every writer thread, and each value is unique within the
+    # (pid, thread) the rest of the suffix already names.
+    if counter is None:
+        counter = itertools.count()
+        threading.current_thread()._coverage_staging_counter = counter  # type: ignore[attr-defined]
+    suffix = f".tmp-{os.getpid()}-{threading.get_ident()}-{next(counter)}"
     # A hostile target can already sit at the 255-byte name ceiling (the fuzz
     # corpus spells one 190 chars long), so the suffix rides the budget: trim
     # the stem, never the extension the reader globs on. The leading dot of
@@ -385,15 +398,26 @@ VERIFY_RESULTS: list[dict[str, Any]] = [
 def build_synthetic_coverage(directory: Path) -> Path:
     """Write the shared synthetic documents into *directory*.
 
-    Rebuilds unconditionally: every file is removed first, so a second run over
-    the same directory produces the same documents as the first instead of
-    leaving one from a previous run behind.  *directory* is a parameter rather
-    than a fixed ``<cwd>/db`` so a caller that imports this module once can
-    still build coverage somewhere else.
+    Rebuilds unconditionally: the one document is atomically replaced (see
+    :func:`write_coverage_bytes`), so a second run over the same directory
+    produces the same document as the first.  *directory* is a parameter
+    rather than a fixed ``<cwd>/db`` so a caller that imports this module once
+    can still build coverage somewhere else.
+
+    No stale document is unlinked first: deleting ``coverage-*.toml`` and
+    then writing the one shared document opened a window in which the
+    directory held no document at all, so a concurrent reader (a request
+    thread serving the shared set, a second builder racing this one) saw an
+    empty coverage set where the previous build stood whole.  The atomic
+    replace already converges a rerun over a populated directory — the
+    document's bytes are a pure function of the constants above, so
+    overwriting the path is the rebuild — and a document under another
+    target's name is not this builder's to remove: ``conftest`` builds this
+    set at import into a directory a test may have populated for its own
+    target, and ``tests/test_backup.py``'s rerun-over-existing cases assert
+    the rebuild, not a wipe.
     """
     directory.mkdir(parents=True, exist_ok=True)
-    for stale in directory.glob("coverage-*.toml"):
-        stale.unlink()
     return write_coverage(
         directory,
         TARGET,
