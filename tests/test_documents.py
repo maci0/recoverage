@@ -546,6 +546,104 @@ def test_cn_fast_path_matches_its_slow_path_on_every_lane() -> None:
     )
 
 
+def test_slice_at_clips_overshoot_and_refuses_every_unbacked_lane() -> None:
+    """Run the shipped `sliceAt` in `web/app/hooks/useSelection.ts` lane by lane.
+
+    `sliceAt` is the fast, pure form behind both bytes effects: it clips a
+    size overshooting the file tail (the documented `.data` last-cell read
+    and the server-side `/bytes` clipping it mirrors) and refuses every
+    unbacked lane -- null buffer/start/size, a non-integer or non-positive
+    size, a negative or out-of-file start -- rather than slicing from byte
+    0. The module comments argue each lane, but nothing executed this
+    function before this driver: `bytesPane` and the bytes effect reach it
+    only through a live download and a selection. A drift in any guard
+    (dropping the `start >= byteLength` refusal, refusing instead of
+    clipping the tail, or admitting a fractional start) would paint the
+    wrong binary's bytes under a block's address while every comment still
+    read as if it could not. This driver extracts the shipped function
+    text and requires it to agree with an independent scalar reference on
+    every lane, byte for byte: a clipped slice carries exactly the tail
+    bytes, never a zero-padded or wrapped-to-the-front spare lane. The
+    comment above `sliceAt` is part of the extraction anchor: a rename or
+    a moved helper fails here rather than passing on an empty driver.
+    """
+    bun = shutil.which("bun")
+    if bun is None:
+        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+
+    source = (
+        Path(__file__).resolve().parent.parent / "web" / "app" / "hooks" / "useSelection.ts"
+    ).read_text(encoding="utf-8")
+    anchor = source.index("backed or starts outside it")
+    fn_start = source.index("function sliceAt(", anchor)
+    fn_end = source.index("\n}\n", fn_start) + len("\n}\n")
+    shipped = source[fn_start:fn_end]
+    assert "buffer.slice(start" in shipped
+
+    driver = (
+        shipped
+        + "\n"
+        + "function ref(buffer, start, size) {\n"
+        + "  if (buffer === null || start === null || start === undefined\n"
+        + "      || size === null || size === undefined) return null;\n"
+        + "  if (!Number.isInteger(start) || !Number.isInteger(size) || size <= 0) return null;\n"
+        + "  if (start < 0 || start >= buffer.byteLength) return null;\n"
+        + "  return buffer.slice(start, start + Math.min(size, buffer.byteLength - start));\n"
+        + "}\n"
+        + "const buf = new Uint8Array([10, 20, 30, 40, 50, 60, 70, 80]).buffer;\n"
+        + "const cases = [\n"
+        + "  [buf, 0, 3], [buf, 7, 1], [buf, 6, 16], [buf, 0, 8], [buf, 0, 100],\n"
+        + "  [buf, 8, 1], [buf, 9, 1], [buf, -1, 1], [null, 0, 1],\n"
+        + "  [buf, null, 1], [buf, undefined, 1], [buf, 0, null], [buf, 0, undefined],\n"
+        + "  [buf, 1.5, 1], [buf, 0, 1.5], [buf, 0, 0], [buf, 0, -2],\n"
+        + "  [buf, NaN, 1], [buf, 0, NaN], [buf, Infinity, 1], [buf, 0, Infinity],\n"
+        + "  [buf, -0, 2], [new ArrayBuffer(0), 0, 1], [buf, 2**53, 1],\n"
+        + "];\n"
+        + "let seed = 20261211;\n"
+        + "const rnd = () => {\n"
+        + "  seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;\n"
+        + "  return seed / 0x7fffffff;\n"
+        + "};\n"
+        + "for (let trial = 0; trial < 200; trial++) {\n"
+        + "  const len = Math.floor(rnd() * 17);\n"
+        + "  const b = new Uint8Array(len).buffer;\n"
+        + "  const start = Math.floor(rnd() * 20) - 2;\n"
+        + "  const size = Math.floor(rnd() * 20) - 2;\n"
+        + "  cases.push([b, start, size]);\n"
+        + "}\n"
+        + "const bytesOf = (ab) => ab === null ? null : [...new Uint8Array(ab)];\n"
+        + "let failures = 0;\n"
+        + "for (const [buffer, start, size] of cases) {\n"
+        + "  const got = bytesOf(sliceAt(buffer, start, size));\n"
+        + "  const want = bytesOf(ref(buffer, start, size));\n"
+        + "  if (JSON.stringify(got) !== JSON.stringify(want)) {\n"
+        + "    console.error('FAIL', buffer?.byteLength, start, size,\n"
+        + "      JSON.stringify(got), JSON.stringify(want));\n"
+        + "    failures += 1;\n"
+        + "  }\n"
+        + "}\n"
+        + "if (failures > 0) process.exit(1);\n"
+        + "console.log('cases=' + cases.length);\n"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "slice_at_driver.mts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    assert proc.returncode == 0, f"sliceAt driver failed: {proc.stdout} {proc.stderr}"
+    # Exact count, for the same reason as the cellIndex driver above: a
+    # shortened sweep would pass on exit code alone. The named lanes are
+    # 24 and the seeded sweep pushes 200 more.
+    assert proc.stdout.strip() == "cases=224", (
+        f"sliceAt driver compared the wrong number of cases: {proc.stdout.strip()!r}"
+    )
+
+
 def test_toml_value_renders_every_lane_the_fixture_dispatch_accepts() -> None:
     """`_toml_value`'s exact-type fast path and its `isinstance` fallback are
     two implementations of one rendering, and the fallback's contract is the
