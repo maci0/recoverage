@@ -149,6 +149,11 @@ _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 #: the outermost acquisition in an op; nothing it guards acquires it back.
 _SNAPSHOT_LOCK = threading.Lock()
 
+#: The largest finite IEEE-754 double, the inclusive bound ``_decode``
+#: applies to a ``float`` field: finite, unlike ``inf``, which is what
+#: ``json`` turns an out-of-range spelling such as ``1e999`` into.
+_MAX_FINITE_FLOAT = 1.7976931348623157e308
+
 #: Compiled once at import rather than per allowed-hosts entry. The port
 #: is a real port, not any five digits: ``:0`` and ``:99999`` name no
 #: listener, and the rebrew server compares the request's Host against
@@ -382,8 +387,13 @@ def _decode(value: Any, hint: Any, where: str) -> Any:
         return value
     if hint is float:
         # A JSON integer is the same number: Go writes 50 for a whole
-        # percentage and 87.5 for the rest.
-        if type(value) not in (int, float) or not -1e308 < value < 1e308:
+        # percentage and 87.5 for the rest. The bound is the largest finite
+        # double, inclusive: a strict ``< 1e308`` refused 1e308 itself and
+        # every finite double above ``1e308`` (``1.5e308`` converts fine),
+        # while ``json`` parses ``1e999`` to ``inf`` and a huge int stays
+        # past the bound without ``float()`` raising ``OverflowError`` out
+        # of the decoder (the comparison never converts a huge int).
+        if type(value) not in (int, float) or not -_MAX_FINITE_FLOAT <= value <= _MAX_FINITE_FLOAT:
             raise _invalid(f"{where} must be a number")
         return float(value)
     return _invalid(f"{where} has an unsupported type")

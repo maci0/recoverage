@@ -8514,6 +8514,25 @@ class TestNumericInputBoundaries:
             == 0
         )
 
+    def test_a_finite_double_at_the_float_bound_is_accepted(self) -> None:
+        """``1e308`` is finite and converts exactly, but the strict
+        ``< 1e308`` bound refused it and every finite double above it.
+
+        ``1.5e308`` is a perfectly good double a Go peer can spell as a
+        JSON number; ``1e999`` still parses to ``inf`` and stays refused,
+        as does a 401-digit int (refused by comparison, never by a
+        ``float()`` OverflowError escaping the decoder).
+        """
+        from recoverage import ops
+
+        base = {"project_dir": "/tmp/x", "sha256": "a" * 64}
+        for good in (1e308, 1.5e308, 1.7976931348623157e308, -1.7976931348623157e308):
+            value = ops.parse_request(ops.GateRequest, {**base, "min_coverage": good})
+            assert value.min_coverage == good
+        for bad in (1e309, float("inf"), float("-inf"), float("nan"), 10**400):
+            with pytest.raises(ops.InvalidRequestError, match="number"):
+                ops.parse_request(ops.GateRequest, {**base, "min_coverage": bad})
+
     def test_a_non_positive_verification_extent_is_refused(self) -> None:
         from rebrew.workspace.status import TrustedCoverage, TrustedVerification
 
@@ -8594,6 +8613,45 @@ class TestNumericInputBoundaries:
                 [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
             )
         assert proc.returncode == 0, f"percent harness failed: {proc.stdout} {proc.stderr}"
+
+    def test_the_spa_count_never_spells_negative_zero(self) -> None:
+        """``Intl.NumberFormat`` spells ``-0`` as "-0": a span or delta
+        computed as ``end - start`` over equal ends (or a ``-0`` size from
+        a document) read as a negative count beside a sibling's "0", and
+        ``byteCount(-0)`` read "-0 bytes". Zero carries no sign; the
+        figure is normalised in ``count``, which ``byteCount`` and
+        ``secondsLabel`` both format through."""
+        import shutil
+        import subprocess
+        import tempfile
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        fmt = (
+            Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
+        ).resolve()
+        driver = (
+            "import { byteCount, count, secondsLabel } from " + json.dumps(fmt.as_uri()) + ";\n"
+            "const cases = [[count(-0), '0'], [count(0), '0'],"
+            " [byteCount(-0), count(0) + ' bytes'], [byteCount(0), count(0) + ' bytes'],"
+            " [byteCount(1), count(1) + ' byte'], [secondsLabel(-0), count(0) + ' seconds']];\n"
+            "for (const [got, want] of cases) {\n"
+            "  if (got !== want) {\n"
+            "    console.error('FAIL', JSON.stringify(got), JSON.stringify(want));\n"
+            "    process.exit(1); }\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "negzero.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+            )
+        assert proc.returncode == 0, (
+            f"negative-zero count harness failed: {proc.stdout} {proc.stderr}"
+        )
 
     def test_the_spa_hex_survives_a_non_integer_width(self) -> None:
         """`Math.max(1, NaN)` is NaN: `BigInt(NaN)` threw on the negative arm

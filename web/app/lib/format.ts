@@ -214,7 +214,13 @@ export function count(amount: number): string {
   if (!Number.isFinite(amount)) {
     return COUNT_FORMAT.format(0);
   }
-  return COUNT_FORMAT.format(amount);
+  // `-0` is a reachable reading (a cell span or a delta computed as
+  // `end - start` over equal ends, an absent size folded through arithmetic),
+  // and `Intl` spells it "-0": a negative zero beside a sibling's "0" reads
+  // as a negative count. Zero has no sign in any locale's grouping, so the
+  // figure is normalised before it reaches the formatter — the same
+  // `+ 0` the percent path applies to its clamped zero.
+  return COUNT_FORMAT.format(amount + 0);
 }
 
 /** A raw float reading, written the way the reader's locale writes a decimal.
