@@ -256,7 +256,17 @@ def test_section_stats_pct_rounds_like_api(tmp_path: Path, monkeypatch: pytest.M
     sections = {".text": {"size": 1330}}
     data = {"summary": {"coveredBytes": 1329}}
     stats = _compute_section_stats(snap, sections, data)
-    assert stats[".text"]["pct"] == round(1329 / 1330 * 100, 2)
+    # The production contract floors to 2dp in exact rational arithmetic
+    # (`reporting.floor_pct` over a `Fraction`), so the oracle floors the
+    # exact fraction too: `round()` is banker's rounding of a binary float
+    # and answers a different figure at a `.xx5` boundary (99.925 rounds to
+    # 99.92 either way only by binary accident), which would let a
+    # rounding regression pass where the floor contract fails.
+    from fractions import Fraction
+
+    exact_pct = Fraction(1329, 1330) * 100
+    floored_2dp = float((exact_pct * 100) // 1) / 100
+    assert stats[".text"]["pct"] == floored_2dp
     assert stats[".text"]["pct"] != int(1329 / 1330 * 100)
 
 

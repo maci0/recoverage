@@ -217,8 +217,24 @@ export function percentLabel(percentage: number): string {
  * A non-finite amount has no count: `NaN.toLocaleString()` is `"NaN"` and
  * `Infinity` is the locale's infinity glyph, beside a sibling's real count.
  * The write is the zero the other fallbacks use for an absent count, so the
- * figure stays numeric. */
-const COUNT_FORMAT = new Intl.NumberFormat(undefined, { useGrouping: true });
+ * figure stays numeric.
+ *
+ * A count is a quantity in indivisible units (bytes, lines, registers,
+ * seconds, blocks), so the figure is truncated to a whole unit before it
+ * reaches the formatter: a document spelling a size as `1.5` used to read
+ * "1.5 bytes" through the formatter's default fraction digits (and
+ * `1.0005` rounded to "1.001"), a fractional count beside every integer
+ * sibling. Truncation matches `hex`'s reading of a fractional address and
+ * Python's `int` for the document columns these are; the fraction a
+ * hostile or corrupt document carries is below one indivisible unit and
+ * reads as zero whole units rather than inventing a fraction of a byte.
+ * `maximumFractionDigits: 0` is set as well so the formatter itself can
+ * never reintroduce a fraction or a rounding step. `-0` truncates to
+ * `-0`, and the `+ 0` below normalises its sign (see the body). */
+const COUNT_FORMAT = new Intl.NumberFormat(undefined, {
+  useGrouping: true,
+  maximumFractionDigits: 0,
+});
 
 export function count(amount: number): string {
   if (!Number.isFinite(amount)) {
@@ -230,7 +246,7 @@ export function count(amount: number): string {
   // as a negative count. Zero has no sign in any locale's grouping, so the
   // figure is normalised before it reaches the formatter — the same
   // `+ 0` the percent path applies to its clamped zero.
-  return COUNT_FORMAT.format(amount + 0);
+  return COUNT_FORMAT.format(Math.trunc(amount) + 0);
 }
 
 /** A raw float reading, written the way the reader's locale writes a decimal.
@@ -424,17 +440,27 @@ export function plural(
   return forms[category] ?? forms.other ?? "";
 }
 
-/** A byte length with its noun: "1 byte", "48 bytes". */
+/** A byte length with its noun: "1 byte", "48 bytes". The noun agrees with
+ * the whole-unit figure `count` prints, not the raw amount: `Intl`'s
+ * cardinal rules select `one` for `-1` (they read the operand's absolute
+ * value), so `-1` spelled "-1 bytes" for a singular count and `1.5`
+ * spelled "1.5 bytes" beside "1 byte". Selecting on the truncated,
+ * finite-normalised figure keeps the digits and the noun one reading of
+ * the same value. */
 export function byteCount(amount: number): string {
-  return `${count(amount)} ${plural(amount, { one: "byte", other: "bytes" })}`;
+  const whole = Number.isFinite(amount) ? Math.trunc(amount) + 0 : 0;
+  return `${count(whole)} ${plural(whole, { one: "byte", other: "bytes" })}`;
 }
 
 /** A whole-second duration in the reader's locale, with its noun agreeing
  * (`Intl.PluralRules` rather than `=== 1`, so a Polish/Arabic reader gets the
  * right form for 5, and `count` rather than a bare interpolation, so the
- * digits are the locale's). */
+ * digits are the locale's). The noun selects on the same truncated,
+ * finite-normalised figure `count` prints, for the same reason as
+ * `byteCount`'s. */
 export function secondsLabel(amount: number): string {
-  return `${count(amount)} ${plural(amount, { one: "second", other: "seconds" })}`;
+  const whole = Number.isFinite(amount) ? Math.trunc(amount) + 0 : 0;
+  return `${count(whole)} ${plural(whole, { one: "second", other: "seconds" })}`;
 }
 
 /** A bare calendar day, `YYYY-MM-DD`, with no time and no offset. The `u` flag
