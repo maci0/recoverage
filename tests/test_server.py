@@ -3258,6 +3258,49 @@ class TestBinaryIsPartOfTheCacheKey:
         assert "nop" in before
         assert "int3" in after
 
+    def test_a_resolved_pair_skips_the_second_binary_resolution(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """A caller that already loaded the binary hands over its pair.
+
+        The ``/asm`` handler loads the binary for its missing-binary verdict;
+        resolving it again inside ``get_disassembly`` paid a second config
+        fingerprint stat, path resolve and stat for the same bytes on every
+        text request.  The pair must still file under the stamp it was
+        resolved with, so the handed-over call answers exactly what the
+        resolving call does.
+        """
+        import recoverage.disasm as disasm
+        import recoverage.server as srv
+
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            pytest.skip(
+                f"capstone unavailable: {reason}"
+                "; install with 'make setup"
+                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+            )
+        key = "__disasm_resolved_pair_target__"
+        path = self._binary(tmp_path, monkeypatch, key)
+        path.write_bytes(b"\x90\x90\x90\x90")  # nop x4
+        pair = (srv.binary_stamp(key), path.read_bytes())
+
+        def forbidden_load(target: str) -> bytes | None:
+            raise AssertionError("resolved_pair call must not load the binary again")
+
+        real_load = disasm.load_dll
+        monkeypatch.setattr(disasm, "load_dll", forbidden_load)
+        try:
+            handed_over = disasm.get_disassembly(0x1000, 4, 0, key, resolved_pair=pair)
+            monkeypatch.setattr(disasm, "load_dll", real_load)
+            plain = disasm.get_disassembly(0x1000, 4, 0, key)
+        finally:
+            disasm._disassemble_loaded.cache_clear()
+            with srv.DLL_LOCK:
+                srv.DLL_DATA.pop(key, None)
+                srv._DLL_STAMPS.pop(key, None)
+        assert "nop" in handed_over
+        assert handed_over == plain
+
 
 class TestGetDisassemblyNoNegativeCache:
     """get_disassembly must not memoize the "" result of a DLL-load failure.

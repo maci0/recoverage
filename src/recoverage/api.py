@@ -3066,7 +3066,21 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
                 **headers_asm,
             )
 
-        asm_text = get_disassembly(va, size, file_offset, target)
+        # Reuse the load above (and its stamp, resolved here back to back
+        # with it) instead of resolving the binary a second time inside
+        # get_disassembly for the same request.  Only the real disassembler
+        # takes the pair: a patched ``get_disassembly`` keeps the
+        # four-argument form it replaces.
+        if getattr(get_disassembly, "__module__", None) == "recoverage.disasm":
+            asm_text = get_disassembly(
+                va,
+                size,
+                file_offset,
+                target,
+                resolved_pair=(_server.binary_stamp(target), target_data),
+            )
+        else:
+            asm_text = get_disassembly(va, size, file_offset, target)
         if not asm_text:
             return _json_err(
                 422,

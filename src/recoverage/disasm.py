@@ -303,21 +303,42 @@ def _disassembly_generation() -> int:
         return _DISASSEMBLY_GENERATION
 
 
-def get_disassembly(va: int, size: int, file_offset: int, target: str) -> str:
+def get_disassembly(
+    va: int,
+    size: int,
+    file_offset: int,
+    target: str,
+    *,
+    resolved_pair: tuple[tuple[int, int, int, int] | None, bytes] | None = None,
+) -> str:
     """Disassemble *size* bytes of *target* at *va*, memoized per slice.
 
     The DLL-load guard deliberately stays OUTSIDE the memo cache: ``load_dll``
     leaves transient OS failures uncached so the next request self-heals, and
     memoizing their "" result here would pin that outage until the next
     rebuild broadcast happened to clear the cache.
+
+    *resolved_pair* is a caller that has just loaded the binary for its own
+    check of the same request (the ``/asm`` handler's existence test): pass
+    the ``(stamp, bytes)`` it resolved, and this call reuses that one
+    resolution instead of paying a second ``load_dll`` (config fingerprint
+    stat + path resolve + stat) for the same bytes.  The pair must come from
+    one adjacent resolution — stamp and bytes resolved back to back, exactly
+    as the internal arm below resolves them — so the stamp still names the
+    bytes beside it; a pair assembled across other work (a snapshot load, an
+    earlier ETag probe) can straddle a rebuild and file one build's text
+    under the other's stamp.
     """
     generation = _disassembly_generation()
     # One resolution per slice: the stamp keys the memo and the bytes passed
     # beside it are the ones that stamp was resolved with.  A transiently
     # missing binary still answers "" uncached (the guard is this load,
     # outside the memo).
-    stamp = binary_stamp(target)
-    data = load_dll(target)
+    if resolved_pair is not None:
+        stamp, data = resolved_pair
+    else:
+        stamp = binary_stamp(target)
+        data = load_dll(target)
     if data is None:
         return ""
     return _counted_disassemble(va, size, file_offset, target, stamp, data, generation)
