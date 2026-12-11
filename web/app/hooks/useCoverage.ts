@@ -41,11 +41,12 @@ export function useCoverage(target: string, section: string): Coverage {
   const [searchIndex, setSearchIndex] = useState<Record<string, SearchEntry>>({});
   const [paths, setPaths] = useState<{ sourceRoot?: string; originalDll?: string }>({});
   // The request the last settled /data load answered, as `requestKey` spells
-  // it. `loading` is derived from it rather than set by the load effect: an
+  // it, target included so a settled load for the previous target never
+  // reads as settled for the next. `loading` is derived from it rather than set by the load effect: an
   // effect runs after the frame that first names a target is painted, so a
   // flag it raises leaves that frame with a target, no sections and no load,
   // which the shell draws as "No coverage data" until the next frame.
-  const [settledKey, setSettledKey] = useState<string | null>(null);
+  const [settledKey, setSettledKey] = useState<RequestKey | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [cellError, setCellError] = useState<{ section: string; detail: string } | null>(null);
   const [stats, setStats] = useState<StatsPayload | null>(null);
@@ -126,7 +127,7 @@ export function useCoverage(target: string, section: string): Coverage {
   const load = useCallback(
     async (name: string, signal: AbortSignal): Promise<void> => {
       const token = reloadTokenRef.current;
-      const key = requestKey(target, name, token);
+      const key: RequestKey = { target, section: name, token };
       // The main load and ensureCells ask for the same `/data` row. Register
       // this load as the section's in-flight claim (when the caller did not
       // already register one for us) so a tab switch landing while it is on
@@ -346,7 +347,18 @@ export function useCoverage(target: string, section: string): Coverage {
     setReloadToken(reloadTokenRef.current);
   }, []);
 
-  const loading = target !== "" && settledKey !== requestKey(target, section, reloadToken);
+  // Field comparison, not a spelled key: this runs on every render, and a
+  // JSON spelling of the same three scalars rebuilt its string to answer
+  // what three `!==` reads already answer. Same reachability — the token
+  // is a counter from 0 (`reload` only increments it), so the one input
+  // where the spellings diverge, NaN, cannot occur. `settledKey` is null
+  // before the first load settles, which reads as still loading.
+  const loading =
+    target !== "" &&
+    (settledKey === null ||
+      settledKey.target !== target ||
+      settledKey.section !== section ||
+      settledKey.token !== reloadToken);
 
   return {
     sections,
@@ -365,7 +377,10 @@ export function useCoverage(target: string, section: string): Coverage {
 }
 
 /** One /data load's identity: the target, the section and the build it was
- * issued under. */
-function requestKey(target: string, section: string, token: number): string {
-  return JSON.stringify([target, section, token]);
-}
+ * issued under. Compared field by field wherever it is read; storing the
+ * record is the whole of it now. */
+type RequestKey = {
+  target: string;
+  section: string;
+  token: number;
+};

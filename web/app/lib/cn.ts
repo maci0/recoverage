@@ -51,6 +51,11 @@ export function cn(...inputs: Array<ClassValue>): string {
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- as above: a shape check on the declared input contract, falling through to clsx for anything else
     typeof only === "string" &&
     only !== "" &&
+    // `twMerge` splits on /\s+/, not on the three characters named here:
+    // a lone token carrying \r, \f, \v, U+00A0 or any other \s spelling
+    // came back split ("a\rb" -> "a b"). One test against the splitter's
+    // own class keeps the fast path exactly where the slow one is the
+    // identity, and is one scan instead of one search per character.
     !/\s/u.test(only)
   ) {
     return only;
