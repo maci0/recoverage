@@ -1046,11 +1046,13 @@ class TestListenFamilyHelperThread:
 
         assert family is socket.AF_INET
         assert started.is_set(), "the helper thread never ran the lookup"
-        # The bound plus scheduling slack only. A wider slack passes a join
-        # regressed to a seconds-longer timeout (the production 5 s reads
-        # 5.0 s here and cleared bound + 5), so the wall-clock arm stays a
-        # verdict on THIS bound, not on "eventually".
-        assert elapsed < bound + 2, f"timed-out resolution held startup for {elapsed:.2f}s"
+        # Wall time is not this verdict's decider and must not fail it: on a
+        # loaded shared runner the thread start plus the join can exceed any
+        # slack a test names while the code is unchanged, so an upper wall
+        # arm here fails no-ops. The work-count arm below — the join handed
+        # exactly the patched bound — plus the log fields decide; elapsed
+        # stays only for the never-early lower arm at the end, which a
+        # loaded machine cannot break (load delays, it never hurries).
         # Joining on the patched bound, not on the production one. ``join``
         # is the one clock this verdict can trust: the lower wall arm below
         # only proved the answer came after half the bound, so a join

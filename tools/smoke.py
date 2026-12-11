@@ -65,6 +65,25 @@ def _health_status(body: bytes) -> str | None:
 SHELL_MARKER = b"<title>recoverage</title>"
 
 
+def _full_probe_ok(path: str, status: int, body: bytes) -> bool:
+    """Whether one full-mode probe did the work its 200 claims.
+
+    A bare 200 decides nothing: an empty or garbled body behind one passed
+    every probe but the shell while the endpoint served no coverage at all,
+    so the smoke went green on a server that answered without working. Each
+    `/api/*` probe must carry a JSON object, and `/api/health` must still
+    SAY healthy on this read — the wait above passed on some earlier body,
+    and a flip to degraded after it is this probe's verdict to refuse.
+    """
+    if status != 200 or not body:
+        return False
+    if path == "/api/health":
+        return _health_status(body) == "healthy"
+    if path.startswith("/api/"):
+        return _parse_health(body) is not None
+    return True
+
+
 def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
     db = build_sample_db(project_dir)
     if not db.is_file():
@@ -143,7 +162,7 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
         failed = 0
         for path, want in probes.items():
             status, body = get(port, path)
-            ok = status == want
+            ok = _full_probe_ok(path, status, body) and status == want
             if not ok:
                 failed += 1
             print(f"[{'PASS' if ok else 'FAIL'}] {path} -> {status}")

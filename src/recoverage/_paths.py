@@ -51,8 +51,9 @@ def config_fingerprint(root: Path) -> tuple[int, int, int, int] | None:
     """
     try:
         # ``os.stat`` on a joined string, not ``Path.stat``: the same four
-        # fields, at roughly a third of the cost (measured ~1.2 µs against
-        # ~3.7 µs for ``(root / CONFIG_NAME).stat()``, best of three 30k runs),
+        # fields, at roughly a third of the cost (measured on the build
+        # machine only, best of three 30k runs, ~1.2 µs against ~3.7 µs for
+        # ``(root / CONFIG_NAME).stat()``; a local figure, not a gate),
         # and this runs on the request path wherever a config-derived memo
         # is consulted.  ``os.path.join`` of the root's own spelling is the
         # path ``root / CONFIG_NAME`` names.
@@ -152,7 +153,8 @@ def coverage_source() -> Path:
             return resolved
     # ``os.getcwd()``, not ``str(Path.cwd())``: the same string (the cwd the
     # ``find_root`` walk below starts from), at ~0.25 µs against ~0.75 µs
-    # measured, paid on every request thread that reaches the live arm.
+    # measured on the build machine, paid on every request thread that
+    # reaches the live arm.
     cwd = os.getcwd()  # noqa: PTH109  # measured hot-path spelling, see above
     with _CACHED_LOCK:
         cached = _CACHED_ROOT

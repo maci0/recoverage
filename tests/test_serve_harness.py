@@ -39,7 +39,7 @@ from _serve_harness import (  # noqa: E402
     server_stderr,
     wait_for,
 )
-from smoke import _health_status  # noqa: E402
+from smoke import _full_probe_ok, _health_status  # noqa: E402
 
 
 def _digest(db: Path) -> str:
@@ -156,7 +156,11 @@ class TestServerBootFailureIsReported:
             assert out.getvalue() == ""
         finally:
             proc.terminate()
-            proc.wait()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=10)
 
     def test_the_tail_is_bounded(self, tmp_path: Path) -> None:
         """A chatty server cannot grow the report without limit."""
@@ -197,6 +201,21 @@ class TestSmokeHealthVerdict:
         assert _health_status(b"") is None
         assert _health_status(b'{"status": 200}') is None
         assert _health_status(b'{"other": "healthy"}') is None
+
+    def test_a_bare_200_with_no_body_passes_no_probe(self) -> None:
+        """The full smoke's per-probe verdict needs the work, not the code.
+
+        A 200 over an empty or garbled body passed every `/api/*` probe
+        while the endpoint served nothing, so the smoke went green on a
+        server that answered without working: the planted-fault arm.
+        """
+        assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b"")
+        assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b"not json")
+        assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b"[1, 2]")
+        assert _full_probe_ok("/api/targets/FAKEDLL/data", 200, b'{"target": "FAKEDLL"}')
+        assert not _full_probe_ok("/api/health", 200, b'{"status": "degraded"}')
+        assert _full_probe_ok("/api/health", 200, b'{"status": "healthy"}')
+        assert not _full_probe_ok("/", 200, b"")
 
     def test_wait_for_evaluates_once_at_a_zero_timeout(self) -> None:
         """A zero-timeout wait still asks the predicate once."""
