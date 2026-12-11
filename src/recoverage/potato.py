@@ -381,9 +381,18 @@ def _progress_svg(segments: tuple[tuple[str, float], ...]) -> str:
         # with NaN returns NaN on one operand order and the track width on
         # the other, and formatting NaN writes `width="nan"` into the SVG.
         # Skip it, as a non-positive width is skipped below.
-        if isinstance(pct, bool) or not isinstance(pct, int | float) or not math.isfinite(pct):
+        if isinstance(pct, bool) or not isinstance(pct, int | float):
             continue
-        seg_w = min(TRACK_UNITS * pct / 100.0, TRACK_UNITS - current_x)
+        # math.isfinite() raises OverflowError on an int wider than a float
+        # (10**400), so the range test stays in ints: past the track (or below
+        # zero) the segment is clamped/skipped by the widths below, never
+        # converted.  A finite pct within 0..100 converts without overflow.
+        if isinstance(pct, float) and not math.isfinite(pct):
+            continue
+        if pct <= 0 or pct >= 100:
+            seg_w = TRACK_UNITS - current_x if pct >= 100 else 0.0
+        else:
+            seg_w = min(TRACK_UNITS * pct / 100.0, TRACK_UNITS - current_x)
         if seg_w <= 0:
             continue
         hex_color = COLORS.get(status, TRACK_COLOR)
@@ -3698,9 +3707,13 @@ def _similarity_pct(fraction: Any) -> str | None:
     """
     if isinstance(fraction, bool) or not isinstance(fraction, int | float):
         return None
-    if not math.isfinite(fraction):
+    # The range test stays in the value's own type: math.isfinite() raises
+    # OverflowError on an int wider than a float (10**400), which is outside
+    # 0..1 anyway, so it is judged here rather than converted.  Only an
+    # in-range fraction reaches the float scaling below.
+    if isinstance(fraction, float) and not math.isfinite(fraction):
         return None
-    if not 0.0 <= fraction <= 1.0:
+    if fraction < 0 or fraction > 1:
         return None
     return f"{pct_1dp(fraction * 100):.1f}%"
 
@@ -3716,14 +3729,14 @@ def _panel_fn_attach_verify(coverage: CoverageSnapshot, fn_data: dict[str, Any])
     not be read never reaches here — the whole render answers 503 instead.
     """
     fn_va_resolved = fn_data.get("va")
-    if fn_va_resolved is None:
+    # Only a plain int binds a verify row: int() truncates a float (3.7 -> 3,
+    # attaching another function's record) and OverflowErrors on inf, parses
+    # "_" and non-ASCII digits in a string, and reads True as 1 — the same
+    # guard _cell_file_offset takes.  function_json's va is rebrew's int
+    # column, so this loses no legitimate row.
+    if isinstance(fn_va_resolved, bool) or not isinstance(fn_va_resolved, int):
         return
-    try:
-        wanted = int(fn_va_resolved)
-    except ValueError, TypeError:
-        # A VA in a form this lookup cannot bind is a panel with no verify row,
-        # not a failed request.
-        return
+    wanted = fn_va_resolved
     record = verify_by_va(coverage).get(wanted)
     if record is None:
         return
