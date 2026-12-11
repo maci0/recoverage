@@ -2896,20 +2896,28 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
             None,
         )
         if va is None:
+            # Spelled through hex_addr, not f"{v:x}": a section's va/size are
+            # document ints the reader takes as stored, so a negative va (or
+            # a zero size, whose last byte is va - 1) formatted the sign
+            # inside the field — "0x-1000" — beside the padded hex every
+            # other address on the surface carries, and a reader copying it
+            # into a debugger resolves nothing. hex_addr masks a negative to
+            # its unsigned reading at the default width, the same spelling
+            # the /asm instruction addresses beside it use.
             if va_candidates[0] < sec_va:
                 return _json_err(
                     422,
                     {
                         "error": "va is before section start",
-                        "detail": f"section {section!r} starts at va 0x{sec_va:x}",
+                        "detail": f"section {section!r} starts at va {_server.hex_addr(sec_va)}",
                     },
                 )
             return _json_err(
                 422,
                 {
                     "error": "va is beyond section end",
-                    "detail": f"section {section!r} spans va 0x{sec_va:x}"
-                    f"..0x{sec_va + sec['size'] - 1:x}",
+                    "detail": f"section {section!r} spans va {_server.hex_addr(sec_va)}"
+                    f"..{_server.hex_addr(sec_va + sec['size'] - 1)}",
                 },
             )
         # The section bounds the SLICE, not just the start address: `va` inside
@@ -2934,7 +2942,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
                 422,
                 {
                     "error": "va is before section start",
-                    "detail": f"section {section!r} maps va 0x{va:x} to file offset "
+                    "detail": f"section {section!r} maps va {_server.hex_addr(va)} to file offset "
                     f"{file_offset}, before the start of the file",
                 },
             )

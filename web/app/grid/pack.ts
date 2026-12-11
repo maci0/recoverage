@@ -181,7 +181,15 @@ export function layoutSection(
   declaredColumns: number,
   viewportWidth: number,
 ): Geometry {
-  const usableWidth = Math.max(0, usable - PAD * 2);
+  // A non-finite usable width is the declared-column defect in the other
+  // input: `Math.max(0, NaN)` is NaN, so `cols`/`cell`/`width` all became NaN
+  // and `new Int32Array(rows * NaN)` sized the hit map to zero, while an
+  // infinite width threw `RangeError` sizing it. The caller passes
+  // `clientWidth`, finite in a browser, but this function owns the lattice
+  // arithmetic (it already narrows `declaredColumns` below), so an unreadable
+  // width answers as a wrapper too narrow for one cell — what a hidden tab's
+  // 0 already means.
+  const usableWidth = Number.isFinite(usable) ? Math.max(0, usable - PAD * 2) : 0;
   const min = minCellPx(viewportWidth);
   // A declared count that is not a finite number is the same document value as
   // none declared, and it has to be answered here rather than at the call site:

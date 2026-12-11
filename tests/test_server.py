@@ -4389,6 +4389,25 @@ class TestHexAddr:
         assert hex_addr(0x1000_1000) == "0x10001000"
         assert hex_addr(255, 1) == "0xff"
 
+    def test_the_asm_boundary_details_spell_through_hex_addr(self) -> None:
+        """`/asm`'s 422 details formatted the section VA with a bare format spec.
+
+        A section va is a document int taken as stored, so a negative one (or
+        the `va - 1` a zero size names) spelled a signed hex string no
+        debugger resolves, beside the padded addresses the rest of the
+        surface carries. The details go through `hex_addr`, the one spelling;
+        a hand-rolled hex format on a document address here drifts back.
+        """
+        api_source = (REPO_ROOT / "src" / "recoverage" / "api.py").read_text(encoding="utf-8")
+        asm = api_source.split('"/api/targets/<target>/asm"', 1)[1]
+        asm = asm.split('@app.get("/api/targets/<target>/sections/<section>/bytes")', 1)[0]
+        assert "_server.hex_addr(sec_va)" in asm
+        assert "_server.hex_addr(sec_va + sec['size'] - 1)" in asm
+        assert "_server.hex_addr(va)" in asm
+        assert "0x{sec_va:x}" not in asm
+        assert "0x{va:x}" not in asm
+        assert hex_addr(-0x1000) == "0xfffff000"
+
     def test_the_width_is_a_floor_not_a_cap(self) -> None:
         """A 64-bit image's VA is wider than the eight digits a 32-bit one is
         padded to, and the format it replaces already printed all sixteen of
@@ -5209,6 +5228,50 @@ class TestSpaNumericBoundaries:
         )
         with tempfile.TemporaryDirectory() as tmp:
             script = Path(tmp) / "cols.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        assert proc.returncode == 0, f"layoutSection harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"
+
+    def test_a_non_finite_usable_width_cannot_tear_the_lattice(self) -> None:
+        """`usable` had no narrowing: `Math.max(0, NaN)` is NaN, so `cols`,
+        `cell` and the canvas size all became NaN and the hit-map array sized
+        to zero (a blank map), while an infinite width threw RangeError
+        sizing it. An unreadable width answers as a wrapper too narrow for
+        one cell, the hidden-tab 0, and the geometry stays finite.
+        """
+        layout = _web("grid/pack.ts").split("export function layoutSection", 1)[1]
+        narrowed = re.search(r"const usableWidth = (.*?);\n", layout, re.DOTALL)
+        assert narrowed is not None, "layoutSection no longer narrows usable"
+        assert "Number.isFinite(usable)" in narrowed.group(1)
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH")
+        pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ layoutSection, packSection }} from {json.dumps(pack_uri)};\n"
+            "const mk = () => packSection({cells: Array.from({length: 5},"
+            " () => ({start: 0, end: 1, span: 1, state: 'none', functions: []}))});\n"
+            "const zero = layoutSection(mk(), 0, 64, 1024);\n"
+            "for (const u of [NaN, Infinity, -Infinity]) {\n"
+            "  const g = layoutSection(mk(), u, 64, 1024);\n"
+            "  if (g.cols !== zero.cols || g.cell !== zero.cell"
+            " || !Number.isFinite(g.width) || g.map.length !== g.rows * g.cols) {\n"
+            "    console.error('FAIL', u, g.cols, g.cell, g.width, g.map.length);\n"
+            "    process.exit(1);\n"
+            "  }\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "usable.ts"
             script.write_text(driver, encoding="utf-8")
             proc = subprocess.run(
                 [bun, "run", str(script)],
