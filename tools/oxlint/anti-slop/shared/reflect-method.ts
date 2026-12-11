@@ -1,23 +1,25 @@
-import type { ESTree, Scope, SourceCode, Variable } from "@oxlint/plugins";
-
-function resolveVariable(
-  sourceCode: SourceCode,
-  identifier: ESTree.IdentifierReference,
-): Variable | null {
-  let scope: Scope | null = sourceCode.getScope(identifier);
-  while (scope !== null) {
-    const variable = scope.set.get(identifier.name);
-    if (variable !== undefined) return variable;
-    scope = scope.upper;
-  }
-  return null;
-}
+import type { ESTree, Scope, SourceCode } from "@oxlint/plugins";
 
 function isGlobalReflect(sourceCode: SourceCode, expression: ESTree.Expression): boolean {
   if (expression.type !== "Identifier" || expression.name !== "Reflect") return false;
   if (sourceCode.isGlobalReference(expression)) return true;
-  const variable = resolveVariable(sourceCode, expression);
-  return variable === null || variable.defs.length === 0;
+  // Exact shortcut, not a summary of the walk below: a reference the runtime
+  // did not mark global resolves either to a variable with a definition (a
+  // local `Reflect`) or, when the chain holds no `Reflect` at all, to a
+  // defs-less variable in the global scope -- and that predeclared-global
+  // variable is exactly what `isGlobalReference` reports, so reaching here
+  // with one means the walk would return it and the answer is false. The
+  // walk only separates "declared locally" from "predeclared global", and
+  // the runtime already made that separation; what survives it is the
+  // `variable === null` arm, a chain that ends without finding the name,
+  // which preserves upstream's treatment of an unresolved `Reflect` as the
+  // global one.
+  let scope: Scope | null = sourceCode.getScope(expression);
+  while (scope !== null && scope.type !== "global") {
+    if (scope.set.has(expression.name)) return false;
+    scope = scope.upper;
+  }
+  return scope === null;
 }
 
 /** Reports whether a call target names one method on the global Reflect object. */

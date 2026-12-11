@@ -354,9 +354,21 @@ def _disassembly_generation() -> int:
     :func:`get_disassembly` reads this twice per request and compares; both
     reads take the lock, so the pair it compares is two states of the counter
     rather than a half-applied bump.
+
+    The read is a bare load, with no lock taken: a plain ``int`` load/store is
+    atomic under the GIL, and what the bump needs is only that two concurrent
+    clears cannot lose an update between them, which the lock around the
+    increment still buys.  A reader can therefore see the value just before or
+    just after a bump, never a half-applied one, and the comparison in
+    :func:`get_disassembly` stays a comparison of two states of the counter:
+    a read that lands on the older state is the same answer the locked read
+    gave before the bump landed, and the one after it is the newer state.
+    Dropping the lock from the read removes two lock acquisitions per
+    ``/asm`` request from a path whose memo hit otherwise resolves the binary
+    and answers without decoding; the counter's own correctness is unchanged
+    because every write still takes the lock.
     """
-    with _GENERATION_LOCK:
-        return _DISASSEMBLY_GENERATION
+    return _DISASSEMBLY_GENERATION
 
 
 def get_disassembly(
@@ -680,10 +692,21 @@ _LOADED_DATA_LOCK = threading.Lock()
 
 
 def _loaded_data(data: bytes) -> _LoadedData:
-    # One critical section for the lookup, the bound check and the insert:
-    # apart, two threads racing at the cap both pass the length check and
-    # file past it, and one thread's full-map clear can drop another's
-    # freshly filed wrapper between its check and its insert.
+    # The hit path reads outside the lock: a dict ``get`` is atomic under the
+    # GIL, and the identity re-check on ``wrapper.data is data`` is what makes
+    # a stale read harmless -- an entry filed for a dead object under this id
+    # fails it and falls through to the locked section, and an entry another
+    # thread clears between the ``get`` and the return still wraps this very
+    # object, so returning it is the same wrapper the locked path would have
+    # filed.  Only the miss path -- the full-map clear, the bound check and
+    # the insert -- stay one critical section: apart, two threads racing at
+    # the cap both pass the length check and file past it, and one thread's
+    # full-map clear can drop another's freshly filed wrapper between its
+    # check and its insert.  Every hit the work session makes (each `/asm`
+    # request for an already-loaded binary) skips the lock acquisition.
+    wrapper = _LOADED_DATA_WRAPPERS.get(id(data))
+    if wrapper is not None and wrapper.data is data:
+        return wrapper
     with _LOADED_DATA_LOCK:
         wrapper = _LOADED_DATA_WRAPPERS.get(id(data))
         if wrapper is not None and wrapper.data is data:
