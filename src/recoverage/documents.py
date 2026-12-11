@@ -763,11 +763,16 @@ def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
     # read into locals once per cell: frozen dataclass attribute access was
     # spelled up to four times per field (checks, sortedness, overlap) and
     # again inside every error f-string, which the locals spell verbatim --
-    # no arithmetic is regrouped, so no error text or verdict moves.
+    # no arithmetic is regrouped, so no error text or verdict moves. The
+    # previous (start, end) pair carries the same -1 sentinel: the
+    # sortedness test reads it only after this cell passed the reversed
+    # check above (``start >= 0``), so a -1 previous start can never satisfy
+    # ``start < previous_start`` nor ``start == previous_start``, and the
+    # ``is not None`` guards spelled -1 the same way.
     bounded = size > 0
     previous_end = -1
-    previous_start: int | None = None
-    previous_pair_end: int | None = None
+    previous_start = -1
+    previous_pair_end = -1
     for cell in cells:
         state = cell.state
         start = cell.start
@@ -786,11 +791,7 @@ def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
             raise CoverageTomlError(
                 f"{path}: cell {start}..{end} runs past the end of section {name!r} ({size} bytes)"
             )
-        if (
-            previous_start is not None
-            and previous_pair_end is not None
-            and (start < previous_start or (start == previous_start and end < previous_pair_end))
-        ):
+        if start < previous_start or (start == previous_start and end < previous_pair_end):
             return True
         previous_start = start
         previous_pair_end = end
