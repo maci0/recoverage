@@ -103,8 +103,12 @@ function assertionFromExpression(
     : null;
 }
 
+const WHITESPACE_RE = /\s+/gu;
+
 function normalizedTypeText(sourceText: string, type: ESTree.TSType): string {
-  return sourceText.slice(type.start, type.end).replaceAll(/\s+/gu, "");
+  // Module-scope literal: `replaceAll` resets `lastIndex` on a global
+  // RegExp, so this compiles once instead of per type comparison.
+  return sourceText.slice(type.start, type.end).replaceAll(WHITESPACE_RE, "");
 }
 
 function typesHaveSameSyntax(

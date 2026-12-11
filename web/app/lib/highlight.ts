@@ -43,6 +43,12 @@ function loadFailure(kind: HighlightLoadError["kind"]): HighlightLoadError {
   return { kind, source: HIGHLIGHT_SRC };
 }
 
+/** Addresses in highlighted disassembly, linked after the highlight pass.
+ * Hoisted to module scope: a literal here compiled once per `highlightCode`
+ * call (per pane render). `replaceAll` resets `lastIndex`, so sharing one
+ * global RegExp across panes is safe and compiles it once. */
+const ADDRESS_RE = /(?<address>0x[0-9a-fA-F]+)/gu;
+
 let pending: Promise<Highlighter> | null = null;
 
 function present(): Highlighter | null {
@@ -137,7 +143,7 @@ export function highlightCode(
     return html;
   }
   return html.replaceAll(
-    /(?<address>0x[0-9a-fA-F]+)/gu,
+    ADDRESS_RE,
     // The link is reachable by Tab and by the screen reader's link list, where
     // it read as a bare hex number with no indication of what activating it
     // does: a disassembly is hundreds of lines, so the link list was hundreds

@@ -29,6 +29,12 @@ import pytest
 _ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 _MAKEFILE = (_ROOT / "Makefile").read_text(encoding="utf-8")
 _CI_YML = (_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+#: README.md is re-read and re-scanned by several classes below (link
+#: targets, screenshot captions, headings); one read at import serves all
+#: of them. A test that edits README mid-run does not exist -- the file is
+#: a checked-in fixture, not server state -- so the memo cannot go stale
+#: within a run the way a live document could.
+_README_TEXT = (_ROOT / "README.md").read_text(encoding="utf-8")
 _ASSETS = _ROOT / "src" / "recoverage" / "assets"
 _SCRATCH = _ROOT / ".scratch"
 #: Arbitrary but fixed, so a normalized archive's bytes are a constant the test
@@ -449,7 +455,7 @@ class TestLongDescriptionLinksResolveWhereItIsRendered:
     def _relative_targets() -> list[str]:
         """Every link and image target that is not absolute and not an
         in-page anchor."""
-        text = (_ROOT / "README.md").read_text(encoding="utf-8")
+        text = _README_TEXT
         return sorted(
             {
                 match["target"]
@@ -474,7 +480,7 @@ class TestLongDescriptionLinksResolveWhereItIsRendered:
         there: the page renders a broken image either way once the file moves
         and the URL does not.
         """
-        text = (_ROOT / "README.md").read_text(encoding="utf-8")
+        text = _README_TEXT
         for match in self._TARGET_RE.finditer(text):
             target = match["target"]
             for prefix in (self._REPO_BLOB, self._REPO_RAW):
@@ -507,8 +513,6 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
     Every verdict is read off the file itself, so a re-shoot updates the
     gate rather than a hand-maintained list that drifts from the bytes.
     """
-
-    _README = _ROOT / "README.md"
 
     #: The mean channel a ground has to be under to count as dark. The
     #: brand's own two are `#0b0b0c` (11) and `#fafafa` (250), so the
@@ -552,8 +556,13 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
 
     def test_no_two_screenshot_headings_say_the_same_thing(self) -> None:
         """Two headings with one name read as a copy-paste, not as two views."""
-        headings = re.findall(r"^### (.+)$", self._README.read_text(encoding="utf-8"), re.MULTILINE)
-        duplicates = sorted({h for h in headings if headings.count(h) > 1})
+        headings = re.findall(r"^### (.+)$", _README_TEXT, re.MULTILINE)
+        # Counter, not `headings.count(h)` per heading: that was O(n^2) in
+        # the heading count and re-scanned the list for every distinct name.
+        counts: dict[str, int] = {}
+        for heading in headings:
+            counts[heading] = counts.get(heading, 0) + 1
+        duplicates = sorted(h for h, count in counts.items() if count > 1)
         assert not duplicates, f"README headings repeated: {duplicates}"
 
     def test_a_heading_calling_a_shot_dark_ships_a_dark_shot(self) -> None:
@@ -564,7 +573,7 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
         mislabelled = [
             f"{match['path']} is captioned {match['heading']!r} but its ground averages "
             f"{_png_ground(_ROOT / match['path'])}/255"
-            for match in self._CAPTION_RE.finditer(self._README.read_text(encoding="utf-8"))
+            for match in self._CAPTION_RE.finditer(_README_TEXT)
             if "dark" in match["heading"].lower()
             and match["path"].lower().endswith(".png")
             and _png_ground(_ROOT / match["path"]) > self._LIGHT_GROUND
@@ -684,7 +693,7 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
         """
         claimed = [
             f"{match['path']} is captioned {match['heading']!r}"
-            for match in self._CAPTION_RE.finditer(self._README.read_text(encoding="utf-8"))
+            for match in self._CAPTION_RE.finditer(_README_TEXT)
             if "default" in match["heading"].lower()
         ]
         assert not claimed, (
@@ -733,7 +742,7 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
 
         shots = [
             _ROOT / match["path"]
-            for match in self._CAPTION_RE.finditer(self._README.read_text(encoding="utf-8"))
+            for match in self._CAPTION_RE.finditer(_README_TEXT)
             if match["path"].lower().endswith(".png")
         ]
         assert len(shots) >= 3, "the README no longer shows the dashboard this gate reads"
@@ -869,6 +878,21 @@ def _png_ground(path: Path) -> int:
         stride = (pass_width * bits_per_pixel + 7) // 8
         previous = bytearray(stride)
         for row in range(pass_height):
+            # Rows past the 64px block are decoded only to advance `pos`
+            # past their filter byte: no sample reads them, and the
+            # truncation verdict below needs only that the bytes existed.
+            # The block is a prefix of each pass, so once it is done the
+            # remaining passes (whose first rows are likewise below y=64
+            # only for their own first rows) still enter through this
+            # loop; skipping the unfilter arithmetic here is the whole win.
+            if not interlace and samples and y_start + row * y_step >= 64:
+                # Non-interlaced: every later row is likewise past 64, so
+                # the block is complete. Validate only that the stream
+                # holds the remaining rows (one bounds check), then stop.
+                remaining_bytes = (pass_height - row) * (stride + 1)
+                if pos + remaining_bytes > len(raw):
+                    return 0
+                break
             if pos + stride + 1 > len(raw):
                 return 0
             filter_type = raw[pos]

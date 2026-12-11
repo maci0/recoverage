@@ -27,6 +27,7 @@ reaching up the same way is a visible addition instead of a silent one.
 from __future__ import annotations
 
 import ast
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -169,16 +170,37 @@ def _graph() -> dict[str, set[str]]:
 
 
 def _find_cycles(graph: dict[str, set[str]]) -> list[tuple[str, ...]]:
+    # Colour DFS per start node: white/grey/black, black nodes never
+    # re-entered. The previous form re-walked every path from every start,
+    # so its cost grew with the number of distinct paths (exponential on a
+    # layered DAG -- a 20-node skip-edge chain already runs for minutes --
+    # and it reported one cycle per distinct route into it). This reports
+    # each back edge once, in sorted order, and visits each node once per
+    # start: O(V * (V + E)) worst case, linear in practice on a DAG here.
     cycles: list[tuple[str, ...]] = []
     for start in sorted(graph):
-        stack: list[tuple[str, tuple[str, ...]]] = [(start, (start,))]
+        colour: dict[str, int] = {}  # absent=white, 1=grey (on stack), 2=black (done)
+        colour[start] = 1
+        # Each stack frame carries its neighbour iterator, so resuming a
+        # node after a child finishes does not re-sort or re-scan its edges.
+        stack: list[tuple[str, tuple[str, ...], Iterator[str]]] = [
+            (start, (start,), iter(sorted(graph.get(start, ()))))
+        ]
         while stack:
-            node, path = stack.pop()
-            for nxt in sorted(graph[node]):
-                if nxt in path:
+            node, path, neighbours = stack[-1]
+            advanced = False
+            for nxt in neighbours:
+                state = colour.get(nxt, 0)
+                if state == 1:
                     cycles.append((*path[path.index(nxt) :], nxt))
-                else:
-                    stack.append((nxt, (*path, nxt)))
+                elif state == 0:
+                    colour[nxt] = 1
+                    stack.append((nxt, (*path, nxt), iter(sorted(graph.get(nxt, ())))))
+                    advanced = True
+                    break
+            if not advanced:
+                colour[node] = 2
+                stack.pop()
     return cycles
 
 
