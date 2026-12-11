@@ -86,6 +86,22 @@ def __dir__() -> list[str]:
     return sorted({*globals(), *__all__})
 
 
+_LAZY_ORIGINS: dict[str, str] = {
+    "RecoError": "recoverage.config",
+    "ConfigError": "recoverage.config",
+    "BackupError": "recoverage.backup",
+    "CapstoneUnavailableError": "recoverage.disasm",
+    "MissingAssetError": "recoverage.ui",
+    "OpsError": "recoverage.ops",
+    "RegenBusyError": "recoverage.regen",
+    "RegenError": "recoverage.regen",
+    "RequestBodyError": "recoverage.server",
+    "LOOPBACK_HOSTS": "recoverage.server",
+    "configure_security": "recoverage.server",
+    "app": "recoverage.webapp",
+}
+
+
 def __getattr__(name: str) -> object:
     """Lazy attribute access for the public library surface.
 
@@ -105,21 +121,7 @@ def __getattr__(name: str) -> object:
     gate reads that figure), and ``dir()`` above already
     promises these names as ordinary module members.
     """
-    origins = {
-        "RecoError": "recoverage.config",
-        "ConfigError": "recoverage.config",
-        "BackupError": "recoverage.backup",
-        "CapstoneUnavailableError": "recoverage.disasm",
-        "MissingAssetError": "recoverage.ui",
-        "OpsError": "recoverage.ops",
-        "RegenBusyError": "recoverage.regen",
-        "RegenError": "recoverage.regen",
-        "RequestBodyError": "recoverage.server",
-        "LOOPBACK_HOSTS": "recoverage.server",
-        "configure_security": "recoverage.server",
-        "app": "recoverage.webapp",
-    }
-    module_name = origins.get(name)
+    module_name = _LAZY_ORIGINS.get(name)
     if module_name is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from importlib import import_module
