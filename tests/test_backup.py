@@ -496,6 +496,55 @@ class TestVerifyBackup:
         with pytest.raises(BackupError, match="is not version"):
             verify_backup(other)
 
+    def test_a_created_that_is_no_instant_is_refused(self, archive: Path, tmp_path: Path) -> None:
+        """``created`` carries no digest, so its shape is checked on its own.
+
+        A number, a list, a calendar-impossible date or a newline verified
+        before this and landed in the restore refusal prose unchecked.
+        """
+        for label, created in (
+            ("number", 123),
+            ("list", ["x"]),
+            ("impossible", "2026-02-30T00:00:00.000000Z"),
+            ("newline", "2026-01-01T00:00:00.000000Z\ninjected"),
+            ("offset", "2026-01-01T00:00:00.000000+05:00"),
+            ("short-fraction", "2026-01-01T00:00:00.123Z"),
+            ("missing", None),
+        ):
+            other = tmp_path / f"created-{label}.tar"
+            with tarfile.open(archive) as source, tarfile.open(other, "w") as sink:
+                for member in source.getmembers():
+                    data = _read_member(source, member)
+                    if member.name == MANIFEST_NAME:
+                        manifest = json.loads(data)
+                        if created is None:
+                            del manifest["created"]
+                        else:
+                            manifest["created"] = created
+                        data = json.dumps(manifest).encode("utf-8")
+                    info = tarfile.TarInfo(member.name)
+                    info.size = len(data)
+                    sink.addfile(info, io.BytesIO(data))
+            with pytest.raises(BackupError, match="is not an ISO-8601 UTC instant"):
+                verify_backup(other)
+
+    def test_the_isoformat_spelling_of_created_is_accepted(
+        self, archive: Path, tmp_path: Path
+    ) -> None:
+        """``datetime.isoformat()`` writes ``+00:00`` where the stamp writes ``Z``."""
+        other = tmp_path / "created-iso.tar"
+        with tarfile.open(archive) as source, tarfile.open(other, "w") as sink:
+            for member in source.getmembers():
+                data = _read_member(source, member)
+                if member.name == MANIFEST_NAME:
+                    manifest = json.loads(data)
+                    manifest["created"] = "2026-01-01T00:00:00+00:00"
+                    data = json.dumps(manifest).encode("utf-8")
+                info = tarfile.TarInfo(member.name)
+                info.size = len(data)
+                sink.addfile(info, io.BytesIO(data))
+        assert verify_backup(other).created == "2026-01-01T00:00:00+00:00"
+
 
 class TestArchiveSizeBounds:
     """A verify holds every member's bytes in memory, so the reader is bounded.
@@ -519,7 +568,11 @@ class TestArchiveSizeBounds:
             info = tarfile.TarInfo("coverage-fat.toml")
             info.size = len(payload)
             sink.addfile(info, io.BytesIO(payload))
-            empty = {"format": FORMAT_VERSION, "created": "x", "members": []}
+            empty = {
+                "format": FORMAT_VERSION,
+                "created": "2026-01-01T00:00:00.000000Z",
+                "members": [],
+            }
             manifest = json.dumps(empty).encode()
             mi = tarfile.TarInfo(MANIFEST_NAME)
             mi.size = len(manifest)
@@ -539,7 +592,7 @@ class TestArchiveSizeBounds:
             json.dumps(
                 {
                     "format": FORMAT_VERSION,
-                    "created": "x",
+                    "created": "2026-01-01T00:00:00.000000Z",
                     "members": [
                         {"name": "coverage-x.toml", "size": 1, "sha256": backup._digest(payload)}
                     ],
@@ -593,6 +646,7 @@ class TestArchiveSizeBounds:
         manifest = json.dumps(
             {
                 "format": FORMAT_VERSION,
+                "created": "2026-01-01T00:00:00.000000Z",
                 "members": [{"name": name, "size": 1, "sha256": digest}],
             }
         ).encode()
@@ -652,7 +706,11 @@ class TestArchiveSizeBounds:
                 info = tarfile.TarInfo(f"coverage-{index}.toml")
                 info.size = len(payload)
                 sink.addfile(info, io.BytesIO(payload))
-            empty = {"format": FORMAT_VERSION, "created": "x", "members": []}
+            empty = {
+                "format": FORMAT_VERSION,
+                "created": "2026-01-01T00:00:00.000000Z",
+                "members": [],
+            }
             manifest = json.dumps(empty).encode()
             mi = tarfile.TarInfo(MANIFEST_NAME)
             mi.size = len(manifest)
@@ -677,7 +735,7 @@ class TestArchiveSizeBounds:
             manifest = json.dumps(
                 {
                     "format": FORMAT_VERSION,
-                    "created": "x",
+                    "created": "2026-01-01T00:00:00.000000Z",
                     "members": [
                         {
                             "name": f"coverage-{i}.toml",
@@ -784,7 +842,7 @@ class TestArchiveSizeBounds:
             manifest = json.dumps(
                 {
                     "format": FORMAT_VERSION,
-                    "created": "now",
+                    "created": "2026-01-01T00:00:00.000000Z",
                     "members": [
                         {
                             "name": "coverage-a.toml",
@@ -822,7 +880,7 @@ class TestArchiveSizeBounds:
                 manifest = json.dumps(
                     {
                         "format": FORMAT_VERSION,
-                        "created": "now",
+                        "created": "2026-01-01T00:00:00.000000Z",
                         "members": [
                             {"name": name, "size": len(data), "sha256": backup._digest(data)}
                             for name, data in zip(names, payloads, strict=True)
@@ -846,7 +904,7 @@ class TestArchiveSizeBounds:
             manifest = json.dumps(
                 {
                     "format": FORMAT_VERSION,
-                    "created": "now",
+                    "created": "2026-01-01T00:00:00.000000Z",
                     "members": [
                         {
                             "name": "coverage-a.toml",

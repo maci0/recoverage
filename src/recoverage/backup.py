@@ -503,6 +503,37 @@ def _created_stamp(now: float | None = None) -> str:
     return _instant(now).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
+def _created_is_instant(value: Any) -> bool:
+    """Whether *value* is a ``created`` spelling this writer emits.
+
+    The manifest is untrusted input on every read: ``created`` is the one
+    field no digest covers, and :func:`_verify_archive` copied it into
+    :attr:`BackupInfo.created` unchecked, so an archive carrying a number,
+    a list, a calendar-impossible date or a newline verified and put that
+    text into the restore refusal prose (``the archive was taken ...``) and
+    the CLI's output.  Accept exactly the writer's fixed-width UTC shape
+    plus the ``+00:00`` spelling ``datetime.isoformat()`` produces (the
+    shape archives and fixtures written outside ``_created_stamp`` carry):
+    a real calendar instant, no offset other than UTC, no other text.
+    ``strptime`` right-pads a short fraction, so the fixed width is checked
+    before it, as ``_archive_stamp_instant`` already does for its stamp.
+    """
+    if not isinstance(value, str):
+        return False
+    text = value[:-1] + "+00:00" if value.endswith("Z") else value
+    if len(text) == len("2026-01-01T00:00:00.000000+00:00"):
+        fmt = "%Y-%m-%dT%H:%M:%S.%f+00:00"
+    elif len(text) == len("2026-01-01T00:00:00+00:00"):
+        fmt = "%Y-%m-%dT%H:%M:%S+00:00"
+    else:
+        return False
+    try:
+        datetime.strptime(text, fmt).replace(tzinfo=UTC)
+    except ValueError:
+        return False
+    return True
+
+
 def _instant(now: float | None = None) -> datetime:
     """The one instant a backup run names, read once from the clock seam."""
     return _epoch_plus(clock.wall_time() if now is None else now)
@@ -1095,6 +1126,12 @@ def _read_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
         raise BackupError(
             f"{path}: manifest format {found!r} is not version {FORMAT_VERSION}; "
             "a backup written by another recoverage is not restored by this one"
+        )
+    created = manifest.get("created")
+    if not _created_is_instant(created):
+        raise BackupError(
+            f"{path}: manifest created {created!r} is not an ISO-8601 UTC instant; "
+            "a backup this package wrote stamps it, one that does not is not trusted"
         )
     entries = manifest.get("members")
     if not isinstance(entries, list) or not entries:

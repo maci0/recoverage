@@ -93,8 +93,12 @@ _CACHE_FORMAT: Final = 1
 #: Directory under the XDG cache home this package owns.
 _CACHE_SUBDIR: Final = ("recoverage", "documents")
 
-#: Hex digits of the slot name: 128 bits of the document path's sha256.
-_SLOT_HEX_CHARS: Final = 32
+#: Hex digits of the slot name: the full 256 bits of the document path's
+#: sha256.  A truncated name is a guessable one — anyone who can write the
+#: cache directory (and a collision another document's path can be ground
+#: into) plants a slot whose recorded digest matches only by construction,
+#: so the name carries the whole digest and a planted slot is a miss.
+_SLOT_HEX_CHARS: Final = 64
 
 _SLOT_SUFFIX: Final = ".json"
 _TMP_SUFFIX: Final = ".tmp"
@@ -422,6 +426,13 @@ def _prune(root: Path) -> None:
             if is_tmp:
                 if now_ns - st.st_mtime_ns > stale_cutoff_ns:
                     _unlink_quiet(Path(entry.path), "stale temp")
+            elif len(name) != _SLOT_HEX_CHARS + len(_SLOT_SUFFIX):
+                # Not a slot this build names (a legacy truncated name, or a
+                # planted file): no reader here will ever open it, and
+                # keeping it counts against the cap below while leaving the
+                # directory holding bytes nothing served.  Drop it in the
+                # same sweep so the directory converges on this shape.
+                _unlink_quiet(Path(entry.path), "foreign slot")
             else:
                 # Name as the tie-breaker: two slots written in one mtime tick
                 # order by the directory listing otherwise, and which slot a prune
