@@ -7442,7 +7442,14 @@ class TestSpaSearchFoldsLikeTheServer:
         is recomputed rather than restated. Planted fault: discarding
         every equal-VA candidate at the cap (the name compare forced true)
         keeps the first-seen twin over the smaller-named row the full sort
-        keeps first, and fails the twin cases below.
+        keeps first, and fails the twin cases below. The seeded sweep's
+        tie lane is probabilistic (a 48-name draw over a 3-VA pool at
+        limit 1-3 may never fill the cap with equal-VA twins on some
+        seed), so the deterministic lane below constructs the arrival
+        the planted fault refuses -- cap full of equal-VA rows, then a
+        smaller-named twin -- and requires the reference and the shipped
+        selection to agree on it; a sweep that never constructed that
+        arrival decides nothing about the discard arm.
         """
         bun = shutil.which("bun")
         if bun is None:
@@ -7501,6 +7508,30 @@ class TestSpaSearchFoldsLikeTheServer:
             "    }\n"
             "  }\n"
             "}\n"
+            "// Deterministic tie-at-cap lane: the seeded sweep above may\n"
+            "// never fill the cap with equal-VA rows, so construct the\n"
+            "// arrival the planted fault refuses by construction -- cap\n"
+            "// full of equal-VA twins, smaller-named twin arriving last,\n"
+            "// plus the mirror (larger-named twin must be discarded).\n"
+            "{\n"
+            "  const tieNames = new Set(['zeta_fn', 'alpha_fn', 'mid_fn']);\n"
+            "  const tieIndex = {\n"
+            "    zeta_fn: { va: 8192, symbol: 'z' },\n"
+            "    alpha_fn: { va: 8192, symbol: 'a' },\n"
+            "    mid_fn: { va: 8192, symbol: 'm' },\n"
+            "  };\n"
+            "  const tieSection = (va) => va < 10240 ? '.text' : null;\n"
+            "  for (const limit of [1, 2]) {\n"
+            "    const got = searchResultRows(tieNames, tieIndex, tieSection, limit);\n"
+            "    const want = reference(tieNames, tieIndex, tieSection, limit);\n"
+            "    checked += 1;\n"
+            "    if (JSON.stringify(got) !== JSON.stringify(want)) {\n"
+            "      console.error('TIE-MISMATCH', limit,\n"
+            "        JSON.stringify(got), JSON.stringify(want));\n"
+            "      process.exit(1);\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
             "console.log(JSON.stringify({ checked }));\n"
         )
         with tempfile.TemporaryDirectory() as tmp:
@@ -7521,7 +7552,10 @@ class TestSpaSearchFoldsLikeTheServer:
             )
         assert proc.returncode == 0, f"searchResultRows harness failed: {proc.stdout} {proc.stderr}"
         checked = json.loads(proc.stdout)["checked"]
-        assert checked == 1200, f"the equivalence proof checked {checked} cases, not every lane"
+        assert checked == 1202, (
+            f"the equivalence proof checked {checked} cases, not every lane "
+            "(120 seeded + 2 tie-at-cap)"
+        )
 
     def test_the_fold_agrees_with_the_server_on_the_nfd_pair(self) -> None:
         """The property the fold exists for, asserted on the server's side.

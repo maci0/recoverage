@@ -93,6 +93,65 @@ def test_an_opened_file_builds_its_etag_once(
         assert decode_body(third_body, third_headers) == rewritten
         assert _etag(third_headers) != _etag(first_headers)
         assert third_body != first_body
+
+        # Eviction re-earns, never loses: the memo holds
+        # ``_OPENED_FILE_ETAG_MAX`` validators, and a file evicted by
+        # ``_evict_oldest`` then re-requested must build once more and
+        # answer the same tag -- never a stale one, never a second build
+        # for the re-earned entry. The verdict before this arm (builds
+        # 1, 1, 2, 2, 3) decides nothing about eviction: with the eviction
+        # call deleted, these counts read identically, since the memo
+        # would simply never drop the entry. This arm fills the memo past
+        # its cap with sibling files, proves the opened file was the one
+        # dropped (the re-request builds), then proves the re-earned
+        # entry serves the memo on the next request (no second build).
+        assert server._OPENED_FILE_ETAG_MAX >= 2, (
+            "the eviction arm below assumes the memo holds at least two "
+            "entries; a cap of 1 changes the fill arithmetic"
+        )
+        evict_builds = 0
+
+        def counting_evict(file_path: str, encoding_key: str, raw: bytes) -> str:
+            nonlocal evict_builds, builds
+            evict_builds += 1
+            builds += 1
+            return real(file_path, encoding_key, raw)
+
+        monkeypatch.setattr(server, "_build_opened_file_etag", counting_evict)
+        filler = server._OPENED_FILE_ETAG_MAX
+        for index in range(filler):
+            sibling = source / f"sibling{index}.c"
+            sibling.write_bytes(_source(b"s"))
+            status, sibling_headers, sibling_body = wsgi_get(f"/src/sibling{index}.c", headers)
+            assert status.startswith("200"), status
+            assert decode_body(sibling_body, sibling_headers) == _source(b"s")
+        assert evict_builds == filler, (
+            f"filling the memo past its cap built {evict_builds} validators, "
+            f"not one per filler file ({filler}); the eviction arm decides "
+            "nothing until the memo actually overflowed"
+        )
+        with server._OPENED_FILE_ETAG_LOCK:
+            assert len(server._OPENED_FILE_ETAGS) == server._OPENED_FILE_ETAG_MAX, (
+                "the memo grew past its cap, so the opened file may not "
+                "have been evicted and the re-earn below decides nothing"
+            )
+        status, reearned_headers, reearned_body = wsgi_get("/src/opened.c", headers)
+        assert status.startswith("200"), status
+        assert evict_builds == filler + 1, (
+            f"re-requesting the evicted file built the etag {evict_builds} "
+            "times, not once more; the file was not evicted, so this arm "
+            "decides nothing about a re-earned entry"
+        )
+        assert _etag(reearned_headers) == _etag(third_headers), (
+            "a re-earned validator differs from the one built for the "
+            "same bytes; eviction changed the answer, not just the cost"
+        )
+        assert decode_body(reearned_body, reearned_headers) == rewritten
+        wsgi_get("/src/opened.c", headers)
+        assert evict_builds == filler + 1, (
+            f"the re-earned entry rebuilt on its next request ({evict_builds} "
+            "builds); eviction left the memo unable to serve the file again"
+        )
     finally:
         with server._OPENED_FILE_ETAG_LOCK:
             server._OPENED_FILE_ETAGS.clear()
