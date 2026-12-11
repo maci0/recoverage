@@ -888,8 +888,25 @@ const HEX_DIGITS = /^[0-9a-fA-F]+$/u;
  * Whitespace is at either end (the wire trims it), a `0x` after the sign is
  * accepted (`"-0x1000"` is the sign, then the prefix), and an empty remainder
  * after the prefix is not a VA. The sign on a negative VA is document data
- * (`Function.va` may be negative); a positive past the safe bound has already
- * lost digits to the double and is returned as the double the wire gave. */
+ * (`Function.va` may be negative).
+ *
+ * A string spelling past the signed-64-bit range the server resolves
+ * (`rebrew.workspace.VA_MAX` / `parse_va_candidates`: candidates outside
+ * `-2^63 .. 2^63-1` are dropped) is not a VA either, and it must read as
+ * `NaN` rather than as the double `parseInt` overflows it to: `"ffffffffffffffff"`
+ * (2^64-1) and `"10000000000000000"` (2^64) both parsed to the same double
+ * `18446744073709552000`, whose `hex` spells `0x10000000000000000` — two
+ * different addresses aliasing to one, and a value the server's own lookup
+ * refuses. A 400-digit spelling parsed to `Infinity`, which callers
+ * already treat as no address. The range test runs on the digit string
+ * itself (length, then lexicographic at equal length), never on the
+ * parsed double: past 2^53 that double has already rounded
+ * (`"7fffffffffffffff"`, VA_MAX itself, parses to 9223372036854776000,
+ * the same double `"8000000000000000"` gives), so a test on it cannot
+ * tell the boundary from past it. Only the string arm is bounded this
+ * way: a number has already crossed JSON as a double, and refusing it
+ * would blank every VA past the safe bound the wire already rounded —
+ * the number arm keeps returning the double it was handed. */
 export function toVa(raw: string | number): number {
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the boundary contract is exactly "hex string | number"; decode here so no call site re-parses
   if (typeof raw !== "string") {
@@ -909,6 +926,20 @@ export function toVa(raw: string | number): number {
   }
   const digitsText = body.startsWith("0x") || body.startsWith("0X") ? body.slice(2) : body;
   if (digitsText === "" || !HEX_DIGITS.test(digitsText)) {
+    return Number.NaN;
+  }
+  // Signed-64 range on the spelling, before `parseInt` can overflow it to a
+  // shared double or `Infinity` (see the doc comment): the magnitude limit
+  // is `7fffffffffffffff` for a positive and `8000000000000000` (2^63, the
+  // magnitude of VA_MIN) for a negative. Leading zeros carry no magnitude,
+  // so they come off first; at equal length the lexicographic compare IS
+  // the numeric one for hex digits of one case-folded spelling.
+  const magnitude = digitsText.replace(/^0+/u, "").toLowerCase();
+  const limit = sign === -1 ? "8000000000000000" : "7fffffffffffffff";
+  if (
+    magnitude.length > limit.length ||
+    (magnitude.length === limit.length && magnitude > limit)
+  ) {
     return Number.NaN;
   }
   const value = Number.parseInt(digitsText, 16);

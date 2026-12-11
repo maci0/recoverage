@@ -711,6 +711,81 @@ _COMMENT_BLOCKER = "comment blocker survives"
 _SOURCE_TEXT = "naked"
 
 
+def test_to_va_refuses_a_spelling_past_the_signed_64_range(tmp_path: Path) -> None:
+    """`toVa` on a string past signed 64 bits is `NaN`, not a shared double.
+
+    The server resolves a VA only inside `-2^63 .. 2^63-1`
+    (`rebrew.workspace.VA_MAX` / `parse_va_candidates` drops the rest), but
+    `parseInt(digits, 16)` overflowed past 2^53 on its own: `"ffffffffffffffff"`
+    and `"10000000000000000"` (2^64-1 and 2^64) both became the double
+    18446744073709552000, so two different addresses aliased to one value
+    whose `hex` spelled `0x10000000000000000` — an address no lookup resolves.
+    A 400-digit spelling became `Infinity`. The boundary itself stays:
+    `"7fffffffffffffff"` (VA_MAX) and `"-8000000000000000"` (-2^63) parse,
+    and leading zeros do not push an in-range spelling out. The number arm
+    is untouched: `toVa(2**53 + 1)` keeps the double JSON already handed it.
+    Skipped without bun, like the other `format.ts` harnesses here.
+    """
+    bun = shutil.which("bun")
+    if bun is None:
+        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+    driver = (
+        "import { toVa } from "
+        + json.dumps(_FORMAT_TS.resolve().as_uri())
+        + ";\n"
+        + "const cases = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+        + "console.log(JSON.stringify(cases.map((c) => String(toVa(c)))));\n"
+    )
+    cases: list[str | int] = [
+        "ffffffffffffffff",
+        "10000000000000000",
+        "8000000000000000",
+        "f" * 400,
+        "-8000000000000001",
+        "-ffffffffffffffff",
+        "7fffffffffffffff",
+        "-8000000000000000",
+        "00007fffffffffffffff",
+        "0x7fffffffffffffff",
+        "0x10001000",
+        "-0x1000",
+        "ffffffff",
+        9007199254740993,
+    ]
+    program = tmp_path / "tova.ts"
+    program.write_text(driver, encoding="utf-8")
+    payload = tmp_path / "cases.json"
+    payload.write_text(json.dumps(cases), encoding="utf-8")
+    proc = subprocess.run(
+        [bun, "run", str(program), str(payload)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    rendered = json.loads(proc.stdout)
+    refused = {
+        "ffffffffffffffff",
+        "10000000000000000",
+        "8000000000000000",
+        "f" * 400,
+        "-8000000000000001",
+        "-ffffffffffffffff",
+    }
+    for case, text in zip(cases, rendered, strict=True):
+        if case in refused:
+            assert text == "NaN", (case, text)
+        elif isinstance(case, str):
+            assert text != "NaN", (case, text)
+    by_case = dict(zip(cases, rendered, strict=True))
+    assert by_case["0x10001000"] == str(0x10001000)
+    assert by_case["-0x1000"] == str(-0x1000)
+    assert by_case["ffffffff"] == str(0xFFFFFFFF)
+    # The number arm keeps the double it was handed: JSON already rounded it.
+    assert by_case[9007199254740993] == str(int(float(9007199254740993)))
+
+
 def _dashboard_docs(workdir: Path, cases: list[dict[str, Any]]) -> list[str | None]:
     """Run the dashboard's ``extractDocs`` (``web/app/lib/format.ts``) on *cases*.
 
