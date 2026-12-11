@@ -46,6 +46,45 @@ export type SelectionInput = {
   dll: OriginalBinary;
 };
 
+/** `address - sectionBase` with the subtraction done before any double rounding.
+ *
+ * `toVa` parses a hex string through `parseInt`, so a VA past 2^53 comes back
+ * as the nearest double (`0x2000000000000010` -> `0x2000000000000000`), and
+ * subtracting two such doubles collapses the difference the slice is priced
+ * on to 0: the pane then reads at `fileOffset` instead of `fileOffset + 16`
+ * and labels the wrong bytes with the global's address. The string arm is
+ * what globals carry (`vaStart`), so parse the spelling as a `BigInt` and
+ * subtract in integers; the delta is a section offset, back in `Number`
+ * range whenever the slice could land inside the file. The number arm has
+ * already crossed JSON as a double, so its rounding is upstream of here and
+ * stays. A string `toVa` cannot spell (`NaN`) falls back to the double
+ * subtraction, which yields `NaN` and the same no-slice verdict `sliceAt`
+ * gives either way. */
+function vaDeltaFromSection(
+  addressRaw: string | number,
+  address: number,
+  sectionBase: number,
+): number {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the VA parameter is exactly "hex string | number" from the document; only the string arm still carries the digits a double would round away
+  if (typeof addressRaw !== "string" || !Number.isInteger(address) || !Number.isInteger(sectionBase)) {
+    return address - sectionBase;
+  }
+  const text = addressRaw.trim();
+  const signed = text.startsWith("-") || text.startsWith("+");
+  const body = signed ? text.slice(1) : text;
+  let digits: string | null = null;
+  if (/^0[xX][0-9a-fA-F]+$/u.test(body)) {
+    digits = body;
+  } else if (/^[0-9a-fA-F]+$/u.test(body)) {
+    digits = `0x${body}`;
+  }
+  if (digits === null) {
+    return address - sectionBase;
+  }
+  const magnitude = BigInt(digits);
+  return Number((text.startsWith("-") ? -magnitude : magnitude) - BigInt(sectionBase));
+}
+
 /** The cell covering *va* in *section*, or -1.
  *
  * `end` is EXCLUSIVE: a cell's size is `end - start` (the slice in
@@ -444,7 +483,8 @@ export function useSelection({
           // `fileOffset + address` — bytes the global's VA never named,
           // labelled with its address. Mirror the fileOffset guard: no
           // base, no slice.
-          const start = (sectionOffset ?? 0) + (address - sectionBase);
+          const start =
+            (sectionOffset ?? 0) + vaDeltaFromSection(detail.va, address, sectionBase);
           const bytes =
             section === ".bss"
               ? // As in the undocumented arm: record the .bss decision so no
