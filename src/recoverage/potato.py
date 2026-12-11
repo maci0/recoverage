@@ -3226,8 +3226,11 @@ def _coverage_map(
     # Sections without file backing (.bss) carry a NULL va (the api.py /asm
     # and /bytes endpoints document and guard this shape): fall back to 0 so
     # titles show file-relative offsets instead of raising TypeError on
-    # None + int, which 500s the whole page.
-    sec_va = sec_data.get("va") or 0
+    # None + int, which 500s the whole page. Only a plain int is a VA: a
+    # bool read as 1, a float crashed ``f"{v:x}"`` below, and a str raised
+    # TypeError on the addition -- each a page lost to a document spelling.
+    _va_raw = sec_data.get("va")
+    sec_va = _va_raw if type(_va_raw) is int else 0
     _get = dict.get  # one bound-method lookup for the per-cell dict reads below
     for i, cell in enumerate(merged_cells):
         # The plain-int arm of _cell_span spelled inline, as _merge_cells does:
@@ -3284,8 +3287,10 @@ def _coverage_map(
         # the link's accessible name here, so it carries the same address
         # range the title does; with state alone, thousands of links
         # announced as "none" with no way to tell them apart (WCAG 2.4.4).
-        _va0 = sec_va + (_get(cell, "start") or 0)
-        _va1 = sec_va + (_get(cell, "end") or 0)
+        _start_raw = _get(cell, "start")
+        _end_raw = _get(cell, "end")
+        _va0 = sec_va + (_start_raw if type(_start_raw) is int else 0)
+        _va1 = sec_va + (_end_raw if type(_end_raw) is int else 0)
         # The pieces of the title and which one can carry a special: the
         # addresses are hex digits and the separators are ".." / " | ", so
         # only the verdict word and the function name can.  Both are tested
@@ -4190,7 +4195,7 @@ def _panel_empty_cell_bytes(
         return
     ctx["hex_heading"] = _section_heading("Original Bytes")
     section_va = sec_data.get("va")
-    address = (section_va if isinstance(section_va, int) else 0) + cell.get("start", 0)
+    address = (section_va if type(section_va) is int else 0) + cell_start
     ctx["hex_dump_html"] = _render_original_bytes(raw_bytes, address)
     inspector = _format_data_inspector(raw_bytes)
     if inspector:
@@ -4422,9 +4427,10 @@ def _panel_function_detail(
         # its size as anything but an integer loses the pane, not the page.
         if (
             disassembly_available()
-            and isinstance(asm_va, int)
-            and isinstance(asm_size, int)
-            and isinstance(asm_file_offset, int)
+            and type(asm_va) is int
+            and type(asm_size) is int
+            and type(asm_file_offset) is int
+            and asm_size > 0
         ):
             asm_text = get_disassembly(
                 asm_va, min(asm_size, _MAX_ASM_READ), asm_file_offset, target
@@ -4444,7 +4450,7 @@ def _panel_function_detail(
             ctx["bytes_heading"] = _section_heading("Original Bytes")
             fn_va = fn_data.get("va")
             ctx["bytes_html"] = _render_original_bytes(
-                raw_bytes, fn_va if isinstance(fn_va, int) else fn_file_offset
+                raw_bytes, fn_va if type(fn_va) is int else fn_file_offset
             )
             if section != ".text":
                 inspector = _format_data_inspector(raw_bytes)
@@ -4530,8 +4536,15 @@ def _render_panel(
     parent_function = cell.get("parent_function", "")
     # NULL va (file-unbacked .bss) falls back to 0: same guard as the grid
     # builder, so the panel's range row renders relative offsets instead of
-    # raising TypeError on None + int.
-    sec_va = sec_data.get("va") or 0
+    # raising TypeError on None + int. Only a plain int is a VA (and a plain
+    # int start/end): a bool added 1, a float raised in hex_addr, a str
+    # raised TypeError -- each a page lost to a document spelling.
+    _va_raw = sec_data.get("va")
+    sec_va = _va_raw if type(_va_raw) is int else 0
+    _start_raw = cell.get("start")
+    _end_raw = cell.get("end")
+    _start = _start_raw if type(_start_raw) is int else 0
+    _end = _end_raw if type(_end_raw) is int else 0
 
     prev_url = (
         _build_url(target, section, active_filters, idx=max(0, idx - 1), search=search_query)
@@ -4549,10 +4562,7 @@ def _render_panel(
         {
             "has_cell": True,
             "idx": idx,
-            "cell_range": (
-                f"{hex_addr(sec_va + (cell.get('start') or 0))} .. "
-                f"{hex_addr(sec_va + (cell.get('end') or 0))}"
-            ),
+            "cell_range": (f"{hex_addr(sec_va + _start)} .. {hex_addr(sec_va + _end)}"),
             "state_label": _STATE_WORD.get(state.lower(), state.upper()),
             "state_color": STATE_INK.get(state.lower(), TEXT_COLOR),
             "funcs": funcs,
