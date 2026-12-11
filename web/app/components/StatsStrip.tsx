@@ -277,11 +277,13 @@ function Summary({
   // past-2^53 served figure would otherwise truncate ("2.5" -> "2"), print
   // verbatim ("-3") or name a count the document never carried, beside
   // whole sibling counts the guard already refused. An unusable figure
-  // reads as the 0 `count` spells for a non-finite one, and the noun
-  // follows the guarded value, so 1 stays "1 function" and 0/an unusable
-  // figure reads plural.
-  const matchedFunctions = blockCount(summary.matchedFunctions) ?? 0;
-  const totalFunctions = blockCount(summary.totalFunctions) ?? 0;
+  // decides nothing: falling back to 0 rendered "0 of 0 functions
+  // matched" -- a fabricated empty target -- for a document whose counts
+  // merely could not be read, so the matched clause is omitted instead
+  // and only a genuine served 0 prints. The noun follows the guarded
+  // value, so 1 stays "1 function".
+  const matchedFunctions = blockCount(summary.matchedFunctions);
+  const totalFunctions = blockCount(summary.totalFunctions);
   return (
     <p className="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <b
@@ -291,10 +293,13 @@ function Summary({
         {coverageLabel}
       </b>
       <span className="text-data text-text-muted">
-        of <span className="font-mono text-text">{TEXT_SECTION}</span> covered,{" "}
-        {count(matchedFunctions)} of {count(totalFunctions)}{" "}
-        {plural(matchedFunctions, FUNCTION_FORMS)}{" "}
-        matched
+        of <span className="font-mono text-text">{TEXT_SECTION}</span> covered
+        {matchedFunctions === null || totalFunctions === null ? null : (
+          <>
+            , {count(matchedFunctions)} of {count(totalFunctions)}{" "}
+            {plural(matchedFunctions, FUNCTION_FORMS)} matched
+          </>
+        )}
         {section === null ||
         sectionPct === null ||
         (section === TEXT_SECTION && percentLabel(sectionPct) === coverageLabel) ? null : (

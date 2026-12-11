@@ -459,9 +459,11 @@ class RequestStats:
         a quiet server is not read as a verdict on a busy one.
         ``in_flight`` counts requests currently inside a
         handler, so a snapshot taken from ``/api/health`` includes the
-        request asking.  An empty window reports ``p50_ms``/``p95_ms`` as
-        ``None`` (inconclusive), never ``0.0``: a zero would pass every
-        latency alert as the fastest sample instead of refusing to judge.
+        request asking.  No timed sample reports ``p50_ms``/``p95_ms``,
+        ``mean_ms`` and ``max_ms`` as ``None`` (inconclusive), never
+        ``0.0``: a zero would pass every latency alert as the fastest
+        sample instead of refusing to judge.  The per-route ``max_ms``
+        does the same when its window is empty.
         """
         # Copy every figure under the lock, then sort and take quantiles
         # outside it: a full 64-route x 512-sample snapshot spends ~0.5 ms
@@ -497,7 +499,9 @@ class RequestStats:
             by_route[route] = {
                 "requests": requests,
                 "errors": route_errors,
-                "max_ms": round(route_max_ms, MS_DIGITS),
+                # A route with no timed sample has no max: 0.0 would
+                # pass a max_ms alert as fastest-ever (see docstring).
+                "max_ms": round(route_max_ms, MS_DIGITS) if recent_ms else None,
                 "latency_window": len(recent_ms),
                 "p50_ms": p50_ms,
                 "p95_ms": p95_ms,
@@ -527,8 +531,9 @@ class RequestStats:
             "stale_claims": stale_claims,
             "transport_rejected": transport_rejected,
             "slow_threshold_ms": SLOW_REQUEST_MS,
-            "mean_ms": round(mean, MS_DIGITS),
-            "max_ms": round(max_ms, MS_DIGITS),
+            # No timed sample: inconclusive, not fastest-ever (see above).
+            "mean_ms": round(mean, MS_DIGITS) if timed else None,
+            "max_ms": round(max_ms, MS_DIGITS) if timed else None,
             "latency_window": len(recent_copy),
             "p50_ms": top_p50_ms,
             "p95_ms": top_p95_ms,

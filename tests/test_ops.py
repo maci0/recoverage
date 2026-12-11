@@ -781,7 +781,9 @@ class TestMetricsCountsStayInRange:
         requests.finish("/x", 200, True)
         snap = requests.snapshot()
         assert snap["invalid_durations"] == 1
-        assert snap["mean_ms"] == 0.0
+        assert snap["mean_ms"] is None
+        assert snap["max_ms"] is None
+        assert snap["p95_ms"] is None
         assert snap["latency_window"] == 0
         regen = RegenStats()
         regen.finish(True, True)
@@ -953,7 +955,8 @@ class TestUnmeasurableFiguresAreCountedNotRaised:
             stats.finish("/x", 200, duration)  # ty: ignore[invalid-argument-type]
             snap = stats.snapshot()
             assert snap["invalid_durations"] == 1
-            assert snap["mean_ms"] == 0.0
+            assert snap["mean_ms"] is None
+            assert snap["max_ms"] is None
             regen = RegenStats()
             regen.finish(True, duration)  # ty: ignore[invalid-argument-type]
             assert regen.snapshot()["last_duration_ms"] is None
