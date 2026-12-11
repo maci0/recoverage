@@ -112,11 +112,17 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
     same order instead of inheriting whatever cadence the wall clock decided.
     """
     deadline = clock.monotonic() + timeout
-    while clock.monotonic() < deadline:
+    while True:
+        # Evaluate once even at a zero, negative or NaN deadline: the loop
+        # condition alone reads false for each (``now < now``, ``now < nan``),
+        # so an already-ready predicate reported failure without ever being
+        # asked, and a caller polling a server that was already up saw a
+        # timeout for a wait that never ran.
         if predicate():
             return True
+        if not clock.monotonic() < deadline:
+            return False
         clock.sleep(WAIT_FOR_INTERVAL_SECONDS)
-    return False
 
 
 #: Bytes of the server's own stderr kept for the failure report.  Enough for a

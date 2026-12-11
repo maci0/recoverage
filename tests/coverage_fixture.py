@@ -255,8 +255,11 @@ def write_coverage_bytes(path: Path, text: str) -> Path:
     suffix = f".tmp-{os.getpid()}-{threading.get_ident()}"
     # A hostile target can already sit at the 255-byte name ceiling (the fuzz
     # corpus spells one 190 chars long), so the suffix rides the budget: trim
-    # the stem, never the extension the reader globs on.
-    keep = 255 - len(path.suffix.encode("utf-8")) - len(suffix.encode("utf-8"))
+    # the stem, never the extension the reader globs on. The leading dot of
+    # the hidden staging name spends a byte of the same 255, so it is charged
+    # here too; uncharged, a stem that exactly fills the budget stages a
+    # 256-byte name and every filesystem with a 255-byte ceiling refuses it.
+    keep = 255 - 1 - len(path.suffix.encode("utf-8")) - len(suffix.encode("utf-8"))
     stem = path.stem.encode("utf-8")[: max(keep, 0)].decode("utf-8", "ignore")
     staging = path.with_name(f".{stem}{path.suffix}{suffix}")
     try:

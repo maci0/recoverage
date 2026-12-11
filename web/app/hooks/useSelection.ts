@@ -109,9 +109,17 @@ export function useSelection({
     const sectionOffset = row.fileOffset;
 
     /** A slice of the original binary, or null when the offset is not file
-     * backed or the range falls outside it. `fileOffset` and `size` are
-     * nullable, and `null < 0` is false, so an unchecked null would slice from
-     * byte 0 and label the start of the binary with this block's address. */
+     * backed or starts outside it. `fileOffset` and `size` are nullable, and
+     * `null < 0` is false, so an unchecked null would slice from byte 0 and
+     * label the start of the binary with this block's address. A size that
+     * overshoots the tail is CLIPPED to what the file holds, not refused: the
+     * documented `.data` fallback reads a native word at the cell, and at the
+     * last cell of the last section fewer than that many bytes remain in a
+     * file whose declared sections end exactly there, so refusing the whole
+     * range read the bytes that ARE present as "(byte range falls outside
+     * the original binary)" — the same clipping `/bytes` applies server-side.
+     * `inspectBytes` already renders a short buffer as `N/A` readings, so a
+     * clipped slice degrades row by row instead of vanishing. */
     const sliceAt = (start: number | null | undefined, size: number | null | undefined): ArrayBuffer | null => {
       const { buffer } = dll;
       if (buffer === null || start === null || start === undefined || size === null || size === undefined) {
@@ -120,10 +128,10 @@ export function useSelection({
       if (!Number.isInteger(start) || !Number.isInteger(size) || size <= 0) {
         return null;
       }
-      if (start < 0 || start + size > buffer.byteLength) {
+      if (start < 0 || start >= buffer.byteLength) {
         return null;
       }
-      return buffer.slice(start, start + size);
+      return buffer.slice(start, start + Math.min(size, buffer.byteLength - start));
     };
 
     const bytesPane = (buffer: ArrayBuffer | null, base: number): Pick<Panes, "bytes" | "inspector"> => {
