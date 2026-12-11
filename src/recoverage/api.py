@@ -1719,7 +1719,12 @@ def handle_api_health() -> bytes:
         max_age_hours = _config.DEFAULT_MAX_DB_AGE_HOURS
         if max_age_hours > 0:
             age_hours = (clock.wall_time() - stamp.timestamp()) / 3600.0
-            if age_hours > max_age_hours:
+            # ``NaN > bound`` is False, so a non-finite read (broken clock)
+            # would read as fresh coverage and gate as healthy -- the one
+            # verdict this probe exists to avoid. ``inf`` already compares
+            # past any finite bound; ``-inf`` is a clock that cannot be
+            # trusted either, not evidence of a future-dated document.
+            if not math.isfinite(age_hours) or age_hours > max_age_hours:
                 # `.1f` rounds to nearest, so 24.04h renders "24.0h old,
                 # past the 24h bound" -- a figure that looks un-stale beside
                 # its own verdict.  Ceil the rendered step, so the number
