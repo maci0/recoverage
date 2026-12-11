@@ -102,11 +102,15 @@ def json_depth_exceeds(raw: bytes) -> bool:
         # Reading it at the match offset avoids materialising the matched
         # bytes for every string token (the common token in a body) only to
         # compare the whole slice against two one-byte sets.  A token is
-        # never empty, so the offset always names its first byte.
+        # never empty, so the offset always names its first byte.  The two
+        # equality arms (not the ``in {123, 91}`` set PLR1714 would merge
+        # them into) keep the bracket test to compares alone on this
+        # per-token path: the set spelling was a frozenset constant load
+        # plus a hash probe per bracket, both arms one compare each.
         first = raw[match.start()]
         if first == 34:  # "
             continue
-        if first in {123, 91}:  # { [
+        if first == 123 or first == 91:  # noqa: PLR1714  # { [ -- equality arms, see below
             depth += 1
             if depth > MAX_JSON_DEPTH:
                 return True
