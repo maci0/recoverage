@@ -596,7 +596,8 @@ class TestBatchLookupBody:
             payload = _assert_ok(status, headers, body, path)
             sent = _requested_vas(seed)
             got = [entry["va"] for entry in payload]
-            assert got == [va for va in sent if va in set(got)], f"{path}: {got} not from {sent}"
+            got_set = set(got)
+            assert got == [va for va in sent if va in got_set], f"{path}: {got} not from {sent}"
 
 
 def _requested_vas(seed: bytes) -> list[int]:

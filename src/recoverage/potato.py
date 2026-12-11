@@ -3399,6 +3399,11 @@ def _render_potato_inner(
     # pay its directory scan and fingerprint a second time per render.
 
     sections, data = _load_section_data(coverage, snap=snap)
+    # One read serves the empty-target error below and the page's unreadable
+    # notice: unreadable_documents() re-lists the saved snapshot ids (a full
+    # directory walk) on every call, so two reads per render pay twice for
+    # the same list. Pinned to this render's snapshot like every other read.
+    unreadable = unreadable_documents()
     if not sections:
         # One keying of the requested target, not one per unreadable row: the
         # generator re-keyed `target` inside every comparison.
@@ -3406,7 +3411,7 @@ def _render_potato_inner(
         error = next(
             (
                 doc["error"]
-                for doc in unreadable_documents()
+                for doc in unreadable
                 if target_key(doc["target"]) == readable_target
             ),
             None,
@@ -3580,7 +3585,7 @@ def _render_potato_inner(
         search_accesskey=SEARCH_ACCESSKEY,
         progress=progress,
         progress_bar_png=progress_bar_png_uri,
-        unreadable=unreadable_documents(),
+        unreadable=unreadable,
         FAIL_INK=_INK_PROBLEM,
         ACTIVE_L=ACTIVE_L,
         ACTIVE_R=ACTIVE_R,
