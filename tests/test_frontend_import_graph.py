@@ -52,8 +52,10 @@ _LEVELS: dict[str, int] = {
 #: it dropped every multiline clause's edge, and a wrong-way import spelled
 #: that way passed this gate while reading as checked.  ``.*?`` across lines
 #: reaches the ``from``; the quote class still bounds the specifier.
+#: The dynamic form ``import("...")`` is an edge too: a wrong-way lazy import
+#: spelled that way used to match nothing here and pass while reading checked.
 _IMPORT = re.compile(
-    r"""(?:(?:import|export)\s[^'"]*?\bfrom\s*|import\s*)['"]([^'"]+)['"]""",
+    r"""(?:(?:import|export)\s[^'"]*?\bfrom\s*|import\s*\(?\s*)['"]([^'"]+)['"]""",
     re.DOTALL,
 )
 
@@ -180,6 +182,9 @@ def _shared_graph() -> dict[str, set[str]]:
 
 def test_every_module_declares_its_level() -> None:
     """A module under no named directory is one the table does not cover."""
+    # Refuse an empty tree: with no sources the parametrize generates no
+    # cases and this test passes vacuously over a missing checkout.
+    assert _sources(), f"no sources under {_APP}; the import gate judged nothing"
     unplaced = sorted(
         m for m in _sources() if m not in _LEVELS and m.split("/", 1)[0] not in _LEVELS
     )

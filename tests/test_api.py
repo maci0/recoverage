@@ -7388,34 +7388,26 @@ class TestIndexWarmup:
     def test_the_ratchet_reports_the_overage_of_the_served_body(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """_check_payload_budget must measure the body a real browser receives,
-        which is the smallest of the encodings it accepts, and must name the
-        overage exactly when the shell no longer fits that window.
+        """_check_payload_budget must name EVERY over-budget served body.
 
-        The shipped shell fits (see the test above), so this pins the REPORT
-        rather than the state: measured on an inflated payload, the overage it
-        prints is the smallest served body's, and it names the budget too.  A
-        ratchet that measured something nothing reproduces would read as a
-        clean run while the shell sat over the window.
+        A gzip-only client is served the gzip body, not the smallest of the
+        three, so judging only the minimum passes a regression that encoding
+        already busts.  The shipped shell fits (see the test above), so this
+        pins the REPORT rather than the state: measured on an inflated
+        payload, the line names the budget and an overage per over-budget
+        encoding.  A ratchet that measured only the smallest body, or named
+        no figure, would read as a clean run while a served variant sat
+        over the window.
         """
         import recoverage.ui as ui
-        from recoverage.server import (
-            BROTLI_STATIC_QUALITY,
-            GZIP_STATIC_LEVEL,
-            ZSTD_STATIC_LEVEL,
-            brotli,
-            gzip,
-            zstd,
-        )
 
         ui.warm_index_cache()
 
-        # An inflated payload stands in for a future shell that does not fit,
-        # measured exactly as _check_payload_budget measures the real one: the
-        # smallest of the three static encodings.  Deterministic pseudo-random
-        # bytes (a linear congruential generator over the payload hash), not
-        # a run of one character, which every codec would compress back to
-        # nothing — seeded so the overage is reproducible run to run.
+        # An inflated payload stands in for a future shell that does not fit.
+        # Deterministic pseudo-random bytes (a linear congruential generator
+        # over the payload hash), not a run of one character, which every
+        # codec would compress back to nothing — seeded so the overage is
+        # reproducible run to run.
         seed = int.from_bytes(
             __import__("hashlib").sha256(ui.CACHED_INDEX_PAYLOAD).digest()[:8], "little"
         )
@@ -7425,19 +7417,23 @@ class TestIndexWarmup:
             state = (state * 6364136223846793005 + 1442695040888963407) & ((1 << 64) - 1)
             pseudo[i] = (state >> 56) & 0xFF
         inflated = ui.CACHED_INDEX_PAYLOAD + bytes(pseudo)
-        best = min(
-            len(gzip.compress(inflated, compresslevel=GZIP_STATIC_LEVEL)),
-            len(brotli.compress(inflated, quality=BROTLI_STATIC_QUALITY)),
-            len(zstd.ZstdCompressor(level=ZSTD_STATIC_LEVEL).compress(inflated)),
-        )
-        over = best - ui._TCP_CWND_BUDGET
-        assert over > 0, "the inflated payload still fits; inflate it by more"
+        _server_module = __import__("recoverage.server", fromlist=["server"])
+        bodies = _server_module.compress_static_bodies(inflated)
+        overs = {
+            name: len(bodies[name]) - ui._TCP_CWND_BUDGET
+            for name in ui.SUPPORTED_ENCODINGS
+            if len(bodies[name]) > ui._TCP_CWND_BUDGET
+        }
+        assert overs, "the inflated payload still fits; inflate it by more"
 
         with caplog.at_level("WARNING", logger="recoverage"):
             caplog.clear()
-            ui._check_payload_budget(inflated)
-        assert caplog.records, f"the payload is {over} bytes over the budget and said nothing"
-        assert str(over) in caplog.text
+            ui._check_payload_budget(inflated, bodies)
+        assert caplog.records, f"the payload is over the budget ({overs!r}) and said nothing"
+        for name, over in overs.items():
+            assert name in caplog.text and str(over) in caplog.text, (
+                f"the line for {name} by {over} bytes over the budget is missing: {caplog.text!r}"
+            )
         assert str(ui._TCP_CWND_BUDGET) in caplog.text
 
     def test_warm_is_idempotent(self, monkeypatch: Any) -> None:

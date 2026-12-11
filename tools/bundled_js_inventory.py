@@ -291,7 +291,10 @@ def created() -> str:
     job's own comment asks for two runs of one commit to produce the same
     bytes: an SPDX document whose `created` reads the wall clock cannot be
     diffed against the run it repeats, so the stamp comes from the environment
-    when it is there and from the clock only when it is not.
+    when it is there and from the clock only when it is not. The fallback
+    decides nothing reproducible: it prints that it decides nothing, on
+    stderr, so a run that reaches CI without the stamp cannot read as a
+    reproducible verdict.
     """
     raw = os.environ.get("SOURCE_DATE_EPOCH", "")
     if raw and not _ASCII_EPOCH.match(raw):
@@ -303,6 +306,11 @@ def created() -> str:
         # int() accepts: the same refusal as a stamp that is not a number.
         if raw:
             raise InventoryError(f"SOURCE_DATE_EPOCH={raw!r} is not a Unix timestamp") from None
+        print(
+            "WARNING: SOURCE_DATE_EPOCH is unset; stamping the SPDX document from "
+            "the wall clock, so it decides nothing reproducible (two runs differ)",
+            file=sys.stderr,
+        )
         stamp = int(dt.datetime.now(tz=dt.UTC).timestamp())
     if not _MIN_EPOCH <= stamp <= _MAX_EPOCH:
         # `int()` takes any run of digits, so this stamp parsed and then raised
