@@ -108,61 +108,67 @@ _log = logging.getLogger("recoverage")
 # spells their DARK values here, because the page has one theme and a dark
 # ground keeps the verdict fills apart. A token change there moves these too.
 _COLORS_PROBLEM = "#a05c54"  # cell-fail
-COLORS = {
-    "exact": "#359b64",  # cell-exact
-    "reloc": "#21787f",  # cell-reloc
-    "near_match": "#6c7ea8",  # cell-near
-    # Canonical spelling of near_match; the map palette is its own (rebrew's
-    # document carries the terminal report's STATUS_HEX, a darker set).
-    "near_matching": "#6c7ea8",
-    # Post-verify semantic promotion, a state of its own rather than a match.
-    "proven": "#267e47",  # cell-proven
-    "size_mismatch": _COLORS_PROBLEM,
-    "stub": "#6b6b74",  # cell-stub
-    "library": "#a05a83",  # cell-library
-    "padding": "#3a3a42",  # border-strong, as the SPA paints padding
-    "data": "#4f7088",  # cell-live
-    "thunk": "#7063a0",  # cell-thunk
-    "none": "#212124",  # cell-unlit
-    # Data-metadata verdicts.  VERIFIED is a match (``rebrew.coverage.db`` counts it as
-    # exact), so it takes the exact fill; DRIFT, DISPLACED and UNCHECKED are
-    # the problem states here, and all three take _COLORS_PROBLEM, the fill the
-    # SPA paints the problem slot with.  DISPLACED (the link map places the
-    # symbol at another VA) is a kind of drift: rebrew counts it in data_drift
-    # and folds it into the `other` bucket beside drift.
-    "verified": "#359b64",
-    "drift": _COLORS_PROBLEM,
-    "displaced": _COLORS_PROBLEM,
-    "unchecked": _COLORS_PROBLEM,
-    "compile_error": _COLORS_PROBLEM,
-    "extract_error": _COLORS_PROBLEM,
-    "invalid_va": _COLORS_PROBLEM,
-    "missing_file": _COLORS_PROBLEM,
-    "missing_size": _COLORS_PROBLEM,
-    "skip": _COLORS_PROBLEM,
-    "unknown": _COLORS_PROBLEM,
-}
+COLORS: Mapping[str, str] = MappingProxyType(
+    {
+        "exact": "#359b64",  # cell-exact
+        "reloc": "#21787f",  # cell-reloc
+        "near_match": "#6c7ea8",  # cell-near
+        # Canonical spelling of near_match; the map palette is its own (rebrew's
+        # document carries the terminal report's STATUS_HEX, a darker set).
+        "near_matching": "#6c7ea8",
+        # Post-verify semantic promotion, a state of its own rather than a match.
+        "proven": "#267e47",  # cell-proven
+        "size_mismatch": _COLORS_PROBLEM,
+        "stub": "#6b6b74",  # cell-stub
+        "library": "#a05a83",  # cell-library
+        "padding": "#3a3a42",  # border-strong, as the SPA paints padding
+        "data": "#4f7088",  # cell-live
+        "thunk": "#7063a0",  # cell-thunk
+        "none": "#212124",  # cell-unlit
+        # Data-metadata verdicts.  VERIFIED is a match (``rebrew.coverage.db`` counts it as
+        # exact), so it takes the exact fill; DRIFT, DISPLACED and UNCHECKED are
+        # the problem states here, and all three take _COLORS_PROBLEM, the fill the
+        # SPA paints the problem slot with.  DISPLACED (the link map places the
+        # symbol at another VA) is a kind of drift: rebrew counts it in data_drift
+        # and folds it into the `other` bucket beside drift.
+        "verified": "#359b64",
+        "drift": _COLORS_PROBLEM,
+        "displaced": _COLORS_PROBLEM,
+        "unchecked": _COLORS_PROBLEM,
+        "compile_error": _COLORS_PROBLEM,
+        "extract_error": _COLORS_PROBLEM,
+        "invalid_va": _COLORS_PROBLEM,
+        "missing_file": _COLORS_PROBLEM,
+        "missing_size": _COLORS_PROBLEM,
+        "skip": _COLORS_PROBLEM,
+        "unknown": _COLORS_PROBLEM,
+    }
+)
 # The same states as TEXT: the verdict words (`st-*`, dark values), which clear
 # 4.5:1 on the page and panel grounds where the fills above do not. A state
 # printed as a word or a count takes this colour; a cell or a swatch takes
 # COLORS.
 _INK_PROBLEM = "#f08a80"  # st-fail
-STATE_INK = {
-    "exact": "#4cc38a",  # st-exact
-    "verified": "#4cc38a",
-    "reloc": "#33b6c4",  # st-reloc
-    "near_match": "#a8b8ed",  # st-near
-    "near_matching": "#a8b8ed",
-    "size_mismatch": _INK_PROBLEM,
-    "proven": "#8ae1af",  # st-proven
-    "stub": "#a3a3ab",  # st-stub
-    "library": "#e9a3cd",  # st-library
-    "padding": "#a3a3ab",  # text-muted
-    "data": "#6cb4e4",  # st-live
-    "thunk": "#b8a7f0",  # st-thunk
-    "none": "#a3a3ab",  # text-muted
-}
-STATE_INK |= {state: _INK_PROBLEM for state in COLORS if state not in STATE_INK}
+STATE_INK: Mapping[str, str] = MappingProxyType(
+    {
+        "exact": "#4cc38a",  # st-exact
+        "verified": "#4cc38a",
+        "reloc": "#33b6c4",  # st-reloc
+        "near_match": "#a8b8ed",  # st-near
+        "near_matching": "#a8b8ed",
+        "size_mismatch": _INK_PROBLEM,
+        "proven": "#8ae1af",  # st-proven
+        "stub": "#a3a3ab",  # st-stub
+        "library": "#e9a3cd",  # st-library
+        "padding": "#a3a3ab",  # text-muted
+        "data": "#6cb4e4",  # st-live
+        "thunk": "#b8a7f0",  # st-thunk
+        "none": "#a3a3ab",  # text-muted
+    }
+)
+STATE_INK = MappingProxyType(
+    {**STATE_INK, **{st: _INK_PROBLEM for st in COLORS if st not in STATE_INK}}
+)
 BG_COLOR = "#0b0b0c"  # bg
 PANEL_COLOR = "#131316"  # surface
 RAISED_COLOR = "#1a1a1e"  # raised, the panel heads
@@ -236,23 +242,25 @@ def _fallback_head(title: str) -> str:
 # onto near_match) stay reachable from the same pill here: without this, a
 # VERIFIED byte dimmed out under the exact filter in Potato Mode while the SPA
 # kept it lit.  The two renderers disagreed about what a filter shows.
-FILTER_STATES: dict[str, frozenset[str]] = {
-    "exact": frozenset({"exact", "verified"}),
-    "reloc": frozenset({"reloc"}),
-    "near_match": frozenset({"near_match", "near_matching"}),
-    "stub": frozenset({"stub"}),
-    "library": frozenset({"library"}),
-    "size_mismatch": frozenset({"size_mismatch"}),
-    "padding": frozenset({"padding"}),
-    "proven": frozenset({"proven"}),
-    "problem": frozenset(
-        s for s, color in COLORS.items() if color == _COLORS_PROBLEM and s != "size_mismatch"
-    ),
-}
+FILTER_STATES: Mapping[str, frozenset[str]] = MappingProxyType(
+    {
+        "exact": frozenset({"exact", "verified"}),
+        "reloc": frozenset({"reloc"}),
+        "near_match": frozenset({"near_match", "near_matching"}),
+        "stub": frozenset({"stub"}),
+        "library": frozenset({"library"}),
+        "size_mismatch": frozenset({"size_mismatch"}),
+        "padding": frozenset({"padding"}),
+        "proven": frozenset({"proven"}),
+        "problem": frozenset(
+            s for s, color in COLORS.items() if color == _COLORS_PROBLEM and s != "size_mismatch"
+        ),
+    }
+)
 # The colour each pill is drawn in, which is the colour of one of its states.
-FILTER_COLORS: dict[str, str] = {
-    key: STATE_INK[min(states)] for key, states in FILTER_STATES.items()
-}
+FILTER_COLORS: Mapping[str, str] = MappingProxyType(
+    {k: STATE_INK[min(v)] for k, v in FILTER_STATES.items()}
+)
 
 
 def _state_survives_filter(state: str, active_filters: set[str]) -> bool:
@@ -303,14 +311,14 @@ def _parse_filters(filter_str: str) -> set[str]:
 
 
 # Struct format tuples for Data Inspector: (min_bytes, label, struct_format)
-_INT_FMTS: list[tuple[int, str, str]] = [
+_INT_FMTS: tuple[tuple[int, str, str], ...] = (
     (1, "int8", "<b"),
     (1, "uint8", "<B"),
     (2, "int16", "<h"),
     (2, "uint16", "<H"),
     (4, "int32", "<i"),
     (4, "uint32", "<I"),
-]
+)
 
 TRANSPARENT_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
 
@@ -333,7 +341,7 @@ def _dot_uri(fill_hex: str) -> str:
 # Derived from COLORS so a legend key can never drift from the block colour it
 # documents (these were six hand-encoded PNG blobs, and the states without one —
 # data, thunk — rendered on the grid with nothing in the legend to explain them).
-DOT_PNGS = {state: _dot_uri(color) for state, color in COLORS.items()}
+DOT_PNGS: Mapping[str, str] = MappingProxyType({st: _dot_uri(c) for st, c in COLORS.items()})
 
 # ── Progress bar SVG ────────────────────────────────────────
 
@@ -492,7 +500,7 @@ MARK_ON_DARK_SVG = (
 # `problem` names all nine states sharing _COLORS_PROBLEM at once, and the
 # states that share an existing row's colour (near_matching, verified) need no
 # entry of their own.  COLORS, not this list, is what must cover every state.
-LEGEND_ITEMS = [
+LEGEND_ITEMS: tuple[tuple[str, str], ...] = (
     ("none", "UNDOCUMENTED"),
     ("exact", "EXACT"),
     ("reloc", "RELOC"),
@@ -505,12 +513,14 @@ LEGEND_ITEMS = [
     ("thunk", "THUNK"),
     ("padding", "PADDING"),
     ("compile_error", "PROBLEM"),
-]
+)
 
 #: The word the panel's State row prints for a cell state: the legend's, so
 #: the row uses the same uppercase tokens as the legend. A problem state
 #: keeps its own name, as does any state the legend does not list.
-_STATE_WORD = {state: word for state, word in LEGEND_ITEMS if word != "PROBLEM"}
+_STATE_WORD: Mapping[str, str] = MappingProxyType(
+    {st: w for st, w in LEGEND_ITEMS if w != "PROBLEM"}
+)
 
 #: The legend table, pre-rendered once at import: ``LEGEND_ITEMS``,
 #: ``DOT_PNGS`` and the font constant are module constants, so the markup
@@ -2288,7 +2298,9 @@ def _parent_index(key: _GridKey | None, cells: Sequence[_GridCell]) -> Mapping[s
         for name in cell.get("functions") or ():
             index.setdefault(name, i)
     if key is None:
-        return index
+        # Same read-only view as the filed arm: a mutable dict handed to a
+        # render is one write away from racing every concurrent reader.
+        return MappingProxyType(index)
     # Same watermark re-check as the grid memo this index is derived from:
     # *key* carries the render's pre-read snapshot token as its first two
     # items, so a rebuild that committed while this walk ran moves the
