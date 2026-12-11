@@ -2742,7 +2742,10 @@ class TestStaticAssetRevalidation:
         the same face), so a preload scan that starts only Archivo leaves
         JetBrains Mono to be discovered when that frame runs. `crossorigin`
         matches the @font-face fetch's mode; without it the font is fetched
-        twice."""
+        twice. Priority stays low: both faces are `font-display: swap` with a
+        metric-matched fallback, so text paints without them and the ~58 KB
+        of woff2 must not outrank the shell stream or the /api/targets fetch
+        preload that the first usable frame waits on."""
         from conftest import decode_body, wsgi_get
 
         _, headers, body = wsgi_get("/", headers={"Accept-Encoding": "gzip"})
@@ -2750,7 +2753,7 @@ class TestStaticAssetRevalidation:
         for href in ("/archivo.woff2", "/jetbrains-mono.woff2"):
             assert (
                 f'<link rel="preload" href="{href}" as="font" type="font/woff2" '
-                f'crossorigin fetchpriority="high">' in html
+                f'crossorigin fetchpriority="low">' in html
             ), href
 
 

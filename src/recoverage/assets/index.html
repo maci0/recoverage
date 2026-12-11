@@ -20,9 +20,13 @@
          stats numbers and section tabs follow in the same face -- so it is
          preloaded too rather than discovered only when that frame runs. Both
          faces carry `font-display: swap`, so a late arrival never blocks
-         text. -->
-    <link rel="preload" href="/archivo.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
-    <link rel="preload" href="/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin fetchpriority="high">
+         text. Preload keeps them off the CSS-discovery waterfall; priority
+         stays low because text is never blocked on them (swap paints the
+         fallback first, Archivo Fallback is metric-matched to it), so the
+         ~58 KB of woff2 must not compete at high priority with the inlined
+         shell's own stream and the /api/targets preload below. -->
+    <link rel="preload" href="/archivo.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
+    <link rel="preload" href="/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
     <!-- The app cannot know the target id until /api/targets answers, so the
          coverage map is otherwise two serialized round trips after the shell
          lands. Preloading it as a fetch starts that request during the preload
