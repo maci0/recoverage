@@ -253,6 +253,14 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
     try:
         proc.kill()
         proc.wait(timeout=10)
+        # Close the pipe only once its reader is done: a reader still blocked
+        # in readline() (a grandchild holding stdout open past the child's
+        # death) makes close() wait for an EOF that may never come, and the
+        # caller's except path never closes it either — the reader owns the
+        # pipe until it returns, and the collector reaps what it holds.
+        reader.join(timeout=1)
+        if not reader.is_alive() and proc.stdout is not None:
+            proc.stdout.close()
     finally:
         log.flush()
     tail = server_stderr(proc)
@@ -317,4 +325,9 @@ def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
                 # leaves a zombie behind on every timed-out teardown.
                 proc.wait()
         finally:
+            # The banner reader returned long before this teardown, so the
+            # pipe has no live reader left to block on: close it here rather
+            # than leaving it to the collector in a later test.
+            if proc.stdout is not None:
+                proc.stdout.close()
             Path(log.name).unlink(missing_ok=True)

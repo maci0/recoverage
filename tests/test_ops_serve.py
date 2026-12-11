@@ -87,9 +87,16 @@ def _start(
     # Reaped and closed here, as every caller does on its own exit: left open, the
     # pipe is finalized in whichever later test runs the collector, and fails that
     # test with a ResourceWarning (test_potato, Windows run 46577659196).
+    # The reader may still be blocked in readline() when the child (or a
+    # grandchild inheriting stdout) exits without a banner: closing the pipe
+    # under it blocks until EOF arrives, so reap first and close only once
+    # the reader is done; a reader still alive after the reap owns the pipe
+    # until it returns and is left to the collector rather than closed here.
     proc.kill()
     proc.wait(timeout=CALL_TIMEOUT)
-    proc.stdout.close()
+    reader.join(timeout=1)
+    if not reader.is_alive():
+        proc.stdout.close()
     raise AssertionError("ops serve did not start")
 
 
