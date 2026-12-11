@@ -32,11 +32,19 @@ lazy import tarfile
 lazy import tempfile
 lazy from pathlib import Path
 
-#: Modes a normalized member is recorded with. The executable bit is kept: a
-#: data file and a script must not come out the same.
+#: Modes a normalized member is recorded with, by path alone. Reading the
+#: executable bit off the incoming member made the sdist bytes a function of
+#: the checkout's file modes: the same tree extracted under a different mask,
+#: or a builder that made a source file executable, shipped different bytes
+#: for identical contents (the wheel masks this, because setuptools records
+#: 0644 there regardless). Only a tracked executable script is recorded
+#: executable -- `git ls-files -s` is that record, and the tree today has
+#: exactly one file with that bit (`uv_sync.sh`, which the sdist does not
+#: carry today but a future include might); an unlisted file is data.
 DIR_MODE = 0o755
 FILE_MODE = 0o644
 EXEC_MODE = 0o755
+_EXECUTABLE_PATHS = frozenset({".github/actions/uv-sync/uv_sync.sh"})
 
 #: Fixed so two runs of one input compress identically, rather than leaving
 #: the level to whatever the toolchain defaults to.
@@ -60,7 +68,11 @@ def normalized(member: tarfile.TarInfo, epoch: int) -> tarfile.TarInfo:
     out.linkname = member.linkname
     out.size = member.size
     out.mtime = epoch
-    out.mode = DIR_MODE if member.isdir() else (EXEC_MODE if member.mode & 0o111 else FILE_MODE)
+    rel = member.name.split("/", 1)[1] if "/" in member.name else member.name
+    if member.isdir() or rel in _EXECUTABLE_PATHS:
+        out.mode = DIR_MODE if member.isdir() else EXEC_MODE
+    else:
+        out.mode = FILE_MODE
     out.uid = out.gid = 0
     out.uname = out.gname = ""
     # tarfile's PAX_FORMAT headers carry the per-member mtime as a float

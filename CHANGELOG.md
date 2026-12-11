@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `tools/normalize_sdist.py` recorded the sdist's executable bit from each member's incoming mode, so two builds of one commit whose trees differed only in stray exec bits shipped different archives for identical contents (the wheel already masked this by recording 0644 regardless). The executable member is now keyed on path alone (the tracked `100755` files), pinned in `tests/test_build.py`.
+- `make web-build` (and so `make build`) pins bun's and uv's caches to tree-local `.bun-cache/`/`.uv-cache/` (already gitignored) instead of `$HOME`: a build that cannot write the home cache failed there rather than in its own step, and a shared home cache let one checkout's state decide another's install. The caches stay caches; the lockfiles still decide the contents.
+
 ## [11.1.0] - 2026-12-12
 
 ### Changed

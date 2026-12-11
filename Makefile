@@ -294,6 +294,8 @@ check-bundle-clean: web-build
 web-build: ensure-bun
 	@$(SET_STRICT) \
 	export SOURCE_DATE_EPOCH="$(SOURCE_DATE_EPOCH)" LC_ALL=C TZ=UTC; \
+	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache" UV_CACHE_DIR="$(CURDIR)/.uv-cache"; \
+	mkdir -p "$(CURDIR)/.bun-cache" "$(CURDIR)/.uv-cache"; \
 	umask 022; \
 	bun install --frozen-lockfile; \
 	bun run build:web

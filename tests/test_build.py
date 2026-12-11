@@ -20,6 +20,7 @@ import tarfile
 import tempfile
 import tomllib
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -35,10 +36,12 @@ EPOCH = 1_000_000_000
 _ROOT_NAME = "recoverage-1.6.0"
 _BUILD_CONSTRAINTS = _ROOT / "build-constraints.txt"
 _ENTRIES = (
-    # (name, mode, body); the third entry is executable, the second is not.
+    # (name, mode, body); the third entry arrives executable but is data by
+    # path, so it normalizes to 0o644 -- see the mode-invariance test below.
     (_ROOT_NAME, 0o700, None),
     (f"{_ROOT_NAME}/pyproject.toml", 0o644, b"[project]\n"),
     (f"{_ROOT_NAME}/src/recovery", 0o755, b"print('x')\n"),
+    (f"{_ROOT_NAME}/.github/actions/uv-sync/uv_sync.sh", 0o644, b"#!/bin/sh\n"),
 )
 
 
@@ -91,12 +94,14 @@ def _build_wheel(path: Path, members: list[str]) -> None:
             archive.writestr(f"recoverage/assets/{member}", b"")
 
 
-def _build_sdist(path: Path, mtime: int, uid: int) -> None:
+def _build_sdist(
+    path: Path, mtime: int, uid: int, flip: Callable[[int], int] = lambda mode: mode
+) -> None:
     """An sdist-shaped archive whose only variance is build-host metadata."""
     with tarfile.open(path, "w:gz") as tar:
         for name, mode, body in _ENTRIES:
             info = tarfile.TarInfo(name)
-            info.mode = mode
+            info.mode = flip(mode)
             info.uid = info.gid = uid
             info.uname = info.gname = "builder"
             info.mtime = mtime
@@ -963,9 +968,30 @@ class TestReproducibleBuild:
             assert (member.uid, member.gid, member.uname, member.gname) == (0, 0, "", "")
         modes = {member.name: stat.S_IMODE(member.mode) for member in members}
         assert modes[_ROOT_NAME] == 0o755
-        assert modes[f"{_ROOT_NAME}/src/recovery"] == 0o755, "the executable bit is dropped"
+        # A data file that arrived executable is still data: its mode must not
+        # come from the checkout that happened to build it.
+        assert modes[f"{_ROOT_NAME}/src/recovery"] == 0o644
         assert modes[f"{_ROOT_NAME}/pyproject.toml"] == 0o644
+        assert modes[f"{_ROOT_NAME}/.github/actions/uv-sync/uv_sync.sh"] == 0o755
         assert bodies == {name: body for name, _, body in _ENTRIES if body is not None}
+
+    def test_normalized_modes_do_not_depend_on_the_input_modes(self) -> None:
+        """The same contents with every input mode flipped normalize alike.
+
+        Keying the output mode on the incoming member's executable bit made
+        the sdist bytes a function of the checkout's file modes: two builds
+        of one commit whose trees differed only in stray exec bits shipped
+        different archives (verified by a double build varying nothing else).
+        """
+        normalize = _normalizer()
+        with _scratch_dir() as td:
+            archives = []
+            for index, flip in enumerate((lambda mode: mode, lambda mode: mode ^ 0o111)):
+                archive = Path(td) / f"run{index}.tar.gz"
+                _build_sdist(archive, 1_600_000_000, 1000, flip=flip)
+                normalize.normalize_archive(archive, EPOCH)
+                archives.append(archive.read_bytes())
+            assert archives[0] == archives[1]
 
     def test_the_normalizer_refuses_to_run_without_a_stamp(self) -> None:
         normalize = _normalizer()
