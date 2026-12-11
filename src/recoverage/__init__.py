@@ -156,8 +156,12 @@ def __getattr__(name: str) -> object:
         resolved = app
     else:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    globals()[name] = resolved
-    return resolved
+    # One dict operation publishes the name, so two threads racing a
+    # first access converge on the first published object instead of
+    # each returning its own import result while the last store wins
+    # in the module dict.
+    published: object = globals().setdefault(name, resolved)
+    return published
 
 
 __version__ = "11.1.0"

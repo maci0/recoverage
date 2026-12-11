@@ -1342,7 +1342,7 @@ class _SSEStream:
     def __init__(self, client_queue: queue.Queue[bytes], peer: str = "unknown") -> None:
         self._queue = client_queue
         self._peer = peer
-        self._gen: Generator[bytes] | None = None
+        self._gen: Generator[bytes] = self._frames()
         # close() (WSGI server thread) and the generator's finally can race
         # when the server tears a stream down from another thread; the lock
         # makes the released check-and-set one step, not a lost update.
@@ -1407,10 +1407,11 @@ class _SSEStream:
         )
 
     def __iter__(self) -> Generator[bytes]:
-        # One generator for the object's life, so a second iter()/next() sees
-        # the same stream position rather than restarting the stream.
-        if self._gen is None:
-            self._gen = self._frames()
+        # One generator for the object's life, created in __init__ (creating
+        # a generator runs none of its body), so a second iter()/next() sees
+        # the same stream position rather than restarting the stream, and
+        # concurrent iter() calls from the handler and teardown threads
+        # cannot each create a generator and split the frames between them.
         return self._gen
 
     def _await_frame(self) -> bytes | None:

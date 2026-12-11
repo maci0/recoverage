@@ -2047,6 +2047,7 @@ def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str
 
 
 _ASSETS_DIR: Path | None = None
+_ASSETS_DIR_LOCK = threading.Lock()
 
 
 def _assets_dir() -> Path:
@@ -2061,14 +2062,19 @@ def _assets_dir() -> Path:
     opens it, which the OS follows either way. First-call computation,
     not a module-level constant, because ``Path`` is a lazy import here
     and a module statement reading it resolves the import eagerly
-    (TID255); the memo is a plain global set once, before any request
-    thread can race it past the lock-free read.
+    (TID255). The publish is double-checked under a lock: a mounted
+    WSGI app has no ``serve`` warmup, so a herd of first requests can
+    all read the unset memo between the check and the assignment, and
+    each would publish (and return) its own ``Path`` object.
     """
     global _ASSETS_DIR
     assets = _ASSETS_DIR
     if assets is None:
-        assets = Path(__file__).parent / "assets"
-        _ASSETS_DIR = assets
+        with _ASSETS_DIR_LOCK:
+            assets = _ASSETS_DIR
+            if assets is None:
+                assets = Path(__file__).parent / "assets"
+                _ASSETS_DIR = assets
     return assets
 
 
