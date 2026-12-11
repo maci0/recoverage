@@ -14,12 +14,21 @@ _ROOT = Path(__file__).resolve().parent.parent
 _TOOL = _ROOT / "tools" / "summarize_pytest_junit.py"
 
 
+_MODULE: ModuleType | None = None
+
+
 def _load() -> ModuleType:
+    # Loaded once: re-execing the tool per test re-ran its module body
+    # (spec, importlib, exec) for every caller that only needed ``main``.
+    global _MODULE
+    if _MODULE is not None:
+        return _MODULE
     spec = importlib.util.spec_from_file_location("summarize_pytest_junit", _TOOL)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
+    _MODULE = module
     return module
 
 

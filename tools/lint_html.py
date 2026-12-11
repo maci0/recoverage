@@ -292,10 +292,15 @@ def main() -> int:
                     ["--also-check-css", "--filterpattern", ".*obsolete.*"],
                     [docs["potato.html"]],
                 )
+            # The unauthorized page is written here but validated in the
+            # strict batch below, beside the fallback pages: one launch
+            # over every strict page answers clean-or-finding in one JVM
+            # start instead of two (a finding in any must fail the gate).
             if rc == 0:
                 unauthorized = project_dir / "unauthorized.html"
                 unauthorized.write_bytes(_UNAUTHORIZED_HTML)
-                rc = run_vnu(["--also-check-css"], [unauthorized])
+            else:
+                unauthorized = None
             # The three Potato fallback pages answer on a status no fetch above
             # reaches: 503 (the coverage directory is unreadable), 500 (a render
             # raised) and the "no data for target" page (a target the project
@@ -308,7 +313,9 @@ def main() -> int:
             # retro markup (see ``potato._FALLBACK_PAGE_STYLE``), so no
             # obsolete family needs filtering for them.
             if rc == 0:
-                fallback_paths: list[str | Path] = []
+                fallback_paths: list[str | Path] = (
+                    [unauthorized] if unauthorized is not None else []
+                )
                 for name, document in (
                     ("potato-503.html", str(_db_unavailable_page(()).body)),
                     (

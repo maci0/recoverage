@@ -814,10 +814,14 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
         # out of the coverage directory (a dangling link is refused by name,
         # not as a read error), and a FIFO or device would block the read or
         # never end it.
-        if path.is_symlink():
-            raise BackupError(f"coverage document {path} is a symlink; refusing to follow it")
+        # One ``lstat`` decides symlink, kind and size: ``is_symlink()``
+        # stats once to follow nothing, then ``stat()`` stats again to
+        # follow the link only to refuse it -- two syscalls per document
+        # where the mode bits of the single lstat carry both answers.
         try:
-            info = path.stat()
+            info = path.lstat()
+            if stat.S_ISLNK(info.st_mode):
+                raise BackupError(f"coverage document {path} is a symlink; refusing to follow it")
             if not stat.S_ISREG(info.st_mode):
                 raise BackupError(f"coverage document {path} is not a regular file")
             if info.st_size > _MAX_MEMBER_BYTES:
@@ -1073,6 +1077,26 @@ def _prune_old_archives(archive_dir: Path) -> None:
             )
 
 
+def _chunks_match(fh: Any, blob: bytes) -> bool:
+    """Whether the open *fh* holds exactly *blob*, chunk by chunk.
+
+    ``memoryview(blob)`` is sliced without copying: the previous
+    ``blob[offset : offset + len(chunk)]`` materialised a fresh 1 MiB
+    bytes per chunk beside *blob* itself.  The view shares *blob*'s
+    storage, so chunk-wise compares allocate only the chunk just read.
+    """
+    view = memoryview(blob)
+    offset = 0
+    while True:
+        chunk = fh.read(1 << 20)
+        if not chunk:
+            break
+        if chunk != view[offset : offset + len(chunk)]:
+            return False
+        offset += len(chunk)
+    return offset == len(blob)
+
+
 def _same_bytes(path: Path, blob: bytes) -> bool:
     """Whether *path* already holds exactly *blob*, compared chunk-wise.
 
@@ -1094,17 +1118,9 @@ def _same_bytes(path: Path, blob: bytes) -> bool:
     # same verdict the stat guard gives, not a read failure.
     try:
         with path.open("rb") as fh:
-            offset = 0
-            while True:
-                chunk = fh.read(1 << 20)
-                if not chunk:
-                    break
-                if chunk != blob[offset : offset + len(chunk)]:
-                    return False
-                offset += len(chunk)
+            return _chunks_match(fh, blob)
     except OSError:
         return False
-    return offset == len(blob)
 
 
 def _bytes_equal(path: Path, blob: bytes) -> bool:
@@ -1119,16 +1135,8 @@ def _bytes_equal(path: Path, blob: bytes) -> bool:
     """
     if path.stat().st_size != len(blob):
         return False
-    offset = 0
     with path.open("rb") as fh:
-        while True:
-            chunk = fh.read(1 << 20)
-            if not chunk:
-                break
-            if chunk != blob[offset : offset + len(chunk)]:
-                return False
-            offset += len(chunk)
-    return offset == len(blob)
+        return _chunks_match(fh, blob)
 
 
 def write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
@@ -2047,12 +2055,22 @@ def _restore_backup(
         else:
             info, members = _verify_archive(archive)
     existing = {name: (db_dir / name) for name, _s, _d in info.members}
-    for path in existing.values():
-        # ``is_file()`` first: it is False for a missing path too, so the
-        # refusal below needs ``exists()`` only on the non-file arm — the
-        # common path (every archived document present) stats once, not twice.
-        if not path.is_file() and path.exists():
+    # One lstat per document classifies it below: regular (compare bytes),
+    # anything else that exists (refuse), missing (write). The earlier
+    # shape stat'ed present files again in the compare loop -- and in the
+    # redundant inner re-check that loop alone needed -- so a restore over
+    # N documents paid 2N+ stats before reading a byte.
+    present: set[str] = set()
+    for name, path in existing.items():
+        try:
+            kind = path.lstat().st_mode
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise BackupError(f"cannot stat {path}: {exc}") from exc
+        if not stat.S_ISREG(kind):
             raise BackupError(f"cannot restore over {path}: not a regular document")
+        present.add(name)
     # Stale documents the archive does not hold are part of the restored
     # set, not neighbours of it: a document deleted from the source between
     # backups, or written by a bad build after the archive, must not
@@ -2085,19 +2103,13 @@ def _restore_backup(
     # disk I/O on the common path for no extra safety.
     unchanged: set[str] = set()
     clashing: list[Path] = []
-    for name, path in existing.items():
-        # One stat decides presence: ``exists()`` + two ``is_file()`` calls
-        # stat'ed each document three times, and ``read_bytes()`` held a
-        # grown-past-the-member document whole before the comparison could
-        # refuse it.  A capped read of ``len(member) + 1`` bytes answers
-        # equality (a longer file reads longer) without allocating the
-        # growth, the same ceiling ``_members`` reads under.
-        if not path.is_file():
-            continue
+    for name in present:
+        path = existing[name]
+        # Presence and size came from the lstat above; the compare is
+        # chunked so a grown-past-the-member document is refused by size
+        # before its growth is allocated.
         want = members[name]
         try:
-            if not path.is_file():
-                continue
             equal = _bytes_equal(path, want)
         except OSError as exc:
             raise BackupError(f"cannot read {path} to compare it: {exc}") from exc
