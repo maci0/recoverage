@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 
+import pytest
 from conftest import decode_body, wsgi_get
 
 from recoverage import api as _api
@@ -637,7 +638,22 @@ def test_pygments_cold_herd_loads_once_and_lexes_per_thread():
     then tokenizes on its own thread-local lexers rather than the shared
     template pair.  Both arms are work counters: gate calls, and distinct
     lexer identities across threads.
+
+    An unavailable pygments stack decides nothing, so it skips by name
+    rather than passing through the verdict guard below: the herd's
+    per-thread pair assertion needs a real pair, and a ``None`` answer
+    would either fail as a herd error or, for a herd that never finished,
+    slip past the guard with the gate never run.  The probe runs the real
+    loader once before the counting wrapper is installed and the cache is
+    cleared again, so it never enters ``loads``.
     """
+    _potato._clear_pygments_cache()
+    if _potato._pygments() is None:
+        _potato._clear_pygments_cache()
+        pytest.skip(
+            "pygments unavailable, so the cold-herd gate decides nothing; "
+            "install the pygments extra to run it"
+        )
     _potato._clear_pygments_cache()
     loads: list[int] = []
     orig_load = _potato._load_pygments
@@ -673,12 +689,20 @@ def test_pygments_cold_herd_loads_once_and_lexes_per_thread():
     finally:
         _potato._load_pygments = orig_load  # type: ignore[method-assign]
     assert not errors, f"pygments herd failed: {errors!r}"
-    if answers[0] is not None:
-        assert len(loads) == 1, f"cold herd ran the pygments gate {len(loads)}x, not once"
-        assert all(answer is answers[0] for answer in answers)
-        assert len({id(lexer) for lexer in lexers}) == 8, (
-            "herd threads shared a lexer instance instead of holding their own"
-        )
+    # Fewer results than herd members is a refused run, not a verdict: a
+    # thread still parked past its join timeout recorded neither an answer
+    # nor an error, so judging the finished subset would pass a regression
+    # the hung threads never reached.
+    alive = [thread.name for thread in threads if thread.is_alive()]
+    assert not alive, f"pygments herd threads did not finish: {alive!r}"
+    assert len(answers) == 8 and len(lexers) == 8, (
+        f"pygments herd recorded {len(answers)} answers and {len(lexers)} lexers for 8 threads"
+    )
+    assert len(loads) == 1, f"cold herd ran the pygments gate {len(loads)}x, not once"
+    assert all(answer is answers[0] for answer in answers)
+    assert len({id(lexer) for lexer in lexers}) == 8, (
+        "herd threads shared a lexer instance instead of holding their own"
+    )
     _potato._clear_pygments_cache()
 
 
