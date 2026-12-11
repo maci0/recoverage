@@ -2875,6 +2875,10 @@ _QVALUE: Final = re.compile(r"(?:0(?:\.[0-9]{1,3})?|1(?:\.0{1,3})?)")
 #: order for its cache key, so a client cannot be offered a representation the
 #: dynamic path would refuse or vice versa.
 SUPPORTED_ENCODINGS: tuple[str, ...] = ("zstd", "br", "gzip")
+#: Membership form of :data:`SUPPORTED_ENCODINGS` for the per-token test in
+#: :func:`accepted_encodings`: a token naming none of these can never reach
+#: the returned set, so its parameters are not parsed at all.
+_SUPPORTED_ENCODING_SET: Final = frozenset(SUPPORTED_ENCODINGS)
 
 
 def accepted_encodings(accept_encoding: str) -> frozenset[str]:
@@ -2895,12 +2899,19 @@ def accepted_encodings(accept_encoding: str) -> frozenset[str]:
     """
     candidates: dict[str, float] = {}
     for t in accept_encoding.split(","):
-        parts = [p.strip().lower() for p in t.split(";")]
-        name = parts[0]
-        if not name or name == "*":
+        # The name is tested before any parameter is split or lowered: a
+        # token naming no supported encoding (``deflate``, ``identity``, an
+        # attacker's invented token) is filtered out at the return below
+        # whatever its q-value, so parsing its parameters cannot reach the
+        # output. Supported tokens take the same strip/lower/parse path as
+        # before, element for element.
+        head, sep, rest = t.partition(";")
+        name = head.strip().lower()
+        if not name or name == "*" or name not in _SUPPORTED_ENCODING_SET:
             continue
         q = 1.0
-        for param in parts[1:]:
+        params = [p.strip().lower() for p in rest.split(";")] if sep else []
+        for param in params:
             if param.startswith("q="):
                 # The value is an ASCII qvalue, spelled out and parsed, not
                 # float()'s: float() also parses "nan"/"inf" (neither of
