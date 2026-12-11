@@ -8664,6 +8664,126 @@ class TestNumericInputBoundaries:
         assert proc.returncode == 0, f"hex harness failed: {proc.stdout} {proc.stderr}"
 
 
+class TestCoverageMapGeometryLanes:
+    """Every typed-array lane of `layoutSection` equals a scalar dot walk.
+
+    The map's geometry is a data-parallel form: parallel columns
+    (`pCell`/`pX`/`pY`/`pW` per placement, `cellFirst`/`cellRow`/`cellX`/
+    `cellW` per cell) filled by two walks over the spans. The existing
+    geometry pin in `test_server.py` holds the counts, the hit map and
+    `cellFirst`, and only finiteness for the float lanes -- a lane
+    arithmetic fault that stayed finite (a placement width missing its
+    gap term, an `x` missing its stride) painted wrong rects while
+    counts, map and finiteness all still passed. This stores the scalar
+    reference's every lane and demands bit equality (`Object.is`, so
+    `-0` differs from `+0`) after the reference's own `Float32Array`
+    store (`Math.fround`): the canvas paints the stored `Float32`
+    values, quantized or not, so a lane the walks never wrote (zero
+    filled) or wrote from the wrong cell/row shows here. The scalar
+    reference recomputes `cols`/`cell`/`width`/`height` from the inputs
+    with `pack.ts`'s own arithmetic rather than reading them back, so a
+    drift in the lane scalar is a failure too. Cases cover the
+    row-boundary arms, the empty section, both viewport cell floors,
+    a short batch (fewer cells than declared columns), and a seeded
+    spread; `pCell.length === parts` is held so spare lanes past the
+    last placement cannot hide in an oversized array.
+    """
+
+    def test_every_geometry_lane_equals_the_scalar_walk(self) -> None:
+        import shutil
+        import subprocess
+        import tempfile
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        pack = (
+            Path(__file__).resolve().parent.parent / "web" / "app" / "grid" / "pack.ts"
+        ).resolve()
+        driver = (
+            "import { layoutSection, packSection } from " + json.dumps(pack.as_uri()) + ";\n"
+            "const PAD = 8, GAP = 2;\n"
+            "function scalars(usable, declared, vw) {\n"
+            "  const uw = Number.isFinite(usable) ? Math.max(0, usable - PAD * 2) : 0;\n"
+            "  const dec = Number.isFinite(declared)"
+            " ? Math.min(Math.floor(declared), 256) : 64;\n"
+            "  const cols = Math.max(1, dec, Math.floor((uw + GAP) / 12));\n"
+            "  const cell = Math.max(vw < 700 ? 12 : 6, (uw - GAP * (cols - 1)) / cols);\n"
+            "  return { cols, cell,"
+            " width: PAD * 2 + cols * cell + Math.max(0, cols - 1) * GAP };\n"
+            "}\n"
+            "function check(spans, usable, declared, vw) {\n"
+            "  const cells = spans.map((s) => ({start: 0, end: s, span: s,"
+            " state: 'none', functions: []}));\n"
+            "  const g = layoutSection(packSection({cells}), usable, declared, vw);\n"
+            "  const want = scalars(usable, declared, vw);\n"
+            "  const fail = (m) => { throw new Error(m + ' ' + JSON.stringify("
+            "{spans, usable, declared, vw, cols: g.cols, cell: g.cell})); };\n"
+            "  if (g.cols !== want.cols) fail('cols');\n"
+            "  if (!Object.is(g.cell, want.cell)) fail('cell');\n"
+            "  if (!Object.is(g.width, want.width)) fail('width');\n"
+            "  const wantH = PAD * 2 + g.rows * g.cell + Math.max(0, g.rows - 1) * GAP;\n"
+            "  if (!Object.is(g.height, wantH)) fail('height');\n"
+            "  if (g.pCell.length !== g.parts) fail('pCell-length');\n"
+            "  let col = 0, row = 0;\n"
+            "  const pCell = [], pX = [], pY = [], pW = [];\n"
+            "  const cellFirst = [], cellRow = [], cellX = [], cellW = [];\n"
+            "  for (let i = 0; i < spans.length; i += 1) {\n"
+            "    let left = Math.min(Math.max(Math.floor(spans[i]), 1), 65535);\n"
+            "    let first = true;\n"
+            "    while (left > 0) {\n"
+            "      const span = Math.min(left, g.cols - col);\n"
+            "      const x = PAD + col * (g.cell + GAP);\n"
+            "      const y = PAD + row * (g.cell + GAP);\n"
+            "      const w = span * g.cell + (span - 1) * GAP;\n"
+            "      if (first) { cellFirst[i] = pCell.length; cellRow[i] = row;\n"
+            "        cellX[i] = Math.fround(x); cellW[i] = Math.fround(w);"
+            " first = false; }\n"
+            "      pCell.push(i); pX.push(Math.fround(x));"
+            " pY.push(Math.fround(y)); pW.push(Math.fround(w));\n"
+            "      left -= span; col += span;\n"
+            "      if (col >= g.cols) { col = 0; row += 1; }\n"
+            "    }\n"
+            "  }\n"
+            "  if (g.parts !== pCell.length) fail('parts');\n"
+            "  const lanes = [['pCell', g.pCell, pCell], ['pX', g.pX, pX],"
+            " ['pY', g.pY, pY], ['pW', g.pW, pW],"
+            " ['cellFirst', g.cellFirst, cellFirst], ['cellRow', g.cellRow, cellRow],"
+            " ['cellX', g.cellX, cellX], ['cellW', g.cellW, cellW]];\n"
+            "  for (const [name, got, exp] of lanes) {\n"
+            "    if (got.length !== exp.length) fail(name + '-length');\n"
+            "    for (let k = 0; k < exp.length; k += 1)"
+            " if (!Object.is(got[k], exp[k])) fail(name + '@' + k);\n"
+            "  }\n"
+            "}\n"
+            "for (const spans of [[64], [32, 32], [63, 1], [63, 2], [65535],"
+            " [1, 65535], [2, 2, 2], []]) check(spans, 20, 64, 1024);\n"
+            "check([1, 1, 1], 5000, 256, 699);\n"
+            "check([3, 1, 4], 0, 1, 700);\n"
+            "check([200, 200], 333, 3, 1024);\n"
+            "let seed = 12345;\n"
+            "const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648;"
+            " return seed / 2147483648; };\n"
+            "for (let t = 0; t < 120; t += 1) {\n"
+            "  const n = Math.floor(rnd() * 24);\n"
+            "  const spans = Array.from({length: n}, () =>"
+            " rnd() < 0.08 ? 65535 : Math.floor(rnd() * 200));\n"
+            "  check(spans, [0, 20, 700, 5000][Math.floor(rnd() * 4)],"
+            " [1, 2, 3, 64, 256][Math.floor(rnd() * 5)],"
+            " [699, 700, 1024][Math.floor(rnd() * 3)]);\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "geometry_lanes.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+            )
+        assert proc.returncode == 0, f"geometry-lane harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"
+
+
 class TestOpsConcurrentSchemaCache:
     """Concurrent cold ``parse_request`` calls build the schema once.
 
