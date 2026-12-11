@@ -355,6 +355,21 @@ class GateOutcome:
         }
 
 
+def _threshold_ratio(min_coverage: float) -> tuple[int, int] | None:
+    """``(numerator, denominator)`` for *min_coverage* percent, or ``None``.
+
+    ``repr`` of the parsed float round-trips the CLI's 2dp text, so the
+    ratio spells the threshold the operator wrote.  A non-finite threshold
+    has no ratio and meets nothing: NaN comparisons raise in Decimal, and
+    inf would compare as a real number.  Hoisted out of the per-section
+    loop in :func:`gate`, which asked for it once per section and paid a
+    ``Decimal`` construction each time.
+    """
+    if not isfinite(min_coverage):
+        return None
+    return Decimal(repr(min_coverage)).as_integer_ratio()
+
+
 def _coverage_meets(covered: int, total: int, min_coverage: float) -> bool:
     """True when *covered* of *total* meets *min_coverage* percent, exactly.
 
@@ -368,15 +383,16 @@ def _coverage_meets(covered: int, total: int, min_coverage: float) -> bool:
     """
     if total <= 0:
         return False
-    # A non-finite threshold meets nothing: NaN comparisons raise
-    # InvalidOperation in Decimal, and inf would compare as a real number.
-    if not isfinite(min_coverage):
+    # A non-finite threshold meets nothing (``_threshold_ratio`` returns None
+    # for it): NaN comparisons raise in Decimal, and inf would compare as a
+    # real number.  Covered/total*100 >= min_coverage, cross-multiplied in
+    # exact integers against the threshold read as the decimal its repr
+    # spells (see above).
+    ratio = _threshold_ratio(min_coverage)
+    if ratio is None:
         return False
-    # covered/total*100 >= min_coverage, cross-multiplied in exact integers
-    # against the threshold read as the decimal its repr spells (see above):
-    # ``numerator / denominator`` is the exact value of that decimal.
-    threshold = Decimal(repr(min_coverage)).as_integer_ratio()
-    return covered * 100 * threshold[1] >= threshold[0] * total
+    numerator, denominator = ratio
+    return covered * 100 * denominator >= numerator * total
 
 
 def section_verdict(
@@ -389,6 +405,8 @@ def section_verdict(
     section: str,
     covered: int,
     total: int,
+    _ratio: tuple[int, int] | None = None,
+    _ratio_ready: bool = False,
 ) -> Verdict:
     """Classify one section against the gate.
 
@@ -426,7 +444,10 @@ def section_verdict(
     # the value is floored, so 99.9997% cannot be quoted as 100.00% beside a
     # FAIL verdict that just compared it against 100.00%.
     shown = floor_pct(pct, 100, 2)
-    meets = _coverage_meets(covered, total, min_coverage)
+    if _ratio_ready:
+        meets = total > 0 and _ratio is not None and covered * 100 * _ratio[1] >= _ratio[0] * total
+    else:
+        meets = _coverage_meets(covered, total, min_coverage)
     if not meets:
         return Verdict(
             target,
@@ -464,6 +485,9 @@ def gate(
     compared = 0
     verdicts: list[Verdict] = []
     skipped: list[str] = []
+    # One threshold ratio for the whole run: _coverage_meets used to rebuild
+    # it (Decimal(repr(...)) plus two imports) once per section.
+    ratio = _threshold_ratio(min_coverage)
     for target, data in stats:
         sections = data["sections"]
         if section:
@@ -492,7 +516,7 @@ def gate(
                 # verdict can read it.  The ratio is honestly past the float
                 # range, which can only mean covered far exceeds total, so
                 # answer the largest finite percent the display caps at and
-                # let _coverage_meets, which compares in Decimal, decide.
+                # let _coverage_meets, which compares in integers, decide.
                 # Infinity would floor to 0.0 through floor_pct's finite
                 # guard and quote a PASS as 0.00%.
                 pct = float(10**6) if covered > 0 else 0.0
@@ -505,6 +529,8 @@ def gate(
                 section=sec_name,
                 covered=int(covered),
                 total=int(total_bytes),
+                _ratio=ratio,
+                _ratio_ready=True,
             )
             if verdict.status == "FAIL":
                 failed = True
