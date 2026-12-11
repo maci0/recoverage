@@ -1108,7 +1108,12 @@ def _same_bytes(path: Path, blob: bytes) -> bool:
     before any read.
     """
     try:
-        if path.stat().st_size != len(blob):
+        info = path.lstat()
+        # A non-regular path (FIFO, device, symlink) is never the archive
+        # this attempt would have written: answering from its stat size
+        # alone risks a blocking open on a FIFO whose size matches, and a
+        # followed symlink would verify somebody else's file as ours.
+        if not stat.S_ISREG(info.st_mode) or info.st_size != len(blob):
             return False
     except OSError:
         return False
@@ -1132,8 +1137,18 @@ def _bytes_equal(path: Path, blob: bytes) -> bool:
     would rewrite a file it could not read. One chunk stays live, so a
     member at ``_MAX_MEMBER_BYTES`` costs a bounded buffer instead of a
     second whole-file copy beside the archive's in-memory members.
+
+    The size guard and the open are one shape: a non-regular file whose
+    stat size happens to match *blob* (a FIFO reports 0) would otherwise
+    block forever in ``open("rb")`` waiting for a writer, and a symlink
+    would silently compare as its target after a caller classified the
+    entry itself. Both are refused as OSError here, the read failure
+    they are, so no caller verdict rides on a followed link or a hang.
     """
-    if path.stat().st_size != len(blob):
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode):
+        raise OSError(f"not a regular file: {path}")
+    if info.st_size != len(blob):
         return False
     with path.open("rb") as fh:
         return _chunks_match(fh, blob)

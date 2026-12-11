@@ -187,6 +187,7 @@ def _quantile(samples: deque[float], fraction: float) -> float:
     reachable only from a direct caller.
     """
     if not samples:
+        _log.warning("quantile of an empty window; returning 0.0 (no sample)")
         return 0.0
     # ``math.isfinite`` raises on a non-number or an int past the float
     # range rather than answering False, so the guard reads the fraction as
@@ -231,6 +232,7 @@ def _quantiles(samples: deque[float]) -> tuple[float, float]:
     :data:`P50`/:data:`P95` are the only fractions ever passed.
     """
     if not samples:
+        _log.warning("quantiles of an empty window; returning (0.0, 0.0) (no sample)")
         return (0.0, 0.0)
     ordered = sorted(samples)
     last = len(ordered) - 1
