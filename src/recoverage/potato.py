@@ -3429,11 +3429,7 @@ def _render_potato_inner(
         # generator re-keyed `target` inside every comparison.
         readable_target = target_key(target)
         error = next(
-            (
-                doc["error"]
-                for doc in unreadable
-                if target_key(doc["target"]) == readable_target
-            ),
+            (doc["error"] for doc in unreadable if target_key(doc["target"]) == readable_target),
             None,
         )
         return _no_data_page(target, error)

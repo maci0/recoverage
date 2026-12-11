@@ -237,10 +237,10 @@ class TestBreakingEntriesMatchTheVersionBump:
         breaking = "\n\n### Breaking\n\n- a response field went.\n"
         fixed = "\n\n### Fixed\n\n- a fix.\n"
         # A minor and a patch carrying a Breaking group, and a major carrying one.
-        assert _breaking_in_non_major([("1.7.0", breaking), ("1.6.0", fixed)]) == ["1.7.0"]
-        assert _breaking_in_non_major([("1.6.1", breaking), ("1.6.0", fixed)]) == ["1.6.1"]
-        assert _breaking_in_non_major([("2.0.0", breaking), ("1.6.0", fixed)]) == []
-        assert _breaking_in_non_major([("1.7.0", fixed), ("1.6.0", fixed)]) == []
+        assert _breaking_in_non_major((("1.7.0", breaking), ("1.6.0", fixed))) == ["1.7.0"]
+        assert _breaking_in_non_major((("1.6.1", breaking), ("1.6.0", fixed))) == ["1.6.1"]
+        assert _breaking_in_non_major((("2.0.0", breaking), ("1.6.0", fixed))) == []
+        assert _breaking_in_non_major((("1.7.0", fixed), ("1.6.0", fixed))) == []
 
 
 class TestSingleVersionSource:

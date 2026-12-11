@@ -1093,12 +1093,6 @@ class TestProcessGrowthIsBounded:
         # more hosts than askers -- the same _LISTEN_FAMILY_MEMO_MAX hosts
         # startup ever asks about, each at most once at a time.
         "recoverage.devserver._LISTEN_FAMILY_IN_FLIGHT": ("_LISTEN_FAMILY_MEMO_MAX", "count"),
-        # The ops request schemas, keyed on the request dataclass itself:
-        # `parse_request` is only ever handed the dataclasses in `OPS` plus
-        # `RetainedFile` (the one nested field type), so the key space is the
-        # fixed set of classes this module defines, closed by the import graph
-        # the same way `_EXTRA_INVALIDATORS` is.
-        "recoverage.ops._REQUEST_FIELDS": ("", "imports"),
     }
 
     #: For each `keys` row, the function that turns a request-supplied value

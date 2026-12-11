@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import re
 from pathlib import Path, PurePosixPath
+from typing import Any, cast
 
 import pytest
 from conftest import SYNTHETIC_DB_DIR
@@ -588,8 +589,6 @@ class TestTransportBounds:
         a test that calls `configure_transport` itself passes with a `serve`
         that stopped calling it.
         """
-        from typing import Any
-
         from typer.testing import CliRunner
 
         import recoverage.devserver as devserver

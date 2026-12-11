@@ -22,6 +22,18 @@ lazy from typing import Any, cast
 
 lazy from recoverage import clock
 
+
+class _StderrPopen(subprocess.Popen[bytes]):
+    """A ``Popen`` carrying the file its stderr was redirected to.
+
+    ``server_stderr`` reads that file back for the failure report; the
+    attribute is an instance slot the harness sets at launch, not a
+    ``Popen`` feature, so the type names it instead of a ``getattr``.
+    """
+
+    stderr_tail: Path | None = None
+
+
 REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 SCRATCH_DIR = REPO_ROOT / ".scratch"
 

@@ -33,6 +33,7 @@ class PopenWithTail(subprocess.Popen[bytes]):
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from _serve_harness import (  # noqa: E402
     SERVER_STDERR_CAPTURE_BYTES,
+    _StderrPopen,
     build_sample_db,
     report_server_exit,
     server_stderr,
@@ -102,7 +103,7 @@ def _finished_proc(tmp_path: Path, stderr_bytes: bytes) -> Any:
     """A reaped child with *stderr_bytes* standing in for what it wrote."""
     log = tmp_path / "serve.log"
     log.write_bytes(stderr_bytes)
-    proc = subprocess.Popen([sys.executable, "-c", "pass"])
+    proc = _StderrPopen([sys.executable, "-c", "pass"])
     proc.wait()
     cast(PopenWithTail, proc).stderr_tail = log
     return proc

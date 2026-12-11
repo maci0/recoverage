@@ -171,7 +171,7 @@ Each target is the command CI runs:
 | `make format-check` | lint | `ruff format --check src/ tests/ tools/` |
 | `make lint` | lint | `ruff check src/ tests/ tools/` |
 | `make type-check` | lint | `ty check` (paths and settings in `pyproject.toml [tool.ty]`) |
-| `make shell-lint` | lint | `shellcheck -x tools/*.sh` |
+| `make shell-lint` | lint | `shellcheck -x tools/*.sh .github/actions/*/*.sh` |
 | `make yaml-lint` | lint | `yamllint -c .yamllint.yaml .github/` |
 | `make test` | test | `pytest tests/ -v --ignore=tests/test_playwright.py` (plus `pyproject.toml` addopts: `-rs --durations=25`, so skip reasons and per-test times print on every full-suite run) |
 | `make web-lint` | web-lint | `bun install --frozen-lockfile && bun run lint` |
