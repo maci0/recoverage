@@ -367,7 +367,7 @@ class TestSingleVersionSource:
         assert "version" not in project, "a literal version in pyproject is a second source"
 
     def test_the_frontend_manifest_declares_no_version(self) -> None:
-        manifest = json.loads((_MANIFEST.parent / "package.json").read_text(encoding="utf-8"))
+        manifest = json.loads(_doc_text(_MANIFEST.parent / "package.json"))
         assert "version" not in manifest, (
             f"package.json declares version {manifest.get('version')!r}, which the wheel "
             f"does not carry: __version__ is {__version__}"
