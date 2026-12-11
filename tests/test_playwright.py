@@ -614,7 +614,26 @@ def _session_window_cls(shifts: list[list[float]]) -> float:
     current = 0.0
     window_start: float | None = None
     previous: float | None = None
-    for start, value in sorted(shifts):
+    # Validate shape before sorting: ``sorted`` compares row elements on a
+    # start-Time tie, so a hand-built row carrying a string value raised
+    # TypeError out of the sort -- before the poison arm below could
+    # return inf -- and a row of the wrong length raised on unpack.
+    # Both must poison the verdict, not crash the gate.
+    rows: list[tuple[float, float]] = []
+    for shift in shifts:
+        try:
+            start, value = shift
+        except TypeError, ValueError:
+            return math.inf
+        if (
+            isinstance(start, bool)
+            or isinstance(value, bool)
+            or not isinstance(start, (int, float))
+            or not isinstance(value, (int, float))
+        ):
+            return math.inf
+        rows.append((start, value))
+    for start, value in sorted(rows):
         # ``math.isfinite`` alone does not hold the docstring's promise:
         # it raises ``OverflowError`` on an int too large to convert to
         # float (``10**400``, reachable from a hand-built list -- the
@@ -683,6 +702,12 @@ def test_the_session_window_cls_follows_the_web_vitals_rule() -> None:
     assert _session_window_cls([[0, True]]) == math.inf
     assert _session_window_cls([[True, 0.06]]) == math.inf
     assert _session_window_cls([[10**400, 0.09]]) == math.inf
+    # A row of the wrong shape or with a non-numeric value at a tied start
+    # poisoned the verdict rather than raising out of ``sorted``/unpack:
+    # sorting compared the string against the float before validation ran.
+    assert _session_window_cls([[0, "x"], [0, 0.1]]) == math.inf
+    assert _session_window_cls([[0, 0.1, 0.2]]) == math.inf
+    assert _session_window_cls([[0]]) == math.inf
 
 
 def test_phone_load_holds_its_layout(page: Any):

@@ -711,6 +711,38 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
         ]
         assert not wrong, wrong
 
+    def test_an_invalid_depth_for_its_colour_type_refuses_the_verdict(self) -> None:
+        """RGB at 1 bit is not a PNG: only greyscale and palette pack samples.
+
+        The gate used to admit every depth for every colour type, so an
+        RGB header at bit depth 1 decoded through the packed-grey stride
+        and read a white verdict off bytes a real decoder refuses the file
+        for. The pairing, not the depth alone, is what IHDR fixes.
+        """
+        import struct
+        import zlib
+
+        def chunk(kind: bytes, body: bytes) -> bytes:
+            return (
+                struct.pack(">I", len(body))
+                + kind
+                + body
+                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+            )
+
+        ihdr = struct.pack(">IIBBBBB", 8, 8, 1, 2, 0, 0, 0)
+        blob = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(b"\x00\xff\xff\xff" * 8))
+            + chunk(b"IEND", b"")
+        )
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as fh:
+            fh.write(blob)
+            path = Path(fh.name)
+        with pytest.raises(UnreadablePngError):
+            _png_ground_uncached(path)
+
     def test_an_unreadable_capture_refuses_the_verdict(self) -> None:
         """Ground 0 is a dark ground, so an undecodable shot must not read
         as one: a truncated or non-PNG capture passed the dark caption and
@@ -847,13 +879,24 @@ def _png_ground_uncached(path: Path) -> int:
     width, height = struct.unpack(">II", data[16:24])
     bit_depth, colour_type, interlace = data[24], data[25], data[28]
     channels = channels_by_type.get(colour_type, 0)
+    # PNG fixes which bit depths each colour type may carry (IHDR): greyscale
+    # and palette pack sub-byte samples, but RGB/grey+alpha/RGBA are 8 or 16
+    # only. An invalid pairing (RGB at 1 bit reads back as a packed grey
+    # stride) spelled a ground of 255 for bytes no decoder accepts the file
+    # for, so the verdict was made off a misread rather than refused.
+    depths_by_type = {
+        0: (1, 2, 4, 8, 16),
+        2: (8, 16),
+        3: (1, 2, 4, 8),
+        4: (8, 16),
+        6: (8, 16),
+    }
     if (
         width == 0
         or height == 0
         or channels == 0
-        or bit_depth not in (1, 2, 4, 8, 16)
+        or bit_depth not in depths_by_type.get(colour_type, ())
         or interlace not in (0, 1)
-        or (colour_type == 3 and bit_depth == 16)
     ):
         raise UnreadablePngError(f"unreadable PNG {path}: verdict refused, not ground 0")
     idat = b""
