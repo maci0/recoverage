@@ -1297,12 +1297,12 @@ def _current(db_dir: Path) -> _State:
         # own and is kept only as the historical reason this pause exists.
         # What decides whether the pause still pays is a work
         # observation inside the rebuild: TestPausedGcGateReachesTheWork
-        # in tests/test_server.py asserts the collector is disabled
-        # while _rebuild runs and fails if the pause is removed, where
-        # the older after-load restore test passed with the pause
-        # deleted. A collection count over a planted large load is the
-        # stronger work-unit form; the in-pause state is the categorical
-        # form available on every machine.
+        # in tests/test_server.py asserts zero collections over a planted
+        # 60k-cell load AND that the same load collects when the collector
+        # is forced enabled inside it (the A/A control), so the gate fails
+        # if the pause is removed, dropped after entry, or the fixture
+        # stops being large enough to decide. The entry-state spy it also
+        # records names where the pause was lost; the count is the verdict.
         # Under the lock because gc.disable is process-wide, and two
         # overlapping loads restoring each other's state could leave it off.
         state = _STATE

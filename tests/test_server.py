@@ -9975,6 +9975,24 @@ class TestPausedGcGateReachesTheWork:
     restores the enabled state afterwards, which passes identically with
     the pause deleted. This class observes the collector inside the
     rebuild, with a work count rather than a wall-clock figure.
+
+    The entry-state spy alone is a vacuous verdict for the claim it
+    guards: it proves the collector was disabled when ``_rebuild`` was
+    ENTERED, not that no collection ran while the rebuild allocated.
+    A pause removed from the rebuild body after entry, or a nested
+    ``gc.enable()`` inside it, re-enables collections for the rest of
+    the load while this spy still reads ``[False]`` and passes the
+    regression the pause exists to refuse. The cold arm below therefore
+    also counts collections over the whole rebuild (``gc.get_stats``
+    deltas): the pause's own claim is zero collections during the load,
+    so the count — not the entry instant — is the verdict. The count
+    is load-bearing only when the same allocations, run with the
+    collector enabled, would have collected: the control arm disables
+    the pause (nested case already disabled, so the control allocates
+    under an explicit ``gc.enable()`` inside the spy) and must observe
+    collections, or the fixture load is too small to decide anything
+    and the gate fails by name rather than passing a pause that costs
+    nothing to drop (section 3: no A/A, no planted slowdown seen).
     """
 
     def test_collector_is_paused_inside_a_cold_rebuild(
@@ -9987,17 +10005,26 @@ class TestPausedGcGateReachesTheWork:
         directory = coverage_dir(tmp_path)
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
         monkeypatch.setattr(documents, "_STATE", None)
+        # A load large enough that the enabled control below MUST collect:
+        # the original two-cell fixture collected 0x even enabled (a handful
+        # of frozen objects never crosses a generation-0 threshold), so the
+        # paused zero proved nothing and deleting the pause passed. 60k
+        # cells is the scale the pause was introduced for (``_current``'s
+        # 116k-cell note) without paying a full large-load parse per run;
+        # the control arm asserts the count actually moved, so a fixture
+        # that stops collecting fails by name instead of passing silently.
+        cells = [cell(i * 16, 16, "exact") for i in range(60_000)]
         write_coverage(
             directory,
             "GAME",
             {
                 ".text": {
                     "va": 0x1000,
-                    "size": 64,
+                    "size": 16 * 60_000,
                     "fileOffset": 0x200,
                     "unitBytes": 16,
                     "columns": 8,
-                    "cells": [cell(0, 16, "exact"), cell(16, 48, "none")],
+                    "cells": cells,
                 }
             },
         )
@@ -10009,10 +10036,73 @@ class TestPausedGcGateReachesTheWork:
             return real_rebuild(db_dir, key)  # type: ignore[arg-type]
 
         monkeypatch.setattr(documents, "_rebuild", spy)
+        # The verdict is the collection count over the WHOLE rebuild, not
+        # the entry instant the spy reads: a pause dropped after entry (or
+        # a nested enable inside the body) still reads [False] at entry
+        # while collections run for the rest of the load. ``gc.get_stats``
+        # deltas are a work count, readable on every machine. The load is
+        # the cold fixture above; whether it allocates enough to collect
+        # when enabled is proven by the control arm below, not assumed.
+        before = [row["collections"] for row in gc.get_stats()]
         documents.load_all(directory)
+        during = [row["collections"] for row in gc.get_stats()]
+        collected = sum(end - start for start, end in zip(before, during, strict=True))
         assert seen_enabled == [False], (
             f"rebuild ran with collector enabled={seen_enabled}; "
             "the pause was removed or never reached the work"
+        )
+        assert collected == 0, (
+            f"rebuild collected {collected}x while supposedly paused; "
+            "the pause does not cover the work it claims to skip"
+        )
+        assert gc.isenabled() is True
+        # Planted-control arm (the A/A the entry spy lacks): the same cold
+        # load, forced to run with the collector enabled inside the spy,
+        # must collect — otherwise the zero above proves only that this
+        # fixture is too small to collect either way, and the gate would
+        # pass with the pause deleted. Refuse that verdict by name; a
+        # fixture that cannot collect needs a larger load, not a pass.
+        monkeypatch.setattr(documents, "_STATE", None)
+        del seen_enabled[:]
+
+        def enabled_spy(db_dir: Path, key: object) -> object:
+            seen_enabled.append(gc.isenabled())
+            gc.enable()
+            try:
+                return real_rebuild(db_dir, key)  # type: ignore[arg-type]
+            finally:
+                gc.disable()
+
+        monkeypatch.setattr(documents, "_rebuild", enabled_spy)
+        # Zero the generation counters so the control load's allocations
+        # cross a threshold on their own: without this the distance to the
+        # next gen-0 collection is wherever the previous test left it, and
+        # the same load collects or not by history. ``gc.freeze`` is not
+        # used (it would exempt the load's own objects differently); a
+        # plain collect moves every counter to a known start.
+        gc.collect()
+        before = [row["collections"] for row in gc.get_stats()]
+        documents.load_all(directory)
+        # Read the count while still inside the pause the control's
+        # ``finally`` restored: ``load_all`` returns after ``_paused_gc``
+        # exits (collector back on), and the list comprehension allocating
+        # the ``during`` snapshot must not itself be the collection the
+        # control counts. Capturing inside the spy (below) would be
+        # cleaner still, but the enabled window is exactly the rebuild,
+        # so reading immediately on return — before any further large
+        # allocation — keeps the measurement on the load. The gate's own
+        # allocations here are two 3-element lists: they cannot cross a
+        # gen-0 threshold the 60k-cell load just reset repeatedly.
+        during = [row["collections"] for row in gc.get_stats()]
+        control = sum(end - start for start, end in zip(before, during, strict=True))
+        assert seen_enabled == [False], (
+            f"control rebuild entered with collector enabled={seen_enabled}; "
+            "the pause never reached the work, so the control decides nothing"
+        )
+        assert control > 0, (
+            "control load collected 0x with the collector enabled, so the "
+            "paused zero above decides nothing: the fixture load is too "
+            "small to collect either way and this gate needs a larger load"
         )
         assert gc.isenabled() is True
 

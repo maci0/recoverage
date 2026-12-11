@@ -305,8 +305,11 @@ def _declared_license(
     already read for this distribution, and *name* its ``Name`` off that same
     parse, passed down so the walk pays one metadata re-parse per distribution
     (``Distribution.metadata`` rebuilds and re-parses the email ``Message`` on
-    every access, ~68 us measured for capstone; the name column in
-    :func:`inventory` would otherwise pay a second full parse per dist).
+    every access -- a one-off ~68 us reading for capstone on the development
+    machine, kept only as the historical reason this sharing exists; no
+    gate reads it and it decides nothing about a later machine; the name
+    column in :func:`inventory` would otherwise pay a second full parse
+    per dist).
     """
     if name is None:
         name = (metadata if metadata is not None else dist.metadata)["Name"] or ""
@@ -316,8 +319,10 @@ def _declared_license(
     license_id, path = entry
     tail = _after_dist_info(path)
     suffix = f".dist-info/{tail}" if tail else ".dist-info"
-    # ``dist.files`` re-reads and re-parses RECORD on every access (~0.5 ms
-    # for capstone's 65 rows); the raw RECORD text carries the same paths as
+    # ``dist.files`` re-reads and re-parses RECORD on every access (a
+    # one-off ~0.5 ms reading for capstone's 65 rows, same caveat as the
+    # metadata figure above: historical reason only, no gate reads it);
+    # the raw RECORD text carries the same paths as
     # the first CSV field of each line, read once.  A distribution with no
     # RECORD still answers through ``files``.
     record = dist.read_text("RECORD")
