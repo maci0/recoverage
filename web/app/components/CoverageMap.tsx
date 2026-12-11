@@ -460,6 +460,10 @@ export function CoverageMap({
       return;
     }
     ctx.clearRect(0, 0, geo.width, geo.height);
+    // The palette's slot-0 fallback, read once per paint rather than once per
+    // slot per pass: it is invariant over the fill loop below, and the `||`
+    // chain's answer is the same string whichever slot asks.
+    const slotZeroInk = state.palette[0] || "";
     for (let pass = 0; pass < 2; pass += 1) {
       ctx.globalAlpha = pass === 0 ? 1 : 0.15;
       for (let slot = 0; slot < slotCount; slot += 1) {
@@ -467,7 +471,7 @@ export function CoverageMap({
         if (bucket.length === 0) {
           continue;
         }
-        ctx.fillStyle = state.palette[slot] || state.palette[0] || "";
+        ctx.fillStyle = state.palette[slot] || slotZeroInk;
         ctx.beginPath();
         // oxlint-disable-next-line typescript/prefer-for-of -- indexed walk, like the other pack walks above: for-of allocates an iterator per bucket per paint over the placements
         for (let bi = 0; bi < bucket.length; bi += 1) {
