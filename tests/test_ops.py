@@ -784,6 +784,47 @@ class TestMetricsCountsStayInRange:
         stats = RequestStats()
         stats.finish("/x", 200.7, 1.0)  # ty: ignore[invalid-argument-type]
         assert stats.snapshot()["by_status"] == {"0xx": 1}
+        # The error arm agrees with the bucket arm: ``"200" >= 500`` raised
+        # TypeError out of finish/reclassify (the request path) even though
+        # the bucket arm already filed the value under 0xx. A non-int
+        # status files under 0xx and moves no error count, in both arms.
+        assert metrics._is_error_status(503) is True
+        assert metrics._is_error_status(200) is False
+        assert metrics._is_error_status("503") is False  # ty: ignore[invalid-argument-type]
+        assert metrics._is_error_status(503.9) is False  # ty: ignore[invalid-argument-type]
+        assert metrics._is_error_status(True) is False
+        for bad_status in ("200", True, 200.7):
+            stats = RequestStats()
+            stats.finish("/x", bad_status, 1.0)  # ty: ignore[invalid-argument-type]
+            snap = stats.snapshot()
+            assert snap["by_status"] == {"0xx": 1}, bad_status
+            assert snap["errors"] == 0, bad_status
+        stats = RequestStats()
+        stats.finish("/x", "200", 1.0)  # ty: ignore[invalid-argument-type]
+        stats.reclassify("/x", "200", 503)  # ty: ignore[invalid-argument-type]
+        assert stats.snapshot()["errors"] == 1
+        assert stats.snapshot()["by_status"] == {"5xx": 1}
+
+    def test_a_cap_past_the_exact_integer_range_reads_as_no_cap(self) -> None:
+        """A cap of ``10**30`` was spelled verbatim in ``/api/health``.
+
+        ``json.dumps`` writes it exactly, but a reader parsing numbers as
+        doubles (the SPA, any JS monitor) rounds it -- ``9007199254740993``
+        reads back as ``9007199254740992`` -- so the health block named a
+        cap the process never enforced. Past 2**53 the cap reads as 0,
+        the no-cap-configured spelling; the enforced caps (<= 65536)
+        are far below it and unaffected.
+        """
+        from recoverage.metrics import ConnectionStats
+
+        stats = ConnectionStats()
+        stats.set_limit(10**30)
+        assert stats.snapshot()["max"] == 0
+        stats.set_limit(2**53 + 1)
+        assert stats.snapshot()["max"] == 0
+        stats.set_limit(128)
+        assert stats.snapshot()["max"] == 128
+        assert stats.admit(128) is True
 
     def test_a_nan_connection_cap_admits_nothing_and_spells_no_nan(self) -> None:
         """``open >= nan`` is always False, so a NaN cap admitted without

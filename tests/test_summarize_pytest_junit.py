@@ -273,3 +273,31 @@ def test_summarizer_refuses_a_finite_time_no_clock_could_measure(
     assert result.returncode == 2, result.stdout
     assert "refused" in result.stdout
     assert "pytest: 1 tests" not in result.stdout
+
+
+@pytest.mark.parametrize("markdown", [False, True])
+def test_suite_times_sum_in_exact_hundredths(tmp_path: Path, markdown: bool) -> None:
+    """Ten 0.1s suites sum to 1.0s, and 2.675s renders as 2.68s.
+
+    As binary floats the suite sum was 0.9999999999999999 and the
+    slowest-case rendering of ``2.675`` was ``2.67`` -- the spelled
+    decimal was lost through the float parse, so the printed wall time
+    and slowest list named figures the report never carried. Times are
+    kept as integer hundredths from the parse, which is exact at the
+    report's own scale; a third fraction digit rounds half-even on the
+    exact decimal remainder.
+    """
+    suites = "".join(
+        f'<testsuite tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+        f'<testcase classname="a" name="t{i}" time="2.675"/></testsuite>'
+        for i in range(10)
+    )
+    path = _write(tmp_path, f"<testsuites>{suites}</testsuites>")
+    result = _run(path, *(["--markdown"] if markdown else []))
+    assert result.returncode == 0, result.stdout
+    if markdown:
+        assert "- wall (sum of test phases): 1.0s" in result.stdout, result.stdout
+        assert "  - 2.68s a.t9" in result.stdout, result.stdout
+    else:
+        assert "pytest: 10 tests, 0 skipped, suite 1.0s" in result.stdout, result.stdout
+        assert "    2.68s  a.t9" in result.stdout, result.stdout

@@ -19,26 +19,30 @@ clean pass: the run that produced no report is the run to look at.
 from __future__ import annotations
 
 import heapq
-import math
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 
-def _num(value: str | None) -> float:
-    """Parsed float, or nan when absent/malformed/non-finite (refused by caller).
+def _num_hundredths(value: str | None) -> int:
+    """Parsed duration in hundredths of a second, or -1 when malformed.
 
-    pytest writes plain decimal spellings, so the spelling is checked
-    (ASCII digits, one optional fraction, no sign, whitespace, separator
-    or non-ASCII digit that ``float()`` would also take): ``"1_0"``,
-    ``" 5 "`` and an Arabic-Indic run are refused rather than read as
-    10, 5 and 12, and an empty or absent attribute is nan rather than
-    the 0 ``float(value or 0)`` used to hand back. A negative duration
-    is finite, so finiteness alone passed it through as a ``-5.00s``
-    slowest case; the caller refuses it with the other malformed fields.
+    Durations are money-like quantities at this boundary: a decimal the
+    report spelled, summed and re-rendered. Summing them as binary floats
+    loses the spelled value (`0.1` ten times is `0.9999999999999999`, and
+    `2.675` formats as `2.67`), so the spelling check of the old float
+    parser is kept -- ASCII digits, one optional fraction, no sign,
+    whitespace, separator or non-ASCII digit -- and the value is then
+    read as an exact integer count of hundredths, never through a
+    ``float()``. A spelling carrying more than two fraction digits
+    rounds to the nearest hundredth, half-even on the exact decimal
+    remainder (the tie rule ``format`` applied, minus its binary error).
+    An empty or absent attribute is -1 rather than the 0 a defaulting
+    parse used to hand back; a negative duration cannot be spelled here
+    (the sign fails the digit check), so -1 covers malformed alike.
     """
     if value is None or value == "":
-        return float("nan")
+        return -1
     whole, dot, frac = value.partition(".")
     if (
         "." in frac
@@ -47,33 +51,58 @@ def _num(value: str | None) -> float:
         or (whole and not whole.isdigit())
         or (dot and frac and not frac.isdigit())
     ):
-        return float("nan")
-    try:
-        parsed = float(value)
-    except ValueError:
-        return float("nan")
-    # A digit run past float range (`"9" * 400`) parses to inf, not an
-    # exception: spell it nan so this helper's non-finite contract holds
-    # for every caller, not only the ones that re-check finiteness.
-    if not math.isfinite(parsed) or parsed > _MAX_TIME_SECONDS:
-        return float("nan")
-    return parsed
+        return -1
+    # Past the cap without ever converting an arbitrarily long digit run
+    # (``int()`` itself refuses >4300 digits): leading zeros carry no
+    # magnitude, and the cap is 8 digits, so a longer stripped run is
+    # past it by construction.
+    stripped = whole.lstrip("0")
+    if len(stripped) > 8:
+        return -1
+    hundredths = int(stripped or "0") * 100
+    if frac:
+        hundredths += int((frac + "00")[:2])
+        rest = frac[2:]
+        if rest and (
+            rest[0] > "5"
+            or (rest[0] == "5" and (any(digit != "0" for digit in rest[1:]) or hundredths % 2))
+        ):
+            hundredths += 1
+    if hundredths > _MAX_TIME_HUNDREDTHS:
+        return -1
+    return hundredths
 
 
-#: Largest suite/case time (in seconds) :func:`_num` hands back. A digit
-#: run can be finite yet hold no meaning as a duration: ``"1" + "0" * 308``
-#: is finite (just under DBL_MAX), and the renderings would format it as a
-#: 309-digit integer the document never spelled, reading as an exact
-#: figure rather than the float approximation it is. pytest writes
-#: durations its clock measured, so anything past this is a malformed
-#: report, not a slower suite.
-_MAX_TIME_SECONDS: float = 31_536_000.0  # one year; still 8 digits at 2dp
+#: Largest suite/case time in hundredths of a second (see
+#: :func:`_num_hundredths`): one year. A digit run can be finite yet hold
+#: no meaning as a duration (``"1" + "0" * 308`` is finite as a float),
+#: and pytest writes durations its clock measured, so anything past this
+#: is a malformed report, not a slower suite. Integer on purpose: the
+#: cap check is part of the exact parse, not a float comparison after it.
+_MAX_TIME_HUNDREDTHS: int = 3_153_600_000
+
+
+def _format_hundredths(hundredths: int, digits: int) -> str:
+    """A hundredths count rendered at *digits* (1 or 2) decimal places.
+
+    Only reached for a non-negative count (every malformed -1 refused
+    the report first). Two places is exact. One place rounds the last
+    hundredth half-even -- the tie rule ``format`` applied to the old
+    float total, kept so a total like 0.25s still reads "0.2s" -- on the
+    exact decimal value rather than its binary approximation.
+    """
+    if digits == 2:
+        return f"{hundredths // 100}.{hundredths % 100:02d}"
+    tenths, rem = divmod(hundredths, 10)
+    if rem > 5 or (rem == 5 and tenths % 2):
+        tenths += 1
+    return f"{tenths // 10}.{tenths % 10}"
 
 
 def _count(value: str | None) -> int:
     """Parsed int, or -1 when absent/malformed (refused by caller).
 
-    The spelling check is the same one ``_num`` makes: ``int()`` alone
+    The spelling check is the same one ``_num_hundredths`` makes: ``int()`` alone
     takes a sign, surrounding whitespace, ``_`` separators and digits
     from every Unicode Nd set, so ``"1_0"`` read as 10 tests and an
     Arabic-Indic count as its value. A negative count is also -1 here,
@@ -126,11 +155,18 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     # Each suite's spelling is judged on its own. A duration is
     # likewise never negative: ``time="-5"`` on a suite or a case is
     # malformed, not a finite -5.00s slowest entry.
-    total = 0.0
+    # Suite times accumulate in integer hundredths (see _num_hundredths):
+    # ten 0.1s suites sum to exactly 100 hundredths, not the float sum
+    # 0.9999999999999999. A malformed suite time contributes -1 below and
+    # refuses the report before any rendering reads the total.
+    total_hundredths = 0
     tests = failures = errors = skipped = 0
     malformed = False
     for suite in suites:
-        total += _num(suite.get("time"))
+        suite_hundredths = _num_hundredths(suite.get("time"))
+        if suite_hundredths < 0:
+            malformed = True
+        total_hundredths += suite_hundredths
         for attr in ("tests", "failures", "errors", "skipped"):
             value = _count(suite.get(attr))
             if value < 0:
@@ -143,8 +179,6 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
                 errors += value
             else:
                 skipped += value
-    if total < 0 or not math.isfinite(total):
-        malformed = True
     # A test reported twice (and its sibling missing) or with no name is a
     # split/crashed run whose cases cannot be told apart: counts reconcile
     # in totals while per-test times name the wrong test. Refuse it like a
@@ -155,9 +189,11 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     failures_elems = errors_elems = skipped_elems = 0
     skip_reasons: dict[str, int] = {}
     skipped_lines: list[str] = []
-    # (time, name) in document order; the slowest list is selected from
-    # this below with the same ordering a full reverse sort produced.
-    cases: list[tuple[float, str]] = []
+    # (hundredths, name) in document order; the slowest list is selected
+    # from this below with the same ordering a full reverse sort produced.
+    # Integer hundredths sort exactly: floats spelled 2.675 and 2.68
+    # would compare by their binary approximations, not their values.
+    cases: list[tuple[int, str]] = []
     case_count = 0
     for suite in suites:
         for case in suite.iter("testcase"):
@@ -171,13 +207,13 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
                 duplicates += 1
             else:
                 seen.add(identity)
-            case_time = _num(case.get("time"))
-            if not math.isfinite(case_time) or case_time < 0:
+            case_hundredths = _num_hundredths(case.get("time"))
+            if case_hundredths < 0:
                 malformed = True
             display = f"{classname or ''}.{name or ''}"
-            cases.append((case_time, display))
+            cases.append((case_hundredths, display))
             # Result elements are direct children of a testcase in pytest's
-            # JUnit spelling (the shape _num/_count and the fixtures use);
+            # JUnit spelling (the shape _num_hundredths/_count and the fixtures use);
             # counting them in one direct-children pass replaces three
             # full-subtree ``iter()`` walks per case, each re-traversing
             # every descendant the other two already visited.
@@ -233,11 +269,13 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     if markdown:
         lines = [
             "### Suite time and skips",
-            f"- wall (sum of test phases): {total:.1f}s",
+            f"- wall (sum of test phases): {_format_hundredths(total_hundredths, 1)}s",
             (f"- tests: {tests}  failures: {failures}  errors: {errors}  skipped: {skipped}"),
             "- slowest tests:",
         ]
-        lines.extend(f"  - {seconds:.2f}s {name}" for seconds, name in slowest[:5])
+        lines.extend(
+            f"  - {_format_hundredths(hundredths, 2)}s {name}" for hundredths, name in slowest[:5]
+        )
         if skip_reasons:
             lines.append("- skips by reason:")
             lines.extend(
@@ -247,8 +285,11 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
         else:
             lines.append("- skips: none")
         return lines, False
-    lines = [f"pytest: {tests} tests, {skipped} skipped, suite {total:.1f}s"]
-    lines.extend(f"  {seconds:6.2f}s  {name}" for seconds, name in slowest)
+    suite_time = _format_hundredths(total_hundredths, 1)
+    lines = [f"pytest: {tests} tests, {skipped} skipped, suite {suite_time}s"]
+    lines.extend(
+        f"  {_format_hundredths(hundredths, 2):>6}s  {name}" for hundredths, name in slowest
+    )
     lines.extend(skipped_lines)
     return lines, False
 

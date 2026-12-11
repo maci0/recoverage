@@ -96,6 +96,20 @@ RATE_DIGITS: Final = 6
 _STATUS_BUCKETS: Final = tuple(f"{digit}xx" for digit in range(10))
 
 
+def _is_error_status(status: int) -> bool:
+    """Whether *status* counts as an error, for the same out-of-shape inputs
+    :func:`status_bucket` refuses a class.
+
+    ``status >= 500`` on a ``str`` status raised ``TypeError`` out of
+    ``finish``/``reclassify`` -- the request path -- while the bucket arm
+    already spelled it ``0xx``, so the two arms disagreed about whether the
+    value was countable at all.  A non-int (or bool) status is no error:
+    it files under ``0xx`` and moves no error count, so a reclassification
+    from it to a real 5xx still delta-counts correctly.
+    """
+    return isinstance(status, int) and not isinstance(status, bool) and status >= 500
+
+
 def status_bucket(status: int) -> str:
     """The ``by_status`` key a *status* is counted under, e.g. ``"2xx"``.
 
@@ -294,7 +308,7 @@ class RequestStats:
             self._total += 1
             if finite is None:
                 self._invalid_durations += 1
-            if status >= 500:
+            if _is_error_status(status):
                 self._errors += 1
             if slow:
                 self._slow += 1
@@ -320,7 +334,7 @@ class RequestStats:
                     del self._by_route[next(iter(self._by_route))]
                 route_row = self._by_route[route] = _RouteRow()
             route_row.requests += 1
-            if status >= 500:
+            if _is_error_status(status):
                 route_row.errors += 1
             if timed and finite is not None:
                 route_row.max_ms = max(route_row.max_ms, finite)
@@ -345,7 +359,7 @@ class RequestStats:
         if from_status == to_status:
             return
         old, new = status_bucket(from_status), status_bucket(to_status)
-        delta = int(to_status >= 500) - int(from_status >= 500)
+        delta = int(_is_error_status(to_status)) - int(_is_error_status(from_status))
         with self._lock:
             # The move is only sound from a bucket the request was counted
             # in: reclassifying a status never counted (or counted twice)
@@ -792,6 +806,15 @@ AUTH = AuthStats()
 REFUSAL_WINDOW_SECONDS: Final = 60.0
 
 
+#: Largest cap a snapshot can spell exactly.  ``/api/health`` ships ``max``
+#: as a JSON number, and a JS reader parses it as a double: past 2**53 that
+#: rounds (`9007199254740993` reads back as `9007199254740992`), so the
+#: health block would name a cap the process never enforced.  The real cap
+#: is validated to ``<= 65536`` in ``config``/``devserver``; this bound only
+#: governs a direct caller spelling a cap no reader can state back.
+_MAX_EXACT_LIMIT: Final = 2**53
+
+
 def _valid_limit(limit: int) -> int:
     """A connection cap as the admission check compares it.
 
@@ -802,8 +825,17 @@ def _valid_limit(limit: int) -> int:
     validated ints in ``1..MAX_MAX_CONNECTIONS``, so an out-of-shape value
     here is a direct caller: read it as 0, the "no cap configured" spelling
     the snapshot already uses, rather than as a cap of any other shape.
+    A cap past :data:`_MAX_EXACT_LIMIT` reads as 0 for the same reason:
+    ``json.dumps`` would spell it exactly, but every JSON reader that
+    parses numbers as doubles (the SPA included) would round it, so the
+    snapshot would name a different cap than the one enforced.
     """
-    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+    if (
+        isinstance(limit, bool)
+        or not isinstance(limit, int)
+        or limit < 0
+        or limit > _MAX_EXACT_LIMIT
+    ):
         return 0
     return limit
 
