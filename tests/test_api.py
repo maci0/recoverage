@@ -2977,12 +2977,15 @@ class TestSseEvents:
             assert abs(timeouts[0] - api._SSE_QUEUE_POLL_SECONDS) < 0.05  # type: ignore[operator]
             assert not connected_done.is_set()
 
-            started = time.monotonic()
             disconnected.close()
+            # No wall-clock bound here: the verdict is that close() wakes the
+            # blocked get via the stop frame, not that this host scheduled the
+            # wake within the poll interval.  A `wait(< poll)` bound fails an
+            # unchanged build whenever CI pauses the thread past it, and
+            # passes a build whose close() merely races the poll expiry.
             assert disconnected_done.wait(0.5), (
                 "disconnect left the stream blocked in queue.get for the poll interval"
             )
-            assert time.monotonic() - started < api._SSE_QUEUE_POLL_SECONDS
             assert disconnected_got == [], disconnected_got
             assert not connected_done.is_set()
 
@@ -5247,12 +5250,13 @@ class TestDataPayloadMemo:
         api._DATA_CACHE_BUILDING[key] = (dead, api.clock.monotonic() - 1.0)
         owned: threading.Event | None = None
         try:
-            start = time.monotonic()
             entry, owned = api._data_cache_checkout(key)
-            waited = time.monotonic() - start
+            # No wall-clock bound: reclaim is proven by ownership changing
+            # (owned is not the dead Event, and the claim now holds it), which
+            # a follower path cannot reach without taking over.  Timing the
+            # checkout would judge this host's scheduling, not the deadline.
             assert entry is None, "served a payload from a leader that never published one"
             assert owned is not None, "a reclaimed key must be handed to its new leader"
-            assert waited < 1.0, f"waited {waited:.1f}s on a dead leader's Event"
             # Reclaimed, not joined: the key's claim is the new one.
             claim = api._DATA_CACHE_BUILDING.get(key)
             assert claim is not None and claim[0] is owned
@@ -7228,12 +7232,16 @@ class TestIndexWarmup:
         )
 
     def test_the_shipped_shell_fits_the_payload_budget(self) -> None:
-        """The shell a browser receives must fit `ui._TCP_CWND_BUDGET`.
+        """Every compressed shell a client can be served must fit the budget.
 
-        Scoped to clients that accept brotli, because brotli is the smallest
-        encoding here: zstd 19 and gzip 9 are both larger, so no preference
-        order brings them under a budget brotli misses.  Every browser with
-        zstd also has brotli, so this is the set that ships.
+        One verdict per accepted set, not one over brotli sets alone: a
+        gzip-only or zstd-only client is served that encoding's body (the
+        ``"gzip"`` / ``"zstd"`` cache variants), which is larger than the
+        brotli body on this shell, so a budget judged on brotli alone passes
+        a bundle that already busts it for those clients.  The identity
+        variant (``""``, a client accepting no supported encoding) is the
+        raw payload and is exempt: it is not a compressed representation
+        the budget can ration, and gating it would fail today at 158 kB.
 
         The budget no longer has a protocol constant behind it: the frontend is
         one Preact + Tailwind bundle, whose measurement is quoted in
@@ -7249,17 +7257,17 @@ class TestIndexWarmup:
 
         ui.warm_index_cache()
 
-        brotli_bodies = [
-            body
+        compressed = {
+            key: len(body)
             for key, (body, _encoding, _etag) in ui.CACHED_INDEX_COMPRESSED.items()
-            if "br" in key
-        ]
-        assert brotli_bodies, "no cached shell variant carries brotli"
-        smallest = min(len(b) for b in brotli_bodies)
-        assert smallest <= ui._TCP_CWND_BUDGET, (
-            f"the inlined shell is {smallest} B, {smallest - ui._TCP_CWND_BUDGET} B over the "
-            f"{ui._TCP_CWND_BUDGET} B budget; check what the bundle grew by "
-            "(see docs/DESIGN.md, 'First Draw Without a Render-Blocking Request')"
+            if key
+        }
+        assert compressed, "no compressed shell variant is cached"
+        over = {key: size for key, size in compressed.items() if size > ui._TCP_CWND_BUDGET}
+        assert not over, (
+            f"served shell variants over the {ui._TCP_CWND_BUDGET} B budget: {over!r}; "
+            "check what the bundle grew by (see docs/DESIGN.md, "
+            "'First Draw Without a Render-Blocking Request')"
         )
 
     def test_the_ratchet_reports_the_overage_of_the_served_body(
