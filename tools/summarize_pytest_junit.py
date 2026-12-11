@@ -18,6 +18,7 @@ clean pass: the run that produced no report is the run to look at.
 
 from __future__ import annotations
 
+import heapq
 import math
 import sys
 import xml.etree.ElementTree as ET
@@ -102,49 +103,92 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
     if not suites:
         return _refusal(path, "no testsuite element; fewer results than cases claimed"), True
-    raw_cases = [case for suite in suites for case in suite.iter("testcase")]
-    total = sum(_num(suite.get("time")) for suite in suites)
-    tests = sum(_count(suite.get("tests")) for suite in suites)
-    failures = sum(_count(suite.get("failures")) for suite in suites)
-    errors = sum(_count(suite.get("errors")) for suite in suites)
-    skipped = sum(_count(suite.get("skipped")) for suite in suites)
-    # A test reported twice (and its sibling missing) or with no name is a
-    # split/crashed run whose cases cannot be told apart: counts reconcile
-    # in totals while per-test times name the wrong test. Refuse it like a
-    # truncated report rather than summing a shorter, duplicated suite.
-    identities = [(case.get("classname"), case.get("name")) for case in raw_cases]
-    if any(not classname or not name for classname, name in identities):
-        return _refusal(path, "a testcase carries no classname or name"), True
-    if len(set(identities)) != len(identities):
-        return _refusal(
-            path,
-            f"{len(identities) - len(set(identities))} duplicate testcase(s); "
-            "a case reported twice cannot stand in for the case it displaced",
-        ), True
+    # One walk over the cases collects every fact the verdict and the
+    # rendering read, instead of re-walking the tree per fact (identity,
+    # duration, element counts, skip reasons, slowest list). The refusal
+    # precedence is unchanged: nameless, then duplicate, then malformed,
+    # then declared-count, then element-count, then the zero-test report.
     # A malformed count contributes one -1; checking the sums for a
     # negative total let a second suite's count cancel it back to the
     # declared total (``tests="x"`` beside ``tests="3"`` read as 2).
     # Each suite's spelling is judged on its own. A duration is
     # likewise never negative: ``time="-5"`` on a suite or a case is
     # malformed, not a finite -5.00s slowest entry.
-    if (
-        any(
-            _count(suite.get(name)) < 0
-            for suite in suites
-            for name in ("tests", "failures", "errors", "skipped")
-        )
-        or total < 0
-        or not math.isfinite(total)
-        or any(
-            not math.isfinite(case_time) or case_time < 0
-            for case_time in (_num(case.get("time")) for case in raw_cases)
-        )
-    ):
-        return _refusal(path, "malformed or non-finite numeric field"), True
-    if tests != len(raw_cases):
+    total = 0.0
+    tests = failures = errors = skipped = 0
+    malformed = False
+    for suite in suites:
+        total += _num(suite.get("time"))
+        for attr in ("tests", "failures", "errors", "skipped"):
+            value = _count(suite.get(attr))
+            if value < 0:
+                malformed = True
+            elif attr == "tests":
+                tests += value
+            elif attr == "failures":
+                failures += value
+            elif attr == "errors":
+                errors += value
+            else:
+                skipped += value
+    if total < 0 or not math.isfinite(total):
+        malformed = True
+    # A test reported twice (and its sibling missing) or with no name is a
+    # split/crashed run whose cases cannot be told apart: counts reconcile
+    # in totals while per-test times name the wrong test. Refuse it like a
+    # truncated report rather than summing a shorter, duplicated suite.
+    nameless = False
+    duplicates = 0
+    seen: set[tuple[str | None, str | None]] = set()
+    failures_elems = errors_elems = skipped_elems = 0
+    skip_reasons: dict[str, int] = {}
+    skipped_lines: list[str] = []
+    # (time, name) in document order; the slowest list is selected from
+    # this below with the same ordering a full reverse sort produced.
+    cases: list[tuple[float, str]] = []
+    case_count = 0
+    for suite in suites:
+        for case in suite.iter("testcase"):
+            case_count += 1
+            classname = case.get("classname")
+            name = case.get("name")
+            if not classname or not name:
+                nameless = True
+            identity = (classname, name)
+            if identity in seen:
+                duplicates += 1
+            else:
+                seen.add(identity)
+            case_time = _num(case.get("time"))
+            if not math.isfinite(case_time) or case_time < 0:
+                malformed = True
+            cases.append((case_time, f"{classname or ''}.{name or ''}"))
+            for _child in case.iter("failure"):
+                failures_elems += 1
+            for _child in case.iter("error"):
+                errors_elems += 1
+            for node in case.iter("skipped"):
+                skipped_elems += 1
+                reason = (node.get("message") or "(no reason)").strip()
+                skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+                skipped_lines.append(
+                    f"  skipped: {classname or ''}.{name or ''}: "
+                    f"{node.get('message') or '(no reason recorded)'}"
+                )
+    if nameless:
+        return _refusal(path, "a testcase carries no classname or name"), True
+    if duplicates:
         return _refusal(
             path,
-            f"{tests} tests declared but {len(raw_cases)} testcase elements present",
+            f"{duplicates} duplicate testcase(s); "
+            "a case reported twice cannot stand in for the case it displaced",
+        ), True
+    if malformed:
+        return _refusal(path, "malformed or non-finite numeric field"), True
+    if tests != case_count:
+        return _refusal(
+            path,
+            f"{tests} tests declared but {case_count} testcase elements present",
         ), True
     # The declared failure/error/skip counts must also match the result
     # elements, or a report claiming e.g. 5 skipped with 1 <skipped/>
@@ -152,9 +196,6 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     # all three: a crash-truncated or hand-edited report that drops
     # result elements while keeping case elements is refused here
     # rather than read as a smaller clean run.
-    failures_elems = sum(len(list(case.iter("failure"))) for case in raw_cases)
-    errors_elems = sum(len(list(case.iter("error"))) for case in raw_cases)
-    skipped_elems = sum(len(list(case.iter("skipped"))) for case in raw_cases)
     if (failures, errors, skipped) != (failures_elems, errors_elems, skipped_elems):
         return _refusal(
             path,
@@ -166,20 +207,11 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
         # Count reconciliation above passed trivially (0 == 0); an empty
         # report decides nothing and must not read as a clean suite.
         return _refusal(path, "declares 0 tests; an empty report is not a passing suite"), True
-    cases = [
-        (
-            _num(case.get("time")),
-            f"{case.get('classname', '')}.{case.get('name', '')}",
-        )
-        for case in raw_cases
-    ]
-    cases.sort(reverse=True)
-    skip_reasons: dict[str, int] = {}
-    for suite in suites:
-        for case in suite.iter("testcase"):
-            for node in case.iter("skipped"):
-                reason = (node.get("message") or "(no reason)").strip()
-                skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+    # Only the slowest ten rows are ever rendered (five in markdown), so
+    # select them rather than sorting every case. ``nlargest`` is the
+    # documented equivalent of ``sorted(cases, reverse=True)[:10]`` on
+    # the (time, name) tuples, tie order included.
+    slowest = heapq.nlargest(10, cases)
     if markdown:
         lines = [
             "### Suite time and skips",
@@ -187,7 +219,7 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
             (f"- tests: {tests}  failures: {failures}  errors: {errors}  skipped: {skipped}"),
             "- slowest tests:",
         ]
-        lines.extend(f"  - {seconds:.2f}s {name}" for seconds, name in cases[:5])
+        lines.extend(f"  - {seconds:.2f}s {name}" for seconds, name in slowest[:5])
         if skip_reasons:
             lines.append("- skips by reason:")
             lines.extend(
@@ -198,14 +230,8 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
             lines.append("- skips: none")
         return lines, False
     lines = [f"pytest: {tests} tests, {skipped} skipped, suite {total:.1f}s"]
-    lines.extend(f"  {seconds:6.2f}s  {name}" for seconds, name in cases[:10])
-    for suite in suites:
-        for case in suite.iter("testcase"):
-            for node in case.iter("skipped"):
-                message = node.get("message") or "(no reason recorded)"
-                lines.append(
-                    f"  skipped: {case.get('classname', '')}.{case.get('name', '')}: {message}"
-                )
+    lines.extend(f"  {seconds:6.2f}s  {name}" for seconds, name in slowest)
+    lines.extend(skipped_lines)
     return lines, False
 
 
