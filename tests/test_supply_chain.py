@@ -2754,6 +2754,7 @@ class TestBrowserSpdxExport:
         version this build never shipped.
         """
         module = _js_inventory_module()
+        assert module.SHIPPED, "the shipped inventory is empty, so the version gate checks nothing"
         document = module.spdx_document(module.resolve())
         packages = {pkg["name"]: pkg for pkg in document["packages"]}
         assert set(packages) == {entry.package for entry in module.SHIPPED}
@@ -2779,6 +2780,7 @@ class TestBrowserSpdxExport:
     def test_every_package_carries_the_digest_bun_lock_pinned(self) -> None:
         """The tarball digest, in the hex spelling a checksum field takes."""
         module = _js_inventory_module()
+        assert module.SHIPPED, "the shipped inventory is empty, so the digest gate checks nothing"
         document = module.spdx_document(module.resolve())
         for entry, spec, digest in module.resolve():
             package = next(pkg for pkg in document["packages"] if pkg["name"] == entry.package)
@@ -2802,6 +2804,7 @@ class TestBrowserSpdxExport:
         ships, so the two cannot name different licenses for one package.
         """
         module = _js_inventory_module()
+        assert module.SHIPPED, "the shipped inventory is empty, so the grant gate checks nothing"
         document = module.spdx_document(module.resolve())
         notice = (_ROOT / "NOTICE").read_text(encoding="utf-8")
         # The grant has to be in the package's OWN NOTICE entry, which
@@ -3339,6 +3342,7 @@ class TestPythonDependencyLicenses:
         assert recorded, (
             "the table is empty, so the packages without a METADATA license are unchecked"
         )
+        checked = 0
         for name, (license_id, path) in recorded.items():
             assert license_id in module._ALLOWED, (
                 f"{name} records {license_id}, which is not on the allowlist"
@@ -3347,11 +3351,16 @@ class TestPythonDependencyLicenses:
                 dist = importlib.metadata.distribution(name)
             except importlib.metadata.PackageNotFoundError:
                 continue
+            checked += 1
             tails = {module._after_dist_info(str(f)) for f in dist.files or ()}
             assert module._after_dist_info(path) in tails, (
                 f"{name} no longer ships {path}; the license it is under has to be re-read "
                 f"from the file it now does ship"
             )
+        assert checked, (
+            "no recorded distribution is installed, so the LICENSE-file gate checked "
+            "nothing; install the resolved tree (`make setup`) and re-run"
+        )
 
     def test_the_gate_is_reachable_without_ci(self) -> None:
         """The inventory is a local command, not something only a job can run.
