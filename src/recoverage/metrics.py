@@ -157,15 +157,24 @@ def _finite_duration(duration_ms: float) -> float | None:
     # hook down with it; both are the same inconclusive read, so both file
     # as ``None``. A surviving int is read as the float every downstream
     # figure (mean, quantiles, ``round``) converts it to anyway.
-    if isinstance(duration_ms, bool) or not isinstance(duration_ms, (int, float)):
+    # The float arm runs first: every real caller passes a
+    # ``clock.monotonic()`` difference (a float, possibly a subclass),
+    # so the common per-request path takes one ``isinstance`` and no
+    # ``float()`` copy or tuple build. ``NaN >= 0.0`` is False, so the
+    # sign test alone refuses it beside ``inf`` via ``isfinite``; a
+    # float subclass returns itself, exactly as the old ``float()``
+    # arm returned a plain float of equal value.
+    if isinstance(duration_ms, float):
+        return duration_ms if duration_ms >= 0.0 and math.isfinite(duration_ms) else None
+    if isinstance(duration_ms, bool) or not isinstance(duration_ms, int):
         return None
     try:
         value = float(duration_ms)
     except OverflowError:
         return None
-    if not math.isfinite(value) or value < 0:
-        return None
-    return value
+    # ``float(int)`` raises on overflow rather than returning ``inf``,
+    # so a surviving value is finite by construction.
+    return value if value >= 0.0 else None
 
 
 def _quantile(samples: deque[float], fraction: float) -> float:
