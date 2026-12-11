@@ -4070,6 +4070,14 @@ _SNAPSHOT_INDEX_MAX = 2 * len(_SNAPSHOT_INDEX_KINDS)
 #: forever: the nested call sees its own id and builds inline instead, and
 #: the outer publish then keeps the first result.
 _SNAPSHOT_INDEX_BUILDING: dict[tuple[int, str], tuple[int, threading.Event]] = {}
+#: How long a follower waits for the builder's event before reclaiming a
+#: claim whose owner never set it (killed between claiming and publishing,
+#: so no ``finally`` will ever release it).  Bounded on the clock seam like
+#: ``api._DATA_CACHE_BUILD_WAIT_SECONDS``: an unbounded ``event.wait()``
+#: parked every follower of a dead builder forever, and every later
+#: request for the same (snapshot, kind) joined that park.
+_SNAPSHOT_INDEX_BUILD_WAIT_SECONDS = 30.0
+_SNAPSHOT_INDEX_BUILD_WAIT_SLICE_SECONDS = 0.05
 
 
 def _snapshot_index[IndexT](
@@ -4105,7 +4113,21 @@ def _snapshot_index[IndexT](
                 event = claim[1]
                 owner = False
         if not owner:
-            event.wait()
+            # Bounded on the clock seam, like api's /data follower: a builder
+            # killed between claiming and publishing never sets the event and
+            # no finally will ever wake this follower, so an unbounded wait
+            # parked every later request for this key forever.  On expiry
+            # reclaim only if the claim still names the dead event; a newer
+            # claim belongs to a live builder and is left alone (the loop
+            # re-reads it and follows that one instead).
+            deadline = clock.monotonic() + _SNAPSHOT_INDEX_BUILD_WAIT_SECONDS
+            if not clock.wait_event(
+                event, deadline, _SNAPSHOT_INDEX_BUILD_WAIT_SLICE_SECONDS
+            ):
+                with _SNAPSHOT_INDEX_LOCK:
+                    current = _SNAPSHOT_INDEX_BUILDING.get(key)
+                    if current is not None and current[1] is event:
+                        del _SNAPSHOT_INDEX_BUILDING[key]
             continue
         try:
             index = build()
