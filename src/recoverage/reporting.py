@@ -560,18 +560,20 @@ def _threshold_text(threshold: Fraction) -> tuple[str, int | None]:
     numerator = abs(threshold.numerator)
     denominator = threshold.denominator
     places = 0
-    while (10**places) % denominator != 0:
+    power = 1
+    while power % denominator != 0:
         places += 1
         if places > 20:
             # Finer than any typed threshold (a subnormal float's exact
             # decimal runs to 324 places): the 2dp spelling is the honest
             # precision left, and a verdict at that distance decides on
             # figures indistinguishable at the precision anyone quotes.
-            cents = (threshold * 100).numerator // (threshold * 100).denominator
+            cents = scaled.numerator // scaled.denominator
             sign = "-" if cents < 0 else ""
             cents = abs(cents)
             return f"{sign}{cents // 100}.{cents % 100:02d}", 2
-    digits = str(numerator * (10**places // denominator)).rjust(places + 1, "0")
+        power *= 10
+    digits = str(numerator * (power // denominator)).rjust(places + 1, "0")
     whole, fraction = digits[:-places], digits[-places:].rstrip("0")
     if not fraction:
         return f"{sign}{whole}.00", 2
