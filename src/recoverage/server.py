@@ -2777,7 +2777,15 @@ def load_dll(target: str) -> bytes | None:
             target,
         )
     try:
-        file_size = dll_path.stat().st_size
+        # The stamp above already statted this path (``_binary_stamp_at``);
+        # reuse its size when it read one — the same (mtime, size, ino,
+        # ctime) tuple that keys the memo answers the cap question too, so a
+        # cache-hit-miss load pays one stat, not two.  A None stamp (no stat
+        # succeeded) still stats here and still gets the OSError arm below.
+        # The bounded read that follows is the actual guard against a file
+        # that grown between the stamp and the open, so reusing the stamp's
+        # size cannot admit more than the cap allows.
+        file_size = stamp[1] if stamp is not None else dll_path.stat().st_size
         if file_size > _MAX_DLL_SIZE:
             return _cache_dll_unavailable(
                 target,
@@ -4525,7 +4533,6 @@ def set_auth_cookie() -> None:
     # stop the cookie from ever being stored, so it is a property of the
     # request, not a fixed spelling.
     secure = "; Secure" if request_is_https() else ""
-    auth_token = _security_snapshot()[2]
     try:
         response.set_header(
             "Set-Cookie",

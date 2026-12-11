@@ -87,16 +87,6 @@ def _manifest_project() -> dict[str, object]:
     return dict(project)
 
 
-@functools.cache
-def _released_versions() -> tuple[str, ...]:
-    """Changelog section versions, newest first, excluding Unreleased."""
-    return tuple(
-        m["version"]
-        for m in _SECTION_RE.finditer(_CHANGELOG.read_text(encoding="utf-8"))
-        if m["version"] != "Unreleased"
-    )
-
-
 # The changelog is read by ~25 tests and parsed (sections, groups) by most of
 # them; the file is ~258 KB, so each uncached read+scan was a few ms of pure
 # repetition and the suite paid it dozens of times. Nothing in this process
@@ -105,6 +95,19 @@ def _released_versions() -> tuple[str, ...]:
 @functools.cache
 def _changelog() -> str:
     return _CHANGELOG.read_text(encoding="utf-8")
+
+
+@functools.cache
+def _released_versions() -> tuple[str, ...]:
+    """Changelog section versions, newest first, excluding Unreleased.
+
+    Derived from :func:`_release_sections` so the run pays one regex scan of
+    the changelog, not two: the section parse already enumerates every
+    shipped heading in order, and re-scanning the 258 KB text for the same
+    headings was a second pass whose only product was the versions the
+    first pass had just built.
+    """
+    return tuple(version for version, _body in _release_sections())
 
 
 @functools.cache

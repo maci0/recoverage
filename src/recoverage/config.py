@@ -97,12 +97,20 @@ def json_depth_exceeds(raw: bytes) -> bool:
     """
     depth = 0
     for match in _JSON_STRING_RE.finditer(raw):
-        token = match.group()
-        if token in {b"{", b"["}:
+        # The token's first byte says which arm it is: ``"`` opens a string
+        # (skipped whole by the regex), ``{``/``[`` open, ``}``/``]`` close.
+        # Reading it at the match offset avoids materialising the matched
+        # bytes for every string token (the common token in a body) only to
+        # compare the whole slice against two one-byte sets.  A token is
+        # never empty, so the offset always names its first byte.
+        first = raw[match.start()]
+        if first == 34:  # "
+            continue
+        if first == 123 or first == 91:  # { [
             depth += 1
             if depth > MAX_JSON_DEPTH:
                 return True
-        elif (token in {b"}", b"]"}) and depth:
+        elif depth:
             depth -= 1
     return False
 
