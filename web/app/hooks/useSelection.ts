@@ -267,14 +267,23 @@ export function useSelection({
      * standing slice is the PREVIOUS selection's, at the previous buffer —
      * and a download landing in that window otherwise re-slices the old
      * range and paints it under the new block's address. */
-    epoch: object;
+    epoch: { cellKey: string; generation: number };
   } | null>(null);
   // The epoch the current fetch-effect run records under, held so the bytes
   // effect below can tell a slice recorded for the current selection from
   // the previous selection's slice still standing in the window before the
   // current run's first await resolves. Set at the top of that effect,
   // which runs before the bytes effect in the same commit.
-  const currentEpoch = useRef<object | null>(null);
+  const currentEpoch = useRef<{ cellKey: string; generation: number } | null>(null);
+  // Monotonic generation backing every epoch stamp. The null-selection
+  // arms of the fetch effect mint a fresh stamp with no cleanup/abort to
+  // retire the previous run, so a prior run's fetch can still resolve
+  // after them and stamp `byteSlice` under the new stamp -- the check
+  // then reads as current and paints the previous block's bytes under
+  // the new selection. A generation counter makes every stamp distinct
+  // and incomparable across runs, so a stale continuation is
+  // recognisable even when no cleanup ran.
+  const epochGeneration = useRef(0);
   const row = sections[section];
   const cells = row?.cells;
 
@@ -282,7 +291,11 @@ export function useSelection({
     // This run's stamp, published before any await so the bytes effect in
     // this same commit already knows the standing slice belongs to the
     // previous selection and must not be re-sliced onto this one.
-    currentEpoch.current = { cellIndex, section, target };
+    epochGeneration.current += 1;
+    currentEpoch.current = {
+      cellKey: `${target}\u0000${section}\u0000${cellIndex === null ? "" : cellIndex}`,
+      generation: epochGeneration.current,
+    };
     if (cellIndex === null || row === undefined || cells === undefined) {
       setPanes(IDLE);
       setByteSlice((current) => (current === null ? current : null));
@@ -297,7 +310,13 @@ export function useSelection({
     const control = new AbortController();
     const { signal } = control;
     const epoch = currentEpoch.current;
-    const isCurrentSelection = (): boolean => epoch !== null && !signal.aborted;
+    // Aborted only by this run's cleanup. When a later run replaced the
+    // selection without running this cleanup (the null arms above, and
+    // the undefined-cell arm), `signal` stays un-aborted, so the
+    // generation comparison against the live stamp is the guard that
+    // keeps a stale continuation from recording under the new epoch.
+    const isCurrentSelection = (): boolean =>
+      epoch !== null && !signal.aborted && currentEpoch.current === epoch;
     const firstFn = cell.functions?.[0] ?? null;
     const sectionBase = row.va ?? 0;
     const sectionOffset = row.fileOffset;
@@ -370,7 +389,7 @@ export function useSelection({
         // the placeholder (the catch below would only have replaced the
         // loading line with it).
         if (row.va === null) {
-          if (!signal.aborted) {
+          if (isCurrentSelection()) {
             setPanes((current) => ({ ...current, asm: MSG.ASM_PLACEHOLDER }));
           }
           return;
@@ -386,12 +405,12 @@ export function useSelection({
             Number.isInteger(size) && size > 0
               ? await fetchAsm(target, hex(base, 8), size, section, signal)
               : MSG.ASM_PLACEHOLDER;
-          if (!signal.aborted) {
+          if (isCurrentSelection()) {
             setPanes((current) => ({ ...current, asm }));
           }
           // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the pane falls back to its placeholder and says so on the console
         } catch (error: unknown) {
-          if (!signal.aborted) {
+          if (isCurrentSelection()) {
             // oxlint-disable-next-line eslint/no-console -- a pane that never resolves is worth a console trace
             console.warn("recoverage: assembly fetch failed", error);
             setPanes((current) => ({ ...current, asm: MSG.ASM_PLACEHOLDER }));
@@ -413,7 +432,7 @@ export function useSelection({
 
       try {
         const detail = await fetchFunction(target, firstFn, signal);
-        if (signal.aborted) {
+        if (!isCurrentSelection()) {
           return;
         }
         if (global) {
@@ -473,7 +492,7 @@ export function useSelection({
               )
             : Promise.resolve(MSG.ASM_PLACEHOLDER);
         const source = await fetchTextSafe(sourceUrl, signal);
-        if (signal.aborted) {
+        if (!isCurrentSelection()) {
           return;
         }
         const bytes = bytesPane(dll.buffer, detail.fileOffset ?? null, size, toVa(address));
@@ -486,19 +505,21 @@ export function useSelection({
           ...bytes,
         });
         const text = await asm;
-        if (!signal.aborted) {
+        if (isCurrentSelection()) {
           setPanes((current) => ({ ...current, asm: text }));
         }
         // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- a failed selection renders as the error text the panes show, not a swallow
       } catch (error: unknown) {
-        if (signal.aborted) {
+        if (!isCurrentSelection()) {
           return;
         }
         // A failed fetch decides no slice: record that under this epoch (a
         // null-base slice, which the bytes effect never re-slices) rather
         // than leaving the previous selection's slice standing for a late
         // download to re-slice under this selection's address.
-        setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, epoch });
+        if (currentEpoch.current === epoch) {
+          setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, epoch });
+        }
         setPanes({
           fn: null,
           fnKey: firstFn,

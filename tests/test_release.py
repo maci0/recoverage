@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import collections
+import copy
 import functools
 import json
 import re
@@ -86,16 +87,24 @@ _UPGRADE_HEADING_RE = re.compile(r"^## \[([^\]]+)\]$", re.MULTILINE)
 
 
 @functools.cache
+def _manifest_project_cached() -> dict[str, object]:
+    project = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]
+    assert isinstance(project, dict)
+    return project
+
+
 def _manifest_project() -> dict[str, object]:
     """Parsed `[project]` of pyproject.toml, read once for the whole run.
 
     Four gates re-parsed the full manifest (read + TOML decode) each; the
     file is constant within a test run (same reason as :func:`_changelog`).
-    A shallow copy is returned so a caller cannot drop a key from the cache.
+    A deep copy is returned so a caller cannot drop a key from the cache
+    -- the shallow `dict(project)` it used to leave the nested `dependencies`
+    / `classifiers` lists shared, so one gate mutating a list poisoned the
+    verdict of every later gate in the same run (and, under a parallel test
+    runner, every other thread sharing this cache).
     """
-    project = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]
-    assert isinstance(project, dict)
-    return dict(project)
+    return copy.deepcopy(_manifest_project_cached())
 
 
 # The changelog is read by ~25 tests and parsed (sections, groups) by most of

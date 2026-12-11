@@ -64,6 +64,14 @@ export function useLiveReload({
   onDbUpdatedRef.current = onDbUpdated;
   const onNoticeRef = useRef(onNotice);
   onNoticeRef.current = onNotice;
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  const onFailureRef = useRef(onFailure);
+  onFailureRef.current = onFailure;
+  // The terminal regen callbacks are read through the refs above at fire
+  // time, not captured at click time: the continuation outlives the click
+  // that minted it, and the shell may re-mint `onDone`/`onFailure` while
+  // the minutes-long POST is still in flight.
 
   useEffect(() => {
     if (!enabled) {
@@ -119,8 +127,8 @@ export function useLiveReload({
     const now = performance.now();
     const since = lastRegen.current === null ? Number.POSITIVE_INFINITY : now - lastRegen.current;
     if (since < REGEN_COOLDOWN_MS) {
-      onNotice(MSG.REGEN_USING_CACHE(Math.ceil((REGEN_COOLDOWN_MS - since) / 1000)));
-      onDbUpdated();
+      onNoticeRef.current(MSG.REGEN_USING_CACHE(Math.ceil((REGEN_COOLDOWN_MS - since) / 1000)));
+      onDbUpdatedRef.current();
       return;
     }
     lastRegen.current = now;
@@ -129,7 +137,7 @@ export function useLiveReload({
     // still-uncommitted state value.
     busyRef.current = true;
     setBusy(true);
-    onNotice(MSG.REGEN_IN_PROGRESS);
+    onNoticeRef.current(MSG.REGEN_IN_PROGRESS);
     // One key per action, minted here and not inside postRegen: the key is what
     // tells the server a re-send is the same regenerate rather than a second
     // one, so it has to outlive the request it is attached to.
@@ -145,7 +153,7 @@ export function useLiveReload({
         // reached a run already under way is neither: the line stays as it is
         // and the documents land when that run writes them.
         if (ok) {
-          onDone(MSG.REGEN_DONE);
+          onDoneRef.current(MSG.REGEN_DONE);
         } else if (inProgress) {
           // The run this key named is still going: a re-send that reached the
           // run its own first send started. Neither a success nor a refusal,
@@ -155,23 +163,23 @@ export function useLiveReload({
           // The documents land on their own and `db-updated` refreshes the
           // map, so the line says that instead of holding a claim nothing
           // will ever complete.
-          onNotice(MSG.REGEN_ALREADY_RUNNING);
+          onNoticeRef.current(MSG.REGEN_ALREADY_RUNNING);
         } else {
           // A refusal carries the server's own words and the request id, so
           // the reader is left with something an operator can look up rather
           // than one line covering every way this can fail.
-          (onFailure ?? onNotice)(reason ?? MSG.REGEN_UNAVAILABLE);
+          (onFailureRef.current ?? onNoticeRef.current)(reason ?? MSG.REGEN_UNAVAILABLE);
         }
         // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- a failed regen is reported to the reader as REGEN_UNAVAILABLE, and the refresh still runs
       } catch {
-        (onFailure ?? onNotice)(MSG.REGEN_UNAVAILABLE);
+        (onFailureRef.current ?? onNoticeRef.current)(MSG.REGEN_UNAVAILABLE);
       } finally {
         busyRef.current = false;
         setBusy(false);
-        onDbUpdated();
+        onDbUpdatedRef.current();
       }
     })();
-  }, [onDbUpdated, onDone, onFailure, onNotice]);
+  }, []);
 
   return { reload, busy };
 }
