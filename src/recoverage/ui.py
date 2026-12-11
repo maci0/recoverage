@@ -96,7 +96,20 @@ def _index_etag(payload: bytes, encoding: str) -> str:
     compressed as brotli and as zstd is two bodies, and a strong validator must
     not match across them.
     """
-    return _safe_etag("index", encoding, hashlib.sha256(payload).hexdigest())
+    return _index_etag_for_digest(hashlib.sha256(payload).hexdigest(), encoding)
+
+
+def _index_etag_for_digest(payload_digest: str, encoding: str) -> str:
+    """One index variant's ETag from the shell digest, computed once per shell.
+
+    A build names up to eight variants (identity plus seven ordered
+    combinations), each a ``_safe_etag`` over the same digest: hashing the
+    163439-byte shell once per variant re-read that many bytes eight times
+    per cold build for one digest.  The digest is the whole input the
+    per-variant join reads, so hoisting it verbatim leaves every variant's
+    ETag byte-identical.
+    """
+    return _safe_etag("index", encoding, payload_digest)
 
 
 def _read_index_payload() -> bytes:
@@ -300,9 +313,11 @@ def warm_index_cache() -> None:
             # the package, and the one every warm-up used to run four times over —
             # runs once.
             variants: dict[str, _Variant] = {}
+            payload_digest = hashlib.sha256(payload).hexdigest()
             for key in keys:
                 body, encoding = select_static_variant(bodies, key, payload)
-                variants[key] = _Variant(body, encoding, _index_etag(payload, encoding))
+                etag = _index_etag_for_digest(payload_digest, encoding)
+                variants[key] = _Variant(body, encoding, etag)
             CACHED_INDEX_PAYLOAD = payload
             for key, variant in variants.items():
                 CACHED_INDEX_COMPRESSED.setdefault(key, variant)

@@ -496,6 +496,7 @@ def _disassemble_slice(
     size: int,
     file_offset: int,
     target_data: bytes,
+    loaded: _LoadedData | None = None,
 ) -> str:
     """Decode *size* bytes of *target_data* at *va*; the uncached body of the memo.
 
@@ -535,7 +536,13 @@ def _disassemble_slice(
     if len(code_bytes) < size:
         return ""
 
-    md = get_capstone_md(_target_width_bits(target_data))
+    # *loaded* carries the width read off these very bytes when the wrapper
+    # was filed (see :class:`_LoadedData`); a raw-bytes caller (the test
+    # seam) resolves it here.  Same value either way: the wrapper's width is
+    # that resolution, taken once.
+    md = get_capstone_md(
+        loaded.width_bits if loaded is not None else _target_width_bits(target_data)
+    )
     # One line per instruction, spelled exactly as `hex_addr(address)` spells
     # it: capstone's `address` is an unsigned 64-bit value, and for every such
     # value `f"0x{address:08x}"` is the helper's own fast arm (``address`` is
@@ -581,10 +588,18 @@ class _LoadedData:
     as the ``bytes`` argument did.
     """
 
-    __slots__ = ("data",)
+    __slots__ = ("data", "width_bits")
 
     def __init__(self, data: bytes) -> None:
         self.data = data
+        # The image width read off this binary's container header, resolved
+        # once when the wrapper is filed, so the decode below does not slice
+        # and probe the width memo (a lock plus a dict lookup over a 64-byte
+        # copy) on every slice.  The wrapper is per loaded-binary object and
+        # is dropped with the disassembly memo's clear, exactly when a rebuild
+        # can change the architecture, so the width it carries cannot outlive
+        # the bytes it was read from.
+        self.width_bits = _target_width_bits(data)
 
     @override
     def __hash__(self) -> int:
@@ -652,7 +667,7 @@ def _disassemble_loaded(
             return ""
     else:
         loaded = target_data.data
-    return _disassemble_slice(va, size, file_offset, loaded)
+    return _disassemble_slice(va, size, file_offset, loaded, target_data)
 
 
 def clear_disassembly_cache() -> None:
