@@ -798,7 +798,7 @@ def test_cells_wait_for_delayed_summary_without_hiding_summary_failures(
     """A fast map cannot paint below a short summary that is about to grow."""
     held: list[Any] = []
     page.set_viewport_size(PHONE_VIEWPORT)
-    page.route("**/api/targets/*/stats", lambda route: held.append(route))
+    page.route("**/api/targets/*/stats", held.append)
     page.goto(f"{BASE_URL}/")
     # Section tabs prove /data arrived while /stats remains held.
     expect(page.locator("[role=tab]", has_text=".text")).to_be_visible()

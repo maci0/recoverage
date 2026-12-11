@@ -832,9 +832,7 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
             # write and read on one ceiling and stops the read loop at the
             # first member that crosses it rather than after every
             # document is held in memory and the tar is built.
-            remaining = min(_MAX_MEMBER_BYTES, _MAX_ARCHIVE_BYTES - total)
-            if remaining < 0:
-                remaining = 0
+            remaining = max(min(_MAX_MEMBER_BYTES, _MAX_ARCHIVE_BYTES - total), 0)
             with path.open("rb") as handle:
                 data = handle.read(remaining + 1)
             if len(data) == remaining + 1:

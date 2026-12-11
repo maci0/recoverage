@@ -414,8 +414,11 @@ format-check: ensure-rebrew
 # The type gate.  The paths are the gate's [tool.ty.src] include list, not
 # a restatement of it: tests/ joins that list when its fixtures are
 # annotated, and a second copy of the list here is one that drifts.
+# --error-on-warning: a warning ty accepts (a deprecated rule spelling, a
+# severity demotion) exits 0 by default and scrolls by in CI; the tree runs
+# clean under it, so a warning is a failing verdict rather than advice.
 type-check: ensure-rebrew
-	$(UV_RUN) ty check
+	$(UV_RUN) ty check --error-on-warning
 
 # shellcheck and yamllint cover the tree's non-Python sources: the CI clone
 # script and the Actions definitions. Both ship on the ubuntu runner image CI
@@ -439,12 +442,15 @@ ensure-yamllint:
 	fi
 
 shell-lint: ensure-shellcheck
-	shellcheck -x tools/*.sh .github/actions/*/*.sh
+	shellcheck --severity=style -x tools/*.sh .github/actions/*/*.sh
 
 # No --list-files: that flag makes yamllint print the paths and exit, so the
 # gate passed on every workflow it was pointed at and linted none of them.
+# The root YAML (`.yamllint.yaml` itself and `renovate.json`, which is YAML's
+# superset sibling the bot reads) joins `.github/`: a config file the gate
+# cannot read is one nobody can break by editing.
 yaml-lint: ensure-yamllint
-	yamllint -c .yamllint.yaml .github/
+	yamllint -c .yamllint.yaml .github/ .yamllint.yaml renovate.json
 
 # CI installs bun + a JDK before this; name both rather than failing inside
 # oxlint or vnu with a stack trace.

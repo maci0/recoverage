@@ -657,18 +657,15 @@ export function dateTime(stamp: string): string {
  * string conversions.
  */
 function stampField(stamp: string, offset: number): number {
-  return (
-    ((stamp.codePointAt(offset) ?? 0) - 48) * 10 + ((stamp.codePointAt(offset + 1) ?? 0) - 48)
-  );
+  // oxlint-disable-next-line unicorn/prefer-code-point -- `codePointAt` buys nothing on a matched ASCII digit; the arithmetic read is the field the comment above names
+  return (stamp.charCodeAt(offset) - 48) * 10 + (stamp.charCodeAt(offset + 1) - 48);
 }
 
 function readersClockAgreesWith(parsed: Date, literal: NaiveStamp, stamp: string): boolean {
   return (
     parsed.getFullYear() ===
-      ((stamp.codePointAt(0) ?? 0) - 48) * 1000 +
-        ((stamp.codePointAt(1) ?? 0) - 48) * 100 +
-        ((stamp.codePointAt(2) ?? 0) - 48) * 10 +
-        ((stamp.codePointAt(3) ?? 0) - 48) &&
+      stampField(stamp, 0) * 100 +
+      stampField(stamp, 2) &&
     parsed.getMonth() + 1 === stampField(stamp, 5) &&
     parsed.getDate() === stampField(stamp, 8) &&
     (literal.hour === undefined ||

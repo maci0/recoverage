@@ -172,6 +172,14 @@ _STATE: _State | None = None
 #: which every live request makes.  The value is the refusal reason, or
 #: ``None`` for a clean snapshot.  One slot's worth of entries in practice
 #: (the current view's targets), never a walk of history.
+#: ``_LIVE_CHECKED_MAX`` is the hard ceiling beside that liveness sweep:
+#: an id the current view still holds is never evicted (its verdict is
+#: still the answer), so the sweep alone bounds the common case and this
+#: constant only stops a sequence of views each holding more targets
+#: than the cap from accumulating every checked id without an
+#: intervening prune -- past the cap the oldest checked entry is
+#: dropped and its snapshot simply revalidates on its next appearance.
+_LIVE_CHECKED_MAX = 64
 _LIVE_CHECKED: dict[int, str | None] = {}
 
 #: ``relative_text`` spellings + compiled patterns per project root, keyed
@@ -1102,6 +1110,8 @@ def snapshot_set(
         live_ids = {id(snap) for snap in project.snapshots.values()}
         for stale in [key for key in _LIVE_CHECKED if key not in live_ids]:
             del _LIVE_CHECKED[stale]
+        while len(_LIVE_CHECKED) >= _LIVE_CHECKED_MAX:
+            del _LIVE_CHECKED[next(iter(_LIVE_CHECKED))]
         for target, snap in project.snapshots.items():
             path = db_dir / f"{_PREFIX}{target}{_SUFFIX}"
             if id(snap) not in _LIVE_CHECKED:

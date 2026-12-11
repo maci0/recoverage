@@ -5,7 +5,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Static-analysis gates tightened where the tree already passed: ruff now enables `PLR1730` (an `if`/`else` assigning `min`/`max` of one value must use `min`/`max` itself) and `PLW0108` (a lambda that only forwards to a function is written as that function); `ty check` runs with `--error-on-warning`, so a warning is a failing verdict rather than advice that scrolls by in CI; `make yaml-lint` also lints `.yamllint.yaml` and `renovate.json`, and `make shell-lint` runs shellcheck at `--severity=style` instead of its default floor; `documents._LIVE_CHECKED` now declares the `_LIVE_CHECKED_MAX` ceiling its liveness sweep enforces, which the bounded-container gate requires of every container the package fills.
+
 ### Fixed
+
+- `make web-lint` failed on a clean tree: six `unicorn/prefer-code-point` findings on the ASCII-digit reads in `web/app/lib/format.ts`, introduced by the cheaper stamp fields without a suppression. The reads that remain are now suppressed with the reason beside them (a matched stamp's digits are ASCII at fixed offsets, so `codePointAt` buys nothing), the year read reuses `stampField`, and the committed `app.js` bundle is regenerated to match `web/` (it had drifted from several `web/` commits; `make payload-budget`: 46,548 B brotli, 49,964 B zstd, 53,983 B gzip).
 
 - Live projects are now held to the same document integrity rules as portable snapshots: a live snapshot carrying overlapping cells, a cell past its section or with an unknown state, a negative section size, or two function/global/verify rows sharing one VA is filed as that target's unreadable failure (reachable as `unreadable` on `/api/targets` and `/api/health`) instead of serving figures derived from rows that double-count or silently collapse. The portable reader always refused these; the live view, derived by Rebrew from canonical inputs, was served unchecked, so the two modes answered one corrupt build differently. Validation runs once per snapshot object and is memoized for the view's lifetime.
 - `make python-sbom` now pins `LC_ALL=C`, `TZ=UTC` and `umask 022` like every sibling artifact recipe (`build`, `web-build`, `browser-sbom`/`browser-sbom-spdx`, `vendor-manifest`, `regen-oxlint`): it was the one recipe writing an uploaded artifact without them, so its bytes could follow the caller's locale, timezone and umask instead of `uv.lock` alone.

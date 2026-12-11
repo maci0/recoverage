@@ -1696,9 +1696,7 @@ class TestRegenFailureMapping:
         import recoverage.api as api
 
         cleared: list[str] = []
-        monkeypatch.setattr(
-            api, "_clear_derived_caches_logged", lambda where: cleared.append(where)
-        )
+        monkeypatch.setattr(api, "_clear_derived_caches_logged", cleared.append)
         self._post_regen(monkeypatch, ValueError("corrupt JSON"))
         assert "after regen" in cleared
 
@@ -3124,7 +3122,7 @@ class TestSseDbWatcher:
                 polled.set()
             return (111, 1)
 
-        stop, thread, client = _start_watcher(api, monkeypatch, snapshot, lambda s: calls.append(s))
+        stop, thread, client = _start_watcher(api, monkeypatch, snapshot, calls.append)
         try:
             assert polled.wait(_WATCHER_HANG_BOUND_SECONDS), (
                 "the watcher never reached a second poll"

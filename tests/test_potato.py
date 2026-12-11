@@ -1715,7 +1715,7 @@ def test_function_list_sort_direction():
     target = require_target()
 
     def _order(html: str) -> list[str]:
-        return sorted(("_func_a", "_func_b", "_func_c"), key=lambda n: html.index(n))
+        return sorted(("_func_a", "_func_b", "_func_c"), key=html.index)
 
     by_name_desc = render_potato_url(
         f"/potato?target={target}&section=.text&view=functions&sort=name:desc"
