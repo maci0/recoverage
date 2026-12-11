@@ -610,7 +610,13 @@ def test_decomp_dev_export_real_project(tmp_path: Path) -> None:
     root = tmp_path / "project"
     shutil.copytree(retained, root, ignore=shutil.ignore_patterns(".rebrew", "*.lock"))
     binary = root / "original/bench.exe"
-    digest = hashlib.sha256(binary.read_bytes()).hexdigest()
+    # Streamed digest: a retained project binary need not be held whole
+    # beside the report this check is about to build.
+    hasher = hashlib.sha256()
+    with binary.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            hasher.update(chunk)
+    digest = hasher.hexdigest()
     output = tmp_path / "report.json"
     summary = generate_decomp_dev_report(load_config(root, target="bench"), output)
     expected = json.loads(output.read_text(encoding="utf-8"))

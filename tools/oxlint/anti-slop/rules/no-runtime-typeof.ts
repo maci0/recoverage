@@ -47,14 +47,16 @@ export const noRuntimeTypeofRule = defineRule({
 		defaultOptions: [{ allowInTypeGuards: false }],
 	},
 	createOnce(context) {
+		// The option is fixed for the run: read it once here instead of
+		// re-deriving it (and its type guards) at every `typeof` node.
+		const option = context.options?.[0];
+		const allowInTypeGuards =
+			typeof option === "object" &&
+			option !== null &&
+			!Array.isArray(option) &&
+			option.allowInTypeGuards === true;
 		return {
 			UnaryExpression(node) {
-				const option = context.options?.[0];
-				const allowInTypeGuards =
-					typeof option === "object" &&
-					option !== null &&
-					!Array.isArray(option) &&
-					option.allowInTypeGuards === true;
 				if (
 					node.operator === "typeof" &&
 					(!allowInTypeGuards || !isInsideTypeGuard(node))

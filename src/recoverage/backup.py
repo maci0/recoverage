@@ -1107,6 +1107,30 @@ def _same_bytes(path: Path, blob: bytes) -> bool:
     return offset == len(blob)
 
 
+def _bytes_equal(path: Path, blob: bytes) -> bool:
+    """Whether *path* holds exactly *blob*, raising OSError on a read failure.
+
+    The chunked sibling of :func:`_same_bytes` for callers that must refuse
+    an unreadable existing file rather than treat it as merely different:
+    a restore that reads a clash as "differs, overwrite under --force"
+    would rewrite a file it could not read. One chunk stays live, so a
+    member at ``_MAX_MEMBER_BYTES`` costs a bounded buffer instead of a
+    second whole-file copy beside the archive's in-memory members.
+    """
+    if path.stat().st_size != len(blob):
+        return False
+    offset = 0
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            if chunk != blob[offset : offset + len(chunk)]:
+                return False
+            offset += len(chunk)
+    return offset == len(blob)
+
+
 def write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     """Copy every coverage document in *db_dir* into one verified archive.
 
@@ -1942,7 +1966,7 @@ def _is_converged_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
         if entry.is_symlink() or not entry.is_file():
             return False
         try:
-            if entry.read_bytes() != members[entry.name]:
+            if not _bytes_equal(entry, members[entry.name]):
                 return False
         except OSError:
             return False
@@ -2049,10 +2073,10 @@ def _restore_backup(
         try:
             if not path.is_file():
                 continue
-            current = path.read_bytes()
+            equal = _bytes_equal(path, members[name])
         except OSError as exc:
             raise BackupError(f"cannot read {path} to compare it: {exc}") from exc
-        if current == members[name]:
+        if equal:
             unchanged.add(name)
         elif not force:
             clashing.append(path)
