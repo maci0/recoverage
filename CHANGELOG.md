@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [11.1.0] - 2026-12-12
+
+### Changed
+
+- Hash-pin the portable FLIRT build backend, and bump the pinned `astral-sh/setup-uv` action. This release publishes no wheel.
+
 ## [11.0.0] - 2026-12-10
 
 ### Breaking
