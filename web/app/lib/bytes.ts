@@ -101,10 +101,18 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
   // dump: whether the double sum stays exact is a property of the base and
   // the last row, not of the row being spelled. Verbatim hoist -- same
   // trunc, same safe-integer test, same sum -- so both arms spell as before.
-  const truncatedBase = Math.trunc(baseOffset);
-  const useDoubleOffset =
-    Number.isSafeInteger(truncatedBase) &&
-    Math.abs(truncatedBase) + lastRow <= Number.MAX_SAFE_INTEGER;
+  // The sum against lastRow is the same bound the per-row arm checks
+  // (`|base| + lastRow <= MAX_SAFE_INTEGER`, what keeps every row's double
+  // sum exact).
+  const truncBase = Math.trunc(baseOffset);
+  const doubleExact =
+    Number.isSafeInteger(truncBase) && Math.abs(truncBase) + lastRow <= Number.MAX_SAFE_INTEGER;
+  // The exact-integer row address, advanced by one row per step rather than
+  // re-spelled `exactBase + BigInt(i)` per row: `BigInt(i)` allocates a fresh
+  // bigint per row on the past-2^53 arm only, and the addition is the same
+  // value the increment reaches.
+  let exactRow = exactBase;
+  const ROW_STEP = 16n;
   for (let i = 0; i < length; i += 16) {
     // `hex`, not the open-coded `toString(16)` this used to spell: the row
     // offset is a document-derived address (`section.va + cell.start`), and
@@ -133,9 +141,10 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
     // Below the safe bound the double sum is exact and `hex` owns the
     // spelling; past it the sum absorbs `i`, so the row is spelled from the
     // exact integer sum instead (`exactOffset`).
-    const offset = useDoubleOffset
+    const offset = doubleExact
       ? hex(baseOffset + i, digits).slice(2)
-      : exactOffset(exactBase + BigInt(i), digits);
+      : exactOffset(exactRow, digits);
+    exactRow += ROW_STEP;
     const rowEnd = Math.min(i + 16, bytes.length);
     // One string, not two arrays joined per row: the lane separator is a
     // space, widened to two after the eighth lane, which spells the left
