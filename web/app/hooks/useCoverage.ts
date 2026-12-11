@@ -76,8 +76,15 @@ export function useCoverage(target: string, section: string): Coverage {
   // build that replaced it: `reload()` bumps the token to retire the index, and
   // reading the token after the await would hand the retired slot back the
   // index of the build it retired. The same watermark re-check every server-side
-  // coverage memo publishes through.
+  // coverage memo publishes through. The check is re-made here, at the publish
+  // itself, not only at the call sites: an abort cannot retract a response
+  // already decoded whose continuation is queued behind `reload()`'s token
+  // bump, so a superseded payload reaching this function must not overwrite
+  // the current build's sections or paths with the previous build's rows.
   const merge = useCallback((payload: DataPayload, wanted: string, token: number): void => {
+    if (token !== reloadTokenRef.current) {
+      return;
+    }
     setSections((current) => {
       // Binary section names such as __proto__ must remain ordinary keys.
       // The payload names every section of the target, and a payload row
