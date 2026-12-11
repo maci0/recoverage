@@ -28,7 +28,7 @@ block that covers it.
 | Light and dark themes | Follows the OS, with a one-click override; both use the relumea brand tokens |
 | Clickable cross-references | Hex addresses in the disassembly are live links that jump to that chunk |
 | Filter by verdict | One pill per state with its block count; click one to dim every other block |
-| First draw without a subrequest | HTML, CSS, and the JS bundle inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,332 B brotli today (`make payload-budget` re-derives it against the 90 KB `ui._TCP_CWND_BUDGET` ceiling) |
+| First draw without a subrequest | HTML, CSS, and the JS bundle inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,660 B brotli today (`make payload-budget` re-derives it against the 90 KB `ui._TCP_CWND_BUDGET` ceiling) |
 | Potato Mode | Zero-JS server-rendered fallback for constrained environments |
 | Live regen | Refresh the project view from the browser without restarting the server |
 
@@ -58,8 +58,8 @@ block that covers it.
 ![Potato Mode, the retro pure-HTML table view](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_potato.png)
 
 Potato Mode is a **zero-JavaScript**, server-side rendered HTML fallback.
-Views use HTML tables, inline styling and a small embedded focus stylesheet,
-with no external stylesheet. They work on low-spec machines and restricted
+Views use HTML tables styled with HTML attributes (never `style=` attributes)
+and a small embedded focus stylesheet, with no external stylesheet. They work on low-spec machines and restricted
 browsers without loading the SPA.
 
 ---

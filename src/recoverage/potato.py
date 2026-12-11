@@ -1,6 +1,6 @@
 """Potato Mode — zero-JS, server-side HTML renderer for the recoverage dashboard.
 
-Generates complete HTML pages using only HTML attributes for styling (no CSS, no JS).
+Generates complete HTML pages using only HTML attributes for styling (no JS, no external stylesheet, no `style=` attributes; the only embedded CSS is a small focus-outline rule).
 Uses Bottle's SimpleTemplate engine for layout and Pygments for optional syntax
 highlighting via inline <font> tags.
 """
@@ -689,7 +689,7 @@ def _split_asm_line(line: str) -> tuple[str, str] | None:
 
 
 def _highlight_c(code: str) -> str:
-    """Syntax-highlight C code using Pygments tokens and <font> tags (no CSS)."""
+    """Syntax-highlight C code using Pygments tokens and <font> tags (no `style=` or classes)."""
     pg = _pygments()
     if pg is None:
         return _html_escape(code)
@@ -698,7 +698,7 @@ def _highlight_c(code: str) -> str:
 
 
 def _highlight_asm(text: str, target: str) -> str:
-    """Syntax-highlight x86 assembly using Pygments tokens and <font> tags (no CSS).
+    """Syntax-highlight x86 assembly using Pygments tokens and <font> tags (no `style=` or classes).
 
     Addresses and bare hex references become search links into *target*'s grid.
     """
@@ -747,7 +747,7 @@ def _highlight_asm(text: str, target: str) -> str:
 
 
 def _highlight_hex(text: str) -> str:
-    """Syntax-highlight hex dump using <font> tags (no CSS)."""
+    """Syntax-highlight hex dump using <font> tags (no `style=` or classes)."""
     result_lines: list[str] = []
     for line in text.splitlines():
         if len(line) >= 10 and line[8:10] == "  " and "|" in line:

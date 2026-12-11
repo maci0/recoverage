@@ -4321,16 +4321,35 @@ class TestUnreadableDocumentIsNotAnEmptyTarget:
     def test_a_gate_with_a_wide_int_quotes_its_capped_percent(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A covered count wider than a float quotes the display cap on its
-        PASS line instead of crashing before the verdict."""
+        """A section verdict over wide-int counts quotes the display cap.
+
+        ``section_verdict`` compares and quotes from the counts in integers,
+        so a covered count wider than a float reaches its PASS line at the
+        cap instead of overflowing a float conversion.  ``gate`` itself
+        never sees such a pair: a covered count past its total reads as no
+        signal first (covered bytes are a subset of the section's bytes),
+        which ``test_cli.py`` pins for 150 of 100.
+        """
         from recoverage.reporting import gate, section_verdict
 
         stats = [("t", {"sections": {".text": {"covered_bytes": 10**400, "total_bytes": 1}}})]
         out = gate(stats, min_coverage=50.0)
         [verdict] = out.verdicts
-        assert verdict.status == "PASS"
-        assert verdict.human == "coverage 1000000.00% >= 50.00%"
-        assert out.passed is True
+        assert verdict.status == "SKIP"
+        assert out.passed is False
+
+        wide = section_verdict(
+            0.0,
+            False,
+            False,
+            50.0,
+            target="t",
+            section=".text",
+            covered=10**400,
+            total=1,
+        )
+        assert wide.status == "PASS"
+        assert wide.human == "coverage 1000000.00% >= 50.00%"
         verdict = section_verdict(
             0.0, False, False, 50.0, target="t", section=".text", covered=0, total=100
         )
