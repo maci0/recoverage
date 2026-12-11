@@ -811,10 +811,16 @@ class TestArchiveSizeBounds:
         monkeypatch.setattr(backup, "_MAX_ARCHIVE_BYTES", 96)
         covers = tmp_path / "caps.tar"
         payload = b"x" * 32
+        # Frame-constant for this fixture: one payload serves all three
+        # members, so its size and digest are computed once, not per
+        # member (the manifest builder and the expected tuple below each
+        # re-hashed the same bytes).
+        payload_size = len(payload)
+        payload_digest = backup._digest(payload)
         with tarfile.open(covers, "w") as sink:
             for index in range(3):
                 info = tarfile.TarInfo(f"coverage-{index}.toml")
-                info.size = len(payload)
+                info.size = payload_size
                 sink.addfile(info, io.BytesIO(payload))
             manifest = json.dumps(
                 {
@@ -823,8 +829,8 @@ class TestArchiveSizeBounds:
                     "members": [
                         {
                             "name": f"coverage-{i}.toml",
-                            "size": len(payload),
-                            "sha256": backup._digest(payload),
+                            "size": payload_size,
+                            "sha256": payload_digest,
                         }
                         for i in range(3)
                     ],
@@ -835,9 +841,9 @@ class TestArchiveSizeBounds:
             sink.addfile(mi, io.BytesIO(manifest))
         info = verify_backup(covers)
         assert info.members == tuple(
-            (f"coverage-{i}.toml", len(payload), backup._digest(payload)) for i in range(3)
+            (f"coverage-{i}.toml", payload_size, payload_digest) for i in range(3)
         ), "verify must return the three paid members, manifest excluded"
-        assert info.total_bytes == 3 * len(payload)
+        assert info.total_bytes == 3 * payload_size
 
     def test_prune_orders_by_stamped_instant_not_name(self, tmp_path: Path) -> None:
         """Same-microsecond neighbours (``-2`` suffix) prune by instant."""

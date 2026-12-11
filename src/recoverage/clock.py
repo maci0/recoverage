@@ -248,6 +248,12 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     # remaining the entry check had just computed (and already proved
     # positive), so a preset event cost two reads for one slice.  Every
     # later slice re-reads as before, after its wait.
+    # The slice cap is frame-constant: ``min(remaining, quantum, cap)``
+    # re-derived ``min(quantum, cap)`` on every slice (one extra compare
+    # per slice for the whole wait), so it is hoisted verbatim -- ``min``
+    # is associative, so each slice hands ``Event.wait`` the same timeout
+    # bit for bit.
+    slice_cap = min(quantum, _MAX_PARK_SECONDS)
     first = True
     while True:
         if first:
@@ -262,7 +268,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         # The slice is capped like the park above: a finite quantum (or
         # remaining) past the platform range raises out of Event.wait
         # instead of bounding the wait.
-        if event.wait(timeout=min(remaining, quantum, _MAX_PARK_SECONDS)):
+        if event.wait(timeout=min(remaining, slice_cap)):
             return True
 
 

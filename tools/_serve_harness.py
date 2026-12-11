@@ -233,11 +233,15 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
             reader.join(timeout=1)
             break
     line = lines[0] if lines else b""
-    if "Serving coverage dashboard at" in line.decode("utf-8", errors="replace"):
+    # One decode serves both reads below: the banner is one line, and
+    # decoding it twice per boot re-ran the same utf-8/replace pass over
+    # identical bytes for the membership test and the port parse.
+    line_text = line.decode("utf-8", errors="replace")
+    if "Serving coverage dashboard at" in line_text:
         # Refuse a banner with no parseable port rather than letting
         # ``rsplit``/``int`` raise ValueError from the harness, which would
         # report a harness fault instead of the server output that caused it.
-        tail_text = line.decode("utf-8", errors="replace").strip()
+        tail_text = line_text.strip()
         port_text = tail_text.rsplit(":", 1)[-1].strip()
         try:
             return int(port_text.split("/", 1)[0].strip())
