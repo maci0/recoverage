@@ -1226,7 +1226,7 @@ def _build_url(
 # caption nor a header row.
 _PAGE_SRC = r"""<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>recoverage · Potato Mode</title><style>a:focus,a:focus-visible{outline:2px solid {{ACCENT_COLOR}};outline-offset:2px}input:focus,select:focus{outline:2px solid {{ACCENT_COLOR}};outline-offset:1px}</style><meta name="description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><!-- The relumea mark the topbar below and the SPA's assets/favicon.svg draw. An emoji in a data URI was this link's first spelling, so a browser tab showed a desktop-computer glyph on one view of the product and the logo on the other. --><link rel="icon" href="{{R_LOGO_SVG}}"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>recoverage · Potato Mode</title><style>a:focus,a:focus-visible{outline:2px solid {{ACCENT_COLOR}};outline-offset:2px}input:focus,select:focus{outline:2px solid {{ACCENT_COLOR}};outline-offset:1px}#grid a{display:block;height:{{CELL_H_PX}}px}#grid #sel a{height:calc({{CELL_H_PX}}px - 2px)}</style><meta name="description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><!-- The relumea mark the topbar below and the SPA's assets/favicon.svg draw. An emoji in a data URI was this link's first spelling, so a browser tab showed a desktop-computer glyph on one view of the product and the logo on the other. --><link rel="icon" href="{{R_LOGO_SVG}}"></head>
 <body bgcolor="{{BG_COLOR}}" text="{{TEXT_COLOR}}" link="{{TEXT_COLOR}}" vlink="{{TEXT_COLOR}}" alink="{{ACCENT_COLOR}}">
 <font face="{{SANS_FONT}}">
 <main>
@@ -2892,15 +2892,8 @@ _DEFAULT_GRID_COLUMNS = 64
 _MAX_RENDERED_COLUMNS = 40
 #: Side of one lattice cell, in CSS pixels.  A cell IS a link, and WCAG 2.2 SC
 #: 2.5.8 puts the floor for a pointer target at 24x24, which the 12px lattice
-#: this page shipped with missed on both axes.  The cell is two pixels above the
-#: floor because the SELECTED cell insets its image by :data:`_CELL_INSET` to
-#: show the accent border underneath, and the selected block is as much a
-#: target as any other: at exactly 24 it would be the one cell in the lattice
-#: that failed the criterion.
+#: this page shipped with missed on both axes.
 _CELL_SIZE = 26
-#: Pixels the selected cell's image is inset by, so the accent border around it
-#: shows through the gap rather than being painted over by the image.
-_CELL_INSET = 2
 
 
 class _MapPiece(NamedTuple):
@@ -2953,26 +2946,24 @@ def _map_piece(
     escaped_title: str,
     bgcolor: str,
 ) -> str:
-    # One image for both cells: the selection is an inset of the same link,
-    # and building the markup twice is how the alt text and the title drift
-    # apart between the two.
+    # No per-cell img: the <td> already carries the cell's size and colour,
+    # and the anchor inside it is the pointer target (26px cell, WCAG
+    # 2.2 SC 2.5.8). A 78-byte transparent GIF data URI repeated on every
+    # cell (~1,280 per grid page) was pure wire weight: browsers decode it
+    # 1,280 times for a picture the bgcolor already paints. The page CSS
+    # makes `#grid a` a block box filling the cell (height _CELL_SIZE), so
+    # the whole cell stays clickable; the selected cell's inner table
+    # border shows the inset the img used to provide.
     cell_h = _CELL_SIZE
-    inset = _CELL_INSET if outlined else 0
-    # aria-label on the anchor overrides the img's alt as the accessible
-    # name (WCAG 2.4.4); alt is decorative so the cell description is
-    # announced once, not twice.
-    img = (
-        f'<a href="{link}" title="{escaped_title}" aria-label="{escaped_title}">'
-        f'<img src="{TRANSPARENT_GIF}" width="{w - inset}" height="{cell_h - inset}" '
-        f'border="0" alt=""></a>'
-    )
+    # aria-label on the anchor is the accessible name (WCAG 2.4.4).
+    anchor = f'<a href="{link}" title="{escaped_title}" aria-label="{escaped_title}"></a>'
     if outlined:
         return (
             f'<td id="sel" bgcolor="{BG_COLOR}" width="{w}" height="{cell_h}" colspan="{take}">'
             f'<table role="presentation" border="1" cellpadding="0" cellspacing="0" bordercolor="{ACCENT_COLOR}" width="100%">'
-            f'<tr><td bgcolor="{bgcolor}">{img}</td></tr></table></td>'
+            f'<tr><td bgcolor="{bgcolor}">{anchor}</td></tr></table></td>'
         )
-    return f'<td bgcolor="{bgcolor}" width="{w}" height="{cell_h}" colspan="{take}">{img}</td>'
+    return f'<td bgcolor="{bgcolor}" width="{w}" height="{cell_h}" colspan="{take}">{anchor}</td>'
 
 
 def _render_coverage_map(cmap: _CoverageMap, sel_idx: int | None) -> str:
@@ -3884,6 +3875,7 @@ def _render_potato_inner(
         db_mtime=db_mtime_str,
         db_mtime_iso=db_mtime_iso,
         version=__version__,
+        CELL_H_PX=_CELL_SIZE,
     )
 
     return cast(str, rendered)

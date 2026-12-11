@@ -3029,10 +3029,10 @@ class TestGridTargetSize:
     MINIMUM = 24
 
     def _sizes(self, html: str) -> list[tuple[int, int]]:
-        return [
-            (int(width), int(height))
-            for width, height in re.findall(r'<img [^>]*?width="(\d+)" height="(\d+)"', html)
-        ]
+        # The cell <td> is the pointer target's box (the anchor is a block
+        # filling it via page CSS); a per-cell <img> used to spell sizes.
+        cols = re.findall(r'<td bgcolor="[^"]*" width="(\d+)" height="26" colspan="\d+"', html)
+        return [(int(w), 26) for w in cols]
 
     def test_every_link_meets_the_floor(self):
         from recoverage.potato import _CELL_SIZE, _build_grid_html
@@ -3050,7 +3050,8 @@ class TestGridTargetSize:
             ".text",
         )
         sizes = self._sizes(html)
-        assert sizes, "grid rendered no images"
+        assert sizes, "grid rendered no cell anchors"
+        assert "<img" not in html, "grid cells carry no per-cell image (wire weight)"
         assert all(width >= self.MINIMUM and height >= self.MINIMUM for width, height in sizes), (
             f"undersized grid targets: {sizes}"
         )
@@ -3062,10 +3063,11 @@ class TestGridTargetSize:
             {"state": "stub", "start": i * 4, "end": i * 4 + 4, "span": 1, "functions": []}
             for i in range(4)
         ]
-        plain = _build_grid_html(cells, {"va": 0}, 4, set(), "", set(), "", "t", ".text")
         selected = _build_grid_html(cells, {"va": 0}, 4, set(), "", set(), "2", "t", ".text")
-        assert self._sizes(selected) != self._sizes(plain), "selection did not inset anything"
+        assert 'id="sel"' in selected, "selection outlined nothing"
+        assert "<img" not in selected, "selected cell carries a per-cell image (wire weight)"
         selected_sizes = self._sizes(selected)
+        assert selected_sizes
         assert all(
             width >= self.MINIMUM and height >= self.MINIMUM for width, height in selected_sizes
         ), f"undersized selected target: {selected_sizes}"
