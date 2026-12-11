@@ -63,7 +63,14 @@ def check(wheel: Path, declared: set[str]) -> list[str]:
     the open -- is a reason like any other, not an exception escaping
     ``check``: the caller asked for reasons, and a ``BadZipFile`` traceback
     decides nothing about the asset contract while reading as a checker bug.
+
+    An empty *declared* set refuses too: with nothing declared, both set
+    differences are empty and an asset-less wheel passes having checked
+    nothing -- the same empty-run pass ``main`` already refuses for a missing
+    ``--asset``, one level down where every caller of ``check`` reads it.
     """
+    if not declared:
+        return [f"{wheel}: no asset was declared, so there is nothing to check it carries"]
     try:
         carried = wheel_assets(wheel)
     except (ValueError, OSError, zipfile.BadZipFile) as exc:
