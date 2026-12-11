@@ -110,16 +110,40 @@ def test_data_memo_skips_rebuild():
     # shown to move once before it is trusted to stay still.
     _api._build_data_raw = counting  # type: ignore[method-assign]
     try:
-        s, _, b = wsgi_get("/api/targets/FAKEDLL/data")
+        s, h, b = wsgi_get("/api/targets/FAKEDLL/data")
         assert s.startswith("200"), s
         assert calls == 1, f"the probe never saw a cold build ({calls} calls)"
         calls = 0
         s2, _, b2 = wsgi_get("/api/targets/FAKEDLL/data")
+        assert s2.startswith("200"), s2
+        assert calls == 0, f"memo miss: rebuilt {calls}x"
+        assert b2 == b, "a warm /data hit must serve the cold payload byte for byte"
+        # The section-switch query is a distinct fingerprint (its own memo
+        # entry), not a spelling of the plain one: ?section= narrows the
+        # cells and ?index=0 drops the search index, so serving the plain
+        # payload for it would be a wrong hit the repeat above cannot see.
+        # Refuse that verdict by proving the switch builds once, serves a
+        # narrowed payload, and then hits its own entry without a rebuild.
+        calls = 0
+        s3, h3, b3 = wsgi_get("/api/targets/FAKEDLL/data?section=.text&index=0")
+        assert s3.startswith("200"), s3
+        assert calls == 1, f"section-switch probe never saw a cold build ({calls} calls)"
+        assert decode_body(b3, h3) != decode_body(b, h), (
+            "section-switch payload is the plain payload, so its memo entry "
+            "was never proven distinct from the plain request's"
+        )
+        switched = json.loads(decode_body(b3, h3))
+        assert "search_index" not in switched, "index=0 must omit the search index"
+        sections = switched["sections"]
+        assert sections[".text"].get("cells"), "the named section carries no cells"
+        assert "cells" not in sections[".data"], "a sibling section must omit its cells"
+        calls = 0
+        s4, _, b4 = wsgi_get("/api/targets/FAKEDLL/data?section=.text&index=0")
     finally:
         _api._build_data_raw = orig
-    assert s2.startswith("200"), s2
-    assert calls == 0, f"memo miss: rebuilt {calls}x"
-    assert b2 == b, "a warm /data hit must serve the cold payload byte for byte"
+    assert s4.startswith("200"), s4
+    assert calls == 0, f"section-switch memo miss: rebuilt {calls}x"
+    assert b4 == b3, "a warm section-switch hit must serve the cold payload byte for byte"
 
 
 #: A total no real filter produces, so a served `total` of it can only have
@@ -395,9 +419,120 @@ def test_function_detail_memo_skips_the_rebuild():
         assert calls == 1, f"the probe never saw a cold build ({calls} calls)"
         calls = 0
         status, _headers, second = wsgi_get(path)
+        assert status.startswith("200"), status
+        assert second == first
+        assert calls == 0, f"function-detail memo miss: body rebuilt {calls}x on a hit"
+        # A different VA is a different memo entry, not a hit on the first:
+        # proving it rebuilds (and serves its own row) is what stops a
+        # VA-blind key from passing this gate while serving one function's
+        # body for every cell click.
+        calls = 0
+        other_status, other_h, other = wsgi_get("/api/targets/FAKEDLL/functions/0x10001010")
+        assert other_status.startswith("200"), other_status
+        assert calls == 1, f"second-VA probe never saw a cold build ({calls} calls)"
+        assert other != first, "the second VA served the first function's body"
+        assert b"_func_b" in decode_body(other, other_h), "the second VA served the wrong row"
+        calls = 0
+        status, _headers, second = wsgi_get(path)
     finally:
         _server.function_json = orig
         _api._clear_function_cache()
     assert status.startswith("200"), status
     assert second == first
     assert calls == 0, f"function-detail memo miss: body rebuilt {calls}x on a hit"
+
+
+def test_potato_capped_search_selects_through_heapq_not_a_full_sort():
+    """Potato's capped searches must select through heapq, not sort every row.
+
+    ``_search_functions`` and the function list's truncated arm keep only the
+    first ``_SEARCH_ROW_LIMIT`` rows of the sort-key order.  ``nsmallest`` /
+    ``nlargest`` are the documented equivalent of ``sorted(...)[:limit]`` and
+    keep the same answer without fully ordering a match set larger than the
+    cap; reverting either to a full sort restores an O(n log n) pass per
+    search keystroke on a 40k-function target while serving identical rows,
+    so no correctness test and none of the call-count gates above can see it.
+    The selectors are counted here, delegating to the real heapq functions, so
+    the selection (and its answer) reruns exactly as production runs it: a
+    revert to ``sorted`` records zero selector calls and fails.
+    """
+    coverage = _server.coverage_for("FAKEDLL")
+    selected: list[tuple[str, int]] = []
+    real_nsmallest = _potato.nsmallest
+    real_nlargest = _potato.nlargest
+
+    def counting_nsmallest(n, iterable, **kwargs):
+        selected.append(("nsmallest", n))
+        return real_nsmallest(n, iterable, **kwargs)
+
+    def counting_nlargest(n, iterable, **kwargs):
+        selected.append(("nlargest", n))
+        return real_nlargest(n, iterable, **kwargs)
+
+    _potato.nsmallest = counting_nsmallest  # type: ignore[method-assign]
+    _potato.nlargest = counting_nlargest  # type: ignore[method-assign]
+    try:
+        names = _potato._search_functions(coverage, "_func")
+        assert names, "the search matched no fixture function, so its selection never ran"
+        assert selected == [("nsmallest", _potato._SEARCH_ROW_LIMIT)] * 2, (
+            f"search must select functions and globals through nsmallest, got {selected!r}"
+        )
+        # The expected answer, recomputed by the full sort the heapq call
+        # replaces: the selector is only a speed-up while it keeps the rows.
+        # The match arms are production's own folded columns, not a
+        # restatement: a third spelling of the columns would drift from the
+        # search it is checking.
+        needle = _server.fold_needle("_func")
+        folded_fns = _server.folded_row_columns(coverage, coverage.functions)
+        expected = {
+            fn.name
+            for fn in sorted(
+                (
+                    fn
+                    for fn in coverage.functions
+                    if _server.folded_columns_match(folded_fns[id(fn)], needle)
+                ),
+                key=lambda fn: (fn.name, fn.vaStart),
+            )[: _potato._SEARCH_ROW_LIMIT]
+        }
+        folded_gls = _server.folded_row_columns(coverage, coverage.globals)
+        expected.update(
+            gl.name
+            for gl in sorted(
+                (
+                    gl
+                    for gl in coverage.globals
+                    if _server.folded_columns_match(folded_gls[id(gl)], needle)
+                ),
+                key=lambda gl: gl.name,
+            )[: _potato._SEARCH_ROW_LIMIT]
+        )
+        assert names == expected, "heapq selection changed the searched rows"
+
+        # Three fixture rows stay under the cap, so the truncated arm (and its
+        # selector) legitimately does not run; shrink the cap below the row
+        # count, as the row-cap test in test_potato does via its own fixture.
+        orig_limit = _potato._SEARCH_ROW_LIMIT
+        _potato._SEARCH_ROW_LIMIT = 1  # type: ignore[method-assign]
+        try:
+            selected.clear()
+            _html, total = _potato._render_function_list(
+                coverage, "FAKEDLL", ".text", None, "", "name", ""
+            )
+            assert total == len(coverage.functions)
+            assert selected == [("nsmallest", 1)], (
+                f"truncated list must select through nsmallest, got {selected!r}"
+            )
+            selected.clear()
+            _html, total = _potato._render_function_list(
+                coverage, "FAKEDLL", ".text", None, "", "name:desc", ""
+            )
+            assert total == len(coverage.functions)
+            assert selected == [("nlargest", 1)], (
+                f"descending truncated list must select through nlargest, got {selected!r}"
+            )
+        finally:
+            _potato._SEARCH_ROW_LIMIT = orig_limit  # type: ignore[method-assign]
+    finally:
+        _potato.nsmallest = real_nsmallest  # type: ignore[method-assign]
+        _potato.nlargest = real_nlargest  # type: ignore[method-assign]
