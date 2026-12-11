@@ -110,8 +110,8 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
       if (
         prev === undefined ||
         curr === undefined ||
-        curr.start < prev.start ||
-        curr.start < prev.end
+        !(curr.start >= prev.start) ||
+        !(curr.start >= prev.end)
       ) {
         sorted = false;
         break;

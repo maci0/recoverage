@@ -350,7 +350,7 @@ def test_cell_index_for_va_matches_the_linear_reference_on_every_lane() -> None:
     negative-start, gap, empty and null-base spellings, plus a seeded random
     sweep, and requires bit-exact agreement with the linear reference on every
     case (the served index is exact output: an off-by-one opens the previous
-    block). A planted fault -- dropping the `curr.start < prev.end` premise or
+    block). A planted fault -- dropping the `curr.start >= prev.end` premise or
     returning `candidate + 1` -- fails here while the grep still passes.
     """
     bun = shutil.which("bun")
@@ -389,12 +389,16 @@ def test_cell_index_for_va_matches_the_linear_reference_on_every_lane() -> None:
         "  [{ va: BASE, cells: [] }, BASE],\n"
         "  [{ va: BASE, cells: [{start:0,end:0}] }, BASE],\n"
         "  [{ va: null, cells: [{start:0,end:16}] }, BASE],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:NaN,end:32},"
+        " {start:32,end:48}] }, BASE + 40],\n"
+        "  [{ va: BASE, cells: [{start:0,end:16},{start:16,end:NaN},"
+        " {start:16,end:32}] }, BASE + 20],\n"
         "  [{ va: BASE, cells: [{start:8,end:16}] }, BASE + 4],\n"
         "  [undefined, BASE],\n"
         "];\n"
         "let seed = 987654321;\n"
         "const rnd = () => {\n"
-        "  seed = (seed * 1103515245 + 12345) & 0x7fffffff;\n"
+        "  seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;\n"
         "  return seed / 0x7fffffff;\n"
         "};\n"
         "for (let trial = 0; trial < 500; trial++) {\n"
