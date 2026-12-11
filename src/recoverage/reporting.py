@@ -121,12 +121,22 @@ def truncate_text(value: str, limit: int) -> str:
     idx = len(cut)
     while idx < len(value):
         char = value[idx]
+        # ASCII first, ZWJ before it: no ASCII code point combines, is
+        # Cf/Mn/Me/Mc, or is a skin-tone modifier, so the category and
+        # combining lookups below cannot fire on one; the ZWJ arm is
+        # tested first because it extends past the cut regardless of
+        # what follows it.  The common case here is plain ASCII past
+        # the cut, which this leaves after no unicodedata call.
+        if idx > 0 and value[idx - 1] == "\u200d":
+            idx += 1
+            continue
+        if ord(char) < 128:
+            break
         category = unicodedata.category(char)
         if (
             unicodedata.combining(char)
             or category in ("Cf", "Mn", "Me", "Mc")
             or (category == "Sk" and "\U0001f3fb" <= char <= "\U0001f3ff")
-            or (idx > 0 and value[idx - 1] == "\u200d")
         ):
             idx += 1
             continue
