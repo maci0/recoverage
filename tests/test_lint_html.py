@@ -138,9 +138,11 @@ def test_the_unavailable_status_is_not_a_code_vnu_returns() -> None:
 
     The exact value matters beyond distinctness: ``main()`` returns it
     verbatim and the Makefile/CI branch on the process exit code, so a
-    change from the documented 3 to any other non-{0,1,2} value (say 99,
-    which a shell truncates / a reader misreads as a crash) would pass a
-    mere ``not in`` check while silently breaking that contract.
+    change from the documented 3 to any other non-{0,1,2} value would pass
+    a mere ``not in`` check while silently breaking that contract. The
+    ceiling is the 8-bit exit status a shell exposes (``WEXITSTATUS``
+    masks to 0-255), so a value past 255 wraps onto another code — 300
+    reads as 44 — and one of 0/1/2 would collide with a verdict.
     """
     assert lint_html.RUNNER_UNAVAILABLE == 3, (
         "RUNNER_UNAVAILABLE changed from 3; the exit-code contract in "

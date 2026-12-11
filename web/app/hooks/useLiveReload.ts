@@ -127,7 +127,14 @@ export function useLiveReload({
     const now = performance.now();
     const since = lastRegen.current === null ? Number.POSITIVE_INFINITY : now - lastRegen.current;
     if (since < REGEN_COOLDOWN_MS) {
-      onNoticeRef.current(MSG.REGEN_USING_CACHE(Math.ceil((REGEN_COOLDOWN_MS - since) / 1000)));
+      // Ceiled to whole seconds, floored at 1: a sub-second remainder
+      // ceils to 1 already, but the floor states the promise ("available
+      // in N seconds" never reads 0 while a wait remains) rather than
+      // deriving it from the ceiling, matching the server's
+      // `_retry_after_seconds` (`max(1, ceil(...))`).
+      onNoticeRef.current(
+        MSG.REGEN_USING_CACHE(Math.max(1, Math.ceil((REGEN_COOLDOWN_MS - since) / 1000))),
+      );
       onDbUpdatedRef.current();
       return;
     }

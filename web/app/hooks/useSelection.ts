@@ -440,8 +440,13 @@ export function useSelection({
           // positive: …)" refusal in the pane — `fetchAsm` resolves error
           // payloads as text — instead of the placeholder the bytes arm
           // gives the same size (`sliceAt`). Same guard, same verdict.
+          // `isSafeInteger`, not `isInteger`: a size past 2**53 is still a
+          // double-integer, but `end - start` on two already-rounded
+          // document numbers is a rounded difference nobody chose, and
+          // `fetchAsm` refuses it for the same reason; holding the line
+          // here keeps the placeholder a local verdict, not a trip.
           const asm =
-            Number.isInteger(size) && size > 0
+            Number.isSafeInteger(size) && size > 0
               ? await fetchAsm(target, hex(base, 8), size, section, signal)
               : MSG.ASM_PLACEHOLDER;
           if (isCurrentSelection()) {
@@ -524,9 +529,13 @@ export function useSelection({
         // to start the other, and the panes whichever lands first.
         // Same size guard as the undocumented arm and `sliceAt`: a zero or
         // fractional `detail.size` has nothing to disassemble, and fetching
-        // it put the server's size refusal in the pane as text.
+        // it put the server's size refusal in the pane as text. Safe, not
+        // just integer: `detail.size` arrives as a JSON number, so a
+        // document int past 2**53 already rounded at `JSON.parse`, and an
+        // unsafe spelling asks for a window nobody chose (`fetchAsm`
+        // refuses it either way; the guard here keeps the verdict local).
         const asm =
-          Number.isInteger(size) && size > 0
+          Number.isSafeInteger(size) && size > 0
             ? fetchAsm(target, address, size, section, signal).catch(
                 (): string => MSG.ASM_PLACEHOLDER,
               )
