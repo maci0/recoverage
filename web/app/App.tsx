@@ -38,6 +38,10 @@ import { Icon } from "@/system/icons/Icon";
 
 const TARGET_KEY = "recoverage_target";
 const THEME_KEY = "recoverage_theme";
+/** A bare hex VA spelled `0x…`: the parent-name arm's shape test. Hoisted
+    out of `parentVaFor`, which the panel calls per render: a literal there
+    is a fresh RegExp per call, this one is compiled once at module load. */
+const HEX_VA_RE = /^0x[\da-f]+$/iu;
 const NAV_NOTICE_MS = 10_000;
 /** How many matches the result list shows before it says how many it left out.
  * A target-wide term can match thousands of names, and the list is there to be
@@ -708,7 +712,7 @@ export function App() {
         const address = toVa(entry.va);
         return Number.isSafeInteger(address) ? address : null;
       }
-      if (!/^0x[\da-f]+$/iu.test(name)) {
+      if (!HEX_VA_RE.test(name)) {
         return null;
       }
       const address = toVa(name);

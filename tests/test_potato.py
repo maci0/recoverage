@@ -4288,6 +4288,43 @@ class TestCellsCacheInvalidation:
         potato.clear_cells_cache()
         assert not potato._GRID_CACHE
 
+    def test_warm_render_hands_out_the_filed_cells_unmutated(self, tmp_path, monkeypatch) -> None:
+        """A warm hit returns the filed payload itself, and it cannot be written.
+
+        Copying 40k cell dicts per warm render was ~90% of a warm grid render
+        (22 ms of 24 ms measured), so the memo hands out its filed lists.
+        What keeps that safe is the freeze at filing: each cell is a
+        read-only proxy and ``functions`` a tuple, so a consumer that tried
+        to append a function or assign a state would corrupt every later
+        reader -- both must refuse instead.
+        """
+        import recoverage.potato as potato
+        import recoverage.server as srv
+
+        snap = self._snapshot(tmp_path, monkeypatch)
+        potato.clear_cells_cache()
+        try:
+            cells, merged, key = _load_grid_cells(snap, ".text", 64, snap=srv._snapshot_db_mtime())
+            assert key is not None
+            filed = potato._GRID_CACHE[key][0]
+            assert filed is cells
+            assert merged is cells  # the no-merge case files one list under both arms
+            again, _again_merged, _key = _load_grid_cells(
+                snap, ".text", 64, snap=srv._snapshot_db_mtime()
+            )
+            assert again is filed
+            # The fixture cell carries no ``functions`` at all (absent stays
+            # absent); a cell that does has it frozen to a tuple.
+            assert all(type(c["functions"]) is tuple for c in cells if "functions" in c)
+            with pytest.raises(TypeError):
+                cells[0]["state"] = "none"  # type: ignore[index]
+            frozen = potato._freeze_grid_cells([{"functions": ["f"]}])
+            assert type(frozen[0]["functions"]) is tuple
+            with pytest.raises(AttributeError):
+                frozen[0]["functions"].append("nope")  # type: ignore[attr-defined]
+        finally:
+            potato.clear_cells_cache()
+
 
 class TestSectionDataCacheInvalidation:
     """The section-data memo must invalidate when a document is rewritten.

@@ -1136,7 +1136,7 @@ def _format_data_inspector(raw_bytes: bytes | None) -> str:
     return "".join(parts)
 
 
-def _cell_file_offset(cell: dict[str, Any], sec_data: dict[str, Any]) -> int | None:
+def _cell_file_offset(cell: Mapping[str, Any], sec_data: dict[str, Any]) -> int | None:
     """Calculate file offset for a cell from its section metadata.
 
     None means "no file backing", which is a NULL fileOffset — the .bss shape
@@ -2087,41 +2087,46 @@ def _db_updated_iso(mtime_ns: int | None) -> str:
 # carried in the value so a derived memo can adopt the exact one this payload
 # was filed under instead of re-deriving it from a fresh stat.
 _GridKey = tuple[int, int, str, str, int]
+#: One filed grid cell: a read-only view over the dict ``_cell_json`` built,
+#: with its ``functions`` list frozen to a tuple at the same moment.  The
+#: payload is filed once per rebuild and then read by every render until the
+#: next one, and copying 40k cell dicts per warm render was the render (22 ms
+#: of a 24 ms warm 40k-cell grid render measured, ~90%); consumers only read
+#: (``_merge_cells`` builds fresh dicts for the runs it emits, the lattice
+#: builder and the panel read scalar fields), so the filed object itself is
+#: handed out and the proxy is what stops a writer corrupting it for every
+#: later reader.  Absent ``functions`` stays absent, exactly as ``_cell_json``
+#: spelled it; an empty/absent list needs no tuple.
+_GridCell = Mapping[str, Any]  # noqa: TID255 -- alias reads lazy Mapping at module load, by design (see _GridKey above)
 _GRID_CACHE: dict[
     _GridKey,
-    tuple[list[dict[str, Any]], list[dict[str, Any]], _GridKey],
+    tuple[list[_GridCell], list[_GridCell], _GridKey],
 ] = {}
 _GRID_CACHE_LOCK = threading.Lock()
 _GRID_CACHE_MAX = 4
 
 
-def _copy_grid_cells(
+def _freeze_grid_cells(
     cells: list[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """Caller-owned copy of one filed grid payload.
+) -> list[_GridCell]:
+    """The filed form of one freshly built grid payload (see ``_GridCell``).
 
-    ``_cell_json`` builds each cell flat except its ``functions`` list
-    (``start``/``end``/``span``/``state``/``label``/``parent_function`` are
-    scalars, and merged rows carry only ``orig_idx`` besides), so copying
-    the dict and that one list confines every assignment a caller makes
-    exactly as ``copy.deepcopy`` did.  Deep-copying 40k cells twice per
-    render (the ``cells`` and ``merged`` payloads alias whenever nothing
-    merged) cost ~140 ms against ~28 ms for this copy, measured on a
-    synthetic 40k-cell section, for a result no reader can tell apart:
-    no consumer writes below a list, and the scalars are immutable.
+    Runs once per rebuild, never per render: a non-empty ``functions`` list
+    becomes a tuple so the one mutable value in a cell cannot be appended
+    to through the filed dict, and each cell becomes a ``MappingProxyType``
+    so no assignment reaches it at all.  A cell whose ``functions`` is
+    already a tuple (a merged row over frozen input) keeps it.
     """
-    out: list[dict[str, Any]] = []
+    out: list[_GridCell] = []
     append = out.append
     for cell in cells:
-        copied = dict(cell)
-        functions = copied.get("functions")
-        # An empty functions list is copied by reference: no reader appends
-        # to it (every consumer only iterates), and allocating 40k empty
-        # lists per warm render measured ~5 ms of the ~11 ms full copy.
-        # A non-empty list still gets its own copy, as before.
-        if functions:
-            copied["functions"] = list(functions)
-        append(copied)
+        functions = cell.get("functions")
+        frozen = (
+            {**cell, "functions": tuple(functions)}
+            if functions and type(functions) is not tuple
+            else cell
+        )
+        append(MappingProxyType(frozen))
     return out
 
 
@@ -2145,7 +2150,7 @@ def _load_grid_cells(
     grid_columns: int,
     *,
     snap: tuple[int, int] | None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]], _GridKey | None]:
+) -> tuple[list[_GridCell], list[_GridCell], _GridKey | None]:
     """Return ``(cells, merged_cells, key)`` for *section*, memoized per DB snapshot.
 
     Only the requested section's JSON is fetched and decoded — sibling
@@ -2178,25 +2183,14 @@ def _load_grid_cells(
             if cached is not None:
                 _touch(_GRID_CACHE, key)
         if cached is not None:
-            # Caller-owned copies (see _copy_section_data's rationale):
-            # the filed lists and cell dicts must not be reachable for
-            # mutation by any one render.  ``dict(cell)`` alone left the
-            # nested ``functions`` list shared with the filed copy, so a
-            # caller appending to it corrupted every later reader.
-            # The no-merge case files ONE list under both arms
-            # (``_merge_cells`` returns its input untouched): copying it
-            # twice paid two full 40k-cell passes (~24 ms measured) for two
-            # lists no reader tells apart, so one copy serves both arms.
-            # Both arms then alias the SAME caller-owned copy, exactly as
-            # they aliased the filed list: a caller that mutated one arm
-            # would already have seen the other arm's cells change within
-            # its own render, and no caller writes to either.
-            copied = _copy_grid_cells(cached[0])
-            return (
-                copied,
-                copied if cached[1] is cached[0] else _copy_grid_cells(cached[1]),
-                cached[2],
-            )
+            # The filed lists themselves (see ``_GridCell``): every cell is a
+            # read-only proxy with its ``functions`` frozen to a tuple, so a
+            # render cannot mutate the memo its successors read, and no
+            # per-render copy of 40k cells is owed.  The no-merge case files
+            # ONE list under both arms (``_merge_cells`` returns its input
+            # untouched), and both arms alias it exactly as they did when
+            # filed.
+            return cached
 
     # An unknown or cell-less section has no cells and the grid renders empty.
     # The join is on section_key (NFC) on both sides, like the API's
@@ -2212,7 +2206,7 @@ def _load_grid_cells(
     # per snapshot, so resolving it per cell paid a snapshot-index lock plus a
     # _touch on every one of the section's cells to fetch the same object.
     lib_keys = library_keys(coverage) if found is not None else frozenset()
-    cells: list[dict[str, Any]] = (
+    cells: list[_GridCell] = _freeze_grid_cells(
         [_cell_json(cell, lib_keys) for cell in found.cells] if found is not None else []
     )
     merged = _merge_cells(cells, grid_columns)
@@ -2224,9 +2218,8 @@ def _load_grid_cells(
         with _GRID_CACHE_LOCK:
             _evict_oldest(_GRID_CACHE, _GRID_CACHE_MAX)
             _GRID_CACHE[key] = (cells, merged, key)
-        # Published lists are handed out as filed: every reader only reads
-        # (see _merge_cells), so copying on publish is pure allocation.
-        return cells, merged, key
+    # Published lists are handed out as filed: every reader only reads
+    # (see _merge_cells), so copying on publish is pure allocation.
     return cells, merged, key
 
 
@@ -2242,7 +2235,7 @@ _PARENT_INDEX_LOCK = threading.Lock()
 _PARENT_INDEX_MAX = 4
 
 
-def _parent_index(key: _GridKey | None, cells: list[dict[str, Any]]) -> Mapping[str, int]:
+def _parent_index(key: _GridKey | None, cells: Sequence[_GridCell]) -> Mapping[str, int]:
     """``function name -> first cell index`` for *cells*, memoized per grid key.
 
     FIRST occurrence, matching the linear walk this replaced: a name listed by
@@ -2970,7 +2963,7 @@ def _build_progress(
     }
 
 
-def _cell_span(cell: dict[str, Any]) -> int:
+def _cell_span(cell: Mapping[str, Any]) -> int:
     """A cell's lattice width in columns, between 1 and the lattice ceiling.
 
     ``span`` reaches this module as rebrew read it: a plain int, with no
@@ -3007,7 +3000,7 @@ def _cell_span(cell: dict[str, Any]) -> int:
     return min(_MAX_GRID_COLUMNS, max(1, span))
 
 
-def _merge_cells(cells: list[dict[str, Any]], grid_columns: int) -> list[dict[str, Any]]:
+def _merge_cells(cells: list[_GridCell], grid_columns: int) -> list[_GridCell]:
     """Merge adjacent cells with identical state+functions within a grid row.
 
     Invariant: sum of spans in output == sum of spans in input.
@@ -3031,14 +3024,14 @@ def _merge_cells(cells: list[dict[str, Any]], grid_columns: int) -> list[dict[st
     # render loop defaults to page_offset + i, _grid_page to its enumerate pos.
     # For any row before the first merge those positions ARE the original
     # indices, which is why the untouched prefix needs no annotation.
-    out: list[dict[str, Any]] | None = None
+    out: list[_GridCell] | None = None
     start_idx = 0
     acc_span = 0
     acc_end: Any = None
     acc_col = 0
     acc_state: Any = None
     acc_fns: Any = None
-    acc_cell: dict[str, Any] | None = None
+    acc_cell: _GridCell | None = None
 
     for i, cell in enumerate(cells):
         state = cell.get("state")
@@ -3078,7 +3071,11 @@ def _merge_cells(cells: list[dict[str, Any]], grid_columns: int) -> list[dict[st
         # `cells[:start_idx]` slice taken at the first merge below, so the
         # no-merge path never touches the accumulator at all.
         if out is not None and acc_cell is not None:
-            out.append({**acc_cell, "orig_idx": start_idx, "span": acc_span, "end": acc_end})
+            out.append(
+                MappingProxyType(
+                    {**acc_cell, "orig_idx": start_idx, "span": acc_span, "end": acc_end}
+                )
+            )
         start_idx = i
         acc_cell = cell
         acc_state = state
@@ -3096,7 +3093,9 @@ def _merge_cells(cells: list[dict[str, Any]], grid_columns: int) -> list[dict[st
     if out is None:
         return cells
     if acc_cell is not None:
-        out.append({**acc_cell, "orig_idx": start_idx, "span": acc_span, "end": acc_end})
+        out.append(
+            MappingProxyType({**acc_cell, "orig_idx": start_idx, "span": acc_span, "end": acc_end})
+        )
     return out
 
 
@@ -3107,7 +3106,7 @@ def _merge_cells(cells: list[dict[str, Any]], grid_columns: int) -> list[dict[st
 _GRID_PAGE_ROWS = 32
 
 
-def _block_position(merged_cells: list[dict[str, Any]], idx: int) -> int | None:
+def _block_position(merged_cells: Sequence[_GridCell], idx: int) -> int | None:
     """Position in *merged_cells* of original cell *idx*, or None if absent.
 
     A merged row carries the ``orig_idx`` of the run it stands for; a row
@@ -3138,7 +3137,7 @@ def _block_position(merged_cells: list[dict[str, Any]], idx: int) -> int | None:
 def _grid_page(
     page_str: str,
     idx_str: str,
-    merged_cells: list[dict[str, Any]],
+    merged_cells: Sequence[_GridCell],
     page_cells: int,
     page_count: int,
 ) -> int:
@@ -3364,7 +3363,7 @@ def _render_coverage_map(cmap: _CoverageMap, sel_idx: int | None) -> str:
 
 
 def _coverage_map(
-    merged_cells: list[dict[str, Any]],
+    merged_cells: Sequence[_GridCell],
     sec_data: dict[str, Any],
     grid_columns: int,
     active_filters: set[str],
@@ -3438,12 +3437,11 @@ def _coverage_map(
     # TypeError on the addition -- each a page lost to a document spelling.
     _va_raw = sec_data.get("va")
     sec_va = _va_raw if type(_va_raw) is int else 0
-    _get = dict.get  # one bound-method lookup for the per-cell dict reads below
     for i, cell in enumerate(merged_cells):
         # The plain-int arm of _cell_span spelled inline, as _merge_cells does:
         # cells arrive from _cell_json carrying an int span, so the common cell
         # takes no call; every other spelling resolves through _cell_span.
-        _span_raw = _get(cell, "span", 1)
+        _span_raw = cell.get("span", 1)
         if type(_span_raw) is int:
             span = _span_raw
             if span < 1:
@@ -3454,9 +3452,9 @@ def _coverage_map(
             span = _cell_span(cell)
         # Absent orig_idx means the no-merge fast path returned the parsed cells;
         # the global index is then this page's offset plus this position.
-        orig_idx = _get(cell, "orig_idx", page_offset + i)
-        state = _get(cell, "state", "none")
-        funcs = _get(cell, "functions", [])
+        orig_idx = cell.get("orig_idx", page_offset + i)
+        state = cell.get("state", "none")
+        funcs = cell.get("functions", [])
 
         # _state_survives_lit_states spelled inline: its two tests verbatim
         # (no filter, or the "none" gap, survives; anything else survives iff
@@ -3498,8 +3496,8 @@ def _coverage_map(
         # the link's accessible name here, so it carries the same address
         # range the title does; with state alone, thousands of links
         # announced as "none" with no way to tell them apart (WCAG 2.4.4).
-        _start_raw = _get(cell, "start")
-        _end_raw = _get(cell, "end")
+        _start_raw = cell.get("start")
+        _end_raw = cell.get("end")
         _va0 = sec_va + (_start_raw if type(_start_raw) is int else 0)
         _va1 = sec_va + (_end_raw if type(_end_raw) is int else 0)
         # The pieces of the title and which one can carry a special: the
@@ -3604,7 +3602,7 @@ def _coverage_map(
 
 
 def _build_grid_html(
-    merged_cells: list[dict[str, Any]],
+    merged_cells: Sequence[_GridCell],
     sec_data: dict[str, Any],
     grid_columns: int,
     active_filters: set[str],
@@ -4398,7 +4396,7 @@ def _render_original_bytes(raw_bytes: bytes, address: int) -> str:
 
 def _panel_empty_cell_bytes(
     ctx: dict[str, Any],
-    cell: dict[str, Any],
+    cell: Mapping[str, Any],
     sec_data: dict[str, Any],
     target: str,
 ) -> None:
@@ -4683,7 +4681,7 @@ def _panel_function_detail(
 
 def _parent_url(
     parent_function: str,
-    cells: list[dict[str, Any]],
+    cells: Sequence[_GridCell],
     target: str,
     section: str,
     active_filters: set[str] | None,
@@ -4722,7 +4720,7 @@ def _parent_url(
 
 def _render_panel(
     coverage: CoverageSnapshot,
-    cells: list[dict[str, Any]],
+    cells: Sequence[_GridCell],
     idx_str: str,
     target: str,
     section: str,
