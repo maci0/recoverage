@@ -367,7 +367,16 @@ export function useSelection({
           return;
         }
         try {
-          const asm = await fetchAsm(target, hex(base, 8), size, section, signal);
+          // A zero-width cell (`end == start`, which the overlap check
+          // accepts) has no bytes to disassemble: fetching a non-positive
+          // or fractional `size` answered with the server's "(size must be
+          // positive: …)" refusal in the pane — `fetchAsm` resolves error
+          // payloads as text — instead of the placeholder the bytes arm
+          // gives the same size (`sliceAt`). Same guard, same verdict.
+          const asm =
+            Number.isInteger(size) && size > 0
+              ? await fetchAsm(target, hex(base, 8), size, section, signal)
+              : MSG.ASM_PLACEHOLDER;
           if (!signal.aborted) {
             setPanes((current) => ({ ...current, asm }));
           }
@@ -445,9 +454,15 @@ export function useSelection({
 
         // The C source and the disassembly load in parallel: neither is needed
         // to start the other, and the panes whichever lands first.
-        const asm = fetchAsm(target, address, size, section, signal).catch(
-          (): string => MSG.ASM_PLACEHOLDER,
-        );
+        // Same size guard as the undocumented arm and `sliceAt`: a zero or
+        // fractional `detail.size` has nothing to disassemble, and fetching
+        // it put the server's size refusal in the pane as text.
+        const asm =
+          Number.isInteger(size) && size > 0
+            ? fetchAsm(target, address, size, section, signal).catch(
+                (): string => MSG.ASM_PLACEHOLDER,
+              )
+            : Promise.resolve(MSG.ASM_PLACEHOLDER);
         const source = await fetchTextSafe(sourceUrl, signal);
         if (signal.aborted) {
           return;

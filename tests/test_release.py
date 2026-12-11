@@ -21,6 +21,7 @@ from itertools import pairwise
 from pathlib import Path
 
 import pytest
+from packaging.version import Version
 
 from recoverage import __version__
 
@@ -129,26 +130,28 @@ def _release_sections() -> tuple[tuple[str, str], ...]:
     return tuple(sections)
 
 
-def _version_key(value: str) -> tuple[int, ...]:
-    """Comparable form of a release segment, so 2.10.0 sorts above 2.9.0.
+def _version_key(value: str) -> Version:
+    """Comparable form of a version, so 2.10.0 sorts above 2.9.0.
 
-    Padded to three components: tuple comparison ranks (15, 0) below
-    (15, 0, 0) though the floors are equal, so a changelog claiming
-    ``pkg>=15.0.0`` against a manifest floor of ``>=15.0`` failed a release
-    that met its own notes.  Trailing zeroes past the third component are
-    dropped for the mirror reason: ``15.0.0.0`` is the same floor as
-    ``15.0.0``, and tuple comparison ranks the longer spelling above it, so
-    the claim read as a floor the manifest does not meet.
+    ``packaging``'s PEP 440 ordering, not a digit tuple: padding to three
+    components made ``15.0`` equal ``15.0.0`` and dropping trailing zeroes
+    past the third made ``15.0.0.0`` the same floor, but the tuple also read
+    ``1.0.0-alpha`` as ``(1, 0, 0)`` — the release itself, because the
+    prerelease word contributed no digits — and ``1.0a1`` as ``(1, 0, 1)``,
+    ABOVE ``1.0``. A changelog claiming ``pkg>=1.0`` against a manifest
+    floor of ``1.0a1`` therefore passed a floor it does not meet. ``Version``
+    keeps every spelling the tuple normalised (``15.0`` == ``15.0.0`` ==
+    ``15.0.0.0``, 2.10 above 2.9) and ranks a prerelease below its release.
     """
-    parts = list(tuple(int(part) for part in re.findall(r"\d+", value)) or (0,))
-    while len(parts) > 3 and parts[-1] == 0:
-        parts.pop()
-    return tuple(parts) + (0, 0, 0)[: max(0, 3 - len(parts))]
+    return Version(value)
+
+
+_ZERO_VERSION = Version("0")
 
 
 def _major(value: str) -> int:
     """The SemVer major of a release section heading."""
-    return _version_key(value)[0]
+    return _version_key(value).major
 
 
 def _breaking_in_non_major(sections: tuple[tuple[str, str], ...]) -> list[str]:
@@ -390,11 +393,11 @@ class TestDeclaredFloorsAreRecorded:
                 declared[direct[1]] = _version_key(direct[2])
         changelog = _changelog()
         # The highest floor the notes ever claim is the one to check.
-        claimed: dict[str, tuple[int, ...]] = {}
+        claimed: dict[str, Version] = {}
         for name, floor in re.findall(r"`([\w.-]+)>=([\w.]+)`", changelog):
-            claimed[name] = max(claimed.get(name, (0,)), _version_key(floor))
+            claimed[name] = max(claimed.get(name, _ZERO_VERSION), _version_key(floor))
         assert claimed, "no dependency floor recorded in the changelog"
-        assert [n for n, v in claimed.items() if declared.get(n, ()) < v] == []
+        assert [n for n, v in claimed.items() if declared.get(n, _ZERO_VERSION) < v] == []
 
     def test_requires_python_matches_the_classifiers(self) -> None:
         """A floor above a claimed classifier, or a classifier below it, misdirects install."""
