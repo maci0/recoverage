@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 
 from conftest import decode_body, wsgi_get
 
@@ -601,3 +602,56 @@ def test_data_inspector_float_readings_round_trip() -> None:
         inspector = _potato._format_data_inspector(struct.pack(fmt, value))
         stored = struct.unpack(fmt, struct.pack(fmt, value))[0]
         assert repr(stored) in inspector, inspector
+
+
+def test_pygments_cold_herd_loads_once_and_lexes_per_thread():
+    """A cold herd pays the pygments import gate once, per thread lexes apart.
+
+    ``lru_cache`` computed a cold entry once per concurrent caller.  The
+    locked loader runs the gate at most once per process, and each caller
+    then tokenizes on its own thread-local lexers rather than the shared
+    template pair.  Both arms are work counters: gate calls, and distinct
+    lexer identities across threads.
+    """
+    _potato._clear_pygments_cache()
+    loads: list[int] = []
+    orig_load = _potato._load_pygments
+
+    def counting_load():
+        loads.append(1)
+        return orig_load()
+
+    barrier = threading.Barrier(8)
+    answers: list[object] = []
+    lexers: list[object] = []
+    errors: list[BaseException] = []
+
+    def herd() -> None:
+        try:
+            barrier.wait(timeout=10)
+            answers.append(_potato._pygments())
+            pair = _potato._pygments_lexers()
+            lexers.append(pair[0] if pair is not None else None)
+            # A second call on the same thread must reuse its own pair.
+            again = _potato._pygments_lexers()
+            assert again is not None and pair is not None and again[0] is pair[0]
+        except BaseException as exc:
+            errors.append(exc)
+
+    _potato._load_pygments = counting_load  # type: ignore[method-assign]
+    threads = [threading.Thread(target=herd) for _ in range(8)]
+    try:
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+    finally:
+        _potato._load_pygments = orig_load  # type: ignore[method-assign]
+    assert not errors, f"pygments herd failed: {errors!r}"
+    if answers[0] is not None:
+        assert len(loads) == 1, f"cold herd ran the pygments gate {len(loads)}x, not once"
+        assert all(answer is answers[0] for answer in answers)
+        assert len({id(lexer) for lexer in lexers}) == 8, (
+            "herd threads shared a lexer instance instead of holding their own"
+        )
+    _potato._clear_pygments_cache()

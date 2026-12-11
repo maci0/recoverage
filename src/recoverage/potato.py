@@ -7,7 +7,6 @@ highlighting via inline <font> tags.
 
 from __future__ import annotations
 
-import functools
 import logging
 import re
 import threading
@@ -611,13 +610,49 @@ def _highlight_tokens(tokens: Iterable[tuple[Any, str]], color_map: dict[Any, st
     return "".join(parts)
 
 
-@functools.lru_cache(maxsize=1)
+_PYGMENTS_LOCK = threading.Lock()
+_pygments_cache: tuple[Any, dict[Any, str], Any, dict[Any, str]] | None = None
+_pygments_cached = False
+
+#: Per-thread lexer pairs: ``_pygments`` shares one import gate, but handing
+#: every request thread the same ``CLexer``/``NasmLexer`` instances means
+#: concurrent ``get_tokens`` generators interleave on one lexer object.
+#: Pygments lexers carry mutable per-instance state (options, filters, the
+#: token-definition table), so — like capstone's per-thread handles in
+#: ``disasm`` — each thread builds and keeps its own pair.  The colour maps
+#: are read-only after construction and stay shared.
+_PYGMENTS_LEXERS_TLS = threading.local()
+
+
+def _pygments_lexers() -> tuple[Any, Any] | None:
+    """This thread's ``(CLexer, NasmLexer)`` pair, or None when unavailable."""
+    pg = _pygments()
+    if pg is None:
+        return None
+    pair = getattr(_PYGMENTS_LEXERS_TLS, "pair", None)
+    if pair is not None:
+        return pair
+    # ``pg`` holds the template instances built at import-gate time; a fresh
+    # pair per thread keeps concurrent tokenization off shared lexer state.
+    # ``type(...)()`` reuses the classes the gate already proved importable.
+    pair = (type(pg[0])(), type(pg[2])())
+    _PYGMENTS_LEXERS_TLS.pair = pair
+    return pair
+
+
 def _pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
     """(CLexer, c_colors, NasmLexer, asm_colors), or None when unavailable.
 
     ONE lazy loader for the optional pygments stack: the availability probe,
     both lexers, and both color maps share one import gate and one lifetime,
-    so they share one cache.
+    so they share one cache.  The loader runs at most once per process
+    under ``_PYGMENTS_LOCK``: ``functools.lru_cache`` computes a cold entry
+    once per concurrent caller (every thread past the barrier pays the
+    import and builds its own lexers and maps), and publishes the winner
+    while the losers' duplicate work is discarded.  A lock-held double
+    check sends every caller after the first to the published answer, and
+    the broken-install ``None`` is cached the same way, so it costs one
+    attempt per process rather than one per barrier herd.
 
     The IMPORT shares that gate, not just the probe.  ``find_spec`` answers
     "is there a pygments distribution", and the import is what actually loads
@@ -629,6 +664,19 @@ def _pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
     and one warning names the install that needs fixing.  This is the contract
     ``disasm.capstone_unavailable_reason`` already keeps for capstone.
     """
+    global _pygments_cache, _pygments_cached
+    if _pygments_cached:
+        return _pygments_cache
+    with _PYGMENTS_LOCK:
+        if _pygments_cached:
+            return _pygments_cache
+        result = _load_pygments()
+        _pygments_cache = result
+        _pygments_cached = True
+        return result
+
+
+def _load_pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
     try:
         if importlib.util.find_spec("pygments.lexers") is None:
             return None
@@ -645,9 +693,9 @@ def _pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
         )
     except Exception as exc:
         # find_spec imports only the parent package, so a missing pygments
-        # raises ModuleNotFoundError here too.  lru_cache does not cache an
-        # exception, so returning None is also what keeps a broken install
-        # costing one attempt per process instead of one per rendered pane.
+        # raises ModuleNotFoundError here too.  Returning None (cached by
+        # the caller under the lock) is what keeps a broken install costing
+        # one attempt per process instead of one per rendered pane.
         _log.warning(
             "pygments is installed but unusable; Potato code panes render unhighlighted (%s: %s)",
             type(exc).__name__,
@@ -688,6 +736,30 @@ def _pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
     return CLexer(), c_colors, NasmLexer(), asm_colors
 
 
+def _clear_pygments_cache() -> None:
+    """Drop the memoized pygments answer and every thread-local lexer pair.
+
+    The test seam the old ``lru_cache.cache_clear`` provided: a broken-install
+    fixture clears the cached ``None`` so the next probe re-runs the gate.
+    Clearing the calling thread's pair is enough for that seam — other
+    threads keep theirs, which is correct: their lexers were built from
+    classes the gate already proved, and a cleared gate only changes what
+    the NEXT construction does.
+    """
+    global _pygments_cache, _pygments_cached
+    with _PYGMENTS_LOCK:
+        _pygments_cache = None
+        _pygments_cached = False
+    if hasattr(_PYGMENTS_LEXERS_TLS, "pair"):
+        del _PYGMENTS_LEXERS_TLS.pair
+
+
+# The ``lru_cache`` seam the broken-install fixture drives, kept as an
+# attribute so the fixture's ``_pygments.cache_clear()`` spelling still
+# lands on the locked clear above.
+setattr(_pygments, "cache_clear", _clear_pygments_cache)  # noqa: B010 - direct assignment fails ty (function has no such attribute)
+
+
 _HEX_ADDR_RE = re.compile(r"0x[0-9a-f]{8}")
 
 
@@ -702,10 +774,11 @@ def _split_asm_line(line: str) -> tuple[str, str] | None:
 def _highlight_c(code: str) -> str:
     """Syntax-highlight C code using Pygments tokens and <font> tags (no `style=` or classes)."""
     pg = _pygments()
-    if pg is None:
+    lexers = _pygments_lexers()
+    if pg is None or lexers is None:
         return _html_escape(code)
-    c_lexer, c_colors, _, _ = pg
-    return _highlight_tokens(c_lexer.get_tokens(code), c_colors)
+    c_lexer, _ = lexers
+    return _highlight_tokens(c_lexer.get_tokens(code), pg[1])
 
 
 def _highlight_asm(text: str, target: str) -> str:
@@ -734,12 +807,14 @@ def _highlight_asm(text: str, target: str) -> str:
 
     _render_code: Callable[[str], str]
     pg = _pygments()
-    if pg is None:
+    lexers = _pygments_lexers()
+    if pg is None or lexers is None:
         # Without pygments the code half renders exactly like an address-only
         # line, so it is the same function rather than a copy of its body.
         _render_code = _plain_line
     else:
-        _, _, lexer, colors = pg
+        _, lexer = lexers
+        colors = pg[3]
 
         def _render_code(code: str) -> str:
             return _link_hex_refs(_highlight_tokens(lexer.get_tokens(code), colors).rstrip("\n"))
