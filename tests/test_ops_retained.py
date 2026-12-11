@@ -670,3 +670,34 @@ def test_verified_bytes_are_clipped_to_authenticated_extents():
     assert ops._verified_section_bytes(section, trusted) == 4
     assert ops._verified_section_bytes(section, TrustedCoverage(())) == 0
     assert ops._verified_section_bytes(SimpleNamespace(va=None, cells=section.cells), trusted) == 0
+
+
+def test_dispatch_json_spells_a_decimal_threshold_exactly() -> None:
+    """An in-process ``Decimal`` threshold keeps its digits, and a
+    non-finite one is a refusal, never an exception or a float collapse.
+
+    ``dispatch_json`` spells the request as wire JSON; ``json.dumps``
+    cannot spell a ``Decimal`` at all, and spelling it through
+    ``float`` would decide the gate on ``57.5`` where the caller typed
+    ``57.500000000000000001`` — the exact mis-decision the wire parse
+    (``parse_float=Decimal``) exists to prevent.
+    """
+    from decimal import Decimal
+
+    from recoverage.ops import _request_wire_bytes, dispatch_json
+
+    wire = _request_wire_bytes({"min_coverage": Decimal("57.500000000000000001")})
+    assert wire == b'{"min_coverage": 57.500000000000000001}'
+    # A non-finite Decimal, a non-finite float and an unserializable
+    # value all answer the malformed-request refusal dict-in/dict-out,
+    # instead of raising TypeError/ValueError out of the encoder.
+    for bad in (Decimal("NaN"), Decimal("Infinity"), float("inf"), float("nan")):
+        status, body = dispatch_json(
+            ops.WorkerConfig(),
+            "recoverage.coverage_gate",
+            {"project_dir": "/tmp", "sha256": SHA256, "min_coverage": bad},
+        )
+        assert status == 400, (bad, body)
+        assert body["code"] == "invalid-request"
+    status, body = dispatch_json(ops.WorkerConfig(), "recoverage.coverage_gate", {"x": object()})
+    assert status == 400 and body["code"] == "invalid-request"

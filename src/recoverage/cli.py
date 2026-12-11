@@ -2608,11 +2608,20 @@ def _exact_min_coverage(value: str, json_output: bool, fallback: float) -> Decim
     threshold nobody typed — ``57.5`` + 40 zeros + ``1`` collapsing to
     ``57.5`` passes a section at exactly 57.5% that the typed bound
     fails.  A deciding value that is not the typed value decides nothing.
+
+    Trailing fractional zeros carry no significance: ``50.000...0``
+    (a hundred zeros) is exactly ``50``, so they are trimmed before
+    the count and before the ``Decimal`` is built.  Counting them
+    refused an exactly representable threshold a fixed-point writer
+    spells with a long fraction, and building the ``Decimal`` from
+    the untrimmed spelling kept a 5000-digit exponent the rational
+    comparison would have to carry.
     """
     text = value.strip()
     if text[:1] in ("+", "-"):
         text = text[1:]
     whole, _, frac = text.partition(".")
+    frac = frac.rstrip("0")
     significant = (whole + frac).lstrip("0")
     if len(significant) > 40:
         _fail(
@@ -2625,7 +2634,11 @@ def _exact_min_coverage(value: str, json_output: bool, fallback: float) -> Decim
     # The caller has already validated the grammar and the 0..100 range,
     # so the stripped text is a plain ASCII decimal ``Decimal`` reads
     # exactly; a sign can only precede zero here, which reads the same.
-    return Decimal(text) if text else Decimal(fallback)
+    # Rebuilt from the trimmed parts: leading fractional zeros stay
+    # (they are positional), trailing ones are gone above.
+    if not whole and not frac:
+        return Decimal(fallback)
+    return Decimal(f"{whole}.{frac}" if frac else whole or "0")
 
 
 @app.command()

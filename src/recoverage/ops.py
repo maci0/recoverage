@@ -1077,13 +1077,85 @@ def _answer(config: WorkerConfig, name: str, body: bytes) -> Mapping[str, Any]:
         raise OpsError(f"{name} failed; the worker log has the cause") from exc
 
 
+def _request_wire_bytes(request: Mapping[str, Any]) -> bytes:
+    """*request* as wire JSON, every ``Decimal`` spelled with its own digits.
+
+    ``json.dumps`` cannot spell a ``Decimal`` and raising ``TypeError``
+    out of :func:`dispatch_json` broke its dict-in/dict-out contract for
+    the one caller shape that carries an exact threshold in-process.
+    Spelling it through ``float`` instead would decide the gate on the
+    nearest double — ``Decimal("57.500000000000000001")`` collapsing to
+    ``57.5`` is the mis-decision the wire parse exists to prevent — so
+    a finite ``Decimal`` is written by hand with its exact decimal
+    digits, the spelling :func:`_answer`'s ``parse_float=Decimal``
+    reads straight back, and a non-finite one is refused here rather
+    than written as a ``NaN``/``Infinity`` token. A request carrying
+    no ``Decimal`` keeps ``json.dumps``' spelling byte for byte
+    (``allow_nan=False`` now, so a ``nan``/``inf`` float refuses here
+    instead of riding the wire as a token :func:`_decode` then has
+    to refuse). Keys must be strings, as JSON requires; anything
+    else is a ``TypeError`` the caller answers as a refusal.
+    """
+    if not _has_decimal(request):
+        return json.dumps(request, allow_nan=False).encode("utf-8")
+    return _encode_wire_value(request).encode("ascii")
+
+
+def _has_decimal(value: Any) -> bool:
+    if type(value) is Decimal:
+        return True
+    if type(value) is dict:
+        return any(_has_decimal(item) for item in value.values())
+    if type(value) is list:
+        return any(_has_decimal(item) for item in value)
+    return False
+
+
+def _encode_wire_value(value: Any) -> str:
+    """One JSON value as wire text, a ``Decimal`` with its exact digits."""
+    if type(value) is Decimal:
+        if not value.is_finite():
+            raise _invalid("request value must be a number")
+        return format(value, "f")
+    if type(value) is dict:
+        parts = []
+        for key, item in value.items():
+            if type(key) is not str:
+                raise TypeError(f"keys must be str, not {type(key).__name__}")
+            parts.append(json.dumps(key) + ": " + _encode_wire_value(item))
+        return "{" + ", ".join(parts) + "}"
+    if type(value) is list:
+        return "[" + ", ".join(_encode_wire_value(item) for item in value) + "]"
+    return json.dumps(value, allow_nan=False)
+
+
 def dispatch_json(config: WorkerConfig, name: str, request: Mapping[str, Any]) -> tuple[int, Any]:
     """Answer one call from a dict: ``(200, reply)`` or ``(status, refusal)``.
 
     Convenience over :func:`dispatch` for in-process callers; the reply and
-    refusal are parsed JSON values rather than wire bytes.
+    refusal are parsed JSON values rather than wire bytes. A request
+    that cannot be spelled as wire JSON — an unserializable value, a
+    non-finite ``Decimal``/float, a non-string key — is the same
+    ``400`` refusal :func:`dispatch` answers for a malformed body,
+    never an exception out of the encoder.
     """
-    status, body = dispatch(config, name, json.dumps(request).encode("utf-8"))
+    try:
+        wire = _request_wire_bytes(request)
+    except OpsError as exc:
+        return exc.status, {
+            "error": exc.code,
+            "code": exc.code,
+            "detail": str(exc),
+            "status": exc.status,
+        }
+    except TypeError, ValueError:
+        return 400, {
+            "error": INVALID_REQUEST,
+            "code": INVALID_REQUEST,
+            "detail": "request is not JSON serializable",
+            "status": 400,
+        }
+    status, body = dispatch(config, name, wire)
     try:
         return status, json.loads(body)
     except ValueError:

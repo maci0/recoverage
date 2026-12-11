@@ -1182,3 +1182,26 @@ def test_serve_cancels_the_browser_timer_when_the_signal_arm_refuses(
     result = CliRunner().invoke(cli.app, ["serve", "--port", "0"])
     assert result.exit_code != 0, result.output
     assert cancelled == [True], "the armed browser timer was left live on a failed start"
+
+
+def test_min_coverage_trailing_zeros_are_not_significant() -> None:
+    """``50.000...0`` is exactly 50, however long the zero run is typed.
+
+    The 40-digit refusal counts significant digits; trailing fractional
+    zeros change neither the value nor its float spelling, so a
+    fixed-point writer emitting a long fraction keeps its gate.  A
+    ``1`` after the zeros is significant and still refused past the
+    limit, because deciding on its rounded float would pass a section
+    the typed bound fails.
+    """
+    import typer
+
+    from recoverage.cli import _exact_min_coverage
+
+    assert _exact_min_coverage("50." + "0" * 100, False, 0.0) == 50
+    assert _exact_min_coverage("100." + "0" * 5000, False, 0.0) == 100
+    assert _exact_min_coverage("57.5" + "0" * 50, False, 0.0) == _exact_min_coverage(
+        "57.5", False, 0.0
+    )
+    with pytest.raises(typer.Exit):
+        _exact_min_coverage("57.5" + "0" * 40 + "1", False, 0.0)
