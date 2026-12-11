@@ -536,3 +536,52 @@ def test_potato_capped_search_selects_through_heapq_not_a_full_sort():
     finally:
         _potato.nsmallest = real_nsmallest  # type: ignore[method-assign]
         _potato.nlargest = real_nlargest  # type: ignore[method-assign]
+
+
+def test_potato_page_quotes_the_active_filter_once():
+    """One render must not re-sort and re-quote the same filter set per link.
+
+    Every section tab, the [Clear search] link and the header [Functions]
+    link carry the same active set, and each used to re-derive the sorted,
+    quoted filter value through its own ``fs_url_quote`` call: one
+    sort+quote per tab plus one per topbar link, on every pager and filter
+    click over a target with many sections.  The render now quotes once
+    (``_filter_arg``) and threads the value through.
+
+    A WORK COUNTER, not a clock.  ``fs_url_quote`` is also called for the
+    target and the section of every URL (those repeat legitimately, once
+    per link), so the counter is read for the filter value itself, whose
+    only remaining derivations are the render's one hoisted quote and the
+    filter pills' per-toggle quotes (nine, one per pill, each a different
+    set).  A revert that re-derives the topbar's quotes adds one per
+    section tab plus two, and fails.
+    """
+    calls: list[str] = []
+    real_quote = _potato.fs_url_quote
+
+    def counting_quote(text: str) -> str:
+        calls.append(text)
+        return real_quote(text)
+
+    _potato.fs_url_quote = counting_quote  # type: ignore[method-assign]
+    try:
+        status, _headers, _body = wsgi_get(
+            "/potato?target=FAKEDLL&section=.text&filter=exact,reloc"
+        )
+        assert status.startswith("200"), status
+    finally:
+        _potato.fs_url_quote = real_quote  # type: ignore[method-assign]
+    # The sorted active set, spelled exactly as the query carried it. Two
+    # derivations are legitimate and stay: the render's one hoisted quote
+    # below, and the grid's own link prefix (``_coverage_map`` quotes the
+    # set again for its ~2k cell links, one quote for the whole page). The
+    # per-toggle pill that removes ``exact`` re-quotes this same set through
+    # ``_build_url`` -- a symmetric difference, not the active set -- so the
+    # bound is two, and a revert that re-derives the tabs/topbar adds several
+    # more (one per section tab for the active section's own tab, plus the
+    # [Clear search] and [Functions] links) and fails.
+    filter_quotes = sum(1 for text in calls if text == "exact,reloc")
+    assert filter_quotes == 2, (
+        f"active filter quoted {filter_quotes}x in one render; must be the hoisted "
+        f"quote plus the grid prefix only, got {calls!r}"
+    )

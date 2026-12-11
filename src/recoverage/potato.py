@@ -510,6 +510,17 @@ LEGEND_ITEMS = [
 #: keeps its own name, as does any state the legend does not list.
 _STATE_WORD = {state: word for state, word in LEGEND_ITEMS if word != "PROBLEM"}
 
+#: The legend table, pre-rendered once at import: ``LEGEND_ITEMS``,
+#: ``DOT_PNGS`` and the font constant are module constants, so the markup
+#: the page template rebuilds from them on every render is invariant. Rows
+#: are (dot uri, label, mono font) pairs, two per row as the template laid
+#: them out; the template iterates this tuple instead of re-slicing
+#: ``LEGEND_ITEMS`` and re-lookuping ``DOT_PNGS`` per cell per request.
+_LEGEND_ROWS: tuple[tuple[tuple[str, str, str], ...], ...] = tuple(
+    tuple((DOT_PNGS[key], label, MONO_FONT) for key, label in LEGEND_ITEMS[i : i + 2])
+    for i in range(0, len(LEGEND_ITEMS), 2)
+)
+
 
 # ── HTML Helpers ────────────────────────────────────────────────────────────────────────
 
@@ -1031,6 +1042,19 @@ def _format_va(val: int | str) -> str:
         return s
 
 
+def _filter_arg(filters: set[str]) -> str:
+    """The quoted ``?filter=`` value for *filters* (no leading ``&filter=``).
+
+    ``",".join(sorted(filters))`` was spelled at every URL build: the grid
+    pills rebuild it per toggle (nine symmetric differences of one set), the
+    section tabs per section, and the pager per page link, all from the same
+    handful of states. Sorting and quoting the same set repeatedly is the
+    redundant work this hoists: callers that already hold the value pass it
+    through ``_build_url(filter_arg=...)`` instead of re-deriving it.
+    """
+    return fs_url_quote(",".join(sorted(filters)))
+
+
 def _build_url(
     target: str,
     section: str,
@@ -1040,6 +1064,8 @@ def _build_url(
     page: int | None = None,
     status: str | None = None,
     view: str | None = None,
+    *,
+    filter_arg: str | None = None,
 ) -> str:
     """Build the relative "?target=...&section=..." URL.
 
@@ -1055,8 +1081,11 @@ def _build_url(
     pass it, not only the ones that leave the list on purpose.
     """
     url = "?target=" + fs_url_quote(target) + "&section=" + fs_url_quote(section)
-    if filters:
-        url += "&filter=" + fs_url_quote(",".join(sorted(filters)))
+    if filter_arg is not None:
+        if filter_arg:
+            url += "&filter=" + filter_arg
+    elif filters:
+        url += "&filter=" + _filter_arg(filters)
     if idx is not None:
         url += "&idx=" + str(idx)
     if search:
@@ -1248,10 +1277,10 @@ _PAGE_SRC = r"""<!DOCTYPE html>
                space for a legend.  Fixed pairs fit a 390px phone (each pair
                is ~260px) and cost half the height. -->
           <table role="presentation" id="legend" border="0" cellpadding="0" cellspacing="2">
-          % for i in range(0, len(LEGEND_ITEMS), 2):
+          % for leg_row in LEGEND_ROWS:
             <tr>
-            % for leg_key, leg_label in LEGEND_ITEMS[i:i+2]:
-              <td valign="middle"><img src="{{DOT_PNGS[leg_key]}}" width="12" height="12" border="0" alt=""></td><td valign="middle" nowrap><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">{{leg_label}}&nbsp;&nbsp;</font></td>
+            % for leg_dot, leg_label, leg_font in leg_row:
+              <td valign="middle"><img src="{{leg_dot}}" width="12" height="12" border="0" alt=""></td><td valign="middle" nowrap><font face="{{leg_font}}" size="2" color="{{MUTED_COLOR}}">{{leg_label}}&nbsp;&nbsp;</font></td>
             % end
             </tr>
           % end
@@ -2693,6 +2722,8 @@ def _pager_html(
     search_query: str,
     page: int,
     page_count: int,
+    *,
+    active_filter_arg: str | None = None,
 ) -> str:
     """Prev/Next links plus a page counter, in the surrounding table idiom."""
     filters = active_filters or None
@@ -2700,7 +2731,9 @@ def _pager_html(
     def link(p: int, text: str) -> str:
         if not 1 <= p <= page_count:
             return f'<font face="{MONO_FONT}" size="2" color="{MUTED_COLOR}">{text}</font>'
-        href = _build_url(target, section, filters, search=search_query, page=p)
+        href = _build_url(
+            target, section, filters, search=search_query, page=p, filter_arg=active_filter_arg
+        )
         return (
             f'<a href="{href}">'
             f'<font face="{MONO_FONT}" size="2" color="{ACCENT_COLOR}">{text}</font></a>'
@@ -2879,7 +2912,7 @@ def _coverage_map(
     # measurable).  The pieces reassemble to exactly what _build_url produces
     # for each cell: ?target&section[&filter]&idx=N[&search].
     link_prefix = f"?target={fs_url_quote(target)}&section={fs_url_quote(section)}" + (
-        f"&filter={fs_url_quote(','.join(sorted(active_filters)))}" if active_filters else ""
+        f"&filter={_filter_arg(active_filters)}" if active_filters else ""
     )
     link_suffix = f"&search={fs_url_quote(search_query)}" if search_query else ""
 
@@ -3157,9 +3190,7 @@ def _render_function_list(
     # the map and opens the list has pills that read as set, and every link
     # that leaves the list used to land on a map with all of them cleared.
     # The spelling is the one `_build_url` emits for the same value.
-    filter_arg = (
-        f"&filter={fs_url_quote(','.join(sorted(active_filters)))}" if active_filters else ""
-    )
+    filter_arg = f"&filter={_filter_arg(active_filters)}" if active_filters else ""
 
     # Base filter: the data-marker rows (server.DATA_MARKER_TYPES) live in the
     # functions array but are data markers, not functions — same exclusion as
@@ -3355,6 +3386,8 @@ def _section_tab_data(
     used_accesskeys: set[str],
     status_filter: str = "",
     view: str = "",
+    *,
+    active_filter_arg: str | None = None,
 ) -> list[tuple[str, str, bool, _AccessKey]]:
     """(name, url, is_active, accesskey attribute) for the section tabs.
 
@@ -3380,6 +3413,7 @@ def _section_tab_data(
                 search=search_query,
                 status=status_filter,
                 view=view or None,
+                filter_arg=active_filter_arg,
             ),
             section_key(s) == requested_key,
             _accesskey_attr(used_accesskeys, s[1:2] or s[:1]),
@@ -3447,7 +3481,15 @@ def _render_grid_view(
         snap=snap,
     )
     if page_count > 1:
-        grid_html += _pager_html(target, section, active_filters, search_query, page, page_count)
+        grid_html += _pager_html(
+            target,
+            section,
+            active_filters,
+            search_query,
+            page,
+            page_count,
+            active_filter_arg=_filter_arg(active_filters) if active_filters else "",
+        )
     sec_stats = per_section_stats.get(section, {})
     panel_html = _render_panel(
         coverage,
@@ -3524,6 +3566,11 @@ def _render_potato_inner(
     # section tabs, then the filter pills.  A letter already claimed is not
     # offered again, so no two controls on the page answer to the same key.
     used_accesskeys = {SEARCH_ACCESSKEY}
+    # Quoted once per render: the section tabs, the filter pills, the pager,
+    # the panel's prev/next lines and the header nav all carry the same
+    # active set, and each used to re-sort and re-quote it. ``""`` when no
+    # pill is on, which is the omission every one of those links spells.
+    active_filter_arg = _filter_arg(active_filters) if active_filters else ""
     progress = _build_progress(section, sec_data, data, sections)
     section_tab_data = _section_tab_data(
         target,
@@ -3534,6 +3581,7 @@ def _render_potato_inner(
         used_accesskeys,
         status_filter,
         view,
+        active_filter_arg=active_filter_arg,
     )
     filter_btn_data = _build_filter_data(
         target, section, active_filters, search_query, used_accesskeys, view, status_filter
@@ -3596,6 +3644,7 @@ def _render_potato_inner(
         active_filters or None,
         status=status_filter,
         view="functions" if view == "functions" else None,
+        filter_arg=active_filter_arg,
     )
 
     # The header's [Functions] link is built here, not from `{{target}}` /
@@ -3608,7 +3657,7 @@ def _render_potato_inner(
         # same way the criterion below does: the list draws those pills, so a
         # [Functions] link that dropped them landed on a page whose controls read
         # as unset over a grid that had been narrowed.
-        functions_nav_url += "&filter=" + fs_url_quote(",".join(sorted(active_filters)))
+        functions_nav_url += "&filter=" + active_filter_arg
     # The grid-view link is the inverse of this one: omitted on the grid itself,
     # where it would point at the page already open, and rendered on the
     # function list so a reader who opened the list has a labeled way back to
@@ -3646,6 +3695,7 @@ def _render_potato_inner(
         MARK_ON_DARK_SVG=MARK_ON_DARK_SVG,
         DOT_PNGS=DOT_PNGS,
         LEGEND_ITEMS=LEGEND_ITEMS,
+        LEGEND_ROWS=_LEGEND_ROWS,
         # Data
         target=target,
         section=section,
