@@ -516,7 +516,7 @@ graph TD
     E -->|zstd| F["Zstandard compress"]
     E -->|br| G["Brotli compress"]
     E -->|gzip| H["Gzip compress"]
-    F --> I["Smallest accepted body wins<br/>(49,908 B brotli today)"]
+    F --> I["Smallest accepted body wins<br/>(46,593 B brotli today)"]
     G --> I
     H --> I
     I --> J["Browser parses + renders<br/>UI shell in first paint"]

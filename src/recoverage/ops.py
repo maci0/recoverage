@@ -17,9 +17,11 @@ refusal.
 ``recoverage.coverage_map`` returns the dashboard's section cells and their
 canonical statistics for one target.
 
-``recoverage.coverage_export`` renders one target as JSON, CSV or Markdown and
-replies with the body a redirected ``recoverage export`` writes, so the backend
-serves recoverage's formatting instead of a second copy of it.
+``recoverage.coverage_export`` renders one target as JSON, CSV, Markdown or a
+``decomp.dev`` report and replies with the body a redirected
+``recoverage export`` writes (the ``decomp.dev`` format has no CLI export
+equivalent), so the backend serves recoverage's formatting instead of a
+second copy of it.
 
 Two transports: ``recoverage ops call <op>`` reads the request on stdin and
 writes the reply on stdout; a refusal writes ``{"error", "code", "detail", "status"}``
@@ -839,7 +841,7 @@ def coverage_map(
 def coverage_export(
     config: WorkerConfig, request: ExportRequest, trusted: Any = None
 ) -> Mapping[str, Any]:
-    """Render one target as JSON, CSV or Markdown."""
+    """Render one target as JSON, CSV, Markdown or a ``decomp.dev`` report."""
     if request.format not in (*reporting.EXPORT_FORMATS, "decomp.dev"):
         wanted = ", ".join((*reporting.EXPORT_FORMATS, "decomp.dev"))
         raise _invalid(f"format must be one of {wanted}, got {request.format!r}")

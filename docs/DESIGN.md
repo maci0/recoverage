@@ -418,7 +418,7 @@ web token file, with parity tests guarding the copies.
 CLI color roles come from the synchronized `status_colors.py` export. Rich
 and Click share the approved success, warning, failure and activity hues;
 `--no-color`, `NO_COLOR`, `TERM=dumb`, pipes and JSON retain their opt-outs.
-See the [canonical brand standard](../../ai.relumea.brand/docs/brand/BRAND.md#cli-standard).
+See the canonical brand standard in the sibling `ai.relumea.brand` checkout (`docs/brand/BRAND.md`, `cli-standard` section).
 
 ### Typography
 - **Body text**: `system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif`: proportional font for labels, headings, and UI chrome, matching the normal UI's body font stack.
@@ -431,9 +431,9 @@ See the [canonical brand standard](../../ai.relumea.brand/docs/brand/BRAND.md#cl
 - **Card wrappers**: Map and Panel sections use `border="1" bordercolor="#1c2a38"` to simulate the normal UI's card containers with subtle cyan-tinted borders.
 - **Grid container**: The grid table is wrapped in an additional bordered table with `cellpadding="8"` and `bgcolor="#0f1216"`, simulating the `.map` card effect.
 - **Panel header separator**: A 1px border row between "Block Details" header and panel body.
-- **Grid cells**: a fixed 26px lattice, `_CELL_SIZE` feeding `cell_w` and `cell_h` in `_build_grid_html`. A sizing row of transparent `<td>`s carries the width so the browser allocates uniform columns. Every cell is a link, so WCAG 2.2 SC 2.5.8's 24x24 pointer-target floor is what the constant is set from, and the cell sits two pixels above it because the selected cell insets its image by `_CELL_INSET` to show the accent border underneath. 26px puts 64 columns at 1664px, which scrolls on a phone rather than fitting it, the same trade the SPA's fluid bar makes; narrow sections render at the same size, so every section shares one predictable block size. The page draws at most `_MAX_RENDERED_COLUMNS` (40) columns whatever the section declares, reflowing the blocks into more rows, so a 64-column section (1728px) no longer scrolls a 1280px or wider window sideways.
+- **Grid cells**: a fixed 26px lattice, `_CELL_SIZE` feeding `cell_w` and `cell_h` in `_coverage_map`. A sizing row of transparent `<td>`s carries the width so the browser allocates uniform columns. Every cell is a link, so WCAG 2.2 SC 2.5.8's 24x24 pointer-target floor is what the constant is set from. At `_CELL_SIZE` plus the 1px rule a column is 27px, so 64 columns are 1728px, which scrolls on a phone rather than fitting it, the same trade the SPA's fluid bar makes; narrow sections render at the same size, so every section shares one predictable block size. The page draws at most `_MAX_RENDERED_COLUMNS` (40) columns whatever the section declares, reflowing the blocks into more rows, so a 64-column section no longer scrolls a 1280px or wider window sideways.
 - **Status badge pills**: The section tabs and the filter pills are bordered `<table>` cells, the one pill treatment the retro constraints allow. The detail panel's State value is plain text in the status colour, because a table border can only take one fixed pair of colours and the state changes per block.
-- **Selected-cell highlight**: the selected cell's `<td>` holds a nested `border="1"` cyan table, and the cell's transparent image is inset by `_CELL_INSET` on both axes so the accent border shows through the gap rather than being painted over by the image.
+- **Selected-cell highlight**: the selected cell's `<td>` holds a nested `border="1"` cyan table, so the accent border shows around the cell rather than being painted over by it.
 - **Metadata label hierarchy**: Labels and values in the detail panel are both `<font size="1">`; the panel's column width carries the hierarchy. The function list's values are the `<font size="2">` ones.
 - **Darker code blocks**: `bgcolor="#0a0d14"` for `<pre>` containers, matching `var(--code-bg)`.
 
