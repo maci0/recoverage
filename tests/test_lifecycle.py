@@ -1172,7 +1172,15 @@ class TestClientConnectionDeadline:
         from recoverage import api, metrics
         from recoverage.webapp import app
 
-        monkeypatch.setattr(api, "_SSE_HEARTBEAT_SECONDS", 3.0)
+        # A 0.5s heartbeat with a 1s socket deadline, and six pings waited
+        # for below: the stream outlives the deadline ~3x over (~3s in),
+        # which is the property under test, without spending the ~9.5s a
+        # 3s heartbeat cost this one test (two pings plus poll quantisation
+        # against the 1s queue poll). The heartbeat value itself is not
+        # under test anywhere here -- that nothing about it reaches the
+        # deadline is the finding.
+        monkeypatch.setattr(api, "_SSE_HEARTBEAT_SECONDS", 0.5)
+        monkeypatch.setattr(api, "_SSE_QUEUE_POLL_SECONDS", 0.05)
         monkeypatch.setattr(devserver, "_CLIENT_SOCKET_TIMEOUT_SECONDS", 1)
         monkeypatch.setattr(devserver._QuietTimeoutRequestHandler, "timeout", 1)
         monkeypatch.setattr(
@@ -1196,10 +1204,11 @@ class TestClientConnectionDeadline:
                 b"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1\r\nAccept: text/event-stream\r\n\r\n"
             )
             received = b""
-            # Two pings at a 3s heartbeat with a 1s socket deadline: the
-            # stream has outlived the deadline several times over, so a
-            # deadline read as a connection-lifetime budget would have cut it.
-            while received.count(b": ping") < 2:
+            # Six pings at a 0.5s heartbeat with a 1s socket deadline: the
+            # stream has outlived the deadline several times over (~3s in),
+            # so a deadline read as a connection-lifetime budget would have
+            # cut it.
+            while received.count(b": ping") < 6:
                 chunk = conn.recv(4096)
                 assert chunk, "server closed a healthy /api/events stream on the clock"
                 received += chunk
@@ -1253,11 +1262,14 @@ class TestClientConnectionDeadline:
         from recoverage.webapp import app
 
         # A short heartbeat, so the release this test waits for arrives in
-        # about a second rather than in the production 15. It is the MECHANISM
-        # under test (a failed write releases the slot), not the interval: the
-        # bound the production value sets is one heartbeat, which is why
-        # shortening it shortens the wait and changes nothing else.
-        monkeypatch.setattr(api, "_SSE_HEARTBEAT_SECONDS", 1.0)
+        # a fraction of a second rather than in the production 15. It is the
+        # MECHANISM under test (a failed write releases the slot), not the
+        # interval: the bound the production value sets is one heartbeat,
+        # which is why shortening it shortens the wait and changes nothing
+        # else. The queue poll shrinks with it, or the 1s poll quantises
+        # the heartbeat check back up to a second.
+        monkeypatch.setattr(api, "_SSE_HEARTBEAT_SECONDS", 0.15)
+        monkeypatch.setattr(api, "_SSE_QUEUE_POLL_SECONDS", 0.05)
         monkeypatch.setattr(devserver._QuietTimeoutRequestHandler, "timeout", 5)
         monkeypatch.setattr(
             devserver._QuietTimeoutRequestHandler, "log_message", lambda *a, **k: None
