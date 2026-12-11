@@ -3632,6 +3632,10 @@ def _coverage_map(
     tail_parts.append("</tr></table>")
     frozen = tuple(pieces)
     plains = tuple(piece.plain for piece in frozen)
+    # The filed map is shared across request threads (and handed out under
+    # no lock on the hit path), so its index must be read-only like the
+    # default: a plain dict would let one render's write race every
+    # concurrent reader of `_render_coverage_map` and corrupt later ones.
     return _CoverageMap(
         head,
         frozen,
