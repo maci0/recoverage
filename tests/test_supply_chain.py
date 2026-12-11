@@ -2763,6 +2763,105 @@ class TestBrowserBundleInventory:
         with pytest.raises(module.InventoryError, match="integrity"):
             module.resolve()
 
+    def test_the_shipped_bundle_carries_no_native_vector_lane(self) -> None:
+        """No SIMD intrinsic, WASM lane or worker band reaches the shipped bundle.
+
+        The bundle is plain JavaScript run by whatever engine the reader's
+        browser has; a `WebAssembly.simd`, `SharedArrayBuffer`/`Worker` band
+        or a `-march=native` object naming the build machine's CPU would
+        either fault on an older reader or silently change the exact
+        `packSection`/`layoutSection` lanes (integer bits, `-0` included).
+        Typed arrays alone are not a lane: they hold the scalar result the
+        geometry tests compare lane-for-lane. Scanned as the shipped bytes,
+        so a lane a bundler rewrites in cannot hide behind clean sources.
+        """
+        assets = _ROOT / "src" / "recoverage" / "assets"
+        for name in ("app.js", "highlight.js"):
+            body = (assets / name).read_text(encoding="utf-8", errors="ignore")
+            for needle in (
+                "WebAssembly.simd",
+                "SharedArrayBuffer",
+                "new Worker(",
+                "__builtin_cpu_supports",
+                "is_x86_feature_detected",
+                "-march=",
+                "target-cpu=",
+            ):
+                assert needle not in body, (
+                    f"{name} carries {needle!r}: a native vector lane or worker band "
+                    f"shipped without a scalar reference, exact-lane test and a "
+                    f"named shipped instruction level"
+                )
+
+    def test_pack_lanes_equal_the_scalar_reference_on_every_lane(self, tmp_path: Path) -> None:
+        """Run shipped `packSection`: every lane equals the scalar walk, bit for bit.
+
+        `starts`/`ends`/`spans` were executed before; `states`, `ground` and
+        `fns` were only pattern-matched. A swapped slot, an inverted ground
+        mark or a shifted first-owner name keeps the source text of every
+        existing pin and paints the wrong state/name on the map. The oracle
+        below restates the scalar rule (finite passthrough, else 0; slot via
+        `STATE_SLOTS` read from `states.ts` with unknown -> 7; ground only
+        for the documented state; first function object or "") and compares
+        every lane, `-0` included (`Object.is`), over edge cells: short
+        batch, mixed masks (known/unknown states), non-finite and huge
+        offsets, empty/missing `functions`. No native lane ships (above), so
+        the bun engine IS the shipped level for this form.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        states_ts = (_ROOT / "web" / "app" / "states.ts").read_text(encoding="utf-8")
+        assert "ground === 1" in states_ts.split("export function survivesFilter", 1)[1][:400]
+        block = re.search(
+            r"const STATE_SLOTS = new Map<string, number>\(\[(.*?)\]\);", states_ts, re.DOTALL
+        )
+        assert block is not None, "states.ts no longer defines STATE_SLOTS"
+        slots = {n: int(s) for n, s in re.findall(r'\["(\w+)",\s*(\d+)\]', block.group(1))}
+        pack_uri = (_ROOT / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ packSection }} from {json.dumps(pack_uri)};\n"
+            f"const SLOTS = new Map({json.dumps(sorted(slots.items()))});\n"
+            "const cells = [\n"
+            " {start:0,end:16,span:1,state:'none',functions:[{name:'Alpha'}]},\n"
+            " {start:16,end:32,span:2,state:'verified',functions:[]},\n"
+            " {start:32,end:4294967296,span:99999,state:'library',"
+            "functions:[{name:'Beta'},{name:'Gamma'}]},\n"
+            " {start:NaN,end:Infinity,span:NaN,state:'size_mismatch',"
+            "functions:[{name:'Delta'}]},\n"
+            " {start:-0,end:-0,span:0,state:'unknown_state_xyz',functions:[]},\n"
+            " {start:9007199254740993,end:9007199254740992,span:65535,"
+            "state:'none',functions:[{name:''}]},\n"
+            " {start:-Infinity,end:-5,span:2.9,state:'deleted',functions:undefined},\n"
+            " {start:7,end:7,span:1,state:'none',functions:[{}]},\n"
+            "];\n"
+            "const p = packSection({cells});\n"
+            "const wantStarts = cells.map((c)=>Number.isFinite(c.start)?c.start:0);\n"
+            "const wantEnds = cells.map((c)=>Number.isFinite(c.end)?c.end:0);\n"
+            "const wantSpans = cells.map((c)=>{const s=Math.floor(c.span);"
+            " return Number.isFinite(s)?Math.min(Math.max(s,1),65535):1;});\n"
+            "const wantStates = cells.map((c)=>SLOTS.get(c.state) ?? 7);\n"
+            "const wantGround = cells.map((c)=>c.state==='none'?1:0);\n"
+            "const wantFns = cells.map((c)=>c.functions?.[0] ?? '');\n"
+            "const lanes = [['starts',p.starts,wantStarts],['ends',p.ends,wantEnds],"
+            "['spans',p.spans,wantSpans],['states',p.states,wantStates],"
+            "['ground',p.ground,wantGround],['fns',p.fns,wantFns]];\n"
+            "for (const [name,got,want] of lanes) {\n"
+            " if (got.length!==want.length) {console.error('FAIL len',name);process.exit(1);}\n"
+            " for (let i=0;i<want.length;i+=1) if (!Object.is(got[i],want[i])) "
+            "{console.error('FAIL',name,i,got[i],want[i]);process.exit(1);}\n"
+            "}\n"
+            "if (p.n!==cells.length) {console.error('FAIL n',p.n);process.exit(1);}\n"
+            "console.log('ok');\n"
+        )
+        script = tmp_path / "pack-lanes.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, f"packSection lane harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"
+
 
 def _locked_version(package: str) -> str:
     """The version bun.lock resolves, which is the only one a build can ship."""
