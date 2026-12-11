@@ -1628,6 +1628,70 @@ class TestDisassemblyBandsAreOneThread:
         assert disasm._disassemble_slice(2**64 - 1, 1, 0, data) != ""
         assert disasm._disassemble_slice(2**64 - 1, 2, 0, data) == ""
 
+    def test_threaded_handles_decode_each_band_like_the_inline_ones(self) -> None:
+        """Every band on its own thread decodes byte-identically to inline.
+
+        ``get_capstone_md`` is the threaded form of the decoder: one
+        handle per thread per width, because libcapstone is not
+        thread-safe.  The banded test above drives ``_disassemble_slice``
+        on worker threads, but the direct ``get_capstone_md`` /
+        ``md.disasm`` path ``/asm`` takes (``api.handle_api_asm``) had no
+        threaded-vs-inline comparison at either width: a handle shared
+        across threads, or a width keyed to the main thread's first
+        handle, would decode identically on the one thread the existing
+        tests use.  Each band writes into a destination pre-filled with
+        noise, so an unwritten band shows instead of comparing equal to
+        itself, and every distinct handle is required -- a fallback to
+        one thread fails, not passes.  The 64-bit bands also match the
+        literal the one-thread decode is pinned to, so the threaded
+        form cannot drift from both references at once.
+        """
+        import recoverage.disasm as disasm
+
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            pytest.skip(
+                f"capstone unavailable: {reason}"
+                "; install with 'make setup"
+                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+            )
+        for bits in (64, 32):
+            inline_md = disasm.get_capstone_md(bits)
+            inline = [
+                (insn.address, insn.mnemonic, insn.op_str, insn.size)
+                for insn in inline_md.disasm(self._CODE64, 0x1000)
+            ]
+            handles: list[Any] = [None] * WORKERS
+            decoded: list[Any] = ["<noise: unwritten band>"] * WORKERS
+            rendered: list[Any] = ["<noise: unwritten band>"] * WORKERS
+
+            def run_band(
+                index: int,
+                bits: int = bits,
+                handles: list[Any] = handles,
+                decoded: list[Any] = decoded,
+                rendered: list[Any] = rendered,
+            ) -> None:
+                md = disasm.get_capstone_md(bits)
+                handles[index] = md
+                insns = list(md.disasm(self._CODE64, 0x1000))
+                decoded[index] = [(i.address, i.mnemonic, i.op_str, i.size) for i in insns]
+                rendered[index] = "\n".join(
+                    f"{disasm.hex_addr(i.address)}  {i.mnemonic:8s} {i.op_str}" for i in insns
+                )
+
+            _in_parallel(run_band)
+            assert all(h is not None and h is not inline_md for h in handles), (
+                bits,
+                "a worker band reused the inline handle; threaded and inline are one object",
+            )
+            assert len({id(h) for h in handles}) == WORKERS, (
+                bits,
+                "bands did not each get their own handle; a shared handle is not thread-safe",
+            )
+            assert decoded == [inline] * WORKERS, (bits, decoded)
+            if bits == 64:
+                assert rendered == [self._TEXT64] * WORKERS, rendered
+
 
 class TestRefusalWriteIsBounded:
     """The admission refusal cannot park the accept loop on a stalled peer.
