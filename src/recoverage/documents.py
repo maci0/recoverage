@@ -141,6 +141,21 @@ _WRITE_WARNED_LOCK = threading.Lock()
 #: Whether this process has already warned about a cache write failure.
 _WRITE_WARNED = False
 
+#: Serializes the collector pause's refcount below.  ``gc.enable()/disable()``
+#: is a process-wide BOOLEAN, not a counter: two overlapping pauses that
+#: each read ``isenabled() is True`` before either disables both restore
+#: ``enable()`` on exit, so the first one out re-enables the collector
+#: while the second is still inside its pause — the perf the pause exists
+#: for is silently lost, and a caller that arrived with the collector
+#: already disabled by someone outside this module can have it switched
+#: back on under it.  The refcount makes overlapping (and nested) pauses
+#: compose: only the outermost entry disables, only the outermost exit
+#: restores, and the entry state is read once, under the lock, by that
+#: outermost entry.
+_GC_PAUSE_LOCK = threading.Lock()
+_GC_PAUSE_DEPTH = 0
+_GC_PAUSE_WAS_ENABLED = False
+
 
 @contextlib.contextmanager
 def _paused_gc() -> Generator[None]:
@@ -149,17 +164,25 @@ def _paused_gc() -> Generator[None]:
     The pause restores whether the collector was enabled on entry, so a
     caller that arrived with it disabled keeps it disabled, and an
     exception during the rebuild cannot leave it off for the rest of the
-    process.  Caller holds :data:`_LOAD_LOCK`; the pause is process-wide,
-    so two overlapping rebuilds must not each restore their own prior
-    state.
+    process.  Overlapping pauses are refcounted (see :data:`_GC_PAUSE_LOCK`):
+    the collector stays disabled until the LAST one out, whichever thread
+    that is.  The sole production caller holds :data:`_LOAD_LOCK`, so this
+    is defence for the precondition the docstring states rather than
+    relies on — and for the read-disable pair racing itself.
     """
-    was_enabled = gc.isenabled()
-    gc.disable()
+    global _GC_PAUSE_DEPTH, _GC_PAUSE_WAS_ENABLED
+    with _GC_PAUSE_LOCK:
+        if _GC_PAUSE_DEPTH == 0:
+            _GC_PAUSE_WAS_ENABLED = gc.isenabled()
+            gc.disable()
+        _GC_PAUSE_DEPTH += 1
     try:
         yield
     finally:
-        if was_enabled:
-            gc.enable()
+        with _GC_PAUSE_LOCK:
+            _GC_PAUSE_DEPTH -= 1
+            if _GC_PAUSE_DEPTH == 0 and _GC_PAUSE_WAS_ENABLED:
+                gc.enable()
 
 
 def _stat_key(db_dir: Path) -> tuple[_StatKey, ...]:
