@@ -2074,3 +2074,71 @@ class TestTimerHelperThreadEqualsInlineExtra:
         timer.cancel()
         timer.join(5)
         assert calls == [1]
+
+    def test_an_unreadable_clock_at_entry_matches_the_inline_fire(self) -> None:
+        """The patched-clock arm the real park cannot reach.
+
+        ``Timer.run`` collapses an unreadable ``monotonic`` to expired
+        (fire at once) at BOTH reads: the deadline sum and the park
+        re-read.  A clock returning ``10**400`` makes ``float(...)``
+        raise ``OverflowError``; that escape kills the helper thread
+        with the callback lost, where the inline call it must equal
+        fires once.  The sibling arms pin a bad *interval* and a
+        frozen good clock; a bad clock VALUE is the other input to
+        the same collapse.  Interval is 30 s, so a timer that parked
+        instead of collapsing would still be alive at the join and
+        fail ``is_alive`` rather than pass unfired.
+        """
+        from recoverage import clock
+
+        fired: list[str] = []
+        original = clock.monotonic
+        clock.monotonic = lambda: 10**400  # ty: ignore[invalid-assignment]
+        try:
+            timer = clock.Timer(30.0, lambda: fired.append("fired"))
+            timer.start()
+            timer.join(5)
+        finally:
+            clock.monotonic = original
+        assert not timer.is_alive(), "timer died or parked on an unreadable clock"
+        assert fired == ["fired"]
+
+    def test_a_clock_that_turns_unreadable_mid_park_still_fires_once(self) -> None:
+        """A clock good at entry and unreadable in the park fires once.
+
+        The park loop re-reads ``monotonic`` after every slice; an
+        unreadable re-read there raised out of ``run`` the same way,
+        after a successful deadline read had already armed the wait.
+        The clock turns unreadable on its second read, so the re-read
+        under test is the park loop's, not the entry sum's.  Firing
+        once is the expired-deadline collapse
+        the entry arm and ``wait_event`` share; parking on or dying
+        on the re-read loses the callback the inline form delivers.
+        """
+        from recoverage import clock
+
+        reads: list[int] = []
+
+        def turning_clock() -> float | int:
+            reads.append(1)
+            if len(reads) <= 1:
+                return 1000.0
+            return 10**400
+
+        def fake_sleep(_seconds: float) -> None:
+            pass
+
+        fired: list[str] = []
+        original_monotonic, original_sleep = clock.monotonic, clock.sleep
+        clock.monotonic = turning_clock  # ty: ignore[invalid-assignment]
+        clock.sleep = fake_sleep  # ty: ignore[invalid-assignment]
+        try:
+            timer = clock.Timer(30.0, lambda: fired.append("fired"))
+            timer.start()
+            timer.join(5)
+        finally:
+            clock.monotonic = original_monotonic
+            clock.sleep = original_sleep
+        assert not timer.is_alive(), "timer died or parked when its clock turned unreadable"
+        assert fired == ["fired"]
+        assert len(reads) >= 2, "park re-read never ran, so its collapse went untested"
