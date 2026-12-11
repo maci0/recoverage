@@ -3,7 +3,11 @@
 A report whose declared counts do not match its testcase elements, or
 whose numeric fields do not parse, is refused as truncated/malformed
 rather than summarized as a smaller clean run: fewer result lines than
-cases claimed must never read as a pass with a shorter suite time.
+cases claimed must never read as a pass with a shorter suite time. A
+suite time shorter than a testcase time inside it is refused the same
+way: no run, sequential or parallel, takes less time than a case it
+contains, so the suite-sum would be a fabricated fast verdict over
+times from a different run.
 Nan/inf suite times likewise decide nothing and are refused.
 
 
@@ -204,10 +208,12 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     # between them and still read clean, so a report naming the wrong
     # suite as failing passed its verdict.
     declared: list[tuple[int, int, int, int]] = []
+    suite_times: list[int] = []
     for suite in suites:
         suite_hundredths = _num_hundredths(suite.get("time"))
         if suite_hundredths < 0:
             malformed = True
+        suite_times.append(suite_hundredths)
         total_hundredths += suite_hundredths
         d_tests = d_failures = d_errors = d_skipped = 0
         for attr in ("tests", "failures", "errors", "skipped"):
@@ -258,10 +264,18 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     # totals still reconciled across the suite, and read clean on a run
     # that failed.
     per_suite: list[list[int]] = []
+    # Longest testcase time in hundredths per suite, beside ``per_suite``:
+    # a suite's span (sequential sum or parallel wall span) cannot be
+    # shorter than a case inside it, so a suite time below its longest
+    # case names times from different runs. Refused below with the
+    # per-suite counts, after the malformed arm (a -1 here is malformed's
+    # own verdict, never this one's).
+    per_suite_max_case: list[int] = []
     result_mismatch = False
     for suite in suites:
         suite_counts = [0, 0, 0, 0]  # cases, failures, errors, skipped
         per_suite.append(suite_counts)
+        per_suite_max_case.append(0)
         for case in suite.iter("testcase"):
             case_count += 1
             classname = case.get("classname")
@@ -276,6 +290,8 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
             case_hundredths = _num_hundredths(case.get("time"))
             if case_hundredths < 0:
                 malformed = True
+            elif case_hundredths > per_suite_max_case[-1]:
+                per_suite_max_case[-1] = case_hundredths
             display = f"{classname or ''}.{name or ''}"
             cases.append((case_hundredths, display))
             # Result elements are direct children of a testcase in pytest's
@@ -374,6 +390,18 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
             f"{failures_elems} failure, {errors_elems} error, {skipped_elems} "
             "skipped elements present",
         ), True
+    # One rounding step of grace: both spellings round to hundredths, so a
+    # true span equal to the longest case can spell one hundredth apart.
+    # More than that is not rounding: the suite-sum would judge a run
+    # shorter than a case inside it, passing a slower suite as faster.
+    for suite_hundredths, longest_case in zip(suite_times, per_suite_max_case, strict=True):
+        if suite_hundredths + 1 < longest_case:
+            return _refusal(
+                path,
+                f"suite time {_format_hundredths(suite_hundredths, 2)}s is shorter than "
+                f"its longest testcase {_format_hundredths(longest_case, 2)}s; "
+                "the times cannot come from one run",
+            ), True
     if tests == 0:
         # Count reconciliation above passed trivially (0 == 0); an empty
         # report decides nothing and must not read as a clean suite.

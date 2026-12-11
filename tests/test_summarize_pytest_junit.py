@@ -371,7 +371,7 @@ def test_suite_times_sum_in_exact_hundredths(tmp_path: Path, markdown: bool) -> 
     exact decimal remainder.
     """
     suites = "".join(
-        f'<testsuite tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+        f'<testsuite tests="1" failures="0" errors="0" skipped="0" time="2.7">'
         f'<testcase classname="a" name="t{i}" time="2.675"/></testsuite>'
         for i in range(10)
     )
@@ -379,8 +379,35 @@ def test_suite_times_sum_in_exact_hundredths(tmp_path: Path, markdown: bool) -> 
     result = _run(path, *(["--markdown"] if markdown else []))
     assert result.returncode == 0, result.stdout
     if markdown:
-        assert "- suite time (sum of suites): 1.0s" in result.stdout, result.stdout
+        assert "- suite time (sum of suites): 27.0s" in result.stdout, result.stdout
         assert "  - 2.68s a.t9" in result.stdout, result.stdout
     else:
-        assert "pytest: 10 tests, 0 skipped, suite-sum 1.0s" in result.stdout, result.stdout
+        assert "pytest: 10 tests, 0 skipped, suite-sum 27.0s" in result.stdout, result.stdout
         assert "    2.68s  a.t9" in result.stdout, result.stdout
+
+
+def test_suite_shorter_than_its_case_is_refused(tmp_path: Path) -> None:
+    """A suite time below a testcase inside it cannot come from one run.
+
+    Sequential spellings sum the cases; parallel ones span at least the
+    longest case -- either way the suite time covers every case it holds.
+    A suite-sum printed under a longer case judged a faster run than the
+    case times in the same report carried, so CI read a switched or
+    truncated report as the quicker suite. One hundredth of rounding
+    grace (both spellings round to hundredths) still summarizes.
+    """
+    short = (
+        '<testsuite tests="1" failures="0" errors="0" skipped="0" time="0.01">'
+        '<testcase classname="a" name="t" time="9.00"/></testsuite>'
+    )
+    result = _run(_write(tmp_path, short))
+    assert result.returncode == 2, result.stdout
+    assert "shorter than" in result.stdout
+    assert "pytest: 1 tests" not in result.stdout
+    grace = (
+        '<testsuite tests="1" failures="0" errors="0" skipped="0" time="2.67">'
+        '<testcase classname="a" name="t" time="2.68"/></testsuite>'
+    )
+    result = _run(_write(tmp_path, grace))
+    assert result.returncode == 0, result.stdout
+    assert "suite-sum 2.7s" in result.stdout
