@@ -73,6 +73,10 @@ _probed = False
 #: Set once the countless-memo warning has fired; see ``get_disassembly``.
 _countless_memo_warned = False
 
+#: Guards the check-then-set in ``get_disassembly`` so concurrent first
+#: callers claim the warning once rather than each firing it.
+_countless_memo_lock = threading.Lock()
+
 
 class CapstoneUnavailableError(RecoError, RuntimeError):
     """capstone is on the path but cannot be loaded (broken or partial install).
@@ -200,8 +204,10 @@ def capstone_unavailable_reason() -> str | None:
         return "capstone is not installed"
     if _probed:
         return _probe_reason
+    failed: str | None = None
     with _probe_lock:
         if not _probed:
+            reason: str | None = None
             try:
                 _new_cs()
             except Exception as exc:
@@ -209,17 +215,26 @@ def capstone_unavailable_reason() -> str | None:
                 # anything the C extension raises at load: the operator needs
                 # the class and message, and the request paths answer with
                 # this reason rather than a bare "not installed".
-                _probe_reason = f"{type(exc).__name__}: {exc}"
-                _log.warning(
-                    "capstone is installed but unusable: %s",
-                    _probe_reason,
-                    extra=metrics.log_fields(
-                        event="disassembly_unavailable",
-                        reason=_probe_reason,
-                    ),
-                )
+                reason = f"{type(exc).__name__}: {exc}"
+                failed = reason
+            # Publish flag and reason together, last: a fast-path reader
+            # outside the lock must never see _probed set beside the stale
+            # (None) reason, and the warning below fires after the lock is
+            # released so it never acquires logging's lock under _probe_lock
+            # (the order every logging -> package-lock path inverts).
+            _probe_reason = reason
             _probed = True
-        return _probe_reason
+        verdict = _probe_reason
+    if failed is not None:
+        _log.warning(
+            "capstone is installed but unusable: %s",
+            failed,
+            extra=metrics.log_fields(
+                event="disassembly_unavailable",
+                reason=failed,
+            ),
+        )
+    return verdict
 
 
 def disassembly_available() -> bool:
@@ -312,8 +327,13 @@ def get_disassembly(va: int, size: int, file_offset: int, target: str) -> str:
     # under such a harness reads as zero disassembly traffic rather than
     # unmeasured traffic. Say so once, at WARNING.
     global _countless_memo_warned
-    if before is None and not _countless_memo_warned:
-        _countless_memo_warned = True
+    warn_countless = False
+    if before is None:
+        with _countless_memo_lock:
+            if not _countless_memo_warned:
+                _countless_memo_warned = True
+                warn_countless = True
+    if warn_countless:
         _log.warning(
             "disassembly memo has no cache_info; hit/miss counter decides nothing for this process"
         )

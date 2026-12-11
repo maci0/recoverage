@@ -96,6 +96,12 @@ _log = logging.getLogger("recoverage")
 #: registers each one instead (see :func:`register_cache_invalidator`).
 _EXTRA_INVALIDATORS: list[Callable[[], None]] = []
 
+#: Guards ``_EXTRA_INVALIDATORS``: registration (check-then-append) and the
+#: broadcast's iteration both run on whichever thread reaches them, so an
+#: unguarded append racing the loop could duplicate a registration or be
+#: seen half-applied by the watcher thread.
+_EXTRA_INVALIDATORS_LOCK = threading.Lock()
+
 
 def register_cache_invalidator(invalidate: Callable[[], None]) -> None:
     """Run *invalidate* inside :func:`_clear_derived_caches`.
@@ -109,8 +115,9 @@ def register_cache_invalidator(invalidate: Callable[[], None]) -> None:
     list is process-lifetime — appending again would run the same
     invalidation on every rebuild forever, once per reload.
     """
-    if invalidate not in _EXTRA_INVALIDATORS:
-        _EXTRA_INVALIDATORS.append(invalidate)
+    with _EXTRA_INVALIDATORS_LOCK:
+        if invalidate not in _EXTRA_INVALIDATORS:
+            _EXTRA_INVALIDATORS.append(invalidate)
 
 
 def _clear_derived_caches() -> None:
@@ -135,7 +142,9 @@ def _clear_derived_caches() -> None:
     _clear_stats_cache()
     _clear_list_total_cache()
     _clear_function_cache()
-    for invalidate in _EXTRA_INVALIDATORS:
+    with _EXTRA_INVALIDATORS_LOCK:
+        invalidators = tuple(_EXTRA_INVALIDATORS)
+    for invalidate in invalidators:
         invalidate()
     # Disassembly/DLL bytes reflect the original binary and section layout,
     # both of which change with a rebuild.
@@ -497,6 +506,11 @@ def _data_cache_checkout(
         if current is not None and current[0] is not event:
             return None, None
         _DATA_CACHE_BUILDING.pop(key, None)
+        reclaimed = threading.Event()
+        _DATA_CACHE_BUILDING[key] = (
+            reclaimed,
+            clock.monotonic() + _DATA_CACHE_BUILD_WAIT_SECONDS,
+        )
         # The claim outlived the thread that took it, so a leader was killed
         # between checkout and its finally.  Reclaiming recovers THIS request
         # and leaves nothing behind, which is exactly why the fault is silent:
@@ -505,28 +519,28 @@ def _data_cache_checkout(
         # as a slow dashboard rather than as a dead thread.  One line per
         # reclaim, with the key that identifies what the killed build was
         # serving.  The values are caller-chosen, so they ride as JSON-encoded
-        # fields rather than in the prose.
-        _log.warning(
-            "Reclaimed a /data build claim for %r after %.0fs: the leader never "
-            "released it, so this request is rebuilding the payload",
-            _server._log_safe(key[1]),
-            _DATA_CACHE_BUILD_WAIT_SECONDS,
-            extra={
-                _server.LOG_FIELDS_ATTR: {
-                    "event": "data_claim_reclaimed",
-                    "target": key[1],
-                    "section": key[2],
-                    "wait_s": _DATA_CACHE_BUILD_WAIT_SECONDS,
-                }
-            },
-        )
-        _metrics.REQUESTS.note_stale_claim()
-        reclaimed = threading.Event()
-        _DATA_CACHE_BUILDING[key] = (
-            reclaimed,
-            clock.monotonic() + _DATA_CACHE_BUILD_WAIT_SECONDS,
-        )
-        return None, reclaimed
+        # fields rather than in the prose.  Logged and counted AFTER the lock
+        # is released: both take their own locks (logging's, the counter's),
+        # so emitting them here held _DATA_CACHE_LOCK across a logging lock
+        # acquisition that every health/targets path inverts (logging ->
+        # package lock).
+        woke = (key[1], key[2])
+    _log.warning(
+        "Reclaimed a /data build claim for %r after %.0fs: the leader never "
+        "released it, so this request is rebuilding the payload",
+        _server._log_safe(woke[0]),
+        _DATA_CACHE_BUILD_WAIT_SECONDS,
+        extra={
+            _server.LOG_FIELDS_ATTR: {
+                "event": "data_claim_reclaimed",
+                "target": woke[0],
+                "section": woke[1],
+                "wait_s": _DATA_CACHE_BUILD_WAIT_SECONDS,
+            }
+        },
+    )
+    _metrics.REQUESTS.note_stale_claim()
+    return None, reclaimed
 
 
 def _data_cache_build_done(key: _DataKey, event: threading.Event) -> None:
@@ -1235,20 +1249,31 @@ def _stop_db_watcher() -> None:
         _DB_WATCHER_STOP.set()
         with _SSE_CLIENTS_LOCK:
             _SSE_WATCHER_WAKE.notify_all()
-        if _DB_WATCHER_THREAD is not None:
-            _DB_WATCHER_THREAD.join(timeout=_DB_WATCHER_JOIN_TIMEOUT)
-            if _DB_WATCHER_THREAD.is_alive():
-                _log.warning(
-                    "DB watcher did not stop within %.1fs; leaving it referenced "
-                    "so no second poller starts alongside it",
-                    _DB_WATCHER_JOIN_TIMEOUT,
-                    extra=_metrics.log_fields(
-                        event="db_watcher_stop_timeout",
-                        timeout_s=_DB_WATCHER_JOIN_TIMEOUT,
-                    ),
-                )
-            else:
-                _DB_WATCHER_THREAD = None
+        thread = _DB_WATCHER_THREAD
+    # Join and log OUTSIDE _DB_WATCHER_LOCK: holding it across a 5 s join
+    # parked every _ensure_db_watcher (i.e. every new SSE client) behind a
+    # wedged poller, and the warning inside it took a logging lock in the
+    # order every health/targets path inverts.  The reference is cleared only
+    # when it still names the thread just joined, re-checked under the lock,
+    # so a concurrent ensure that observed the still-alive thread and left
+    # the reference alone is not clobbered.
+    if thread is None:
+        return
+    thread.join(timeout=_DB_WATCHER_JOIN_TIMEOUT)
+    if thread.is_alive():
+        _log.warning(
+            "DB watcher did not stop within %.1fs; leaving it referenced "
+            "so no second poller starts alongside it",
+            _DB_WATCHER_JOIN_TIMEOUT,
+            extra=_metrics.log_fields(
+                event="db_watcher_stop_timeout",
+                timeout_s=_DB_WATCHER_JOIN_TIMEOUT,
+            ),
+        )
+        return
+    with _DB_WATCHER_LOCK:
+        if _DB_WATCHER_THREAD is thread:
+            _DB_WATCHER_THREAD = None
 
 
 class _SSEStream:
