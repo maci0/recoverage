@@ -150,13 +150,18 @@ def build_schema(path: str | None = None) -> dict[str, Any]:
     """
     import copy
 
-    commands = copy.deepcopy(list(_COMMANDS))
     if path:
-        commands = [
-            command
-            for command in commands
-            if command["name"] == path or command["name"].startswith(path + " ")
-        ]
+        # Filter before copying: deepcopying every command to keep one of
+        # them paid for sixteen commands' worth of fresh dicts per lookup.
+        commands = copy.deepcopy(
+            [
+                command
+                for command in _COMMANDS
+                if command["name"] == path or command["name"].startswith(path + " ")
+            ]
+        )
+    else:
+        commands = copy.deepcopy(list(_COMMANDS))
     return {
         "clispec": "0.3",
         "name": "recoverage",

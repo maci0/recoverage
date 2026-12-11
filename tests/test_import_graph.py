@@ -115,6 +115,10 @@ _LAZY_PACKAGE_EXPORTS = frozenset(
     {"backup", "config", "disasm", "ops", "regen", "server", "ui", "webapp"}
 )
 
+#: The package docstring, read once for the ~20 parametrized map claims below
+#: instead of once per module.
+_PACKAGE_DOC = (_SRC / "__init__.py").read_text(encoding="utf-8")
+
 
 def _in_package_imports(path: Path) -> set[str]:
     """Modules under test that *path* imports, at any nesting depth.
@@ -149,8 +153,19 @@ def _in_package_imports(path: Path) -> set[str]:
     return found - {path.stem}
 
 
+_GRAPH_CACHE: dict[str, set[str]] | None = None
+
+
 def _graph() -> dict[str, set[str]]:
-    return {p.stem: _in_package_imports(p) for p in sorted(_SRC.glob("*.py"))}
+    # Memoised, not recomputed per claim below: the parametrized tests call
+    # this once each (~21 parses of every module per test run, ~115 ms each
+    # whole-graph build), for a graph that cannot change while the suite runs.
+    # tests/test_frontend_import_graph.py reuses _find_cycles over its own
+    # graph, so this stays a plain function both suites can call.
+    global _GRAPH_CACHE
+    if _GRAPH_CACHE is None:
+        _GRAPH_CACHE = {p.stem: _in_package_imports(p) for p in sorted(_SRC.glob("*.py"))}
+    return _GRAPH_CACHE
 
 
 def _find_cycles(graph: dict[str, set[str]]) -> list[tuple[str, ...]]:
@@ -197,7 +212,7 @@ def test_the_module_map_names_every_module(module: str) -> None:
     assertion above is about the graph, not about the prose describing it.  The
     package's own docstring is the map, so it is the one module it cannot name.
     """
-    doc = (_SRC / "__init__.py").read_text(encoding="utf-8")
+    doc = _PACKAGE_DOC
     assert f"``{module}``" in doc, (
         f"{_PACKAGE}.{module} is missing from the module map in {_PACKAGE}/__init__.py"
     )
