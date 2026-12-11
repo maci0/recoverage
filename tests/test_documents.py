@@ -389,6 +389,79 @@ def test_a_cell_outside_its_section_makes_the_document_unreadable(
     assert reason in why
 
 
+@pytest.mark.parametrize(
+    "cells",
+    [
+        # Adjacent in stored order, overlapping by 8 bytes: the bucket fold
+        # would count the shared bytes in both states (32 counted, 24 real).
+        [cell(0, 16, "none"), cell(8, 24, "exact")],
+        # Reversed stored order: overlap is judged on the intervals, not order.
+        [cell(8, 24, "exact"), cell(0, 16, "none")],
+        # A cell wholly inside another.
+        [cell(0, 32, "none"), cell(8, 16, "exact")],
+        # Same span twice with different states.
+        [cell(0, 16, "none"), cell(0, 16, "exact")],
+    ],
+)
+def test_overlapping_cells_make_the_document_unreadable(
+    db: Path, cells: list[dict[str, Any]]
+) -> None:
+    write_coverage(db, "BROKEN", {".text": {"va": 0x1000, "size": 64, "cells": cells}})
+
+    assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
+    [(name, target, why)] = documents.unreadable(db)
+    assert (name, target) == ("coverage-BROKEN.toml", "BROKEN")
+    assert "overlaps a cell ending at" in why
+
+
+def test_abutting_and_unsorted_cells_are_read(db: Path) -> None:
+    write_coverage(
+        db,
+        "EDGE",
+        {
+            ".text": {
+                "va": 0x1000,
+                "size": 64,
+                "cells": [cell(16, 24, "exact"), cell(0, 16, "none")],
+            }
+        },
+    )
+
+    assert sorted(documents.load_all(db)) == ["EDGE", "GAME", "TOOL"]
+    assert documents.unreadable(db) == ()
+
+
+@pytest.mark.parametrize(("kind", "kwarg"), [("function", "functions"), ("global", "globals_")])
+def test_two_rows_sharing_a_va_make_the_document_unreadable(
+    db: Path, kind: str, kwarg: str
+) -> None:
+    rows = [{"va": 0x1000, "name": "first"}, {"va": 0x1000, "name": "second"}]
+    write_coverage(
+        db,
+        "BROKEN",
+        {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, "none")]}},
+        **{kwarg: rows},
+    )
+
+    assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
+    [(name, target, why)] = documents.unreadable(db)
+    assert (name, target) == ("coverage-BROKEN.toml", "BROKEN")
+    assert "shares VA 4096" in why
+
+
+def test_zero_va_rows_do_not_collide(db: Path) -> None:
+    """VA 0 is the reader's absent default, not an address claimed twice."""
+    write_coverage(
+        db,
+        "EDGE",
+        {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, "none")]}},
+        functions=[{"va": 0, "name": "a"}, {"va": 0, "name": "b"}],
+    )
+
+    assert sorted(documents.load_all(db)) == ["EDGE", "GAME", "TOOL"]
+    assert documents.unreadable(db) == ()
+
+
 def test_a_cell_ending_at_the_section_end_is_read(db: Path) -> None:
     write_coverage(
         db, "EDGE", {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, "exact")]}}

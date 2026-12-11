@@ -454,9 +454,18 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
     or one that wrote addresses) is refused here as unreadable rather than folded
     into every snapshot-keyed route.  A section whose size the catalog did not
     record reads as 0 and bounds nothing.
+
+    Overlapping cells are refused for the same reason: the bucket fold sums
+    ``cell.size`` per state and ``covered_bytes`` is total minus the uncovered
+    bucket, so two cells covering one byte count it twice and a document can
+    report more covered bytes than the section holds.  The check is on the
+    sorted intervals, not the stored order: order itself is not a correctness
+    condition (the SPA resolves a VA with a linear ``findIndex``), overlap is.
+    Zero-length cells (``start == end``) overlap nothing.
     """
     for name, section in snapshot.sections.items():
-        for cell in section.cells:
+        previous_end: int | None = None
+        for cell in sorted(section.cells, key=lambda c: (c.start, c.end)):
             if cell.start < 0 or cell.end < cell.start:
                 raise CoverageTomlError(
                     f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
@@ -466,6 +475,39 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
                     f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
                     f"{name!r} ({section.size} bytes)"
                 )
+            if previous_end is not None and cell.start < previous_end:
+                raise CoverageTomlError(
+                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
+                    f"a cell ending at {previous_end}"
+                )
+            previous_end = cell.end if previous_end is None else max(previous_end, cell.end)
+    return snapshot
+
+
+def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
+    """*snapshot* unless two functions (or globals) share a VA.
+
+    ``functions_by_va`` is a dict comprehension over the rows, so a duplicated
+    VA silently keeps the last row and the other function's detail, search
+    hit and cell parentage all resolve to the wrong name -- with no signal the
+    document was corrupt.  A VA of 0 is the reader's default for a row that
+    spelled none, so zero-VA rows are exempt: several of them are several
+    unnamed rows, not one address claimed twice.  Negative VAs are likewise
+    distinct values a document may carry deliberately (see ``server.hex_addr``)
+    and collide only when spelled twice.
+    """
+    for kind, rows in (("function", snapshot.functions), ("global", snapshot.globals)):
+        seen: set[int] = set()
+        for row in rows:
+            va = row.va
+            if va == 0:
+                continue
+            if va in seen:
+                label = getattr(row, "name", "") or ""
+                raise CoverageTomlError(
+                    f"{path}: {kind} {label!r} shares VA {va} with another {kind} row"
+                )
+            seen.add(va)
     return snapshot
 
 
@@ -486,7 +528,9 @@ def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
     cached = _read_cached(path, digest)
     if cached is not None:
         try:
-            snapshot = _check_cells(path, snapshot_from_document(path, cached, target))
+            snapshot = _check_unique_vas(
+                path, _check_cells(path, snapshot_from_document(path, cached, target))
+            )
         except Exception as exc:
             # The cache is not the document.  A slot whose hash matches but whose
             # content rebrew refuses (hand-edited, or written by a build with a
@@ -508,7 +552,13 @@ def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
             return _Doc(stat, digest, snapshot)
     parsed = _parse_toml(path, data, digest)
     try:
-        return _Doc(stat, digest, _check_cells(path, snapshot_from_document(path, parsed, target)))
+        return _Doc(
+            stat,
+            digest,
+            _check_unique_vas(
+                path, _check_cells(path, snapshot_from_document(path, parsed, target))
+            ),
+        )
     except CoverageTomlError:
         raise
     except ArithmeticError as exc:
