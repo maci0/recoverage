@@ -142,8 +142,22 @@ def test_text_section_cells(page: Any):
             const cells = slice.sections?.[".text"]?.cells ?? null;
             if (!cells) return null;
             const section = slice.sections[".text"];
-            const cols = Math.min(section.columns || 1, 40);
-            const spanOf = (c) => Math.min(256, Math.max(1, c.span ?? 1));
+            // Potato's lattice, not a paraphrase of it: a declared count
+            // that is not a positive int (0, negative, or absent -- all
+            // three a section row can carry) falls back to potato's
+            // default of 64, then caps at the 40 it renders. The old
+            // `columns || 1` read 0 as width 1 (and -3 as width -3,
+            // where nothing ever merged), so the oracle counted a
+            // one-wide lattice against the 40-wide page it was checking.
+            const rawCols = section.columns;
+            const cols = Math.min(
+                Number.isInteger(rawCols) && rawCols > 0 ? rawCols : 64, 40);
+            // Potato's `_cell_span`: 1..256, and a span that is not an
+            // int (a float a document spelled, or NaN, where
+            // Math.max(1, NaN) is NaN and poisoned accCol for every cell
+            // after it) reads as 1 there too.
+            const spanOf = (c) => Number.isInteger(c.span)
+                ? Math.min(256, Math.max(1, c.span)) : 1;
             let merged = 0, accCol = 0, accState = null, accFns = null;
             for (const c of cells) {
                 const span = spanOf(c);
@@ -158,7 +172,19 @@ def test_text_section_cells(page: Any):
                 merged += 1;
                 accState = state;
                 accFns = fns;
-                accCol = span > cols ? span : span;
+                // Potato's `_merge_cells` cursor: it ACCUMULATES across
+                // a run change (a wide cell leaves the cursor past the
+                // row end, so its same-state follower still cannot
+                // merge onto it), and a cursor past the row end falls
+                // back to `span` -- which for a wide cell wrapping onto
+                // its own row is still past the end, so the NEXT cell
+                // starts a row of its own and the one after merges
+                // with it. The old oracle reset the cursor to `span`
+                // on every new run, merging same-state neighbours
+                // across a row break the page paints separately (and,
+                // by the same reset, missing the merge that follows).
+                accCol += span;
+                if (accCol > cols) accCol = span;
             }
             return merged;
         }""",
@@ -572,12 +598,25 @@ def _session_window_cls(shifts: list[list[float]]) -> float:
     previous shift, and the metric is the largest window sum. Public
     shifts arrive in startTime order; sorting here keeps a reordered
     delivery from deciding the verdict.
+
+    A shift that is not a finite, non-negative number poisons the
+    verdict instead of vanishing from it: ``max(best, NaN)`` is ``best``
+    in Python (every NaN comparison is false), so a NaN value -- which
+    a page can't produce from a real entry, but a probe bug or a
+    hand-built list can -- read as a clean 0.0 and passed vacuously,
+    and a negative value subtracted from its window the same way. Both
+    fail the caller's bound by returning infinity, so the failure
+    names the probe rather than a layout that never shifted.
     """
+    import math
+
     best = 0.0
     current = 0.0
     window_start: float | None = None
     previous: float | None = None
     for start, value in sorted(shifts):
+        if not (math.isfinite(start) and math.isfinite(value)) or value < 0:
+            return math.inf
         if (
             window_start is None
             or start - window_start >= 1000
@@ -626,7 +665,13 @@ def test_phone_load_holds_its_layout(page: Any):
           return window.__clsShifts;
         }"""
     )
-    assert _session_window_cls(shifts) < GOOD_CLS
+    # ``<=`` at the ceiling, not ``<``: 0.1 is Web Vitals' *good* bound
+    # (at or under it scores good), and a window summing to exactly the
+    # ceiling in decimal -- 0.05 + 0.05 -- landed a hair over it in
+    # binary and failed a build Lighthouse passes. The 1e-9 is the
+    # binary-sum residue, not a layout allowance: a shift a reader could
+    # see is orders of magnitude larger.
+    assert _session_window_cls(shifts) <= GOOD_CLS + 1e-9
 
 
 @pytest.mark.parametrize("summary_fails", [False, True])

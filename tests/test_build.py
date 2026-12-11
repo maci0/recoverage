@@ -650,14 +650,45 @@ def _png_ground(path: Path) -> int:
     Enough to tell a light ground from a dark one, and stdlib only, so the
     gate needs no image library. The PNG filters are un-applied because a
     filtered row does not hold the pixels it appears to.
+
+    The bytes per pixel (and whether a channel is two bytes) come from the
+    IHDR, not from a hard-coded 3: at stride ``width * 3`` a greyscale shot
+    read 42 for a ground of 128 and a transparent-white RGBA shot read 170
+    for 255, so both verdicts this gate makes (dark-captioned,
+    palette-true) were answering off misread pixels for every format but
+    8-bit RGB. The filter step is the byte step (``bpp``), for the same
+    reason -- a PNG filter predicts from the byte one pixel back, which is
+    ``bpp`` bytes for RGBA, not 3. A header naming no pixels, a packed
+    sub-8-bit depth (several pixels per byte, so no per-channel byte to
+    mean), an unknown filter, or a stream too short for the rows claimed
+    all read as ground 0 -- an unreadable shot fails the dark-caption
+    check loudly instead of dividing by an empty sample or indexing past
+    the decompressed bytes. The mean is ROUNDED, not floored: flooring
+    biases every ground down by up to one step (255 less one
+    channel-step over 64x64x3 read 254), in the same direction as the
+    tolerance, so the tolerance was spent on the reader before the shot
+    was judged. The mean runs over the first channel only -- for
+    greyscale it is the pixel, for RGB/RGBA the red the palette grounds
+    are quoted in -- which is what the old all-channels sum averaged
+    away when a coloured ground's channels differed.
     """
     import struct
     import zlib
 
+    # Channels per pixel by PNG colour type (0 grey, 2 RGB, 3 palette,
+    # 4 grey+alpha, 6 RGBA). The palette type carries one index channel,
+    # whose value is not a channel of the ground at all.
+    channels_by_type = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}
     data = path.read_bytes()
-    if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+    if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) < 29:
         return 0
     width, height = struct.unpack(">II", data[16:24])
+    bit_depth, colour_type = data[24], data[25]
+    channels = channels_by_type.get(colour_type, 0)
+    if width == 0 or height == 0 or channels == 0 or bit_depth not in (1, 2, 4, 8, 16):
+        return 0
+    if bit_depth < 8:
+        return 0
     idat = b""
     offset = 8
     while offset + 12 <= len(data):
@@ -665,10 +696,17 @@ def _png_ground(path: Path) -> int:
         if data[offset + 4 : offset + 8] == b"IDAT":
             idat += data[offset + 8 : offset + 8 + length]
         offset += 12 + length
-    raw = zlib.decompress(idat)
-    stride = width * 3
+    try:
+        raw = zlib.decompress(idat)
+    except zlib.error:
+        return 0
+    bytes_per_channel = bit_depth // 8
+    bpp = channels * bytes_per_channel
+    stride = width * bpp
     columns = min(64, width)
     rows = min(64, height)
+    if len(raw) < rows * (stride + 1):
+        return 0
     total = 0
     previous = bytearray(stride)
     for y in range(rows):
@@ -676,27 +714,40 @@ def _png_ground(path: Path) -> int:
         filter_type = raw[start]
         line = bytearray(raw[start + 1 : start + 1 + stride])
         if filter_type == 1:
-            for x in range(3, stride):
-                line[x] = (line[x] + line[x - 3]) & 0xFF
+            for x in range(bpp, stride):
+                line[x] = (line[x] + line[x - bpp]) & 0xFF
         elif filter_type in (2, 3, 4):
             for x in range(stride):
-                left = line[x - 3] if x >= 3 else 0
+                left = line[x - bpp] if x >= bpp else 0
                 up = previous[x]
                 if filter_type == 2:
                     line[x] = (line[x] + up) & 0xFF
                 elif filter_type == 3:
                     line[x] = (line[x] + ((left + up) >> 1)) & 0xFF
                 else:
-                    upper_left = previous[x - 3] if x >= 3 else 0
+                    upper_left = previous[x - bpp] if x >= bpp else 0
                     estimate = left + up - upper_left
                     da = abs(estimate - left)
                     db = abs(estimate - up)
                     dc = abs(estimate - upper_left)
                     nearest = left if da <= db and da <= dc else (up if db <= dc else upper_left)
                     line[x] = (line[x] + nearest) & 0xFF
-        total += sum(line[: columns * 3])
+        elif filter_type != 0:
+            return 0
+        if bytes_per_channel == 1:
+            total += sum(line[::bpp][:columns])
+        else:
+            # 16-bit channels are big-endian; the high byte is the 8-bit
+            # reading and the low byte is finer detail than a ground.
+            total += sum(line[x * bpp] for x in range(columns))
         previous = line
-    return total // (rows * columns * 3)
+    samples = rows * columns
+    if samples == 0:
+        return 0
+    # Rounded mean, half up, in integers: adding half the divisor before
+    # the floor division. ``samples`` is non-zero here because width and
+    # height both passed the guard above.
+    return (total + samples // 2) // samples
 
 
 class TestShippedMetadataNamesItsAuthor:
