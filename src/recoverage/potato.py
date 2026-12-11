@@ -1917,12 +1917,11 @@ def _load_grid_cells(
     # An unknown or cell-less section has no cells and the grid renders empty.
     # The join is on section_key (NFC) on both sides, like the API's
     # section lookup: an NFD query against an NFC document must find it.
+    # The requested key is keyed once here, not once per section: the lookup
+    # re-keyed `section` for every name it compared against.
+    requested_key = section_key(section)
     found = next(
-        (
-            sec
-            for name, sec in coverage.sections.items()
-            if section_key(name) == section_key(section)
-        ),
+        (sec for name, sec in coverage.sections.items() if section_key(name) == requested_key),
         None,
     )
     # Hoisted out of the per-cell comprehension: library_keys is one frozenset
@@ -3289,6 +3288,9 @@ def _section_tab_data(
     inside the function list neither drops that list's own criterion nor drops
     the reader out of the list itself.
     """
+    # Keyed once per tab build, not once per tab: the comprehension below
+    # re-keyed `section` for every `s` it compared against.
+    requested_key = section_key(section)
     return [
         (
             s,
@@ -3300,7 +3302,7 @@ def _section_tab_data(
                 status=status_filter,
                 view=view or None,
             ),
-            section_key(s) == section_key(section),
+            section_key(s) == requested_key,
             _accesskey_attr(used_accesskeys, s[1:2] or s[:1]),
         )
         for s in sections
@@ -3398,20 +3400,29 @@ def _render_potato_inner(
 
     sections, data = _load_section_data(coverage, snap=snap)
     if not sections:
+        # One keying of the requested target, not one per unreadable row: the
+        # generator re-keyed `target` inside every comparison.
+        readable_target = target_key(target)
         error = next(
             (
                 doc["error"]
                 for doc in unreadable_documents()
-                if target_key(doc["target"]) == target_key(target)
+                if target_key(doc["target"]) == readable_target
             ),
             None,
         )
         return _no_data_page(target, error)
 
-    if section_key(section) not in {section_key(name) for name in sections}:
-        section = next(iter(sections))
-    else:
-        section = next(name for name in sections if section_key(name) == section_key(section))
+    # One NFC pass answers both arms below: the membership set and the
+    # resolver each normalized `section` (and every name, a second time)
+    # per render. Resolve once to the document's own spelling, verbatim
+    # the set-membership default when the requested key names no section.
+    requested_key = section_key(section)
+    resolved = next(
+        (name for name in sections if section_key(name) == requested_key),
+        None,
+    )
+    section = resolved if resolved is not None else next(iter(sections))
 
     sec_data: dict[str, Any] = sections.get(section, {})
 

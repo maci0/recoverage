@@ -54,26 +54,30 @@ export type CoveragePanelProps = {
 };
 
 /** Pane text that stands for "nothing to", which turns Copy and Open off:
- * copying "(select a function)" is never what the reader wants. */
+ * copying "(select a function)" is never what the reader wants. One frozen
+ * set, built once, answers the test in O(1) instead of up to fifteen string
+ * comparisons per pane render; the two prefix arms stay verbatim. */
+const EMPTY_MESSAGES: ReadonlySet<string> = new Set([
+  MSG.SELECT_FUNCTION,
+  MSG.ASM_PLACEHOLDER,
+  MSG.NO_C_SOURCE,
+  MSG.NO_C_FOR_BLOCK,
+  MSG.UNDOCUMENTED_BLOCK,
+  MSG.DATA_SECTION_NO_ASM,
+  MSG.BYTES_FAILED,
+  MSG.BYTES_BSS,
+  MSG.BYTES_LOAD_FAILED,
+  MSG.GLOBAL_VAR,
+  MSG.NO_DECL,
+  MSG.NA,
+  MSG.LOADING,
+  MSG.ASM_LOADING,
+  MSG.DETAIL_UNAVAILABLE,
+]);
+
 function isEmptyMessage(text: string): boolean {
   return (
-    text === MSG.SELECT_FUNCTION ||
-    text === MSG.ASM_PLACEHOLDER ||
-    text === MSG.NO_C_SOURCE ||
-    text === MSG.NO_C_FOR_BLOCK ||
-    text === MSG.UNDOCUMENTED_BLOCK ||
-    text === MSG.DATA_SECTION_NO_ASM ||
-    text === MSG.BYTES_FAILED ||
-    text === MSG.BYTES_BSS ||
-    text === MSG.BYTES_LOAD_FAILED ||
-    text === MSG.GLOBAL_VAR ||
-    text === MSG.NO_DECL ||
-    text === MSG.NA ||
-    text === MSG.LOADING ||
-    text === MSG.ASM_LOADING ||
-    text === MSG.DETAIL_UNAVAILABLE ||
-    text.startsWith(MSG.ERROR_PREFIX) ||
-    text.startsWith("(failed to load:")
+    EMPTY_MESSAGES.has(text) || text.startsWith(MSG.ERROR_PREFIX) || text.startsWith("(failed to load:")
   );
 }
 
@@ -233,6 +237,8 @@ export function FunctionMeta({
     } else if (fn.backing) {
       ownerLabel = `View of ${fn.backing}`;
     }
+    const va = toVa(fn.va);
+    const vaHex = hex(va, 8);
     return (
       <dl className={META_GRID}>
         <MetaItem label="VA">
@@ -240,10 +246,10 @@ export function FunctionMeta({
             variant="ghost"
             size="sm"
             className="meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent"
-            aria-label={`Jump the map to ${hex(toVa(fn.va), 8)}`}
-            onClick={() => onJumpToAddress(toVa(fn.va))}
+            aria-label={`Jump the map to ${vaHex}`}
+            onClick={() => onJumpToAddress(va)}
           >
-            {hex(toVa(fn.va), 8)}
+            {vaHex}
           </Button>
         </MetaItem>
         <MetaItem label="Type">
@@ -426,12 +432,12 @@ function PanelMeta({
   }
   const parent = cell.parent_function;
   const parentVa = parent === undefined ? null : parentVaFor(parent);
+  const base = section?.va ?? 0;
+  const range = `${hex(base + cell.start, 8)}..${hex(base + cell.end, 8)}`;
   return (
     <dl className={META_GRID}>
       <MetaItem label="State">{STATE_LABEL[stateSlot(cell.state)]}</MetaItem>
-      <MetaItem label="Range">
-        {hex((section?.va ?? 0) + cell.start, 8)}..{hex((section?.va ?? 0) + cell.end, 8)}
-      </MetaItem>
+      <MetaItem label="Range">{range}</MetaItem>
       {/* `span` is the cell's width in lattice units, not its length: the
           bytes are `end - start`, the range the row above prints and the
           Original Bytes pane dumps (Potato's block panel reads the same). */}
