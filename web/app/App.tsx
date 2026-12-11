@@ -594,19 +594,24 @@ export function App() {
     }
     // Members are FOLDED (`foldCellName`), the form the search that filled
     // `matchedNames` compared in, so a cell's raw `functions[0]` — matched
-    // through `foldCellName` at every call site — agrees with the set. A
-    // digit VA folds to itself, so the bare-VA arm needs no special case.
+    // through `foldCellName` at every call site — agrees with the set.
     const matched = new Set<string>();
     for (const name of matchedNames) {
       matched.add(foldCellName(name));
-      const va = coverage.searchIndex[name]?.va;
-      // Both spellings are digits: a function entry stores the number, a
-      // global stores `hex(va)`. `foldCellName` is NFC plus lower plus the
-      // full-fold table, and none of those move a digit, so `String(va)` is
-      // the fold. Running the fold per hit measured 0.82 ms against 0.65 ms
-      // over 11k hits (bun, 21 runs), on the keystroke.
-      if (va !== undefined) {
-        matched.add(String(va));
+      const rawVa = coverage.searchIndex[name]?.va;
+      // The VA arm takes the same fold as the name arm and as the cell
+      // side: a function entry stores a number, a global stores
+      // `hex(va)`, and a cell naming either folds its own spelling, so
+      // the raw wire spelling added un-folded missed the folded cell
+      // form whenever they differed (an upper-case hex global, a
+      // non-finite VA). The empty fold (an absent or blanked VA) names
+      // no cell, so it is not added: an empty member would light every
+      // cell that carries no function.
+      if (rawVa !== undefined && rawVa !== null && rawVa !== "") {
+        const va = foldCellName(rawVa);
+        if (va !== "") {
+          matched.add(String(va));
+        }
       }
     }
     return matched;

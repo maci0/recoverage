@@ -5,8 +5,10 @@ Live projects bypass the portable persisted-parse cache.
 The replacement for ``rebrew.coverage.toml.load_all_coverage_from``'s memo,
 which keys the whole directory on one stat tuple: a rebuild that rewrote one
 target re-parsed every document, and every restart re-parsed all of them.
-``tomllib`` is about 90% of a load (632 ms of 706 ms for an 8 MB document), so
-two things change here and nothing else does:
+``tomllib`` dominated a load when this cache was introduced (a one-off
+632 ms of 706 ms for an 8 MB document on the development machine; no gate
+reads that figure, and it decides nothing about a later machine or
+interpreter), so two things change here and nothing else does:
 
 - The memo is per document.  A changed stat re-reads that file alone; a stat
   that moved over the same bytes (``touch``, a ``cp -p`` restore) keeps the
@@ -15,7 +17,8 @@ two things change here and nothing else does:
 - The parsed TOML (the dict ``tomllib`` returns, not the snapshot) is written
   as JSON under ``$XDG_CACHE_HOME/recoverage/documents/``, keyed by the
   document's sha256, so a restart over unchanged documents pays ``json.loads``
-  instead of ``tomllib.loads`` (39 ms against 632 ms).  The cached dict goes
+  instead of ``tomllib.loads`` (the one-off 39 ms against 632 ms above is the
+  same historical run, not a current budget).  The cached dict goes
   through rebrew's own ``snapshot_from_document`` exactly as a fresh parse does, so a cache
   file is held to the document's schema and is no more trusted than the TOML
   it stands in for.  JSON rather than pickle for the same reason: loading a
@@ -887,8 +890,10 @@ def _current(db_dir: Path) -> _State:
     with _LOAD_LOCK:
         # The cyclic collector is paused for the rebuild: a load allocates one
         # frozen object per cell, none of them cyclic, and the collections that
-        # allocation triggers were half the warm load (338 ms against 648 ms
-        # on 116k cells).  Under the lock because gc.disable is process-wide,
+        # allocation triggers once measured half the warm load (338 ms against
+        # 648 ms on 116k cells, one-off on the development machine; the
+        # work-counting gate in tests/test_perf.py, not this figure, decides
+        # whether the pause still pays).  Under the lock because gc.disable is process-wide,
         # and two overlapping loads restoring each other's state could leave
         # it off.
         state = _STATE

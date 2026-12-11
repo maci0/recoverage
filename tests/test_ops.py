@@ -602,7 +602,11 @@ def test_decomp_dev_export_real_project(tmp_path: Path) -> None:
         Path(),
     )
     if not (retained / "original/bench.exe").is_file():
-        pytest.skip("retained rebrew-test-projects fixture is unavailable")
+        pytest.skip(
+            "retained rebrew-test-projects fixture is unavailable; "
+            "clone it beside this tree (a sibling rebrew-test-projects/bench-rebrew) "
+            "and re-run, or the decomp.dev real-project check runs nowhere"
+        )
     root = tmp_path / "project"
     shutil.copytree(retained, root, ignore=shutil.ignore_patterns(".rebrew", "*.lock"))
     binary = root / "original/bench.exe"

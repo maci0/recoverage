@@ -1212,7 +1212,7 @@ class TestSuiteReportsItsOwnTimeAndSkips:
         # and in the one bare bun skip in test_server.py: a reason matching
         # only the modules above would leave packSection's harness reading
         # "bun not on PATH" as covered while it runs nowhere.
-        for module in ("test_ops_retained.py", "test_ops_serve.py"):
+        for module in ("test_ops_retained.py", "test_ops_serve.py", "test_coverage_input.py"):
             assert "install with 'make setup'" in (_ROOT / "tests" / module).read_text(
                 encoding="utf-8"
             ), (
@@ -1220,6 +1220,16 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "retained-input ops read as covered on a tree whose rebrew predates "
                 "the contract while running nowhere"
             )
+        # The retained-fixture skip names where the fixture comes from: a bare
+        # "fixture is unavailable" prints under -rs with no action, so the
+        # real-project decomp.dev check reads as covered on every clone that
+        # lacks the sibling while running nowhere.
+        assert "clone it beside this tree" in (_ROOT / "tests" / "test_ops.py").read_text(
+            encoding="utf-8"
+        ), (
+            "the retained-fixture skip in test_ops.py no longer names its fix, so "
+            "the real-project check runs nowhere while reading as covered"
+        )
         for path in sorted(_ROOT.glob("tests/test_*.py")):
             if path.name in ("test_playwright.py", "test_supply_chain.py"):
                 # playwright's skips name their fix; this file spells the bare form to hunt it.

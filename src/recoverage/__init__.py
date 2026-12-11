@@ -100,8 +100,9 @@ def __getattr__(name: str) -> object:
 
     A resolved name is cached in the module ``__dict__``: without it every
     ``recoverage.RecoError`` access re-entered this getter and re-ran the
-    ``sys.modules`` lookup for its target module (measured ~0.43 µs per
-    access against ~0.05 µs for a dict hit), and ``dir()`` above already
+    ``sys.modules`` lookup for its target module (a one-off ~0.43 µs per
+    access against ~0.05 µs for a dict hit on the development machine; no
+    gate reads that figure), and ``dir()`` above already
     promises these names as ordinary module members.
     """
     resolved: object

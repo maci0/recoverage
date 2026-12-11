@@ -24,8 +24,9 @@ import { defineConfig, type LibraryOptions } from "vite";
  * highlight.js is flattened straight back into the entry. The highlighter is
  * therefore built on its own and loaded on demand by `app/lib/highlight.ts`
  * through a `<script src>`. Only a selection renders a code pane, and the
- * highlighter measured ~10 KB brotli of the shell's ~54 KB, so it is not
- * something to hand every visitor before the first frame.
+ * highlighter once measured ~10 KB brotli of the shell's ~54 KB (one-off;
+ * the payload budget in `tools/payload_budget.py` decides the current
+ * figure), so it is not something to hand every visitor before the first frame.
  *
  * The two configs differ ONLY in their lib entry and output name, so the
  * shared settings live in one object rather than being written twice and
@@ -42,8 +43,9 @@ export const shared = {
   // Keep development modules separate from the proxied project file trees.
   resolve: { alias: { "@": resolve(import.meta.dirname, "app") } },
   // React ships both branches of every `process.env.NODE_ENV` test, so without
-  // this define the development branch survives the build: the bundle measured
-  // 679 KB against 190 KB with it.
+  // this define the development branch survives the build. A one-off build
+  // measured 679 KB against 190 KB with it; the committed bundle and the
+  // payload budget, not that run, decide the current size.
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
 };
 

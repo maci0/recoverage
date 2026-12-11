@@ -96,8 +96,9 @@ def normalize_archive(path: Path, epoch: int) -> None:
     # Decompress once, then read members out of the in-memory tar.  Seeking
     # a gzip stream backwards rewinds to byte 0 and re-decompresses from the
     # start, so reading the sorted members out of order from the compressed
-    # stream costs O(n^2) decompression (measured: 50 members 0.2s, 400
-    # members 9.7s on the same payload).  An sdist is one small archive (its
+    # stream costs O(n^2) decompression (one-off: 50 members 0.2s, 400
+    # members 9.7s on the same payload; the argument is the quadratic
+    # rewind, not those seconds).  An sdist is one small archive (its
     # uncompressed tar is held whole), so the memory trade buys linear time
     # and no worse bytes.  Read before the temp file is created, so a corrupt
     # archive fails with no descriptor or temp left behind.

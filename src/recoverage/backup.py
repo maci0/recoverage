@@ -878,28 +878,27 @@ def _prune_old_archives(archive_dir: Path) -> None:
         return
     keep = candidates[-_RETENTION_COUNT:]
     stale = [p for _instant, _name, p in candidates[:-_RETENTION_COUNT]]
-    # Verify the survivors before deleting anything: the newest archive a
-    # logical-corruption restore reaches for is the oldest one retained,
-    # and it must still verify.  A corrupt survivor means the directory
-    # holds no verified recovery point at its edge; prune then would
-    # discard the older (possibly good) archives around it.  Skip the
-    # prune and let the freshness monitor surface the corruption.
-    # The check stops at the first verified survivor: retention is a
-    # deletion path, and the edge the restore reaches for is the newest
-    # one, not the whole window.
-    for _instant, _name, path in keep:
-        try:
-            verify_backup(path)
-        except BackupError as exc:
-            _log.warning(
-                "backup: skipping prune of %d archive(s) in %r: %r does not verify (%r)",
-                len(stale),
-                str(archive_dir),
-                str(path),
-                str(exc),
-            )
-            return
-        break
+    # Verify the edge before deleting anything: the oldest archive a
+    # logical-corruption restore reaches for is the oldest one retained
+    # (``keep[0]``, the last survivor a prune keeps), and it must still
+    # verify.  A corrupt edge means the retained window holds no verified
+    # recovery point at its boundary; pruning then would discard the
+    # older (possibly good) archives beyond it.  Skip the prune and let
+    # the freshness monitor surface the corruption.  Verifying the
+    # newest survivor instead would let a corrupt edge pass the gate
+    # while the prune deletes the only archives that predate it.
+    _instant, _name, path = keep[0]
+    try:
+        verify_backup(path)
+    except BackupError as exc:
+        _log.warning(
+            "backup: skipping prune of %d archive(s) in %r: %r does not verify (%r)",
+            len(stale),
+            str(archive_dir),
+            str(path),
+            str(exc),
+        )
+        return
     for stale_archive in stale:
         try:
             stale_archive.unlink()
