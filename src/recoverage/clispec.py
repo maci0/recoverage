@@ -27,12 +27,14 @@ def _copy_items() -> list[dict[str, Any]]:
     # Fresh dicts per call (the two levels ``_ITEMS`` actually holds), not a
     # deepcopy: the entries are strings plus one ``items`` dict, and a
     # deepcopy's memo machinery costs several times the copy it makes.
+    # Copy every key present rather than naming the current ones: a key
+    # added to ``_ITEMS`` and omitted here would be silently dropped from
+    # every bounded command's schema while this copy still read as tested.
     copied: list[dict[str, Any]] = []
     for item in _ITEMS:
-        entry: dict[str, Any] = {"name": item["name"], "type": item["type"]}
-        nested = item.get("items")
-        if isinstance(nested, dict):
-            entry["items"] = {"type": nested["type"]}
+        entry: dict[str, Any] = {}
+        for key, value in item.items():
+            entry[key] = dict(value) if isinstance(value, dict) else value
         copied.append(entry)
     return copied
 

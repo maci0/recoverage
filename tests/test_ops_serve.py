@@ -340,6 +340,9 @@ class _Collector:
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(START_TIMEOUT)
+        # The join is a bound, not completion: a collector still serving
+        # past it must fail here rather than pass later span verdicts.
+        assert not self.thread.is_alive(), "collector thread hung past the join bound"
 
     def spans(self) -> list[dict[str, Any]]:
         return [

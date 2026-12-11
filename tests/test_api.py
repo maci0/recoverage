@@ -3150,6 +3150,9 @@ def _finish_watcher(
     assert not thread.is_alive(), "watcher loop did not stop"
     with api._SSE_CLIENTS_LOCK:
         api._SSE_CLIENTS.pop(client, None)
+    # The join is a bound, not completion: a watcher still parked past it
+    # must fail here rather than pass its caller's verdicts unread.
+    assert not thread.is_alive(), "watcher thread hung past the stop bound"
 
 
 class TestSseDbWatcher:
