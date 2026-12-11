@@ -862,24 +862,33 @@ export function foldCellName(raw: string | number | undefined | null): string {
  * made the box search for everything instead of the rows whose name carries
  * that space. Only the space and the six ASCII controls are what a reader
  * types around a term by accident, and they are what
- * `server.strip_ascii_whitespace` removes on the API and Potato side. */
-const ASCII_SPACE = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/gu;
-
-/** Any one character `ASCII_SPACE` would trim, for the gate below: the same
- * six characters, one scan, no anchors. */
-const ASCII_WHITESPACE = /[ \t\n\r\f\v]/u;
+ * `server.strip_ascii_whitespace` removes on the API and Potato side.
+ * `trimSearch` walks those same six code units by hand: a term whose ends
+ * carry none returns itself, and a term that needs trimming is sliced, so
+ * the common no-trim case never builds the anchored-regex match. */
+/** Is `code` one of the six ASCII whitespace code units (` `, `\t`, `\n`, `\r`, `\f`, `\v`) `trimSearch` trims? */
+function isAsciiSpace(code: number): boolean {
+  return code === 32 || code === 9 || code === 10 || code === 13 || code === 12 || code === 11;
+}
 
 export function trimSearch(text: string): string {
-  // Exact fast path: `replaceAll(ASCII_SPACE, "")` is the identity when the
-  // text carries no ASCII whitespace at all, which is the common search
-  // term, so the pattern scan is skipped for another scan that only ever
-  // returns the input. `\s` on its own would also match Unicode whitespace
-  // `ASCII_SPACE` deliberately keeps (see above), so the verbatim class
-  // stays. No match returns the input unchanged, byte for byte.
-  if (!ASCII_WHITESPACE.test(text)) {
+  // Edge walk only: the same six code units the anchored class trimmed,
+  // at the two ends that class could match. Interior whitespace is
+  // never touched.
+  let start = 0;
+  // oxlint-disable-next-line unicorn/prefer-code-point -- the walk is over code units, not code points: a surrogate pair is two non-space units and never trims, and `codePointAt` would widen a lone surrogate the same way `charCodeAt` reads it but buys nothing here
+  while (start < text.length && isAsciiSpace(text.charCodeAt(start))) {
+    start += 1;
+  }
+  let end = text.length;
+  // oxlint-disable-next-line unicorn/prefer-code-point -- same code-unit walk as above, from the far end
+  while (end > start && isAsciiSpace(text.charCodeAt(end - 1))) {
+    end -= 1;
+  }
+  if (start === 0 && end === text.length) {
     return text;
   }
-  return text.replaceAll(ASCII_SPACE, "");
+  return text.slice(start, end);
 }
 
 /** FIRST STRONG ISOLATE / POP DIRECTIONAL ISOLATE, the pair HTML's `<bdi>`

@@ -203,30 +203,6 @@ export function FunctionMeta({
   docs: string | null;
   onJumpToAddress: (address: number) => void;
 }): ComponentChildren {
-  const sourceItem =
-    fn.files !== undefined && fn.files.length > 0 ? (
-      <MetaItem label="Source">
-        {fn.files.map((file, index) => (
-          <span key={file}>
-            {index > 0 ? ", " : ""}
-            <a
-              className="source-link"
-              href={sourceFileUrl(target, file)}
-              target="_blank"
-              rel="noopener noreferrer"
-              // The link opens a new tab: a screen-reader announcement that
-              // names only the file leaves the reader unsure focus left the
-              // page (WCAG 3.2.5). The visible text stays the file name, so
-              // the frame word travels in the accessible name alone.
-              aria-label={`Open source file ${file} in a new tab`}
-            >
-              {file}
-            </a>
-          </span>
-        ))}
-      </MetaItem>
-    ) : null;
-
   if (fn.isGlobal === true) {
     let storageLabel = "Global variable";
     switch (fn.storage_kind) {
@@ -283,6 +259,32 @@ export function FunctionMeta({
     );
   }
 
+  // Built after the global branch above, which returns before this row and
+  // never renders it: a global's `files` paid a per-file map and URL build
+  // on every panel render for a subtree the reader discarded.
+  const sourceItem =
+    fn.files !== undefined && fn.files.length > 0 ? (
+      <MetaItem label="Source">
+        {fn.files.map((file, index) => (
+          <span key={file}>
+            {index > 0 ? ", " : ""}
+            <a
+              className="source-link"
+              href={sourceFileUrl(target, file)}
+              target="_blank"
+              rel="noopener noreferrer"
+              // The link opens a new tab: a screen-reader announcement that
+              // names only the file leaves the reader unsure focus left the
+              // page (WCAG 3.2.5). The visible text stays the file name, so
+              // the frame word travels in the accessible name alone.
+              aria-label={`Open source file ${file} in a new tab`}
+            >
+              {file}
+            </a>
+          </span>
+        ))}
+      </MetaItem>
+    ) : null;
   const address = fn.vaStart ?? fn.va;
   // `/functions/<va>` carries the address as a bare number, which is the
   // spelling for the wire, not for the page: every other address on this panel

@@ -83,6 +83,7 @@ function exactOffset(address: bigint, digits: number): string {
  * the lowercase `server._format_hex_dump` prints for Potato Mode and `/bytes`. */
 export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
   const bytes = new Uint8Array(buffer);
+  const { length } = bytes;
   const rows: Array<string> = [];
   // The exact-integer base the row offsets are spelled from past the safe
   // bound (see `exactOffset`): `Math.trunc` matches `hex`'s own reading of a
@@ -93,10 +94,10 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
   // for any slice not crossing 2^32 or a power-of-16 boundary): the width
   // is monotone in the address, so equal endpoints mean every row between
   // them shares it. Crossing slices fall back to the per-row spelling.
-  const lastRow = bytes.length === 0 ? 0 : Math.floor((bytes.length - 1) / 16) * 16;
+  const lastRow = length === 0 ? 0 : Math.floor((length - 1) / 16) * 16;
   const firstDigits = offsetDigits(baseOffset);
   const uniformDigits = offsetDigits(baseOffset + lastRow) === firstDigits ? firstDigits : null;
-  for (let i = 0; i < bytes.length; i += 16) {
+  for (let i = 0; i < length; i += 16) {
     // `hex`, not the open-coded `toString(16)` this used to spell: the row
     // offset is a document-derived address (`section.va + cell.start`), and
     // `(-4096).toString(16)` is `"-1000"`, which `padStart` pads on the left
@@ -161,6 +162,11 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
 export function inspectBytes(buffer: ArrayBuffer): Array<InspectorItem> {
   const view = new DataView(buffer);
   const length = buffer.byteLength;
+  // The string prefix reads single bytes, the integer lanes read through
+  // `view` above: a `Uint8Array` over the same buffer is the one spelling
+  // of a byte both read, byte for byte. The lane reads themselves are
+  // verbatim; only the per-byte walk changes hands.
+  const bytes = new Uint8Array(buffer);
   const read = (size: number, reader: () => string): string =>
     length >= size ? reader() : "N/A";
   const items: Array<InspectorItem> = [
@@ -193,7 +199,7 @@ export function inspectBytes(buffer: ArrayBuffer): Array<InspectorItem> {
   ];
   let text = "";
   for (let i = 0; i < Math.min(length, 64); i += 1) {
-    const code = view.getUint8(i);
+    const code = bytes[i] ?? 0;
     if (code === 0) {
       break;
     }
