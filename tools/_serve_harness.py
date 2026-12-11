@@ -41,6 +41,15 @@ SCRATCH_DIR = REPO_ROOT / ".scratch"
 #: Seconds between two probes while :func:`wait_for` waits for the listener.
 WAIT_FOR_INTERVAL_SECONDS = 0.3
 
+#: Serializes the ``sys.path`` insert/import/remove in ``build_sample_db``:
+#: that dance mutates one process-global list, so two concurrent callers
+#: interleave it — one removes the entry the other is about to import
+#: through (``ImportError`` for a first import; on a free-threaded build the
+#: unsynchronized list mutation itself is unsafe), and each ``remove``
+#: can take the other's copy. Leaf lock: the import under it takes no
+#: other lock this module holds, so acquisition order cannot invert.
+_BUILD_DB_LOCK = threading.Lock()
+
 
 @contextlib.contextmanager
 def scratch_project_dir() -> Generator[Path]:
@@ -73,12 +82,13 @@ def build_sample_db(project_dir: Path) -> Path:
     plant a sentinel document to suppress it.
     """
     tests_dir = str(REPO_ROOT / "tests")
-    sys.path.insert(0, tests_dir)
-    try:
-        from coverage_fixture import build_synthetic_coverage
-    finally:
-        with contextlib.suppress(ValueError):
-            sys.path.remove(tests_dir)
+    with _BUILD_DB_LOCK:
+        sys.path.insert(0, tests_dir)
+        try:
+            from coverage_fixture import build_synthetic_coverage
+        finally:
+            with contextlib.suppress(ValueError):
+                sys.path.remove(tests_dir)
     # The local import is what keeps this module importable without the
     # suite's conftest; mypy reads it as Any because coverage_fixture is on
     # no module search path, so the return is narrowed by cast.

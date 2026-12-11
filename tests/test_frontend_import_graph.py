@@ -16,6 +16,7 @@ its_level` fails rather than letting the table quietly under-cover the tree.
 from __future__ import annotations
 
 import re
+import threading
 from pathlib import Path
 
 import pytest
@@ -122,21 +123,33 @@ def _level(module_id: str) -> int:
 #: check. One memo serves the parametrize, every case and the graph.
 _SOURCES: dict[str, str] | None = None
 
+#: Guards both lazy memos below. Collection reads them at import and cases
+#: run on worker threads under a threaded runner, so the None-check/build/
+#: publish sequences must be one step: two racers otherwise both walk the
+#: tree (and, free-threaded, race the publication itself). Leaf lock: the
+#: builders under it take no other lock, so order cannot invert; reentrant
+#: because ``_graph`` (under it) calls ``_sources`` (which takes it again).
+_MEMO_LOCK = threading.RLock()
+
 
 def _sources() -> dict[str, str]:
     # Read once per process, like `_shared_graph` below: collection already
     # materializes the importer list via `sorted(_sources())` in the
     # parametrize decorator, and `test_every_module_declares_its_level`
     # re-read the whole tree a second time to ask the same question.
+    # The memo is handed out by reference and every caller reads it, so it
+    # must be published complete — built into a local first, assigned once
+    # under the lock — never mutated after publication.
     global _SOURCES
-    if _SOURCES is None:
-        # One walk, filtered by suffix: two ``rglob`` passes walk/stat the
-        # tree twice for the same files a single pass finds.
-        _SOURCES = {
-            _module_id(p): p.read_text(encoding="utf-8")
-            for p in sorted(q for q in _APP.rglob("*") if q.suffix in (".ts", ".tsx"))
-        }
-    return _SOURCES
+    with _MEMO_LOCK:
+        if _SOURCES is None:
+            # One walk, filtered by suffix: two ``rglob`` passes walk/stat the
+            # tree twice for the same files a single pass finds.
+            _SOURCES = {
+                _module_id(p): p.read_text(encoding="utf-8")
+                for p in sorted(q for q in _APP.rglob("*") if q.suffix in (".ts", ".tsx"))
+            }
+        return _SOURCES
 
 
 def _relative_target(importer: str, spec: str) -> str | None:
@@ -308,10 +321,14 @@ _GRAPH: dict[str, set[str]] | None = None
 
 
 def _shared_graph() -> dict[str, set[str]]:
+    # Same publication rule as ``_sources``: one lock, one assignment, and
+    # the published graph (and its edge sets) are never mutated afterwards —
+    # every case only reads them.
     global _GRAPH
-    if _GRAPH is None:
-        _GRAPH = _graph()
-    return _GRAPH
+    with _MEMO_LOCK:
+        if _GRAPH is None:
+            _GRAPH = _graph()
+        return _GRAPH
 
 
 def test_every_module_declares_its_level() -> None:
