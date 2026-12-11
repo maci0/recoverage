@@ -5756,13 +5756,22 @@ class TestSpaNumericBoundaries:
         of spans/widths.  Stored geometry must stay finite; a lane the walks
         never wrote would read 0, which the per-lane map comparison catches
         through `cellFirst`/`parts` rather than through the coordinates.
+
+        Every lane is compared, not only the counts: `pCell`/`pX`/`pY`/`pW`
+        are what the painter draws and `cellRow`/`cellX`/`cellW` what the
+        cursor scrolls to, as stored f32 bits, and `hitTest` must resolve
+        each cell's first dot to that cell. A filling walk that filed a
+        placement one row late, or dropped its first-placement write, kept
+        the right counts and passed the finite check while painting and
+        clicking the wrong block.
         """
         bun = shutil.which("bun")
         if bun is None:
             pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
         pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
         driver = (
-            f"import {{ layoutSection, packSection }} from {json.dumps(pack_uri)};\n"
+            f"import {{ layoutSection, packSection, hitTest }}"
+            f" from {json.dumps(pack_uri)};\n"
             "function oracle(spans, cols) {\n"
             "  let col = 0, row = 0; const placements = []; const cellFirst = [];\n"
             "  const expected = new Map();\n"
@@ -5781,29 +5790,95 @@ class TestSpaNumericBoundaries:
             "  }\n"
             "  return { parts: placements.length,"
             " rows: spans.length === 0 ? 0 : row + (col > 0 ? 1 : 0),"
-            " cellFirst, expected };\n"
+            " cellFirst, expected, placements };\n"
+            "}\n"
+            # The coordinate lanes ship as Float32Array, so compare the
+            # stored f32 bits: two doubles that round to one lane value are
+            # the same lane, and two lane values that differ in any bit fail.
+            "function bits(a) {\n"
+            "  const buf = new ArrayBuffer(4); const f = new Float32Array(buf);"
+            " const u = new Uint32Array(buf);\n"
+            "  f[0] = a; return u[0];\n"
             "}\n"
             "function check(spans, usable, declared) {\n"
             "  const cells = spans.map((s) => ({start: 0, end: s, span: s,"
             " state: 'none', functions: []}));\n"
-            "  const g = layoutSection(packSection({cells}), usable, declared, 1024);\n"
+            "  const pack = packSection({cells});\n"
+            "  const g = layoutSection(pack, usable, declared, 1024);\n"
             "  const exp = oracle(spans.map((s) =>"
             " Math.min(Math.max(Math.floor(s), 1), 65535)), g.cols);\n"
             "  const fail = (m) => { throw new Error(m + ' ' + JSON.stringify({spans,"
             " usable, declared, cols: g.cols, parts: g.parts, rows: g.rows,"
             " expParts: exp.parts, expRows: exp.rows})); };\n"
+            # Every geometry lane, as bits: the painter reads pCell/pX/pY/pW,
+            # the cursor reads cellRow/cellX/cellW, and a store that lands a
+            # lane one row late (or a first-placement write that never lands)
+            # passes a final-count or finite check while painting and
+            # scrolling to the wrong block. Compare each lane against the
+            # scalar walk's own rect, recomputed from the geometry the
+            # shipped layout derived (PAD is 8, GAP is 2 in pack.ts).
             "  if (g.parts !== exp.parts || g.rows !== exp.rows) fail('count');\n"
             "  if (g.pCell.length !== g.parts) fail('pCell-length');\n"
             "  for (let i = 0; i < spans.length; i += 1)"
-            " if (g.cellFirst[i] !== exp.cellFirst[i]) fail('cellFirst');\n"
+            " if (g.cellFirst[i] !== exp.cellFirst[i]) fail('cellFirst@' + i);\n"
+            "  const firstRow = [], firstX = [];\n"
+            "  for (const [dot, cellIdx] of exp.expected) {\n"
+            "    const r = Math.floor(dot / g.cols), c = dot % g.cols;\n"
+            "    if (firstRow[cellIdx] === undefined) {\n"
+            "      firstRow[cellIdx] = r;\n"
+            "      firstX[cellIdx] = 8 + c * (g.cell + 2);\n"
+            "    }\n"
+            "  }\n"
+            "  for (let i = 0; i < spans.length; i += 1) {\n"
+            "    if (g.cellRow[i] !== firstRow[i]) fail('cellRow@' + i);\n"
+            "    if (bits(g.cellX[i]) !== bits(firstX[i])) fail('cellX@' + i);\n"
+            "    const k0 = exp.cellFirst[i];\n"
+            "    if (bits(g.cellW[i]) !== bits(g.pW[k0])) fail('cellW@' + i);\n"
+            "  }\n"
+            "  for (let k = 0; k < g.parts; k += 1) {\n"
+            "    if (g.pCell[k] !== exp.placements[k]) fail('pCell@' + k);\n"
+            "    if (!Number.isFinite(g.pX[k]) || !Number.isFinite(g.pY[k])"
+            " || !Number.isFinite(g.pW[k])) fail('geometry-nonfinite@' + k);\n"
+            "  }\n"
             "  for (let k = 0; k < g.map.length; k += 1) {\n"
             "    const want = exp.expected.has(k) ? exp.expected.get(k) : -1;\n"
             "    if (g.map[k] !== want) fail('map@' + k);\n"
             "  }\n"
-            "  for (let k = 0; k < g.parts; k += 1) {\n"
-            "    if (!Number.isFinite(g.pX[k]) || !Number.isFinite(g.pY[k]))"
-            " fail('geometry-nonfinite');\n"
+            # Recompute every placement rect from the scalar walk: walk the
+            # dots in order, opening a rect on each row run of a cell.
+            "  const rects = [];\n"
+            "  { let col = 0, row = 0;\n"
+            "    for (let i = 0; i < spans.length; i += 1) {\n"
+            "      let left = Math.min(Math.max(Math.floor(spans[i]), 1), 65535);\n"
+            "      while (left > 0) {\n"
+            "        const take = Math.min(left, g.cols - col);\n"
+            "        rects.push([i, 8 + col * (g.cell + 2),"
+            " 8 + row * (g.cell + 2), take * g.cell + (take - 1) * 2]);\n"
+            "        left -= take; col += take;\n"
+            "        if (col >= g.cols) { col = 0; row += 1; }\n"
+            "      }\n"
+            "    } }\n"
+            "  if (rects.length !== g.parts) fail('rect-count');\n"
+            "  for (let k = 0; k < rects.length; k += 1) {\n"
+            "    const [ci, x, y, w] = rects[k];\n"
+            "    if (g.pCell[k] !== ci) fail('pCell-rect@' + k);\n"
+            "    if (bits(g.pX[k]) !== bits(x)) fail('pX@' + k);\n"
+            "    if (bits(g.pY[k]) !== bits(y)) fail('pY@' + k);\n"
+            "    if (bits(g.pW[k]) !== bits(w)) fail('pW@' + k);\n"
             "  }\n"
+            # The click lane: hitTest resolves a canvas point through the
+            # same map, so a dot the walk filed one row late answers the
+            # cell before it. Probe each cell's first dot centre and the
+            # gaps/edges around it.
+            "  if (hitTest(null, 0, 0) !== -1) fail('hit-null');\n"
+            "  for (let i = 0; i < spans.length; i += 1) {\n"
+            "    const px = firstX[i] + g.cell / 2;\n"
+            "    const py = 8 + firstRow[i] * (g.cell + 2) + g.cell / 2;\n"
+            "    if (hitTest(g, px, py) !== i) fail('hit-cell@' + i);\n"
+            "  }\n"
+            "  if (hitTest(g, 0, 0) !== -1) fail('hit-pad');\n"
+            "  if (hitTest(g, g.width + 100, 100) !== -1) fail('hit-wide');\n"
+            "  if (hitTest(g, 100, g.height + 100) !== -1) fail('hit-tall');\n"
             "}\n"
             "for (const spans of [[64], [32, 32], [63, 1], [63, 2],"
             " [65535], [1, 65535], [2, 2, 2], []]) check(spans, 20, 64);\n"
