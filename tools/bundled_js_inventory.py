@@ -195,6 +195,15 @@ def resolve() -> list[tuple[Shipped, str, str]]:
         locked = packages.get(entry.package)
         if locked is None:
             raise InventoryError(f"{entry.package} is declared but bun.lock does not resolve it")
+        # Refuse a truncated or non-list entry rather than reading its
+        # first/last element as a spec/digest: ``"<spec>"`` (a bare string)
+        # would spell spec as its first char and digest as its last, and a
+        # one-element list would file one value as both.  Fewer results
+        # than cases must fail, not render an inventory that reads clean.
+        if not isinstance(locked, list) or len(locked) < 2 or not isinstance(locked[0], str):
+            raise InventoryError(
+                f"{entry.package} resolves to a malformed bun.lock entry; run `bun install`"
+            )
         digest = locked[-1]
         if not (isinstance(digest, str) and _INTEGRITY.fullmatch(digest)):
             raise InventoryError(
@@ -202,6 +211,11 @@ def resolve() -> list[tuple[Shipped, str, str]]:
                 "so the lock records the tarball hash"
             )
         resolved.append((entry, locked[0], digest))
+    if len(resolved) != len(SHIPPED):
+        raise InventoryError(
+            f"resolved {len(resolved)} of {len(SHIPPED)} shipped packages; "
+            "the inventory would name fewer cases than it claims"
+        )
     return resolved
 
 
@@ -324,6 +338,8 @@ def spdx_document(rows: list[tuple[Shipped, str, str]]) -> dict[str, Any]:
     stamp above, so one commit at one instant names one document: the same
     input renders the same namespace, and two different builds cannot collide.
     """
+    if not rows:
+        raise InventoryError("no shipped packages to describe; the document would read clean")
     timestamp = created()
     version = _version()
     name = f"recoverage-{version}-browser-bundle"

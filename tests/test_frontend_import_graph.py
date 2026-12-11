@@ -45,12 +45,16 @@ _LEVELS: dict[str, int] = {
     "highlight-entry": 4,
 }
 
-#: ``import ... from "@/<spec>"`` and the bare ``import "<spec>"`` form, both
-#: single-quoted because that is what the tree is formatted with (oxlint's
-#: quotemark rule would rewrite the other spelling to this one).
+#: ``import ... from "<spec>"``, ``export ... from "<spec>"``, the bare
+#: ``import "<spec>"`` form, and relative ``from "./<spec>"`` / ``"../<spec>"``.
+#: The clause may span lines (``import {\n ... \n} from "@/grid/pack"`` in
+#: CoverageMap), so ``[^'"\n]*`` cannot stand between keyword and ``from``:
+#: it dropped every multiline clause's edge, and a wrong-way import spelled
+#: that way passed this gate while reading as checked.  ``.*?`` across lines
+#: reaches the ``from``; the quote class still bounds the specifier.
 _IMPORT = re.compile(
-    r"""^\s*(?:import|export)[^'"\n]*from\s*['"]([^'"]+)['"]|^\s*import\s*['"]([^'"]+)['"]""",
-    re.MULTILINE,
+    r"""(?:(?:import|export)\s[^'"]*?\bfrom\s*|import\s*)['"]([^'"]+)['"]""",
+    re.DOTALL,
 )
 
 _ALIAS = "@/"
@@ -117,22 +121,49 @@ def _sources() -> dict[str, str]:
     return _SOURCES
 
 
-def _in_app_imports(source: str) -> set[str]:
+def _relative_target(importer: str, spec: str) -> str | None:
+    """Resolve ``./``/``../`` *spec* from *importer*'s directory, or None.
+
+    A relative import is still an edge this gate judges: the ``system/``
+    subtree (level 0, copied verbatim, never edited) imports ``./paths``
+    relatively, and dropping it read as system importing nothing.  ``../``
+    climbs are resolved lexically; a climb above ``web/app`` has no key in
+    the table and ``_level`` refuses it loudly rather than skipping it.
+    """
+    parts = importer.split("/")[:-1]
+    for segment in spec.split("/"):
+        if segment in ("", "."):
+            continue
+        if segment == "..":
+            if not parts:
+                return "../" + "/".join(parts) or ".."
+            parts.pop()
+        else:
+            parts.append(segment)
+    target = "/".join(parts)
+    if target.endswith(".css"):
+        return None
+    return target.removesuffix(".ts").removesuffix(".tsx") or None
+
+
+def _in_app_imports(source: str, importer: str = "") -> set[str]:
     """Modules under ``web/app`` that *source* imports, by module key."""
     found: set[str] = set()
-    for groups in _IMPORT.findall(source):
-        spec = groups[0] or groups[1]
-        if not spec.startswith(_ALIAS):
-            continue
-        target = spec[len(_ALIAS) :]
-        if target.endswith(".css"):
-            continue
-        found.add(target.removesuffix(".ts").removesuffix(".tsx"))
+    for spec in _IMPORT.findall(source):
+        if spec.startswith(_ALIAS):
+            target = spec[len(_ALIAS) :]
+            if target.endswith(".css"):
+                continue
+            found.add(target.removesuffix(".ts").removesuffix(".tsx"))
+        elif spec.startswith(("./", "../")):
+            resolved = _relative_target(importer, spec)
+            if resolved is not None:
+                found.add(resolved)
     return found
 
 
 def _graph() -> dict[str, set[str]]:
-    return {module_id: _in_app_imports(src) for module_id, src in _sources().items()}
+    return {module_id: _in_app_imports(src, module_id) for module_id, src in _sources().items()}
 
 
 #: The graph is built once per process from the shared texts above, rather

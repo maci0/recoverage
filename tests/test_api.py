@@ -7351,6 +7351,25 @@ class TestIndexWarmup:
             if key
         }
         assert compressed, "no compressed shell variant is cached"
+        # Refuse fewer results than cases: every non-empty subset of the
+        # supported encodings is a served case (a gzip-only client is
+        # served the "gzip" variant), so a dropped or renamed variant
+        # must fail here rather than shrink the judged set to the sizes
+        # that still fit.  ``warm``'s own test pins this set on a
+        # monkeypatched cache; pinning it here too keeps the BUDGET
+        # verdict from passing over a subset of the cases it claims.
+        from itertools import combinations
+
+        expected_keys = {
+            ", ".join(subset)
+            for size in range(1, len(ui.SUPPORTED_ENCODINGS) + 1)
+            for subset in combinations(ui.SUPPORTED_ENCODINGS, size)
+        }
+        assert set(compressed) == expected_keys, (
+            f"compressed shell variants judged: {sorted(compressed)!r}; "
+            f"expected every non-empty subset of {ui.SUPPORTED_ENCODINGS!r}: "
+            f"{sorted(expected_keys)!r}"
+        )
         # A compressed variant that does not shorten the payload it stands
         # for is not a compressed measurement of this shell (an empty or
         # degraded payload round-trips at its own length).  Refuse it
