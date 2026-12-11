@@ -12,7 +12,6 @@ import gc
 import logging
 import os
 import threading
-import time
 import tomllib
 import unicodedata
 from pathlib import Path
@@ -22,7 +21,7 @@ import pytest
 from coverage_fixture import cell, coverage_dir, write_coverage
 from rebrew.coverage.toml import CoverageTomlError, load_all_coverage_from, load_coverage_from
 
-from recoverage import documents, metrics, server
+from recoverage import clock, documents, metrics, server
 
 
 def _sections(size: int) -> dict[str, dict[str, Any]]:
@@ -273,10 +272,20 @@ def test_the_cache_keeps_the_most_recently_used_slots(
     root.mkdir(parents=True)
     leftover = root / "killed-write.tmp"
     leftover.write_bytes(b"{")
-    old = time.time() - documents._STALE_TMP_SECONDS - 60
+    # Pin the sweep's clock to one fixed instant and date both temp files
+    # from it: the verdict then turns on the ages written here, not on
+    # whatever the machine's wall clock did between this `utime` and the
+    # prune — a backward step of more than the 60 s margin left the
+    # "stale" file unswept and a forward one swept the fresh file, each
+    # failing this test on an unchanged build. `documents` reads
+    # `clock.wall_time()`, the same seam it is patched through here.
+    now = clock.wall_time()
+    monkeypatch.setattr(documents.clock, "wall_time", lambda: now)
+    old = now - documents._STALE_TMP_SECONDS - 60
     os.utime(leftover, (old, old))
     fresh = root / "in-progress.tmp"
     fresh.write_bytes(b"{")
+    os.utime(fresh, (now, now))
 
     directories = [coverage_dir(tmp_path, name) for name in ("a", "b", "c")]
     for directory in directories:

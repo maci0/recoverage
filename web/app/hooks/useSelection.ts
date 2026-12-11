@@ -76,16 +76,29 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   // correctness condition (the SPA resolves a VA with a linear
   // findIndex)"), and a stored [(16,24),(0,16)] read linearly matches
   // rel 8 -> 1 and rel 20 -> 0 where the search read -1 for both. So the
-  // search runs only on an array whose starts are non-decreasing; any
-  // other array takes the linear scan, whose first-match answer is the
-  // reference the search must reproduce. Non-overlap is already refused
-  // server-side, so on sorted starts the last-start-at-or-before cell is
-  // the only one that can cover `relative`.
+  // search runs only on an array whose starts are non-decreasing and
+  // whose cells are pairwise non-overlapping as stored; any other array
+  // takes the linear scan, whose first-match answer is the reference the
+  // search must reproduce. Non-overlap is already refused server-side on
+  // SORTED intervals, which leaves one server-accepted spelling the
+  // sorted-starts premise alone does not cover: a zero-width cell
+  // (`start == end`, which `_check_cells` says overlaps nothing) sharing
+  // its start with the cell that covers the address. Stored
+  // [(0,2),(0,0)], the last-start-at-or-before search lands on the
+  // zero-width cell, reads its empty range, and answers -1 where the
+  // linear scan answers 0 — so equal starts with a covering cell among
+  // them take the scan too, and the search's premise is the two
+  // properties together, not sorted starts alone.
   let sorted = true;
   for (let index = 1; index < cells.length; index += 1) {
     const prev = cells[index - 1];
     const curr = cells[index];
-    if (prev === undefined || curr === undefined || curr.start < prev.start) {
+    if (
+      prev === undefined ||
+      curr === undefined ||
+      curr.start < prev.start ||
+      curr.start < prev.end
+    ) {
       sorted = false;
       break;
     }
