@@ -752,6 +752,57 @@ class TestMetricsCountsStayInRange:
         stats.reclassify("/x", 200, 503)
         assert stats.snapshot()["errors"] == 1
 
+    def test_a_bool_duration_is_not_a_measured_sample(self) -> None:
+        """``_finite_duration(True)`` read 1 ms: ``bool`` is an ``int``
+        subclass ``math.isfinite`` takes, so a flags-as-duration caller
+        filed a measured 1 ms sample (mean 1.0, window full) instead of
+        the inconclusive read the non-finite arm gives it."""
+        from recoverage.metrics import RegenStats, RequestStats
+
+        requests = RequestStats()
+        requests.start()
+        requests.finish("/x", 200, True)
+        snap = requests.snapshot()
+        assert snap["invalid_durations"] == 1
+        assert snap["mean_ms"] == 0.0
+        assert snap["latency_window"] == 0
+        regen = RegenStats()
+        regen.finish(True, True)
+        assert regen.snapshot()["last_duration_ms"] is None
+
+    def test_a_non_int_status_buckets_as_0xx_not_an_exception(self) -> None:
+        """``status_bucket(200.7)`` raised TypeError indexing the bucket
+        table with a float ``// 100`` -- on the request path, which is
+        counted through ``finish``. A status deciding no class files
+        under ``0xx`` beside the negatives, so the counts reconcile."""
+        from recoverage import metrics
+        from recoverage.metrics import RequestStats
+
+        assert metrics.status_bucket(200.7) == "0xx"  # ty: ignore[invalid-argument-type]
+        assert metrics.status_bucket("200") == "0xx"  # ty: ignore[invalid-argument-type]
+        assert metrics.status_bucket(True) == "0xx"
+        stats = RequestStats()
+        stats.finish("/x", 200.7, 1.0)  # ty: ignore[invalid-argument-type]
+        assert stats.snapshot()["by_status"] == {"0xx": 1}
+
+    def test_a_nan_connection_cap_admits_nothing_and_spells_no_nan(self) -> None:
+        """``open >= nan`` is always False, so a NaN cap admitted without
+        bound while the snapshot carried ``max: NaN``, which no JSON
+        reader accepts. An out-of-shape cap reads as 0 (no cap configured),
+        the spelling a process that never reached ``serve`` already uses."""
+        import math
+
+        from recoverage.metrics import ConnectionStats
+
+        stats = ConnectionStats()
+        assert stats.admit(math.nan) is False  # ty: ignore[invalid-argument-type]
+        assert stats.snapshot() == {"open": 0, "max": 0, "refused": 1}
+        stats.set_limit(math.inf)  # ty: ignore[invalid-argument-type]
+        assert stats.snapshot()["max"] == 0
+        stats.set_limit(-1)
+        assert stats.admit(2) is True
+        assert stats.snapshot()["max"] == 2
+
 
 class TestDispatchContract:
     """What recoverage serves against the backend's pinned dispatch contract."""

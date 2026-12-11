@@ -272,6 +272,16 @@ function Summary({
   // check below compares against this same label, so it is built once
   // here and reused there instead of formatting the figure twice.
   const coverageLabel = percentLabel(summary.coveragePercent);
+  // The matched/total figures go through the same whole-count guard as the
+  // pills below, not raw to `count`/`plural`: a fractional, negative or
+  // past-2^53 served figure would otherwise truncate ("2.5" -> "2"), print
+  // verbatim ("-3") or name a count the document never carried, beside
+  // whole sibling counts the guard already refused. An unusable figure
+  // reads as the 0 `count` spells for a non-finite one, and the noun
+  // follows the guarded value, so 1 stays "1 function" and 0/an unusable
+  // figure reads plural.
+  const matchedFunctions = blockCount(summary.matchedFunctions) ?? 0;
+  const totalFunctions = blockCount(summary.totalFunctions) ?? 0;
   return (
     <p className="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <b
@@ -282,8 +292,8 @@ function Summary({
       </b>
       <span className="text-data text-text-muted">
         of <span className="font-mono text-text">{TEXT_SECTION}</span> covered,{" "}
-        {count(summary.matchedFunctions)} of {count(summary.totalFunctions)}{" "}
-        {plural(summary.matchedFunctions, FUNCTION_FORMS)}{" "}
+        {count(matchedFunctions)} of {count(totalFunctions)}{" "}
+        {plural(matchedFunctions, FUNCTION_FORMS)}{" "}
         matched
         {section === null ||
         sectionPct === null ||

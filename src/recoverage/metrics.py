@@ -112,6 +112,11 @@ def status_bucket(status: int) -> str:
     # A table read, not an f-string formatted per request: ``finish`` calls
     # this on the request path, and the clamp above is what makes the index
     # land in 0..9. The spellings are the f-string's, pinned by test.
+    # A non-int status (200.7, "200", True) decides no class: indexing the
+    # table with its ``// 100`` raised TypeError on the request path, which
+    # is counted through here. Bucket it as ``0xx`` beside the negatives.
+    if not isinstance(status, int) or isinstance(status, bool):
+        return _STATUS_BUCKETS[0]
     return _STATUS_BUCKETS[max(0, min(status, 999)) // 100]
 
 
@@ -129,7 +134,11 @@ def _finite_duration(duration_ms: float) -> float | None:
     0 ms that would pass every latency verdict as the fastest sample in the
     window.
     """
-    if not math.isfinite(duration_ms) or duration_ms < 0:
+    # A bool is an int subclass (``True`` is 1 ms), and ``math.isfinite``
+    # takes it: refusing it here keeps a flags-as-duration caller from
+    # filing a measured 1 ms sample, the same way a non-finite read is kept
+    # out of the window.
+    if isinstance(duration_ms, bool) or not math.isfinite(duration_ms) or duration_ms < 0:
         return None
     return duration_ms
 
@@ -783,6 +792,22 @@ AUTH = AuthStats()
 REFUSAL_WINDOW_SECONDS: Final = 60.0
 
 
+def _valid_limit(limit: int) -> int:
+    """A connection cap as the admission check compares it.
+
+    ``open >= limit`` is False for every ``open`` when *limit* is NaN, so a
+    NaN cap admitted without bound while the snapshot spelled ``max: NaN``
+    (a token no JSON reader accepts); a negative or bool cap refused every
+    connection.  The only caps ``devserver.configure_transport`` passes are
+    validated ints in ``1..MAX_MAX_CONNECTIONS``, so an out-of-shape value
+    here is a direct caller: read it as 0, the "no cap configured" spelling
+    the snapshot already uses, rather than as a cap of any other shape.
+    """
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit < 0:
+        return 0
+    return limit
+
+
 class ConnectionStats:
     """Admission gauge for the connection cap, plus the refusals it has made.
 
@@ -813,7 +838,7 @@ class ConnectionStats:
         enforced there.
         """
         with self._lock:
-            self._max = limit
+            self._max = _valid_limit(limit)
 
     def admit(self, limit: int) -> bool:
         """Take a slot if the map of connections has room; answer whether it did.
@@ -821,6 +846,7 @@ class ConnectionStats:
         *limit* is passed rather than read from a module constant so the cap
         and the gauge cannot be configured apart.
         """
+        limit = _valid_limit(limit)
         with self._lock:
             if self._open >= limit:
                 self._refused += 1

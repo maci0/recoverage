@@ -248,3 +248,28 @@ def test_summarize_entrypoint(tmp_path: Path, markdown: bool) -> None:
         assert "pytest: 1 tests, 0 skipped, suite 0.1s" in result.stdout, result.stdout
         assert "    0.10s  a.t1" in result.stdout, result.stdout
         assert "### Suite time" not in result.stdout, result.stdout
+
+
+@pytest.mark.parametrize("markdown", [False, True])
+def test_summarizer_refuses_a_finite_time_no_clock_could_measure(
+    tmp_path: Path, markdown: bool
+) -> None:
+    """A finite digit run past any measurable duration is malformed, not slow.
+
+    ``"1" + "0" * 308`` parses to a finite float just under DBL_MAX, and
+    the renderings formatted it as a 309-digit integer the document
+    never spelled -- an invented exact figure, where the suite line is
+    read as the measured wall time. pytest writes durations its clock
+    measured, so past the cap the report is refused like the non-finite
+    spellings, in both output shapes.
+    """
+    huge = "1" + "0" * 308
+    path = _write(
+        tmp_path,
+        f'<testsuite tests="1" failures="0" errors="0" skipped="0" time="{huge}">'
+        f'<testcase classname="a" name="t1" time="{huge}"/></testsuite>',
+    )
+    result = _run(path, *(["--markdown"] if markdown else []))
+    assert result.returncode == 2, result.stdout
+    assert "refused" in result.stdout
+    assert "pytest: 1 tests" not in result.stdout

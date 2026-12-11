@@ -55,7 +55,19 @@ def _num(value: str | None) -> float:
     # A digit run past float range (`"9" * 400`) parses to inf, not an
     # exception: spell it nan so this helper's non-finite contract holds
     # for every caller, not only the ones that re-check finiteness.
-    return parsed if math.isfinite(parsed) else float("nan")
+    if not math.isfinite(parsed) or parsed > _MAX_TIME_SECONDS:
+        return float("nan")
+    return parsed
+
+
+#: Largest suite/case time (in seconds) :func:`_num` hands back. A digit
+#: run can be finite yet hold no meaning as a duration: ``"1" + "0" * 308``
+#: is finite (just under DBL_MAX), and the renderings would format it as a
+#: 309-digit integer the document never spelled, reading as an exact
+#: figure rather than the float approximation it is. pytest writes
+#: durations its clock measured, so anything past this is a malformed
+#: report, not a slower suite.
+_MAX_TIME_SECONDS: float = 31_536_000.0  # one year; still 8 digits at 2dp
 
 
 def _count(value: str | None) -> int:
