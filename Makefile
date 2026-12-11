@@ -4,7 +4,7 @@
 # is the one step that keeps the committed assets matching web/.
 .PHONY: help setup clean build check-bundle-clean web-build web-dev test test-one test-browser fuzz lint format format-check web-lint smoke smoke-fail \
 	shell-lint yaml-lint type-check all ensure-uv ensure-rebrew warn-uv-version clone-rebrew ensure-lint-tools \
-	ensure-bun regen-oxlint vendor-manifest typecheck-web payload-budget browser-sbom browser-sbom-spdx python-sbom license-inventory
+	ensure-bun regen-oxlint vendor-manifest regen-full-fold typecheck-web payload-budget browser-sbom browser-sbom-spdx python-sbom license-inventory
 
 # Force POSIX sh for recipes (ignore a caller-exported SHELL=bash).  Version
 # compares use ``sort -t. -k…n`` (POSIX), not GNU ``sort -V``.
@@ -136,6 +136,7 @@ help:
 		'  make web-dev            # vite dev server for web/ on 127.0.0.1:5173 (see CONTRIBUTING)' \
 		'  make regen-oxlint       # regenerate tools/oxlint/rikalabs-strict.json after a preset bump' \
 		'  make vendor-manifest    # regenerate tools/oxlint/anti-slop.manifest.json after a re-vendor' \
+		'  make regen-full-fold    # regenerate the SPA FULL_FOLD table in web/app/lib/format.ts' \
 		'  make shell-lint         # shellcheck over tools/*.sh + action scripts (CI lint job)' \
 		'  make yaml-lint          # yamllint over .github/ (CI lint job)' \
 		'  make smoke              # boot the dashboard against a sample db and probe it' \
@@ -492,6 +493,23 @@ vendor-manifest:
 	umask 022; \
 	$(UV_STDLIB) $(PYTHON) tools/vendor_manifest.py
 
+# The SPA's full-fold table is GENERATED from the running interpreter's
+# `str.casefold` (tools/gen_full_fold.py), and `format.ts` is the file the
+# generator rewrites in place. The two sibling generated records above ride
+# a make target because the bare `python tools/gen_full_fold.py --write` a
+# contributor ran from memory was the one regeneration that ran outside the
+# locked interpreter: this tree's tests pin the lock's Python (3.15.x,
+# Unicode 17) but the host `python3` is whatever the machine carries
+# (measured here: 3.12, Unicode 15), and the table it emitted was stale the
+# moment it landed. An interpreter whose Unicode version disagrees with the
+# locked one's has no business writing the table, so this rides the locked
+# env like regen-oxlint does, and pins locale/timezone for the same reason.
+regen-full-fold: ensure-rebrew
+	@$(SET_STRICT) \
+	export LC_ALL=C TZ=UTC; \
+	umask 022; \
+	$(UV_RUN) python tools/gen_full_fold.py --write
+
 smoke: ensure-rebrew
 	$(UV_RUN) python tools/smoke.py
 
@@ -568,6 +586,6 @@ all: setup format-check lint type-check shell-lint yaml-lint test web-lint typec
 	@printf '%s\n' 'all checks passed (CI: lint, web-lint, test, build, smoke)'
 
 clean:
-	rm -rf .pytest_cache .pytest-tmp .ruff_cache .mypy_cache .scratch build dist \
-		src/recoverage.egg-info
+	rm -rf .pytest_cache .pytest-tmp .pyre_configuration .ruff_cache .mypy_cache .scratch \
+		.bun-cache .bun-tmp .uv-cache build dist src/recoverage.egg-info
 	find src tests tools -type d -name __pycache__ -prune -exec rm -rf {} +

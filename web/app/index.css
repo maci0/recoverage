@@ -14,6 +14,28 @@
 @import "tailwindcss";
 @import "./system/tokens.css";
 
+/* Pin the content sources instead of inheriting Tailwind's automatic
+   detection. Automatic detection scopes itself by the nearest `.git`: a tree
+   with no `.git` -- the `git ls-files | tar` copy the CI reproducibility
+   build stages -- scanned no candidates, so the same sources emitted a
+   stylesheet with utilities stripped (9,330 bytes against 29,601) and the
+   double build diverged. Naming the directories (`@source "."`) or a
+   recursive glob does not repair it -- measured, both still emit the stripped
+   stylesheet -- so each directory that carries candidates is named with its
+   own one-level glob. The set is every `*.ts`/`*.tsx` directory under
+   `web/app/`, plus `./system/*.css` (`tokens.css`, whose tracking values the
+   automatic scan read as candidates). A new directory here is a line here:
+   `make check-bundle-clean` holds the emitted bytes to the committed ones. */
+@source "./*.ts";
+@source "./*.tsx";
+@source "./components/*.tsx";
+@source "./components/ui/*.tsx";
+@source "./grid/*.ts";
+@source "./hooks/*.ts";
+@source "./lib/*.ts";
+@source "./system/*.css";
+@source "./system/icons/*.tsx";
+
 @font-face {
   font-family: "Archivo";
   src: url("/archivo.woff2") format("woff2");

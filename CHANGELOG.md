@@ -9,6 +9,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `tools/normalize_sdist.py` recorded the sdist's executable bit from each member's incoming mode, so two builds of one commit whose trees differed only in stray exec bits shipped different archives for identical contents (the wheel already masked this by recording 0644 regardless). The executable member is now keyed on path alone (the tracked `100755` files), pinned in `tests/test_build.py`.
 - `make web-build` (and so `make build`) pins bun's and uv's caches to tree-local `.bun-cache/`/`.uv-cache/` (already gitignored) instead of `$HOME`: a build that cannot write the home cache failed there rather than in its own step, and a shared home cache let one checkout's state decide another's install. The caches stay caches; the lockfiles still decide the contents.
+- The Tailwind content sources are pinned in `web/app/index.css` (`@source` per directory) instead of inherited from automatic detection, which scopes itself by the nearest `.git`: a tree with no `.git` -- the copy the CI reproducibility build stages -- emitted a stylesheet with utilities stripped, so the two builds of one commit disagreed. The committed `app.js` bundle is regenerated to match `web/` (it had drifted from the `isDimmed` source), and the payload figures quoted from it are re-derived (`make payload-budget`: 45,332 B brotli). `make clean` now also removes the tree-local bun/uv caches, and `make regen-full-fold` regenerates the SPA fold table under the locked interpreter.
 
 ## [11.1.0] - 2026-12-12
 
