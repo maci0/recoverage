@@ -39,7 +39,16 @@ export GIT_LFS_SKIP_SMUDGE=1
 # Windows, where git warns that it is not a directory and may still run
 # hooks.  An empty hooks directory is the portable 'no hooks' value.
 HOOKS_EMPTY="$(mktemp -d)"
-trap 'rm -rf -- "$HOOKS_EMPTY"' EXIT
+# The clone lock directory, set once acquired below; empty until then, so the
+# trap removes it only for the process that holds it.
+LOCK_DIR=""
+cleanup() {
+  rm -rf -- "$HOOKS_EMPTY"
+  if [ -n "${LOCK_DIR}" ] && [ "$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)" = "$$" ]; then
+    rm -rf -- "${LOCK_DIR}"
+  fi
+}
+trap cleanup EXIT
 git_safe=(
   -c core.fsmonitor=
   -c core.hooksPath="$HOOKS_EMPTY"
@@ -50,6 +59,40 @@ git_safe=(
   -c filter.lfs.process=
   -c filter.lfs.required=false
 )
+
+# Serialize every run aimed at this dest before any of it reads or replaces
+# dest. The staged clone below narrows the exposure -- a reader never sees a
+# half-cloned tree -- but staging alone did not serialize the replace: two
+# runs could both pass the checks, both verify, then interleave `rm -rf dest`
+# with the other's `mv stage dest`, failing `rm` ("Directory not empty" /
+# "Is a directory") or nesting one stage inside the other's dest (mv onto an
+# existing directory), leaving a dirty checkout the next `uv sync` reads as
+# the pin. Clone into a temp sibling and rename was never, on its own, a
+# lock. `mkdir` is the lock: it is atomic on POSIX and on Git Bash/Windows,
+# unlike `flock`, which neither of those targets guarantees. A waiter polls
+# for the lock to vanish; the winner's trap removes it (guarded by the pid
+# file, so a stealer's lock is never removed by its predecessor). A killed
+# run leaves the directory behind, so a waiter also steals a lock whose
+# recorded pid is dead -- the pid file is written immediately after mkdir,
+# and a lock with no pid yet is a live acquirer mid-flight, never stolen.
+# The lock names this dest, so sibling dests never block each other, and it
+# lives beside dest so no path outside dest_dir is ever named by it.
+dest_dir="$(dirname -- "${dest}")"
+mkdir -p -- "${dest_dir}"
+LOCK_DIR="${dest_dir}/.rebrew-clone-$(basename -- "${dest}").lock"
+while ! mkdir -- "${LOCK_DIR}" 2>/dev/null; do
+  lock_pid="$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)"
+  if [ -n "${lock_pid}" ] && ! kill -0 "${lock_pid}" 2>/dev/null; then
+    # Dead holder: remove its lock only if it is still that holder's, then
+    # retry mkdir -- two waiters racing the steal still serialize on mkdir.
+    if [ "$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)" = "${lock_pid}" ]; then
+      rm -rf -- "${LOCK_DIR}"
+    fi
+    continue
+  fi
+  sleep 1
+done
+printf '%s\n' "$$" >"${LOCK_DIR}/pid"
 
 # A destination already holding the pinned commit is left as it is.  Every
 # installing CI job restores it from a cache keyed on this file, and re-running
@@ -86,8 +129,6 @@ fi
 # dest (a second `make clone-rebrew`, a parallel CI step) must not interleave
 # a `rm -rf` with another clone's partial tree, which left a destroyed or
 # half-cloned checkout that the next `uv sync` reads as the pin.
-dest_dir="$(dirname -- "${dest}")"
-mkdir -p -- "${dest_dir}"
 for attempt in 1 2 3; do
   stage="$(mktemp -d "${dest_dir}/.rebrew-clone.XXXXXX")"
   rm -rf -- "${stage}"
