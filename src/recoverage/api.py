@@ -3332,6 +3332,20 @@ def handle_regen() -> bytes | HTTPResponse:
         # a key that already completed starts a second full pipeline.
         if key and _regen_replayed(key):
             return _regen_replay_response(key)
+        # Claim the key HERE, before the cooldown segment below, not after
+        # it passes.  The gap between this re-read and the old recording
+        # point (after the cooldown check and the last-attempt write) was a
+        # window where a duplicate of this very run saw no marker, failed
+        # the _REGEN_LOCK acquire and re-read the marker still absent, so
+        # it was answered 429 -- which the SPA reads as a failed regenerate
+        # and answers by minting a NEW key for a second full pipeline,
+        # the exact outcome the in-flight marker exists to prevent.  A
+        # cooldown refusal still leaves the key free: the finally below
+        # clears the marker on every exit, refusal included, so recording
+        # before the check cannot strand a key the way recording after a
+        # refusal would have.
+        if key:
+            _record_active_key(key)
         now = clock.monotonic()
         with _REGEN_LAST_ATTEMPT_LOCK:
             last_attempt = _regen_last_attempt
@@ -3365,12 +3379,6 @@ def handle_regen() -> bytes | HTTPResponse:
             )
         with _REGEN_LAST_ATTEMPT_LOCK:
             _regen_last_attempt = now
-        # From here to the release the key names THIS run, so a retry arriving
-        # mid-flight is answered as in progress rather than refused.  Recorded
-        # only once the run is certain to start: a request turned away above
-        # (cooldown, or a key already in flight) must leave the key free.
-        if key:
-            _record_active_key(key)
         # The key is handed to _do_regen, which is the only code that can see
         # that the pipeline COMPLETED, and it records it there — before its
         # success log line, inside the same run-to-return stretch that has no

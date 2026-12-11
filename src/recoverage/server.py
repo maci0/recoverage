@@ -2226,6 +2226,17 @@ _TOML_CACHE_MTIME: tuple[int, int, int, int] | None = None
 #: ``api._log_targets_fallback`` and ``api._log_health_status``.
 _CONFIG_ERROR_LOCK = threading.Lock()
 _config_error_reported: str | None = None
+#: Decision order for config-read verdicts.  ``_get_targets_config`` decides
+#: its verdict (and stamps the next sequence) under the targets lock but
+#: emits after releasing it, so two concurrent reads can emit out of
+#: decision order: a recovery verdict emitted first, then the stale failure
+#: verdict it superseded, which left ``_config_error_reported`` naming a
+#: failure the config had already recovered from (and logged a second,
+#: spurious recovery on the next good read).  A verdict whose sequence is
+#: not newer than the last one applied is dropped before it can move the
+#: reported state backwards.
+_config_error_seq = 0
+_config_error_next = 0
 
 
 def _config_read_ok(fingerprint: tuple[int, int, int, int] | None) -> bool:
@@ -2242,15 +2253,37 @@ def _config_read_ok(fingerprint: tuple[int, int, int, int] | None) -> bool:
         return _TOML_CONFIG_CACHE is not None and fingerprint == _TOML_CACHE_MTIME
 
 
-def _log_config_error(reason: str | None) -> None:
+def _next_config_error_seq() -> int:
+    """The next config-verdict sequence, stamped at decision time.
+
+    Called under ``_RESOLVED_TARGETS_CACHE_LOCK`` where the verdict is
+    decided; the emit that carries it happens after that lock is released,
+    so the sequence -- not the emit order -- is what orders verdicts.
+    """
+    global _config_error_next
+    with _CONFIG_ERROR_LOCK:
+        _config_error_next += 1
+        return _config_error_next
+
+
+def _log_config_error(reason: str | None, seq: int | None = None) -> None:
     """Log the config read moving into failure and back out of it.
 
     ``reason`` is the failure text (escaped), or None on a successful read.
     Both the report and the recovery are wanted: the recovery says the operator
     does not have to go looking for whether the dashboard is still degraded.
+    ``seq`` is the decision sequence from :func:`_next_config_error_seq` (or
+    None for a verdict decided at emit time, which takes the newest); a
+    verdict older than the last one applied is stale and dropped.
     """
-    global _config_error_reported
+    global _config_error_reported, _config_error_seq, _config_error_next
     with _CONFIG_ERROR_LOCK:
+        if seq is None:
+            _config_error_next += 1
+            seq = _config_error_next
+        if seq <= _config_error_seq:
+            return
+        _config_error_seq = seq
         previous = _config_error_reported
         if previous == reason:
             return
@@ -2322,6 +2355,10 @@ def _get_targets_config() -> dict[str, Any]:
     # by _log_config_error's own compare under its lock, not by this one.
     log_reason: str | None = None
     with _RESOLVED_TARGETS_CACHE_LOCK:
+        # Stamp the verdict's sequence where it is decided, under this lock:
+        # the emit after the block can be overtaken by a newer read's emit,
+        # and _log_config_error drops a verdict that is no longer newest.
+        log_seq = _next_config_error_seq()
         if _TOML_CONFIG_CACHE is not None and current == _TOML_CACHE_MTIME:
             result = _TOML_CONFIG_CACHE
         else:
@@ -2346,7 +2383,10 @@ def _get_targets_config() -> dict[str, Any]:
                     result[tid] = {"filename": str(binary) if binary is not None else ""}
                 _TOML_CONFIG_CACHE = result
                 _TOML_CACHE_MTIME = current
-    _log_config_error(log_reason)
+    # Emitted outside the lock on purpose: logging is I/O, and a slow handler
+    # would stall every resolve_targets behind it. log_seq keeps a slow emit
+    # from applying a verdict a newer read already superseded.
+    _log_config_error(log_reason, log_seq)
     # Copy out (outer + inner dicts): the memo is process-shared, so handing
     # back the cached object lets any caller mutate the memo every other
     # thread then reads. The copy is small (one entry per target).
