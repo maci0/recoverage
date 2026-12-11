@@ -144,6 +144,11 @@ const PERCENT1_FORMAT = new Intl.NumberFormat(undefined, {
   minimumFractionDigits: PERCENT_DECIMALS,
   maximumFractionDigits: PERCENT_DECIMALS,
 });
+/** The clamped zero this module's percent path writes, spelled once. The
+ * formatter is fixed at module load (reader's default locale, one option
+ * set), so its `format(0)` never varies between calls: two stats strips on
+ * one render spelling one zero paid two `Intl` formats for one string. */
+const PERCENT1_ZERO = PERCENT1_FORMAT.format(0);
 
 export function percent1(percentage: number): string {
   // A negative figure has no coverage ratio: `floor_pct` answers 0.0 for
@@ -154,7 +159,7 @@ export function percent1(percentage: number): string {
   // above (its `toLocaleString` equivalent) rather than a fresh
   // `toLocaleString(` call per zero.
   if (!Number.isFinite(percentage) || percentage <= 0) {
-    return PERCENT1_FORMAT.format(0);
+    return PERCENT1_ZERO;
   }
   // Scale before flooring overflows a finite double near the top of the
   // range (1e308 * 10 is Infinity), and flooring that renders the locale's
@@ -190,6 +195,12 @@ const PERCENT_LABEL_FORMAT = new Intl.NumberFormat(undefined, {
   minimumFractionDigits: PERCENT_DECIMALS,
   maximumFractionDigits: PERCENT_DECIMALS,
 });
+/** `PERCENT_LABEL_FORMAT.format(0)`, spelled once: the formatter is fixed
+ * at module load, so its zero never varies between calls. The isolate pair
+ * is applied at the call site (`isolate` and its constants are declared
+ * further down this module, so forcing the call here would read them
+ * before they initialise). */
+const PERCENT_LABEL_ZERO = PERCENT_LABEL_FORMAT.format(0);
 
 export function percentLabel(percentage: number): string {
   // Same negative clamp as `percent1`: `floor_pct` has no negative ratio.
@@ -199,7 +210,7 @@ export function percentLabel(percentage: number): string {
   if (!Number.isFinite(percentage) || percentage <= 0) {
     // Same fallback as percent1: the zero it writes, with the sign the
     // locale spells, so the column stays numeric.
-    return isolate(PERCENT_LABEL_FORMAT.format(0));
+    return isolate(PERCENT_LABEL_ZERO);
   }
   const floored = Math.floor(percentage * PERCENT_SCALE + PERCENT_SLACK) / PERCENT_SCALE;
   // Same scaling overflow as percent1: a finite 1e308 floors to Infinity
@@ -347,13 +358,44 @@ function _cacheGet<K, V>(cache: Map<K, V>, key: K): V | undefined {
  * flush to the zero above. Those magnitudes take the exact `String`
  * spelling; at and above `1e-83` the decimal rendering is exact at
  * the cap, as every normal-sized reading always was.
+ *
+ * The two zero spellings are a pure function of the formatter (fixed
+ * options, `format` mutates nothing), so they are kept beside the
+ * formatter rather than re-rendered per measurement: the Data Inspector
+ * calls this per byte-cell, and every nonzero cell paid two extra
+ * `Intl.format` calls whose results never varied. The default-locale
+ * formatter's pair is spelled once at module load; a per-locale
+ * formatter's pair is computed on its first escape check and kept in
+ * this WeakMap, so the memo lives exactly as long as the formatter it
+ * derives from and adds no unbounded map keyed on a caller spelling.
  */
+type ReadingZeros = Readonly<{ zero: string; negativeZero: string }>;
+
+const READING_ZEROS = new WeakMap<Intl.NumberFormat, ReadingZeros>();
+const READING_FORMAT_ZEROS: ReadingZeros = {
+  zero: READING_FORMAT.format(0),
+  negativeZero: READING_FORMAT.format(-0),
+};
+
+function _readingZeros(format: Intl.NumberFormat): ReadingZeros {
+  if (format === READING_FORMAT) {
+    return READING_FORMAT_ZEROS;
+  }
+  let zeros = READING_ZEROS.get(format);
+  if (zeros === undefined) {
+    zeros = { zero: format.format(0), negativeZero: format.format(-0) };
+    READING_ZEROS.set(format, zeros);
+  }
+  return zeros;
+}
+
 function _formatReading(format: Intl.NumberFormat, measurement: number): string {
   const rendered = format.format(measurement);
   if (!Number.isFinite(measurement) || measurement === 0) {
     return rendered;
   }
-  if (rendered === format.format(0) || rendered === format.format(-0)) {
+  const zeros = _readingZeros(format);
+  if (rendered === zeros.zero || rendered === zeros.negativeZero) {
     return String(measurement);
   }
   if (Math.abs(measurement) < 1e-83) {
@@ -440,6 +482,23 @@ export function plural(
   return forms[category] ?? forms.other ?? "";
 }
 
+/** The noun forms `byteCount` and `secondsLabel` select between. Hoisted
+ * constants: both helpers render per row in a list, and spelling the object
+ * at the call site allocated one per row for no variation between calls.
+ * `plural` only reads `forms`, so sharing the one object changes no output. */
+const BYTE_FORMS = { one: "byte", other: "bytes" } satisfies Readonly<Partial<Record<Intl.LDMLPluralRule, string>>>;
+const SECOND_FORMS = { one: "second", other: "seconds" } satisfies Readonly<Partial<Record<Intl.LDMLPluralRule, string>>>;
+
+type NounForms = Readonly<Partial<Record<Intl.LDMLPluralRule, string>>>;
+
+/** One amount-with-noun rendering, shared by `byteCount` and `secondsLabel`:
+ * the finite-normalised whole figure, its digits, and the noun agreeing
+ * with it. One body, so the two spellings cannot drift apart. */
+function _amountWithNoun(amount: number, forms: NounForms): string {
+  const whole = Number.isFinite(amount) ? Math.trunc(amount) + 0 : 0;
+  return `${count(whole)} ${plural(whole, forms)}`;
+}
+
 /** A byte length with its noun: "1 byte", "48 bytes". The noun agrees with
  * the whole-unit figure `count` prints, not the raw amount: `Intl`'s
  * cardinal rules select `one` for `-1` (they read the operand's absolute
@@ -447,9 +506,9 @@ export function plural(
  * spelled "1.5 bytes" beside "1 byte". Selecting on the truncated,
  * finite-normalised figure keeps the digits and the noun one reading of
  * the same value. */
+// oxlint-disable-next-line @rikalabs/no-copy-paste-exports -- the two exports are the public names callers import; each only delegates to the shared body above, and one merged export would rename a spelling every caller binds
 export function byteCount(amount: number): string {
-  const whole = Number.isFinite(amount) ? Math.trunc(amount) + 0 : 0;
-  return `${count(whole)} ${plural(whole, { one: "byte", other: "bytes" })}`;
+  return _amountWithNoun(amount, BYTE_FORMS);
 }
 
 /** A whole-second duration in the reader's locale, with its noun agreeing
@@ -458,9 +517,9 @@ export function byteCount(amount: number): string {
  * digits are the locale's). The noun selects on the same truncated,
  * finite-normalised figure `count` prints, for the same reason as
  * `byteCount`'s. */
+// oxlint-disable-next-line @rikalabs/no-copy-paste-exports -- see byteCount: a delegation to the shared body, kept under its own public name
 export function secondsLabel(amount: number): string {
-  const whole = Number.isFinite(amount) ? Math.trunc(amount) + 0 : 0;
-  return `${count(whole)} ${plural(whole, { one: "second", other: "seconds" })}`;
+  return _amountWithNoun(amount, SECOND_FORMS);
 }
 
 /** A bare calendar day, `YYYY-MM-DD`, with no time and no offset. The `u` flag
@@ -904,6 +963,16 @@ export const MSG = {
  * to the server-proxied default. The colon test is positional: after the first
  * "/" a colon is an ordinary character in a path segment, before it a colon
  * starts a scheme. */
+/** A C0 control or DEL anywhere in the path. One character class instead
+ * of a per-code-point loop: the loop allocated an iterator and read
+ * `codePointAt` for every character of every document path to test a set
+ * of 33 values, where the class test is the same set in one scan. ASCII
+ * only, no `u` flag needed for the verdict: every code point the class
+ * names is one UTF-16 code unit, so a surrogate pair's halves (both above
+ * DEL) never match, exactly as the loop's `codePointAt` read them. */
+// oxlint-disable-next-line no-control-regex -- the class IS the C0+DEL set the removed per-code-point loop tested; matching it is the intent, not an accident
+const CONTROL_CHARACTER = /[\u0000-\u001F\u007F]/u;
+
 export function sameOriginPath(rawPath: string, fallback: string): string {
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the boundary is exactly "string from the coverage document"; a number here is a document that cannot be linked to, so it falls back
   if (typeof rawPath !== "string" || rawPath === "") {
@@ -912,11 +981,8 @@ export function sameOriginPath(rawPath: string, fallback: string): string {
   if (rawPath.startsWith("//") || rawPath.includes("\\")) {
     return fallback;
   }
-  for (const character of rawPath) {
-    const point = character.codePointAt(0) ?? 0;
-    if (point <= 0x1F || point === 0x7F) {
-      return fallback;
-    }
+  if (CONTROL_CHARACTER.test(rawPath)) {
+    return fallback;
   }
   const colon = rawPath.indexOf(":");
   if (colon !== -1 && (!rawPath.includes("/") || colon < rawPath.indexOf("/"))) {

@@ -269,7 +269,11 @@ export function FunctionMeta({
   // spelling for the wire, not for the page: every other address on this panel
   // is hex, and a reader matching this one against a map range, a search term
   // or a disassembly line has to convert it by hand.
-  const addressHex = hex(toVa(address), 8);
+  // `toVa` parses the one address twice below (the jump button's label and
+  // its click target spell the same value), so parse it once and share the
+  // number: same spelling, one parse.
+  const addressVa = toVa(address);
+  const addressHex = hex(addressVa, 8);
   const status = filled(fn.status) ?? MSG.NA;
   // Both similarity columns are 0-1 fractions off the wire; `similarityPct`
   // scales, floors, and refuses a value the document spelled as something else.
@@ -297,7 +301,7 @@ export function FunctionMeta({
           size="sm"
           className="meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent"
           aria-label={`Jump the map to ${addressHex}`}
-          onClick={() => onJumpToAddress(toVa(address))}
+          onClick={() => onJumpToAddress(addressVa)}
         >
           {addressHex}
         </Button>

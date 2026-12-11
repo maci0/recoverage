@@ -171,36 +171,35 @@ export function highlightCode(
   );
 }
 
-const AMP_RE = /&/gu;
-const LT_RE = /</gu;
-const GT_RE = />/gu;
-/** One scan for any escapable character. The three per-character
- * `includes` below each scanned the whole pane; this gate finds the first
- * special (or none) in one pass, and only then do the per-character tests
- * run -- and only for the characters that are actually present. */
-const ANY_ESCAPABLE_RE = /[&<>]/u;
+/** One scan for any escapable character, and the entities it spells.
+ * The previous form ran the one-char gate, then an `includes` and a
+ * `replaceAll` per character kind present: four full-pane scans for a
+ * pane holding all three. One global scan maps each character to its
+ * entity in a single pass, which is the identity on every other
+ * character and spells `&`/`</>` exactly as the ordered replaceAll chain
+ * did (`&` first, so a literal `&lt;` in the input becomes `&amp;lt;`
+ * either way: the scan matches the input's `&`, never a character an
+ * earlier replacement inserted). No match returns the input unchanged,
+ * byte for byte. */
+const ESCAPABLE_RE = /[&<>]/gu;
+const ESCAPE_SPELLING = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+} satisfies Readonly<Record<string, string>>;
+
+type EscapeCharacter = keyof typeof ESCAPE_SPELLING;
 
 function escapeHtml(text: string): string {
-  // Exact zero-skip: with no &, < or > anywhere every replace below is an
-  // identity scan, so the gate returns the input unchanged, byte for byte.
-  // With a special present the spelling is the previous one verbatim:
-  // `&` first (tested on the input), then < / >; the inserted "&amp;"
-  // contains none of < or >, so testing < / > on the input preserves the
-  // order. Needles are module-scope literals: `replaceAll` resets
-  // `lastIndex` on a global RegExp, so sharing one across panes compiles
-  // it once instead of once per call, with the same replacements.
-  if (!ANY_ESCAPABLE_RE.test(text)) {
-    return text;
-  }
-  let out = text;
-  if (text.includes("&")) {
-    out = out.replaceAll(AMP_RE, "&amp;");
-  }
-  if (text.includes("<")) {
-    out = out.replaceAll(LT_RE, "&lt;");
-  }
-  if (text.includes(">")) {
-    out = out.replaceAll(GT_RE, "&gt;");
-  }
-  return out;
+  return text.replaceAll(ESCAPABLE_RE, (character: string): string => {
+    // ESCAPABLE_RE matches only the three keys of ESCAPE_SPELLING; a string
+    // index would need an assertion the vendored widening rule rightly
+    // refuses, so narrow by membership and keep the character itself as
+    // the unreachable fallback.
+    if (character !== "&" && character !== "<" && character !== ">") {
+      return character;
+    }
+    const key: EscapeCharacter = character;
+    return ESCAPE_SPELLING[key];
+  });
 }
