@@ -915,6 +915,51 @@ class TestPayloadBudgetRefusesADegradedShell:
         with pytest.raises(Exception, match="gzip"):
             tool.main()
 
+    def test_a_shell_that_changes_under_the_checks_is_refused_not_passed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A rebuild landing between the tool's reads refuses the run.
+
+        ``main`` reads the three shell assets, checks them, then
+        ``_build_index_payload`` reads them again; a ``make web-build``
+        landing in between would measure a splice of two shells and report
+        a budget verdict on a shell that never existed at one instant.
+        The swap is planted by rewriting ``app.js`` from inside the build
+        path the tool calls, so the first reads see the old bundle and the
+        payload built at the end carries the new one: the refusal is the
+        verdict, never a pass.
+        """
+        import importlib.util
+
+        from recoverage import ui
+
+        tool_path = _MANIFEST.parent / "tools" / "payload_budget.py"
+        spec = importlib.util.spec_from_file_location("payload_budget_tool_changed", tool_path)
+        assert spec is not None and spec.loader is not None
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+
+        assets = tmp_path / "assets"
+        assets.mkdir()
+        (assets / "index.html").write_text(
+            "<html><!-- INJECT_CSS --><!-- INJECT_JS --></html>", encoding="utf-8"
+        )
+        (assets / "style.css").write_text("body{color:red}", encoding="utf-8")
+        (assets / "app.js").write_text("var x=1;" * 5000, encoding="utf-8")
+        monkeypatch.setattr(ui, "_assets_dir", lambda: assets)
+
+        real_build = ui._build_index_payload
+
+        def rebuild_planted() -> bytes:
+            # A concurrent web-build finishing while this tool measures.
+            (assets / "app.js").write_text("var y=2;" * 5000, encoding="utf-8")
+            return real_build()
+
+        monkeypatch.setattr(ui, "_build_index_payload", rebuild_planted)
+
+        assert tool.main() == 1
+        assert "changed during the measurement" in capsys.readouterr().err
+
     def test_the_intact_shell_still_measures(self, capsys: pytest.CaptureFixture[str]) -> None:
         """The refusal is for the degraded run only; the real shell passes."""
         import importlib.util

@@ -112,6 +112,39 @@ def main() -> int:
         )
         return 1
     payload = ui._build_index_payload()
+    # The three reads above were checked for presence and content, and
+    # ``_build_index_payload`` has just re-read the same three files to
+    # build the payload: a ``make web-build`` (or a hand edit) landing
+    # anywhere across that span makes the verdict one about a shell that
+    # was never on disk at one instant -- the checks passed on one
+    # template while the measured payload spliced another template's
+    # bundles.  Re-read all three now and refuse when any differs from
+    # the checked reads, so the gate measures one shell or none.  The
+    # window between the build's reads and this re-read stays open (no
+    # lock is held across either pair); a swap landing there fails the
+    # ``js_text``/minified-CSS sink checks below when the bundles differ,
+    # and when they do not differ the measured payload is byte-identical
+    # to the checked shell either way.
+    try:
+        reread = (
+            (assets / "index.html").read_text(encoding="utf-8", newline=""),
+            (assets / "app.js").read_text(encoding="utf-8", newline=""),
+            (assets / "style.css").read_text(encoding="utf-8", newline=""),
+        )
+    except OSError as exc:
+        print(
+            f"REFUSED: shell asset unreadable ({type(exc).__name__}: {exc}); "
+            "the inlined shell was not measured",
+            file=sys.stderr,
+        )
+        return 1
+    if reread != (template, js_text, css_text):
+        print(
+            "REFUSED: shell assets changed during the measurement; "
+            "the inlined shell was not measured",
+            file=sys.stderr,
+        )
+        return 1
     # The sink one level down: the spliced payload must carry the shipped
     # bundle byte for byte (``js`` enters stripped, as the budget tests in
     # test_api.py already require of the cached shell).  A payload without

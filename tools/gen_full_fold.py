@@ -201,6 +201,20 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
+        # The re-read above narrows the window but does not close it: a
+        # concurrent edit (or a second --write) landing between that read and
+        # the rename below is still silently overwritten by a payload built
+        # from the older text.  Fingerprint the file the payload was built
+        # from and re-check it immediately before the rename, so the edit
+        # that lands in the remaining window is refused rather than lost.
+        # The check and the rename are two syscalls and no lock is held
+        # across them, so an edit landing after the final check can still
+        # race the rename itself; that residual window is the same one any
+        # lock-free rewrite leaves, and the fingerprint at least makes the
+        # check the last read before publishing, not a read followed by the
+        # whole temp-file write.
+        source_stat = _FORMAT_TS.stat()
+        source_stamp = (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ino)
         payload = source[:start] + block + source[end:]
         handle, tmp_name = tempfile.mkstemp(dir=_FORMAT_TS.parent, prefix=".format.", suffix=".tmp")
         try:
@@ -212,6 +226,16 @@ def main(argv: list[str] | None = None) -> int:
             # tracked source private to its builder (`git` keeps only the
             # exec bit, so status stays clean while the mode flips).
             pathlib.Path(tmp_name).chmod(0o644)
+            current_stat = _FORMAT_TS.stat()
+            current_stamp = (current_stat.st_size, current_stat.st_mtime_ns, current_stat.st_ino)
+            if current_stamp != source_stamp:
+                pathlib.Path(tmp_name).unlink(missing_ok=True)
+                print(
+                    f"{_FORMAT_TS.relative_to(_ROOT)} changed since it was read; "
+                    "refusing to overwrite it, re-run tools/gen_full_fold.py --write",
+                    file=sys.stderr,
+                )
+                return 1
             pathlib.Path(tmp_name).replace(_FORMAT_TS)
         except BaseException:
             pathlib.Path(tmp_name).unlink(missing_ok=True)
