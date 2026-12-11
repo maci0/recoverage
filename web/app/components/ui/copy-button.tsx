@@ -58,10 +58,27 @@ export function CopyButton({
     if (sticky) {
       return;
     }
-    resetTimer.current = window.setTimeout(() => setFlashed(null), COPIED_FLASH_MS);
+    const gen = copyGeneration.current;
+    resetTimer.current = window.setTimeout(() => {
+      // A timer armed by an earlier outcome must not clear a later flash:
+      // a copy still in flight owns no outcome yet, so the previous copy's
+      // timer firing mid-flight (or an empty-click timer outliving the
+      // copy that superseded it) would blank the newer label.  The
+      // generation check is the same one the async arms use, so a timer
+      // only ever ends the flash its own generation started.
+      if (!unmounted.current && gen === copyGeneration.current) {
+        setFlashed(null);
+      }
+    }, COPIED_FLASH_MS);
   };
   const copy = (): void => {
     if (value === "") {
+      // Claim the generation before flashing: this synchronous arm is an
+      // outcome too, so an async copy still in flight must not overwrite
+      // it when it resolves.  Without the bump its generation still
+      // matches, its guard passes, and the stale "Copied" replaces the
+      // newer "Nothing to copy" on the same button.
+      copyGeneration.current += 1;
       setFlashed("Nothing to copy");
       scheduleReset();
       return;

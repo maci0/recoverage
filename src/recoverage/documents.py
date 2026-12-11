@@ -44,6 +44,7 @@ import re
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
+from types import MappingProxyType
 lazy import gc
 lazy import hashlib
 lazy import io
@@ -134,9 +135,20 @@ class _Doc:
 #: to load did (file name to reason).  One slot, like rebrew's: a scan of
 #: another directory drops the previous one's entries.  Swapped as a whole
 #: tuple, which is atomic under the GIL; a miss is serialized by
-#: :data:`_LOAD_LOCK`.
+#: :data:`_LOAD_LOCK`.  The handed-out mapping sits behind a
+#: ``MappingProxyType`` over a copy the state keeps private: the state is a
+#: process-wide memo every request thread reads, so a plain dict there is
+#: shared mutable state a caller could mutate (a deletion poisoning every
+#: later read, or a concurrent iterate-plus-mutate raising ``RuntimeError``
+#: in a reader thread) with no lock ever naming it.  The live branch in
+#: ``snapshot_set`` wraps rebrew's view mapping the same way rather than
+#: trusting its type.
 _State = tuple[
-    Path, tuple[_StatKey, ...], dict[str, _Doc], dict[str, CoverageSnapshot], dict[str, str]
+    Path,
+    tuple[_StatKey, ...],
+    dict[str, _Doc],
+    MappingProxyType[str, CoverageSnapshot],
+    dict[str, str],
 ]
 _STATE: _State | None = None
 
@@ -820,7 +832,14 @@ def snapshot_set(
     project = _project_view(db_dir)
     if project is not None:
         return (
-            project.snapshots,
+            # rebrew's view is frozen, but its ``snapshots`` mapping need not
+            # be: the same shared-mutable-memo hazard as the portable slot
+            # above, one dependency away.  Wrap it here so neither branch
+            # hands a caller a mapping it could mutate for every other
+            # thread.  ``MappingProxyType`` over a mapping that is already
+            # one stays a no-copy view, so an unchanged directory still
+            # returns the same object.
+            MappingProxyType(project.snapshots),
             tuple(
                 ("rebrew-project.toml", target, relative_text(reason, db_dir))
                 for target, reason in sorted(project.failures.items())
@@ -1055,7 +1074,8 @@ def _rebuild(db_dir: Path, key: tuple[_StatKey, ...]) -> _State:
             continue
         docs[name] = doc
         snapshots[target] = doc.snapshot
-    _STATE = (db_dir, key, docs, snapshots, failures)
+    handed_out: MappingProxyType[str, CoverageSnapshot] = MappingProxyType(dict(snapshots))
+    _STATE = (db_dir, key, docs, handed_out, failures)
     return _STATE
 
 

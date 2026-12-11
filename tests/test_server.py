@@ -7314,6 +7314,24 @@ class TestSpaLayoutAndFeedback:
         assert 'setFlashed("Copy failed")' in copy
         assert "scheduleReset(true)" in copy
 
+    def test_stale_copy_outcomes_cannot_overwrite_a_newer_flash(self) -> None:
+        """Every outcome claims the generation, and the reset timer checks it.
+
+        The empty-value arm flashed synchronously without claiming the
+        generation, so a clipboard write still in flight (its generation
+        still current) overwrote the newer "Nothing to copy" with its stale
+        "Copied" when it resolved.  And the reset timer cleared whatever
+        flash stood when it fired, so the previous copy's timer blanked a
+        later flash mid-flight.  Both arms now route through the one
+        generation the async arms already guard on.
+        """
+        copy = _web("components/ui/copy-button.tsx")
+        empty_arm = copy.split('if (value === "") {', 1)[1].split(
+            "const generation = copyGeneration.current;", 1
+        )[0]
+        assert "copyGeneration.current += 1;" in empty_arm
+        assert "gen === copyGeneration.current" in copy
+
     def test_a_regen_failure_holds_like_a_regen_success(self) -> None:
         """The failure the reader waited minutes for must not expire unseen.
 
