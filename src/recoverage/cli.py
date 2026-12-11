@@ -112,11 +112,13 @@ def _counted(count: int, one: str, other: str) -> str:
 # color=True would make click keep the codes even when stdout is a pipe.  Rich
 # has its own detection for the two environment conditions and none for the
 # flag, so the `stats` table is handed the resolved opt-out separately.
-_color_disabled = False
+_color_disabled: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "recoverage_color_disabled", default=False
+)
 
 
 def _color_off() -> bool:
-    if _color_disabled:
+    if _color_disabled.get():
         return True
     if os.environ.get("NO_COLOR"):
         return True
@@ -138,9 +140,8 @@ def _no_color_callback(value: bool) -> bool:
     what makes that true: the command body has not run yet, and the first
     colored line of ``stats`` is printed from inside it.
     """
-    global _color_disabled
     if value:
-        _color_disabled = True
+        _color_disabled.set(True)
     return value
 
 
@@ -435,8 +436,7 @@ def _app_callback(
     # The group runs before its subcommand, so this is the per-invocation
     # reset: the flag's own callback (and the subcommand's copy of it, parsed
     # later) turns the opt-out back on, and the next run starts clean.
-    global _color_disabled
-    _color_disabled = no_color
+    _color_disabled.set(no_color)
     # Eager callbacks stored a choice already. Apply again so -o text beats
     # --json whichever order click ran those callbacks in.
     if output_format == "text":
@@ -1166,8 +1166,9 @@ def _open_when_listening(url: str) -> None:
     host = parts.hostname or "127.0.0.1"
     port = parts.port or _DEFAULT_HTTP_PORT
     deadline = clock.monotonic() + _OPEN_LISTEN_WAIT_SECONDS
+    probe_host = f"[{host}]" if ":" in host else host
     while True:
-        if _is_listening(f"http://{host}:{port}"):
+        if _is_listening(f"http://{probe_host}:{port}"):
             break
         if clock.monotonic() >= deadline:
             _log.debug("no listener on %s:%d; not opening a browser", host, port)
