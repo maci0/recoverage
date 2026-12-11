@@ -1636,6 +1636,9 @@ class TestSpaDimmedMapSaysSo:
         # same column, without allocating an iterator pair per cell.
         assert "for (let index = 0; index < dimmed.length; index += 1)" in map_source
         assert "if (dimmed[index] === 0)" in map_source
+        assert "dimmed.entries()" not in map_source.replace("`dimmed.entries()` allocates", ""), (
+            "the count walk allocates an iterator and a pair array per cell"
+        )
 
     def test_the_caption_separates_the_undocumented_ground(self, tmp_path: Path) -> None:
         """A status filter never dims the undocumented ground, so those blocks
@@ -7056,15 +7059,23 @@ class TestSpaSearchFoldsLikeTheServer:
         composed one."""
         fmt = _web("lib/format.ts")
         body = re.search(
-            r"export function foldForSearch\(text: string\): string \{\s*return (.*?);\s*\}",
+            r"export function foldForSearch\(text: string\): string \{(.*?)\n\}",
             fmt,
             re.DOTALL,
         )
-        assert body is not None, "foldForSearch is no longer a one-expression helper"
+        assert body is not None, "foldForSearch is no longer a helper"
+        # The full fold stays verbatim past the ASCII gate, composing first:
+        # an ASCII-only spelling needs none of it (NFC is the identity there,
+        # no FULL_FOLD key is ASCII), and anything past 0x7f takes this arm.
         assert '.normalize("NFC")' in body.group(1)
-        assert body.group(1).index(".normalize(") < body.group(1).index(".toLowerCase()"), (
+        # Judge the order on the full-fold arm alone: the ASCII gate above it
+        # lowercases first, on strings where composing is the identity.
+        full_fold = body.group(1).split("return text", 1)[1]
+        assert full_fold.index(".normalize(") < full_fold.index(".toLowerCase()"), (
             "lowercasing before composing is not the same fold"
         )
+        assert "NON_ASCII.test(text)" in body.group(1), "the ASCII gate left the fold"
+        assert "ASCII_UPPER.test(text)" in body.group(1), "the ASCII arm left the fold"
 
     def test_an_omitted_symbol_folds_and_renders_as_absent(self) -> None:
         """`search_index` omits `symbol` when it repeats the key it is filed

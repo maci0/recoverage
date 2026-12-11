@@ -210,8 +210,9 @@ export function CoverageMap({
   // per cell against strings that already exist.
   const foldedFns = useMemo(() => {
     const folded: Array<string> = Array.from({ length: pack.n }, (): string => "");
+    const { fns } = pack;
     for (let i = 0; i < pack.n; i += 1) {
-      const name = pack.fns[i] ?? "";
+      const name = fns[i] ?? "";
       folded[i] = foldCellName(name);
     }
     return folded;

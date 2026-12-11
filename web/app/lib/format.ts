@@ -606,7 +606,22 @@ const FULL_FOLD_PATTERN = /[ͅµßŉſǰΐΰςϐϑϕϖϰϱϵևᏸᏹᏺᏻᏼᏽ
  * spelling is what a user types, and the two are different strings to a
  * substring test. Composition also runs first because composing after
  * lowercasing is not the same thing on every input. */
+// oxlint-disable-next-line no-control-regex -- the class IS the ASCII range; the gate must name its end
+const NON_ASCII = /[^\u0000-\u007F]/u;
+const ASCII_UPPER = /[A-Z]/u;
+
 export function foldForSearch(text: string): string {
+  // An ASCII-only spelling folds by lowercasing alone, exactly: NFC is the
+  // identity on ASCII (nothing composes), `toLowerCase` moves only A-Z, and
+  // no FULL_FOLD key is ASCII, so the replace pass would be a no-op scan.
+  // The gate is the test above: any code unit past 0x7f — a combining mark,
+  // a surrogate half, an expansion character — takes the full fold below
+  // verbatim. Folding runs once per pack/index over tens of thousands of
+  // mostly-ASCII mangled names, and the full form paid normalize plus a
+  // pattern scan on every one of them to reach this same string.
+  if (!NON_ASCII.test(text)) {
+    return ASCII_UPPER.test(text) ? text.toLowerCase() : text;
+  }
   return text
     .normalize("NFC")
     .toLowerCase()
