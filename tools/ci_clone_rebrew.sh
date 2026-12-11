@@ -77,10 +77,34 @@ restore_lock() {
     if mv -- "${claim}/pid" "${lock_path}/pid" 2>/dev/null && rmdir -- "${claim}" 2>/dev/null; then
       return 0
     fi
+    # The placeholder mkdir'd above is ours alone (it succeeded only while
+    # the path was absent, and no stealer takes a pid-less lock), so removing
+    # it here cannot delete a successor's lock; leaving it would wedge every
+    # waiter behind a pid-less directory until the lock timeout.
     rm -rf -- "${lock_path}" "${claim}"
     return 0
   fi
   rm -rf -- "${claim}"
+}
+# Claim a lock directory by renaming it to a fresh mktemp directory path.
+# The claim path must not already exist: `mv` onto an existing directory
+# nests the source inside it instead of replacing it, so a pid-suffixed
+# claim left behind by a SIGKILLed holder (and reused by a later process
+# with the recycled pid) made the release/steal read the STALE claim's pid
+# file and delete -- or restore -- the wrong lock, admitting two holders.
+# `mktemp -d` creates the empty claim directory atomically, so the name is
+# exclusively ours; the rename target is then that empty directory's path,
+# and `mv` onto an empty directory replaces it on POSIX and Git Bash.
+claim_lock_dir() {
+  local lock_path="$1"
+  local claim
+  claim="$(mktemp -d "${lock_path}.claim.XXXXXX")" || return 1
+  rmdir -- "${claim}" || return 1
+  if mv -- "${lock_path}" "${claim}" 2>/dev/null; then
+    printf '%s\n' "${claim}"
+    return 0
+  fi
+  return 1
 }
 # Release one lock/mutex directory this process holds, by atomic rename-aside.
 # Takes the directory path; the caller clears its *_HELD flag first, so a
@@ -100,8 +124,8 @@ restore_lock() {
 # the mutex exactly as it already did for the clone lock in cleanup.
 release_held_lock() {
   local lock_path="$1"
-  local claim="${lock_path}.release.$$"
-  if mv -- "${lock_path}" "${claim}" 2>/dev/null; then
+  local claim
+  if claim="$(claim_lock_dir "${lock_path}")"; then
     if [ "$(cat -- "${claim}/pid" 2>/dev/null || true)" = "$$" ]; then
       rm -rf -- "${claim}"
     else
@@ -242,8 +266,8 @@ while :; do
     fi
     steal_pid="$(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || true)"
     if [ -n "${steal_pid}" ] && ! kill -0 "${steal_pid}" 2>/dev/null; then
-      steal_claim="${STEAL_LOCK_DIR}.dead.$$"
-      if mv -- "${STEAL_LOCK_DIR}" "${steal_claim}" 2>/dev/null; then
+      steal_claim="$(claim_lock_dir "${STEAL_LOCK_DIR}")" || steal_claim=""
+      if [ -n "${steal_claim}" ]; then
         if [ "$(cat -- "${steal_claim}/pid" 2>/dev/null || true)" = "${steal_pid}" ]; then
           rm -rf -- "${steal_claim}"
         else
@@ -286,8 +310,8 @@ while :; do
     # `mv` onto it would nest rather than restore);
     # otherwise drop the claim, which deletes only the directory this
     # waiter renamed aside, never the live holder's.
-    dead_claim="${LOCK_DIR}.dead.$$"
-    if mv -- "${LOCK_DIR}" "${dead_claim}" 2>/dev/null; then
+    dead_claim="$(claim_lock_dir "${LOCK_DIR}")" || dead_claim=""
+    if [ -n "${dead_claim}" ]; then
       if [ "$(cat -- "${dead_claim}/pid" 2>/dev/null || true)" = "${lock_pid}" ]; then
         rm -rf -- "${dead_claim}"
       else
