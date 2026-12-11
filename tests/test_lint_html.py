@@ -173,3 +173,33 @@ def test_a_checker_that_validates_nothing_fails_the_css_pass(
     # The canary ran, and the shipped stylesheets were never passed as clean.
     assert any(str(canary) in call for call in calls)
     assert not any(str(lint_html.ASSETS_DIR / "print.css") in call for call in calls)
+
+
+def test_a_checker_that_validates_no_html_fails_the_html_pass(
+    monkeypatch: Any, capsys: Any, tmp_path: Path
+) -> None:
+    """The HTML pass needs its canary too, not only the CSS one.
+
+    ``lint_static_assets`` runs the CSS canary first, so this stubs that pass
+    to reject its canary (proving nothing about HTML) and accepts everything
+    else: a checker that validates no HTML at all -- the failure the
+    ``HTML_CANARY`` in ``lint_html`` exists to catch -- must fail the gate
+    before the shipped shell is passed as clean, exactly as the CSS canary
+    does in the test above.
+    """
+    if not (lint_html.ASSETS_DIR / "style.css").is_file():
+        pytest.skip("shipped style.css absent; the HTML canary needs the CSS pass to run")
+
+    calls: list[list[str]] = []
+
+    def accept_except_css_canary(args: list[str], paths: list[str | Path]) -> int:
+        call = [*args, *(str(p) for p in paths)]
+        calls.append(call)
+        if any("style-canary" in part for part in call):
+            return 1
+        return 0
+
+    monkeypatch.setattr(lint_html, "run_vnu", accept_except_css_canary)
+    assert lint_html.lint_static_assets(tmp_path) == 1
+    assert "validated nothing" in capsys.readouterr().out
+    assert any(any("index-canary" in part for part in call) for call in calls)

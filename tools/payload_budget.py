@@ -150,6 +150,22 @@ def main() -> int:
         )
         return 1
     bodies = server.compress_static_bodies(payload)
+    # Refuse fewer results than cases: every supported encoding is a served
+    # case (a client accepting only that encoding receives that body), so a
+    # variant dropped or renamed upstream of this tool must fail here rather
+    # than shrink the judged set to the sizes that still fit.  ``test_api.py``
+    # refuses the same drop on the cached variants; this tool is the CI gate
+    # (`make payload-budget`), so its verdict needs the same count check.
+    missing_cases = sorted(set(server.SUPPORTED_ENCODINGS) - set(bodies))
+    extra_cases = sorted(set(bodies) - set(server.SUPPORTED_ENCODINGS))
+    if missing_cases or extra_cases:
+        print(
+            f"REFUSED: judged encodings {sorted(bodies)} are not the served cases "
+            f"{sorted(server.SUPPORTED_ENCODINGS)} (missing {missing_cases}, "
+            f"extra {extra_cases}); the shell was not fully measured",
+            file=sys.stderr,
+        )
+        return 1
     # A variant that did not shrink the shell is not a measurement of it: an
     # empty or incompressible stand-in body would otherwise fail (or, at zero
     # bytes, pass) the budget on a workload that was never the shell.  The

@@ -864,6 +864,46 @@ class TestPayloadBudgetRefusesADegradedShell:
         assert tool.main() == 1
         assert "style.css" in capsys.readouterr().err
 
+    def test_a_dropped_encoding_is_refused_not_passed(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A run judging fewer encodings than the served cases passes nothing.
+
+        Every supported encoding is a served case, so a variant dropped from
+        ``compress_static_bodies`` would shrink the judged set to the sizes
+        that still fit and the tool would exit 0 over a subset of the cases
+        it claims to judge.  The drop is planted below the tool's own count
+        check: ``ui._build_index_payload`` runs first and its budget check
+        indexes every supported encoding, so either refusal is the verdict
+        this gate needs -- never a pass naming the shell measured.
+        """
+        import importlib.util
+
+        from recoverage import server
+
+        tool_path = _MANIFEST.parent / "tools" / "payload_budget.py"
+        spec = importlib.util.spec_from_file_location("payload_budget_tool_dropped", tool_path)
+        assert spec is not None and spec.loader is not None
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+
+        real = server.compress_static_bodies
+
+        def dropped(body: bytes) -> dict[str, bytes]:
+            bodies = real(body)
+            bodies.pop("gzip")
+            return bodies
+
+        monkeypatch.setattr(server, "compress_static_bodies", dropped)
+        # ui imported the same function object into its own namespace at load
+        # time; the payload build inside the tool reaches it through there.
+        from recoverage import ui
+
+        monkeypatch.setattr(ui, "compress_static_bodies", dropped)
+
+        with pytest.raises(Exception, match="gzip"):
+            tool.main()
+
     def test_the_intact_shell_still_measures(self, capsys: pytest.CaptureFixture[str]) -> None:
         """The refusal is for the degraded run only; the real shell passes."""
         import importlib.util

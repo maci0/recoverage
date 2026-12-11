@@ -188,6 +188,19 @@ def main(argv: list[str] | None = None) -> int:
         # no rollback, where the rename leaves either the whole old file
         # or the whole new one.  The temp file sits in the same directory
         # so the rename never crosses filesystems.
+        #
+        # Re-read before writing: ``source`` was read above, and a concurrent
+        # edit landing between that read and this rename would be silently
+        # overwritten by a payload built from the older text -- the tool
+        # would then report a rewrite of a file whose newest lines it never
+        # saw.  Refuse instead, so the edit is re-read and regenerated whole.
+        if _FORMAT_TS.read_text(encoding="utf-8") != source:
+            print(
+                f"{_FORMAT_TS.relative_to(_ROOT)} changed since it was read; "
+                "refusing to overwrite it, re-run tools/gen_full_fold.py --write",
+                file=sys.stderr,
+            )
+            return 1
         payload = source[:start] + block + source[end:]
         handle, tmp_name = tempfile.mkstemp(dir=_FORMAT_TS.parent, prefix=".format.", suffix=".tmp")
         try:
