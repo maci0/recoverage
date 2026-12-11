@@ -43,17 +43,17 @@ export type HighlightedCodeProps = {
 
 type Highlighter = Awaited<ReturnType<typeof loadHighlighter>>;
 
-/** Escape needles, hoisted to module scope as in `lib/highlight.ts`: a
- * literal compiled per pane render is wasted work on every render, and
- * `replaceAll` resets `lastIndex` on a global RegExp, so sharing one
- * across renders is safe. */
-const AMP_RE = /&/gu;
-const LT_RE = /</gu;
-const GT_RE = />/gu;
-/** One scan for any escapable character, as in `lib/highlight.ts`: with none
- * present every replace below is an identity scan, so the gate returns the
- * input unchanged instead of paying three full-pane scans to learn that. */
-const ANY_ESCAPABLE_RE = /[&<>]/u;
+/** One global scan for any escapable character, as in `lib/highlight.ts`:
+ * hoisted to module scope, and `replaceAll` resets `lastIndex` on a global
+ * RegExp, so sharing one across renders is safe. */
+const ESCAPABLE_RE = /[&<>]/gu;
+const ESCAPE_SPELLING = {
+  "&": "&amp;",
+  "<": "&lt;",
+  ">": "&gt;",
+} satisfies Readonly<Record<string, string>>;
+
+type EscapeCharacter = keyof typeof ESCAPE_SPELLING;
 
 export function HighlightedCode({
   text,
@@ -181,25 +181,19 @@ export function HighlightedCode({
 }
 
 function escapeHtml(text: string): string {
-  // Exact zero-skip, as in `highlight.ts`: one gate scan returns the input
-  // unchanged when no escapable character is present; with one present the
-  // per-character `includes` tests guard only their own replace, so the
-  // common pane pays only the scans that can change the string. `&` is
-  // tested on the input, `<` / `>` on the input too: the inserted "&amp;"
-  // contains neither, so testing the intermediate would give the same
-  // answers.
-  if (!ANY_ESCAPABLE_RE.test(text)) {
-    return text;
-  }
-  let out = text;
-  if (out.includes("&")) {
-    out = out.replaceAll(AMP_RE, "&amp;");
-  }
-  if (text.includes("<")) {
-    out = out.replaceAll(LT_RE, "&lt;");
-  }
-  if (text.includes(">")) {
-    out = out.replaceAll(GT_RE, "&gt;");
-  }
-  return out;
+  // One scan, as in `lib/highlight.ts`: the gate plus an `includes` and a
+  // `replaceAll` per character kind present was four full-pane scans for a
+  // pane holding all three. One global scan maps each character to its
+  // entity in a single pass and is the identity on every other character;
+  // it spells `&`/`</>` exactly as the ordered chain did (`&` first, so a
+  // literal `&lt;` becomes `&amp;lt;` either way: the scan matches the
+  // input's `&`, never a character an earlier replacement inserted). No
+  // match returns the input unchanged, byte for byte.
+  return text.replaceAll(ESCAPABLE_RE, (character: string): string => {
+    if (character !== "&" && character !== "<" && character !== ">") {
+      return character;
+    }
+    const key: EscapeCharacter = character;
+    return ESCAPE_SPELLING[key];
+  });
 }
