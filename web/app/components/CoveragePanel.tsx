@@ -100,6 +100,14 @@ const STATUS_INK = new Map<string, string>([
   ["EXTRACT_ERROR", "text-st-fail"],
 ]);
 
+/** The ink for each status spelling, folded once per distinct status.
+ * `statusInk` runs per panel render; the verdict vocabulary is a handful of
+ * words, so the upper-case fold the old code allocated on every render is
+ * paid once per spelling and the common spelling is a map hit with no
+ * allocation. Byte-equal to the direct `toUpperCase` lookup: a miss runs
+ * the same fold and the same muted fallthrough. */
+const STATUS_INK_MEMO = new Map<string, string>();
+
 /** A document column as a value, or null when the document left it empty.
  * rebrew writes an unset text column as `""` rather than omitting it, so
  * `updated_by = ""` beside `updated_at = ""` rendered the row as ` ()`. */
@@ -108,7 +116,18 @@ function filled(column: string | null | undefined): string | null {
 }
 
 function statusInk(status: string): string {
-  return STATUS_INK.get(status.toUpperCase()) ?? "text-text-muted";
+  const folded = STATUS_INK_MEMO.get(status);
+  if (folded !== undefined) {
+    return folded;
+  }
+  const ink = STATUS_INK.get(status.toUpperCase()) ?? "text-text-muted";
+  // Bound the memo to the vocabulary it caches: an unbounded map keyed by
+  // document text is a growth path, not a cache. The verdict words number
+  // in the low dozens at most; past the bound the fold is recomputed.
+  if (STATUS_INK_MEMO.size < 64) {
+    STATUS_INK_MEMO.set(status, ink);
+  }
+  return ink;
 }
 
 /** A pane heading: the pane's icon beside its name. The icon is decorative;

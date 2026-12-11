@@ -955,7 +955,18 @@ export function toVa(raw: string | number): number {
   // magnitude of VA_MIN) for a negative. Leading zeros carry no magnitude,
   // so they come off first; at equal length the lexicographic compare IS
   // the numeric one for hex digits of one case-folded spelling.
-  const magnitude = digitsText.replace(/^0+/u, "").toLowerCase();
+  // Strip leading zeros by index scan, not a regex replace: `toVa` runs
+  // per search-index row on a jump (the same class of loop `foldForSearch`
+  // and `hex` serve), and a compiled pattern plus a fresh string for the
+  // zero run is the avoidable half. Verbatim: same zeros off, same empty
+  // result for an all-zero spelling, then the same `toLowerCase`.
+  let leadingZeros = 0;
+  while (leadingZeros < digitsText.length && digitsText.codePointAt(leadingZeros) === 48) {
+    leadingZeros += 1;
+  }
+  const magnitude = (
+    leadingZeros === 0 ? digitsText : digitsText.slice(leadingZeros)
+  ).toLowerCase();
   const limit = sign === -1 ? "8000000000000000" : "7fffffffffffffff";
   if (
     magnitude.length > limit.length ||
@@ -1127,6 +1138,16 @@ export function encodeUrlValue(text: string): string {
   return encoded;
 }
 
+/** Two-digit upper-case hex for every byte, built once.
+ *
+ * `byte.toString(16).toUpperCase().padStart(2, "0")` allocates two strings
+ * per escape; the 256 spellings are a frame invariant, so the table spells
+ * each byte verbatim (same upper-case, same zero pad) and the escape is one
+ * lookup and one concatenation. Byte-equal by construction over all 256. */
+const BYTE_HEX2: ReadonlyArray<string> = Array.from({ length: 256 }, (_unused, byte) =>
+  byte.toString(16).toUpperCase().padStart(2, "0"),
+);
+
 /** The byte a lone low surrogate stands for, percent-encoded.
  *
  * U+DC80..U+DCFF is `surrogateescape`'s whole alphabet: it maps that code unit
@@ -1135,8 +1156,7 @@ export function encodeUrlValue(text: string): string {
  * nothing outside it is recoverable and the same mask on an unpaired high
  * surrogate spells `%00`. */
 function percentEscapeFilesystemByte(codePoint: number): string {
-  const byte = codePoint - 0xDC_00;
-  return `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  return `%${BYTE_HEX2[codePoint - 0xDC_00]}`;
 }
 
 /** Every `/`-separated segment of *path* percent-encoded, separators intact.
