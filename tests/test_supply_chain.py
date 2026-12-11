@@ -1269,6 +1269,51 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "local run and a CI run report different halves of the gate"
         )
 
+    def test_the_test_job_summarises_its_own_time(self) -> None:
+        """The run page states the suite's time and skips without a download.
+
+        The uploaded JUnit report holds the per-test times, but reading it
+        costs a download and an unbounded log tail scrolls the slowest-25
+        away on failure. The step summary is the same report reduced on the
+        run page: total wall time, the floor test, and each skip by reason,
+        on pass and on failure alike. It never fails the job -- a missing
+        report prints that clause instead -- so the summary can only add a
+        line, never bury the failure that made it necessary.
+        """
+        test_job = _jobs()["test"]
+        assert "Summarise suite time and skips" in test_job, (
+            "the test job no longer summarises its own time, so the gate's "
+            "minutes have no kept record on the run page"
+        )
+        assert "if: always()" in test_job.split("Summarise suite time and skips")[1][:400], (
+            "the suite summary is not always(), so a failing run -- the one "
+            "whose time names the slow check -- summarises nothing"
+        )
+        assert "GITHUB_STEP_SUMMARY" in test_job, (
+            "the test job writes no step summary, so its times survive only "
+            "inside a downloaded artifact"
+        )
+
+    def test_every_node_modules_cache_prints_its_verdict(self) -> None:
+        """A restored cache says whether it hit, in the job that paid for it.
+
+        `actions/cache` prints its own line, but a cache that never hits
+        reads as slow install time in every other step with nothing naming
+        the miss. The verdict step is the one line a reader greps for: hit
+        means the key matched, miss means the registry install follows.
+        Both jobs that restore `node_modules` carry it, so neither job's
+        install time is unattributed.
+        """
+        workflow = _CI_YML.read_text(encoding="utf-8")
+        assert workflow.count("Report node_modules cache verdict") == 2, (
+            "a job that restores node_modules no longer reports its cache "
+            "verdict, so a never-hit cache reads as install time"
+        )
+        assert "steps.cache-node-modules.outputs.cache-hit" in workflow, (
+            "the cache verdict reads no cache-hit output, so it reports a "
+            "guess rather than the restore's own verdict"
+        )
+
 
 class TestToolchainPins:
     """The runner toolchain CI installs is read from the file that owns it.
