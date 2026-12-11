@@ -1499,6 +1499,10 @@ def handle_api_events() -> Any:
             {
                 "error": "too many event-stream clients",
                 "detail": f"max {_SSE_MAX_CLIENTS} concurrent /api/events connections",
+                # Ceiled (never truncated) via _retry_after_seconds, so a
+                # sub-second poll interval (0.01s in tests) cannot send
+                # Retry-After: 0 -- "retry now" -- beside a refusal whose
+                # whole point is a wait.
                 "retry_after": _retry_after_seconds(_SSE_POLL_INTERVAL_SECONDS),
             },
             # One value in both places: a client that reads the header

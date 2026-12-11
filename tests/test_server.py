@@ -5577,9 +5577,15 @@ class TestSpaNumericBoundaries:
             "}\n"
             "for (const spans of [[64], [32, 32], [63, 1], [63, 2],"
             " [65535], [1, 65535], [2, 2, 2], []]) check(spans, 20, 64);\n"
-            "let seed = 12345;\n"
-            "const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648;"
-            " return seed / 2147483648; };\n"
+            "let seed = 12345n;\n"
+            # BigInt: seed * 1103515245 exceeds 2^53 once seed passes ~8e6, so a
+            # double product rounds and % 2^31 hands back a corrupted (still
+            # deterministic, but not the LCG's) sequence from the second draw
+            # on -- the harness then fuzzes spans it never meant to generate.
+            # The oracle comparison still holds either way; the point is that
+            # the cases are the ones the constants name.
+            "const rnd = () => { seed = (seed * 1103515245n + 12345n) % 2147483648n;"
+            " return Number(seed) / 2147483648; };\n"
             "for (let t = 0; t < 120; t += 1) {\n"
             "  const n = Math.floor(rnd() * 24);\n"
             "  const spans = Array.from({length: n}, () =>"
