@@ -4,7 +4,7 @@
 # is the one step that keeps the committed assets matching web/.
 .PHONY: help setup clean build check-bundle-clean web-build web-dev test test-one test-browser fuzz lint format format-check web-lint smoke smoke-fail \
 	shell-lint yaml-lint type-check all ensure-uv ensure-rebrew warn-uv-version clone-rebrew ensure-shellcheck ensure-yamllint \
-	ensure-bun regen-oxlint vendor-manifest regen-full-fold typecheck-web payload-budget browser-sbom browser-sbom-spdx python-sbom license-inventory
+	ensure-bun ensure-node regen-oxlint vendor-manifest regen-full-fold typecheck-web payload-budget browser-sbom browser-sbom-spdx python-sbom license-inventory
 
 # Force POSIX sh for recipes (ignore a caller-exported SHELL=bash).  Version
 # compares use ``sort -t. -k…n`` (POSIX), not GNU ``sort -V``.
@@ -85,6 +85,13 @@ export PYTHONHASHSEED := $(PYTHON_HASH_SEED)
 # uv there resolves the PEP 517 backend and writes the archives, and a
 # refusal only at `setup` leaves the one target that publishes unguarded.
 UV_VERSION ?= 0.13.10
+
+# The node pin, read from the file that owns it (`.node-version`, which
+# ci.yml's setup-node steps read with `node-version-file:`) rather than
+# restated here, so the two cannot disagree. Node runs the vnu postinstall
+# (`bun install` under the hood) and the suite's locale proofs; an
+# image-inherited node was a build tool the tree never named.
+NODE_VERSION := $(shell cat .node-version 2>/dev/null)
 
 # The interpreter pin, read from the file that owns it rather than restated
 # here, so `make help` cannot name a version .python-version no longer has.
@@ -317,7 +324,7 @@ check-bundle-clean: web-build
 # dashboard at 147.15 kB against 129.90 kB in production (measured) and
 # `make build` shipped whichever the builder's shell happened to spell.
 # Pinning it makes the bundle a function of web/ and the lockfile alone.
-web-build: ensure-bun
+web-build: ensure-bun ensure-node
 	@$(SET_STRICT) \
 	export SOURCE_DATE_EPOCH="$(SOURCE_DATE_EPOCH)" LC_ALL=C TZ=UTC NODE_ENV=production; \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache" UV_CACHE_DIR="$(CURDIR)/.uv-cache"; \
@@ -345,7 +352,7 @@ web-dev: ensure-bun
 # `uv run pytest` would still fall back to whatever `pytest` happens to be on
 # the contributor's PATH, testing the tree against an unpinned global. The
 # module form runs the locked interpreter or fails loudly.
-test: ensure-rebrew
+test: ensure-rebrew ensure-node
 	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 $(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
 	status=$$?; \
 	$(UV_RUN) python tools/summarize_pytest_junit.py; \
@@ -361,7 +368,7 @@ test: ensure-rebrew
 # missing, and CONTRIBUTING promises the skip names the command that fixes it.
 # Without -rs pytest reports only "1 skipped", so the promise was invisible and
 # the run ended in make's bare "Error 5" with nothing above it to explain.
-test-one: ensure-rebrew
+test-one: ensure-rebrew ensure-node
 	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short
 
 # The browser tests need the playwright extra (not in the dev extra), the
@@ -429,11 +436,31 @@ type-check: ensure-rebrew
 # uses; name the missing one rather than letting the recipe fail on a bare
 # "not found". Each target preflights only the tool it runs: it names one
 # missing tool and lints with the other absent.
+#
+# The versions are pinned here, the one place the tree writes them, and the
+# ubuntu-24.04 runner image is where CI gets them: a fleet update that
+# added or dropped a rule changed what these targets accept with no commit
+# to review (tests/test_supply_chain.py holds both literals against
+# ci.yml's image and these Makefile pins). 0.9.0 / 1.33.0 are what
+# ubuntu-24.04 ships today; bump them with the image, and say so in the
+# same change.
+SHELLCHECK_VERSION ?= 0.9.0
+YAMLLINT_VERSION ?= 1.33.0
+
 ensure-shellcheck:
 	@set -eu; \
 	if ! command -v shellcheck >/dev/null 2>&1; then \
 	  echo "ERROR: shellcheck not on PATH (required by 'make shell-lint')."; \
-	  echo "Install it (Debian/Ubuntu: apt install shellcheck, brew install shellcheck)."; \
+	  echo "Install shellcheck $(SHELLCHECK_VERSION) (Debian/Ubuntu: apt install shellcheck, brew install shellcheck)."; \
+	  exit 1; \
+	fi; \
+	have=$$(shellcheck --version 2>/dev/null | awk 'NR==2 {print $$2}'); \
+	if [ "$$have" != "$(SHELLCHECK_VERSION)" ]; then \
+	  echo "ERROR: shellcheck $$have is not the pinned shellcheck $(SHELLCHECK_VERSION) (Makefile SHELLCHECK_VERSION)."; \
+	  echo "A different shellcheck reports different findings for the same scripts, so"; \
+	  echo "'make shell-lint' here would accept bytes CI rejects (or the reverse)."; \
+	  echo "Install shellcheck $(SHELLCHECK_VERSION), or override deliberately:"; \
+	  echo "  make shell-lint SHELLCHECK_VERSION=$$have"; \
 	  exit 1; \
 	fi
 
@@ -441,7 +468,16 @@ ensure-yamllint:
 	@set -eu; \
 	if ! command -v yamllint >/dev/null 2>&1; then \
 	  echo "ERROR: yamllint not on PATH (required by 'make yaml-lint')."; \
-	  echo "Install it (uv tool install yamllint, brew install yamllint)."; \
+	  echo "Install yamllint $(YAMLLINT_VERSION) (uv tool install yamllint==$(YAMLLINT_VERSION), brew install yamllint)."; \
+	  exit 1; \
+	fi; \
+	have=$$(yamllint --version 2>/dev/null | awk '{print $$2}'); \
+	if [ "$$have" != "$(YAMLLINT_VERSION)" ]; then \
+	  echo "ERROR: yamllint $$have is not the pinned yamllint $(YAMLLINT_VERSION) (Makefile YAMLLINT_VERSION)."; \
+	  echo "A different yamllint reports different findings for the same workflows, so"; \
+	  echo "'make yaml-lint' here would accept bytes CI rejects (or the reverse)."; \
+	  echo "Install yamllint $(YAMLLINT_VERSION), or override deliberately:"; \
+	  echo "  make yaml-lint YAMLLINT_VERSION=$$have"; \
 	  exit 1; \
 	fi
 
@@ -459,6 +495,18 @@ yaml-lint: ensure-yamllint
 # CI installs bun + a JDK before this; name both rather than failing inside
 # oxlint or vnu with a stack trace.
 #
+# The JDK floor is pinned here, the one place the tree writes it: vnu-jar
+# 26.11.26 needs Java 17+ (its postinstall can fetch a Temurin 17 JRE into
+# node_modules when no java is on PATH, so an absent JDK silently became a
+# network fetch). The check is that floor on the major, not the exact
+# version CI tests with (Temurin 27.0.1, ci.yml's setup-java step): vnu's
+# findings do not move with a patch release or a newer major, and a
+# contributor's distro JDK at 17+ is a supported host.
+# tests/test_supply_chain.py holds this literal against ci.yml's
+# setup-java step (the CI major must clear the floor) and CONTRIBUTING's
+# prose naming the CI version.
+JAVA_VERSION ?= 17
+#
 # HTML lint imports recoverage through a locked Python environment.
 web-lint: ensure-bun ensure-rebrew
 	@$(SET_STRICT) \
@@ -466,7 +514,16 @@ web-lint: ensure-bun ensure-rebrew
 	mkdir -p "$(CURDIR)/.bun-cache"; \
 	if ! command -v java >/dev/null 2>&1; then \
 	  echo "ERROR: java not on PATH (vnu-jar runs the Nu Html Checker under java)."; \
-	  echo "Install a JDK, then re-run 'make web-lint'."; \
+	  echo "Install a JDK $(JAVA_VERSION)+, then re-run 'make web-lint'."; \
+	  exit 1; \
+	fi; \
+	java_major=$$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\)[^"]*".*/\1/p'); \
+	if [ -z "$$java_major" ] || [ "$$java_major" -lt $(JAVA_VERSION) ]; then \
+	  echo "ERROR: java major $${java_major:-unknown} is below the pinned JDK floor"; \
+	  echo "$(JAVA_VERSION) (Makefile JAVA_VERSION; vnu-jar needs Java 17+, ci.yml"; \
+	  echo "tests Temurin 27.0.1 via setup-java)."; \
+	  echo "Install a JDK $(JAVA_VERSION)+, or override the floor deliberately:"; \
+	  echo "  make web-lint JAVA_VERSION=$$java_major"; \
 	  exit 1; \
 	fi; \
 	bun install --frozen-lockfile; \
@@ -517,6 +574,36 @@ ensure-bun:
 	  echo "The dashboard bundle is built by bun and committed, so a different bun bundles the"; \
 	  echo "same web/ sources to different bytes, and 'make build' would ship a bundle no"; \
 	  echo "other checkout reproduces. Install bun $(BUN_PIN) before building or committing."; \
+	  exit 1; \
+	fi
+
+# Node's version, the same shape as ensure-bun: the pin lives in
+# `.node-version` (ci.yml's setup-node steps read that file), and a
+# different node runs the vnu postinstall and the locale proofs
+# differently. `make web-build` and the test targets that require node
+# depend on this; overriding NODE_VERSION deliberately is the escape
+# hatch, spelled in the refusal. NODE_VERSION is read from
+# `.node-version` above, so the override is a make variable assignment
+# on the command line, not an environment spelling.
+ensure-node:
+	@$(SET_STRICT) \
+	if ! command -v node >/dev/null 2>&1; then \
+	  echo "ERROR: node not on PATH (.node-version pins the version)."; \
+	  echo "Install node $(NODE_VERSION) (https://nodejs.org), then re-run the make target you just ran."; \
+	  exit 1; \
+	fi; \
+	have=$$(node --version 2>/dev/null | sed 's/^v//'); \
+	if [ -z "$(NODE_VERSION)" ]; then \
+	  echo "ERROR: could not read the pinned node version from .node-version."; \
+	  echo "An unreadable pin is no pin: the version check below cannot say whether"; \
+	  echo "node $$have is the one CI tests with. Fix .node-version before committing."; \
+	  exit 1; \
+	fi; \
+	if [ "$$have" != "$(NODE_VERSION)" ]; then \
+	  echo "ERROR: node $$have is not the pinned node $(NODE_VERSION) (.node-version)."; \
+	  echo "The vnu postinstall and the suite's locale proofs run under node, so a"; \
+	  echo "different node bundles and checks differently. Install node $(NODE_VERSION),"; \
+	  echo "or override deliberately: make <target> NODE_VERSION=$$have"; \
 	  exit 1; \
 	fi
 

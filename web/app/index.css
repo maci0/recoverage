@@ -11,7 +11,7 @@
  * in `@layer base` or `@layer components`, so a utility on the same element
  * always wins. */
 
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 @import "./system/tokens.css";
 
 /* Pin the content sources instead of inheriting Tailwind's automatic
@@ -19,13 +19,24 @@
    with no `.git` -- the `git ls-files | tar` copy the CI reproducibility
    build stages -- scanned no candidates, so the same sources emitted a
    stylesheet with utilities stripped (9,330 bytes against 29,601) and the
-   double build diverged. Naming the directories (`@source "."`) or a
-   recursive glob does not repair it -- measured, both still emit the stripped
-   stylesheet -- so each directory that carries candidates is named with its
-   own one-level glob. The set is every `*.ts`/`*.tsx` directory under
-   `web/app/`, plus `./system/*.css` (`tokens.css`, whose tracking values the
-   automatic scan read as candidates). A new directory here is a line here:
-   `make check-bundle-clean` holds the emitted bytes to the committed ones. */
+   double build diverged; and a tree WITH a `.git` scanned the whole
+   worktree, so bare words in docs, tests and the previously emitted
+   `style.css` itself (`static`, `inline`) became utilities, the emitted
+   bytes depended on what else was on disk, and `check-bundle-clean` and
+   the double build diverged the other way. `source(none)` on the import
+   above turns automatic detection off entirely, so only the explicit
+   `@source` list below counts, in every tree alike. Naming the
+   directories (`@source "."`) or a recursive glob does not repair it --
+   measured, both still emit the stripped stylesheet -- so each directory
+   that carries candidates is named with its own one-level glob. The set
+   is every `*.ts`/`*.tsx` directory under `web/app/`, plus
+   `./system/*.css` (`tokens.css`, whose tracking values the automatic
+   scan read as candidates). A new directory here is a line here:
+   `make check-bundle-clean` holds the emitted bytes to the committed
+   ones. The `./system/icons/*.tsx` line is load-bearing in the other
+   direction: without it the double build in a tree with no `.git` emitted
+   a bundle missing the icons' utilities, and only the explicit list (with
+   automatic detection off) emits the same bytes in both trees. */
 @source "./*.ts";
 @source "./*.tsx";
 @source "./components/*.tsx";

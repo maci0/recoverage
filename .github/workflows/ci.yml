@@ -138,6 +138,13 @@ jobs:
           # package.json's packageManager field is the bun pin, so CI installs
           # the version a contributor's bun install would resolve to.
           bun-version-file: package.json
+      # Node runs the vnu postinstall and the locale proofs; pin it from
+      # .node-version (the one place the tree writes it, checked against
+      # the Makefile's NODE_VERSION by test_supply_chain) rather than
+      # inheriting the runner image's.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       # oxlint and the vnu jar are downloaded, not built, so node_modules is
       # fully reproducible from bun.lock. Caching it on the lockfile hash turns
       # every re-run of this job into a cache hit and keeps the java setup off
@@ -234,6 +241,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+      # Same node pin as the web-lint job (.node-version): the suite's
+      # locale proofs require node, and RECOVERAGE_REQUIRE_NODE=1 below
+      # fails rather than skips when it is absent.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       - name: Run the suite
         # The same command as `make test`, spelled out rather than delegated:
         # this matrix runs on the Windows runner, where make is not part of the
@@ -368,6 +381,12 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+      # Same node pin as the web-lint job (.node-version): the bundler's
+      # postinstalls run under node, and an image-inherited node is a
+      # second build tool the tree does not name.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
       # `make build` runs the frontend bundler before it packages, in this
       # tree and in the second one below, and `bun install --frozen-lockfile`
       # is the step that reaches the registry. The same key the web-lint job

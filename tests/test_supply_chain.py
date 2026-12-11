@@ -48,6 +48,7 @@ _TSCONFIG = _ROOT / "web" / "tsconfig.json"
 _RENOVATE = _ROOT / "renovate.json"
 _DEPENDABOT = _ROOT / ".github" / "dependabot.yml"
 _PYTHON_VERSION = _ROOT / ".python-version"
+_NODE_VERSION = _ROOT / ".node-version"
 _FLATTEN = _ROOT / "tools" / "flatten_rikalabs_strict.py"
 _DERIVED_PRESET = _ROOT / "tools" / "oxlint" / "rikalabs-strict.json"
 # Third-party code copied into the repo, and the record of what that copy is.
