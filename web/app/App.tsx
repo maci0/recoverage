@@ -64,15 +64,17 @@ function sectionNames(sections: Record<string, { va: number | null }>): Array<st
   // subtraction happened to round to zero.  NaN (a document value the
   // wire blanked nowhere else on this surface) ranks with the missing
   // rather than poisoning the comparator, which the sort reads as 0.
-  const rank = (name: string): { missing: boolean; va: number } => {
+  // Decorate once: the rank of a section is fixed for this call, so the
+  // comparator reads precomputed fields instead of allocating a rank
+  // object (and re-reading the row) on every comparison.
+  const ranked = Object.keys(sections).map((name): { name: string; missing: boolean; va: number } => {
     const va = sections[name]?.va;
     return va === undefined || va === null || Number.isNaN(va)
-      ? { missing: true, va: 0 }
-      : { missing: false, va };
-  };
-  return Object.keys(sections).toSorted((left, right) => {
-    const a = rank(left);
-    const b = rank(right);
+      ? { name, missing: true, va: 0 }
+      : { name, missing: false, va };
+  });
+  return ranked
+    .toSorted((a, b) => {
     if (a.missing || b.missing) {
       if (a.missing === b.missing) {
         return 0;
@@ -83,7 +85,8 @@ function sectionNames(sections: Record<string, { va: number | null }>): Array<st
       return -1;
     }
     return a.va > b.va ? 1 : 0;
-  });
+    })
+    .map((row) => row.name);
 }
 
 /** One navigation key of the section tab row, mapped to the index it moves
@@ -1583,22 +1586,26 @@ export function App() {
 }
 
 /** The relumea mark (brand guide, "The mark"): a lowercase r in coverage-map
- * cells, one of them lit. Ink cells follow the text colour. */
+ * cells, one of them lit. Ink cells follow the text colour. The nine cells
+ * are a constant of the mark, so they live outside the component: rebuilding
+ * the array and its tuples on every render was per-frame allocation for a
+ * value that never changes. */
+const MARK_CELLS: ReadonlyArray<readonly [number, number, string]> = [
+  [1.5, 1.5, "fill-current"],
+  [9, 1.5, "fill-current"],
+  [16.5, 1.5, "fill-accent"],
+  [1.5, 9, "fill-current"],
+  [9, 9, "fill-border-strong"],
+  [16.5, 9, "fill-border-strong"],
+  [1.5, 16.5, "fill-current"],
+  [9, 16.5, "fill-border-strong"],
+  [16.5, 16.5, "fill-border-strong"],
+];
+
 function Mark(): ComponentChildren {
-  const cells: Array<[number, number, string]> = [
-    [1.5, 1.5, "fill-current"],
-    [9, 1.5, "fill-current"],
-    [16.5, 1.5, "fill-accent"],
-    [1.5, 9, "fill-current"],
-    [9, 9, "fill-border-strong"],
-    [16.5, 9, "fill-border-strong"],
-    [1.5, 16.5, "fill-current"],
-    [9, 16.5, "fill-border-strong"],
-    [16.5, 16.5, "fill-border-strong"],
-  ];
   return (
     <svg className="shrink-0 text-text" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
-      {cells.map(([x, y, fill]) => (
+      {MARK_CELLS.map(([x, y, fill]) => (
         <rect key={`${x}-${y}`} className={fill} x={x} y={y} width="6" height="6" rx="1.5" />
       ))}
     </svg>

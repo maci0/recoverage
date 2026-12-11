@@ -475,7 +475,19 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
     """
     for name, section in snapshot.sections.items():
         previous_end: int | None = None
-        for cell in sorted(section.cells, key=lambda c: (c.start, c.end)):
+        # The grid writer emits cells in (start, end) order, so the common
+        # case is already sorted: scan it as stored and sort only a section
+        # whose order is not, rather than paying a full sort and copy of the
+        # largest section on every load. The overlap verdict is on the
+        # sorted intervals either way, so a pre-sorted scan reaches the
+        # same errors in the same order.
+        cells = section.cells
+        if any(
+            (cells[i].start, cells[i].end) < (cells[i - 1].start, cells[i - 1].end)
+            for i in range(1, len(cells))
+        ):
+            cells = sorted(cells, key=lambda c: (c.start, c.end))
+        for cell in cells:
             if cell.start < 0 or cell.end < cell.start:
                 raise CoverageTomlError(
                     f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
