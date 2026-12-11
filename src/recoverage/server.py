@@ -1281,7 +1281,16 @@ def _live_input_stats(source: Path) -> tuple[tuple[str, int, int], ...]:
         # leaves the pre-walk memo standing rather than losing this answer.
         try:
             still_current = load_project_coverage(source) is view
-        except Exception:
+        except Exception as exc:
+            # The fallback decides by identity alone; say so on the log, or a
+            # recheck that could not run files its stats under a guess and
+            # the freshness verdict never learns the guess was made.
+            _log.warning(
+                "live-input stats recheck failed for %s: %s: %s",
+                _log_safe(str(source)),
+                type(exc).__name__,
+                _log_safe(str(exc)),
+            )
             still_current = _live_stats_memo is None or _live_stats_memo[0] is view
         if still_current:
             _live_stats_memo = (view, stats)

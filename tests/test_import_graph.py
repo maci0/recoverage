@@ -359,6 +359,28 @@ def test_route_modules_import_no_sibling_route(importer: str) -> None:
     )
 
 
+def test_the_lazy_exemption_names_exactly_the_lazy_origins() -> None:
+    """The exemption in :func:`_in_package_imports` must not outgrow its reason.
+
+    ``__init__`` reaches upward only through ``__getattr__``'s lazy table, and
+    the walk subtracts :data:`_LAZY_PACKAGE_EXPORTS` from its edges so the
+    level rule stays meaningful. Nothing checked that set against the table
+    it exempts: a new lazy target -- say ``app`` repointed at a route module,
+    or a fresh name added to ``_LAZY_ORIGINS`` -- was subtracted sight unseen,
+    and the one-way verdict passed on an edge it never counted. Pin the two
+    spellings together, and every lazy target to a placed module.
+    """
+    import recoverage
+
+    actual = {module.rsplit(".", 1)[-1] for module in recoverage._LAZY_ORIGINS.values()}
+    assert actual == _LAZY_PACKAGE_EXPORTS, (
+        f"lazy exemption drifts from _LAZY_ORIGINS: "
+        f"exempted-only {sorted(_LAZY_PACKAGE_EXPORTS - actual)}, "
+        f"origin-only {sorted(actual - _LAZY_PACKAGE_EXPORTS)}"
+    )
+    assert actual <= set(_LEVELS), f"lazy targets with no level: {sorted(actual - set(_LEVELS))}"
+
+
 def test_no_import_cycles() -> None:
     cycles = _find_cycles(_graph())
     assert not cycles, f"import cycles: {cycles}"
