@@ -154,8 +154,8 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     except OverflowError, TypeError, ValueError, ArithmeticError:
         quantum = float("nan")
     try:
-        remaining = deadline - monotonic()
-    except OverflowError, TypeError, ValueError:
+        remaining = float(deadline) - float(monotonic())
+    except OverflowError, TypeError, ValueError, ArithmeticError:
         return event.is_set()
     if not remaining > 0:
         return event.is_set()
@@ -189,8 +189,8 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         return event.is_set()
     while True:
         try:
-            remaining = deadline - monotonic()
-        except OverflowError, TypeError, ValueError:
+            remaining = float(deadline) - float(monotonic())
+        except OverflowError, TypeError, ValueError, ArithmeticError:
             return event.is_set()
         if not remaining > 0:
             return event.is_set()

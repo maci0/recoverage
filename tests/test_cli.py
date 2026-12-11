@@ -1308,6 +1308,79 @@ class TestCheckCommand:
             == 50.0
         )
 
+    def test_the_csv_export_floors_a_non_finite_percent_like_markdown(self) -> None:
+        """``export --format csv`` never writes ``inf``/``nan`` for a percent.
+
+        JSON refuses a non-finite figure outright and Markdown floors it
+        through ``pct_1dp`` to 0.0, but the CSV cell carried the raw value:
+        one hostile stats dict wrote ``inf`` into a column every downstream
+        parser reads as a number.  The cell takes the same ``_floor2``
+        collapse, so a finite 2dp figure is unchanged and a non-finite or
+        text one reads as no coverage.
+        """
+        from recoverage.reporting import csv_text
+
+        def last_cell(coverage_pct_value: Any, verified_pct_value: Any = None) -> str:
+            sec: dict[str, Any] = {
+                "size_bytes": 100,
+                "total_cells": 1,
+                "exact": 1,
+                "reloc": 0,
+                "near_match": 0,
+                "stub": 0,
+                "coverage_pct": coverage_pct_value,
+            }
+            if verified_pct_value is not None:
+                sec.update(verified_bytes=1, verified_pct=verified_pct_value)
+            rows = list(
+                csv.reader(io.StringIO(csv_text([{"target": "T", "sections": {".text": sec}}])))
+            )
+            return rows[-1][-1]
+
+        assert last_cell(99.99) == "99.99"
+        assert last_cell(99.999) == "99.99"
+        assert last_cell(float("inf")) == "0.0"
+        assert last_cell(float("nan")) == "0.0"
+        assert last_cell("50") == "0.0"
+        assert last_cell(50.0, 99.999) == "99.99"
+        assert last_cell(50.0, float("inf")) == "0.0"
+
+    def test_coverage_pct_caps_a_finite_overshoot_at_100(self) -> None:
+        """150 covered of 100 total answers 100.0, not 150.0.
+
+        The gate already reads covered-past-total as no signal, but the
+        helper every surface shares passed a finite overshoot through at
+        150.0 beside the sections that report it: a percentage of a
+        section cannot exceed 100.  The ``10**6`` saturation sentinel for a
+        ratio past float range is not a percentage any count pair names
+        and keeps its pinned answer.
+        """
+        from decimal import Decimal
+        from fractions import Fraction
+
+        from recoverage.reporting import coverage_pct
+
+        assert coverage_pct(150, 100) == 100.0
+        assert coverage_pct(101, 100) == 100.0
+        assert coverage_pct(100, 100) == 100.0
+        assert coverage_pct(150.0, 100.0) == 100.0  # type: ignore[arg-type]
+        assert coverage_pct(Decimal(150), 100) == 100.0  # type: ignore[arg-type]
+        assert coverage_pct(Fraction(3, 2), 1) == 100.0  # type: ignore[arg-type]
+        assert coverage_pct(10**400, 1) == 1000000.0
+
+    def test_floored_at_zero_places_keeps_the_integer_part(self) -> None:
+        """``_floored_at(1, 2, 0)`` keeps the integer part.
+
+        ``digits[:-0]`` is empty, so the generic spelling dropped the
+        integer part at zero places (``.50``).  ``_threshold_text`` floors
+        at 2dp today, but the helper's contract is any places.
+        """
+        from recoverage.reporting import _floored_at
+
+        assert _floored_at(1, 2, 0) == "50"
+        assert _floored_at(1, 3, 0) == "33"
+        assert _floored_at(1, 2, 2) == "50.00"
+
 
 # ── Export without DB ─────────────────────────────────────────────
 

@@ -167,11 +167,33 @@ def coverage_pct(covered: int, total: int) -> float:
     """
     if type(covered) is not int or type(total) is not int:
         try:
-            return floor_pct(covered, total, 2)
+            pct = floor_pct(covered, total, 2)
         except TypeError, ValueError, OverflowError:
             return 0.0
+        # The float fold saturates a ratio past float range at ``10**6`` and
+        # floors a negative or incommensurate pair to 0.0, but a finite
+        # overshoot (150 of 100) passes through at 150.0: a percentage of a
+        # section cannot exceed 100, and a covered count past its total is
+        # the corrupt-document spelling the gate already reads as no signal.
+        # Every in-tree caller pairs covered <= total by construction, so
+        # the cap moves no answer they produce.  The ``10**6`` saturation
+        # sentinel is not a percentage any count pair names: it survives,
+        # so the wide-int overflow arm below keeps its pinned answer.
+        return pct if pct <= 100.0 or pct >= float(10**6) else 100.0
     if covered <= 0 or total <= 0:
         return 0.0
+    if covered >= total:
+        # A finite overshoot caps at 100 like the float arm above; the
+        # ``10**6`` sentinel below remains only for a ratio past float
+        # range, which no finite count pair names.
+        if covered == total:
+            return 100.0
+        floored = covered * 10_000 // total
+        try:
+            pct = float(floored) / 100.0
+        except OverflowError:
+            return float(10**6)
+        return pct if pct <= 100.0 or pct >= float(10**6) else 100.0
     floored = covered * 10_000 // total
     try:
         return float(floored) / 100.0
@@ -399,8 +421,24 @@ def csv_text(stats: Iterable[Mapping[str, Any]]) -> str:
     for data in items:
         for sec_name, sec in data["sections"].items():
             row = csv_row(data["target"], sec_name, sec)
+            # ``csv_row`` carries the raw figure (``section_row`` is shared
+            # with the Markdown render and the module's other readers), but
+            # the CSV cell is the one surface that spells a non-finite
+            # percent ``inf``/``nan``: JSON refuses it (``allow_nan=False``)
+            # and Markdown floors it through ``pct_1dp`` to 0.0.  Floor the
+            # cell the same way, so a hostile stats dict reads as no
+            # coverage here instead of a token no downstream parser takes
+            # as a number.  A finite figure at 2dp (every ``coverage_pct``
+            # product) is unchanged by the floor.
+            row[-1] = _floor2(row[-1])
             if with_verified:
-                row.extend(("identified", sec.get("verified_bytes", 0), sec.get("verified_pct", 0)))
+                row.extend(
+                    (
+                        "identified",
+                        sec.get("verified_bytes", 0),
+                        _floor2(sec.get("verified_pct", 0)),
+                    )
+                )
             writer.writerow(row)
     return buffer.getvalue()
 
@@ -543,8 +581,15 @@ def _threshold_text(threshold: Fraction) -> tuple[str, int | None]:
 def _floored_at(covered: int, total: int, places: int) -> str:
     """*covered* of *total* as a percent floored to *places*, in integers."""
     units = covered * 100 * 10**places // total
-    digits = str(units).rjust(places + 1, "0")
-    return f"{digits[:-places]}.{digits[-places:]}"
+    if places == 0:
+        # ``digits[:-0]`` is empty and ``digits[-0:]`` is the whole string,
+        # so the generic spelling below would drop the integer part (1 of 2
+        # at 0 places reads ``.50``).  ``_threshold_text`` never reports 0
+        # today (its floor is 2), but the helper's contract is any places.
+        return f"{units}"
+    digits = str(abs(units)).rjust(places + 1, "0")
+    sign = "-" if units < 0 else ""
+    return f"{sign}{digits[:-places]}.{digits[-places:]}"
 
 
 def _meets_threshold(covered: int, total: int, threshold: Fraction | None) -> bool:

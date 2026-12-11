@@ -304,6 +304,28 @@ class TestWaitEventFiniteBounds:
         assert clock.wait_event(event, 10**400, quantum=10**400) is True
         assert clock.wait_event(event, Decimal("NaN"), quantum=Decimal("NaN")) is True
 
+    def test_a_fraction_deadline_expires_instead_of_parking_past_it(self) -> None:
+        """A Fraction/Decimal deadline takes the float slice like a float does.
+
+        ``remaining`` kept the deadline's type, so ``min(remaining, quantum)``
+        returned a Fraction and ``Event.wait`` parked on it well past the
+        deadline a real clock had already passed.  The subtraction coerces
+        both operands to float, so a near Fraction deadline expires on the
+        same schedule as the float spelling.
+        """
+        import threading
+        from decimal import Decimal
+        from fractions import Fraction
+
+        unset = threading.Event()
+        fraction_deadline = Fraction(repr(clock.monotonic() + 0.2))
+        started = time.monotonic()
+        assert clock.wait_event(unset, fraction_deadline, quantum=0.01) is False  # type: ignore[arg-type]
+        assert time.monotonic() - started < 5.0
+        decimal_deadline = Decimal(repr(clock.monotonic() + 0.2))
+        assert clock.wait_event(unset, decimal_deadline, quantum=0.01) is False  # type: ignore[arg-type]
+        assert clock.wait_event(unset, Fraction(-1), quantum=0.01) is False  # type: ignore[arg-type]
+
 
 class TestSleepAndTimerFiniteBounds:
     """``sleep``/``Timer`` refuse no park differently: a bad interval parks 0.
