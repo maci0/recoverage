@@ -118,17 +118,34 @@ def get(port: int, path: str) -> tuple[int, bytes]:
     connection answers from the live server instead of reporting down
     and costing ``wait_for`` a full poll interval before the next probe.
     A server that is actually down still answers (0, b"") on the retry.
+
+    A body truncated mid-read (``IncompleteRead``) is not "down": the
+    server answered and the bytes stopped, and collapsing it to the
+    same ``(0, b"")`` a refused connection returns made ``wait_for``
+    poll a server that had already answered for the full timeout and
+    made its caller report "never became healthy" for a response that
+    arrived broken.  The status already read is kept beside the bytes
+    that did arrive, so the verdict names the truncation instead of
+    the start-up that succeeded.  That failure is past the retry
+    above: once a status has been read the connection is dropped and
+    the status is returned, rather than collapsing it to the down
+    answer.
     """
     for attempt in range(2):
         try:
             conn = _probe_connection(port)
             conn.request("GET", path, headers={"Accept-Encoding": "identity"})
             resp = conn.getresponse()
-            return resp.status, resp.read()
         except ConnectionRefusedError, OSError, http.client.HTTPException:
             _drop_probe_connection(port)
             if attempt == 1:
                 return 0, b""
+            continue
+        try:
+            return resp.status, resp.read()
+        except http.client.HTTPException:
+            _drop_probe_connection(port)
+            return resp.status, b""
     return 0, b""  # pragma: no cover - the loop returns on every path
 
 

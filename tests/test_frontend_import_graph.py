@@ -263,6 +263,27 @@ def test_every_module_declares_its_level() -> None:
     assert not unplaced, f"unplaced: {unplaced}"
 
 
+def test_every_imported_module_exists() -> None:
+    """An edge to a module no source carries is a case the gate never ran.
+
+    ``_level`` keys a dependency on its top segment alone, so
+    ``@/lib/does-not-exist`` read as level 0 and passed the one-way check
+    while the cycle walk skipped it as unknown (``nxt not in colour``):
+    a wrong-way import spelled to a missing module passed while reading
+    as checked.  Refuse every dependency outside the source set first;
+    the climb-above-``web/app`` spellings stay in this set too, so that
+    refusal keeps naming the module it escapes to.
+    """
+    sources = set(_sources())
+    unknown = sorted(
+        (importer, dependency)
+        for importer, dependencies in _shared_graph().items()
+        for dependency in dependencies
+        if dependency not in sources
+    )
+    assert not unknown, f"imports of modules with no source: {unknown}"
+
+
 @pytest.mark.parametrize("importer", sorted(_sources()))
 def test_imports_point_one_way(importer: str) -> None:
     # The importer's own level is frame-constant for this case: hoisted
@@ -313,3 +334,21 @@ def test_import_pattern_inside_a_string_or_comment_is_not_an_edge() -> None:
         "import z from '@/api';\n"
     )
     assert _in_app_imports(source, "App") == {"api"}
+
+
+def test_an_unknown_dependency_is_refused_not_levelled() -> None:
+    """The planted case for :func:`test_every_imported_module_exists`.
+
+    A dependency spelled to a module no source carries used to inherit
+    its top segment's level (``lib/...`` read as level 0) and pass
+    ``test_imports_point_one_way`` from App, while ``_find_cycles``
+    skipped it as not in ``colour`` -- both arms reading checked over
+    work neither ran.  Pin the two behaviours the new refusal rests on:
+    the unknown edge is outside the source set, and the level it used to
+    borrow is exactly what let it pass.
+    """
+    unknown = _in_app_imports('import x from "@/lib/does-not-exist"', "App")
+    assert unknown == {"lib/does-not-exist"}
+    assert unknown.isdisjoint(_sources())
+    assert _level("lib/does-not-exist") == _LEVELS["lib"]
+    assert _find_cycles({"App": unknown}) == []

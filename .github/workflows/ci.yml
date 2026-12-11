@@ -290,10 +290,16 @@ jobs:
         run: |
           python tools/summarize_pytest_junit.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"
           status=${PIPESTATUS[0]}
+          tee_status=${PIPESTATUS[1]}
           if [ "$status" -ne 0 ]; then
             echo "::warning::suite summary refused its JUnit report; \
             per-test times and skips for this leg are unrecorded"
             exit "$status"
+          fi
+          if [ "$tee_status" -ne 0 ]; then
+            echo "::warning::suite summary could not be written to the step summary; \
+            per-test times and skips for this leg are unrecorded there"
+            exit "$tee_status"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
