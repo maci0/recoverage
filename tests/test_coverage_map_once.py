@@ -216,6 +216,17 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
         (b"a" * 16, 0x100_0000_0000_0000),
         (b"a" * 16, 0x1000_0000_0000_0000),
         (b"a" * 16, 0xFFF_FFFF_FFFF_FFF0),
+        # Just below a power of sixteen: ``Math.log2`` rounds up to the
+        # exact power (``log2(2^56 - 16)`` is 56 in the double), so the
+        # width formula counted one digit too many and padded a spurious
+        # leading zero (``0fffffffffffff0``) where the Python dump spells
+        # the 14 digits the address holds. A dump crossing the boundary
+        # (``2^32``, ``2^56``) exercises the per-row width change too:
+        # every row below the power keeps its own digit count.
+        (b"a" * 16, (1 << 56) - 32),
+        (b"a" * 16, (1 << 56) - 16),
+        (b"a" * 32, 0xFFFF_FFF0),
+        (b"a" * 32, 0x1_0000_0000 - 16),
     ]
     # The JS side holds ``base`` as a double, so a base past 2**53 arrives
     # rounded (``2**53 + 1`` -> ``2**53``): the reference must spell the

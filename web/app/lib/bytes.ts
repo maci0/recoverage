@@ -37,16 +37,18 @@ const BLANK_LANE = "  ";
  * just enough for the value. Verbatim per-row expression, factored so the
  * row loop can hoist it when every row shares one width.
  *
- * The count is `floor(log2(address)) + 1` nibbles, not a ceiling of the
- * ratio: `2^56` is one followed by fourteen zeros (15 digits), but
- * `ceil(56 / 4)` is 14, and at that width `hex` reads an unsafe positive
- * as its low bits -- all zeros -- so a slice at `2^56` or `2^60` printed
- * a gutter of zeros while the Python dump spelled the address in full.
- * Only an exact power of sixteen exposes the off-by-one; every other
- * value rounds the same either way, which is why the widening cases
- * that already passed (``2^33``, ``2^61``) never saw it. */
+ * The count is the value's own hex length, not a `log2` ratio: `2^56 - 16`
+ * is fourteen digits, but `Math.log2` rounds it up to exactly 56, so
+ * `floor(log2) / 4 + 1` counted fifteen and padded a spurious leading
+ * zero (`0fffffffffffff0`) where the Python dump spells fourteen. And
+ * `2^56` itself is one followed by fourteen zeros (15 digits), where a
+ * ceiling of the ratio (`ceil(56 / 4)` is 14) undercounts and `hex` at
+ * that width reads an unsafe positive as its low bits -- all zeros -- so
+ * a slice at `2^56` or `2^60` printed a gutter of zeros while the Python
+ * dump spelled the address in full. Counting the digits the double
+ * already spells gets both boundaries right by construction. */
 function offsetDigits(address: number): number {
-  return address > 0xFF_FF_FF_FF ? Math.max(8, Math.floor(Math.log2(address)) / 4 + 1) : 8;
+  return address > 0xFF_FF_FF_FF ? Math.max(8, Math.trunc(address).toString(16).length) : 8;
 }
 
 /** A classic 16-byte-per-row dump: offset, two hex columns, ASCII gutter, in
