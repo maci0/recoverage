@@ -48,6 +48,15 @@ const BLANK_LANE = "  ";
  * dump spelled the address in full. Counting the digits the double
  * already spells gets both boundaries right by construction. */
 function offsetDigits(address: number): number {
+  // A non-finite or non-positive offset has no digit count of its own: the
+  // floor width is the arm `hex` takes for such an address itself (`0x` plus
+  // zeros), so the gutter keeps the eight-digit column. Spelling the guard
+  // keeps the two arms one rule rather than relying on those values falling
+  // through the comparison below (or, for `Infinity`, on `"Infinity"` happening
+  // to be eight characters long).
+  if (!Number.isFinite(address) || address <= 0) {
+    return 8;
+  }
   return address > 0xFF_FF_FF_FF ? Math.max(8, Math.trunc(address).toString(16).length) : 8;
 }
 

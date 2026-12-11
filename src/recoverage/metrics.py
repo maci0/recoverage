@@ -76,16 +76,19 @@ P95: Final = 0.95
 MS_DIGITS: Final = 3
 #: Digits a rate (error_rate) is rounded to, beside the latencies it sits beside.
 RATE_DIGITS: Final = 6
-#: The largest finite duration sum: saturating ``_sum_ms`` here keeps
-#: ``mean_ms`` a finite, JSON-writable number however large the samples were.
-#: The cap is per-count, not absolute: :meth:`RequestStats.finish` saturates
-#: the running sum at ``_MAX_FINITE_MS * _timed`` (the product is computed
-#: in :meth:`RequestStats.snapshot`'s mean division), so N samples of
-#: ``_MAX_FINITE_MS`` read a mean of ``_MAX_FINITE_MS``, not
-#: ``_MAX_FINITE_MS / N``.  An absolute cap read 5x1e308 ms as a
-#: 3.6e307 ms mean beside a ``max_ms`` of 1e308 -- a mean below the max
-#: it averages, shrinking as more identical samples arrive.
-_MAX_FINITE_MS: Final = 1.7976931348623157e308
+#: The running latency mean is maintained incrementally
+#: (:meth:`RequestStats.finish` adds ``(sample - mean) / count`` per timed
+#: sample) rather than as a sum divided at read time, because a sum of
+#: near-maximal finite samples overflows to ``inf`` -- and the ceiling a
+#: saturating sum would clamp to is that same overflow: the largest finite
+#: float times a timed count of 2 is already ``inf``, so the clamp read
+#: ``inf`` and ``mean_ms`` shipped as the non-JSON token ``Infinity``
+#: beside a ``max_ms`` of 1e308 (three 1e308 ms samples read exactly that).
+#: The increment never forms the sum: the difference of two finite durations
+#: is finite, dividing it by the count stays finite, and the result is a
+#: convex combination of the old mean and the sample, so it stays within
+#: their range and finite however large the samples were.  Three samples
+#: of 1e308 ms therefore read a mean of 1e308 ms, not ``Infinity``.
 
 
 def status_bucket(status: int) -> str:
@@ -109,7 +112,7 @@ def _finite_duration(duration_ms: float) -> float | None:
 
     A duration comes from ``clock.monotonic()`` differences, so a non-finite
     or negative value is a broken clock read, not a measurement.  Left in,
-    NaN poisons ``_sum_ms`` forever (every later mean and quantile is NaN,
+    NaN poisons ``_mean_ms`` forever (every later mean and quantile is NaN,
     which ``json.dumps`` writes as the non-JSON token ``NaN``), ``inf``
     pins ``max_ms`` at infinity, and a negative drags the mean below zero.
     Refusing it here keeps persistence from ever seeing a non-finite
@@ -212,7 +215,7 @@ class RequestStats:
         self._errors = 0
         self._slow = 0
         self._max_ms = 0.0
-        self._sum_ms = 0.0
+        self._mean_ms = 0.0
         self._timed = 0
         self._invalid_durations = 0
         self._in_flight = 0
@@ -267,20 +270,13 @@ class RequestStats:
                 self._slow += 1
             if timed and finite is not None:
                 self._timed += 1
-                summed = self._sum_ms + finite
-                # Saturate rather than overflow to ``inf``: five 1e308 ms
-                # samples would otherwise pin ``mean_ms`` at infinity, and
-                # ``json.dumps`` writes that as the non-JSON token
-                # ``Infinity`` in the health payload.  The cap is per-count
-                # (``_MAX_FINITE_MS * _timed``): the mean divides by the
-                # count, so an absolute cap made N identical maximal samples
-                # read ``_MAX_FINITE_MS / N`` -- a mean below every sample
-                # it averages, falling with each further identical sample.
-                # Saturating at the count-scaled ceiling keeps the mean at
-                # the largest finite figure; ``_max_ms`` beside it still
-                # names the worst sample.
-                ceiling = _MAX_FINITE_MS * self._timed
-                self._sum_ms = summed if math.isfinite(summed) else ceiling
+                # Incremental mean, never a running sum: see the ``_mean_ms``
+                # note above.  ``(finite - mean) / timed`` is finite for
+                # finite operands and lands the mean between its old value
+                # and the sample, so N maximal samples read a mean of the
+                # maximal figure rather than overflowing the sum (and any
+                # count-scaled ceiling on it) to ``inf``.
+                self._mean_ms += (finite - self._mean_ms) / self._timed
                 self._max_ms = max(self._max_ms, finite)
                 self._recent_ms.append(finite)
             bucket = status_bucket(status)
@@ -388,7 +384,7 @@ class RequestStats:
             timed, invalid = self._timed, self._invalid_durations
             in_flight, stale_claims = self._in_flight, self._stale_claims
             transport_rejected = self._transport_rejected
-            mean = self._sum_ms / timed if timed else 0.0
+            mean = self._mean_ms
             max_ms = self._max_ms
             recent_copy = deque(self._recent_ms)
             by_status_copy = dict(self._by_status)
@@ -448,7 +444,7 @@ class RequestStats:
             self._total = 0
             self._errors = 0
             self._slow = 0
-            self._sum_ms = 0.0
+            self._mean_ms = 0.0
             self._timed = 0
             self._invalid_durations = 0
             self._max_ms = 0.0
