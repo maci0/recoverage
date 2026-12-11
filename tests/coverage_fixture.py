@@ -95,21 +95,59 @@ _CELL_DEFAULTS: dict[str, Any] = {
 }
 
 
+_TOML_STRING_CACHE: dict[str, str] = {}
+
+
+def _toml_string(value: str) -> str:
+    # Rendered spellings are memoized like `_toml_key` below: a rendered
+    # document repeats the same spellings (`exact`, ``) once per cell, and
+    # `json.dumps` per occurrence re-derives an answer the previous cell
+    # already computed. Capped beside it, for the same reason: a caller
+    # spelling thousands of distinct strings just renders uncached past it.
+    rendered = _TOML_STRING_CACHE.get(value)
+    if rendered is not None:
+        return rendered
+    rendered = json.dumps(value)
+    if len(_TOML_STRING_CACHE) < 512:
+        _TOML_STRING_CACHE[value] = rendered
+    return rendered
+
+
 def _toml_value(value: Any) -> str:
     """Render one TOML value.
 
     ``json.dumps`` is a TOML basic string for the escapes TOML shares, and the
     three containers below are rendered structurally.  ``None`` becomes ``""``,
     which is the one spelling this format has for an absent optional field.
+
+    The exact-`type` arms come first: every value a fixture row carries is one
+    of those exact types, and dispatching on it is one identity read where
+    the `isinstance` ladder below re-asked the question it had already
+    answered for each of the seven fields of every cell. The `isinstance`
+    fallback keeps a subclass (an `IntEnum` size, a `str` spelling) rendering
+    exactly as it did — `repr` of the subclass, the inherited spelling —
+    rather than refusing a value the ladder accepted.
     """
     if value is None:
         return '""'
+    kind = type(value)
+    if kind is str:
+        return _toml_string(value)
+    if kind is int or kind is float:
+        return repr(value)
+    if kind is bool:
+        return "true" if value else "false"
+    if kind is dict:
+        inner = ", ".join(f"{_toml_key(k)} = {_toml_value(v)}" for k, v in value.items())
+        return "{" + inner + "}"
+    if kind is list or kind is tuple:
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int | float):
         return repr(value)
     if isinstance(value, str):
-        return json.dumps(value)
+        return _toml_string(value)
     if isinstance(value, dict):
         inner = ", ".join(f"{_toml_key(k)} = {_toml_value(v)}" for k, v in value.items())
         return "{" + inner + "}"
