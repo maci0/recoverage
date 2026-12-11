@@ -85,6 +85,23 @@ lazy from recoverage.regen import (
 _log = logging.getLogger("recoverage")
 
 
+def _retry_after_seconds(seconds: float) -> int:
+    """Whole seconds a client must wait, ceiled — never truncated.
+
+    ``Retry-After`` is a delay value and ``retry_after`` its JSON twin, and a
+    delay the client is told is SHORTER than the server's own window is a lie
+    it acts on: ``int(2.5)`` tells it to retry at 2s while the poll/cooldown
+    still has half a second to run, and ``int(0.04)`` tells it zero — retry
+    now — for a wait that has not elapsed.  The cooldown arm already ceils
+    its true remainder (``wait = math.ceil(remaining)`` below); the fixed
+    arms spelled the same constants with ``int()``, which agrees only while
+    the constants stay integral.  One helper so a fractional constant can
+    never silently change what any arm below promises, and ``max(1, ...)``
+    keeps a positive sub-second window from reading as no wait at all.
+    """
+    return max(1, math.ceil(seconds))
+
+
 # ── Cache invalidation ─────────────────────────────────────────────
 
 #: Invalidators for caches this module does not own.  ``_clear_derived_caches``
@@ -313,7 +330,7 @@ def _regen_in_progress_response(key: str) -> HTTPResponse:
     return _server._json_accepted(
         {"ok": True, "in_progress": True},
         Idempotent_Replay="in-progress",
-        Retry_After=str(int(_REGEN_COOLDOWN_SECONDS)),
+        Retry_After=str(_retry_after_seconds(_REGEN_COOLDOWN_SECONDS)),
     )
 
 
@@ -1482,7 +1499,7 @@ def handle_api_events() -> Any:
             {
                 "error": "too many event-stream clients",
                 "detail": f"max {_SSE_MAX_CLIENTS} concurrent /api/events connections",
-                "retry_after": int(_SSE_POLL_INTERVAL_SECONDS),
+                "retry_after": _retry_after_seconds(_SSE_POLL_INTERVAL_SECONDS),
             },
             # One value in both places: a client that reads the header
             # instead of the body (the auth throttle and /api/regen send
@@ -1490,7 +1507,7 @@ def handle_api_events() -> Any:
             # the JSON states.  An int in both, which is the type every
             # 429's `retry_after` now carries too, so one client reads one
             # JSON type out of the key whichever refusal it hit.
-            Retry_After=str(int(_SSE_POLL_INTERVAL_SECONDS)),
+            Retry_After=str(_retry_after_seconds(_SSE_POLL_INTERVAL_SECONDS)),
         )
     # Start the poller on the first registered client; ``serve`` already
     # started it at startup, so this is the idempotent call.  A failed start
@@ -3278,9 +3295,9 @@ def handle_regen() -> bytes | HTTPResponse:
                 # An int, the type the cooldown arm below and every other 429
                 # in the package send, so a client reads one JSON type out of
                 # `retry_after` whichever limit it hit.
-                "retry_after": int(_REGEN_COOLDOWN_SECONDS),
+                "retry_after": _retry_after_seconds(_REGEN_COOLDOWN_SECONDS),
             },
-            Retry_After=str(int(_REGEN_COOLDOWN_SECONDS)),
+            Retry_After=str(_retry_after_seconds(_REGEN_COOLDOWN_SECONDS)),
         )
     try:
         # Re-read the ledger UNDER the lock, so claiming a key is atomic with
@@ -3409,9 +3426,9 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
                     {
                         "error": "Rate limited: regeneration already running",
                         "detail": "another recoverage process is regenerating this project",
-                        "retry_after": int(_REGEN_COOLDOWN_SECONDS),
+                        "retry_after": _retry_after_seconds(_REGEN_COOLDOWN_SECONDS),
                     },
-                    Retry_After=str(int(_REGEN_COOLDOWN_SECONDS)),
+                    Retry_After=str(_retry_after_seconds(_REGEN_COOLDOWN_SECONDS)),
                 )
             return _json_err(
                 400,

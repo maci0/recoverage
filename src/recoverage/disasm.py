@@ -440,7 +440,7 @@ def _disassemble_slice(
     width read takes the same stamp, so a slice needs one resolution total
     rather than one per layer.
     """
-    if file_offset < 0 or size < 0 or va < 0:
+    if file_offset < 0 or size < 0 or va < 0 or va + size > 2**64:
         # A negative offset or length is a negative-index slice, and a negative
         # index counts back from the END of the buffer: `data[-10:-5]` is five
         # bytes near the tail of the binary, so a hand-edited document carrying
@@ -456,6 +456,15 @@ def _disassemble_slice(
         # address the reader never asked for, and the panel shows it beside
         # the byte dump of the very bytes it describes. A VA is a virtual
         # address in the image, so there is no reading of a negative one.
+        #
+        # The top of the address space is the same trap at the other end:
+        # capstone hands the start address to a C `uint64_t`, so a document
+        # VA of 2**64 decoded at 0x0 and a slice starting two bytes below
+        # that wrapped its second instruction to 0x0 — every rendered line
+        # outside the window the caller asked for, in the one shape that
+        # passes the length check below. No real image names a VA at or
+        # past 2**64 (rebrew's VA_MAX is its ceiling), so the whole slice
+        # must fit under it, not merely start under it.
         return ""
 
     code_bytes = target_data[file_offset : file_offset + size]

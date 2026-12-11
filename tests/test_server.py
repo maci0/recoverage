@@ -3607,6 +3607,53 @@ class TestGetDisassemblyNoNegativeCache:
         finally:
             disasm._disassemble_loaded.cache_clear()
 
+    def test_a_va_past_the_address_space_does_not_wrap_to_zero(self, monkeypatch: Any) -> None:
+        """Capstone takes the start address as a C `uint64_t`.
+
+        A document VA of 2**64 (or a slice whose tail crosses it) decoded at
+        0x0 — lines outside the window the caller asked for, at addresses
+        the reader never named. The slice must fit under 2**64 whole: a
+        start at 2**64 - 2 with two bytes of valid code still renders, but
+        the same start with three bytes names a third address of exactly
+        2**64 and is refused. `va + size == 2**64` is the last legal slice.
+        """
+        import recoverage.disasm as disasm
+
+        body = b"\x90\x90\x90\x90"
+        monkeypatch.setattr(disasm, "load_dll", lambda target: b"MZ" + bytes(64) + body)
+        try:
+            assert disasm._disassemble_loaded(2**64, 1, 66, "__top_va__", None) == ""
+            assert disasm._disassemble_loaded(2**64 - 1, 2, 66, "__top_wrap__", None) == ""
+            at_top = disasm._disassemble_loaded(2**64 - 2, 2, 66, "__at_top__", None)
+            assert "0xfffffffffffffffe" in at_top, at_top
+            assert "0xffffffffffffffff" in at_top, at_top
+            last = disasm._disassemble_loaded(2**64 - 1, 1, 66, "__last__", None)
+            assert "0xffffffffffffffff" in last, last
+        finally:
+            disasm._disassemble_loaded.cache_clear()
+
+
+class TestRetryAfterWaits:
+    """A told delay must never be shorter than the server's own window."""
+
+    def test_waits_are_ceiled_never_truncated(self) -> None:
+        """`int()` truncation told a client to retry inside the window.
+
+        The fixed arms (lock busy, cross-process busy, in progress, SSE cap)
+        spelled their constants with `int()`: integral today, but 2.5s would
+        have promised 2 and a 0.04s poll interval 0 — retry now, into a
+        second refusal. The cooldown's own remainder already ceiled; every
+        delay now goes through the one helper so the header and the body
+        cannot promise less than the window.
+        """
+        import recoverage.api as api
+
+        assert api._retry_after_seconds(5.0) == 5
+        assert api._retry_after_seconds(2.0) == 2
+        assert api._retry_after_seconds(2.5) == 3
+        assert api._retry_after_seconds(0.04) == 1
+        assert api._retry_after_seconds(0.0) == 1
+
 
 class TestBucketReconciliation:
     """total_cells must equal the sum of the counted buckets.
