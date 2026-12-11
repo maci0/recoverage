@@ -443,7 +443,7 @@ graph TD
 > **As a Contributor**, I want the dashboard to adapt to narrow screens so that I can use it on a laptop without horizontal scrolling.
 
 ### Acceptance Criteria
-- Two-column layout (grid + panel) on wide screens, at Tailwind's `lg:` breakpoint (64rem, 1024px by default). Below it the panes stack: `flex-col` becomes `flex-row`, and the panel takes a fixed 460px capped at 45vw
+- Two-column layout (grid + panel) on wide screens, at Tailwind's `lg:` breakpoint (64rem, 1024px by default). Below it the panes stack (`flex-col`); at `lg:` the panel takes `lg:w-form` (30rem, from `--container-form`) and at `xl:` `xl:w-prose-wide` (70ch, from `--container-prose-wide`), taking the larger share of the row for the map
 - Grid cells remain square regardless of viewport width
 - Cells shrink rather than re-wrap: a section's declared column count never drops, and narrow viewports raise the cell floor from 6px to 12px below 700px
 - Every scrolling region gets the thin scrollbar the theme's `--scroll-thumb` token names, so both scrollbar families follow the palette
@@ -500,7 +500,7 @@ graph TD
 ### Acceptance Criteria
 - HTML, the built stylesheet and the built bundle inlined into a single response
 - CSS minified with `rcssmin` (the bundle arrives minified by Vite and is inlined unchanged), compressed with Brotli/Zstd/gzip
-- Total payload 46,593 B brotli, which no longer fits RFC 6928's initial congestion window; the budget in `ui._TCP_CWND_BUDGET` is a 90 KB ceiling over the measurement, `ui._check_payload_budget` warns with the exact overage, and `tests/test_api.py` fails, so crossing the ceiling is a regression rather than a log line. The current winner is brotli, with zstd 49,888 B and gzip 54,105 B. `make payload-budget` re-derives all three from the committed bundle (measured 2026-12-11)
+- Total payload 46,023 B brotli, which no longer fits RFC 6928's initial congestion window; the budget in `ui._TCP_CWND_BUDGET` is a 90 KB ceiling over the measurement, `ui._check_payload_budget` warns with the exact overage, and `tests/test_api.py` fails, so crossing the ceiling is a regression rather than a log line. The current winner is brotli, with zstd 49,329 B and gzip 53,290 B. `make payload-budget` re-derives all three from the committed bundle (measured 2026-12-11)
 - The whole frontend except the highlighter is one built bundle inlined into the shell, so a change to the map, the asm pane, the hex dump or the data inspector moves the same measured number, and `tests/test_api.py` fails when it crosses the ceiling
 - Compression algorithm auto-selected from `Accept-Encoding` header
 - Highlight.js is the second bundle `/highlight.js`, served by the dashboard itself and loaded the first time a code pane renders, so the shell does not carry it and no CDN is involved
@@ -516,7 +516,7 @@ graph TD
     E -->|zstd| F["Zstandard compress"]
     E -->|br| G["Brotli compress"]
     E -->|gzip| H["Gzip compress"]
-    F --> I["Smallest accepted body wins<br/>(46,593 B brotli today)"]
+    F --> I["Smallest accepted body wins<br/>(46,023 B brotli today)"]
     G --> I
     H --> I
     I --> J["Browser parses + renders<br/>UI shell in first paint"]
