@@ -93,9 +93,10 @@ def _allowed_methods(path: str) -> list[str]:
     return []
 
 
-def _method_not_allowed() -> Any:
+def _method_not_allowed(allow: list[str] | None = None) -> Any:
     """The shared 405 body: the verb, the path, and the verbs that do work."""
-    allow = _allowed_methods(request.path)
+    if allow is None:
+        allow = _allowed_methods(request.path)
     return _json_err(
         405,
         {
@@ -129,8 +130,9 @@ def _unmatched_route(path: str) -> Any:
     # branching on 404 (stop, drop the resource) against 405 (use another
     # verb) is mis-told either way.  A verb the catch-all does not list never
     # reaches it at all, so the two error handlers below cover that half.
-    if _allowed_methods(request.path):
-        return _method_not_allowed()
+    allow = _allowed_methods(request.path)
+    if allow:
+        return _method_not_allowed(allow)
     return _not_found()
 
 

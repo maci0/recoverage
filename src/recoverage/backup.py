@@ -1220,9 +1220,10 @@ def _is_coverage(name: str) -> bool:
     this is the same rule ``documents._stat_key`` applies to the directory and
     one glob cannot describe a member one way and read it another.
     """
-    from fnmatch import fnmatchcase
-
-    return fnmatchcase(name, COVERAGE_GLOB)
+    # COVERAGE_GLOB is "coverage-*.toml": for a bare filename the ``*`` has
+    # no separator to exclude, so prefix+suffix is the same test fnmatchcase
+    # makes, without translating the pattern on every call.
+    return name.startswith("coverage-") and name.endswith(".toml")
 
 
 def _verify_archive(path: Path) -> tuple[BackupInfo, dict[str, bytes]]:
@@ -1762,38 +1763,39 @@ def _restore_backup(
             f"not in {archive} and would be removed: {listed}. "
             "Re-run with --force if removing them is what you want."
         )
-    if not force:
-        clashing = []
-        for name, path in existing.items():
-            if not path.exists():
+    # One read per existing document serves both decisions below: the
+    # non-force clash check and the idempotent-skip set. Reading each
+    # document twice (up to _MAX_MEMBER_BYTES apiece) doubled the restore's
+    # disk I/O on the common path for no extra safety.
+    unchanged: set[str] = set()
+    clashing: list[Path] = []
+    for name, path in existing.items():
+        if path.exists() and not path.is_file():
+            continue
+        try:
+            if not path.is_file():
                 continue
-            try:
-                current = path.read_bytes()
-            except OSError as exc:
-                raise BackupError(f"cannot read {path} to compare it: {exc}") from exc
-            if current != members[name]:
-                clashing.append(path)
-        if clashing:
-            listed = ", ".join(str(p) for p in sorted(clashing))
-            raise BackupError(
-                f"refusing to roll coverage back over {len(clashing)} document(s) that "
-                f"differ from {archive}: {listed}. The archive was taken {info.created}, and "
-                "'recoverage regen' cannot recover what a rollback discards. "
-                "Re-run with --force if the rollback is what you want."
-            )
+            current = path.read_bytes()
+        except OSError as exc:
+            raise BackupError(f"cannot read {path} to compare it: {exc}") from exc
+        if current == members[name]:
+            unchanged.add(name)
+        elif not force:
+            clashing.append(path)
+    if clashing:
+        listed = ", ".join(str(p) for p in sorted(clashing))
+        raise BackupError(
+            f"refusing to roll coverage back over {len(clashing)} document(s) that "
+            f"differ from {archive}: {listed}. The archive was taken {info.created}, and "
+            "'recoverage regen' cannot recover what a rollback discards. "
+            "Re-run with --force if the rollback is what you want."
+        )
     # Naturally idempotent: a destination already holding the archive's
     # bytes is left untouched, so a rerun (retry, replayed drill, cron
     # redelivery) converges instead of rewriting every document and moving
     # its mtime, which downstream freshness checks read as a new build.
     # The check runs for every member before any write, so a partial
     # match still publishes the differing members atomically below.
-    unchanged: set[str] = set()
-    for name, path in existing.items():
-        try:
-            if path.is_file() and path.read_bytes() == members[name]:
-                unchanged.add(name)
-        except OSError as exc:
-            raise BackupError(f"cannot read {path} to compare it: {exc}") from exc
     if len(unchanged) == len(existing) and not stale:
         return list(existing.values())
     try:
