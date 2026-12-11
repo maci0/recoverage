@@ -183,6 +183,16 @@ _STATE: _State | None = None
 #: dropped and its snapshot simply revalidates on its next appearance.
 _LIVE_CHECKED_MAX = 64
 _LIVE_CHECKED: dict[int, str | None] = {}
+#: Serializes every read and write of :data:`_LIVE_CHECKED`.  The memo is
+#: swept (stale ids deleted, oldest evicted past the cap) and then read back
+#: per snapshot on every live call, and ``snapshot_set`` runs on request
+#: threads: unguarded, two threads sweeping the same stale id (or one
+#: evicting an entry the other is about to read back) raised ``KeyError`` /
+#: "dictionary changed size during iteration" out of a route instead of
+#: filing one target unreadable.  The lock is held across the sweep and the
+#: per-snapshot verdicts, including the one validation walk a new snapshot
+#: pays, so a herd after a rebuild validates each new snapshot once.
+_LIVE_CHECKED_LOCK = threading.Lock()
 
 #: ``relative_text`` spellings + compiled patterns per project root, keyed
 #: on the root's own stat (``st_ino``, ``st_mtime_ns``, ``st_ctime_ns``) so a
@@ -1125,43 +1135,10 @@ def snapshot_set(
         snapshots: dict[str, CoverageSnapshot] = {}
         failures: dict[str, str] = dict(project.failures)
         live_ids = {id(snap) for snap in project.snapshots.values()}
-        for stale in [key for key in _LIVE_CHECKED if key not in live_ids]:
-            del _LIVE_CHECKED[stale]
-        while len(_LIVE_CHECKED) >= _LIVE_CHECKED_MAX:
-            del _LIVE_CHECKED[next(iter(_LIVE_CHECKED))]
-        for target, snap in project.snapshots.items():
-            path = db_dir / f"{_PREFIX}{target}{_SUFFIX}"
-            if id(snap) not in _LIVE_CHECKED:
-                refused_reason = None
-                try:
-                    _check_unique_vas(path, _check_cells(path, snap))
-                except CoverageTomlError as exc:
-                    refused_reason = _reason(path, exc)
-                except ArithmeticError as exc:
-                    # The portable arm files the same fault unreadable:
-                    # an integer wider than a float overflows the
-                    # percentage fold while a snapshot is built, and
-                    # escaping here it would 500 every route instead of
-                    # refusing one target.
-                    refused_reason = str(exc)
-                _LIVE_CHECKED[id(snap)] = refused_reason
-                if refused_reason is not None:
-                    _log.warning(
-                        "skipping unreadable live coverage target %r: %r",
-                        target,
-                        refused_reason,
-                        extra=metrics.log_fields(
-                            event="document_unreadable",
-                            path=str(path),
-                            document=path.name,
-                            target=target,
-                            reason=refused_reason,
-                        ),
-                    )
-            if (refused_reason := _LIVE_CHECKED[id(snap)]) is not None:
-                failures[target] = refused_reason
-                continue
-            snapshots[target] = snap
+        # One lock around the sweep, the validations and the read-backs:
+        # see :data:`_LIVE_CHECKED_LOCK`.
+        with _LIVE_CHECKED_LOCK:
+            _live_snapshots(project, db_dir, snapshots, failures, live_ids)
         return (
             # rebrew's view is frozen, but its ``snapshots`` mapping need not
             # be: the same shared-mutable-memo hazard as the portable slot
@@ -1183,6 +1160,53 @@ def snapshot_set(
     # request.  ``_current`` guarantees the state matches ``db_dir``'s key.
     _dir, _key, _docs, snapshots, _failures, unreadable_rows, version_rows = _current(db_dir)
     return snapshots, unreadable_rows, version_rows
+
+
+def _live_snapshots(
+    project: ProjectCoverageView,
+    db_dir: Path,
+    snapshots: dict[str, CoverageSnapshot],
+    failures: dict[str, str],
+    live_ids: set[int],
+) -> None:
+    """File each live snapshot served or refused.  Caller holds the lock."""
+    for stale in [key for key in _LIVE_CHECKED if key not in live_ids]:
+        del _LIVE_CHECKED[stale]
+    while len(_LIVE_CHECKED) >= _LIVE_CHECKED_MAX:
+        del _LIVE_CHECKED[next(iter(_LIVE_CHECKED))]
+    for target, snap in project.snapshots.items():
+        path = db_dir / f"{_PREFIX}{target}{_SUFFIX}"
+        if id(snap) not in _LIVE_CHECKED:
+            refused_reason = None
+            try:
+                _check_unique_vas(path, _check_cells(path, snap))
+            except CoverageTomlError as exc:
+                refused_reason = _reason(path, exc)
+            except ArithmeticError as exc:
+                # The portable arm files the same fault unreadable:
+                # an integer wider than a float overflows the
+                # percentage fold while a snapshot is built, and
+                # escaping here it would 500 every route instead of
+                # refusing one target.
+                refused_reason = str(exc)
+            _LIVE_CHECKED[id(snap)] = refused_reason
+            if refused_reason is not None:
+                _log.warning(
+                    "skipping unreadable live coverage target %r: %r",
+                    target,
+                    refused_reason,
+                    extra=metrics.log_fields(
+                        event="document_unreadable",
+                        path=str(path),
+                        document=path.name,
+                        target=target,
+                        reason=refused_reason,
+                    ),
+                )
+        if (refused_reason := _LIVE_CHECKED[id(snap)]) is not None:
+            failures[target] = refused_reason
+            continue
+        snapshots[target] = snap
 
 
 def unreadable(db_dir: Path) -> tuple[tuple[str, str, str], ...]:

@@ -10232,6 +10232,7 @@ class TestMethodProbeTracksLateRoutes:
         from recoverage.server import app
 
         before = webapp._method_probe()
+        before_count = webapp._METHOD_PROBE_ROUTE_COUNT
         before_routes = webapp._METHOD_PROBE_ROUTES
 
         @app.route("/late-probe-fixture", method="GET")
@@ -10256,6 +10257,7 @@ class TestMethodProbeTracksLateRoutes:
             # tests in this process see the production route set.
             webapp._method_probe()
             assert before_routes == webapp._METHOD_PROBE_ROUTES
+            assert before_count == webapp._METHOD_PROBE_ROUTE_COUNT
 
     def test_a_route_swapped_at_the_same_count_rebuilds_the_probe(self) -> None:
         """Remove-then-add keeps the length; the tuple compare notices.
@@ -10295,3 +10297,106 @@ class TestMethodProbeTracksLateRoutes:
             webapp._method_probe()
             assert tuple(app.routes) == baseline
             assert baseline == webapp._METHOD_PROBE_ROUTES
+
+
+class TestMethodProbeCountIsTakenBeforeTheBuild:
+    """A registration during the probe build must not be filed under it."""
+
+    def test_a_route_registered_during_the_build_joins_the_next_probe(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import recoverage.webapp as webapp
+        from recoverage.server import app
+
+        real_build = webapp._build_method_probe
+
+        def registering_build(routes: object) -> object:
+            built = real_build(routes)  # ty: ignore[invalid-argument-type]
+            app.route("/probe-race-fixture", method="GET")(lambda: "ok")
+            return built
+
+        webapp._METHOD_PROBE = None
+        webapp._METHOD_PROBE_ROUTE_COUNT = -1
+        monkeypatch.setattr(webapp, "_build_method_probe", registering_build)
+        try:
+            webapp._method_probe()
+            assert len(app.routes) != webapp._METHOD_PROBE_ROUTE_COUNT
+            monkeypatch.undo()
+            target, _args = webapp._method_probe().match(
+                {"REQUEST_METHOD": "GET", "PATH_INFO": "/probe-race-fixture"}
+            )
+            assert target is not None
+        finally:
+            monkeypatch.undo()
+            app.routes.remove(app.routes[-1])
+            webapp._METHOD_PROBE = None
+            webapp._METHOD_PROBE_ROUTE_COUNT = -1
+            webapp._method_probe()
+
+
+class TestLiveCheckedMemoIsSerialized:
+    """Concurrent live reads must not sweep the verdict memo under each other."""
+
+    def test_concurrent_snapshot_set_never_raises_from_the_sweep(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+
+        from rebrew.coverage.toml import CoverageSnapshot
+
+        import recoverage.documents as documents
+
+        def make_snap(target: str) -> CoverageSnapshot:
+            return CoverageSnapshot(
+                target=target,
+                version=3,
+                sections={},
+                functions=(),
+                globals=(),
+                verify_results=(),
+                history=(),
+                function_stats={},
+                paths={},
+            )
+
+        def fake_view(snaps: dict[str, CoverageSnapshot]) -> object:
+            return type(
+                "V",
+                (),
+                {"snapshots": snaps, "failures": {}, "versions": (), "refused": frozenset()},
+            )()
+
+        pool = [
+            fake_view({f"V{v}T{i}": make_snap(f"V{v}T{i}") for i in range(70)}) for v in range(4)
+        ]
+        counter = [0]
+        counter_lock = threading.Lock()
+
+        def fake_project_view(source: object) -> object:
+            with counter_lock:
+                counter[0] += 1
+                n = counter[0]
+            return pool[n % 4]
+
+        monkeypatch.setattr(documents, "_project_view", fake_project_view)
+        monkeypatch.setattr(documents, "_LIVE_CHECKED", {})
+        errors: list[BaseException] = []
+
+        def worker() -> None:
+            for _ in range(100):
+                try:
+                    documents.snapshot_set(documents.Path("/x"))
+                except BaseException as exc:
+                    errors.append(exc)
+
+        old_interval = __import__("sys").getswitchinterval()
+        __import__("sys").setswitchinterval(1e-7)
+        try:
+            threads = [threading.Thread(target=worker) for _ in range(8)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        finally:
+            __import__("sys").setswitchinterval(old_interval)
+        assert errors == [], f"concurrent live reads raised: {errors[:3]!r}"

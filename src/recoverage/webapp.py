@@ -105,16 +105,25 @@ def _build_method_probe(routes: list[bottle.Route]) -> bottle.Router:
 # swap).
 _METHOD_PROBE: bottle.Router | None = None
 _METHOD_PROBE_ROUTES: tuple[object, ...] = ()
+_METHOD_PROBE_ROUTE_COUNT: int = -1
 
 
 def _method_probe() -> bottle.Router:
-    global _METHOD_PROBE, _METHOD_PROBE_ROUTES
+    global _METHOD_PROBE, _METHOD_PROBE_ROUTES, _METHOD_PROBE_ROUTE_COUNT
     probe = _METHOD_PROBE
     if probe is not None and tuple(app.routes) == _METHOD_PROBE_ROUTES:
         return probe
-    built = _build_method_probe(app.routes)
+    # The count is taken BEFORE the build, from the snapshot the build reads,
+    # never after it: a registration landing between the build loop and a
+    # post-build ``len`` would file the new count under a probe built without
+    # that route, and the count would then match forever, so the probe stayed
+    # stale until the NEXT registration.  Publishing the pre-build count makes
+    # any mid-build registration a mismatch on the next call, which rebuilds.
+    routes = list(app.routes)
+    built = _build_method_probe(routes)
     _METHOD_PROBE = built
-    _METHOD_PROBE_ROUTES = tuple(app.routes)
+    _METHOD_PROBE_ROUTES = tuple(routes)
+    _METHOD_PROBE_ROUTE_COUNT = len(routes)
     return built
 
 
