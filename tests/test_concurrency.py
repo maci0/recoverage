@@ -19,7 +19,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import socket
 import threading
+import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -987,3 +989,105 @@ class TestDataEntryPublication:
             entry = api_mod._DATA_CACHE.get(key)
         assert entry is not None
         assert entry["gzip"] == b"body-a"
+
+
+class TestListenFamilyHelperThread:
+    """The one helper thread ``devserver.listen_family`` forks for DNS.
+
+    `getaddrinfo` has no timeout knob, so the lookup runs on a daemon
+    thread joined with a bounded wait, and the join timeout arm is the
+    documented contract: a name that does not answer in time yields
+    `AF_INET` (the historical default) after roughly the bound, not the
+    OS resolver unbounded wait, and the abandoned lookup writes only to
+    its own list. No existing test reached that arm -- the family tests
+    stub or use resolvable hosts -- so a regression that joined without
+    the timeout, or answered the wrong family on timeout, passed the
+    suite while startup hung on a black-holed resolver. The stub blocks
+    on an event the test releases, so the arm is reached deterministically
+    off a shrunk bound rather than by waiting the production 5 s.
+    """
+
+    def test_a_slow_resolution_times_out_to_af_inet_and_logs_once(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        from recoverage import devserver
+
+        release = threading.Event()
+        started = threading.Event()
+        real_getaddrinfo = socket.getaddrinfo
+
+        def slow_getaddrinfo(*args: Any, **kwargs: Any) -> Any:
+            started.set()
+            release.wait(timeout=30)
+            return real_getaddrinfo(*args, **kwargs)
+
+        bound = 0.3
+        monkeypatch.setattr(socket, "getaddrinfo", slow_getaddrinfo)
+        monkeypatch.setattr(devserver, "_LISTEN_FAMILY_TIMEOUT_SECONDS", bound)
+        try:
+            began = time.monotonic()
+            with caplog.at_level(logging.WARNING, logger="recoverage"):
+                family = devserver.listen_family("slow-bind-host.invalid")
+            elapsed = time.monotonic() - began
+        finally:
+            release.set()
+
+        assert family is socket.AF_INET
+        assert started.is_set(), "the helper thread never ran the lookup"
+        assert elapsed < bound + 5, f"timed-out resolution held startup for {elapsed:.2f}s"
+        warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert len(warnings) == 1, [r.getMessage() for r in warnings]
+        fields = getattr(warnings[0], _server.LOG_FIELDS_ATTR)
+        assert fields["event"] == "dns_resolution_timeout"
+        assert fields["host"] == "slow-bind-host.invalid"
+        assert fields["family"] == "AF_INET"
+
+    def test_threaded_and_immediate_answers_agree_on_family(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The helper-thread form answers what a direct lookup answers.
+
+        `listen_family` is only ever reached through its helper thread;
+        the family it returns must be the family the same `getaddrinfo`
+        result implies inline (IPv6 only when every answer is IPv6), for
+        an IPv4 literal, an IPv6 literal and a mixed answer. Each case
+        runs the real `listen_family` (threaded) against the inline
+        reduction of the same stubbed answers, so a divergence between
+        the two forms fails here rather than at `bind()`.
+        """
+        from recoverage import devserver
+
+        def family_of(answers: list[Any]) -> socket.AddressFamily:
+            return (
+                socket.AF_INET6
+                if {info[0] for info in answers} == {socket.AF_INET6}
+                else socket.AF_INET
+            )
+
+        def answer(family: socket.AddressFamily) -> tuple[Any, ...]:
+            return (family, socket.SOCK_STREAM, 6, "", ("x", 0))
+
+        cases = {
+            "127.0.0.1": [answer(socket.AF_INET)],
+            "::1": [answer(socket.AF_INET6)],
+            "dual": [answer(socket.AF_INET), answer(socket.AF_INET6)],
+            "empty": [],
+        }
+        for host, answers in cases.items():
+            monkeypatch.setattr(socket, "getaddrinfo", lambda *a, _r=answers, **k: list(_r))
+            assert devserver.listen_family(host) is family_of(answers), host
+
+        def failing(*args: Any, **kwargs: Any) -> Any:
+            raise socket.gaierror("stub resolver failure")
+
+        monkeypatch.setattr(socket, "getaddrinfo", failing)
+        assert devserver.listen_family("unresolvable.invalid") is socket.AF_INET
+
+        def broken(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("stub resolver blew up")
+
+        monkeypatch.setattr(socket, "getaddrinfo", broken)
+        with pytest.raises(RuntimeError, match="stub resolver blew up"):
+            devserver.listen_family("broken.invalid")
