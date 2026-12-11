@@ -10,6 +10,7 @@ asset that ships, and a rebuild of one commit normalizes to the same bytes.
 
 from __future__ import annotations
 
+import copy
 import fnmatch
 import gzip
 import importlib.util
@@ -49,10 +50,19 @@ _BUILD_CONSTRAINTS = _ROOT / "build-constraints.txt"
 
 #: pyproject.toml is parsed by seven tests; one read+parse serves all of
 #: them.  Nothing under test rewrites it mid-run (the manifest is a
-#: checked-in fixture), so the memo cannot go stale within a run.
+#: checked-in fixture), so the memo cannot go stale within a run.  The
+#: cached object is private: every caller gets a deepcopy, because a
+#: ``lru_cache`` hands the SAME dict to every caller, and one test that
+#: popped a key (or one running under a parallel executor) would rewrite
+#: the parse every later reader sees -- the same shared-mutable-memo race
+#: ``tools/bundled_js_inventory._cache_json`` already guards.
 @lru_cache(maxsize=1)
-def _pyproject() -> dict[str, Any]:
+def _pyproject_cached() -> dict[str, Any]:
     return tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+
+def _pyproject() -> dict[str, Any]:
+    return copy.deepcopy(_pyproject_cached())
 
 
 _ENTRIES = (
@@ -443,9 +453,13 @@ class TestManPage:
 
     @staticmethod
     @lru_cache(maxsize=1)
-    def _cli() -> tuple[set[str], set[str]]:
+    def _cli_cached() -> tuple[frozenset[str], frozenset[str]]:
         """The subcommand names and the long flags `recoverage --help`
-        renders, read off the click command typer builds from the app."""
+        renders, read off the click command typer builds from the app.
+
+        Frozen: the memo hands this pair to every caller, and a mutable
+        ``set`` in it is shared state -- one mutating reader poisons
+        every later one (see ``_pyproject``)."""
         from typer.main import get_command
 
         from recoverage.cli import app
@@ -463,7 +477,11 @@ class TestManPage:
                 for opt in param.opts
                 if opt.startswith("--")
             }
-        return names, flags
+        return frozenset(names), frozenset(flags)
+
+    @staticmethod
+    def _cli() -> tuple[frozenset[str], frozenset[str]]:
+        return TestManPage._cli_cached()
 
     def test_the_man_page_is_a_man_page(self) -> None:
         raw = (_ROOT / "man" / "recoverage.1").read_text(encoding="utf-8")

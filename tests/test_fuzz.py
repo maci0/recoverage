@@ -5226,6 +5226,21 @@ def _serve_wire(data: bytes) -> tuple[list[dict[str, Any]], bytes]:
             raise client_errors[0]
         return handler.dispatched, b"".join(chunks)
     finally:
+        # Close under the still-running writer/reader only after joining
+        # them: close() from here while ``write`` is inside ``sendall`` is
+        # the interleaving that surfaces as a spurious client error (or a
+        # send on a just-closed socket) instead of the handler's own
+        # refusal, and the daemon threads would outlive the campaign round
+        # holding ``client_side``.  The joins are bounded for the same
+        # reason the read join above is; closing after them unblocks a
+        # peer that ignored its timeout rather than hanging the suite.
+        # ``is_alive`` guards the join: a failure between Thread() and
+        # start() leaves an unstarted thread, and joining one raises
+        # ``RuntimeError`` from the cleanup, masking the original failure.
+        if writer.is_alive():
+            writer.join(timeout=10)
+        if reader.is_alive():
+            reader.join(timeout=10)
         server_side.close()
         client_side.close()
 

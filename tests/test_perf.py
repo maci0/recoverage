@@ -689,13 +689,22 @@ def test_pygments_cold_herd_loads_once_and_lexes_per_thread():
             thread.start()
         for thread in threads:
             thread.join(timeout=30)
+        # Refuse before touching the shared lists again: a thread still
+        # alive past its join can still append to ``answers``/``lexers``/
+        # ``errors`` (and re-enter ``_pygments``) while the asserts below
+        # read them unsynchronized, and restoring the loader or clearing
+        # the cache first would let that late append race the verdict.
+        still_alive = [thread.name for thread in threads if thread.is_alive()]
+        assert not still_alive, f"pygments herd threads did not finish: {still_alive!r}"
     finally:
         _potato._load_pygments = orig_load  # type: ignore[method-assign]
     assert not errors, f"pygments herd failed: {errors!r}"
     # Fewer results than herd members is a refused run, not a verdict: a
     # thread still parked past its join timeout recorded neither an answer
     # nor an error, so judging the finished subset would pass a regression
-    # the hung threads never reached.
+    # the hung threads never reached.  (Checked before the restore above:
+    # every thread is joined-or-refused by now, so no append can land
+    # while these reads run.)
     alive = [thread.name for thread in threads if thread.is_alive()]
     assert not alive, f"pygments herd threads did not finish: {alive!r}"
     assert len(answers) == 8 and len(lexers) == 8, (
