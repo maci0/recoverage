@@ -245,6 +245,13 @@ def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     markdown = "--markdown" in args
     paths = [arg for arg in args if arg != "--markdown"]
+    # Refuse a second positional (or a misspelt flag read as one): silently
+    # summarizing only the first report lets CI name report B in its log
+    # while the verdict came from report A — fewer results than the cases
+    # the caller asked to judge, passing as a clean suite time.
+    if len(paths) > 1 or any(arg.startswith("--") for arg in paths):
+        print("pytest junit: refused (expected at most one report path); no summary")
+        return 2
     path = Path(paths[0]) if paths else Path("test-results/pytest.xml")
     lines, refused = _summarize(path, markdown=markdown)
     for line in lines:

@@ -146,6 +146,27 @@ def test_a_passing_test_named_unreadable_does_not_fail_the_summary(tmp_path: Pat
         assert result.returncode == 0, result.stdout
 
 
+def test_a_second_report_path_is_refused_not_ignored(tmp_path: Path) -> None:
+    """A gate naming two reports must not judge only the first.
+
+    ``main`` used to take ``paths[0]`` and drop the rest, so
+    ``summarize a.xml b.xml`` exited 0 on a clean suite while the
+    caller believed both were judged - fewer results than cases, read
+    as a pass. An unknown flag read as a second path refuses the same
+    way.
+    """
+    path = _write(
+        tmp_path,
+        '<testsuite tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+        '<testcase classname="a" name="t1" time="0.1"/></testsuite>',
+    )
+    for extra in (str(path), "--bogus"):
+        result = _run(path, extra)
+        assert result.returncode == 2, (extra, result.stdout, result.stderr)
+        assert "refused" in result.stdout
+        assert "pytest: 1 tests" not in result.stdout
+
+
 @pytest.mark.parametrize("markdown", [False, True])
 def test_summarize_entrypoint(tmp_path: Path, markdown: bool) -> None:
     """Exit 0 alone would pass with the two output shapes swapped.
