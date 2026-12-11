@@ -84,6 +84,18 @@ _REMOVAL_GROUP_RE = re.compile(
     r"^### (?:Removed|Breaking)\s*$.*?(?=^### |\Z)", re.DOTALL | re.MULTILINE
 )
 _UPGRADE_HEADING_RE = re.compile(r"^## \[([^\]]+)\]$", re.MULTILINE)
+# Dependency-floor spellings read once per gate. Hoisted so the patterns
+# compile once instead of being re-parsed per dep/classifier.
+_DEP_FLOOR_RE = re.compile(r"([\w.-]+)>=([\w.]+)")
+_DEP_DIRECT_RE = re.compile(
+    r"([\w.-]+) @ https://github\.com/[^ ]+/archive/refs/tags/v(\d+\.\d+\.\d+)"
+    r"\.tar\.gz#sha256=[a-f0-9]{64}"
+)
+_CLASSIFIER_RE = re.compile(r"Programming Language :: Python :: (\d+)\.(\d+)")
+_CLAIMED_FLOOR_RE = re.compile(r"`([\w.-]+)>=([\w.]+)`")
+_SUPPORTED_LINE_RE = re.compile(r"current release line is `(?P<major>\d+)\.x`")
+_FLOOR_VERSION_RE = re.compile(r">=\s*(\d+\.\d+)")
+_REQUIRES_PYTHON_RE = re.compile(r">=\s*(\d+)\.(\d+)")
 
 
 @functools.cache
@@ -363,7 +375,7 @@ class TestDocumentedVersionTracksThePackage:
 
     def test_the_supported_line_is_the_current_major(self) -> None:
         policy = _doc_text(_MANIFEST.parent / "SECURITY.md")
-        match = re.search(r"current release line is `(?P<major>\d+)\.x`", policy)
+        match = _SUPPORTED_LINE_RE.search(policy)
         assert match, "SECURITY.md no longer states the supported release line"
         assert match["major"] == __version__.split(".", 1)[0], (
             f"SECURITY.md supports the {match['major']}.x line, the package is {__version__}"
@@ -385,7 +397,7 @@ class TestDeclaredFloorsAreRecorded:
     def test_python_floor_appears_in_the_changelog(self) -> None:
         floor = _manifest_project()["requires-python"]
         assert isinstance(floor, str), f"requires-python is not a string: {floor!r}"
-        version = re.search(r">=\s*(\d+\.\d+)", floor)
+        version = _FLOOR_VERSION_RE.search(floor)
         assert version, f"unreadable requires-python: {floor!r}"
         assert version[1] in _changelog()
 
@@ -407,22 +419,18 @@ class TestDeclaredFloorsAreRecorded:
         # is not part of the claim.
         declared = {
             m[1]: _version_key(m[2])
-            for m in (re.match(r"([\w.-]+)>=([\w.]+)", d) for d in deps)
+            for m in (_DEP_FLOOR_RE.match(d) for d in deps)
             if m is not None
         }
         # Direct GitHub release tag archives declare an exact version instead of a registry floor.
         for dependency in deps:
-            direct = re.fullmatch(
-                r"([\w.-]+) @ https://github\.com/[^ ]+/archive/refs/tags/v(\d+\.\d+\.\d+)"
-                r"\.tar\.gz#sha256=[a-f0-9]{64}",
-                dependency,
-            )
+            direct = _DEP_DIRECT_RE.fullmatch(dependency)
             if direct:
                 declared[direct[1]] = _version_key(direct[2])
         changelog = _changelog()
         # The highest floor the notes ever claim is the one to check.
         claimed: dict[str, Version] = {}
-        for name, floor in re.findall(r"`([\w.-]+)>=([\w.]+)`", changelog):
+        for name, floor in _CLAIMED_FLOOR_RE.findall(changelog):
             claimed[name] = max(claimed.get(name, _ZERO_VERSION), _version_key(floor))
         assert claimed, "no dependency floor recorded in the changelog"
         assert [n for n, v in claimed.items() if declared.get(n, _ZERO_VERSION) < v] == []
@@ -434,7 +442,7 @@ class TestDeclaredFloorsAreRecorded:
         assert isinstance(requires_python, str), (
             f"requires-python is not a string: {requires_python!r}"
         )
-        floor = re.search(r">=\s*(\d+)\.(\d+)", requires_python)
+        floor = _REQUIRES_PYTHON_RE.search(requires_python)
         assert floor, f"unreadable requires-python: {requires_python!r}"
         minor = int(floor[2])
         classifiers = project["classifiers"]
@@ -444,7 +452,7 @@ class TestDeclaredFloorsAreRecorded:
         assert f"Programming Language :: Python :: {floor[1]}" in classifiers
         assert f"Programming Language :: Python :: {floor[1]}.{minor}" in classifiers
         for classifier in classifiers:
-            claimed = re.fullmatch(r"Programming Language :: Python :: (\d+)\.(\d+)", classifier)
+            claimed = _CLASSIFIER_RE.fullmatch(classifier)
             if claimed:
                 assert (int(claimed[1]), int(claimed[2])) >= (int(floor[1]), minor)
 
@@ -573,7 +581,7 @@ class TestUpgradeGuideCoversEveryMajor:
         )
 
 
-def _upgrade_guide_sections() -> list[str]:
+def _upgrade_guide_sections() -> tuple[str, ...]:
     """The release headings the upgrade guide carries, in document order.
 
     The guide writes its per-release headings the way the changelog does, so
@@ -582,7 +590,7 @@ def _upgrade_guide_sections() -> list[str]:
     upgrading`) are not bracketed and so are not one: matching them here would
     let a heading that names no release satisfy the gate.
     """
-    return _UPGRADE_HEADING_RE.findall(_upgrade_guide())
+    return tuple(_UPGRADE_HEADING_RE.findall(_upgrade_guide()))
 
 
 @functools.cache
