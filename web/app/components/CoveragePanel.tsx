@@ -488,7 +488,17 @@ export function CoveragePanel({
   } | null>(null);
 
   const { cells } = section ?? {};
-  const cell = cellIndex === null || cells === undefined ? undefined : cells.at(cellIndex);
+  // `cells.at(-1)` wraps to the LAST cell, so a negative index (the
+  // `cellIndexForVa` miss arm is -1) would show the wrong block as
+  // "Block 0". Only a non-negative integer inside the array selects one.
+  const cell =
+    cellIndex === null ||
+    cells === undefined ||
+    !Number.isInteger(cellIndex) ||
+    cellIndex < 0 ||
+    cellIndex >= cells.length
+      ? undefined
+      : cells[cellIndex];
   const { fn } = panes;
   const selected = fn !== null || cellIndex !== null;
   const subject = cellIndex === null ? (section?.name ?? "") : `Block ${count(cellIndex)}`;

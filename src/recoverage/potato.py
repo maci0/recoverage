@@ -970,10 +970,14 @@ def _format_data_inspector(raw_bytes: bytes | None) -> str:
     for min_len, label, fmt in _INT_FMTS:
         if len(b) >= min_len:
             _row(label, str(struct.unpack_from(fmt, b)[0]))
+    # ``repr`` round-trips the stored value; ``%.6g`` truncated it to six
+    # significant digits (``1234567.5`` as ``1.23457e+06``), so the cell
+    # beside the hex dump disagreed with the bytes.  The SPA made the
+    # same fix (``reading`` / ``maximumFractionDigits: 20``).
     if len(b) >= 4:
-        _row("float32", f"{struct.unpack_from('<f', b)[0]:.6g}")
+        _row("float32", repr(struct.unpack_from("<f", b)[0]))
     if len(b) >= 8:
-        _row("float64", f"{struct.unpack_from('<d', b)[0]:.6g}")
+        _row("float64", repr(struct.unpack_from("<d", b)[0]))
 
     null_terminated = b[:64].split(b"\x00")[0]
     ascii_str = "".join(chr(x) if 32 <= x < 127 else "." for x in null_terminated)

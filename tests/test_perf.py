@@ -585,3 +585,19 @@ def test_potato_page_quotes_the_active_filter_once():
         f"active filter quoted {filter_quotes}x in one render; must be the hoisted "
         f"quote plus the grid prefix only, got {calls!r}"
     )
+
+
+def test_data_inspector_float_readings_round_trip() -> None:
+    """A float cell must spell the stored value, not six significant digits.
+
+    ``%.6g`` truncated ``1234567.5`` to ``1.23457e+06`` and pi to ``3.14159``,
+    so the Potato inspector disagreed with its own hex dump (and with the
+    SPA, which fixed the same truncation in ``reading``).  ``repr`` of the
+    unpacked double/single is the exact stored value.
+    """
+    import struct
+
+    for fmt, value in (("<d", 1234567.5), ("<d", 3.141592653589793), ("<f", 3.14)):
+        inspector = _potato._format_data_inspector(struct.pack(fmt, value))
+        stored = struct.unpack(fmt, struct.pack(fmt, value))[0]
+        assert repr(stored) in inspector, inspector
