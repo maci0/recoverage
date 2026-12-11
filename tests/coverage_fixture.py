@@ -97,6 +97,15 @@ _CELL_KEYS = frozenset(_CELL_DEFAULTS)
 
 
 _TOML_STRING_CACHE: dict[str, str] = {}
+#: Guards the two rendered-spelling caches below and ``_KNOWN_CELL_STATES``:
+#: fixture writers run on request/test threads concurrently, and the
+#: check-then-insert cap test (`len(cache) < max` then store) is only a
+#: bound if the pair is atomic — two writers passing the len check
+#: together file past the cap (and on a free-threaded build the unsynchronized
+#: dict mutation itself is unsafe). Leaf lock: the renderers under it are
+#: pure (`json.dumps`), so no other lock is ever taken while held and the
+#: acquisition order cannot invert.
+_CACHE_LOCK = threading.Lock()
 
 
 def _toml_string(value: str) -> str:
@@ -105,13 +114,14 @@ def _toml_string(value: str) -> str:
     # `json.dumps` per occurrence re-derives an answer the previous cell
     # already computed. Capped beside it, for the same reason: a caller
     # spelling thousands of distinct strings just renders uncached past it.
-    rendered = _TOML_STRING_CACHE.get(value)
-    if rendered is not None:
+    with _CACHE_LOCK:
+        rendered = _TOML_STRING_CACHE.get(value)
+        if rendered is not None:
+            return rendered
+        rendered = json.dumps(value)
+        if len(_TOML_STRING_CACHE) < 512:
+            _TOML_STRING_CACHE[value] = rendered
         return rendered
-    rendered = json.dumps(value)
-    if len(_TOML_STRING_CACHE) < 512:
-        _TOML_STRING_CACHE[value] = rendered
-    return rendered
 
 
 def _toml_value(value: Any) -> str:
@@ -181,13 +191,14 @@ _BARE_KEY_CACHE_MAX = 512
 def _toml_key(name: str) -> str:
     # One dict read replaces the per-character scan `_toml_value` reaches once
     # per key per row — 40k cells times 7 keys per rendered fixture document.
-    rendered = _BARE_KEY_CACHE.get(name)
-    if rendered is not None:
+    with _CACHE_LOCK:
+        rendered = _BARE_KEY_CACHE.get(name)
+        if rendered is not None:
+            return rendered
+        rendered = name if name and all(ch in _BARE_KEY_CHARS for ch in name) else json.dumps(name)
+        if len(_BARE_KEY_CACHE) < _BARE_KEY_CACHE_MAX:
+            _BARE_KEY_CACHE[name] = rendered
         return rendered
-    rendered = name if name and all(ch in _BARE_KEY_CHARS for ch in name) else json.dumps(name)
-    if len(_BARE_KEY_CACHE) < _BARE_KEY_CACHE_MAX:
-        _BARE_KEY_CACHE[name] = rendered
-    return rendered
 
 
 def _function_row(entry: dict[str, Any]) -> dict[str, Any]:
@@ -249,11 +260,12 @@ def known_cell_states() -> frozenset[str]:
     asks for the vocabulary never pays for rebrew.
     """
     global _KNOWN_CELL_STATES
-    if _KNOWN_CELL_STATES is None:
-        from rebrew.coverage.db import KNOWN_CELL_STATES
+    with _CACHE_LOCK:
+        if _KNOWN_CELL_STATES is None:
+            from rebrew.coverage.db import KNOWN_CELL_STATES
 
-        _KNOWN_CELL_STATES = frozenset(KNOWN_CELL_STATES)
-    return _KNOWN_CELL_STATES
+            _KNOWN_CELL_STATES = frozenset(KNOWN_CELL_STATES)
+        return _KNOWN_CELL_STATES
 
 
 def render_coverage(
