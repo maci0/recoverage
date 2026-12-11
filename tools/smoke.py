@@ -33,6 +33,15 @@ lazy from _serve_harness import (
 )
 
 
+def _parse_health(body: bytes) -> dict | None:
+    """The parsed health body as a dict, or None when it is not one."""
+    try:
+        parsed = json.loads(body)
+    except UnicodeDecodeError, ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
+
+
 def _health_status(body: bytes) -> str | None:
     """The `status` field of a health body, or None when it carries none.
 
@@ -43,11 +52,8 @@ def _health_status(body: bytes) -> str | None:
     that had failed to load coverage.  An unparseable body, or one whose
     `status` is not a string, decides nothing and reads as None.
     """
-    try:
-        parsed = json.loads(body)
-    except UnicodeDecodeError, ValueError:
-        return None
-    if not isinstance(parsed, dict):
+    parsed = _parse_health(body)
+    if parsed is None:
         return None
     status = parsed.get("status")
     return status if isinstance(status, str) else None
@@ -96,7 +102,13 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
             # verdict here is on the body this line reads, status included,
             # so a later healthy flip cannot pass on an earlier degraded.
             status, body = get(port, "/api/health")
-            if status != 200 or _health_status(body) != "degraded":
+            # One parse serves both reads below (status and db.unreadable):
+            # the body was already parsed by _health_ok's wait probe on an
+            # earlier body, and re-parsing this one twice cost two parses
+            # for one verdict.
+            parsed = _parse_health(body)
+            health_status = parsed.get("status") if parsed is not None else None
+            if status != 200 or health_status != "degraded":
                 print(f"expected degraded health but got status {status}: {body[:120]!r}")
                 return 1
             # Degraded alone is not the verdict: the corrupt document must
@@ -107,10 +119,8 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
             # here: db.unreadable, the documents the reader skipped. A
             # degraded server with none decided nothing about the planted
             # corrupt document.
-            try:
-                unreadable = (json.loads(body).get("db") or {}).get("unreadable") or []
-            except UnicodeDecodeError, ValueError, AttributeError:
-                unreadable = []
+            db_block = parsed.get("db") if parsed is not None else None
+            unreadable = (db_block.get("unreadable") if isinstance(db_block, dict) else None) or []
             if not unreadable:
                 print(
                     "degraded without an unreadable document; "
