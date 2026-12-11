@@ -65,11 +65,6 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
-          # Cache the interpreter install across jobs/runs (keyed on
-          # uv.lock): the same CPython download five times per pipeline
-          # saved nothing but runner minutes.
-          cache: pip
-          cache-dependency-path: uv.lock
       - uses: ./.github/actions/uv-sync
         with:
           args: --locked --extra dev
@@ -127,11 +122,6 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
-          # Cache the interpreter install across jobs/runs (keyed on
-          # uv.lock): the same CPython download five times per pipeline
-          # saved nothing but runner minutes.
-          cache: pip
-          cache-dependency-path: uv.lock
       - uses: ./.github/actions/uv-sync
         with:
           args: --locked --extra dev
@@ -352,11 +342,6 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
-          # Cache the interpreter install across jobs/runs (keyed on
-          # uv.lock): the same CPython download five times per pipeline
-          # saved nothing but runner minutes.
-          cache: pip
-          cache-dependency-path: uv.lock
       # `make build` runs the frontend bundler before it packages, so this job
       # needs bun: the dashboard ships built assets, and rebuilding them in
       # both trees is what proves the committed bundle matches its sources.
@@ -540,11 +525,6 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
-          # Cache the interpreter install across jobs/runs (keyed on
-          # uv.lock): the same CPython download five times per pipeline
-          # saved nothing but runner minutes.
-          cache: pip
-          cache-dependency-path: uv.lock
       - uses: ./.github/actions/uv-sync
         with:
           args: --locked --extra dev
@@ -603,11 +583,6 @@ jobs:
           # bun.lock, so it needs an interpreter and no environment, which is
           # what keeps it runnable in the one job with no sibling checkout.
           python-version-file: .python-version
-          # Cache the interpreter install across jobs/runs (keyed on
-          # uv.lock): the same CPython download five times per pipeline
-          # saved nothing but runner minutes.
-          cache: pip
-          cache-dependency-path: uv.lock
       # Hash-pinned inventory of the full resolved tree (runtime deps plus
       # every extra) so consumers and vuln scanners can see exactly what a
       # given build was made from.
