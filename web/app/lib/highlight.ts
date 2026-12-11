@@ -170,7 +170,7 @@ function escapeHtml(text: string): string {
   // RegExp, so sharing one across panes compiles it once per pane render
   // instead of once per call, with the same replacements.
   let out = text;
-  if (out.includes("&")) {
+  if (text.includes("&")) {
     out = out.replaceAll(AMP_RE, "&amp;");
   }
   if (text.includes("<")) {

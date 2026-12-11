@@ -6,7 +6,12 @@ import { META_GRID, MetaItem } from "@/components/ui/meta";
 /** The readings as the text every other pane hands to Copy and Open. One
  * spelling, so what a reader pastes is what the pane shows. */
 export function inspectorText(items: Array<InspectorItem> | null): string {
-  return (items ?? []).map((item) => `${item.label}: ${item.value}`).join("\n");
+  if (items === null || items.length === 0) return "";
+  let out = "";
+  for (const item of items) {
+    out += `${item.label}: ${item.value}\n`;
+  }
+  return out.slice(0, -1);
 }
 
 /** The little-endian readings of a .data or .bss block's first bytes, which is
