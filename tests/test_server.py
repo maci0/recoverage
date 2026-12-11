@@ -9261,6 +9261,13 @@ console.log(JSON.stringify(out));
         assert json.loads(proc.stdout) == ["401 Unauthorized [request null-refusal]"] * 2
 
 
+class TestSpaPaneFetchPriority:
+    """The pane fetches are the ones a selection waits on, so they ask high."""
+
+    def test_both_pane_fetches_ask_high_priority(self) -> None:
+        assert _web("api.ts").count('{ ...init(signal), priority: "high" }') == 2
+
+
 class TestSpaFetchDeadline:
     """Cancellation supplied by a component must keep the API deadline."""
 

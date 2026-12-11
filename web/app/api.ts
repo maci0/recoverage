@@ -371,13 +371,16 @@ export async function fetchAsm(
 
 /** C source and the original binary are not API routes: they are the project's
  * own files, served from `/src/...` and `/original/...`. A failure is a pane
- * message, not an exception, because both panes render their own state. */
+ * message, not an exception, because both panes render their own state.
+ * `priority: "high"` on both: each fires because the reader selected a cell,
+ * so the pane is waiting on it and nothing else on the page is — the inverse
+ * of the shell's low-priority font preloads, which must not outrank it. */
 export async function fetchTextSafe(url: string | null, signal?: AbortSignal): Promise<string> {
   if (url === null) {
     return MSG.NO_C_SOURCE;
   }
   try {
-    const res = await fetch(url, init(signal));
+    const res = await fetch(url, { ...init(signal), priority: "high" });
     if (!res.ok) {
       return MSG.FETCH_FAILED(url);
     }
@@ -396,7 +399,7 @@ export async function fetchArrayBufferSafe(
   signal?: AbortSignal,
 ): Promise<ArrayBuffer | null> {
   try {
-    const res = await fetch(url, init(signal));
+    const res = await fetch(url, { ...init(signal), priority: "high" });
     if (!res.ok) {
       return null;
     }
