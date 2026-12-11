@@ -66,11 +66,33 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     return -1;
   }
   const relative = va - base;
-  // Cells arrive sorted by start (rebrew's `dedupe_cell_rows` sorts, and the
-  // writer emits that order), so binary-search for the last cell starting at
-  // or before the address and check its end: O(log n) over a 40k-cell `.text`
-  // per jump, where the linear scan was O(n). The end stays exclusive, so a
-  // miss between cells or past the last end still matches nothing.
+  // Binary-search for the last cell starting at or before the address and
+  // check its end: O(log n) over a 40k-cell `.text` per jump, where the
+  // linear scan was O(n). The end stays exclusive, so a miss between cells
+  // or past the last end still matches nothing. The premise is sorted
+  // starts, and it is VERIFIED on the array at hand rather than assumed:
+  // the server accepts unsorted cells (`documents._check_cells` judges
+  // overlap on sorted intervals and says "order itself is not a
+  // correctness condition (the SPA resolves a VA with a linear
+  // findIndex)"), and a stored [(16,24),(0,16)] read linearly matches
+  // rel 8 -> 1 and rel 20 -> 0 where the search read -1 for both. So the
+  // search runs only on an array whose starts are non-decreasing; any
+  // other array takes the linear scan, whose first-match answer is the
+  // reference the search must reproduce. Non-overlap is already refused
+  // server-side, so on sorted starts the last-start-at-or-before cell is
+  // the only one that can cover `relative`.
+  let sorted = true;
+  for (let index = 1; index < cells.length; index += 1) {
+    const prev = cells[index - 1];
+    const curr = cells[index];
+    if (prev === undefined || curr === undefined || curr.start < prev.start) {
+      sorted = false;
+      break;
+    }
+  }
+  if (!sorted) {
+    return cells.findIndex((cell) => relative >= cell.start && relative < cell.end);
+  }
   let lo = 0;
   let hi = cells.length - 1;
   let candidate = -1;

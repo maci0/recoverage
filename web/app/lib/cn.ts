@@ -41,15 +41,17 @@ export function cn(...inputs: Array<ClassValue>): string {
   // string (no whitespace, so `twMerge` has nothing to split or merge) — a
   // non-string `ClassValue` fails the `includes` read and takes the slow
   // path, which is `clsx`'s own handling. Same strings in, same string out.
+  // Whitespace is the HTML set `twMerge` splits on (space, tab, LF, CR, FF),
+  // plus VT: checking only space/tab/LF let `cn("p-3\rp-4")` return verbatim
+  // where `twMerge` merges to `"p-4"`, and `cn("\r")` return `"\r"` where it
+  // returns `""` — a faster form changing output, which is not a speed-up.
   const [only] = inputs;
   if (
     inputs.length === 1 &&
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- as above: a shape check on the declared input contract, falling through to clsx for anything else
     typeof only === "string" &&
     only !== "" &&
-    !only.includes(" ") &&
-    !only.includes("\t") &&
-    !only.includes("\n")
+    !/\s/u.test(only)
   ) {
     return only;
   }
