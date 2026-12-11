@@ -173,7 +173,7 @@ Each target is the command CI runs:
 | `make type-check` | lint | `mypy` (paths and settings in `pyproject.toml [tool.mypy]`) |
 | `make shell-lint` | lint | `shellcheck -x tools/*.sh` |
 | `make yaml-lint` | lint | `yamllint -c .yamllint.yaml .github/` |
-| `make test` | test | `pytest tests/ -v --ignore=tests/test_playwright.py` |
+| `make test` | test | `pytest tests/ -v --ignore=tests/test_playwright.py` (plus `pyproject.toml` addopts: `-rs --durations=25`, so skip reasons and per-test times print on every full-suite run) |
 | `make web-lint` | web-lint | `bun install --frozen-lockfile && bun run lint` |
 | `make typecheck-web` | web-lint | `bun install --frozen-lockfile && bun run typecheck:web` (`tsc --noEmit`) |
 | `make web-build` | build | `bun install --frozen-lockfile && bun run build:web` (rebuilds `src/recoverage/assets/app.js` and `style.css`) |

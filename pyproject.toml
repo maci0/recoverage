@@ -203,7 +203,18 @@ testpaths = ["tests"]
 # made undeletable turns that into a PytestWarning, which filterwarnings =
 # ["error"] below turns into a failed run that has nothing to do with this
 # tree. pytest clears the basetemp itself, so the pinned path stays private.
-addopts = "--ignore=tests/test_playwright.py --basetemp=.pytest-tmp"
+# -rs and --durations are in addopts, not in a recipe, so every full-suite
+# spelling -- `make test`, the CI test job's step, the Windows bootstrap in
+# CONTRIBUTING -- reports the same two things: WHY each test skipped and HOW
+# LONG each phase took. test-one already carried -rs for the same reason; the
+# full suite did not, so a CI run answered "1 skipped" for a capstone/bun test
+# that never ran anywhere in the gate, and no per-test time survived the job to
+# name the one slow check. Neither flag skips a check: a duration is a report,
+# and a skip reason is now printed instead of a count. `make test-one`, `make
+# fuzz` and `make test-browser` name their files explicitly, so addopts'
+# extra --ignore is a no-op there (naming the playwright file on its own
+# command line still runs it, as test-browser relies on).
+addopts = "--ignore=tests/test_playwright.py --basetemp=.pytest-tmp -rs --durations=25"
 # Every warning is a failure: the suite runs clean, so a new ResourceWarning
 # (unclosed socket/file/connection), deprecation, or unraisable exception
 # must break the build instead of scrolling past.

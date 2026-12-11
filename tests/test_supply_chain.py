@@ -1146,6 +1146,38 @@ class TestEnvironmentInstalls:
         )
 
 
+class TestSuiteReportsItsOwnTimeAndSkips:
+    """Every full-suite run prints per-test durations and each skip's reason.
+
+    `-rs` and `--durations` live in `pyproject.toml`'s addopts, the one
+    spelling `make test`, the CI test job and the Windows bootstrap all
+    inherit, so no recipe can silently drop them apart. Without `--durations`
+    a CI run keeps no per-test time: the gate's minutes cannot be attributed
+    to the one slow check that owns them, and a step that grew is invisible.
+    Without `-rs` pytest reports only a skip COUNT, so a test gated on an
+    absent optional extra (capstone in this tree's dev env) reads as passed
+    and runs nowhere in the gate while looking covered. Neither flag is a
+    skip: both only add reporting to a run that already happened.
+    """
+
+    def test_addopts_print_durations_and_skip_reasons(self) -> None:
+        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        addopts = manifest["tool"]["pytest"]["ini_options"]["addopts"]
+        assert "-rs" in addopts.split(), (
+            "addopts no longer prints skip reasons, so the full suite (make test, "
+            "CI, Windows bootstrap) reports a skip as a bare count and a test "
+            "gated on an absent extra runs nowhere while reading as covered"
+        )
+        durations = [tok for tok in addopts.split() if tok.startswith("--durations")]
+        assert durations, (
+            "addopts no longer prints per-test durations, so no run of the full "
+            "suite keeps the times that would name the one slow check"
+        )
+        assert all(
+            tok == "--durations" or re.fullmatch(r"--durations=\d+", tok) for tok in durations
+        ), f"addopts carries a malformed --durations spelling: {durations}"
+
+
 class TestToolchainPins:
     """The runner toolchain CI installs is read from the file that owns it.
 
