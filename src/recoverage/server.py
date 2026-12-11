@@ -1123,6 +1123,13 @@ def read_request_body(limit: int) -> bytes:
 
 #: The live view the input stats were computed for, and those stats.
 _live_stats_memo: tuple[object, tuple[tuple[str, int, int], ...]] | None = None
+#: Held across the check-compute-publish sequence in :func:`_live_input_stats`,
+#: so a herd of cold requests pays one ``coverage_inputs`` walk per view
+#: instead of one per thread, and an older view's stats cannot publish over a
+#: newer view's memo after the newer one landed.  The walk stays under the
+#: lock for the same reason ``api`` single-flights its ``/data`` build: the
+#: lock is the single-flight claim, released only after the memo is filled.
+_live_stats_memo_lock = threading.Lock()
 
 
 def _live_input_stats(source: Path) -> tuple[tuple[str, int, int], ...]:
@@ -1137,17 +1144,35 @@ def _live_input_stats(source: Path) -> tuple[tuple[str, int, int], ...]:
     from rebrew.coverage.project import coverage_inputs, load_project_coverage
 
     view = load_project_coverage(source)
+    # Double-checked under the lock: the first read keeps the hot path
+    # lock-free, and a thread that waited behind the compute re-reads the memo
+    # the winner published instead of walking the inputs a second time.
     memo = _live_stats_memo
     if memo is not None and memo[0] is view:
         return memo[1]
-    rows = {
-        (row[0], row[1], row[3])
-        for target in view.snapshots
-        for row in coverage_inputs(load_config(source, target=target))
-    }
-    stats = tuple((Path(path).name, mtime, size) for path, mtime, size in sorted(rows))
-    _live_stats_memo = (view, stats)
-    return stats
+    with _live_stats_memo_lock:
+        memo = _live_stats_memo
+        if memo is not None and memo[0] is view:
+            return memo[1]
+        rows = {
+            (row[0], row[1], row[3])
+            for target in view.snapshots
+            for row in coverage_inputs(load_config(source, target=target))
+        }
+        stats = tuple((Path(path).name, mtime, size) for path, mtime, size in sorted(rows))
+        # File the stats only while *view* is still the loaded one: a rebuild
+        # that landed during the walk superseded it, and its stats returned
+        # here describe the snapshot this caller loaded, but filing them
+        # would pin the memo to a dead view every later caller then misses.
+        # The re-read is rebrew's 250 ms cached view, and a failure there
+        # leaves the pre-walk memo standing rather than losing this answer.
+        try:
+            still_current = load_project_coverage(source) is view
+        except Exception:
+            still_current = _live_stats_memo is None or _live_stats_memo[0] is view
+        if still_current:
+            _live_stats_memo = (view, stats)
+        return stats
 
 
 def _coverage_file_stats() -> tuple[tuple[str, int, int], ...]:
