@@ -644,7 +644,16 @@ class TestTargetsFallbackLogging:
         with caplog.at_level(logging.WARNING, logger="recoverage"):
             self._reason("line one\nINJECTED: pwned")
         messages = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
-        assert messages and not any("\n" in m for m in messages), messages
+        # Exact escaped form, not merely "no newline": a dropped or truncated
+        # reason would also satisfy "no newline" while losing the diagnostic.
+        # ``\\x0a`` is the literal four-character escape ``_log_safe`` writes
+        # for LF (its table maps C0 controls to ``\\xNN``, not ``\\n``).
+        assert messages == [
+            (
+                "Coverage unavailable reading the target list, falling back to the "
+                "config-only list: CoverageTomlError: line one\\x0aINJECTED: pwned"
+            )
+        ], messages
 
 
 class TestStats:

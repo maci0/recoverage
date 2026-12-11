@@ -1511,12 +1511,13 @@ class TestBackupFreshness:
         write_backup(db, out / "coverage-20200101T000000.000000Z.tar")
         write_backup(db, out / "coverage-20260101T000000.000000Z.tar")
         archives = verify_all_backups(out)
-        assert len(archives) == 2
+        assert archives == [
+            out / "coverage-20200101T000000.000000Z.tar",
+            out / "coverage-20260101T000000.000000Z.tar",
+        ], "verify_all_backups must return every stamped archive, oldest first"
         (out / "coverage-20200101T000000.000000Z.tar").write_bytes(b"not a tar")
         with pytest.raises(BackupError, match="not a readable backup"):
             verify_all_backups(out)
-        inner = backup._archive_stamp_instant("coverage-20260101T000000.000000Z.tar")
-        assert inner is not None
 
     def test_verify_backups_cli_fails_on_a_corrupt_older_archive(
         self, db: Path, tmp_path: Path

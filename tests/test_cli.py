@@ -504,8 +504,14 @@ class TestClockStampedFilter:
     def test_the_stamp_ignores_the_instant_logging_chose(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The point of the filter: logging's own `time.time()` is not the source."""
-        assert self._filtered(monkeypatch, 1_700_000_000.0) != 0.0
+        """The point of the filter: logging's own `time.time()` is not the source.
+
+        Exact, not ``!= 0.0``: a filter reading ``time.time()`` (or anything
+        but the patched clock) would also clear 0.0, and a filter stamping a
+        constant would clear it too — both would pass a non-equality check
+        while writing the wrong instant into every replayed line.
+        """
+        assert self._filtered(monkeypatch, 1_700_000_000.0) == 1_700_000_000.0
 
     def test_two_runs_of_one_seed_write_the_same_line(
         self, monkeypatch: pytest.MonkeyPatch

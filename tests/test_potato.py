@@ -2038,11 +2038,22 @@ def test_function_detail_shows_verify_similarity():
     # as 87.3%.  The render's per-cell `idx` is the grid position (not the
     # cells.id), so scan render indices for the one that reaches _func_a's detail
     # rows and carries the verify similarity.
+    #
+    # The scan must collect, not return-on-first-hit: ``return`` inside the
+    # loop passed the moment ANY cell's panel contained both strings, even a
+    # cell belonging to a different function, and even if the verify row was
+    # rendered with the wrong delta/label beside the right percentage.  Pin
+    # the label, the scaled value, AND the absence of the bare fraction, and
+    # pin that exactly the _func_a cell carries it.
+    hits: list[int] = []
     for idx in range(32):
         html = render_potato_url(f"/potato?target={target}&section=.text&idx={idx}")
-        if "last_verify_similarity" in html and "87.3%" in html:
-            return
-    pytest.fail("no .text cell rendered the verified function's code-similarity (87.3%)")
+        if "last_verify_similarity" in html:
+            assert "87.3%" in html, f"idx={idx}: verify similarity label without scaled 87.3%"
+            assert "0.873" not in html, f"idx={idx}: bare fraction rendered instead of percent"
+            assert "_func_a" in html, f"idx={idx}: verify row on a panel that is not _func_a"
+            hits.append(idx)
+    assert hits, "no .text cell rendered the verified function's code-similarity (87.3%)"
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")

@@ -8657,7 +8657,14 @@ class TestTargetIdentityFoldsCase:
             "the id a case-insensitive filesystem would list for this target "
             "was refused before the handler could read its coverage"
         )
-        assert _require_target("OTHER", targets) is not None
+        # Exact, not ``is not None``: a 404-something-else (405, 500 body) or
+        # a truthy non-response would satisfy ``is not None`` while breaking
+        # the documented 404 contract the handler below this one serves.
+        rejected = _require_target("OTHER", targets)
+        assert rejected is not None, "an unknown target was accepted as known"
+        assert rejected.status_code == 404, (
+            f"unknown target answered {rejected.status_code}, not 404"
+        )
 
     def test_target_key_folds_rather_than_lowers(self) -> None:
         from recoverage.server import target_key

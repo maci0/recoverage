@@ -5859,7 +5859,16 @@ class TestRegenMetrics:
         assert regen["failures"] == 0
         assert regen["in_flight"] == 0
         assert regen["last_ok"] is True
-        assert regen["last_duration_ms"] >= 0.0
+        # A finished run records a MEASURED duration, not None ("no run /
+        # broken clock") and not a negative span.  ``is not None`` alone
+        # would pass a finish() that stored inf/NaN->raw or a negative
+        # monotonic delta; the finite, non-negative check pins the shape
+        # /api/health promises its pollers.
+        duration = regen["last_duration_ms"]
+        import math
+
+        assert duration is not None and 0.0 <= duration < math.inf, regen
+        assert math.isfinite(duration), regen
 
     def test_failed_run_counts_a_failure_and_reports_it(
         self, monkeypatch: pytest.MonkeyPatch

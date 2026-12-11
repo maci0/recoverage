@@ -134,7 +134,19 @@ def test_a_completed_run_reports_the_checkers_own_status(monkeypatch: Any, code:
 
 
 def test_the_unavailable_status_is_not_a_code_vnu_returns() -> None:
-    """vnu reports a finding as 1 and a clean run as 0; this must read as neither."""
+    """vnu reports a finding as 1 and a clean run as 0; this must read as neither.
+
+    The exact value matters beyond distinctness: ``main()`` returns it
+    verbatim and the Makefile/CI branch on the process exit code, so a
+    change from the documented 3 to any other non-{0,1,2} value (say 99,
+    which a shell truncates / a reader misreads as a crash) would pass a
+    mere ``not in`` check while silently breaking that contract.
+    """
+    assert lint_html.RUNNER_UNAVAILABLE == 3, (
+        "RUNNER_UNAVAILABLE changed from 3; the exit-code contract in "
+        "tools/lint_html.py and the Makefile targets that branch on it "
+        "must be updated in the same change"
+    )
     assert lint_html.RUNNER_UNAVAILABLE not in (0, 1, 2)
 
 
