@@ -590,7 +590,6 @@ def _shown_pct(covered: int, total: int) -> float:
 
 
 def section_verdict(
-    pct: float,
     untracked: bool,
     section_requested: bool,
     min_coverage: float,
@@ -605,8 +604,7 @@ def section_verdict(
 ) -> Verdict:
     """Classify one section against the gate.
 
-    *pct* is kept for call-site compatibility and is not read: the gate
-    decides on the exact integer ratio of *covered*/*total* (comparing
+    The gate decides on the exact integer ratio of *covered*/*total* (comparing
     the 2dp display value _section_stats stores lets 99.9997% pass a
     --min-coverage 100 gate, and a float ratio loses the exact
     boundary).  The quoted value is the same
@@ -646,10 +644,7 @@ def section_verdict(
     # the value is floored, so 99.9997% cannot be quoted as 100.00% beside a
     # FAIL verdict that just compared it against 100.00%.  The decided
     # comparison and the quoted figure are the one function of the counts
-    # (_coverage_meets, _shown_pct), never of the ``pct`` float a caller
-    # recomputed: a NaN or inf ``pct`` floored to 0.0 through floor_pct's
-    # finite guard while the verdict still passed on the counts, quoting
-    # "coverage 0.00% >= 50.00%".
+    # (_coverage_meets, _shown_pct).
     shown = _shown_pct(covered, total)
     if _threshold_ready:
         meets = _meets_threshold(covered, total, _threshold)
@@ -784,15 +779,11 @@ def gate(
             if not untracked:
                 compared += 1
             # The verdict compares and quotes from the counts in integers
-            # (_meets_threshold, _shown_pct); it never reads the ``pct``
-            # float (see section_verdict), so this loop computes no
+            # (_meets_threshold, _shown_pct), so this loop computes no
             # ``covered / total_bytes * 100`` per section — a division
             # whose only readers were an OverflowError fallback for
-            # counts wider than a float.  ``0.0`` stands for the unread
-            # argument; a count wider than a float quotes through
-            # coverage_pct's cap inside _shown_pct instead.
+            # counts wider than a float.
             verdict = section_verdict(
-                0.0,
                 untracked,
                 bool(section),
                 min_coverage,

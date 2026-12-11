@@ -4470,7 +4470,6 @@ class TestUnreadableDocumentIsNotAnEmptyTarget:
         assert out.passed is False
 
         wide = section_verdict(
-            0.0,
             False,
             False,
             50.0,
@@ -4482,7 +4481,7 @@ class TestUnreadableDocumentIsNotAnEmptyTarget:
         assert wide.status == "PASS"
         assert wide.human == "coverage 1000000.00% >= 50.00%"
         verdict = section_verdict(
-            0.0, False, False, 50.0, target="t", section=".text", covered=0, total=100
+            False, False, 50.0, target="t", section=".text", covered=0, total=100
         )
         assert verdict.status == "FAIL"
 

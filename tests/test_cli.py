@@ -1214,23 +1214,16 @@ class TestCheckCommand:
         [verdict] = outcome.verdicts
         assert verdict.human == "coverage 50.00% >= 50.00%"
 
-    def test_the_verdict_quotes_the_counts_not_the_callers_percent(self) -> None:
-        """A NaN/inf ``pct`` argument cannot quote 0.00% beside a PASS.
-
-        ``section_verdict`` floored the caller's percent for display while
-        deciding on the counts, so ``pct=nan`` with meeting counts read
-        "coverage 0.00% >= 50.00%" and the JSON document carried 0.0 for a
-        passing section.  The quoted figure is now the counts' own fold.
-        """
+    def test_the_verdict_quotes_the_counts(self) -> None:
+        """The quoted figure is the counts' own fold, decided and shown alike."""
         from recoverage.reporting import section_verdict
 
-        for pct in (float("nan"), float("inf"), 999.0):
-            verdict = section_verdict(
-                pct, False, False, 50.0, target="t", section=".text", covered=50, total=100
-            )
-            assert verdict.status == "PASS"
-            assert verdict.human == "coverage 50.00% >= 50.00%"
-            assert verdict.document()["coverage_pct"] == 50.0
+        verdict = section_verdict(
+            False, False, 50.0, target="t", section=".text", covered=50, total=100
+        )
+        assert verdict.status == "PASS"
+        assert verdict.human == "coverage 50.00% >= 50.00%"
+        assert verdict.document()["coverage_pct"] == 50.0
 
     def test_a_non_finite_threshold_fails_and_names_itself(self) -> None:
         """NaN/inf thresholds meet nothing, and the line quotes them as given.
