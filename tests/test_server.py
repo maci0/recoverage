@@ -3459,6 +3459,32 @@ class TestGetDisassemblyNoNegativeCache:
         assert bumped.is_set()
         assert before + 1 == disasm._DISASSEMBLY_GENERATION
 
+    def test_a_width_is_never_filed_under_another_builds_stamp(self) -> None:
+        """A stamp resolved beside different bytes must not poison the memo.
+
+        ``get_disassembly`` stats-then-loads and ``api`` loads-then-stats, so
+        a rebuild between the two reads hands one build's bytes beside the
+        other's stamp.  Keying the width memo on the stamp filed the first
+        build's width under the second's stamp, and every later request for
+        the new binary decoded it at the old architecture.
+        """
+        import recoverage.disasm as disasm
+
+        def pe(machine: int) -> bytes:
+            head = bytearray(b"MZ" + bytes(0x3A))
+            head[0x3C:0x40] = (0x80).to_bytes(4, "little")
+            head += bytes(0x80 - len(head))
+            head += b"PE\x00\x00" + machine.to_bytes(2, "little")
+            return bytes(head)
+
+        new_stamp = (222, 10, 2, 222)
+        disasm.clear_width_cache()
+        try:
+            assert disasm._target_width_bits("T", pe(0x014C), new_stamp) == 32
+            assert disasm._target_width_bits("T", pe(0x8664), new_stamp) == 64
+        finally:
+            disasm.clear_width_cache()
+
     def test_concurrent_hits_do_not_misattribute_a_miss(
         self, tmp_path: Path, monkeypatch: Any
     ) -> None:
@@ -8105,9 +8131,7 @@ class TestSpaReconnectNoticeOwnership:
 
     def test_reconnect_preserves_a_newer_notice(self, tmp_path: Path) -> None:
         hook = _web("hooks/useLiveReload.ts")
-        effect = hook.split("  useEffect(() => {", 1)[1].split(
-            "  }, [enabled, onDbUpdated, onNotice]);", 1
-        )[0]
+        effect = hook.split("  useEffect(() => {", 1)[1].split("  }, [enabled]);", 1)[0]
         driver = (
             """
 for (const replacement of [null, 'regeneration failed', 'regeneration in progress']) {
@@ -8122,6 +8146,8 @@ for (const replacement of [null, 'regeneration failed', 'regeneration in progres
   const onNotice = update => {
     notice = typeof update === 'function' ? update(notice) : update;
   };
+  const onDbUpdatedRef = { current: onDbUpdated };
+  const onNoticeRef = { current: onNotice };
   const MSG = { LIVE_RELOAD_OFF: 'live reload unavailable' };
   const EVENTS_DEBOUNCE_MS = 300;
   const effect = () => {

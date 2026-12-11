@@ -35,12 +35,19 @@ _CAPSTONE_MD_TLS = threading.local()
 #: cannot make sense of keeps today's behaviour rather than losing it.
 _DEFAULT_WIDTH_BITS = 32
 
-#: Memoized width per binary stamp: one dict lookup on the request path instead
-#: of re-reading the container header per slice, keyed on the SAME stat the
-#: disassembly memo is keyed on so a rebuilt binary that changed architecture is
-#: decoded at the new one's width rather than the previous one's.
+#: Memoized width per container header: one dict lookup on the request path
+#: instead of re-reading the header per slice, keyed on the header bytes the
+#: width is read out of rather than on the binary's stat.  A stamp and the
+#: bytes beside it are resolved by different arms in a different order
+#: (``get_disassembly`` stats then loads, ``api`` loads then stats), so a
+#: rebuild between the two reads pairs one build's bytes with the other's
+#: stamp, and a stamp-keyed memo would file the first build's width under the
+#: second build's stamp and decode the new binary at the old architecture.
+#: Keying on the bytes makes any such pairing harmless: the entry always
+#: describes the header it was computed from.  The bound is on distinct
+#: headers, with the oldest entry going first.
 _WIDTH_LOCK = threading.Lock()
-_WIDTH_MEMO: dict[tuple[int, int, int, int], int] = {}
+_WIDTH_MEMO: dict[bytes, int] = {}
 _WIDTH_MEMO_MAX = 64
 
 #: How much of the file the container headers live in.  ELF is trivially
@@ -133,38 +140,41 @@ def binary_width_bits(data: bytes) -> int:
 def _target_width_bits(
     target: str, data: bytes, stamp: tuple[int, int, int, int] | None = _UNSET_STAMP
 ) -> int:
-    """:func:`binary_width_bits` for *target*, memoized on the binary's stat.
+    """:func:`binary_width_bits` over *data*'s container header, memoized.
 
     Only the leading :data:`_CONTAINER_HEADER_BYTES` of *data* is read, which
     covers every field in both headers; the rest is a whole binary already in
     memory and is not this function's business.
 
-    Keyed on the stamp for the reason every other binary-derived memo is: a
-    rebuild can replace the file with one of a different architecture, and a
-    width remembered from the previous build would decode the new one wrong.
-    The bound is a memory bound on a dict keyed by a stat triple, and the
-    oldest key goes first — a target whose binary is gone then re-reads its
-    header, which is the free path.
+    Keyed on those header bytes rather than on *stamp* (see
+    :data:`_WIDTH_MEMO`): a rebuild that replaces the binary with one of a
+    different architecture carries a different header, so it misses the memo
+    and is decoded at its own width, while a stamp one build resolved can be
+    handed beside another build's bytes and must not file either's width
+    under the other's name.
 
-    *stamp* may be passed by a caller that already resolved it for the same
-    slice (the memo key in :func:`_disassemble_loaded`), so one /asm request
-    stats the binary once rather than once per layer.  The default resolves
-    it here, which is the only correct answer for a caller without one.
+    *target* and *stamp* stay in the signature for callers that resolved
+    them beside *data* for the slice memo; neither is consulted here.
     """
-    if stamp is _UNSET_STAMP:
-        stamp = binary_stamp(target)
-    if stamp is None:
-        return binary_width_bits(data[:_CONTAINER_HEADER_BYTES])
+    # *stamp* is accepted for the caller's one-resolution-per-slice contract
+    # and deliberately not consulted: it names the file, not the bytes this
+    # caller happens to hold, and the two can come from different builds (see
+    # :data:`_WIDTH_MEMO`).  The memo keys on the header prefix instead, so
+    # the answer returned and the answer filed always describe *data*.
+    header = bytes(data[:_CONTAINER_HEADER_BYTES])
     with _WIDTH_LOCK:
-        cached = _WIDTH_MEMO.get(stamp)
+        cached = _WIDTH_MEMO.get(header)
     if cached is not None:
         return cached
-    width = binary_width_bits(data[:_CONTAINER_HEADER_BYTES])
+    width = binary_width_bits(header)
     with _WIDTH_LOCK:
+        cached = _WIDTH_MEMO.get(header)
+        if cached is not None:
+            return cached
         if len(_WIDTH_MEMO) >= _WIDTH_MEMO_MAX:
             for oldest in list(_WIDTH_MEMO)[: len(_WIDTH_MEMO) - _WIDTH_MEMO_MAX + 1]:
                 del _WIDTH_MEMO[oldest]
-        _WIDTH_MEMO[stamp] = width
+        _WIDTH_MEMO[header] = width
     return width
 
 
