@@ -430,9 +430,17 @@ def _as_int(name: str, raw: str) -> int:
     message = f"{name}: {raw!r} is not an integer"
     if not _ASCII_INT.match(text):
         raise ConfigError(message)
+    # Strip zero padding before ``int()``: CPython refuses a run past
+    # its digit limit (4300 by default) however many zeros lead it, so
+    # a padded spelling of an in-range value ("0"*5000 + "8001") was
+    # refused as "not an integer" while ``parse_ascii_int`` on the
+    # request path accepted the same number.  ``str.strip`` above
+    # already removed surrounding whitespace; the sign stays.
+    sign, digits = strip_sign(text)
+    digits = digits.lstrip("0") or "0"
     try:
-        return int(text)
-    except ValueError:  # more digits than CPython's int() accepts
+        return sign * int(digits)
+    except ValueError:  # more significant digits than CPython's int() accepts
         raise ConfigError(message) from None
 
 

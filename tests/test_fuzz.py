@@ -7146,6 +7146,43 @@ class TestReportNumericEdges:
         assert verdict.human == "coverage 0.00% < 5e-324%", verdict.human
 
 
+class TestExactRationalCountsAndThresholds:
+    """A Fraction/Decimal the exact arms already fold must not read as nothing.
+
+    ``_threshold_rational`` names int, Decimal and float spellings of the
+    threshold, so a Fraction threshold at the exact boundary (115/2 on
+    23 of 40) failed with no rational spelling beside the float 57.5 it
+    meets.  ``_byte_count`` names int and whole-float counts, so the
+    same counts as Decimal/Fraction read as 0 through ``or 0`` and the
+    gate answered "no tracked sections" on a section that meets.
+    """
+
+    def test_a_fraction_threshold_meets_at_the_exact_boundary(self) -> None:
+        from fractions import Fraction
+
+        assert reporting._threshold_rational(Fraction(115, 2)) == Fraction(115, 2)
+        assert reporting._threshold_rational(True) is None
+        verdict = reporting.section_verdict(
+            False, False, Fraction(115, 2), target="T", section=".text", covered=23, total=40
+        )
+        assert verdict.status == "PASS", verdict.human
+        assert verdict.human == "coverage 57.50% >= 57.50%", verdict.human
+
+    def test_decimal_and_fraction_counts_are_byte_counts(self) -> None:
+        from decimal import Decimal
+        from fractions import Fraction
+
+        assert reporting._byte_count(Decimal(40)) == 40
+        assert reporting._byte_count(Decimal("40.0")) == 40
+        assert reporting._byte_count(Decimal("40.5")) is None
+        assert reporting._byte_count(Decimal("NaN")) is None
+        assert reporting._byte_count(Fraction(40, 1)) == 40
+        assert reporting._byte_count(Fraction(81, 2)) is None
+        stats = {"sections": {".text": {"covered_bytes": Decimal(23), "total_bytes": Decimal(40)}}}
+        outcome = reporting.gate([("T", stats)], min_coverage=57.5)
+        assert outcome.passed, [(v.status, v.human) for v in outcome.verdicts]
+
+
 class TestSectionRowArmsAgree:
     """`reporting.section_row` fast arm must agree with its `.get` fallback.
 

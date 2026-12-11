@@ -396,8 +396,9 @@ def _floor2(value: Any) -> float:
 def _byte_count(value: Any) -> int | None:
     """*value* as an exact byte count, or None when it is not one.
 
-    Only an int, or a finite float spelling a whole number (``50.0``, the
-    JSON spelling of a count), is a byte count.  A bool is not (``True``
+    Only an int, a finite float spelling a whole number (``50.0``, the
+    JSON spelling of a count), a Decimal spelling a whole number, or a
+    Fraction with denominator 1 is a byte count.  A bool is not (``True``
     counted as one byte), a fractional float is not (truncating ``50.9``
     to 50 decided a gate against a 50.9% threshold with both sides
     quoting 50.90%), and a non-finite float is not (``int(inf)`` raised
@@ -409,6 +410,14 @@ def _byte_count(value: Any) -> int | None:
         return value
     if type(value) is float and math.isfinite(value) and value.is_integer():
         return int(value)
+    if isinstance(value, Decimal):
+        # denom==1 check via as_integer_ratio, which names the whole
+        # Fractions (Decimal('50.0') -> (50, 1)) without rounding.
+        if value.is_finite() and value.as_integer_ratio()[1] == 1:
+            return int(value)
+        return None
+    if isinstance(value, Fraction):
+        return value.numerator if value.denominator == 1 else None
     return None
 
 
@@ -681,12 +690,21 @@ def _threshold_rational(min_coverage: Any) -> Fraction | None:
 
     A float reads through ``repr`` — the shortest text that round-trips
     it — so the CLI's ``57.5`` is recovered as 115/2 rather than the
-    binary value ``23/40*100`` undershoots.  An int and a Decimal are
-    already exact.  Anything else (a bool, a string, a non-finite float)
-    has no such rational: ``math.isfinite`` raises ``TypeError`` on text
-    and ``Decimal(repr(True))`` raises ``InvalidOperation``, so both used
-    to crash the gate instead of answering a verdict.
+    binary value ``23/40*100`` undershoots.  An int, a Decimal and a
+    Fraction are already exact rationals (``Fraction(Decimal)`` has no
+    binary step), so a Fraction threshold at the exact boundary met
+    rather than failing with no rational spelling.  Anything else (a
+    bool, a string, a non-finite float) has no such rational:
+    ``math.isfinite`` raises ``TypeError`` on text and
+    ``Decimal(repr(True))`` raises ``InvalidOperation``, so both used
+    to crash the gate instead of answering a verdict.  ``bool`` is
+    excluded first: it is an ``int`` subclass whose ``Fraction(True)``
+    would otherwise read as a 1% threshold.
     """
+    if type(min_coverage) is bool:
+        return None
+    if isinstance(min_coverage, Fraction):
+        return min_coverage
     if type(min_coverage) is int:
         return Fraction(min_coverage)
     if isinstance(min_coverage, Decimal):

@@ -1824,6 +1824,37 @@ class TestReproducibleBuild:
                 assert normalize.main(["normalize_sdist.py", td]) == 2
             assert archive.read_bytes() == before, "a refused run still rewrote the archive"
 
+    @pytest.mark.parametrize(
+        "raw,expected",
+        [
+            ("0" * 5000 + str(EPOCH), "2001-09-09T01:46:40Z"),
+            ("0" * 5000, "1970-01-01T00:00:00Z"),
+            ("-" + "0" * 5000 + "1", "1969-12-31T23:59:59Z"),
+        ],
+    )
+    def test_a_zero_padded_stamp_past_the_int_limit_parses(
+        self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: str
+    ) -> None:
+        """Leading zeros are padding, not digits the stamp carries.
+
+        ``int()`` refuses a run past its digit limit (4300) however many
+        zeros lead it, so ``created`` refused ``"0" * 5000 + "1700000000"``
+        as "not a Unix timestamp" while the request-path parse of the
+        same number accepted it.  ``created`` strips the padding first;
+        a run of significant digits past the limit still refuses.
+        """
+        spec = importlib.util.spec_from_file_location(
+            "bundled_js_inventory", _ROOT / "tools" / "bundled_js_inventory.py"
+        )
+        assert spec and spec.loader
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        monkeypatch.setenv("SOURCE_DATE_EPOCH", raw)
+        assert module.created() == expected
+        monkeypatch.setenv("SOURCE_DATE_EPOCH", "9" * 5000)
+        with pytest.raises(module.InventoryError, match="SOURCE_DATE_EPOCH"):
+            module.created()
+
     def test_one_unreadable_archive_does_not_stop_the_others(
         self, capsys: pytest.CaptureFixture[str]
     ) -> None:

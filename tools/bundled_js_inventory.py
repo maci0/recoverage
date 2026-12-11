@@ -414,11 +414,18 @@ def created() -> str:
     raw = os.environ.get("SOURCE_DATE_EPOCH", "")
     if raw and not _ASCII_EPOCH.match(raw):
         raise InventoryError(f"SOURCE_DATE_EPOCH={raw!r} is not a Unix timestamp")
+    # Strip zero padding before int(): CPython refuses a run past its
+    # digit limit (4300 by default) however many zeros lead it, so a
+    # padded spelling of an in-range stamp ("0"*5000 + "1700000000")
+    # was refused as "not a Unix timestamp" while the request-path
+    # parse of the same number accepted it.  The sign stays.
+    digits = raw.lstrip("+-").lstrip("0") or "0"
+    text = f"-{digits}" if raw[:1] == "-" else digits
     try:
-        stamp = int(raw)
+        stamp = int(text) if raw else 0
     except ValueError:
-        # Either unset (the wall clock below) or more digits than CPython's
-        # int() accepts: the same refusal as a stamp that is not a number.
+        # More significant digits than CPython's int() accepts: the
+        # same refusal as a stamp that is not a number.
         if raw:
             raise InventoryError(f"SOURCE_DATE_EPOCH={raw!r} is not a Unix timestamp") from None
         print(
