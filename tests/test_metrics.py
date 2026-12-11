@@ -1079,6 +1079,12 @@ class TestProcessGrowthIsBounded:
         # it binds twice (the `--port 0` probe and the server class), and the
         # cap keeps an operator-supplied key from growing the map past it.
         "recoverage.devserver._LISTEN_FAMILY_MEMO": ("_LISTEN_FAMILY_MEMO_MAX", "count"),
+        # The ops request schemas, keyed on the request dataclass itself:
+        # `parse_request` is only ever handed the dataclasses in `OPS` plus
+        # `RetainedFile` (the one nested field type), so the key space is the
+        # fixed set of classes this module defines, closed by the import graph
+        # the same way `_EXTRA_INVALIDATORS` is.
+        "recoverage.ops._REQUEST_FIELDS": ("", "imports"),
     }
 
     #: For each `keys` row, the function that turns a request-supplied value

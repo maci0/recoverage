@@ -5,7 +5,7 @@ import type { StatsPayload } from "@/api";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { count, percentLabel, plural } from "@/lib/format";
-import { STATE_FILTERS, swatchForFilter, verdictFace } from "@/states";
+import { STATE_FILTERS, verdictFace } from "@/states";
 
 /** The bucket `/stats` counts a state under. Only the tooling failures differ:
  * the server folds them into `other`, which is the state the map paints as slot
@@ -113,7 +113,7 @@ export function StatsStrip({
               onClick={() => onToggleFilter(entry.key)}
             >
               <span
-                className={cn("swatch size-2.5 rounded-cell", swatchForFilter(entry.key))}
+                className={cn("swatch size-2.5 rounded-cell", entry.swatch)}
                 aria-hidden="true"
               />
               <span className={verdictFace(entry.label)}>{entry.label}</span>

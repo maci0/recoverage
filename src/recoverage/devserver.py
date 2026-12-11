@@ -544,9 +544,6 @@ _MAX_REQUEST_LINE = 65536
 #: Strings, because the wire status line is the only place they are read.
 _BODYLESS_STATUS_CODES = frozenset(("204", "304"))
 
-#: Headers that frame a body without ending the connection (RFC 9112 6).
-_SELF_DELIMITING_HEADERS = frozenset(("content-length", "transfer-encoding"))
-
 
 class _QuietTimeoutRequestHandler(WSGIRequestHandler):
     """wsgiref request handler with the per-connection deadline above.
@@ -783,7 +780,7 @@ class _KeepAliveServerHandler(ServerHandler):
 
     def _response_is_framed(self) -> bool:
         # wsgiref's Headers.__contains__ is case-insensitive; iterating it is not.
-        if any(name in self.headers for name in _SELF_DELIMITING_HEADERS):
+        if "content-length" in self.headers or "transfer-encoding" in self.headers:
             return True
         if self.environ.get("REQUEST_METHOD") == "HEAD":
             return True

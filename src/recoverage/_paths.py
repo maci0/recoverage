@@ -97,13 +97,10 @@ def coverage_source() -> Path:
             stamp = None
         if (
             stamp is not None
-            and (
-                stamp.st_mtime_ns,
-                stamp.st_ctime_ns,
-                stamp.st_size,
-                stamp.st_ino,
-            )
-            == cached[2:]
+            and stamp.st_mtime_ns == cached[2]
+            and stamp.st_ctime_ns == cached[3]
+            and stamp.st_size == cached[4]
+            and stamp.st_ino == cached[5]
         ):
             return cached[1]
         _CACHED_ROOT = None

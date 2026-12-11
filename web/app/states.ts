@@ -275,23 +275,23 @@ export function dimSummary(
  * every slot but the first (undocumented, which is the absence of a match and
  * has no filter). It is the one place the key, the pill's word and its
  * description are written. `label` is the word `STATE_LABEL` gives the same
- * slot, so the pill, the legend and the map tooltip say one thing. */
+ * slot, so the pill, the legend and the map tooltip say one thing. `swatch`
+ * is `SWATCH_CLASS`/`MARK_CLASS` at that same slot, spelled once per row
+ * rather than found through `FILTER_KEY.indexOf` on every pill on every
+ * render: the strip already walks these rows, so the slot's own text rides
+ * with the row it belongs to. */
 export const STATE_FILTERS = [
-  { key: "exact", label: "EXACT", title: "Recompiled bytes identical" },
-  { key: "reloc", label: "RELOC", title: "Identical except linker-filled addresses" },
-  { key: "near_match", label: "NEAR_MATCHING", title: "Close; the diff names the rest" },
-  { key: "stub", label: "STUB", title: "Control flow still diverges" },
-  { key: "padding", label: "PADDING", title: "Alignment filler between functions" },
-  { key: "proven", label: "PROVEN", title: "Semantic equivalence proven" },
-  { key: "problem", label: "PROBLEM", title: "Build or classification failure" },
-  { key: "library", label: "LIBRARY", title: "Library attribution; verification is separate" },
-  { key: "size_mismatch", label: "SIZE_MISMATCH", title: "Compiled size differs from the original" },
+  { key: "exact", label: "EXACT", title: "Recompiled bytes identical", swatch: "bg-cell-exact" },
+  { key: "reloc", label: "RELOC", title: "Identical except linker-filled addresses", swatch: "bg-cell-reloc mark-dots" },
+  { key: "near_match", label: "NEAR_MATCHING", title: "Close; the diff names the rest", swatch: "bg-cell-near mark-dots" },
+  { key: "stub", label: "STUB", title: "Control flow still diverges", swatch: "bg-cell-stub" },
+  { key: "padding", label: "PADDING", title: "Alignment filler between functions", swatch: "bg-border-strong mark-rule" },
+  { key: "proven", label: "PROVEN", title: "Semantic equivalence proven", swatch: "bg-cell-proven mark-hatch" },
+  { key: "problem", label: "PROBLEM", title: "Build or classification failure", swatch: "bg-cell-fail" },
+  { key: "library", label: "LIBRARY", title: "Library attribution; verification is separate", swatch: "bg-cell-library" },
+  { key: "size_mismatch", label: "SIZE_MISMATCH", title: "Compiled size differs from the original", swatch: "bg-cell-fail mark-hatch" },
 ] as const;
 
-/** The swatch classes (fill and mark) a filter's cells paint with.
- * FILTER_KEY, SWATCH_CLASS and MARK_CLASS are all in slot order, so they
- * index alike. */
 export function swatchForFilter(key: string): string {
-  const slot = FILTER_KEY.indexOf(key);
-  return `${SWATCH_CLASS[slot] ?? "bg-cell-unlit"} ${MARK_CLASS[slot] ?? ""}`.trim();
+  return STATE_FILTERS.find((entry) => entry.key === key)?.swatch ?? "bg-cell-unlit";
 }
