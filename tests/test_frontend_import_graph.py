@@ -54,8 +54,14 @@ _LEVELS: dict[str, int] = {
 #: reaches the ``from``; the quote class still bounds the specifier.
 #: The dynamic form ``import("...")`` is an edge too: a wrong-way lazy import
 #: spelled that way used to match nothing here and pass while reading checked.
+#: A template-literal specifier with no interpolation (``import(`@/x`)``) is
+#: the same constant edge spelled in backticks, so the quote class carries
+#: the backtick for the no-interpolation case only: the scanner walks a
+#: template's ``${...}`` as code, and a specifier built from an interpolation
+#: (``import(`@/x/${y}`)``) has no constant module to judge and stays
+#: uncounted rather than guessed at.
 _IMPORT = re.compile(
-    r"""(?:(?:import|export)\s[^'"]*?\bfrom\s*|import\s*\(?\s*)['"]([^'"]+)['"]""",
+    r"""(?:(?:import|export)\s[^'"`]*?\bfrom\s*|import\s*\(?\s*)(?:['"]([^'"]+)['"]|`([^`$]+)`)(?![$\w])""",
     re.DOTALL,
 )
 
@@ -236,7 +242,7 @@ def _specifiers_in_code(source: str) -> list[str]:
                 continue
             match = _IMPORT.match(source, i)
             if match is not None:
-                found.append(match.group(1))
+                found.append(match.group(1) if match.group(1) is not None else match.group(2))
                 i = match.end()
                 continue
             i += 1
@@ -440,3 +446,14 @@ def test_a_dynamic_import_inside_a_template_interpolation_is_an_edge() -> None:
     )
     nested = tick + chr(36) + "{" + inner + "}" + tick
     assert _in_app_imports(nested, "lib/foo") == {"components/evil"}
+
+
+def test_a_template_literal_dynamic_import_is_an_edge() -> None:
+    """A constant template-literal specifier is the quoted edge in backticks."""
+    tick = chr(96)
+    assert _in_app_imports(f"await import({tick}@/components/evil{tick});", "lib/foo") == {
+        "components/evil"
+    }
+    assert _in_app_imports(f"await import({tick}@/components/${{name}}{tick});", "lib/foo") == set()
+    text = f"const p = {tick}import x from " + chr(34) + "@/components/evil" + chr(34) + f"{tick};"
+    assert _in_app_imports(text, "lib/foo") == set()

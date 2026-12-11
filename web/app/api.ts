@@ -433,6 +433,15 @@ export async function fetchAsm(
   // SAFETY: this origin's own JSON, whose shape `recoverage.api.handle_api_asm`
   // pins to `{asm}` or `{error, detail}`.
   const payload = await decodeJson<AsmPayload>(res, "GET /api/targets/<target>/asm");
+  // A non-2xx answer is a refusal however its body spells itself: an error
+  // envelope that also carried an `asm` field (or a proxy error page that
+  // parsed as one) rendered as disassembly, so the pane showed refusal
+  // bytes as if the timed work had run.
+  if (!res.ok) {
+    return payload.error !== undefined
+      ? `(${payload.error}${payload.detail === undefined ? "" : `: ${payload.detail}`})`
+      : describeRefusal(res, payload);
+  }
   if (payload.asm !== undefined && payload.asm !== "") {
     return payload.asm;
   }
