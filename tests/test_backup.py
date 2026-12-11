@@ -477,7 +477,7 @@ class TestVerifyBackup:
         """The member is named, so a corrupt archive is one file, not "corrupt"."""
         tampered = tmp_path / "tampered.tar"
         with tarfile.open(archive) as source, tarfile.open(tampered, "w") as sink:
-            for member in source.getmembers():
+            for member in source:
                 data = _read_member(source, member)
                 if member.name.endswith(".toml"):
                     data = data.replace(b"FAKEDLL", b"TAMPERD")
@@ -496,7 +496,7 @@ class TestVerifyBackup:
         """
         truncated = tmp_path / "truncated.tar"
         with tarfile.open(archive) as source, tarfile.open(truncated, "w") as sink:
-            for member in source.getmembers():
+            for member in source:
                 data = _read_member(source, member)
                 if member.name.endswith(".toml"):
                     data = data[: len(data) // 2]
@@ -521,7 +521,7 @@ class TestVerifyBackup:
         """A restore must not extract a layout it does not know."""
         other = tmp_path / "v2.tar"
         with tarfile.open(archive) as source, tarfile.open(other, "w") as sink:
-            for member in source.getmembers():
+            for member in source:
                 data = _read_member(source, member)
                 if member.name == MANIFEST_NAME:
                     manifest = json.loads(data)
@@ -550,7 +550,7 @@ class TestVerifyBackup:
         ):
             other = tmp_path / f"created-{label}.tar"
             with tarfile.open(archive) as source, tarfile.open(other, "w") as sink:
-                for member in source.getmembers():
+                for member in source:
                     data = _read_member(source, member)
                     if member.name == MANIFEST_NAME:
                         manifest = json.loads(data)
@@ -571,7 +571,7 @@ class TestVerifyBackup:
         """``datetime.isoformat()`` writes ``+00:00`` where the stamp writes ``Z``."""
         other = tmp_path / "created-iso.tar"
         with tarfile.open(archive) as source, tarfile.open(other, "w") as sink:
-            for member in source.getmembers():
+            for member in source:
                 data = _read_member(source, member)
                 if member.name == MANIFEST_NAME:
                     manifest = json.loads(data)
@@ -1263,7 +1263,7 @@ class TestRestoreBackup:
         good = {p.name: p.read_bytes() for p in db.glob("coverage-*.toml")}
         tampered = tmp_path / "tampered.tar"
         with tarfile.open(archive) as source, tarfile.open(tampered, "w") as sink:
-            for member in source.getmembers():
+            for member in source:
                 data = _read_member(source, member)
                 if member.name.endswith(".toml"):
                     data = data.replace(b"FAKEDLL", b"TAMPERD")
@@ -1280,7 +1280,7 @@ class TestRestoreBackup:
         """A manifest is an editable file; its member names are not trusted."""
         evil = tmp_path / "evil.tar"
         with tarfile.open(archive) as source, tarfile.open(evil, "w") as sink:
-            for member in source.getmembers():
+            for member in source:
                 data = _read_member(source, member)
                 if member.name == MANIFEST_NAME:
                     manifest = json.loads(data)
@@ -1306,7 +1306,7 @@ class TestRestoreBackup:
         other = tmp_path / "other.tar"
         payload = b"notes payload"
         with tarfile.open(archive) as source, tarfile.open(other, "w") as sink:
-            for member in source.getmembers():
+            for member in source:
                 data = _read_member(source, member)
                 if member.name == MANIFEST_NAME:
                     manifest = json.loads(data)
@@ -1832,7 +1832,7 @@ class TestBackupCli:
         before = {p.name: p.read_bytes() for p in db.iterdir()}
         malformed = tmp_path / "malformed-name.tar"
         with tarfile.open(archive) as source, tarfile.open(malformed, "w") as sink:
-            for member in source.getmembers():
+            for member in source:
                 data = _read_member(source, member)
                 if member.name == MANIFEST_NAME:
                     manifest = json.loads(data)
@@ -1859,7 +1859,7 @@ class TestBackupCli:
         assert "Verified backup" in result.output
         tampered = tmp_path / "tampered.tar"
         with tarfile.open(archive) as source, tarfile.open(tampered, "w") as sink:
-            for member in source.getmembers():
+            for member in source:
                 data = _read_member(source, member)
                 if member.name.endswith(".toml"):
                     data = data[: len(data) // 2]

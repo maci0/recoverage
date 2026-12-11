@@ -228,6 +228,10 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
+          # Same interpreter cache as the other jobs: the three matrix legs
+          # otherwise each download CPython on a fresh runner every run.
+          cache: pip
+          cache-dependency-path: uv.lock
       - uses: ./.github/actions/uv-sync
         with:
           args: --locked --extra dev
