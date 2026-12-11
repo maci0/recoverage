@@ -215,6 +215,8 @@ class TestSmokeHealthVerdict:
         # A bare `{"target": ...}` answered 200 without the work: the
         # sections-key arm in smoke.py refuses an empty-object read, so
         # this probe must carry a non-empty `sections` dict to pass.
+        # A target-only body is the {}-for-every-read server this gate
+        # was tightened against.
         assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b'{"target": "FAKEDLL"}')
         assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b'{"sections": {}}')
         assert _full_probe_ok("/api/targets/FAKEDLL/data", 200, b'{"sections": {".text": {}}}')

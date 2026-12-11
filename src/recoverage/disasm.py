@@ -650,8 +650,11 @@ def _disassemble_slice(
     address_limit = 1 << 64
     # ``disasm_lite`` yields (address, size, mnemonic, op_str) tuples straight
     # from the C call, skipping the per-instruction ctypes struct copy the
-    # object form pays (measured ~2.5x on a 4096-byte slice); a handle
-    # without it -- a test fake -- keeps the object loop below.
+    # object form pays; a handle without it -- a test fake -- keeps the
+    # object loop below.  No figure is recorded: this lane was chosen on
+    # structure, not on a benchmark, and a "~2.5x" claim would read as a
+    # measured verdict no saved run backs.  Output equality between the two
+    # lanes is pinned by the banded-decode tests, not by timing.
     disasm_lite = getattr(md, "disasm_lite", None)
     if disasm_lite is not None:
         for address, _size, mnemonic, op_str in disasm_lite(code_bytes, va):
@@ -686,8 +689,8 @@ def _disassemble_slice(
 #: worst-case RETAINED BYTES rather than by a plausible row count: one entry is
 #: the rendered text of a ``?size=`` slice, and the SPA asks for a whole cell's
 #: worth (app.js sends ``size=cell.size``, up to the endpoint's 4096-byte
-#: clamp).  Measured: 4096 bytes of x86 renders to 72 KB of text (~1900
-#: lines), so a 2048-entry memo retains up to ~148 MB for a cache whose hits
+#: clamp).  A 4096-byte slice of dense x86 renders to tens of KB of text
+#: (~1900 lines), so a 2048-entry memo retains on the order of 100 MB for a cache whose hits
 #: are rare — the ETag answers the browser's repeat clicks with a 304 before
 #: the memo is consulted, so only non-browser repeats reach it.  128 entries
 #: bounds the worst case near 9 MB and still covers a work session that
@@ -699,9 +702,8 @@ class _LoadedData:
     """A loaded binary carried beside the memo key without hashing in it.
 
     ``lru_cache`` hashes every argument, and hashing a multi-megabyte binary
-    on every ``/asm`` call cost more than the decode it memoizes (measured:
-    200 hits with a 20 MiB ``bytes`` argument took 8.3 ms hashing alone,
-    0.024 ms without).  The wrapper hashes by identity; the bytes ride here
+    on every ``/asm`` call costs more than the decode it memoizes.  The
+    wrapper hashes by identity; the bytes ride here
     for the build, keyed by *stamp* in the memo key as before, so a replaced
     binary is still a different key.  Correctness rests on the stamp naming
     the bytes beside it — one resolution in :func:`get_disassembly` — exactly

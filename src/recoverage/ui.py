@@ -1017,9 +1017,9 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
         # The route's names are closed, so name the type from the same table
         # the compressed arm reads on every arm.  By name, not by suffix: the
         # closed-set table exists so this arm pays no Path parse for a type
-        # the filename already names (measured: 2.0 us of suffix parsing
-        # against 0.03 us of dict lookup, on the arm every encoding-less
-        # request takes).
+        # the filename already names, on the arm every encoding-less
+        # request takes.  No timing figure is recorded: a microsecond
+        # comparison without a saved run reads as a verdict none backs.
         raw = static_file(
             filename,
             root=str(_assets_dir()),

@@ -1596,6 +1596,34 @@ class TestDisassemblyBandsAreOneThread:
         "0x00001008  nop      "
     )
 
+    def test_the_lite_lane_renders_what_the_object_lane_renders(self) -> None:
+        """The ``disasm_lite`` lane must not silently stop being proven.
+
+        ``_disassemble_slice`` prefers ``disasm_lite`` when the handle has
+        it and falls back to the object loop otherwise.  The banded test
+        below proves the rendered TEXT, but through whichever lane the
+        installed capstone exposes: a handle double without the lite arm
+        (or a capstone that drops it) would keep that test green while the
+        shipped lite loop -- the one every real handle takes -- went
+        unproven.  Pin the lane itself: the production handle used here
+        must carry ``disasm_lite``, and its decode must equal the literal
+        oracle the object lane is pinned against.
+        """
+        import recoverage.disasm as disasm
+
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            skip_or_fail_without_capstone(reason)
+        md = disasm.get_capstone_md(64)
+        assert hasattr(md, "disasm_lite"), (
+            "production capstone handle has no disasm_lite: the fallback "
+            "object loop would render unproven by this gate"
+        )
+        data = _pe_image(0x8664, self._CODE64)
+        live = disasm.get_disassembly(
+            0x1000, len(self._CODE64), 0x200, "LITE64", resolved_pair=((0, 0, 0, 0), data)
+        )
+        assert live == self._TEXT64, live
+
     def test_banded_disassembly_equals_the_one_thread_decode(self) -> None:
         import recoverage.disasm as disasm
 

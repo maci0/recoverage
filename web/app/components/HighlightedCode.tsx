@@ -114,9 +114,11 @@ export function HighlightedCode({
   }, [language, plain, text]);
 
   // A search keystroke re-renders the shell, and the panel is a child of it.
-  // `highlight` on a 4,000-line pane is 34.8 ms p50 (highlight.js 11, bun, 11
-  // runs), so re-running it for text that did not change drops frames the
-  // keystroke is painting. The memo key is the text and the highlighter.
+  // Re-running `highlight` on a multi-thousand-line pane for text that did
+  // not change drops frames the keystroke is painting, so the result is
+  // memoized. No millisecond figure is recorded here: a p50 without its
+  // saved runs reads as a verdict none backs. The memo key is the text
+  // and the highlighter.
   //
   // The memo runs BEFORE the empty-pane return below, unconditionally: a
   // hook skipped on one render and called on the next shifts every hook
