@@ -2036,13 +2036,14 @@ def _build_data_raw(
     # the envelope, rather than parsed back into Python: re-encoding them
     # dominated the cold /data build on an 80k-cell target, for identical bytes.
     cells_json: dict[str, str | None] = {}
+    library = _server.library_keys(snap)
     for name, sec in snap.sections.items():
         if section_filter and _server.section_key(name) != wanted:
             # Siblings are omitted (absent key), which is the SPA's lazy-load
             # signal, not an empty grid.
             cells_json[name] = None
         else:
-            cells_json[name] = _server.cells_json(sec.cells, _server.library_keys(snap))
+            cells_json[name] = _server.cells_json(sec.cells, library)
 
     if include_search_index:
         data["search_index"] = _build_search_index(snap)
@@ -2064,7 +2065,7 @@ def _build_data_raw(
     # payload is keyed by every section that has cells to count; the filtered
     # one carries the single section it was asked for.
     data["section_cell_stats"] = {
-        name: _server._painted_bucket_row(sec, _server.library_keys(snap))
+        name: _server._painted_bucket_row(sec, library)
         for name, sec in snap.sections.items()
         if sec.cells and (not section_filter or _server.section_key(name) == wanted)
     }
@@ -2275,6 +2276,7 @@ _MAX_SEARCH_CHARS = _server.MAX_SEARCH_CHARS
 #: rebrew's, so a rebrew change that misses this import fails a test instead of
 #: silently 400-ing a status the DB does hold.
 _FUNCTION_STATUSES: frozenset[str] = COVERAGE_DB_STATUSES
+_FUNCTION_STATUSES_HINT = ", ".join(sorted(_FUNCTION_STATUSES))
 
 # Media types POST /api/targets/<t>/functions accepts for its body.  The
 # endpoint has exactly one body format, so a request declaring anything else
@@ -2286,6 +2288,7 @@ _JSON_SUFFIX = "+json"
 # Representations GET /api/targets/<t>/asm can produce.  Anything else is
 # rejected rather than silently answered with the text form.
 _ASM_FORMATS = frozenset({"text", "json"})
+_ASM_FORMATS_HINT = ", ".join(sorted(_ASM_FORMATS))
 
 
 def _parse_byte_count(raw: str) -> int:
@@ -2400,7 +2403,7 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
             {
                 "error": "invalid status",
                 "detail": f"status {status_filter!r} is not a function status; "
-                f"expected one of {', '.join(sorted(_FUNCTION_STATUSES))}",
+                f"expected one of {_FUNCTION_STATUSES_HINT}",
             },
         )
     search = _server.strip_ascii_whitespace(query_param("search")) or None
@@ -2858,7 +2861,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
             {
                 "error": "invalid format",
                 "detail": f"format {query_param('format')!r} is not supported; "
-                f"expected one of {', '.join(sorted(_ASM_FORMATS))}",
+                f"expected one of {_ASM_FORMATS_HINT}",
             },
         )
 
