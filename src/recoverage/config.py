@@ -321,12 +321,20 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
         # whitespace, ``_`` and every non-ASCII digit that ``int``
         # would otherwise take, and ``int`` itself then refuses any
         # letter past ``f``.  The one spelling ``int`` accepts that
-        # ``isalnum`` does not exclude is a ``0x``/``0X`` prefix (after
-        # any leading zeros), and ``x``/``X`` is never a hex digit, so
-        # refusing its presence closes that hole without a scan.  The
-        # batch-VA path pays this per VA (500 per request), where the
-        # per-character generator measured ~5x the lane.
-        if text and text.isascii() and text.isalnum() and "x" not in text and "X" not in text:
+        # ``isalnum`` does not exclude is a ``0x``/``0X`` prefix at the
+        # very start (no sign or whitespace survives ``isalnum``, and
+        # ``int`` takes the prefix only there -- ``00x1`` and ``1x2``
+        # both fail ``int`` itself), so two character tests at the head
+        # close that hole with the same accepted set the two whole-
+        # string scans did, at no per-character cost on the batch-VA
+        # path (500 VAs per request).  Every other ``x``/``X`` spelling
+        # still falls through to ``int``'s refusal below.
+        if (
+            text
+            and text.isascii()
+            and text.isalnum()
+            and not (text[:1] == "0" and text[1:2] in ("x", "X"))
+        ):
             try:
                 return int(text, 16)
             except ValueError:
@@ -337,13 +345,15 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
     return int(text, base)
 
 
-#: Bounds of the character classes :func:`_carries_control_char` refuses: the
-#: last C0 code point, DEL, and the last C1 code point.  A request header, a
-#: query value and a cookie are latin-1 over the wire, so no carrier can spell
-#: any of them, and a setting that holds one could never be presented.
-_C0_LAST: Final = 0x1F
-_DEL: Final = 0x7F
-_C1_LAST: Final = 0x9F
+#: The character classes :func:`_carries_control_char` refuses: the C0
+#: controls (through the last one, U+001F), DEL, and the C1 controls
+#: (through U+009F).  A request header, a query value and a cookie are
+#: latin-1 over the wire, so no carrier can spell any of them, and a
+#: setting that holds one could never be presented.  Spelled as one
+#: compiled class so the scan runs in C over the whole value instead of
+#: a Python ``ord`` per character; the ranges are code points, so the
+#: class answers exactly the per-character predicate it replaced.
+_CONTROL_CHAR_RE: Final = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 #: The IPv6 scope delimiter.  It is named as a constant of its own because it
 #: is the one character the bind floor cannot judge from the set below: a
@@ -425,7 +435,7 @@ def _carries_control_char(value: str) -> bool:
     One spelling for the three string settings that share the floor, so
     tightening the range is one edit rather than three.
     """
-    return any(ord(ch) <= _C0_LAST or _DEL <= ord(ch) <= _C1_LAST for ch in value)
+    return _CONTROL_CHAR_RE.search(value) is not None
 
 
 #: Characters no carrier can spell faithfully that ``str.isspace`` does not
