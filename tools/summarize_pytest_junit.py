@@ -162,19 +162,25 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
             case_time = _num(case.get("time"))
             if not math.isfinite(case_time) or case_time < 0:
                 malformed = True
-            cases.append((case_time, f"{classname or ''}.{name or ''}"))
-            for _child in case.iter("failure"):
-                failures_elems += 1
-            for _child in case.iter("error"):
-                errors_elems += 1
-            for node in case.iter("skipped"):
-                skipped_elems += 1
-                reason = (node.get("message") or "(no reason)").strip()
-                skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
-                skipped_lines.append(
-                    f"  skipped: {classname or ''}.{name or ''}: "
-                    f"{node.get('message') or '(no reason recorded)'}"
-                )
+            display = f"{classname or ''}.{name or ''}"
+            cases.append((case_time, display))
+            # Result elements are direct children of a testcase in pytest's
+            # JUnit spelling (the shape _num/_count and the fixtures use);
+            # counting them in one direct-children pass replaces three
+            # full-subtree ``iter()`` walks per case, each re-traversing
+            # every descendant the other two already visited.
+            for node in case:
+                if node.tag == "failure":
+                    failures_elems += 1
+                elif node.tag == "error":
+                    errors_elems += 1
+                elif node.tag == "skipped":
+                    skipped_elems += 1
+                    reason = (node.get("message") or "(no reason)").strip()
+                    skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
+                    skipped_lines.append(
+                        f"  skipped: {display}: {node.get('message') or '(no reason recorded)'}"
+                    )
     if nameless:
         return _refusal(path, "a testcase carries no classname or name"), True
     if duplicates:

@@ -1363,57 +1363,35 @@ def _read_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     # tar pass above refuses a name carried twice; this refuses the same
     # collision spelled in the manifest, which is the editable half.
     seen_members: dict[str, str] = {}
-    for entry in entries:
-        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
-            continue
-        folded = _name_key(entry["name"])
-        if folded in seen_members:
-            raise BackupError(
-                f"{path}: manifest names {seen_members[folded]!r} and {entry['name']!r} "
-                "as separate members, but they are one name on a case-insensitive "
-                "filesystem; a recoverage backup names each member once"
-            )
-        seen_members[folded] = entry["name"]
-
-    # An archive's manifest is the COMPLETE member list, not a subset:
-    # a tar member the manifest never names is bytes no digest covers,
-    # and a restore that silently ignores it proves less than it claims.
-    # Refuse rather than verify a subset and restore around the rest.
-    manifest_names = {
-        entry["name"]
-        for entry in entries
-        if isinstance(entry, dict) and isinstance(entry.get("name"), str)
-    }
-    unlisted = sorted(
-        name for name in members if name != MANIFEST_NAME and name not in manifest_names
-    )
-    if unlisted:
-        raise BackupError(
-            f"{path}: member(s) not in {MANIFEST_NAME}: {', '.join(unlisted)}; "
-            "the archive is not a recoverage backup as written"
-        )
-    # A manifest with no coverage document restores to an empty
-    # dashboard; a referenced binary alone is not coverage.
-    if not any(
-        isinstance(entry, dict)
-        and isinstance(entry.get("name"), str)
-        and _is_coverage(entry["name"])
-        for entry in entries
-    ):
-        raise BackupError(
-            f"{path}: manifest names no {COVERAGE_GLOB} document; "
-            "a backup with no coverage document restores to an empty dashboard"
-        )
-
+    manifest_names: set[str] = set()
+    has_coverage = False
     documents: dict[str, bytes] = {}
     try:
         for entry in entries:
+            # A non-text name keeps the original refusal precedence: it
+            # raises "not a safe flat member name" ahead of the
+            # duplicate/fold checks the merged loop folds in.
+            if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+                if isinstance(entry, dict):
+                    raise BackupError(
+                        f"{path}: member name {entry.get('name')!r} is not a safe flat member name"
+                    )
+                raise BackupError(f"{path}: manifest member {entry!r} is not an object")
             name = entry["name"]
+            folded = _name_key(name)
+            if folded in seen_members:
+                raise BackupError(
+                    f"{path}: manifest names {seen_members[folded]!r} and {name!r} "
+                    "as separate members, but they are one name on a case-insensitive "
+                    "filesystem; a recoverage backup names each member once"
+                )
+            seen_members[folded] = name
+            manifest_names.add(name)
+            has_coverage = has_coverage or _is_coverage(name)
             # Names come from the archive's editable manifest. Refuse path
             # components in either platform's spelling before joining the destination.
             if (
-                not isinstance(name, str)
-                or Path(name).name != name
+                Path(name).name != name
                 or PureWindowsPath(name).name != name
                 or name == MANIFEST_NAME
             ):
@@ -1426,6 +1404,26 @@ def _read_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
         raise
     except (KeyError, TypeError) as exc:
         raise BackupError(f"{path} cannot be read: {exc}") from exc
+
+    # An archive's manifest is the COMPLETE member list, not a subset:
+    # a tar member the manifest never names is bytes no digest covers,
+    # and a restore that silently ignores it proves less than it claims.
+    # Refuse rather than verify a subset and restore around the rest.
+    unlisted = sorted(
+        name for name in members if name != MANIFEST_NAME and name not in manifest_names
+    )
+    if unlisted:
+        raise BackupError(
+            f"{path}: member(s) not in {MANIFEST_NAME}: {', '.join(unlisted)}; "
+            "the archive is not a recoverage backup as written"
+        )
+    # A manifest with no coverage document restores to an empty
+    # dashboard; a referenced binary alone is not coverage.
+    if not has_coverage:
+        raise BackupError(
+            f"{path}: manifest names no {COVERAGE_GLOB} document; "
+            "a backup with no coverage document restores to an empty dashboard"
+        )
     return manifest, documents
 
 
@@ -1465,9 +1463,13 @@ def _verify_archive(path: Path) -> tuple[BackupInfo, dict[str, bytes]]:
         if "size" not in entry or "sha256" not in entry:
             raise BackupError(f"{path}: member {name} is missing size or sha256 in the manifest")
         size = entry["size"]
-        digest = _digest(data)
+        # Size first: a length mismatch is decided by one ``len`` and needs no
+        # digest pass over bytes the manifest already misdescribes; hashing
+        # them anyway would pay the full member cost for a refusal one
+        # comparison reaches.
         if not isinstance(size, int) or isinstance(size, bool) or len(data) != size:
             raise BackupError(f"{path}: {name} is {len(data)} bytes, manifest says {size!r}")
+        digest = _digest(data)
         if not isinstance(entry["sha256"], str) or digest != entry["sha256"]:
             raise BackupError(
                 f"{path}: {name} does not match its manifest digest "
