@@ -356,8 +356,17 @@ def test_every_imported_module_exists() -> None:
     assert not unknown, f"imports of modules with no source: {unknown}"
 
 
-@pytest.mark.parametrize("importer", sorted(_sources()))
+# An empty tree parametrizes to zero cases, which pytest reports as a skip
+# rather than a failure: the one-way verdict would read as passed-over
+# nothing on a missing checkout. The sentinel case keeps one failing case
+# in that state, so the refusal lives on the test that was vacuous, not
+# only on its sibling guard.
+_IMPORTERS = sorted(_sources()) or [pytest.param("", id="no-sources")]
+
+
+@pytest.mark.parametrize("importer", _IMPORTERS)
 def test_imports_point_one_way(importer: str) -> None:
+    assert importer, f"no sources under {_APP}; the import gate judged nothing"
     # The importer's own level is frame-constant for this case: hoisted
     # verbatim instead of re-derived per dependency (and again in the
     # message), so the comparisons and the failure text read the same value.

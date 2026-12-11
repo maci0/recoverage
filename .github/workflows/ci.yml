@@ -289,8 +289,12 @@ jobs:
         # one input this pipeline left to the host.
         run: |
           python tools/summarize_pytest_junit.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"
-          status=${PIPESTATUS[0]}
-          tee_status=${PIPESTATUS[1]}
+          # One capture: a second statement reads PIPESTATUS after the first
+          # assignment reset it, so tee_status was always empty and the tee
+          # failure below could never be judged.
+          statuses=("${PIPESTATUS[@]}")
+          status=${statuses[0]}
+          tee_status=${statuses[1]}
           if [ "$status" -ne 0 ]; then
             echo "::warning::suite summary refused its JUnit report; \
             per-test times and skips for this leg are unrecorded"
