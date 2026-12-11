@@ -300,8 +300,9 @@ def _declared_license(dist: Distribution) -> str:
         return ""
     license_id, path = entry
     tail = _after_dist_info(path)
-    recorded = [str(f) for f in dist.files or ()]
-    if not any(_after_dist_info(f) == tail for f in recorded):
+    files = dist.files
+    suffix = f".dist-info/{tail}" if tail else ".dist-info"
+    if files is None or not any(str(f).endswith(suffix) for f in files):
         return ""
     return license_id
 

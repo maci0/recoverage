@@ -636,15 +636,20 @@ def _parse_toml(path: Path, data: bytes, digest: str) -> dict[str, Any]:
     return doc
 
 
-def _check_cell(path: Path, cell: Cell, name: str, size: int) -> None:
-    """Raise ``CoverageTomlError`` when *cell* breaks a per-cell rule."""
-    if (
-        cell.state not in KNOWN_CELL_STATES
-        and cell.state.strip().casefold() not in KNOWN_CELL_STATES
-    ):
+_CELL_STATE_KNOWN = frozenset(KNOWN_CELL_STATES)
+
+
+def _check_cell(path: Path, cell: Cell, name: str, size: int, known: Any = None) -> None:
+    """Raise ``CoverageTomlError`` when *cell* breaks a per-cell rule.
+
+    *known* is the vocabulary set the loop caller already holds; the checks
+    below are the same four, in the same order, the inlined loops raise.
+    """
+    known = _CELL_STATE_KNOWN if known is None else known
+    state = cell.state
+    if state not in known and state.strip().casefold() not in known:
         raise CoverageTomlError(
-            f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
-            f"has unknown state {cell.state!r}"
+            f"{path}: cell {cell.start}..{cell.end} in section {name!r} has unknown state {state!r}"
         )
     if cell.start < 0 or cell.end < cell.start:
         raise CoverageTomlError(
@@ -659,6 +664,102 @@ def _check_cell(path: Path, cell: Cell, name: str, size: int) -> None:
             f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
             f"{name!r} ({size} bytes)"
         )
+
+
+def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
+    """Raise on a bad cell in *cells*; return True when the stored order broke.
+
+    ``_check_cell`` inlined here, so a bad cell raises the same error it
+    raised via the helper; the inline only removes the per-cell call frame
+    over a 40k-cell section, which the helper's own tests already pin.  The
+    rationale for each rule lives beside the caller in ``_check_cells``.
+    Sortedness is judged on the stored order alongside validation, as
+    before: an inversion stops here and the caller re-validates the sorted
+    copy (``_check_sorted_cells``).
+    """
+    known = _CELL_STATE_KNOWN
+    previous_end: int | None = None
+    previous_start: int | None = None
+    previous_pair_end: int | None = None
+    for cell in cells:
+        state = cell.state
+        if state not in known and state.strip().casefold() not in known:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
+                f"has unknown state {state!r}"
+            )
+        if cell.start < 0 or cell.end < cell.start:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
+            )
+        if cell.span < 1:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
+                f"has span {cell.span} < 1"
+            )
+        if size > 0 and cell.end > size:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
+                f"{name!r} ({size} bytes)"
+            )
+        if (
+            previous_start is not None
+            and previous_pair_end is not None
+            and (
+                cell.start < previous_start
+                or (cell.start == previous_start and cell.end < previous_pair_end)
+            )
+        ):
+            return True
+        previous_start = cell.start
+        previous_pair_end = cell.end
+        if cell.start == cell.end:
+            continue
+        if previous_end is not None and cell.start < previous_end:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
+                f"a cell ending at {previous_end}"
+            )
+        previous_end = cell.end if previous_end is None else max(previous_end, cell.end)
+    return False
+
+
+def _check_sorted_cells(path: Path, cells: Any, name: str, size: int) -> None:
+    """Re-validate *cells* sorted and refuse an overlap, as ``_check_cells`` did.
+
+    ``_check_cell`` inlined for the same reason as ``_check_first_cell``.
+    """
+    known = _CELL_STATE_KNOWN
+    previous_end: int | None = None
+    for cell in sorted(cells, key=lambda c: (c.start, c.end)):
+        state = cell.state
+        if state not in known and state.strip().casefold() not in known:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
+                f"has unknown state {state!r}"
+            )
+        if cell.start < 0 or cell.end < cell.start:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
+            )
+        if cell.span < 1:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
+                f"has span {cell.span} < 1"
+            )
+        if size > 0 and cell.end > size:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
+                f"{name!r} ({size} bytes)"
+            )
+        if cell.start == cell.end:
+            continue
+        if previous_end is not None and cell.start < previous_end:
+            raise CoverageTomlError(
+                f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
+                f"a cell ending at {previous_end}"
+            )
+        previous_end = cell.end if previous_end is None else max(previous_end, cell.end)
 
 
 def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
@@ -703,64 +804,25 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
         # section is re-validated from the sorted copy. The prefix before
         # an inversion is sorted by construction, so its overlap verdict
         # matches the sorted pass; per-cell checks are order-independent.
-        previous_end: int | None = None
-        previous_start: int | None = None
-        previous_pair_end: int | None = None
-        unsorted = False
-        for cell in cells:
-            # Rebrew's writer coerces an unknown state to ``unknown``
-            # (``normalize_cell_row``) and never writes one outside the
-            # vocabulary, so a state that names nothing even folded is a
-            # corrupt or hand-edited document.  Serving it would count its
-            # bytes as covered (``Section.covered_bytes`` is
-            # total-minus-``none``) while no legend or bucket names it:
-            # ``_bucket_counts`` folds it into ``other`` for CELL counts,
-            # but ``Section.buckets`` keys it by the raw state, which no
-            # consumer sums.  A case/whitespace spelling of a known state
-            # (``Exact``, ``" exact"`` -- what ``_canonical_cell_state``
-            # folds on write) is served as written: the grid and panel
-            # already fold it for colour, and refusing it would 503 a
-            # document the rest of the package reads.  The writer also
-            # normalizes span to >= 1 (rebrew ``normalize_cell_row``
-            # ``max(span, 1)``); a raw 0/negative span is the one surface
-            # that would disagree with every lattice reader.
-            _check_cell(path, cell, name, size)
-            if (
-                previous_start is not None
-                and previous_pair_end is not None
-                and (
-                    cell.start < previous_start
-                    or (cell.start == previous_start and cell.end < previous_pair_end)
-                )
-            ):
-                unsorted = True
-                break
-            previous_start = cell.start
-            previous_pair_end = cell.end
-            if cell.start == cell.end:
-                # Zero-length: covers no bytes, so it overlaps nothing and
-                # must not move the watermark either -- a 7..7 cell inside
-                # 0..10 read as overlapping a range it spans no byte of.
-                continue
-            if previous_end is not None and cell.start < previous_end:
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
-                    f"a cell ending at {previous_end}"
-                )
-            previous_end = cell.end if previous_end is None else max(previous_end, cell.end)
-        if not unsorted:
+        # Rebrew's writer coerces an unknown state to ``unknown``
+        # (``normalize_cell_row``) and never writes one outside the
+        # vocabulary, so a state that names nothing even folded is a
+        # corrupt or hand-edited document.  Serving it would count its
+        # bytes as covered (``Section.covered_bytes`` is
+        # total-minus-``none``) while no legend or bucket names it:
+        # ``_bucket_counts`` folds it into ``other`` for CELL counts,
+        # but ``Section.buckets`` keys it by the raw state, which no
+        # consumer sums.  A case/whitespace spelling of a known state
+        # (``Exact``, ``" exact"`` -- what ``_canonical_cell_state``
+        # folds on write) is served as written: the grid and panel
+        # already fold it for colour, and refusing it would 503 a
+        # document the rest of the package reads.  The writer also
+        # normalizes span to >= 1 (rebrew ``normalize_cell_row``
+        # ``max(span, 1)``); a raw 0/negative span is the one surface
+        # that would disagree with every lattice reader.
+        if not _check_first_cell(path, cells, name, size):
             continue
-        previous_end = None
-        for cell in sorted(cells, key=lambda c: (c.start, c.end)):
-            _check_cell(path, cell, name, size)
-            if cell.start == cell.end:
-                continue
-            if previous_end is not None and cell.start < previous_end:
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
-                    f"a cell ending at {previous_end}"
-                )
-            previous_end = cell.end if previous_end is None else max(previous_end, cell.end)
+        _check_sorted_cells(path, cells, name, size)
     return snapshot
 
 

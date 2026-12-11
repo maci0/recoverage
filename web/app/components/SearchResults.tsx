@@ -97,12 +97,14 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
           role="listbox"
           aria-label="Search matches"
         >
-          {results.map((result, index) => (
+          {results.map((result, index) => {
+            const isActive = index === activeIndex;
+            return (
             <div
               key={`${result.name}-${result.va}`}
               id={optionId(index)}
               role="option"
-              aria-selected={index === activeIndex}
+              aria-selected={isActive}
               className={cn(
                 // The active row wears the FIELD's focus ring, not a fill. The
                 // option is never focused, so the ring the reader can see on the
@@ -112,9 +114,9 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
                 // keeps it inside the list's own padding, so no row shifts when
                 // the arrow moves.
                 "search-result flex min-h-8 w-full cursor-pointer items-baseline gap-2 rounded-chip px-2 py-1.5 text-start font-mono text-micro text-text",
-                index === activeIndex && "is-active",
+                isActive && "is-active",
               )}
-              data-active={index === activeIndex ? "" : undefined}
+              data-active={isActive ? "" : undefined}
               // Keep combobox focus until the click selects this row. Moving
               // focus to a non-focusable option blurs the field and removes
               // the list before its click handler can run.
@@ -161,7 +163,8 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
                 </span>
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
       {hidden > 0 ? (

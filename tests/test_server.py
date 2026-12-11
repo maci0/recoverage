@@ -7887,7 +7887,7 @@ class TestSpaSearchIsACombobox:
         results = _web("components/SearchResults.tsx")
         assert 'role="listbox"' in results
         assert 'role="option"' in results
-        assert "aria-selected={index === activeIndex}" in results
+        assert "aria-selected={isActive}" in results
         assert "id={optionId(index)}" in results
 
     def test_the_option_ids_cannot_drift_apart(self) -> None:
