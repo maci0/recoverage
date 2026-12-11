@@ -92,8 +92,8 @@ from conftest import (
     HAS_DB,
     WSGI_PEER,
     decode_body,
-    get_first_target,
     path_the_filesystem_holds,
+    require_target,
     security_policy,
     skip_or_fail_without_capstone,
     wsgi_request,
@@ -175,6 +175,81 @@ def _fuzz_int_env(name: str, default: int) -> int:
 
 RUN_SEED = _fuzz_int_env("RECOVERAGE_FUZZ_SEED", 20260927)
 FUZZ_ITERATIONS = _fuzz_int_env("RECOVERAGE_FUZZ_ITERATIONS", 400)
+
+
+#: Whether this run is a gate run: ``make test`` / ``make test-one`` and the
+#: CI test job set the ``RECOVERAGE_REQUIRE_*`` knobs, and a skipped campaign
+#: under one of them is a verdict nobody rendered — every assertion behind
+#: the skip went unrun while the suite stayed green.  The bun/capstone/node/
+#: contract proofs refuse by name in exactly that env
+#: (``conftest.skip_or_fail_without_*``); the shared-document fuzz classes
+#: below gate on :data:`conftest.HAS_DB` by construction, so their refusal
+#: is the collection hook further down instead of a second hand-written arm
+#: per class.  Reading any one knob is enough: the Makefile and ci.yml set
+#: all four together, and a run that sets one has declared itself a gate.
+_GATE_ENV = any(
+    os.environ.get(name) == "1"
+    for name in (
+        "RECOVERAGE_REQUIRE_BUN",
+        "RECOVERAGE_REQUIRE_CAPSTONE",
+        "RECOVERAGE_REQUIRE_NODE",
+        "RECOVERAGE_REQUIRE_CONTRACT",
+    )
+)
+
+
+#: The fuzz classes that read the shared synthetic documents (and so stay
+#: gated on ``HAS_DB``).  Named rather than marked: a custom ``skipif_db``
+#: mark would need registration before this module imports, and an
+#: unregistered mark warns at collection — which ``filterwarnings =
+#: ["error"]`` turns into an error on every run.  Membership is by class
+#: name, checked in :func:`pytest_collection_modifyitems`; a class that
+#: joins the gated set joins this tuple in the same change.
+_SHARED_DB_CLASSES = frozenset(
+    {
+        "TestBatchLookupBody",
+        "TestBatchBodyNesting",
+        "TestBatchContentType",
+        "TestListQuery",
+        "TestDataQuery",
+        "TestSliceEndpoints",
+        "TestTargetSegment",
+        "TestPotatoQuery",
+        "TestChunkedBodyFraming",
+        "TestConditionalRequestComparison",
+    }
+)
+
+
+def pytest_collection_modifyitems(items: list[Any]) -> None:
+    """Refuse, do not skip, the shared-document campaigns on a gate run.
+
+    The classes still gated on ``HAS_DB`` need the synthetic documents the
+    conftest autouse fixture points ``RECOVERAGE_SNAPSHOTS`` at, and that
+    fixture only does so outside a real project — by design, since a gated
+    test must never read the live project's data.  Inside a real project
+    (``HAS_DB`` false) a plain ``make test`` therefore skipped them, which
+    is correct for a local run.  Under a gate env it is not: the run that
+    exists to render verdicts reported green over surfaces it never
+    exercised, the same silent-pass shape ``test_perf`` refuses for its
+    cold herds.  An item in one of those classes with no documents fails
+    here with the class named, so the refusal says which campaign did
+    not run instead of dissolving into a skip count.
+    """
+    if HAS_DB or not _GATE_ENV:
+        return
+    for item in items:
+        cls = getattr(item, "cls", None)
+        if cls is not None and cls.__name__ in _SHARED_DB_CLASSES:
+            item.add_marker(
+                pytest.mark.fail(
+                    reason=(
+                        "no coverage documents (HAS_DB false inside a real "
+                        "project) on a gate run: the campaign would be "
+                        "skipped, not run — rerun outside a real project"
+                    )
+                )
+            )
 
 
 def campaign_seed(label: str) -> int:
@@ -468,8 +543,16 @@ def _pct(value: str) -> str:
 
 
 def _batch_path() -> str:
-    """The batch function-lookup URL, which every /functions campaign fuzzes."""
-    return f"/api/targets/{_pct(get_first_target())}/functions"
+    """The batch function-lookup URL, which every /functions campaign fuzzes.
+
+    The target comes from :func:`conftest.require_target`, not the
+    empty-on-absent ``get_first_target``: an unresolved target spells the
+    path ``/api/targets//functions``, every round then answers the same
+    404 envelope, and the campaigns' 200-contract arms (requested VAs
+    only, answered detail shape) never run — a green run over a workload
+    that never reached the compared work.  Refusing names that instead.
+    """
+    return f"/api/targets/{_pct(require_target())}/functions"
 
 
 # ── surfaces ────────────────────────────────────────────────────────
@@ -973,7 +1056,7 @@ class TestDataQuery:
     """
 
     def test_query_never_crashes(self) -> None:
-        path = f"/api/targets/{_pct(get_first_target())}/data"
+        path = f"/api/targets/{_pct(require_target())}/data"
 
         def check(data: bytes) -> None:
             query = data.decode("latin-1")
@@ -1022,7 +1105,7 @@ class TestSliceEndpoints:
     both feed a VA through rebrew's parse_va_candidates."""
 
     def test_asm_query_never_crashes(self) -> None:
-        path = f"/api/targets/{_pct(get_first_target())}/asm"
+        path = f"/api/targets/{_pct(require_target())}/asm"
 
         def check(data: bytes) -> None:
             status, headers, body = wsgi_request("GET", f"{path}?{data.decode('latin-1')}")
@@ -1043,7 +1126,7 @@ class TestSliceEndpoints:
         _fuzz(SLICE_SEEDS, check, label="TestSliceEndpoints.test_asm_query_never_crashes")
 
     def test_bytes_query_never_crashes(self) -> None:
-        path = f"/api/targets/{_pct(get_first_target())}/sections/.text/bytes"
+        path = f"/api/targets/{_pct(require_target())}/sections/.text/bytes"
 
         def check(data: bytes) -> None:
             status, headers, body = wsgi_request("GET", f"{path}?{data.decode('latin-1')}")
@@ -1064,7 +1147,7 @@ class TestSliceEndpoints:
 
     def test_section_path_never_crashes(self) -> None:
         """The <section> path segment is attacker-controlled and reaches SQL."""
-        target = _pct(get_first_target())
+        target = _pct(require_target())
         sections = [
             ".text",
             ".data",
@@ -3586,7 +3669,7 @@ class TestChunkedBodyFraming:
         stream = _FramedStream(framed)
         status, headers, body = wsgi_request(
             "POST",
-            self.PATH.format(get_first_target()),
+            self.PATH.format(require_target()),
             {"Transfer-Encoding": "chunked", "Content-Type": "application/json"},
             body=b"",
             wsgi_input=stream,
@@ -3596,7 +3679,7 @@ class TestChunkedBodyFraming:
 
     def test_framing_never_crashes_and_never_overruns(self) -> None:
         def check(data: bytes) -> None:
-            path = self.PATH.format(get_first_target())
+            path = self.PATH.format(require_target())
             status, headers, body, stream = self._post(data)
             code = int(status.split()[0])
             assert code < 500, f"{path}: handler crashed with {status}: {body[:200]!r}"
@@ -3700,7 +3783,7 @@ class TestChunkedBodyFraming:
         assert status.startswith("200"), f"{status}: {body[:200]!r}"
         assert not stream.overshoot, "the reader ran past a complete framing"
 
-        path = self.PATH.format(get_first_target())
+        path = self.PATH.format(require_target())
         plain_status, plain_headers, plain_body = wsgi_request(
             "POST",
             path,
@@ -3790,7 +3873,7 @@ class TestConditionalRequestComparison:
         return etag
 
     def test_a_304_means_the_header_named_the_served_etag(self) -> None:
-        path = self.PATH.format(get_first_target())
+        path = self.PATH.format(require_target())
         etag = self._served_etag(path)
 
         def check(data: bytes) -> None:
@@ -3823,7 +3906,7 @@ class TestConditionalRequestComparison:
     def test_the_accepted_spellings_revalidate(self) -> None:
         """The spellings the campaign mutates around, one request each: a
         mutation campaign cannot say the accepted forms still work."""
-        path = self.PATH.format(get_first_target())
+        path = self.PATH.format(require_target())
         etag = self._served_etag(path)
         for raw in (
             "*",
@@ -3842,7 +3925,7 @@ class TestConditionalRequestComparison:
         that CONTAINS it: a comparison that widened to a substring test, a
         prefix test or a length-blind weak match is invisible above and is the
         whole failure mode here."""
-        path = self.PATH.format(get_first_target())
+        path = self.PATH.format(require_target())
         etag = self._served_etag(path)
         for raw in (
             # An ETag carries its own quotes, so these candidates CONTAIN
@@ -4469,7 +4552,11 @@ def _expected_va_row(value: str) -> tuple[str, int] | None:
     return None
 
 
-@pytest.mark.skipif(not HAS_DB, reason="No coverage document")
+# Not gated on HAS_DB: the autouse ``_document`` fixture below builds its
+# own one-target document under ``tmp_path`` and points
+# ``RECOVERAGE_SNAPSHOTS`` at it, so the campaign never reads the shared
+# synthetic documents.  Gating it skipped a self-sufficient verdict
+# wherever the shared set was absent.
 class TestFunctionVaSegment:
     """``GET /api/targets/<t>/functions/<va>`` — the only route whose PATH is
     the thing it looks up.  Fuzzed here over the segment itself, not over the
@@ -4848,7 +4935,10 @@ _CONFIG_TOKENS = (
 )
 
 
-@pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
+# Not gated on HAS_DB: the ``project`` fixture below writes its own
+# synthetic coverage under ``tmp_path`` (via ``build_synthetic_coverage``),
+# so the campaign never reads the shared documents.  Gating it skipped
+# a self-sufficient verdict wherever the shared set was absent.
 class TestProjectConfigDocument:
     """``rebrew-project.toml`` is the other untrusted document this package reads.
 
