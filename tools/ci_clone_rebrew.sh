@@ -83,10 +83,22 @@ LOCK_DIR="${dest_dir}/.rebrew-clone-$(basename -- "${dest}").lock"
 while ! mkdir -- "${LOCK_DIR}" 2>/dev/null; do
   lock_pid="$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)"
   if [ -n "${lock_pid}" ] && ! kill -0 "${lock_pid}" 2>/dev/null; then
-    # Dead holder: remove its lock only if it is still that holder's, then
-    # retry mkdir -- two waiters racing the steal still serialize on mkdir.
-    if [ "$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)" = "${lock_pid}" ]; then
-      rm -rf -- "${LOCK_DIR}"
+    # Dead holder: claim its lock by renaming it aside, never by
+    # verify-then-rm. The pid re-read before `rm -rf` was a check-then-act
+    # two waiters could both pass: both saw the dead pid, one removed the
+    # lock and took a fresh one, and the other's delayed `rm -rf` then
+    # deleted that LIVE lock, so both proceeded into the clone below.
+    # A rename is atomic: exactly one waiter claims the directory, and it
+    # re-checks the pid inside the claimed copy before deleting anything.
+    # A mismatch means the directory was already replaced under us -- put
+    # it back where it was rather than deleting a live holder's lock.
+    dead_claim="${LOCK_DIR}.dead.$$"
+    if mv -- "${LOCK_DIR}" "${dead_claim}" 2>/dev/null; then
+      if [ "$(cat -- "${dead_claim}/pid" 2>/dev/null || true)" = "${lock_pid}" ]; then
+        rm -rf -- "${dead_claim}"
+      else
+        mv -- "${dead_claim}" "${LOCK_DIR}" 2>/dev/null || rm -rf -- "${dead_claim}"
+      fi
     fi
     continue
   fi

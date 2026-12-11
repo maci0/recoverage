@@ -96,10 +96,20 @@ def _project_lock(root: Path) -> Generator[None]:
                     # A fresh lockfile carries no first byte yet, which
                     # ``msvcrt.locking`` refuses; write it and lock the same
                     # byte, so the file's length never changes the result.
+                    # The retry can still lose to a racer that seeded the
+                    # byte and locked it between our first refusal and our
+                    # write, so a busy refusal there is the same busy
+                    # refusal, not a raw OSError escaping the lock: callers
+                    # chain on RegenBusyError for the 429/exit contract.
                     handle.write(_LOCK_BYTE)
                     handle.flush()
                     handle.seek(0)
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+                    try:
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+                    except OSError as retry_exc:
+                        raise RegenBusyError(
+                            f"another recoverage regen is running for {root}; wait for it to finish"
+                        ) from retry_exc
                 else:
                     raise RegenBusyError(
                         f"another recoverage regen is running for {root}; wait for it to finish"

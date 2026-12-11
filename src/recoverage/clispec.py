@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 lazy from typing import Any
 
 lazy from recoverage import __version__
@@ -43,7 +44,13 @@ def _command(
     }
     if collection:
         spec["cardinality"] = "bounded"
-        spec["output_fields"] = _ITEMS
+        # A fresh copy per command, not the shared list: ``_COMMANDS`` is
+        # built once at import and ``build_schema`` deep-copies it, but a
+        # deepcopy preserves intra-graph aliasing, so every collection
+        # command in one document would share this one list object and a
+        # caller mutating one command's fields would rewrite its siblings
+        # in the same returned document.
+        spec["output_fields"] = copy.deepcopy(_ITEMS)
     else:
         spec["cardinality"] = "single"
         spec["stdout_schema"] = {}
@@ -149,8 +156,6 @@ def build_schema(path: str | None = None) -> dict[str, Any]:
     every later call in the process -- under the threaded server that is one
     request's output corrupting another's.
     """
-    import copy
-
     if path:
         # Filter before copying: deepcopying every command to keep one of
         # them paid for sixteen commands' worth of fresh dicts per lookup.
