@@ -95,6 +95,15 @@ def main() -> int:
             return
         visited.add(name)
         for key, val in load(PRESET_DIR / name).items():
+            if key not in {"extends", "plugins", "categories", "rules", "overrides"}:
+                print(
+                    f"error: preset {name} carries unhandled key {key!r}; "
+                    "the flattener would drop it silently and publish a "
+                    "weaker preset than the bump installed. Teach this "
+                    "script the key, or record why it decides nothing.",
+                    file=sys.stderr,
+                )
+                raise SystemExit(1)
             if key == "extends":
                 for child in val:
                     walk(child)

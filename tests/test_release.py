@@ -739,11 +739,7 @@ def _removal_tokens(changelog: str) -> frozenset[str]:
     (13 KB at the last count) for each gone name, compiling a fresh pattern
     per name besides. A `\\w+` token IS that lookbehind/lookahead pair --
     `FOO` inside `xFOO` or `FOO2` belongs to a longer token, never to `FOO`
-    alone -- so set membership answers the same question in O(1). (On
-    200 absent names against the current changelog's removal prose the
-    token set measured ~200x the per-name pattern scans; the exact
-    ratio moves with name count and prose size, so no single figure is
-    carried here.)
+    alone -- so set membership answers the same question in O(1).
     """
     recorded = "\n".join(m[0] for m in _REMOVAL_GROUP_RE.finditer(changelog))
     return frozenset(_WORD_RE.findall(recorded))
