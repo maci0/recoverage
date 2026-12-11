@@ -725,6 +725,19 @@ export function App() {
     () => Object.values(coverage.sections).some((row) => Number.isFinite(row.va)),
     [coverage.sections],
   );
+  // The section rows as [name, va, size] triples, spelled once per sections
+  // object: `jumpToAddress` (per jump/Enter) and `sectionOfAddress` (per
+  // search-result row, hence per keystroke) both walked
+  // `Object.entries(coverage.sections)` and re-read `va`/`size` off the row
+  // on every call. The finite guards stay at the readers below, verbatim;
+  // the table only hoists the enumeration and the field reads.
+  const sectionRanges = useMemo(
+    () =>
+      Object.entries(coverage.sections).map(
+        ([name, row]) => [name, row.va, row.size, row] as const,
+      ),
+    [coverage.sections],
+  );
   const jumpToAddress = useCallback(
     (address: number) => {
       // Every section is a candidate: an asm operand, a parent-function link or
@@ -733,7 +746,7 @@ export function App() {
       // which every /data payload carries, so a sibling whose cells are not
       // loaded yet is a request, not a dead end.
       let unloaded: string | null = null;
-      for (const [name, row] of Object.entries(coverage.sections)) {
+      for (const [name, va, size, row] of sectionRanges) {
         // A section with no VA has no base to claim an address against:
         // ``?? 0`` filed it at VA 0, so a jump to a small address landed
         // in a section that carries no cells at that address while the
@@ -750,15 +763,15 @@ export function App() {
           flash(MSG.JUMP_NO_BLOCK(hex(address, 8)));
           return;
         }
-        if (row.va === null || row.va === undefined || !Number.isFinite(row.va)) {
+        if (va === null || va === undefined || !Number.isFinite(va)) {
           continue;
         }
-        const offset = address - row.va;
+        const offset = address - va;
         // ``size`` needs the finite guard ``va`` already has: a document
         // size past the double range (``10**400`` spelled digit for digit)
         // arrives as ``Infinity``, and ``offset < Infinity`` holds for
         // every address, so the first such row claimed every jump.
-        if (offset < 0 || offset >= (Number.isFinite(row.size) ? row.size : 0)) {
+        if (offset < 0 || offset >= (Number.isFinite(size) ? size : 0)) {
           continue;
         }
         if (row.cells === undefined) {
@@ -788,7 +801,7 @@ export function App() {
       deferredJump.current = null;
       flash(MSG.JUMP_NO_BLOCK(hex(address, 8)));
     },
-    [coverage, flash, hasFiniteVaSection],
+    [coverage, flash, hasFiniteVaSection, sectionRanges],
   );
 
   // A deferred jump is a bare address, so it only means anything for the target
@@ -908,24 +921,24 @@ export function App() {
       if (!Number.isFinite(va) || !hasFiniteVaSection) {
         return null;
       }
-      for (const [name, row] of Object.entries(coverage.sections)) {
+      for (const [name, base, size] of sectionRanges) {
         // Same rule ``jumpToAddress`` holds: a VA-less (or NaN-VA) section
         // holds no address -- ``?? 0`` filed it at VA 0, so a hit at a small
         // address was labelled with that section while the section holding
         // it was skipped once ``base + size`` rounded in a double. The
         // offset test needs no sum that can overflow a double, and NaN on
         // either side claims nothing rather than falling through.
-        if (row.va === null || row.va === undefined || !Number.isFinite(row.va)) {
+        if (base === null || base === undefined || !Number.isFinite(base)) {
           continue;
         }
-        const offset = va - row.va;
-        if (offset >= 0 && offset < (Number.isFinite(row.size) ? row.size : 0)) {
+        const offset = va - base;
+        if (offset >= 0 && offset < (Number.isFinite(size) ? size : 0)) {
           return name;
         }
       }
       return null;
     },
-    [coverage.sections, hasFiniteVaSection],
+    [hasFiniteVaSection, sectionRanges],
   );
 
   const searchResults = useMemo(
