@@ -505,7 +505,7 @@ def _disassemble_slice(
     it loaded beside the stamp it keyed on, and a rebuild racing between the
     two can no longer file new bytes under the old key (or vice versa).
     """
-    if file_offset < 0 or size < 0 or va < 0 or va + size > 2**64:
+    if file_offset < 0 or size < 0 or va < 0 or va >= 2**64 or va + size > 2**64:
         # A negative offset or length is a negative-index slice, and a negative
         # index counts back from the END of the buffer: `data[-10:-5]` is five
         # bytes near the tail of the binary, so a hand-edited document carrying
@@ -529,7 +529,11 @@ def _disassemble_slice(
         # outside the window the caller asked for, in the one shape that
         # passes the length check below. No real image names a VA at or
         # past 2**64 (rebrew's VA_MAX is its ceiling), so the whole slice
-        # must fit under it, not merely start under it.
+        # must fit under it, not merely start under it. The start itself is
+        # bounded separately because ``va + size`` alone lets ``va == 2**64``
+        # through at ``size == 0``, where capstone still takes that start as
+        # a ``uint64_t`` (wrapping it to 0) and the empty decode renders as a
+        # truthy "(no instructions)" under an address no image names.
         return ""
 
     code_bytes = target_data[file_offset : file_offset + size]

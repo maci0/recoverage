@@ -716,7 +716,7 @@ class TestSnapshotIndex:
             for fn in snapshot.functions:
                 assert table[id(fn)][0] == _server.fold_text(fn.name)
             for gl in snapshot.globals:
-                assert va_table[id(gl)][0] == _server.fold_text(f"0x{gl.va:08x}")
+                assert va_table[id(gl)][0] == _server.fold_text(_server.hex_addr(gl.va, 8))
 
 
 class TestBatchLookup:
@@ -1609,6 +1609,24 @@ class TestDisassemblyBandsAreOneThread:
             "a wrong-width band compared equal to the one-thread literal; "
             "the banded test cannot catch a misfiled width key"
         )
+
+    def test_a_zero_length_slice_at_the_top_of_the_address_space_is_refused(self) -> None:
+        """``va == 2**64`` with ``size == 0`` still hands capstone that VA.
+
+        ``va + size > 2**64`` alone admits it (the sum is exactly 2**64), so
+        the empty decode rendered a truthy "(no instructions)" for a start
+        address already past the uint64 the decoder takes -- the same wrap
+        the ``va + size`` arm refuses at ``size >= 1``, at the one length
+        that arm cannot see.  ``va + size == 2**64`` stays the last legal
+        slice, at a start strictly below the top.
+        """
+        from recoverage import disasm
+
+        data = b"\x90" * 4
+        assert disasm._disassemble_slice(2**64, 0, 0, data) == ""
+        assert disasm._disassemble_slice(2**64, 1, 0, data) == ""
+        assert disasm._disassemble_slice(2**64 - 1, 1, 0, data) != ""
+        assert disasm._disassemble_slice(2**64 - 1, 2, 0, data) == ""
 
 
 class TestRefusalWriteIsBounded:
