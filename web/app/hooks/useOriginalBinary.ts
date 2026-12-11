@@ -66,19 +66,32 @@ export function useOriginalBinary(
     setBuffer(null);
     setFailed(false);
     setLoading(true);
-    void fetchArrayBufferSafe(path, control.signal).then((result) => {
-      if (control.signal.aborted) {
-        return;
-      }
-      setLoading(false);
-      if (result === null) {
-        setFailed(true);
-        return;
-      }
-      loaded.current = { path, token: reloadToken };
-      setFailed(false);
-      setBuffer(result);
-    });
+    void fetchArrayBufferSafe(path, control.signal)
+      .then((result) => {
+        if (control.signal.aborted) {
+          return;
+        }
+        setLoading(false);
+        if (result === null) {
+          setFailed(true);
+          return;
+        }
+        loaded.current = { path, token: reloadToken };
+        setFailed(false);
+        setBuffer(result);
+      })
+      // `fetchArrayBufferSafe` re-throws an abort (its non-abort arm settles
+      // `null`, so a missing binary is never a rejection), and the cleanup
+      // below aborts every superseded download on each keystroke-driven
+      // deselect / target switch / rebuild — a `.then`-only chain let each
+      // of those land as an unhandled rejection. The cleanup has already
+      // settled `loading`, and by construction the only rejection reaching
+      // here is that abort (`signal.aborted` true), so there is nothing to
+      // report: swallowing it is what keeps a routine supersede out of the
+      // console as an error nobody acted on.
+      .catch(() => {
+        /* superseded by the cleanup's abort; `loading` already settled there */
+      });
     // Aborting, not just ignoring the answer: this is the largest response the
     // page asks for (a built PE of several megabytes), and without the abort
     // every deselect, target switch and rebuild left the previous download
