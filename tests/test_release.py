@@ -8,6 +8,7 @@ the reverse), and a raised dependency floor nobody wrote down.
 from __future__ import annotations
 
 import ast
+import collections
 import functools
 import json
 import os
@@ -74,6 +75,14 @@ _CANONICAL_GROUPS = (
     "Removed",
     "Security",
 )
+# O(1) rank/membership lookup for `_groups_are_canonical` and the Unreleased
+# gates: `tuple.index`/`in` scan all seven names per heading per section.
+_CANONICAL_RANK = {name: rank for rank, name in enumerate(_CANONICAL_GROUPS)}
+_GROUP_HEADING_RE = re.compile(r"^### (.+)$", re.MULTILINE)
+_REMOVAL_GROUP_RE = re.compile(
+    r"^### (?:Removed|Breaking)\s*$.*?(?=^### |\Z)", re.DOTALL | re.MULTILINE
+)
+_UPGRADE_HEADING_RE = re.compile(r"^## \[([^\]]+)\]$", re.MULTILINE)
 
 
 @functools.cache
@@ -182,12 +191,12 @@ def _groups_are_canonical(body: str) -> bool:
     A repeated heading splits one group in two, and a reader's tool, and the
     `Breaking` marker a release is gated on, only see the first one.
     """
-    headings = re.findall(r"^### (.+)$", body, re.MULTILINE)
-    if any(h not in _CANONICAL_GROUPS for h in headings):
+    headings = _GROUP_HEADING_RE.findall(body)
+    if any(h not in _CANONICAL_RANK for h in headings):
         return False
     if len(headings) != len(set(headings)):
         return False
-    return headings == sorted(headings, key=_CANONICAL_GROUPS.index)
+    return headings == sorted(headings, key=_CANONICAL_RANK.__getitem__)
 
 
 class TestChangelogTracksVersion:
@@ -436,18 +445,10 @@ class TestDeclaredFloorsAreRecorded:
         A release moves every entry into the shipped section, so an empty
         Unreleased block is the steady state, not a missing group.
         """
-        unreleased = _changelog().split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
-        headings = re.findall(r"^### (.+)$", unreleased, re.MULTILINE)
+        unreleased = _unreleased()
+        headings = _GROUP_HEADING_RE.findall(unreleased)
         for heading in headings:
-            assert heading in {
-                "Added",
-                "Breaking",
-                "Changed",
-                "Deprecated",
-                "Fixed",
-                "Removed",
-                "Security",
-            }
+            assert heading in _CANONICAL_RANK
 
     def test_unreleased_groups_appear_once_and_in_canonical_order(self) -> None:
         """One heading per group, in impact order.
@@ -457,11 +458,11 @@ class TestDeclaredFloorsAreRecorded:
         shipped Unreleased section carried two `### Changed` blocks, the
         second holding the asset-ETag and palette notes.
         """
-        unreleased = _changelog().split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
-        headings = re.findall(r"^### (.+)$", unreleased, re.MULTILINE)
-        duplicates = sorted({h for h in headings if headings.count(h) > 1})
+        unreleased = _unreleased()
+        headings = _GROUP_HEADING_RE.findall(unreleased)
+        duplicates = sorted(h for h, n in collections.Counter(headings).items() if n > 1)
         assert duplicates == [], f"repeated changelog group(s): {duplicates}"
-        assert headings == sorted(headings, key=_CANONICAL_GROUPS.index)
+        assert headings == sorted(headings, key=_CANONICAL_RANK.__getitem__)
 
 
 class TestShippedSectionsUseCanonicalGroups:
@@ -494,8 +495,14 @@ def _upgrade_guide() -> str:
     return (_MANIFEST.parent / "docs" / "UPGRADING.md").read_text(encoding="utf-8")
 
 
+@functools.cache
 def _unreleased() -> str:
-    """The `[Unreleased]` block, without the next section heading."""
+    """The `[Unreleased]` block, without the next section heading.
+
+    Cached on `_changelog`'s result: three gates re-split the 261 KB file for
+    the same 4.6 KB block. No test monkeypatches `_changelog`, so the cache
+    cannot stale within a run (the file is read once at import of the suite).
+    """
     return _changelog().split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
 
 
@@ -562,7 +569,7 @@ def _upgrade_guide_sections() -> list[str]:
     upgrading`) are not bracketed and so are not one: matching them here would
     let a heading that names no release satisfy the gate.
     """
-    return re.findall(r"^## \[([^\]]+)\]$", _upgrade_guide(), re.MULTILINE)
+    return _UPGRADE_HEADING_RE.findall(_upgrade_guide())
 
 
 @functools.cache
@@ -665,8 +672,7 @@ def _removal_groups(changelog: str) -> str:
     4.1.0 then removed `PANEL_HDR_PNG`, `SCANLINE_PNG` and `TOPBAR_SVG` under
     the same heading's long shadow, with nothing naming them.
     """
-    pattern = r"^### (?:Removed|Breaking)\s*$.*?(?=^### |\Z)"
-    return "\n".join(m[0] for m in re.finditer(pattern, changelog, re.DOTALL | re.MULTILINE))
+    return "\n".join(m[0] for m in _REMOVAL_GROUP_RE.finditer(changelog))
 
 
 def _names_a_removal(entry: str, recorded: str) -> bool:
@@ -693,10 +699,12 @@ def _unrecorded_removals(baseline: frozenset[str] | set[str], changelog: str) ->
     pending block, so a release that has already recorded its removals keeps
     passing afterwards without the baseline being rewritten under it.
     """
+    gone = baseline - _defined_public_surface()
+    if not gone:
+        return []
     recorded = _removal_groups(changelog)
     if not recorded:
-        return sorted(baseline - _defined_public_surface())
-    gone = baseline - _defined_public_surface()
+        return sorted(gone)
     return sorted(name for name in gone if not _names_a_removal(name, recorded))
 
 
