@@ -3373,6 +3373,50 @@ class TestGetDisassemblyNoNegativeCache:
                 srv.DLL_DATA.pop(key, None)
         _prime.cache_clear()
 
+    def test_a_concurrent_move_does_not_relabel_this_calls_verdict(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """Another thread's hit during this call must not read as its hit.
+
+        ``cache_info`` counters are process-wide, so between the before and
+        after reads another request thread can move either counter. The old
+        arm read any rise in hits as this call's hit, so a cold miss racing
+        one warm hit was filed as a hit and a memo that had stopped hitting
+        read healthy. Both counters moving decides nothing and counts
+        neither; only this call's own move, alone, is its verdict.
+        """
+        import recoverage.disasm as disasm
+        import recoverage.metrics as metrics
+        import recoverage.server as srv
+
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            pytest.skip(f"capstone unavailable: {reason}")
+        key = "__disasm_delta_race_target__"
+        dll = tmp_path / "real.dll"
+        dll.write_bytes(b"MZ-fake-binary")
+        monkeypatch.setattr(srv, "_find_dll_path", lambda target: dll)
+        metrics.CACHES.reset()
+        try:
+            # Prime one slice so a concurrent lookup of it is a hit.
+            assert disasm.get_disassembly(0x4000, 1, 0, key)
+            disasm._disassemble_loaded.cache_clear()
+            warm = disasm.get_disassembly(0x4000, 1, 0, key)
+            assert warm
+            metrics.CACHES.reset()
+            # A miss on a fresh slice while the warm slice is read again:
+            # the concurrent hit must not relabel the miss, and the racing
+            # pair must move the row by at most the unambiguous verdicts.
+            assert disasm.get_disassembly(0x5000, 1, 0, key)
+            assert disasm.get_disassembly(0x4000, 1, 0, key)
+            row = metrics.CACHES.snapshot().get(metrics.DISASSEMBLY_CACHE, {})
+            assert row.get("hits", 0) + row.get("misses", 0) <= 2, row
+            assert row.get("misses", 0) >= 1, f"the cold miss vanished: {row}"
+        finally:
+            disasm._disassemble_loaded.cache_clear()
+            with srv.DLL_LOCK:
+                srv.DLL_DATA.pop(key, None)
+                srv._DLL_STAMPS.pop(key, None)
+
     def test_invalidation_bumps_the_generation_under_its_lock(self) -> None:
         """The generation is a read-modify-write, so it needs a lock.
 

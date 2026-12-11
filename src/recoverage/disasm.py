@@ -345,11 +345,18 @@ def get_disassembly(va: int, size: int, file_offset: int, target: str) -> str:
         # call contributes exactly one to hits+misses, so only a total delta
         # of one leaves the verdict attributable to it; a larger delta means
         # concurrent calls interleaved and the honest verdict is neither.
+        # Attribute by move, not by motion: a hit only when hits rose and
+        # misses did not, a miss only when misses rose and hits did not,
+        # and neither when both moved (the verdict for this slice is
+        # unknowable from process-wide counters, so it decides nothing
+        # rather than guessing).
         after = cache_info()
+        hits_moved = after.hits > before.hits
+        misses_moved = after.misses > before.misses
         if (after.hits + after.misses) - (before.hits + before.misses) == 1:
-            if after.hits > before.hits:
+            if hits_moved and not misses_moved:
                 metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)
-            else:
+            elif misses_moved and not hits_moved:
                 metrics.CACHES.miss(metrics.DISASSEMBLY_CACHE)
     if generation == _disassembly_generation():
         return text

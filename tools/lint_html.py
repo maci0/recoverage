@@ -145,7 +145,13 @@ def lint_static_assets(scratch: Path) -> int:
         encoding="utf-8",
         newline="",
     )
-    if run_vnu(["--css", "--filterpattern", TAILWIND_OUTPUT_FILTER], [canary]) == 0:
+    canary_rc = run_vnu(["--css", "--filterpattern", TAILWIND_OUTPUT_FILTER], [canary])
+    if canary_rc == RUNNER_UNAVAILABLE:
+        # Nothing was validated: the runner-unavailable verdict, not a
+        # document finding. Collapsing it to 1 reads a missing JRE as a
+        # stylesheet vnu rejected.
+        return RUNNER_UNAVAILABLE
+    if canary_rc == 0:
         print("vnu accepted a stylesheet with a planted error, so it validated nothing")
         return 1
     html_canary = scratch / "index-canary.html"
@@ -154,7 +160,10 @@ def lint_static_assets(scratch: Path) -> int:
         encoding="utf-8",
         newline="",
     )
-    if run_vnu([], [html_canary]) == 0:
+    html_canary_rc = run_vnu([], [html_canary])
+    if html_canary_rc == RUNNER_UNAVAILABLE:
+        return RUNNER_UNAVAILABLE
+    if html_canary_rc == 0:
         print("vnu accepted an HTML shell with a planted error, so it validated nothing")
         return 1
     rc = run_vnu([], [ASSETS_DIR / f for f in HTML_FILES])
