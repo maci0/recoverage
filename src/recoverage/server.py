@@ -1872,7 +1872,7 @@ def _painted_bucket_row(section: Any, library: frozenset[str]) -> dict[str, Any]
     counts["library"] = 0
     if library:
         for cell in section.cells:
-            if cell.state != "library" and not library.isdisjoint(cell.functions):
+            if cell.state == "library" or not library.isdisjoint(cell.functions):
                 counts[BUCKET_OF_STATE.get(cell.state, "other")] -= 1
                 counts["library"] += 1
     return counts
@@ -1898,12 +1898,14 @@ def _section_summary(section: Any) -> dict[str, Any]:
     """
     counts_of = section.bucket_counts
     bytes_of_state = section.buckets
+    # Byte sums clamp at zero, as in `_section_stats`: inverted cells
+    # (end < start) in a hostile document sum negative per state.
     sizes = {
-        bucket: sum(bytes_of_state.get(state, 0) for state in states)
+        bucket: max(0, sum(bytes_of_state.get(state, 0) for state in states))
         for bucket, states in _BUCKET_FOLD.items()
         if bucket in _SUMMARY_COUNTED_BUCKETS
     }
-    other_bytes = sum(bytes_of_state.get(state, 0) for state in _OTHER_BUCKET_STATES)
+    other_bytes = max(0, sum(bytes_of_state.get(state, 0) for state in _OTHER_BUCKET_STATES))
     counts = {bucket: counts_of[bucket] for bucket in _SUMMARY_COUNTED_BUCKETS}
     total_functions = sum(len(cell.functions) for cell in section.cells if cell.state != "none")
     return {
@@ -1918,9 +1920,9 @@ def _section_summary(section: Any) -> dict[str, Any]:
         "stubBytes": sizes["stub"],
         "paddingBytes": sizes["padding"],
         "otherBytes": other_bytes,
-        "coveredBytes": section.covered_bytes,
+        "coveredBytes": max(0, section.covered_bytes),
         "totalFunctions": total_functions,
-        "size": section.size,
+        "size": max(0, section.size),
     }
 
 
@@ -1949,13 +1951,16 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
         stats = snap.function_stats
         by_status = stats["by_status"]
         text = snap.sections.get(".text")
-        text_size = text.size if text is not None else 0
+        # Negative byte figures clamp at zero, as in `_section_stats`: a
+        # hostile document's inverted cells or negative declared size must
+        # not serve negative byte counts beside a floored 0.0 percent.
+        text_size = text.size if text is not None and text.size > 0 else 0
         # `Section.buckets` is the reader's own bytes-per-state over the .text
         # cells, and `Section.covered_bytes` its total-minus-`none`; walking the
         # cells here to arrive at the same two numbers was 1.5 ms of every /stats,
         # /data and Potato render on a 40k-cell target.
         text_buckets: Mapping[str, int] = text.buckets if text is not None else {}
-        covered = text.covered_bytes if text is not None else 0
+        covered = max(0, text.covered_bytes) if text is not None else 0
         matched = sum(count for status, count in by_status.items() if status in MATCHED_STATUSES)
         return {
             "totalFunctions": stats["total"],
@@ -1965,9 +1970,9 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
             "nearMatchCount": by_status.get("NEAR_MATCHING", 0),
             "stubCount": by_status.get("STUB", 0),
             "coveredBytes": covered,
-            "paddingBytes": text_buckets.get("padding", 0),
-            "dataBytes": text_buckets.get("data", 0),
-            "thunkBytes": text_buckets.get("thunk", 0),
+            "paddingBytes": max(0, text_buckets.get("padding", 0)),
+            "dataBytes": max(0, text_buckets.get("data", 0)),
+            "thunkBytes": max(0, text_buckets.get("thunk", 0)),
             "coveragePercent": coverage_pct(covered, text_size),
             "textSize": text_size,
         }
@@ -2011,9 +2016,13 @@ def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str
         # HERE only; rebrew's catalog grid counts byte-identical EXACT/RELOC
         # alone, so this number is not the grid's matchedFunctions.
         matched = buckets["exact"] + buckets["reloc"] + buckets["proven"]
-        covered = section.covered_bytes
+        covered = max(0, section.covered_bytes)
         # Missing cells are uncovered bytes, not a smaller coverage denominator.
-        total = section.size if section.size > 0 else sum(section.buckets.values())
+        # A hostile document can carry a negative declared size or inverted
+        # cells (end < start), whose byte sums go negative; a byte count
+        # served negative is wrong on every surface that prints it, so the
+        # denominator and the declared size clamp at zero here.
+        total = max(0, section.size if section.size > 0 else sum(section.buckets.values()))
         sections[name] = {
             **buckets,
             "matched": matched,
@@ -2023,7 +2032,7 @@ def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str
             # The section row's declared size, which the schema allowed to be
             # NULL (.bss carries no file extent).  A section of unknown size
             # has zero known bytes, same treatment as the byte sums above.
-            "size_bytes": section.size or 0,
+            "size_bytes": max(0, section.size),
         }
 
     # Function counts by status.  The data-marker rows (DATA_MARKER_TYPES) live
