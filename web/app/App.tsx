@@ -787,8 +787,17 @@ export function App() {
   const sectionOfAddress = useCallback(
     (va: number): string | null => {
       for (const [name, row] of Object.entries(coverage.sections)) {
-        const base = row.va ?? 0;
-        if (va >= base && va < base + (row.size ?? 0)) {
+        // Same rule ``jumpToAddress`` holds: a VA-less (or NaN-VA) section
+        // holds no address -- ``?? 0`` filed it at VA 0, so a hit at a small
+        // address was labelled with that section while the section holding
+        // it was skipped once ``base + size`` rounded in a double. The
+        // offset test needs no sum that can overflow a double, and NaN on
+        // either side claims nothing rather than falling through.
+        if (row.va === null || row.va === undefined || Number.isNaN(row.va) || Number.isNaN(va)) {
+          continue;
+        }
+        const offset = va - row.va;
+        if (offset >= 0 && offset < (row.size ?? 0)) {
           return name;
         }
       }
@@ -824,7 +833,9 @@ export function App() {
   // invariant hold for every future path that rebuilds the list, not only for
   // the ones that also remember to clear the row.
   const activeRow =
-    activeResult !== null && activeResult < searchResults.length ? activeResult : null;
+    activeResult !== null && activeResult >= 0 && activeResult < searchResults.length
+      ? activeResult
+      : null;
 
   const onSearchKeyDown = (event: TargetedKeyboardEvent<HTMLInputElement>): void => {
     if (event.key === "Escape") {

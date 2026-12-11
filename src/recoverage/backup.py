@@ -1347,8 +1347,14 @@ def check_backup_freshness(directory: Path, *, max_age_hours: float = BACKUP_OVE
     instant = _archive_stamp_instant(newest.name)
     if instant is None:
         raise _no_stamped_backup(directory)
-    seconds, remainder = divmod(clock.wall_time(), 1.0)
-    now_ns = int(seconds) * 1_000_000_000 + int(remainder * 1_000_000_000)
+    # Same non-finite guard ``newest_archive_age_hours`` takes via
+    # ``_epoch_plus``: ``divmod``/``int`` on nan/inf raises ValueError, which
+    # escaped this monitor as a traceback instead of a BackupError refusal
+    # (a bad RTC must read as an overdue/unverifiable backup, not a crash
+    # with no message naming the directory).
+    clamped = _epoch_plus(clock.wall_time())
+    delta = clamped - _EPOCH
+    now_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
     delta = instant - _EPOCH
     instant_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
     age = max(0.0, (now_ns - instant_ns) / 3_600_000_000_000)
