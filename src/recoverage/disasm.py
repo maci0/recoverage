@@ -558,9 +558,11 @@ def _disassemble_slice(
     # did when the lines were a comprehension.
     asm_lines: list[str] = []
     append = asm_lines.append
+    # Frame invariant, hoisted verbatim above the per-instruction loop.
+    address_limit = 1 << 64
     for insn in md.disasm(code_bytes, va):
         address = insn.address
-        spelled = f"0x{address:08x}" if 0 <= address < (1 << 64) else hex_addr(address)
+        spelled = f"0x{address:08x}" if 0 <= address < address_limit else hex_addr(address)
         append(f"{spelled}  {insn.mnemonic:8s} {insn.op_str}")
 
     return "\n".join(asm_lines) if asm_lines else "  (no instructions)"

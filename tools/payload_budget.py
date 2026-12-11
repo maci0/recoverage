@@ -149,7 +149,8 @@ def main() -> int:
     # bundle byte for byte (``js`` enters stripped, as the budget tests in
     # test_api.py already require of the cached shell).  A payload without
     # it measured a shell that never loaded the dashboard.
-    if js_text.strip().encode("utf-8") not in payload:
+    stripped_js = js_text.strip().encode("utf-8")
+    if stripped_js not in payload:
         print(
             "REFUSED: built shell does not carry app.js; the inlined shell was not measured",
             file=sys.stderr,
@@ -163,7 +164,8 @@ def main() -> int:
     # Refuse both the empty minification and a payload that does not carry
     # the minified bytes.
     minified_css = rcssmin.cssmin(css_text)
-    if not minified_css.strip() or minified_css.encode("utf-8") not in payload:
+    minified_css_bytes = minified_css.encode("utf-8")
+    if not minified_css.strip() or minified_css_bytes not in payload:
         print(
             "REFUSED: built shell does not carry style.css (minified); "
             "the inlined shell was not measured",

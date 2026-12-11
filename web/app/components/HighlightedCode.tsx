@@ -197,6 +197,13 @@ function escapeHtml(text: string): string {
   // literal `&lt;` becomes `&amp;lt;` either way: the scan matches the
   // input's `&`, never a character an earlier replacement inserted). No
   // match returns the input unchanged, byte for byte.
+  // The gate first: a pane with none of the three (the common hex/disassembly
+  // render before the highlighter loads) skips the regex scan and its
+  // callback entirely, and `replaceAll` on no match returns the input
+  // unchanged, so the gated return is byte-identical to the scan's.
+  if (!text.includes("&") && !text.includes("<") && !text.includes(">")) {
+    return text;
+  }
   return text.replaceAll(ESCAPABLE_RE, (character: string): string => {
     if (character !== "&" && character !== "<" && character !== ">") {
       return character;
