@@ -287,8 +287,29 @@ def test_every_module_declares_its_level() -> None:
     )
 
 
+def test_the_graph_covers_every_declared_module() -> None:
+    """The per-importer verdicts must not pass over zero cases.
+
+    ``test_imports_point_one_way`` and its siblings iterate the edges of one
+    importer per parametrized case.  A module whose edges were never read —
+    a ``_SRC.glob`` miss, a ``_graph()`` memo keyed without it, a stem that
+    no longer matches — passes every one of those cases vacuously: the loop
+    body never runs, so a wrong-way import in an unread module is invisible
+    to the gate that exists to refuse it.  The graph keys must therefore be
+    exactly the declared level table, and every declared module must have
+    been read at least once (an empty edge set for a genuine leaf is a real
+    reading; a missing key is not).
+    """
+    graph = _graph()
+    assert set(graph) == set(_LEVELS), (
+        f"graph covers {sorted(graph)}, declared levels cover {sorted(_LEVELS)}; "
+        "an importer absent from the graph passes its level verdict vacuously"
+    )
+
+
 @pytest.mark.parametrize("importer", sorted(_LEVELS))
 def test_imports_point_one_way(importer: str) -> None:
+    assert importer in _graph(), f"{importer} was never read; its level verdict checked nothing"
     for dependency in _graph()[importer]:
         if (importer, dependency) in _LEVEL_ORDER_EXCEPTIONS:
             continue
@@ -316,6 +337,9 @@ def test_the_module_map_names_every_module(module: str) -> None:
 
 @pytest.mark.parametrize("importer", sorted(_CAPABILITY_MODULES))
 def test_capability_modules_import_no_route_module(importer: str) -> None:
+    assert importer in _graph(), (
+        f"{importer} was never read; its capability verdict checked nothing"
+    )
     for dependency in _graph()[importer]:
         assert dependency in _CAPABILITY_ALLOWED_UP, (
             f"{_PACKAGE}.{importer} is a capability module and may import only "
@@ -325,6 +349,7 @@ def test_capability_modules_import_no_route_module(importer: str) -> None:
 
 @pytest.mark.parametrize("importer", sorted(_ROUTE_MODULES))
 def test_route_modules_import_no_sibling_route(importer: str) -> None:
+    assert importer in _graph(), f"{importer} was never read; its sibling verdict checked nothing"
     siblings = _graph()[importer] & _ROUTE_MODULES
     assert not siblings, (
         f"{_PACKAGE}.{importer} imports {sorted(_ROUTE_MODULES & siblings)}, a "

@@ -28,7 +28,7 @@ lazy import ipaddress
 lazy from collections.abc import Callable
 lazy from wsgiref.types import InputStream
 
-from recoverage import config, metrics
+from recoverage import clock, config, metrics
 
 if TYPE_CHECKING:
     # _typeshed ships with mypy, not with CPython: the annotations below are
@@ -244,7 +244,34 @@ def listen_family(host: str) -> socket.AddressFamily:
             else:
                 owner = False
         if not owner:
-            event.wait()
+            # Bounded by the same 5 s the owner's own resolution is bounded
+            # by: an unbounded ``event.wait()`` here parked every follower
+            # for the life of the process when the owner thread wedged
+            # between registering the in-flight event and setting it (a
+            # resolver thread that never returns leaves the owner in
+            # ``thread.join`` only for that same 5 s, after which the owner
+            # sets the event — but a BaseException path that skipped the
+            # set, or a future edit that does, strands followers forever).
+            # On expiry this asker re-reads the memo and, finding no
+            # decision, becomes the next owner in its turn: the undecided
+            # answer is re-resolved, never read as a resolution, exactly as
+            # the memo rule below requires.  ``clock.wait_event`` reads the
+            # deadline from the one time seam, so a patched clock ends the
+            # wait without real seconds passing.
+            released = clock.wait_event(
+                event, clock.monotonic() + _LISTEN_FAMILY_TIMEOUT_SECONDS
+            )
+            if not released:
+                # The owner's wait expired on an Event nobody set: the owner
+                # wedged between registering the claim and setting it.
+                # Reclaim the registration (`is event` guard, as in
+                # ``api._data_cache_checkout``) so the next loop iteration
+                # becomes the owner and re-resolves, instead of finding the
+                # same dead Event again and parking a second full window on
+                # it forever.
+                with _LISTEN_FAMILY_MEMO_LOCK:
+                    if _LISTEN_FAMILY_IN_FLIGHT.get(host) is event:
+                        del _LISTEN_FAMILY_IN_FLIGHT[host]
             continue
         try:
             family, decided_flag = _listen_family(host)
