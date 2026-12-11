@@ -658,6 +658,8 @@ def _verified_section_bytes(
         return 0
     if ranges is None:
         ranges = _verified_ranges(trusted)
+    if not ranges:
+        return 0
     covered: list[list[int]] = []
     # Only exact cells are consulted, so collect those first: sorting every
     # cell (the common case is exact being a minority of a section) buys an
@@ -672,25 +674,28 @@ def _verified_section_bytes(
     for cell in section.cells:
         if cell.state != "exact":
             continue
-        if previous_start is not None and cell.start < previous_start:
+        start = cell.start
+        if previous_start is not None and start < previous_start:
             in_order = False
-        previous_start = cell.start
+        previous_start = start
         append_exact(cell)
     if not in_order:
         exact.sort(key=_cell_start)
     # Cells walk in ``start`` order, so ``lo`` never decreases: one cursor
     # over the merged ranges serves every cell instead of rescanning from
     # range zero per cell.
+    section_va = section.va
+    ranges_len = len(ranges)
     cursor = 0
     for cell in exact:
-        lo, hi = section.va + cell.start, section.va + cell.end
+        lo, hi = section_va + cell.start, section_va + cell.end
         if hi <= lo:
             continue
         while cursor > 0 and ranges[cursor - 1][1] > lo:
             cursor -= 1
-        while cursor < len(ranges) and ranges[cursor][1] <= lo:
+        while cursor < ranges_len and ranges[cursor][1] <= lo:
             cursor += 1
-        while cursor < len(ranges) and ranges[cursor][0] < hi:
+        while cursor < ranges_len and ranges[cursor][0] < hi:
             start = max(lo, ranges[cursor][0])
             end = min(hi, ranges[cursor][1])
             if covered and start <= covered[-1][1]:
