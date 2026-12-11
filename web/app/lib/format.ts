@@ -1047,6 +1047,7 @@ export function toVa(raw: string | number): number {
   // zero run is the avoidable half. Verbatim: same zeros off, same empty
   // result for an all-zero spelling, then the same `toLowerCase`.
   let leadingZeros = 0;
+  // oxlint-disable-next-line unicorn/prefer-code-point -- `'0'` is ASCII; `codePointAt` buys nothing on a hex digit and returns `undefined` past the end, which the scan must not read as a zero
   while (leadingZeros < digitsText.length && digitsText.charCodeAt(leadingZeros) === 48) {
     leadingZeros += 1;
   }

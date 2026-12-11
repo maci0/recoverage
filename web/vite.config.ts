@@ -60,6 +60,11 @@ function libBuild(entry: string, fileName: string) {
     // theme's, declared in `index.css`).
     cssCodeSplit: false,
     sourcemap: false,
+    // Vite's default gzips every emitted file only to print its size; the
+    // shipped sizes are the payload budget's (`tools/payload_budget.py` at
+    // each static encoding), not this log line's, so the pass is pure cost
+    // on every build (132 kB app.js gzipped to print a number nothing reads).
+    reportCompressedSize: false,
     lib: {
       entry: resolve(import.meta.dirname, entry),
       name: "ReCoverage",

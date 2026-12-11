@@ -166,6 +166,7 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
       } else {
         lanes += BLANK_LANE;
       }
+      // oxlint-disable-next-line no-nested-ternary, unicorn/no-nested-ternary -- one separator expression in the per-byte lane loop; spelling it as if/else chains three branches the same way for no measured gain
       lanes += j === i + 15 ? "" : j === i + 7 ? "  " : " ";
     }
     rows.push(`${offset}  ${lanes}  |${ascii}|`);
