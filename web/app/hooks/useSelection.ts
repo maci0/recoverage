@@ -137,7 +137,11 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     sorted = true;
     let prev = firstCell;
     if (prev === undefined) {
-      sorted = true;
+      // Empty reads sorted; a hole at index 0 of a non-empty array does
+      // not — the binary search below breaks on the first undefined it
+      // probes and answers -1 over cells that do cover the address. The
+      // linear fallback guards the hole the same way the scan does.
+      sorted = cells.length === 0;
     } else {
       const count = cells.length;
       for (let index = 1; index < count; index += 1) {
