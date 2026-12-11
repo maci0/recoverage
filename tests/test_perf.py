@@ -41,7 +41,8 @@ def test_function_list_does_not_rewalk_the_functions_table():
     # count must move before the warm arm is trusted to stay still — the
     # same cold-arm proof every sibling gate below asserts.
     index_key = (id(_server.coverage_for("FAKEDLL")), "function_rows")
-    _server._SNAPSHOT_INDEX.pop(index_key, None)
+    with _server._SNAPSHOT_INDEX_LOCK:
+        _server._SNAPSHOT_INDEX.pop(index_key, None)
     snapshot_len = len(_server.coverage_for("FAKEDLL").functions)
     queries = (
         "/api/targets/FAKEDLL/functions?limit=50",
@@ -51,7 +52,8 @@ def test_function_list_does_not_rewalk_the_functions_table():
         # Each query gets its own cold arm: the memo is snapshot-wide, so
         # the second query's first request is already warm and would read
         # the same zero.  Drop the entry again per query.
-        _server._SNAPSHOT_INDEX.pop(index_key, None)
+        with _server._SNAPSHOT_INDEX_LOCK:
+            _server._SNAPSHOT_INDEX.pop(index_key, None)
         # The first request builds the snapshot and the memo UNDER the
         # counter, so the probe is shown to see the walk once before it is
         # trusted to see zero.  A predicate the build never calls (the memo
@@ -84,8 +86,16 @@ def test_function_list_does_not_rewalk_the_functions_table():
         )
 
 
+def _clear(cache, lock) -> None:
+    # Unlocked dict.clear() races a request thread's locked _touch (pop +
+    # reinsert): under parallel runs the interleaving can drop or
+    # resurrect an entry and flake the cold/warm counts below.
+    with lock:
+        cache.clear()
+
+
 def test_data_memo_skips_rebuild():
-    _api._DATA_CACHE.clear()
+    _clear(_api._DATA_CACHE, _api._DATA_CACHE_LOCK)
     calls = 0
     orig = _api._build_data_raw
 
@@ -162,7 +172,7 @@ def test_potato_grid_build_resolves_library_keys_once():
     passes for the same ``1`` whether the build resolves once or never
     resolves at all.
     """
-    _potato._GRID_CACHE.clear()
+    _clear(_potato._GRID_CACHE, _potato._GRID_CACHE_LOCK)
     calls = 0
     orig = _potato.library_keys
 
@@ -184,7 +194,7 @@ def test_potato_grid_build_resolves_library_keys_once():
         s2, h2, b2 = wsgi_get("/potato?target=FAKEDLL&section=.text")
     finally:
         _potato.library_keys = orig
-        _potato._GRID_CACHE.clear()
+        _clear(_potato._GRID_CACHE, _potato._GRID_CACHE_LOCK)
     assert s2.startswith("200"), s2
     assert decode_body(b2, h2) == decode_body(b, h)
     assert calls == 0, f"grid memo miss: library keys resolved {calls}x on a hit"
@@ -199,7 +209,7 @@ def test_potato_grid_memo_skips_decode():
     # check -- half the work the memo exists to skip, invisible to a
     # merge-only probe.  ``_cell_json`` is ``server``'s, imported into
     # ``potato``, so patch the name the render path resolves.
-    _potato._GRID_CACHE.clear()
+    _clear(_potato._GRID_CACHE, _potato._GRID_CACHE_LOCK)
     merge_calls = 0
     proj_calls = 0
     orig_merge = _potato._merge_cells
@@ -259,7 +269,7 @@ def test_potato_section_data_memo_skips_the_cell_walk():
     # metadata blob on every hit while the summaries still read zero.
     # Both are ``server`` names imported into ``potato``, so patching the
     # names the render path resolves is patching the render path.
-    _potato._SECTION_DATA_CACHE.clear()
+    _clear(_potato._SECTION_DATA_CACHE, _potato._SECTION_DATA_CACHE_LOCK)
     summary_calls = 0
     meta_calls = 0
     orig_summary = _potato._section_summary
@@ -290,7 +300,7 @@ def test_potato_section_data_memo_skips_the_cell_walk():
     finally:
         _potato._section_summary = orig_summary
         _potato.load_metadata = orig_meta
-        _potato._SECTION_DATA_CACHE.clear()
+        _clear(_potato._SECTION_DATA_CACHE, _potato._SECTION_DATA_CACHE_LOCK)
     assert s2.startswith("200"), s2
     assert decode_body(b2, h2) == body1
     assert summary_calls == 0, f"section-data memo miss: summaries rebuilt {summary_calls}x"

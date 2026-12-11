@@ -357,7 +357,8 @@ class TestWriteBackup:
         for thread in threads:
             thread.start()
         for thread in threads:
-            thread.join()
+            thread.join(timeout=30)
+            assert not thread.is_alive(), "backup worker did not finish"
         assert len(results) == 2
         assert results[0] == results[1]
         assert len(list(out.glob("coverage-*.tar"))) == 1
@@ -407,12 +408,13 @@ class TestWriteBackup:
         a = threading.Thread(target=run, args=("A",), name="A")
         b = threading.Thread(target=run, args=("B",), name="B")
         a.start()
-        a_inside.wait()
+        assert a_inside.wait(timeout=30), "worker A never entered _members"
         b.start()
-        b_waits.wait()
+        assert b_waits.wait(timeout=30), "worker B never blocked on the lock file"
         release_a.set()
-        a.join()
-        b_inside.wait()
+        a.join(timeout=30)
+        assert not a.is_alive(), "worker A did not finish"
+        assert b_inside.wait(timeout=30), "worker B never entered _members"
         try:
             with (
                 (db / backup._BACKUP_LOCK_NAME).open("a+") as newcomer,
@@ -421,7 +423,8 @@ class TestWriteBackup:
                 real_flock(newcomer.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         finally:
             release_b.set()
-            b.join()
+            b.join(timeout=30)
+            assert not b.is_alive(), "worker B did not finish"
 
 
 class TestVerifyBackup:
