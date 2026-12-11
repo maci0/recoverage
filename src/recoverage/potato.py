@@ -676,14 +676,18 @@ def _pygments_lexers() -> tuple[Any, Any] | None:
     pg = _pygments()
     if pg is None:
         return None
-    pair = getattr(_PYGMENTS_LEXERS_TLS, "pair", None)
-    if pair is not None:
-        return pair
+    cached: Any = getattr(_PYGMENTS_LEXERS_TLS, "entry", None)
+    # The pair is keyed on the gate tuple it was built from: a clear on
+    # another thread cannot reach this thread's local, so without the key
+    # a thread that built its pair under the old gate keeps handing out
+    # lexers from the superseded classes beside the new gate's colour maps.
+    if cached is not None and cached[0] is pg:
+        return cached[1]
     # ``pg`` holds the template instances built at import-gate time; a fresh
     # pair per thread keeps concurrent tokenization off shared lexer state.
     # ``type(...)()`` reuses the classes the gate already proved importable.
     pair = (type(pg[0])(), type(pg[2])())
-    _PYGMENTS_LEXERS_TLS.pair = pair
+    _PYGMENTS_LEXERS_TLS.entry = (pg, pair)
     return pair
 
 
@@ -789,14 +793,18 @@ def _clear_pygments_cache() -> None:
 
     The test seam the old ``lru_cache.cache_clear`` provided: a broken-install
     fixture clears the cached ``None`` so the next probe re-runs the gate.
-    Clearing the calling thread's pair is enough for that seam — other
-    threads keep theirs, which is correct: their lexers were built from
-    classes the gate already proved, and a cleared gate only changes what
-    the NEXT construction does.
+    Other threads' pairs are not cleared here (a thread-local cannot be
+    reached from this thread); :func:`_pygments_lexers` keys each pair on
+    the gate tuple it was built from, so a pair built under the cleared
+    gate is rebuilt on its owner's next call rather than handed out stale
+    beside the new gate's colour maps.
     """
     global _pygments_cache
     with _PYGMENTS_LOCK:
         _pygments_cache = _PYGMENTS_UNSET
+    if hasattr(_PYGMENTS_LEXERS_TLS, "entry"):
+        del _PYGMENTS_LEXERS_TLS.entry
+    # Legacy attribute, cleared for any direct holder of the old spelling.
     if hasattr(_PYGMENTS_LEXERS_TLS, "pair"):
         del _PYGMENTS_LEXERS_TLS.pair
 
@@ -2141,15 +2149,20 @@ _GridKey = tuple[int, int, str, str, int]
 _GridCell = Mapping[str, Any]  # noqa: TID255 -- alias reads lazy Mapping at module load, by design (see _GridKey above)
 
 
-class _FrozenGridCells(list[_GridCell]):
-    """A filed grid payload list that refuses every mutator.
+class _FrozenCells(list[_GridCell]):
+    """A filed grid payload: a list that refuses every write.
 
-    The cells inside are read-only proxies, but the outer lists were plain
-    ``list`` objects handed to every concurrent render thread: one
-    ``append``/``sort``/item assignment from any reader would corrupt the
-    memo every later render reads (and tear a concurrent reader's binary
-    search or iteration mid-flight).  Slices still return a plain ``list``
-    (per-render page slices are caller-owned, as before), and equality with
+    The memo hands the filed object itself to every render (warm and cold
+    alike), so a plain list let the building thread — which receives the
+    same object back from the publish arm — append entries every concurrent
+    reader then iterates.  The cells inside are read-only proxies, but the
+    outer lists were plain ``list`` objects handed to every concurrent
+    render thread: one ``append``/``sort``/item assignment from any reader
+    would corrupt the memo every later render reads (and tear a concurrent
+    reader's binary search or iteration mid-flight).  Subclassing ``list``
+    keeps the equality and slicing the consumers and tests already rely on
+    (``== []``, ``== [...]``, ``cells[a:b]``) while every mutator raises; a
+    slice is a fresh plain list the caller owns outright, and equality with
     a plain list is ``list`` equality, so the filed form reads exactly like
     the list it replaces.
     """
@@ -2198,25 +2211,24 @@ class _FrozenGridCells(list[_GridCell]):
         raise TypeError("filed grid cells are read-only")
 
     @override
-    def __iadd__(self, _iterable: Any) -> _FrozenGridCells:
+    def __iadd__(self, _iterable: Any) -> _FrozenCells:
         raise TypeError("filed grid cells are read-only")
 
     @override
-    def __imul__(self, _n: int) -> _FrozenGridCells:  # ty: ignore[incompatible-method-override]
+    def __imul__(self, _n: int) -> _FrozenCells:  # ty: ignore[incompatible-method-override]
         raise TypeError("filed grid cells are read-only")
 
 
-_GRID_CACHE: dict[
-    _GridKey,
-    tuple[list[_GridCell], list[_GridCell], _GridKey],
-] = {}
+# The filed payloads are ``_FrozenCells`` (see above).  Consumers take
+# ``Sequence[_GridCell]`` and only read, index and slice.
+_GRID_CACHE: dict[_GridKey, tuple[_FrozenCells, _FrozenCells, _GridKey]] = {}
 _GRID_CACHE_LOCK = threading.Lock()
 _GRID_CACHE_MAX = 4
 
 
 def _freeze_grid_cells(
-    cells: list[dict[str, Any]],
-) -> list[_GridCell]:
+    cells: list[dict[str, Any]] | tuple[_GridCell, ...] | list[_GridCell],
+) -> _FrozenCells:
     """The filed form of one freshly built grid payload (see ``_GridCell``).
 
     Runs once per rebuild, never per render: a non-empty ``functions`` list
@@ -2234,8 +2246,10 @@ def _freeze_grid_cells(
             if functions and type(functions) is not tuple
             else cell
         )
-        append(MappingProxyType(frozen))
-    return out
+        # Already a proxy (a merged row over frozen input): wrapping again
+        # is harmless but copies nothing; keep the filed view itself.
+        append(frozen if type(frozen) is MappingProxyType else MappingProxyType(frozen))
+    return _FrozenCells(out)
 
 
 def clear_cells_cache() -> None:
@@ -2258,7 +2272,7 @@ def _load_grid_cells(
     grid_columns: int,
     *,
     snap: tuple[int, int] | None,
-) -> tuple[list[_GridCell], list[_GridCell], _GridKey | None]:
+) -> tuple[_FrozenCells, _FrozenCells, _GridKey | None]:
     """Return ``(cells, merged_cells, key)`` for *section*, memoized per DB snapshot.
 
     Only the requested section's JSON is fetched and decoded — sibling
@@ -2291,13 +2305,13 @@ def _load_grid_cells(
             if cached is not None:
                 _touch(_GRID_CACHE, key)
         if cached is not None:
-            # The filed lists themselves (see ``_GridCell``): every cell is a
-            # read-only proxy with its ``functions`` frozen to a tuple, so a
-            # render cannot mutate the memo its successors read, and no
-            # per-render copy of 40k cells is owed.  The no-merge case files
-            # ONE list under both arms (``_merge_cells`` returns its input
-            # untouched), and both arms alias it exactly as they did when
-            # filed.
+            # The filed ``_FrozenCells`` themselves (see ``_GridCell``): every
+            # cell is a read-only proxy with its ``functions`` frozen to a
+            # tuple, and the sequence itself refuses every write, so a render
+            # cannot mutate the memo its successors read on either level, and
+            # no per-render copy of 40k cells is owed.  The no-merge case
+            # files ONE sequence under both arms (``_merge_cells`` returns its
+            # input untouched), and both arms alias it exactly as filed.
             return cached
 
     # An unknown or cell-less section has no cells and the grid renders empty.
@@ -2319,13 +2333,12 @@ def _load_grid_cells(
     # *cells* itself, so freezing both arms here — the one seam where the
     # payload enters the shared memo — covers every aliasing case (both
     # arms filed, and the no-merge case where they are the same list).
-    cells: list[_GridCell] = _FrozenGridCells(
-        _freeze_grid_cells(
-            [_cell_json(cell, lib_keys) for cell in found.cells] if found is not None else []
-        )
+    # ``_freeze_grid_cells`` already files ``cells`` as ``_FrozenCells``.
+    cells: _FrozenCells = _freeze_grid_cells(
+        [_cell_json(cell, lib_keys) for cell in found.cells] if found is not None else []
     )
     merged_raw = _merge_cells(cells, grid_columns)
-    merged: list[_GridCell] = cells if merged_raw is cells else _FrozenGridCells(merged_raw)
+    merged: _FrozenCells = cells if merged_raw is cells else _FrozenCells(merged_raw)
     # The watermark re-check: *snap* predates this cursor's read snapshot, so
     # equality here means no rebuild committed while these rows were read.  A
     # broadcast that cleared the cache can then still be overtaken by this
@@ -2334,8 +2347,9 @@ def _load_grid_cells(
         with _GRID_CACHE_LOCK:
             _evict_oldest(_GRID_CACHE, _GRID_CACHE_MAX)
             _GRID_CACHE[key] = (cells, merged, key)
-    # Published lists are handed out as filed: every reader only reads
-    # (see _merge_cells), so copying on publish is pure allocation.
+    # Published sequences are handed out as filed: every reader only reads
+    # (see _merge_cells), and ``_FrozenCells`` refuses the builder's own append
+    # after publication that a plain filed list allowed.
     return cells, merged, key
 
 
@@ -3121,7 +3135,7 @@ def _cell_span(cell: Mapping[str, Any]) -> int:
     return min(_MAX_GRID_COLUMNS, max(1, span))
 
 
-def _merge_cells(cells: list[_GridCell], grid_columns: int) -> list[_GridCell]:
+def _merge_cells(cells: Sequence[_GridCell], grid_columns: int) -> _FrozenCells:
     """Merge adjacent cells with identical state+functions within a grid row.
 
     Invariant: sum of spans in output == sum of spans in input.
@@ -3129,7 +3143,7 @@ def _merge_cells(cells: list[_GridCell], grid_columns: int) -> list[_GridCell]:
     that should remain individually clickable).
     """
     if not cells:
-        return []
+        return _FrozenCells()
 
     # The output list is built LAZILY, at the first merge.  Until one happens
     # the rows are the input cells unchanged, so they are handed back by
@@ -3182,7 +3196,9 @@ def _merge_cells(cells: list[_GridCell], grid_columns: int) -> list[_GridCell]:
         ):
             if out is None:
                 # First merge: every row before the pending run is untouched.
-                out = cells[:start_idx]
+                # ``cells`` is a Sequence here (tests pass plain lists), so
+                # the slice is copied into the mutable accumulator explicitly.
+                out = list(cells[:start_idx])
             acc_span += span
             acc_end = cell.get("end")
             acc_col += span
@@ -3212,12 +3228,15 @@ def _merge_cells(cells: list[_GridCell], grid_columns: int) -> list[_GridCell]:
             acc_col = span
 
     if out is None:
-        return cells
+        # No merge happened: hand back the input torn-free.  A frozen input
+        # is already the filed object; a plain sequence (tests) is frozen
+        # into the same read-only form the memo files.
+        return cells if type(cells) is _FrozenCells else _FrozenCells(cells)
     if acc_cell is not None:
         out.append(
             MappingProxyType({**acc_cell, "orig_idx": start_idx, "span": acc_span, "end": acc_end})
         )
-    return out
+    return _FrozenCells(out)
 
 
 # One page of grid is this many rows × the section's column count (~2k cells at
