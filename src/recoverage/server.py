@@ -2476,7 +2476,9 @@ def _target_filename(tid: str, t_info: Any) -> str:
     return filename or tid
 
 
-def resolve_targets() -> list[dict[str, str]]:
+def resolve_targets(
+    snap: tuple[int, int] | None = None,
+) -> list[dict[str, str]]:
     """Resolve available targets from the coverage source + config.
 
     Config-declared targets first, then any target the last build wrote, so the
@@ -2512,9 +2514,20 @@ def resolve_targets() -> list[dict[str, str]]:
     # next build's target is missing from /api/targets, the dropdown and Potato
     # until the build after that.
     portable = config.snapshot_override() is not None
+    # A caller that already took its token for this request (every
+    # target-scoped handler stats before its snapshot read, for its ETag and
+    # memo key) passes it in: re-deriving it here paid a second full
+    # ``versions()`` walk — a glob plus a stat per document, and in live mode
+    # a ``load_project_coverage`` poll — for the same build the caller had
+    # just named.  ``None`` means unreadable, not "not supplied", so the
+    # supplied token needs its own marker: only a caller that took one can
+    # pass a non-None ``snap`` here, and treating ``None`` as unsupplied
+    # re-derives an unreadable directory's token (which is ``None`` again)
+    # at the cost of one walk on the 503 path.  The publish re-check below
+    # stays a fresh read either way.
     key: _ResolvedTargetsKey = (
         None if portable else config_fingerprint(_project_dir()),
-        _snapshot_db_mtime(),
+        _snapshot_db_mtime() if snap is None else snap,
     )
     with _RESOLVED_TARGETS_CACHE_LOCK:
         cached = _RESOLVED_TARGETS_CACHE

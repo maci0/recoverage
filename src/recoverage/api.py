@@ -940,7 +940,9 @@ def _require_target(target: str, targets: Sequence[Mapping[str, str]]) -> HTTPRe
 
 
 @contextlib.contextmanager
-def _target_snapshot(target: str) -> Generator[CoverageSnapshot]:
+def _target_snapshot(
+    target: str, snap: tuple[int, int] | None = None
+) -> Generator[CoverageSnapshot]:
     """Yield *target*'s frozen snapshot with *target* validated.
 
     ONE shared tail for every /api/targets/<target>/* endpoint: fails the
@@ -951,9 +953,15 @@ def _target_snapshot(target: str) -> Generator[CoverageSnapshot]:
 
     The snapshot IS the read pin `server.read_snapshot` used to provide: it is
     frozen, so every field a handler reads comes from one build.
+
+    *snap* is the caller's already-taken token, forwarded to
+    :func:`resolve_targets` so the request derives it once (its ETag/memo
+    key) instead of again inside the target validation.  ``None`` is the
+    unreadable token, not a missing argument: a caller with no token to
+    pass re-derives, exactly as before.
     """
     try:
-        resolved = resolve_targets()
+        resolved = resolve_targets(snap)
     except CoverageTomlError as exc:
         # Logged + detailed by the shared helper — a swallowed reader error
         # here would make a missing or malformed document invisible in the log.
@@ -2007,7 +2015,7 @@ def handle_api_stats(target: str) -> bytes | HTTPResponse:
     else:
         _metrics.CACHES.miss(_metrics.STATS_CACHE)
     if stats is None:
-        with _target_snapshot(target) as coverage:
+        with _target_snapshot(target, snap) as coverage:
             stats = _server._section_stats(coverage, painted=True)
         # Same watermark re-check as _cache_data_insert: a rebuild committed
         # between the snapshot and the aggregation would file pre-rebuild
@@ -2293,7 +2301,7 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
             return _json_ok_precompressed(body, encoding, **headers)
 
     try:
-        with _target_snapshot(target) as coverage:
+        with _target_snapshot(target, snap) as coverage:
             raw_json = _build_data_raw(coverage, target, section_filter, include_search_index)
             accept_enc = _header("Accept-Encoding", "")
             body, encoding = compress_payload(raw_json, accept_enc)
@@ -2573,7 +2581,7 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
         limit,
         offset,
     )
-    with _target_snapshot(target) as coverage:
+    with _target_snapshot(target, snap) as coverage:
         # `total` and the page come from ONE filter pass over one frozen
         # snapshot, so the count and the rows it paginates cannot describe two
         # different builds — the guarantee `read_snapshot` used to buy with a
@@ -2864,7 +2872,7 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
     snap = _snapshot_db_mtime()
     etag = _etag_or_304(snap, target, "function", value)
     headers = _revalidate_headers(etag)
-    with _target_snapshot(target) as coverage:
+    with _target_snapshot(target, snap) as coverage:
         # One shared resolution order (server.lookup_function): VA candidates
         # first, then the exact name and then the folded one.  Both arms read
         # the stripped spelling, so a URL carrying a padded name resolves the
@@ -3008,9 +3016,10 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
     # ``resolve()``) and stats it, so asking twice per request paid that
     # walk for the same file the second answer already named.
     binary_stamp = _server.binary_stamp(target)
-    asm_etag = _etag_or_304(_snapshot_db_mtime(), target, section, raw_va, size, fmt, binary_stamp)
+    snap = _snapshot_db_mtime()
+    asm_etag = _etag_or_304(snap, target, section, raw_va, size, fmt, binary_stamp)
 
-    with _target_snapshot(target) as coverage:
+    with _target_snapshot(target, snap) as coverage:
         sec = _file_backed_section(coverage, section)
 
         # Resolve among the decimal/hex candidate spellings: whichever lands
@@ -3175,8 +3184,9 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
     # ``binary_stamp`` resolves and stats the binary, and the loader below
     # reuses its stamp rather than re-resolving the path a second time.
     binary_stamp = _server.binary_stamp(target)
+    snap = _snapshot_db_mtime()
     bytes_etag = _etag_or_304(
-        _snapshot_db_mtime(),
+        snap,
         target,
         section,
         req_offset,
@@ -3184,7 +3194,7 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
         binary_stamp,
     )
 
-    with _target_snapshot(target) as coverage:
+    with _target_snapshot(target, snap) as coverage:
         sec = _file_backed_section(coverage, section)
         if req_offset >= sec["size"]:
             return _json_err(
