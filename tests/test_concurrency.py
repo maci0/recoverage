@@ -1691,6 +1691,64 @@ class TestCountlessMemoWarning:
                 disasm._countless_memo_warned = False
 
 
+class TestDisassemblyGenerationRetry:
+    """The generation-retry build must re-check after its own store.
+
+    ``_counted_disassemble`` stores through ``_disassemble_loaded`` and only
+    then compares generations.  The retry arm resolved fresh bytes and stored
+    them with no second comparison, so a clear landing between that
+    resolution and the store (i.e. inside the decode the store wraps) filed
+    the pre-clear bytes under the post-clear memo and returned them as the
+    current answer.  Each generation below is a distinct bytes object, so a
+    stale filing is a hit on the old stamp entry; the injected clears run
+    inside the patched slice, which is where the overtaking rebuild lands.
+    """
+
+    def test_a_clear_during_the_retry_decode_is_not_filed_or_returned(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from recoverage import disasm
+
+        old = b"OLD-BINARY"
+        fresh = b"FRESH-BINARY"
+        newer = b"NEWER-BINARY"
+        state: dict[str, object] = {"binary": old, "stamp": (1, 1, 1, 1)}
+        monkeypatch.setattr(disasm, "load_dll", lambda target: state["binary"])
+        monkeypatch.setattr(disasm, "binary_stamp", lambda target: state["stamp"])
+
+        def slice_with_overtakes(va: int, size: int, file_offset: int, data: bytes) -> str:
+            if data is old and not state.get("old_done"):
+                state["old_done"] = True
+                state["binary"] = fresh
+                state["stamp"] = (2, 2, 2, 2)
+                disasm.clear_disassembly_cache()
+            elif data is fresh and not state.get("fresh_done"):
+                state["fresh_done"] = True
+                state["binary"] = newer
+                state["stamp"] = (3, 3, 3, 3)
+                disasm.clear_disassembly_cache()
+            return f"text:{data!r}"
+
+        monkeypatch.setattr(disasm, "_disassemble_slice", slice_with_overtakes)
+        try:
+            disasm.clear_disassembly_cache()
+            state["binary"] = old
+            state["stamp"] = (1, 1, 1, 1)
+            result = disasm._counted_disassemble(
+                0x1000, 16, 0, "TGT", (1, 1, 1, 1), old, disasm._disassembly_generation()
+            )
+            assert result == f"text:{newer!r}", result
+            hits_before = disasm._disassemble_loaded.cache_info().hits
+            disasm._disassemble_loaded(
+                0x1000, 16, 0, "TGT", (2, 2, 2, 2), disasm._loaded_data(fresh)
+            )
+            assert disasm._disassemble_loaded.cache_info().hits == hits_before, (
+                "the pre-clear FRESH entry survived its clear as a memo hit"
+            )
+        finally:
+            disasm.clear_disassembly_cache()
+
+
 class TestLoadedDataWrappers:
     """The id(data) wrapper memo admits no interleaving past its cap.
 

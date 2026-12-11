@@ -468,12 +468,27 @@ def _counted_disassemble(
     # the answer served is the one the post-rebuild client expects. Every
     # build in flight at the invalidation takes this path, so the window
     # closes for the whole herd rather than per request.
-    clear_disassembly_cache()
-    fresh_stamp = binary_stamp(target)
-    fresh_data = load_dll(target)
-    if fresh_data is None:
-        return ""
-    return _disassemble_loaded(va, size, file_offset, target, fresh_stamp, _loaded_data(fresh_data))
+    #
+    # The retry is itself a build that a later invalidation can overtake the
+    # same way: it resolves fresh bytes, then stores them, and a clear landing
+    # between the two files the pre-clear bytes under the post-clear memo with
+    # no further check (the store happens inside ``_disassemble_loaded``, after
+    # the resolution). Re-check the generation after the retry store too, and
+    # only return the retry once no invalidation overtook it; an overtake
+    # clears and rebuilds again. The loop is bounded by rebuilds landing
+    # during a decode, so it terminates when the rebuilds stop.
+    while True:
+        clear_disassembly_cache()
+        retry_generation = _disassembly_generation()
+        fresh_stamp = binary_stamp(target)
+        fresh_data = load_dll(target)
+        if fresh_data is None:
+            return ""
+        text = _disassemble_loaded(
+            va, size, file_offset, target, fresh_stamp, _loaded_data(fresh_data)
+        )
+        if retry_generation == _disassembly_generation():
+            return text
 
 
 def _disassemble_slice(
