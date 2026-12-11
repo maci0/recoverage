@@ -755,12 +755,22 @@ def coverage_plan(config: WorkerConfig, request: PlanRequest) -> Mapping[str, An
     ):
         raise _invalid("coverage plan requires a retained snapshot")
     root = project_root(config, request.project_dir)
+    # Resolved once: ``project_root`` already returned a resolved root, and
+    # the per-path ``resolve()`` below is the slow arm only for paths that
+    # are not lexically under it (a scanned source always is: ``scan_files``
+    # never follows a symlink, so its result is joined under the cfg dir,
+    # and ``confined_snapshot_config`` resolved every cfg dir against root).
+    resolved_root = root.resolve()
 
     def relative(path: Path | None) -> str:
         if path is None or path == Path():
             return ""
         try:
-            return path.resolve().relative_to(root).as_posix()
+            return path.relative_to(resolved_root).as_posix()
+        except ValueError:
+            pass
+        try:
+            return path.resolve().relative_to(resolved_root).as_posix()
         except ValueError:
             raise CoverageInputError("coverage config escapes snapshot") from None
 

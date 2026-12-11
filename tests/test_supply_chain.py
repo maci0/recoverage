@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ast
 import base64
+import functools
 import hashlib
 import importlib.metadata
 import importlib.util
@@ -155,6 +156,14 @@ def _bun_lock() -> dict[str, Any]:
     removed; nothing else is rewritten, so a syntax bun ever adds beyond that
     fails these tests loudly instead of being skipped.
     """
+    # Memoized (``functools.lru_cache`` on the helper below): the lockfile is
+    # read once per gate that asserts over it, and re-parsing 56 KB of JSONC
+    # per test was pure repeat work over a file nothing in the run rewrites.
+    return _bun_lock_parsed()
+
+
+@functools.lru_cache(maxsize=1)
+def _bun_lock_parsed() -> dict[str, Any]:
     text = re.sub(r",(\s*[}\]])", r"\1", _BUN_LOCK.read_text(encoding="utf-8"))
     return json.loads(text)
 
@@ -167,10 +176,17 @@ def _jobs() -> dict[str, str]:
     it, and bound its text where the last one starts, so a check scoped to the
     final job would find nothing to read.
     """
+    # Memoized the same way: a dozen gates slice the same workflow, and the
+    # slice is a pure function of a file no test in the run rewrites.
+    return dict(_jobs_sliced())
+
+
+@functools.lru_cache(maxsize=1)
+def _jobs_sliced() -> tuple[tuple[str, str], ...]:
     text = _CI_YML.read_text(encoding="utf-8")
     starts = [(m.group("name"), m.start()) for m in _JOB_RE.finditer(text)]
     ends = [end for _, (_, end) in pairwise(starts)] + [len(text)]
-    return {name: text[start:end] for (name, start), end in zip(starts, ends, strict=True)}
+    return tuple((name, text[start:end]) for (name, start), end in zip(starts, ends, strict=True))
 
 
 def _vendor_manifest_module() -> ModuleType:
@@ -2200,14 +2216,23 @@ def _imported_modules() -> set[str]:
     runtime, so requiring a distribution to declare one would force a real
     dependency on a name that only the type checker ever resolves (`_typeshed`
     ships with mypy, not with CPython).
+
+    Memoized for the same reason as ``_jobs``: parsing the tree's 4 MB of
+    Python is ~0.7 s, and two gates (declared-reachable, third-party-declared)
+    each paid it in full. The tree does not change between tests in one run.
     """
-    return {
+    return set(_imported_modules_cached())
+
+
+@functools.lru_cache(maxsize=1)
+def _imported_modules_cached() -> frozenset[str]:
+    return frozenset(
         name
         for path in _python_sources()
         for name in _imported_modules_from(
             ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         )
-    }
+    )
 
 
 def _probed_modules() -> set[str]:
@@ -2216,13 +2241,20 @@ def _probed_modules() -> set[str]:
     An extra whose only use is a capability check is never imported at module
     scope, so the probe is what proves the dependency is still wired up.
     """
-    return {
+    # Memoized with ``_imported_modules``: this re-read every source file as
+    # text (the join below) for a set the reachability gate asks for once.
+    return set(_probed_modules_cached())
+
+
+@functools.lru_cache(maxsize=1)
+def _probed_modules_cached() -> frozenset[str]:
+    return frozenset(
         name.split(".")[0]
         for name in re.findall(
             r'find_spec\(\s*"(?P<name>[A-Za-z0-9_.]+)"',
             "\n".join(p.read_text(encoding="utf-8") for p in _python_sources()),
         )
-    }
+    )
 
 
 def _declared_distributions() -> dict[str, str]:
