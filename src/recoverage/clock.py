@@ -104,14 +104,19 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     on ``min(NaN, quantum)``, which ``Event.wait`` refuses with
     ``ValueError`` — so it answers ``event.is_set()`` at once instead of
     raising out of a wait whose whole contract is bounding one.  A
-    non-finite or negative *quantum* likewise collapses to 0.0 (park on
-    the event's own wake, re-reading the clock after it): ``max(NaN, 0)``
-    is NaN on the same comparison, and an infinite quantum read back the
-    remaining time as its own slice, which is no longer bounded by the
-    quantum the caller named.
+    non-finite or negative *quantum* likewise collapses to the default
+    50 ms slice: ``max(NaN, 0)`` is NaN on the same comparison, and an
+    infinite quantum read back the remaining time as its own slice, which
+    is no longer bounded by the quantum the caller named.  Collapsing to
+    0.0 instead busy-spins -- ``Event.wait(0)`` returns at once every
+    iteration, so a wait with a bad quantum re-read the clock ~1.5M times
+    a second for its whole duration (293k reads in a measured 0.2 s)
+    instead of parking, the wakeups the slice exists to bound, unbounded.
+    The default slice keeps a patched-clock reclaim reachable on the same
+    cadence a valid quantum gives, which is all the collapse must preserve.
     """
     if not math.isfinite(quantum) or quantum < 0:
-        quantum = 0.0
+        quantum = 0.05
     while True:
         remaining = deadline - monotonic()
         if not remaining > 0:

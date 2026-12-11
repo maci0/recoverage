@@ -87,7 +87,11 @@ _MD_PIPE = "\\|"
 #: prints them, and the same column count as :data:`SECTION_COLUMNS` or the
 #: table renders ragged.
 _MD_HEADER = "| Section | Size | Cells | EXACT | RELOC | NEAR | STUB | Coverage |"
+_MD_HEADER_VERIFIED = (
+    _MD_HEADER.replace(" Coverage |", " Identified coverage |") + " Verified bytes | Verified % |"
+)
 _MD_SEPARATOR = "|---------|-----:|------:|------:|------:|-----:|-----:|---------:|"
+_MD_SEPARATOR_VERIFIED = _MD_SEPARATOR + "---------------:|-----------:|"
 
 
 def truncate_text(value: str, limit: int) -> str:
@@ -276,15 +280,8 @@ def markdown_lines(stats: Iterable[Mapping[str, Any]]) -> Iterator[str]:
             yield ""
         yield f"## {md_safe(data['target'])}\n"
         with_verified = any("verified_bytes" in sec for sec in data["sections"].values())
-        yield (
-            (
-                _MD_HEADER.replace(" Coverage |", " Identified coverage |")
-                + " Verified bytes | Verified % |"
-            )
-            if with_verified
-            else _MD_HEADER
-        )
-        yield (_MD_SEPARATOR + "---------------:|-----------:|" if with_verified else _MD_SEPARATOR)
+        yield _MD_HEADER_VERIFIED if with_verified else _MD_HEADER
+        yield _MD_SEPARATOR_VERIFIED if with_verified else _MD_SEPARATOR
         for sec_name, sec in data["sections"].items():
             size, cells, exact, reloc, near_match, stub, coverage_pct = section_row(sec)
             line = (
@@ -310,8 +307,7 @@ def markdown_lines(stats: Iterable[Mapping[str, Any]]) -> Iterator[str]:
 
 def markdown_text(stats: Iterable[Mapping[str, Any]]) -> str:
     """The whole Markdown document, ending in one newline per line."""
-    lines = list(markdown_lines(stats))
-    return "".join(line + "\n" for line in lines)
+    return "".join(line + "\n" for line in markdown_lines(stats))
 
 
 def csv_text(stats: Iterable[Mapping[str, Any]]) -> str:

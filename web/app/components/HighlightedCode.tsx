@@ -161,13 +161,23 @@ export function HighlightedCode({
 }
 
 function escapeHtml(text: string): string {
-  // Exact zero-skip, as in `highlight.ts`: with none of the three escaped
-  // characters present every replaceAll below is an identity scan.
-  if (!text.includes("&") && !text.includes("<") && !text.includes(">")) {
-    return text;
+  // Exact zero-skip per character, as in `highlight.ts`: a replaceAll whose
+  // needle is absent is an identity scan, so each present-character test
+  // guards only its own replace. The common pane (disassembly / hex text
+  // carrying `<` but no `&`, say) previously paid all three replaceAll
+  // scans once any one character was present; now it pays only the scans
+  // that can change the string. `&` is tested on the input, `<` / `>` on
+  // the input too: the inserted "&amp;" contains neither, so testing the
+  // intermediate would give the same answers.
+  let out = text;
+  if (out.includes("&")) {
+    out = out.replaceAll("&", "&amp;");
   }
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  if (text.includes("<")) {
+    out = out.replaceAll("<", "&lt;");
+  }
+  if (text.includes(">")) {
+    out = out.replaceAll(">", "&gt;");
+  }
+  return out;
 }
