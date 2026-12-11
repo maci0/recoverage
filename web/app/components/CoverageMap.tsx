@@ -233,10 +233,10 @@ export function CoverageMap({
    * walks, through the same `isDimmed`, so the number and the picture cannot
    * disagree. */
   // One byte per cell, built when the filter or the search changes. `paint`
-  // walks every placement twice per palette slot, and calling `isDimmed` there
-  // re-asked the same question 640k times on a 40k-cell section (p50 0.87 ms
-  // against 0.12 ms for the byte read, bun, 21 runs). The caption counts the
-  // same column, so the sentence and the lattice still cannot disagree.
+  // reads this column instead of asking `isDimmed` per placement per slot,
+  // and the caption counts the same column, so the sentence and the lattice
+  // still cannot disagree. The byte is the only claim kept here: a timing
+  // figure over one machine's runs is not a gate, and none is quoted.
   const dimmed = useMemo(() => {
     const column = new Uint8Array(pack.n);
     const searching = isMatched !== null;

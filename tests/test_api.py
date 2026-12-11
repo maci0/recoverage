@@ -7304,8 +7304,9 @@ class TestIndexWarmup:
         brotli body on this shell, so a budget judged on brotli alone passes
         a bundle that already busts it for those clients.  The identity
         variant (``""``, a client accepting no supported encoding) is the
-        raw payload and is exempt: it is not a compressed representation
-        the budget can ration, and gating it would fail today at 158 kB.
+        raw payload and is exempt below, by name: it is not a compressed
+        representation the budget can ration, and gating it would fail
+        today at over the budget.  No other variant is exempt.
 
         The budget no longer has a protocol constant behind it: the frontend is
         one Preact + Tailwind bundle, whose measurement is quoted in
@@ -7332,6 +7333,16 @@ class TestIndexWarmup:
         assert bundle.strip().encode("utf-8") in ui.CACHED_INDEX_PAYLOAD, (
             "cached shell does not carry the shipped app.js; the payload "
             "budget would be judged on a degraded shell"
+        )
+
+        # The identity exemption is the one variant skipped, and only
+        # because it is the raw payload: assert it is present and carries
+        # that payload, so the skip below cannot silently widen to a
+        # compressed variant the budget was meant to judge.
+        identity = ui.CACHED_INDEX_COMPRESSED.get("")
+        assert identity is not None and identity[0] == ui.CACHED_INDEX_PAYLOAD, (
+            "the identity variant is not the raw payload; the budget's one "
+            "exemption would be judged on a body it did not name"
         )
 
         compressed = {

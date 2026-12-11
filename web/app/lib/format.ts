@@ -227,14 +227,13 @@ export function count(amount: number): string {
  * rounded a value a reader can check: a `float64` of `1234567.5` printed as
  * `1234568` beside a hex dump that says otherwise.
  *
- * The default-locale formatters `reading` builds once rather than per call.
- *
- * Constructing an `Intl.NumberFormat` per call costs ~13µs against ~0.3µs
- * for a cached `.format` (measured under bun on this tree), and the Data
- * Inspector renders `reading` per byte-cell, so a cell dump paid a fresh
- * format object per float. The explicit-locale form is cached per locale
- * spelling instead: only a handful are ever asked for, and a new locale is
- * one Map entry, never an unbounded cache of callers' strings.
+ * Both formatters are built once rather than per call. A cached formatter
+ * is constructed with the same arguments a fresh `Intl.NumberFormat` would
+ * be, and `format` does not mutate the formatter, so the memo changes no
+ * output. The Data Inspector renders `reading` per byte-cell, so a cell
+ * dump paid a fresh format object per float. The explicit-locale form is
+ * cached per locale spelling: only a handful are ever asked for, and a new
+ * locale is one Map entry.
  */
 const READING_FORMAT = new Intl.NumberFormat(undefined, {
   useGrouping: false,

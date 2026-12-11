@@ -96,11 +96,21 @@ def _level(module_id: str) -> int:
     return _LEVELS[module_id.split("/", 1)[0]]
 
 
+#: Every source text, read once per process. The parametrize below reads
+#: the tree at import (its argument list), and each case used to re-read it
+#: again, so the suite read the tree ~30 times for one import-direction
+#: check. One memo serves the parametrize, every case and the graph.
+_SOURCES: dict[str, str] | None = None
+
+
 def _sources() -> dict[str, str]:
-    return {
-        _module_id(p): p.read_text(encoding="utf-8")
-        for p in sorted(_APP.rglob("*.ts")) + sorted(_APP.rglob("*.tsx"))
-    }
+    global _SOURCES
+    if _SOURCES is None:
+        _SOURCES = {
+            _module_id(p): p.read_text(encoding="utf-8")
+            for p in sorted(_APP.rglob("*.ts")) + sorted(_APP.rglob("*.tsx"))
+        }
+    return _SOURCES
 
 
 def _in_app_imports(source: str) -> set[str]:
@@ -121,9 +131,8 @@ def _graph() -> dict[str, set[str]]:
     return {module_id: _in_app_imports(src) for module_id, src in _sources().items()}
 
 
-#: The graph is built once per process rather than once per parametrized
-#: case: each case used to re-read and re-parse every ``web/app`` file, so
-#: the suite read the tree ~30 times for one import-direction check.
+#: The graph is built once per process from the shared texts above, rather
+#: than once per parametrized case.
 _GRAPH: dict[str, set[str]] | None = None
 
 
