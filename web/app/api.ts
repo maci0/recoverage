@@ -401,8 +401,11 @@ export async function fetchArrayBufferSafe(
       return null;
     }
     return await res.arrayBuffer();
-    // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- a missing binary is a supported state: the bytes pane says so, and callers read null
-  } catch {
+    // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- a missing binary is a supported state: the bytes pane says so, and callers read null; an abort is re-thrown, as in fetchTextSafe, so a superseded read cannot settle as a missing binary
+  } catch (error: unknown) {
+    if (signal?.aborted === true) {
+      throw error;
+    }
     return null;
   }
 }

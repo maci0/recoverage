@@ -1622,22 +1622,58 @@ def _stop_on_sigterm() -> Callable[[], None]:
     SIGINT is left to the interpreter, which already raises here. The
     returned callable puts back whatever handlers were installed before, so a
     test or an embedding caller is not left running under this one.
+
+    A restore writes only a disposition this install still owns. Each arm
+    carries, on the handler function itself, the disposition it displaced
+    (``_recoverage_displaced``); when a second install replaces the first,
+    its displaced disposition is the first arm. Restoring the first while
+    the second is live splices the first out of that chain (the second arm
+    now names what the first displaced), and restoring the second first
+    hands the live disposition straight back to the first arm. Either order
+    ends at the original disposition, and a restore run twice is a no-op:
+    the second run finds its arm neither live nor chained. No module-level
+    container holds the installs, so there is no registry to bound.
     """
-    names = [name for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)]
-    if not names:
+    signums = [getattr(signal, name) for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)]
+    if not signums:
         return lambda: None
-    installed = {getattr(signal, name): signal.getsignal(getattr(signal, name)) for name in names}
 
     def raise_interrupt(signum: int, frame: object) -> NoReturn:
         raise KeyboardInterrupt
 
+    # One mutable cell per install, shared between this install's restore
+    # and the handler of the NEXT install on the same signum: the next
+    # install reads the cell to learn the disposition it displaced, so a
+    # splice by an outer restore is visible to it without any registry.
+    displaced: list[Any] = [None]
+
     def restore() -> None:
         # signal.signal returns the handler it displaced; the callable handed
         # back says nothing, and serve's finally only calls it.
-        for signum, handler in installed.items():
-            signal.signal(signum, handler)
+        for signum in signums:
+            live = signal.getsignal(signum)
+            if live is raise_interrupt:
+                signal.signal(signum, displaced[0])
+                continue
+            # Not live: another install's arm is. Walk its displaced chain
+            # for ours and splice us out, so that arm's restore lands on
+            # what we displaced rather than on this dead handler.
+            node: Any = live
+            seen: set[int] = set()
+            while callable(node) and id(node) not in seen:
+                seen.add(id(node))
+                link = getattr(node, "_recovery_displaced", None)
+                if link is None:
+                    break
+                if link[0] is raise_interrupt:
+                    link[0] = displaced[0]
+                    break
+                node = link[0]
 
-    for signum in installed:
+    for signum in signums:
+        displaced[0] = signal.getsignal(signum)
+        arm: Any = raise_interrupt
+        arm._recovery_displaced = displaced
         signal.signal(signum, raise_interrupt)
     return restore
 
@@ -1971,13 +2007,30 @@ def serve(
     # from a test thread must fail the way it did before rather than through
     # a NameError in the cleanup.
     restore_stop_handler = _stop_on_sigterm()
+    # Bound before the try for the reason the restore callable is: a start
+    # that fails in _ensure_db_watcher never creates the thread, and the
+    # finally must not join a name that was never bound. Joining in the
+    # finally, rather than abandoning the daemon, is what stops the warmup
+    # outliving this serve() in a process that calls it again (a test runner,
+    # an embedding caller): an un-joined warmup keeps compressing a shell
+    # under INDEX_LOCK while the next serve's first request waits on that
+    # lock, and on interpreter exit it is killed mid-build with its
+    # publication half-done.
+    warmup: threading.Thread | None = None
+    warmup_started = False
     try:
         _ensure_db_watcher()
 
         warmup = threading.Thread(
             target=warm_index_cache, name="recoverage-index-warmup", daemon=True
         )
+        # Mark started only once start() returns: a Thread.start failure
+        # (thread exhaustion) leaves the object unstarted, and joining an
+        # unstarted thread raises RuntimeError inside the finally, masking
+        # the startup failure that closed the try.
+        warmup_started = False
         warmup.start()
+        warmup_started = True
 
         bottle_app.run(
             host=bind,
@@ -2026,6 +2079,13 @@ def serve(
         on_listening(None)
         if browser_timer is not None:
             browser_timer.cancel()
+        if warmup is not None and warmup_started:
+            # No timeout: the build is bounded work (one shell, three
+            # compressions), and an unbounded join here is the honest price
+            # of not leaving it running under the next serve. A join that
+            # timed out and fell through would re-open exactly the leak this
+            # closes while reading as if it were closed.
+            warmup.join()
 
 
 def _export_write_failed(

@@ -101,8 +101,14 @@ def _clean_regen_gate() -> None:
 
     with api._REGEN_LAST_ATTEMPT_LOCK:
         api._regen_last_attempt = None
-    api._REGEN_COMPLETED_KEYS.clear()
-    api._REGEN_ACTIVE_KEYS.clear()
+    # Both ledgers are mutated by request threads under this lock (every
+    # check/record/clear in api takes it); a bare clear() here races a
+    # handler that records between the clear and the next test's first
+    # POST, planting a stale in-flight/completed marker the next test then
+    # answers from. Take the lock the owners take.
+    with api._REGEN_COMPLETED_KEYS_LOCK:
+        api._REGEN_COMPLETED_KEYS.clear()
+        api._REGEN_ACTIVE_KEYS.clear()
 
 
 @pytest.fixture(autouse=True)
