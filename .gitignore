@@ -54,6 +54,7 @@ coverage.db.lock
 .bun-tmp/
 web/dist/
 .uv-cache/
+.playwright-browsers/
 
 # The sbom job's three artifacts, by the names it uploads them under. The job
 # writes them on the runner, where nothing reads the tree afterwards, but

@@ -1070,6 +1070,32 @@ class TestReproducibleBuild:
         )
         assert "bun run build:web" in recipe, "the bundle recipe no longer builds the bundle"
 
+    def test_ensure_bun_refuses_an_unpinned_bun(self) -> None:
+        """The bundle is committed and rebuilt by `build` (via web-build), so
+        a warned-about bun shipped different bytes for the same sources: the
+        first build here already differs under any bun but the pinned one."""
+        recipe = _MAKEFILE.split("\nensure-bun:", 1)[1].split("\n\n", 1)[0]
+        mismatch = recipe.split('if [ -n "$(BUN_PIN)" ]', 1)[1]
+        assert '!= "$(BUN_PIN)"' in mismatch, "ensure-bun does not compare against the pin"
+        assert "exit 1" in mismatch, (
+            "ensure-bun warns on a mismatched bun and bundles anyway, so the "
+            "wheel carries bytes no pinned checkout reproduces"
+        )
+
+    def test_the_browser_recipe_pins_its_download_to_the_tree(self) -> None:
+        """Playwright's default browsers path is a per-user cache under
+        $HOME, shared with every other project on the machine (and stale
+        playwright versions): a browser-test pass could run a chromium no
+        target here installed, and `make clean` never removed it."""
+        recipe = _MAKEFILE.split("\ntest-browser:", 1)[1].split("\n\n", 1)[0]
+        assert 'PLAYWRIGHT_BROWSERS_PATH="$(CURDIR)/.playwright-browsers"' in recipe, (
+            "test-browser does not pin its chromium download to the tree"
+        )
+        assert recipe.count("playwright install chromium") == 1
+        clean = _MAKEFILE.split("\nclean:", 1)[1].split("\n\n", 1)[0]
+        assert ".playwright-browsers" in clean, "make clean leaves the pinned browsers behind"
+        assert ".playwright-browsers/" in (_ROOT / ".gitignore").read_text(encoding="utf-8")
+
     def test_the_two_build_step_clears_what_it_extracts_into(self) -> None:
         """A repeated build must extract into clean destinations."""
         step = _CI_YML.split("Build the distribution twice and compare", 1)[1]

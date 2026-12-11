@@ -1276,11 +1276,10 @@ explicit upstream development only; it is never the default package source.
   hand-edit them. The bytes are bun's, so the bun the bundle was built with is
   part of the artifact: `ensure-bun` reads the pin out of `package.json`'s
   `packageManager` (the one place it is written; `ci.yml`'s setup-bun reads the
-  same field) and warns on a mismatch, and `check-bundle-clean` names the bun it
-  ran under when it fails, because a different bun bundling unchanged `web/` to
-  different bytes is otherwise reported as a stale commit. It is a warning, not a
-  refusal, the way the uv floor is: the gate is `check-bundle-clean`, and a bun
-  that produces the same bytes is not the contributor's problem.
+  same field) and refuses on a mismatch, because `make build` runs web-build
+  first, so a warned-about bun shipped a wheel no pinned checkout reproduces;
+  `check-bundle-clean` naming the bun it ran under is then only the diagnosis
+  for a tree that still somehow reaches it.
   `check-bundle-clean` only compares bytes: `emptyOutDir` is off
   in `web/vite.config.ts` (that directory also holds the hand-written
   `index.html`, `print.css` and `favicon.svg`), so nothing clears a stray file

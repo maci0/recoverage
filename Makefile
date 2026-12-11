@@ -341,10 +341,15 @@ test-one: ensure-rebrew
 # pyproject.toml and locked, and `--frozen` would install uv.lock even after a
 # playwright dependency edit skipped `uv lock`, so the browser tests would
 # pass against a package the manifest does not describe.
+# PLAYWRIGHT_BROWSERS_PATH pins the chromium download to a tree-local,
+# `make clean`-removed directory, like .bun-cache/.uv-cache above: the
+# default is a per-user cache under $HOME, so a contributor's browser-test
+# pass could silently run a chromium some other project (or a stale
+# playwright version) left there, and no target ever removed it.
 test-browser: ensure-rebrew
 	$(UV_SYNC) --locked --extra dev --extra playwright
-	$(UV_RUN) playwright install chromium
-	$(UV_RUN) python -m pytest tests/test_playwright.py -v -rs --tb=short
+	PLAYWRIGHT_BROWSERS_PATH="$(CURDIR)/.playwright-browsers" $(UV_RUN) playwright install chromium
+	PLAYWRIGHT_BROWSERS_PATH="$(CURDIR)/.playwright-browsers" $(UV_RUN) python -m pytest tests/test_playwright.py -v -rs --tb=short
 
 # A campaign over the same seeded harnesses `make test` already runs.  With no
 # SEED or ITERATIONS given, neither variable is exported, so the corpus is the
@@ -432,10 +437,10 @@ typecheck-web: ensure-bun
 # bun produces different bytes for the same sources: `check-bundle-clean` then
 # reports the committed app.js as stale and the cause is the tool rather than
 # web/. Read the pin out of package.json (the one place it is written; ci.yml's
-# setup-bun reads the same field) and say so on a mismatch. A warning rather
-# than a refusal, like the uv floor above: the gate that has to hold is
-# check-bundle-clean, and a bun that bundles web/ to the same bytes is not the
-# contributor's problem.
+# setup-bun reads the same field) and refuse on a mismatch. A refusal rather
+# than a warning, unlike the uv floor above: `make build` runs web-build
+# first, so a warning let an unpinned bun bundle a wheel no pinned checkout
+# reproduces, and `check-bundle-clean` runs too late to keep it out.
 BUN_PIN = $(shell sed -n 's/.*"packageManager"[[:space:]]*:[[:space:]]*"bun@\([^"]*\)".*/\1/p' package.json)
 
 ensure-bun:
@@ -455,10 +460,11 @@ ensure-bun:
 	  echo "packageManager field (bun@<version>) before committing a bundle."; \
 	fi; \
 	if [ -n "$(BUN_PIN)" ] && [ "$$have" != "$(BUN_PIN)" ]; then \
-	  echo "WARNING: bun $$have is not the pinned bun@$(BUN_PIN) (package.json packageManager)."; \
+	  echo "ERROR: bun $$have is not the pinned bun@$(BUN_PIN) (package.json packageManager)."; \
 	  echo "The dashboard bundle is built by bun and committed, so a different bun bundles the"; \
-	  echo "same web/ sources to different bytes and 'make check-bundle-clean' then reports the"; \
-	  echo "committed app.js as stale. Install bun $(BUN_PIN) before committing a bundle."; \
+	  echo "same web/ sources to different bytes, and 'make build' would ship a bundle no"; \
+	  echo "other checkout reproduces. Install bun $(BUN_PIN) before building or committing."; \
+	  exit 1; \
 	fi
 
 # tools/oxlint/rikalabs-strict.json is generated from the installed
@@ -588,5 +594,5 @@ all: setup format-check lint type-check shell-lint yaml-lint test web-lint typec
 
 clean:
 	rm -rf .pytest_cache .pytest-tmp .pyre_configuration .ruff_cache .mypy_cache .scratch \
-		.bun-cache .bun-tmp .uv-cache build dist src/recoverage.egg-info
+		.bun-cache .bun-tmp .uv-cache .playwright-browsers build dist src/recoverage.egg-info
 	find src tests tools -type d -name __pycache__ -prune -exec rm -rf {} +
