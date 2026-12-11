@@ -235,7 +235,7 @@ def configure_security(
 # the server's environment: same flags, different answer.  This is the
 # reading that cannot drift, and it is behind the auth hook like every other
 # route.
-ACTIVE_CONFIG: dict[str, str] | None = None
+ACTIVE_CONFIG: Mapping[str, str] | None = None
 
 
 def configure_startup(settings: Mapping[str, str]) -> None:
@@ -245,9 +245,16 @@ def configure_startup(settings: Mapping[str, str]) -> None:
     flags, so the banner and the health report are the same rendering of the
     same values and cannot disagree.  Call it once at startup, before the
     listener binds.
+
+    The published mapping is read-only: /api/health iterates it on request
+    threads with no lock, so a mutable dict here would let any holder (or a
+    second configure_startup caller mutating the dict it passed in, were the
+    copy skipped) resize it mid-iteration.  Publishing a
+    ``MappingProxyType`` over a private copy makes the snapshot immutable;
+    the single global assignment is the publication, atomic under the GIL.
     """
     global ACTIVE_CONFIG
-    ACTIVE_CONFIG = dict(settings)
+    ACTIVE_CONFIG = MappingProxyType(dict(settings))
 
 
 def _origin_candidate(value: str) -> str:
@@ -2001,9 +2008,11 @@ def _assets_dir() -> Path:
     thread can race it past the lock-free read.
     """
     global _ASSETS_DIR
-    if _ASSETS_DIR is None:
-        _ASSETS_DIR = Path(__file__).parent / "assets"
-    return _ASSETS_DIR
+    assets = _ASSETS_DIR
+    if assets is None:
+        assets = Path(__file__).parent / "assets"
+        _ASSETS_DIR = assets
+    return assets
 
 
 def _project_dir() -> Path:
@@ -2673,10 +2682,19 @@ def load_dll(target: str) -> bytes | None:
     dll_path = _find_dll_path(target)
     stamp = _binary_stamp_at(dll_path)
     with DLL_LOCK:
-        if config_fp != _DLL_CONFIG_MTIME:
+        if _DLL_CONFIG_MTIME is None:
             _DLL_CONFIG_MTIME = config_fp
-            DLL_DATA.clear()
-            _DLL_STAMPS.clear()
+        elif config_fp != _DLL_CONFIG_MTIME:
+            # A fingerprint adopted since this load resolved means a newer
+            # config/snapshot generation already cleared the memo.  Do not
+            # re-adopt this load's older fingerprint: a herd straddling a
+            # rebuild would ping-pong the memo between generations, each
+            # stale thread clearing the fresh entries the winner just
+            # installed and then caching its own pre-edit bytes as current.
+            # Fall through as a miss; the install below re-checks the
+            # fingerprint and hands these bytes back uncached, the same
+            # refusal _cache_dll_unavailable already makes.
+            pass
         elif target in DLL_DATA and _stamp_current(target, stamp):
             return DLL_DATA[target]
     if dll_path is None:
@@ -3667,6 +3685,12 @@ SnapshotIndexKind = Literal[
 ]
 _SNAPSHOT_INDEX_KINDS = frozenset(get_args(SnapshotIndexKind))
 _SNAPSHOT_INDEX_MAX = 2 * len(_SNAPSHOT_INDEX_KINDS)
+#: In-flight builds, key -> event the builder sets when it publishes or
+#: abandons the claim.  Guarded by _SNAPSHOT_INDEX_LOCK.  Single-flight,
+#: like api's /data claim: a cold snapshot's first herd otherwise folds the
+#: same 50k-row index once per waiting thread (measured: 8 builds for 8
+#: threads), paying the whole fold N times to keep one result.
+_SNAPSHOT_INDEX_BUILDING: dict[tuple[int, str], threading.Event] = {}
 
 
 def _snapshot_index[IndexT](
@@ -3679,22 +3703,42 @@ def _snapshot_index[IndexT](
     # touches interleave and drop an entry a concurrent reader just read.
     # The lock is uncontended on the hot path (a dict get under a mutex),
     # so the second acquisition bought no isolation.
-    with _SNAPSHOT_INDEX_LOCK:
-        hit = _SNAPSHOT_INDEX.get(key)
-        if hit is not None:
-            _touch(_SNAPSHOT_INDEX, key)
-            return cast(IndexT, hit[1])
-    index = build()
-    # Two requests can miss together and each fold every row. The first build
-    # to store wins; the second's index is dropped, so the memo holds one
-    # table per kind instead of whichever build finished last.
-    with _SNAPSHOT_INDEX_LOCK:
-        hit = _SNAPSHOT_INDEX.get(key)
-        if hit is not None:
-            return cast(IndexT, hit[1])
-        _evict_oldest(_SNAPSHOT_INDEX, _SNAPSHOT_INDEX_MAX)
-        _SNAPSHOT_INDEX[key] = (snap, index)
-    return index
+    while True:
+        with _SNAPSHOT_INDEX_LOCK:
+            hit = _SNAPSHOT_INDEX.get(key)
+            if hit is not None:
+                _touch(_SNAPSHOT_INDEX, key)
+                return cast(IndexT, hit[1])
+            event = _SNAPSHOT_INDEX_BUILDING.get(key)
+            if event is None:
+                event = threading.Event()
+                _SNAPSHOT_INDEX_BUILDING[key] = event
+                owner = True
+            else:
+                owner = False
+        if not owner:
+            event.wait()
+            continue
+        try:
+            index = build()
+        except BaseException:
+            with _SNAPSHOT_INDEX_LOCK:
+                if _SNAPSHOT_INDEX_BUILDING.get(key) is event:
+                    del _SNAPSHOT_INDEX_BUILDING[key]
+            event.set()
+            raise
+        with _SNAPSHOT_INDEX_LOCK:
+            if _SNAPSHOT_INDEX_BUILDING.get(key) is event:
+                del _SNAPSHOT_INDEX_BUILDING[key]
+            hit = _SNAPSHOT_INDEX.get(key)
+            if hit is None:
+                _evict_oldest(_SNAPSHOT_INDEX, _SNAPSHOT_INDEX_MAX)
+                _SNAPSHOT_INDEX[key] = (snap, index)
+                stored = index
+            else:
+                stored = cast(IndexT, hit[1])
+        event.set()
+        return stored
 
 
 def folded_row_columns(

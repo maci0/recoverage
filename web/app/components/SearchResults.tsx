@@ -58,13 +58,16 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
   // see, and Enter picks it blind. Scroll the active row into the list's
   // viewport whenever the arrows move it, keeping focus in the field.
   useEffect(() => {
-    if (activeIndex === null) {
+    if (activeIndex === null || activeIndex >= results.length) {
       return;
     }
     // The row's id is built from the search box's own id, so the selector
     // needs no escaping: it is the same string `aria-activedescendant` names.
+    // `results` is a dependency: a new term replaces the list under an
+    // unchanged active index, and without it the ringed row would sit
+    // unscrolled in the new list until the arrows moved again.
     document.querySelector(`#${optionId(activeIndex)}`)?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex, optionId]);
+  }, [activeIndex, optionId, results]);
   return (
     // Positioned under the box rather than in the topbar's flow: the topbar is
     // sticky and measured into `--topbar-h`, so a list that grew it would move
