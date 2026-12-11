@@ -1205,3 +1205,86 @@ def test_min_coverage_trailing_zeros_are_not_significant() -> None:
     )
     with pytest.raises(typer.Exit):
         _exact_min_coverage("57.5" + "0" * 40 + "1", False, 0.0)
+
+
+def test_pack_lanes_hold_defaults_on_null_and_hole_cells() -> None:
+    """``packSection`` lanes for ``null`` and sparse holes equal ``undefined`` holes, lane for lane.
+
+    A served document spells a missing cell ``null`` (JSON has no sparse
+    holes); ``cell === undefined`` alone throws reading ``cell.start`` on
+    that lane and takes the whole map down, while the ``undefined`` hole
+    the existing sparse packs pin leaves its lanes at the constructed
+    defaults (starts/ends/spans/states/ground 0, fns ""). This drives the
+    shipped ``packSection``/``layoutSection``/``hitTest`` under ``bun``
+    (no bun: fail, as the sibling lane tests do) and requires the ``null``
+    pack to equal the ``undefined`` pack on every lane -- including the
+    geometry lanes, where each hole floors to one dot through both walks
+    -- on a lone, middle, mixed and short batch. Prefilled destination:
+    the packs are built fresh here, so a stale lane would read as a
+    written one; the middle-hole case pins the hole's index in every lane
+    so a shifted write cannot pass as a default.
+    """
+    import json
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    bun = shutil.which("bun")
+    if bun is None:
+        pytest.fail(
+            "bun is required to execute packSection against the scalar reference; "
+            "install it (package.json packageManager pin) instead of passing on invariants"
+        )
+    pack_uri = (
+        (Path(__file__).parent.parent / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
+    )
+    driver = (
+        f"import {{ packSection, layoutSection, hitTest }} from {json.dumps(pack_uri)};\n"
+        "function lanes(cells) {\n"
+        "  const p = packSection({cells});\n"
+        "  const g = layoutSection(p, 500, 64, 1024);\n"
+        "  return {n: p.n, starts: [...p.starts], ends: [...p.ends],"
+        " spans: [...p.spans], states: [...p.states], ground: [...p.ground],"
+        " fns: p.fns, parts: g.parts, rows: g.rows, cols: g.cols,"
+        " map: [...g.map], cellFirst: [...g.cellFirst], cellRow: [...g.cellRow],"
+        " cellX: [...g.cellX], cellW: [...g.cellW], pCell: [...g.pCell],"
+        " pX: [...g.pX], pY: [...g.pY], pW: [...g.pW],"
+        " hit0: hitTest(g, 9, 9)};\n"
+        "}\n"
+        "function same(a, b, what) {\n"
+        "  if (JSON.stringify(a) !== JSON.stringify(b))"
+        " throw new Error(what + ' null-hole drift: ' + JSON.stringify(a)"
+        " + ' vs ' + JSON.stringify(b));\n"
+        "}\n"
+        "const A = {start:5,end:9,span:3,state:'exact',functions:[{name:'A'}]};\n"
+        "const B = {start:7,end:8,span:1,state:'none',functions:[]};\n"
+        "// Lone hole: null must not throw and must leave every lane default.\n"
+        "const loneNull = lanes([null]);\n"
+        "same(loneNull, lanes([undefined]), 'lone');\n"
+        "if (loneNull.n !== 1 || loneNull.spans[0] !== 0 || loneNull.fns[0] !== '')"
+        " throw new Error('lone-hole defaults: ' + JSON.stringify(loneNull));\n"
+        "// Middle hole: the hole's lane index stays default in every lane,\n"
+        "// its neighbours keep their own values (no shifted write).\n"
+        "const midNull = lanes([A, null, B]);\n"
+        "same(midNull, lanes([A, undefined, B]), 'middle');\n"
+        "if (midNull.starts[1] !== 0 || midNull.ends[1] !== 0 || midNull.spans[1] !== 0"
+        " || midNull.states[1] !== 0 || midNull.ground[1] !== 0 || midNull.fns[1] !== '')"
+        " throw new Error('middle-hole defaults: ' + JSON.stringify(midNull));\n"
+        "if (midNull.starts[0] !== 5 || midNull.starts[2] !== 7"
+        " || midNull.pCell.join(',') !== '0,1,2')"
+        " throw new Error('middle-hole neighbours: ' + JSON.stringify(midNull));\n"
+        "// Mixed and trailing holes: every null lane equals its undefined twin.\n"
+        "same(lanes([null, undefined]), lanes([undefined, null]), 'mixed');\n"
+        "same(lanes([A, null]), lanes([A, undefined]), 'trailing');\n"
+        "same(lanes([null, A]), lanes([undefined, A]), 'leading');\n"
+        "console.log('ok');\n"
+    )
+    proc = subprocess.run(
+        [bun, "-e", driver],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout.strip() == "ok", proc.stdout

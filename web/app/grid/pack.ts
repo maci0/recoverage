@@ -57,7 +57,7 @@ export function packSection(section: Section): Packed {
   const fns: Array<string | number> = new Array<string | number>(n).fill("");
   for (let i = 0; i < n; i += 1) {
     const cell = cells[i];
-    if (cell === undefined) {
+    if (cell === undefined || cell === null) {
       continue;
     }
     // A non-finite offset is the NaN/Infinity twin of the span guard below:
