@@ -172,21 +172,29 @@ class TestWaitEventFiniteBounds:
     ) -> None:
         """No finite slice parks on the event; it must not poll.
 
-        A work counter, not wall time: the clock reads are counted over a
-        real 0.3 s window an unset event is waited for.  Polling in
-        zero-length slices read ``monotonic`` ~200,000 times in that
-        window; parking reads it once at entry (the expiry check that
-        precedes the park), and wakes only when the event
-        is set — measured here by joining the waiting thread and
-        showing it was still parked, then released by the set.
+        A work counter, not wall time, and a positive parked proof, not a
+        fixed join window: the window's length was the spin's opportunity
+        and the parked wait's scheduling delay alike, so on a loaded machine
+        a thread that had not been scheduled yet read ``reads == 0`` and
+        ``is_alive()`` like a parked one, while a thread scheduled late
+        after its entry read still passed.  Polling in zero-length slices
+        reads ``monotonic`` repeatedly; parking reads it once at entry
+        (the expiry check that precedes the park).  ``entered`` proves the
+        waiter reached the wait, and the poll below waits for that one
+        entry read instead of judging a fixed 0.3 s: once it lands, a
+        spinning wait keeps reading (bounded by the deadline join) and a
+        parked wait does not.
         """
         import threading
+        import time
 
         reads = [0]
+        entered = threading.Event()
         real_monotonic = clock.monotonic
 
         def counting() -> float:
             reads[0] += 1
+            entered.set()
             return real_monotonic()
 
         monkeypatch.setattr(clock, "monotonic", counting)
@@ -199,14 +207,23 @@ class TestWaitEventFiniteBounds:
             daemon=True,
         )
         waiter.start()
-        waiter.join(0.3)
+        # Positive control: the waiter reached the wait's entry read.
+        # Without it ``reads == 0`` is indistinguishable from a
+        # never-scheduled spinning thread.
+        assert entered.wait(5), "waiter never entered wait_event"
+        assert reads[0] == 1, f"the wait read the clock {reads[0]} times instead of parking once"
         assert waiter.is_alive(), "a bad-quantum wait ended without the event or the deadline"
-        # Exactly one read, not at most one: zero means the probe never saw
-        # the wait at all (the wait read ``time.monotonic`` directly, or the
-        # counter was installed on the wrong module), and a spinning wait
-        # on the real clock then passes for the same reason a parked one
-        # does.  The entry expiry check reads the clock once before the
-        # park, so a parked wait reads exactly once in the window.
+        # The spin arm: a polling wait re-reads the clock continuously,
+        # so it betrays itself within milliseconds of the entry read it
+        # already made; a parked wait reads no more between entry and
+        # set.  The short window is sound only because ``entered`` above
+        # proves the waiter was scheduled and ran: without that proof
+        # the window judged the scheduler, as the fixed join it replaces
+        # did.  It exits as soon as a second read lands, so a spinner
+        # fails fast and only a parked wait pays the window.
+        spin_deadline = time.monotonic() + 0.3
+        while reads[0] <= 1 and time.monotonic() < spin_deadline and waiter.is_alive():
+            time.sleep(0.005)
         assert reads[0] == 1, f"the wait read the clock {reads[0]} times instead of parking once"
         event.set()
         waiter.join(5)
@@ -371,10 +388,31 @@ class TestSleepAndTimerFiniteBounds:
         assert clock.sleep(10**400) is None  # type: ignore[arg-type]
         assert clock.sleep(Decimal("NaN")) is None  # type: ignore[arg-type]
 
-    def test_sleep_parks_for_a_finite_interval(self) -> None:
-        started = time.monotonic()
-        clock.sleep(0.05)
-        assert time.monotonic() - started >= 0.04
+    def test_sleep_parks_for_a_finite_interval(self, monkeypatch: Any) -> None:
+        """A finite interval reaches ``time.sleep`` once, at that length.
+
+        The verdict is the delegation, not elapsed wall time: a
+        ``>= 0.04`` bound on a 0.05 s park judged the scheduler (a thread
+        woken late passed a sleep that never parked, and one woken early
+        by a coarse clock failed a correct park), and an upper bound
+        would fail an unchanged build under load.  Recording the call
+        ``clock.sleep`` makes proves the park happened, its length, and
+        that a finite ordinary value is still one park; a no-park
+        collapse returns None without recording anything, as
+        ``test_sleep_refuses_no_park`` holds for the bad arms.
+        """
+        import recoverage.clock as clock_module
+
+        calls: list[float] = []
+        real_sleep = clock_module.time.sleep
+
+        def recording(seconds: float) -> None:
+            calls.append(seconds)
+            real_sleep(seconds)
+
+        monkeypatch.setattr(clock_module.time, "sleep", recording)
+        assert clock.sleep(0.05) is None
+        assert calls == [0.05], calls
 
     @pytest.mark.parametrize("interval", [-1.0, float("nan"), float("inf")])
     def test_a_non_finite_interval_fires_at_once(self, interval: float) -> None:
@@ -467,13 +505,46 @@ class TestSleepAndTimerFiniteBounds:
         canceller = threading.Thread(target=cancel_and_record, daemon=True)
         canceller.start()
         # Positive control before the negative window: a thread never
-        # scheduled in 0.3 s reads the same ``returned == []`` as one
-        # blocked inside ``cancel()``, so a broken cancel passed under
-        # load for the same reason a parked wait read zero clock reads.
-        # ``entered`` proves the thread reached the call; only then does
-        # the short join mean "has not returned".
+        # scheduled reads the same ``returned == []`` as one blocked
+        # inside ``cancel()``, so a broken cancel passed under load for
+        # the same reason a parked wait read zero clock reads.
+        # ``entered`` proves the thread reached the call, and the poll
+        # waits until the thread is actually queued on the fire lock the
+        # callback holds — the state ``cancel`` blocks in — instead of
+        # judging a fixed 0.3 s join, which reads a thread scheduled
+        # late (or one that entered and has not yet reached the lock)
+        # exactly like a blocked one.  Only that queued state makes
+        # ``returned == []`` a verdict about the lock.
         assert entered.wait(5), "canceller thread never entered cancel()"
-        canceller.join(0.3)
+        # ``threading.RLock`` exposes no queued-waiter count portably, so
+        # the queued state is read off the canceller's own stack: inside
+        # ``Timer.cancel`` past the ``cancel_and_record`` call site (the
+        # ``with self._fire_lock`` acquisition), below the
+        # ``cancel_and_record`` frame.  A thread still before that frame
+        # has entered but not queued, which is the state the old fixed
+        # join read as blocked.
+        import sys
+        import time
+
+        def _canceller_queued() -> bool:
+            frames = sys._current_frames()
+            try:
+                frame = frames.get(canceller.ident)
+                seen_cancel = False
+                while frame is not None:
+                    if frame.f_code.co_name == "cancel":
+                        seen_cancel = True
+                    elif seen_cancel and frame.f_code.co_name == "cancel_and_record":
+                        return True
+                    frame = frame.f_back
+                return False
+            finally:
+                del frames
+
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not _canceller_queued():
+            time.sleep(0.005)
+        assert _canceller_queued(), "canceller thread never queued on the fire lock"
         assert returned == [], "cancel returned while the callback it raced was still running"
         proceed.set()
         canceller.join(5)
