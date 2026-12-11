@@ -1740,7 +1740,7 @@ def render_potato(parsed_url: ParseResult) -> str:
         # unless localStorage names a different one.  Loading the snapshot
         # first and defaulting afterwards rendered the empty document for the
         # empty target name — a "no data" page on a project with data.
-        targets = resolve_targets()
+        targets = resolve_targets(snap)
         if not target and targets:
             target = targets[0]["id"]
         coverage = coverage_for(target)
@@ -2224,13 +2224,9 @@ def _load_grid_cells(
         with _GRID_CACHE_LOCK:
             _evict_oldest(_GRID_CACHE, _GRID_CACHE_MAX)
             _GRID_CACHE[key] = (cells, merged, key)
-        # Published: hand out copies, not the filed lists (see the hit arm).
-        copied_cells = _copy_grid_cells(cells)
-        return (
-            copied_cells,
-            copied_cells if merged is cells else _copy_grid_cells(merged),
-            key,
-        )
+        # Published lists are handed out as filed: every reader only reads
+        # (see _merge_cells), so copying on publish is pure allocation.
+        return cells, merged, key
     return cells, merged, key
 
 

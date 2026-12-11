@@ -3616,7 +3616,9 @@ class TestSourceAnchorIsTheProject:
                 }
             ],
         )
-        monkeypatch.setattr(potato_mod, "resolve_targets", lambda: [{"id": "T", "name": "a"}])
+        monkeypatch.setattr(
+            potato_mod, "resolve_targets", lambda _snap=None: [{"id": "T", "name": "a"}]
+        )
         monkeypatch.chdir(root / "sub")
         status, headers, body = wsgi_get("/files/T/source/func_a.c")
         assert status.startswith("200")
@@ -4680,7 +4682,7 @@ class TestDefaultTargetMatchesSpa:
         import recoverage.potato as potato_mod
 
         targets = [{"id": "CONFIG_FIRST", "name": "a"}, {"id": "FROM_DB_FIRST", "name": "b"}]
-        monkeypatch.setattr(potato_mod, "resolve_targets", lambda: targets)
+        monkeypatch.setattr(potato_mod, "resolve_targets", lambda _snap=None: targets)
 
         chosen: list[str] = []
         real_coverage_for = potato_mod.coverage_for
@@ -5309,7 +5311,9 @@ class TestRenderedPageNamesAndStates:
             {".text": {"size": 32, "va": 0x1000, "cells": [cell(0, 32, "exact")]}},
             functions=[{"va": 0x1000, "name": "sub_401000", "vaStart": "0x1000", "size": 32}],
         )
-        monkeypatch.setattr(potato_mod, "resolve_targets", lambda: [{"id": "T", "name": "a"}])
+        monkeypatch.setattr(
+            potato_mod, "resolve_targets", lambda _snap=None: [{"id": "T", "name": "a"}]
+        )
         return render_potato_url(f"/potato?target=T&section=.text{query}")
 
     def test_the_active_tab_and_pill_are_bold_not_escaped_tags(
@@ -5328,7 +5332,9 @@ class TestRenderedPageNamesAndStates:
             },
             functions=[{"va": 0x1000, "name": "sub_401000", "vaStart": "0x1000", "size": 32}],
         )
-        monkeypatch.setattr(potato_mod, "resolve_targets", lambda: [{"id": "T", "name": "a"}])
+        monkeypatch.setattr(
+            potato_mod, "resolve_targets", lambda _snap=None: [{"id": "T", "name": "a"}]
+        )
         status, headers, body = wsgi_get("/potato?target=T&section=%3Ci%3Ex")
         assert status.startswith("200")
         html = decode_body(body, headers).decode()
