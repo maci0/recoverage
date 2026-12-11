@@ -189,9 +189,13 @@ export function layoutSection(
   // the whole expression below with itself, and every later term was computed
   // from it: `new Int32Array(Math.max(1, rows) * NaN)` is a zero-length array
   // and the section renders as a blank canvas rather than a wrong one. An
-  // infinite one saturates to the same ceiling the caller clamps to.
+  // infinite one saturates to the same ceiling the caller clamps to. The
+  // finite arm floors: a fractional count (`2.9`) handed to the lattice made
+  // `cols` itself fractional, `take = min(left, cols - col)` fractional, and
+  // `map[row * cols + col]` a non-integer index (a silent no-op / read of
+  // `undefined`) — the server truncates with `int()`, so the map truncates.
   const declared = Number.isFinite(declaredColumns)
-    ? Math.min(declaredColumns, MAX_GRID_COLUMNS)
+    ? Math.min(Math.floor(declaredColumns), MAX_GRID_COLUMNS)
     : DEFAULT_GRID_COLUMNS;
   // Never render fewer columns than the section declares: shrinking the
   // lattice below that count re-wraps cells onto extra rows and leaves a blank

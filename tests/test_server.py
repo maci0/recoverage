@@ -5159,6 +5159,52 @@ class TestSpaNumericBoundaries:
         # The narrowed value is the one the lattice is measured from.
         assert "Math.max(1, declared," in layout
 
+    def test_a_fractional_column_count_stays_an_integer_lattice(self) -> None:
+        """Run the shipped `layoutSection`, and pin that `cols` stays integral.
+
+        The finite arm only clamped to the ceiling: a fractional declared
+        count (2.9) made `cols` fractional, `take` fractional, and
+        `map[row * cols + col]` a non-integer index — `Int32Array` stores at
+        a fractional index are silent no-ops and reads return `undefined`,
+        so the hit map lost placements and disagreed with Potato Mode, which
+        truncates with `int()`. Flooring beside the ceiling keeps one
+        integer lattice width on both surfaces. The source assertions above
+        pin the guard text; this executes it, including the map length.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH")
+
+        pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ layoutSection, packSection }} from {json.dumps(pack_uri)};\n"
+            "const mk = () => packSection({cells: Array.from({length: 10},"
+            " () => ({start: 0, end: 1, span: 1, state: 'none', functions: []}))});\n"
+            "const cases = [[2.9, 2], [3, 3], [2.5, 2], [0.9, 1], [-2.9, 1],"
+            " [255.9, 255], [256.9, 256]];\n"
+            "for (const [dc, want] of cases) {\n"
+            "  const g = layoutSection(mk(), 20, dc, 1024);\n"
+            "  if (g.cols !== want || !Number.isInteger(g.cols)"
+            " || g.map.length !== g.rows * g.cols) {\n"
+            "    console.error('FAIL', dc, g.cols, want, g.map.length, g.rows);\n"
+            "    process.exit(1);\n"
+            "  }\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "cols.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        assert proc.returncode == 0, f"layoutSection harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"
+
     def test_a_negative_address_is_not_spelled_as_a_signed_hex_string(self) -> None:
         """`hex` pads a LENGTH, and a sign is not padding.
 
