@@ -1646,8 +1646,13 @@ def handle_api_health() -> bytes:
         if max_age_hours > 0:
             age_hours = (clock.wall_time() - stamp.timestamp()) / 3600.0
             if age_hours > max_age_hours:
+                # `.1f` rounds to nearest, so 24.04h renders "24.0h old,
+                # past the 24h bound" -- a figure that looks un-stale beside
+                # its own verdict.  Ceil the rendered step, so the number
+                # never rounds down across the bound it is quoted against.
+                shown_age = math.ceil(age_hours * 10) / 10
                 reasons.append(
-                    f"coverage is {age_hours:.1f}h old, past the {max_age_hours}h staleness bound"
+                    f"coverage is {shown_age:.1f}h old, past the {max_age_hours}h staleness bound"
                 )
     streams = _stream_stats()
     if streams["watcher_alive"] is False and streams["clients"] > 0:
@@ -3297,11 +3302,15 @@ def handle_regen() -> bytes | HTTPResponse:
             # whole seconds RFC 9110 allows, so the body carries that same
             # value and the human-precision wait stays in ``detail``.
             wait = math.ceil(remaining)
+            # Ceil the human figure to its own step too: rounding to nearest
+            # rendered a 0.04s remainder as "retry after 0.0s" beside a
+            # `retry_after` of 1, a wait that reads as already over.
+            shown_wait = math.ceil(remaining * 10) / 10
             return _json_err(
                 429,
                 {
                     "error": "Rate limited: wait before regenerating again",
-                    "detail": f"retry after {remaining:.1f}s",
+                    "detail": f"retry after {shown_wait:.1f}s",
                     "retry_after": wait,
                 },
                 # The auth throttle sends the same header, so a client can read
