@@ -1939,13 +1939,16 @@ def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str
     *painted* counts cells as the dashboard paints them (:func:`_painted_bucket_row`);
     the ops replies and the CLI keep rebrew's buckets.
     """
+    # One resolution for the whole response: `library_keys` is memoized per
+    # snapshot, but every call still takes the snapshot-index lock, so
+    # resolving it inside the per-section loop paid that per section to
+    # fetch the one frozenset every section shares.
+    painted_library = library_keys(snap) if painted else frozenset()
     sections: dict[str, Any] = {}
     for name, section in snap.sections.items():
         if not section.cell_count:
             continue
-        buckets = (
-            _painted_bucket_row(section, library_keys(snap)) if painted else _bucket_row(section)
-        )
+        buckets = _painted_bucket_row(section, painted_library) if painted else _bucket_row(section)
         # PROVEN is a semantic-equivalence promotion, so it counts as matched
         # HERE only; rebrew's catalog grid counts byte-identical EXACT/RELOC
         # alone, so this number is not the grid's matchedFunctions.
