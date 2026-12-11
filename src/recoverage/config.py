@@ -94,7 +94,24 @@ def json_depth_exceeds(raw: bytes) -> bool:
     tokeniser pass and the hostile deep body is refused after
     ``MAX_JSON_DEPTH`` opens rather than after the whole nesting is walked
     and allocated by the decoder.
+
+    The tokeniser pass is preceded by a C-speed necessary-condition
+    prefilter: depth can never exceed the total number of opens in the
+    body, so a body opening at most ``MAX_JSON_DEPTH`` containers --
+    brackets inside string literals included, which only overcounts --
+    cannot nest past the bound and answers False without tokenising.
+    Every real caller is such a body (a batch lookup opens two containers
+    for up to 500 VAs; an ops envelope and a backup manifest likewise),
+    and tokenising one paid ~250 us -- over ten times the ``json.loads``
+    the guard exists to protect -- where two ``bytes.count`` memchr
+    passes cost ~6 us.  A body past the prefilter (a hostile deep body,
+    a sibling-heavy shallow one, or brackets planted inside a string)
+    takes the exact scan below unchanged, so the answer is identical on
+    every input; the prefilter only ever skips work the scan would prove
+    shallow anyway.
     """
+    if raw.count(123) + raw.count(91) <= MAX_JSON_DEPTH:  # { [
+        return False
     depth = 0
     for match in _JSON_STRING_RE.finditer(raw):
         # The token's first byte says which arm it is: ``"`` opens a string
