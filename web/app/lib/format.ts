@@ -399,15 +399,21 @@ function _readingZeros(format: Intl.NumberFormat): ReadingZeros {
 }
 
 function _formatReading(format: Intl.NumberFormat, measurement: number): string {
+  // Exact zero-skip for the sub-1e-83 arm below: a nonzero finite magnitude
+  // under 1e-83 always returns `String(measurement)`, so formatting first
+  // paid an `Intl.format` whose result was discarded. The gate copies the
+  // arm's own tests verbatim (finite, nonzero, below the bound); `0` and
+  // non-finite values still take the formatter, so `-0` keeps its sign and
+  // `NaN`/`Infinity` keep the locale's glyph.
+  if (Number.isFinite(measurement) && measurement !== 0 && Math.abs(measurement) < 1e-83) {
+    return String(measurement);
+  }
   const rendered = format.format(measurement);
   if (!Number.isFinite(measurement) || measurement === 0) {
     return rendered;
   }
   const zeros = _readingZeros(format);
   if (rendered === zeros.zero || rendered === zeros.negativeZero) {
-    return String(measurement);
-  }
-  if (Math.abs(measurement) < 1e-83) {
     return String(measurement);
   }
   return rendered;

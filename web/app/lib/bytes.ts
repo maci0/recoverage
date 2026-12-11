@@ -97,6 +97,14 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
   const lastRow = length === 0 ? 0 : Math.floor((length - 1) / 16) * 16;
   const firstDigits = offsetDigits(baseOffset);
   const uniformDigits = offsetDigits(baseOffset + lastRow) === firstDigits ? firstDigits : null;
+  // The arm below was re-derived per row from values fixed for the whole
+  // dump: whether the double sum stays exact is a property of the base and
+  // the last row, not of the row being spelled. Verbatim hoist -- same
+  // trunc, same safe-integer test, same sum -- so both arms spell as before.
+  const truncatedBase = Math.trunc(baseOffset);
+  const useDoubleOffset =
+    Number.isSafeInteger(truncatedBase) &&
+    Math.abs(truncatedBase) + lastRow <= Number.MAX_SAFE_INTEGER;
   for (let i = 0; i < length; i += 16) {
     // `hex`, not the open-coded `toString(16)` this used to spell: the row
     // offset is a document-derived address (`section.va + cell.start`), and
@@ -125,11 +133,9 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
     // Below the safe bound the double sum is exact and `hex` owns the
     // spelling; past it the sum absorbs `i`, so the row is spelled from the
     // exact integer sum instead (`exactOffset`).
-    const offset =
-      Number.isSafeInteger(Math.trunc(baseOffset)) &&
-      Math.abs(Math.trunc(baseOffset)) + lastRow <= Number.MAX_SAFE_INTEGER
-        ? hex(baseOffset + i, digits).slice(2)
-        : exactOffset(exactBase + BigInt(i), digits);
+    const offset = useDoubleOffset
+      ? hex(baseOffset + i, digits).slice(2)
+      : exactOffset(exactBase + BigInt(i), digits);
     const rowEnd = Math.min(i + 16, bytes.length);
     // One string, not two arrays joined per row: the lane separator is a
     // space, widened to two after the eighth lane, which spells the left
@@ -198,7 +204,11 @@ export function inspectBytes(buffer: ArrayBuffer): Array<InspectorItem> {
     },
   ];
   let text = "";
-  for (let i = 0; i < Math.min(length, 64); i += 1) {
+  // Hoisted verbatim: the bound is fixed for the whole walk (buffer length
+  // and the 64-byte prefix cap), so the per-byte `Math.min` was invariant
+  // work inside the loop.
+  const prefixLength = Math.min(length, 64);
+  for (let i = 0; i < prefixLength; i += 1) {
     const code = bytes[i] ?? 0;
     if (code === 0) {
       break;
