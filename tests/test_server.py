@@ -3409,6 +3409,82 @@ class TestGetDisassemblyNoNegativeCache:
         assert bumped.is_set()
         assert before + 1 == disasm._DISASSEMBLY_GENERATION
 
+    def test_concurrent_hits_do_not_misattribute_a_miss(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """Another thread's hit between the snapshots must not flip a miss.
+
+        ``get_disassembly`` reads the lru counters before its own call and
+        after it.  Under load a second thread's hit lands in that window, so
+        reading ``hits`` alone counted this caller's miss as a hit.  The
+        verdict is attributable only when this call is the sole increment:
+        total delta one, decided by which counter moved.
+        """
+        import recoverage.disasm as disasm
+        import recoverage.server as srv
+        from recoverage import metrics
+
+        key = "__disasm_counter_race_target__"
+        dll = tmp_path / "real.dll"
+        dll.write_bytes(b"MZ-fake-binary")
+        monkeypatch.setattr(srv, "_find_dll_path", lambda target: dll)
+
+        metrics.CACHES.reset()
+        try:
+            # Prime one entry so the interleaved call below is a hit.
+            assert disasm.get_disassembly(0x5000, 1, 0, key) != ""
+            assert disasm.get_disassembly(0x5000, 1, 0, key) != ""
+            baseline = metrics.CACHES.snapshot().get(metrics.DISASSEMBLY_CACHE, {})
+            base_hits = baseline.get("hits", 0)
+            base_misses = baseline.get("misses", 0)
+
+            # A miss whose window a concurrent hit (same key, already
+            # primed) lands in: drive it deterministically by wrapping the
+            # impl so the hit fires while the miss is "in flight", between
+            # the before-snapshot and the after-read.
+            fired: list[bool] = []
+
+            @disasm.functools.lru_cache(maxsize=16)
+            def racing_impl(
+                va: int, size: int, file_offset: int, target: str, stamp: object
+            ) -> str:
+                if not fired:
+                    fired.append(True)
+                    # The concurrent hit, on the SAME memo the outer call
+                    # reads: a completed primed-key call inside this miss's
+                    # window.  (Calling the replaced-out impl would move a
+                    # different counter pair and prove nothing.)
+                    racing_impl(0x5000, 1, 0, key, stamp)
+                    return f"disasm:{va:#x}"
+                return f"disasm:{va:#x}"
+
+            # Prime the racing memo's 0x5000 entry through itself (a miss
+            # there, uncounted by metrics: only get_disassembly counts).
+            racing_impl.cache_clear()
+            fired.clear()
+            prime_stamp = srv.binary_stamp(key)
+            racing_impl(0x5000, 1, 0, key, prime_stamp)
+            fired.clear()
+            monkeypatch.setattr(disasm, "_disassemble_loaded", racing_impl)
+            assert disasm.get_disassembly(0x6000, 1, 0, key) != ""
+            row = metrics.CACHES.snapshot().get(metrics.DISASSEMBLY_CACHE, {})
+            # The interleaved call moved two counters, so this call records
+            # neither -- it must not record the other thread's hit as its own.
+            assert row.get("hits", 0) == base_hits, row
+            assert row.get("misses", 0) == base_misses, row
+
+            # Uncontended again: a miss records a miss, a hit records a hit.
+            monkeypatch.setattr(disasm, "_disassemble_loaded", racing_impl)
+            assert disasm.get_disassembly(0x7000, 1, 0, key) != ""
+            assert disasm.get_disassembly(0x7000, 1, 0, key) != ""
+            row = metrics.CACHES.snapshot().get(metrics.DISASSEMBLY_CACHE, {})
+            assert row.get("misses", 0) == base_misses + 1, row
+            assert row.get("hits", 0) == base_hits + 1, row
+        finally:
+            with srv.DLL_LOCK:
+                srv.DLL_DATA.pop(key, None)
+            metrics.CACHES.reset()
+
     def test_a_negative_file_offset_does_not_slice_from_the_end(self, monkeypatch: Any) -> None:
         """A negative index counts back from the END of the buffer.
 

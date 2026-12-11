@@ -337,11 +337,20 @@ def get_disassembly(va: int, size: int, file_offset: int, target: str) -> str:
         _log.warning(
             "disassembly memo has no cache_info; hit/miss counter decides nothing for this process"
         )
-    if before is not None:
-        if cache_info is not None and cache_info().hits > before.hits:
-            metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)
-        else:
-            metrics.CACHES.miss(metrics.DISASSEMBLY_CACHE)
+    if before is not None and cache_info is not None:
+        # Attribute this call's verdict from the counters it alone moved.
+        # ``hits`` alone cannot decide: another thread's hit landing between
+        # the before-snapshot and this read makes a miss read as a hit (and
+        # symmetrically a hit can be claimed by the wrong caller).  This
+        # call contributes exactly one to hits+misses, so only a total delta
+        # of one leaves the verdict attributable to it; a larger delta means
+        # concurrent calls interleaved and the honest verdict is neither.
+        after = cache_info()
+        if (after.hits + after.misses) - (before.hits + before.misses) == 1:
+            if after.hits > before.hits:
+                metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)
+            else:
+                metrics.CACHES.miss(metrics.DISASSEMBLY_CACHE)
     if generation == _disassembly_generation():
         return text
     # A rebuild's invalidation overtook this build: the bytes just memoized
