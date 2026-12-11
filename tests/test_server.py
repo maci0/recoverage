@@ -3277,7 +3277,9 @@ class TestGetDisassemblyNoNegativeCache:
 
         calls: list[tuple[int, int, int, str]] = []
 
-        def fake_impl(va: int, size: int, file_offset: int, target: str, stamp: object) -> str:
+        def fake_impl(
+            va: int, size: int, file_offset: int, target: str, stamp: object, data: object = None
+        ) -> str:
             calls.append((va, size, file_offset, target))
             return f"disasm:{va:#x}"
 
@@ -3320,7 +3322,9 @@ class TestGetDisassemblyNoNegativeCache:
         built: list[str] = []
 
         @disasm.functools.lru_cache(maxsize=16)
-        def fake_impl(va: int, size: int, file_offset: int, target: str, stamp: object) -> str:
+        def fake_impl(
+            va: int, size: int, file_offset: int, target: str, stamp: object, data: object = None
+        ) -> str:
             built.append(f"{va:#x}")
             if len(built) == 1:
                 # The rebuild's invalidation lands while this build runs: the
@@ -3357,7 +3361,9 @@ class TestGetDisassemblyNoNegativeCache:
         real = tmp_path / "real.dll"
 
         @disasm.functools.lru_cache(maxsize=16)
-        def _prime(va: int, size: int, file_offset: int, target: str, stamp: object) -> str:
+        def _prime(
+            va: int, size: int, file_offset: int, target: str, stamp: object, data: object = None
+        ) -> str:
             return "cached"
 
         monkeypatch.setattr(disasm, "_disassemble_loaded", _prime)

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from typing import NamedTuple
+from typing import Any, NamedTuple
 lazy import hashlib
 lazy from pathlib import Path, PurePath, PurePosixPath
 
@@ -751,6 +751,16 @@ def _repo_file_etag(candidate: Path, raw: bytes, accept_encoding: str) -> str:
 _STATIC_CACHE: dict[tuple[str, str], _Variant] = {}
 _STATIC_LOCK = threading.Lock()
 
+#: ``(filename, stat)`` -> identity ETag for the no-shared-encoding arm.  The
+#: packaged bytes are immutable within a process (they ship with the wheel),
+#: so the tag is rebuilt only when the file's stat moves — the same
+#: stat-keying ``_OPENED_FILE_ETAGS`` and the binary memos use.  Without it
+#: every identity/`Accept-Encoding`-less request re-read and re-hashed the
+#: whole bundle only to compare one tag, and a changed file still re-tags
+#: because the stat is its key.  Keyed by filename too, so the map is bounded
+#: by the route's fixed filename set.
+_IDENTITY_ETAGS: dict[tuple[str, Any], str] = {}
+
 _STATIC_TYPES = {
     ".js": "application/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -814,11 +824,33 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
         # counts as accepting nothing) got heuristic freshness instead of a
         # revalidate.  `identity` is the tag's encoding, because the raw file
         # is the representation those clients are being served.
+        path = _assets_dir() / filename
         try:
-            identity_bytes = (_assets_dir() / filename).read_bytes()
+            stamp = path.stat()
         except OSError as exc:
             return _unreadable_asset(filename, exc)
-        etag = _asset_etag(filename, "identity", identity_bytes)
+        key = (filename, (stamp.st_mtime_ns, stamp.st_size))
+        with _STATIC_LOCK:
+            etag = _IDENTITY_ETAGS.get(key)
+        if etag is None:
+            try:
+                identity_bytes = path.read_bytes()
+            except OSError as exc:
+                return _unreadable_asset(filename, exc)
+            # A rewrite racing this read moved the stat: re-stamp, so the tag
+            # filed is the file the bytes came from rather than the one before.
+            try:
+                stamp = path.stat()
+            except OSError as exc:
+                return _unreadable_asset(filename, exc)
+            key = (filename, (stamp.st_mtime_ns, stamp.st_size))
+            etag = _asset_etag(filename, "identity", identity_bytes)
+            with _STATIC_LOCK:
+                # Bounded by the route's filenames x stats seen; a rebuild's
+                # new stat supersedes the old entry for that filename.
+                for stale in [k for k in _IDENTITY_ETAGS if k[0] == filename]:
+                    del _IDENTITY_ETAGS[stale]
+                _IDENTITY_ETAGS[key] = etag
         if _if_none_match_matches(_header("If-None-Match", ""), etag):
             return _not_modified(etag)
         # The stdlib `mimetypes` table has no entry for woff2, so bottle's

@@ -71,6 +71,11 @@ _probe_reason: str | None = None  # None once probed: either healthy or broken
 _probed = False
 
 #: Set once the countless-memo warning has fired; see ``get_disassembly``.
+#: Sentinel for "no stamp supplied" in :func:`_target_width_bits`: distinct
+#: from ``None``, which is a resolved stamp meaning "no binary to stat" and
+#: must not trigger a second resolution.
+_UNSET_STAMP: Any = object()
+
 _countless_memo_warned = False
 
 #: Guards the check-then-set in ``get_disassembly`` so concurrent first
@@ -125,7 +130,9 @@ def binary_width_bits(data: bytes) -> int:
     return _DEFAULT_WIDTH_BITS
 
 
-def _target_width_bits(target: str, data: bytes) -> int:
+def _target_width_bits(
+    target: str, data: bytes, stamp: tuple[int, int, int, int] | None = _UNSET_STAMP
+) -> int:
     """:func:`binary_width_bits` for *target*, memoized on the binary's stat.
 
     Only the leading :data:`_CONTAINER_HEADER_BYTES` of *data* is read, which
@@ -138,8 +145,14 @@ def _target_width_bits(target: str, data: bytes) -> int:
     The bound is a memory bound on a dict keyed by a stat triple, and the
     oldest key goes first — a target whose binary is gone then re-reads its
     header, which is the free path.
+
+    *stamp* may be passed by a caller that already resolved it for the same
+    slice (the memo key in :func:`_disassemble_loaded`), so one /asm request
+    stats the binary once rather than once per layer.  The default resolves
+    it here, which is the only correct answer for a caller without one.
     """
-    stamp = binary_stamp(target)
+    if stamp is _UNSET_STAMP:
+        stamp = binary_stamp(target)
     if stamp is None:
         return binary_width_bits(data[:_CONTAINER_HEADER_BYTES])
     with _WIDTH_LOCK:
@@ -309,13 +322,39 @@ def get_disassembly(va: int, size: int, file_offset: int, target: str) -> str:
     memoizing their "" result here would pin that outage until the next
     rebuild broadcast happened to clear the cache.
     """
-    if load_dll(target) is None:
-        return ""
     generation = _disassembly_generation()
+    # One resolution per slice: the stamp keys the memo and the bytes passed
+    # beside it are the ones that stamp was resolved with, so the width read
+    # inside the build takes the same stamp instead of resolving a second
+    # time.  A transiently missing binary still answers "" uncached (the
+    # guard is this load, outside the memo).
     stamp = binary_stamp(target)
+    data = load_dll(target)
+    if data is None:
+        return ""
+    return _counted_disassemble(va, size, file_offset, target, stamp, data, generation)
+
+
+def _counted_disassemble(
+    va: int,
+    size: int,
+    file_offset: int,
+    target: str,
+    stamp: tuple[int, int, int, int] | None,
+    data: bytes,
+    generation: int,
+) -> str:
+    """The memo call of :func:`get_disassembly`, with its hit/miss counted.
+
+    Split out so the generation check reads as one block: the counted call,
+    then the overtake arm that clears and rebuilds.  The rebuild resolves
+    stamp and bytes together again (one resolution, inside
+    :func:`_disassemble_loaded`'s caller-less arm) rather than reusing the
+    raced pair.
+    """
     cache_info = getattr(_disassemble_loaded, "cache_info", None)
     before = cache_info() if cache_info is not None else None
-    text = _disassemble_loaded(va, size, file_offset, target, stamp)
+    text = _disassemble_loaded(va, size, file_offset, target, stamp, data)
     # The per-slice memo is a cache like the payload memos, so it is counted
     # beside them: a disassembly panel that stopped hitting rebuilt capstone
     # decodes per slice with no counter to say so.  lru_cache counts a hit
@@ -367,41 +406,30 @@ def get_disassembly(va: int, size: int, file_offset: int, target: str) -> str:
     # build in flight at the invalidation takes this path, so the window
     # closes for the whole herd rather than per request.
     clear_disassembly_cache()
-    return _disassemble_loaded(va, size, file_offset, target, binary_stamp(target))
-
-
-#: Memo entries for :func:`_disassemble_loaded`, sized by the memo's own
-#: worst-case RETAINED BYTES rather than by a plausible row count: one entry is
-#: the rendered text of a ``?size=`` slice, and the SPA asks for a whole cell's
-#: worth (app.js sends ``size=cell.size``, up to the endpoint's 4096-byte
-#: clamp).  Measured: 4096 bytes of x86 renders to 72 KB of text (~1900
-#: lines), so a 2048-entry memo retains up to ~148 MB for a cache whose hits
-#: are rare — the ETag answers the browser's repeat clicks with a 304 before
-#: the memo is consulted, so only non-browser repeats reach it.  128 entries
-#: bounds the worst case near 9 MB and still covers a work session that
-#: revisits the same slices.
-_DISASSEMBLY_MEMO_MAX = 128
-
-
-@functools.lru_cache(maxsize=_DISASSEMBLY_MEMO_MAX)
-def _disassemble_loaded(
-    va: int, size: int, file_offset: int, target: str, stamp: tuple[int, int, int, int] | None
-) -> str:
-    """Cached disassembly; :func:`get_disassembly` verified the DLL loads.
-
-    *stamp* is :func:`recoverage.server.binary_stamp`, here only to key the memo
-    on the binary the slice was read from: a replaced binary is a different key,
-    where the target alone would serve the old binary's text.
-    """
-    target_data = load_dll(target)
-    if target_data is None:
-        # Raced a rebuild's DLL_DATA.clear() between the two loads, so this
-        # slice is unresolvable rather than empty.  The "" lands in the memo
-        # behind the broadcast's clear_disassembly_cache(), so it survives
-        # until the next rebuild; the client refetches after the db-updated
-        # frame.
+    fresh_stamp = binary_stamp(target)
+    fresh_data = load_dll(target)
+    if fresh_data is None:
         return ""
+    return _disassemble_loaded(va, size, file_offset, target, fresh_stamp, fresh_data)
 
+
+def _disassemble_slice(
+    va: int,
+    size: int,
+    file_offset: int,
+    target_data: bytes,
+    stamp: tuple[int, int, int, int] | None,
+    target: str,
+) -> str:
+    """Decode *size* bytes of *target_data* at *va*; the uncached body of the memo.
+
+    Split from :func:`_disassemble_loaded` so the stamp the memo is keyed on
+    and the bytes decoded are one read: the cached wrapper passes the bytes
+    it loaded beside the stamp it keyed on, and a rebuild racing between the
+    two can no longer file new bytes under the old key (or vice versa).  The
+    width read takes the same stamp, so a slice needs one resolution total
+    rather than one per layer.
+    """
     if file_offset < 0 or size < 0 or va < 0:
         # A negative offset or length is a negative-index slice, and a negative
         # index counts back from the END of the buffer: `data[-10:-5]` is five
@@ -424,13 +452,55 @@ def _disassemble_loaded(
     if len(code_bytes) < size:
         return ""
 
-    md = get_capstone_md(_target_width_bits(target, target_data))
+    md = get_capstone_md(_target_width_bits(target, target_data, stamp))
     asm_lines = [
         f"{hex_addr(insn.address)}  {insn.mnemonic:8s} {insn.op_str}"
         for insn in md.disasm(code_bytes, va)
     ]
 
     return "\n".join(asm_lines) if asm_lines else "  (no instructions)"
+
+
+#: Memo entries for :func:`_disassemble_loaded`, sized by the memo's own
+#: worst-case RETAINED BYTES rather than by a plausible row count: one entry is
+#: the rendered text of a ``?size=`` slice, and the SPA asks for a whole cell's
+#: worth (app.js sends ``size=cell.size``, up to the endpoint's 4096-byte
+#: clamp).  Measured: 4096 bytes of x86 renders to 72 KB of text (~1900
+#: lines), so a 2048-entry memo retains up to ~148 MB for a cache whose hits
+#: are rare — the ETag answers the browser's repeat clicks with a 304 before
+#: the memo is consulted, so only non-browser repeats reach it.  128 entries
+#: bounds the worst case near 9 MB and still covers a work session that
+#: revisits the same slices.
+_DISASSEMBLY_MEMO_MAX = 128
+
+
+@functools.lru_cache(maxsize=_DISASSEMBLY_MEMO_MAX)
+def _disassemble_loaded(
+    va: int,
+    size: int,
+    file_offset: int,
+    target: str,
+    stamp: tuple[int, int, int, int] | None,
+    target_data: bytes | None = None,
+) -> str:
+    """Cached disassembly; :func:`get_disassembly` verified the DLL loads.
+
+    *stamp* is :func:`recoverage.server.binary_stamp`, here only to key the memo
+    on the binary the slice was read from: a replaced binary is a different key,
+    where the target alone would serve the old binary's text.  *target_data*
+    is the bytes that stamp was resolved beside (see :func:`_disassemble_slice`);
+    a caller without them — the generation-retry arm — loads here, once.
+    """
+    if target_data is None:
+        target_data = load_dll(target)
+        if target_data is None:
+            # Raced a rebuild's DLL_DATA.clear() between the two loads, so this
+            # slice is unresolvable rather than empty.  The "" lands in the memo
+            # behind the broadcast's clear_disassembly_cache(), so it survives
+            # until the next rebuild; the client refetches after the db-updated
+            # frame.
+            return ""
+    return _disassemble_slice(va, size, file_offset, target_data, stamp, target)
 
 
 def clear_disassembly_cache() -> None:
