@@ -41,11 +41,19 @@ def _clean_recovery_env(monkeypatch: pytest.MonkeyPatch, request: pytest.Fixture
             "test_concurrency",
             "test_coverage_map_once",
             "test_metrics",
-            "test_perf",
         }
         and HAS_DB
         and "TestLiveRefresh" not in request.node.nodeid
     ):
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(SYNTHETIC_DB_DIR))
+    elif request.module.__name__ == "test_perf":
+        # The perf gates are work-counter verdicts, not document-gated
+        # reads: they must run against the synthetic FAKEDLL documents
+        # even inside a real project, where HAS_DB is false by design.
+        # Gating them on HAS_DB left them resolving the live project
+        # (no FAKEDLL, 404s) or, worse, shaped by unrelated project
+        # data — a gate that passes/fails on the wrong workload
+        # decides nothing about the code it claims to judge.
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(SYNTHETIC_DB_DIR))
 
 

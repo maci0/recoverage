@@ -373,7 +373,9 @@ class RequestStats:
         a quiet server is not read as a verdict on a busy one.
         ``in_flight`` counts requests currently inside a
         handler, so a snapshot taken from ``/api/health`` includes the
-        request asking.
+        request asking.  An empty window reports ``p50_ms``/``p95_ms`` as
+        ``None`` (inconclusive), never ``0.0``: a zero would pass every
+        latency alert as the fastest sample instead of refusing to judge.
         """
         # Copy every figure under the lock, then sort and take quantiles
         # outside it: a full 64-route x 512-sample snapshot spends ~0.5 ms
@@ -395,16 +397,31 @@ class RequestStats:
         by_route: dict[str, Any] = {}
         for route in sorted(route_copies):
             requests, route_errors, route_max_ms, recent_ms = route_copies[route]
-            p50, p95 = _quantiles(recent_ms)
+            if recent_ms:
+                p50, p95 = _quantiles(recent_ms)
+                p50_ms: float | None = round(p50, MS_DIGITS)
+                p95_ms: float | None = round(p95, MS_DIGITS)
+            else:
+                # No timed sample: inconclusive, not fastest-ever. 0.0
+                # reads as a pass on every p95/p50 alert, so an
+                # untimed-only route (or a fresh process) would
+                # silently clear a latency regression. None matches
+                # error_rate/slow_rate on the same empty input.
+                p50_ms = p95_ms = None
             by_route[route] = {
                 "requests": requests,
                 "errors": route_errors,
                 "max_ms": round(route_max_ms, MS_DIGITS),
                 "latency_window": len(recent_ms),
-                "p50_ms": round(p50, MS_DIGITS),
-                "p95_ms": round(p95, MS_DIGITS),
+                "p50_ms": p50_ms,
+                "p95_ms": p95_ms,
             }
-        top_p50, top_p95 = _quantiles(recent_copy)
+        if recent_copy:
+            top_p50, top_p95 = _quantiles(recent_copy)
+            top_p50_ms: float | None = round(top_p50, MS_DIGITS)
+            top_p95_ms: float | None = round(top_p95, MS_DIGITS)
+        else:
+            top_p50_ms = top_p95_ms = None
         return {
             "total": total,
             "errors": errors,
@@ -427,8 +444,8 @@ class RequestStats:
             "mean_ms": round(mean, MS_DIGITS),
             "max_ms": round(max_ms, MS_DIGITS),
             "latency_window": len(recent_copy),
-            "p50_ms": round(top_p50, MS_DIGITS),
-            "p95_ms": round(top_p95, MS_DIGITS),
+            "p50_ms": top_p50_ms,
+            "p95_ms": top_p95_ms,
             "by_status": {k: by_status_copy[k] for k in sorted(by_status_copy)},
             "by_route": by_route,
         }

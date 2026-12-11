@@ -897,6 +897,12 @@ def _prune_old_archives(archive_dir: Path) -> None:
             str(archive_dir),
             str(path),
             str(exc),
+            extra=metrics.log_fields(
+                event="backup_prune_skipped",
+                path=str(archive_dir),
+                archive=path.name,
+                error=f"{type(exc).__name__}: {exc}",
+            ),
         )
         return
     for stale_archive in stale:
