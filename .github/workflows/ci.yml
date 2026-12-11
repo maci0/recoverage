@@ -65,6 +65,10 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
+          # No `cache: pip`: nothing here installs with pip -- every install
+          # is `uv sync` (whose own cache setup-uv maintains above), so a pip
+          # cache saves and restores a directory no step reads, keyed on
+          # uv.lock, which no pip command consumes.
       - uses: ./.github/actions/uv-sync
         with:
           args: --locked --extra dev
@@ -122,6 +126,10 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
+          # No `cache: pip`: nothing here installs with pip -- every install
+          # is `uv sync` (whose own cache setup-uv maintains above), so a pip
+          # cache saves and restores a directory no step reads, keyed on
+          # uv.lock, which no pip command consumes.
       - uses: ./.github/actions/uv-sync
         with:
           args: --locked --extra dev
@@ -218,10 +226,8 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python-version }}
-          # Same interpreter cache as the other jobs: the three matrix legs
-          # otherwise each download CPython on a fresh runner every run.
-          cache: pip
-          cache-dependency-path: uv.lock
+          # No `cache: pip`, as in the other jobs: `uv sync` is the only
+          # install, and its cache is setup-uv's, not pip's.
       - uses: ./.github/actions/uv-sync
         with:
           args: --locked --extra dev
@@ -342,6 +348,10 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
+          # No `cache: pip`: nothing here installs with pip -- every install
+          # is `uv sync` (whose own cache setup-uv maintains above), so a pip
+          # cache saves and restores a directory no step reads, keyed on
+          # uv.lock, which no pip command consumes.
       # `make build` runs the frontend bundler before it packages, so this job
       # needs bun: the dashboard ships built assets, and rebuilding them in
       # both trees is what proves the committed bundle matches its sources.
@@ -525,6 +535,10 @@ jobs:
         with:
           # The single interpreter pin, the same file uv builds the venv from.
           python-version-file: .python-version
+          # No `cache: pip`: nothing here installs with pip -- every install
+          # is `uv sync` (whose own cache setup-uv maintains above), so a pip
+          # cache saves and restores a directory no step reads, keyed on
+          # uv.lock, which no pip command consumes.
       - uses: ./.github/actions/uv-sync
         with:
           args: --locked --extra dev
@@ -583,12 +597,16 @@ jobs:
           # bun.lock, so it needs an interpreter and no environment, which is
           # what keeps it runnable in the one job with no sibling checkout.
           python-version-file: .python-version
+          # No `cache: pip`: nothing here installs with pip -- every install
+          # is `uv sync` (whose own cache setup-uv maintains above), so a pip
+          # cache saves and restores a directory no step reads, keyed on
+          # uv.lock, which no pip command consumes.
       # Hash-pinned inventory of the full resolved tree (runtime deps plus
       # every extra) so consumers and vuln scanners can see exactly what a
       # given build was made from.
       # `make python-sbom` is the one command that produces this artifact: the
-      # uv export plus the two rebrew pin lines read out of
-      # tools/ci_clone_rebrew.sh. The job redirects it into a file rather than
+      # uv export plus the two rebrew pin lines read out of the clone
+      # helper. The job redirects it into a file rather than
       # spelling the same export and the same two sed patterns again, because a
       # second copy of the pin reading is a second answer to "which rebrew was
       # this built from" that a change to the script would leave disagreeing
