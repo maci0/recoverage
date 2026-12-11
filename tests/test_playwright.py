@@ -534,24 +534,64 @@ def test_the_code_modal_takes_focus_and_gives_it_back(page: Any):
 
 
 # Web Vitals' "good" ceiling for cumulative layout shift; Lighthouse scores
-# the load against it.
+# the load against it. The ceiling is for the SESSION-WINDOW value (the
+# largest sum over windows spanning under a second with under five seconds
+# between shifts), not a lifetime sum: shifts spread over a multi-second
+# load sum past 0.1 while every window stays good, and a lifetime sum then
+# fails an unchanged build for work no reader sees as instability.
 GOOD_CLS = 0.1
 PHONE_VIEWPORT = {"width": 412, "height": 823}
 
 # Sums the load's layout shifts and notes whether the empty state ever painted.
+# __clsReady is set only once the observer is installed, so a probe that
+# never ran (unsupported entry type, script error) reads as not-ready
+# rather than as a passing 0. __clsShifts keeps every counted shift's
+# startTime and value, so the verdict below recomputes the session-window
+# value in Python instead of trusting a running total the page chose.
 _LOAD_PROBE = """
-window.__cls = 0;
+window.__clsReady = false;
+window.__clsShifts = [];
 window.__emptyStateSeen = false;
-new PerformanceObserver((list) => {
+window.__clsObserver = new PerformanceObserver((list) => {
   for (const entry of list.getEntries()) {
-    if (!entry.hadRecentInput) window.__cls += entry.value;
+    if (!entry.hadRecentInput) window.__clsShifts.push([entry.startTime, entry.value]);
   }
-}).observe({ type: "layout-shift", buffered: true });
+});
+window.__clsObserver.observe({ type: "layout-shift", buffered: true });
+window.__clsReady = true;
 new MutationObserver(() => {
   const map = document.getElementById("section-panel");
   if (map?.textContent.includes("No coverage data for")) window.__emptyStateSeen = true;
 }).observe(document, { childList: true, subtree: true, characterData: true });
 """
+
+
+def _session_window_cls(shifts: list[list[float]]) -> float:
+    """Web Vitals' session-window CLS over ``[startTime, value]`` shifts.
+
+    A window starts at a shift, extends while the next shift lands under
+    one second after the window's first and under five seconds after the
+    previous shift, and the metric is the largest window sum. Public
+    shifts arrive in startTime order; sorting here keeps a reordered
+    delivery from deciding the verdict.
+    """
+    best = 0.0
+    current = 0.0
+    window_start: float | None = None
+    previous: float | None = None
+    for start, value in sorted(shifts):
+        if (
+            window_start is None
+            or start - window_start >= 1000
+            or (previous is not None and start - previous >= 5000)
+        ):
+            current = value
+            window_start = start
+        else:
+            current += value
+        previous = start
+        best = max(best, current)
+    return best
 
 
 def test_phone_load_holds_its_layout(page: Any):
@@ -575,7 +615,20 @@ def test_phone_load_holds_its_layout(page: Any):
     )
 
     assert page.evaluate("window.__emptyStateSeen") is False
-    assert page.evaluate("window.__cls") < GOOD_CLS
+    # Refuse a run the probe never measured: a missing observer reads as
+    # zero shifts, which passes vacuously. takeRecords() drains entries
+    # queued but not yet delivered to the callback, so a shift from the
+    # settled frame above is counted instead of landing after the read.
+    assert page.evaluate("window.__clsReady") is True
+    shifts = page.evaluate(
+        """() => {
+          window.__clsObserver.takeRecords().forEach((e) => {
+            if (!e.hadRecentInput) window.__clsShifts.push([e.startTime, e.value]);
+          });
+          return window.__clsShifts;
+        }"""
+    )
+    assert _session_window_cls(shifts) < GOOD_CLS
 
 
 @pytest.mark.parametrize("summary_fails", [False, True])
