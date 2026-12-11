@@ -985,6 +985,23 @@ def _read_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     entries = manifest.get("members")
     if not isinstance(entries, list) or not entries:
         raise BackupError(f"{path}: manifest names no members")
+    # The manifest is the member list's primary key: a name listed twice (or
+    # under two spellings one filesystem folds to one file) would double-count
+    # its bytes and, on restore, publish the second copy over the first. The
+    # tar pass above refuses a name carried twice; this refuses the same
+    # collision spelled in the manifest, which is the editable half.
+    seen_members: dict[str, str] = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+            continue
+        folded = _name_key(entry["name"])
+        if folded in seen_members:
+            raise BackupError(
+                f"{path}: manifest names {seen_members[folded]!r} and {entry['name']!r} "
+                "as separate members, but they are one name on a case-insensitive "
+                "filesystem; a recoverage backup names each member once"
+            )
+        seen_members[folded] = entry["name"]
 
     # An archive's manifest is the COMPLETE member list, not a subset:
     # a tar member the manifest never names is bytes no digest covers,

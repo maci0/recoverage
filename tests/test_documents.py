@@ -107,6 +107,28 @@ def test_a_decomposed_request_prefers_the_exact_target_case(db: Path) -> None:
     assert server.coverage_for(target).sections[".text"].size == 128
 
 
+def test_two_spellings_of_one_target_are_both_unreadable(db: Path) -> None:
+    """NFC and NFD names compose to one target, so neither may win by glob order."""
+    target = "café"
+    nfc = unicodedata.normalize("NFC", target)
+    nfd = unicodedata.normalize("NFD", target)
+    first = write_coverage(db, target, _sections(64))
+    first.rename(db / f"coverage-{nfd}.toml")
+    second = write_coverage(db, target, _sections(128))
+    assert second.name == f"coverage-{nfc}.toml"
+    if not (db / f"coverage-{nfd}.toml").exists():
+        pytest.skip("filesystem does not hold both spellings")
+    documents._STATE = None
+    snapshots = documents.load_all(db)
+    assert target not in snapshots
+    assert {row[0] for row in documents.unreadable(db)} == {
+        f"coverage-{nfc}.toml",
+        f"coverage-{nfd}.toml",
+    }
+    with pytest.raises(CoverageTomlError, match="names each target once"):
+        server.coverage_for(target)
+
+
 def test_a_restart_reads_the_persisted_parse(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     first = server.coverage_snapshots()
     assert _document_cache() == {"hits": 0, "misses": 2}

@@ -59,6 +59,7 @@ from recoverage.config import _ASCII_DIGITS, RecoError, parse_ascii_int
 from recoverage.reporting import coverage_pct, truncate_text
 lazy from recoverage._paths import config_fingerprint, coverage_source
 lazy from recoverage.documents import COVERAGE_GLOB, load_all, snapshot_set, versions
+lazy from recoverage.documents import target_key as _documents_target_key
 
 # Thread-local compressor — python-zstandard gives ZstdCompressor instances NO
 # thread-safety guarantees ("do not operate on the same instance from different
@@ -1445,7 +1446,7 @@ def target_key(target: str) -> str:
     keeps emitting each id in its own spelling, so the target picker still shows
     what the config wrote and what the file is called.
     """
-    return unicodedata.normalize("NFC", target).casefold()
+    return _documents_target_key(target)
 
 
 def coverage_for(target: str) -> CoverageSnapshot:

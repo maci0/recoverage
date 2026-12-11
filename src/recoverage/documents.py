@@ -641,6 +641,56 @@ def _current(db_dir: Path) -> _State:
             return _rebuild(db_dir, fresh_key)
 
 
+def target_key(target: str) -> str:
+    """The fold coverage target identity uses: NFC composition, then case.
+
+    Kept here beside the fold on spellings because ``documents`` cannot import
+    ``server`` (the level order the import-graph test pins forbids it); the
+    two must agree, and ``TestTargetIdentityIsOneFold`` holds them together.
+    """
+    return unicodedata.normalize("NFC", target).casefold()
+
+
+def _target_collision_failures(key: tuple[_StatKey, ...]) -> dict[str, str]:
+    """Map each file name to the reason it cannot be served, for collisions.
+
+    ``snapshots`` is keyed by the filename's target under NFC composition
+    (the spelling this module derives from the name), so two files naming one
+    target under spellings that compose to the same target have no second
+    slot: which one a read serves used to be directory order, and the other
+    was silently dropped while ``versions`` still counted both bytes.  On a
+    filesystem that normalizes names they are one file and this never sees a
+    pair; on one that holds both, every file in a colliding group is
+    unreadable by name, so neither spelling serves a target the operator
+    wrote the other document for.  Case siblings are deliberately NOT
+    collisions: ``GAME`` and ``game`` are two targets this reader serves
+    side by side (``server.target_key`` folds them only when JOINING a
+    config spelling to a document), so the fold here is composition alone.
+    Collisions are judged on the spellings alone, before any parse, so a
+    group whose documents are also broken reports the collision rather than
+    two parse errors.
+    """
+    by_fold: dict[str, list[str]] = {}
+    for stat in key:
+        name = stat[0]
+        by_fold.setdefault(
+            unicodedata.normalize("NFC", name[len(_PREFIX) : -len(_SUFFIX)]), []
+        ).append(name)
+    refused: dict[str, str] = {}
+    for group in by_fold.values():
+        if len(group) < 2:
+            continue
+        ordered = sorted(group)
+        for name in ordered:
+            refused[name] = (
+                "collides with "
+                + ", ".join(repr(other) for other in ordered if other != name)
+                + ": both spellings normalize to one target, and a coverage "
+                "directory names each target once"
+            )
+    return refused
+
+
 def _rebuild(db_dir: Path, key: tuple[_StatKey, ...]) -> _State:
     """Re-read what changed since the last load of *db_dir*.  Caller holds the lock."""
     global _STATE
@@ -652,10 +702,27 @@ def _rebuild(db_dir: Path, key: tuple[_StatKey, ...]) -> _State:
     docs: dict[str, _Doc] = {}
     snapshots: dict[str, CoverageSnapshot] = {}
     failures: dict[str, str] = {}
+    collisions = _target_collision_failures(key)
     for stat in key:
         name = stat[0]
         target = unicodedata.normalize("NFC", name[len(_PREFIX) : -len(_SUFFIX)])
         path = db_dir / name
+        if name in collisions:
+            reason = collisions[name]
+            failures[name] = reason
+            _log.warning(
+                "skipping unreadable coverage document %r: %r",
+                str(path),
+                reason,
+                extra=metrics.log_fields(
+                    event="document_unreadable",
+                    path=str(path),
+                    document=name,
+                    target=target,
+                    reason=reason,
+                ),
+            )
+            continue
         try:
             doc = _load(path, target, stat, previous.get(name))
         except CoverageTomlError as exc:

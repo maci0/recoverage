@@ -793,6 +793,69 @@ class TestArchiveSizeBounds:
         with pytest.raises(BackupError, match="appears twice"):
             verify_backup(duplicate)
 
+    def test_members_colliding_on_a_case_insensitive_filesystem_are_refused(
+        self, tmp_path: Path
+    ) -> None:
+        """``GAME`` and ``game`` are one file on macOS/Windows; a restore must not pick one."""
+        import unicodedata
+
+        nfc = unicodedata.normalize("NFC", "coverage-café.toml")
+        nfd = unicodedata.normalize("NFD", "coverage-café.toml")
+        for label, names in (
+            ("case", ("coverage-GAME.toml", "coverage-game.toml")),
+            ("nfc-nfd", (nfc, nfd)),
+        ):
+            colliding = tmp_path / f"{label}.tar"
+            payloads = (b"one", b"two!")
+            with tarfile.open(colliding, "w") as sink:
+                for name, data in zip(names, payloads, strict=True):
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    sink.addfile(info, io.BytesIO(data))
+                manifest = json.dumps(
+                    {
+                        "format": FORMAT_VERSION,
+                        "created": "now",
+                        "members": [
+                            {"name": name, "size": len(data), "sha256": backup._digest(data)}
+                            for name, data in zip(names, payloads, strict=True)
+                        ],
+                    }
+                ).encode("utf-8")
+                info = tarfile.TarInfo(MANIFEST_NAME)
+                info.size = len(manifest)
+                sink.addfile(info, io.BytesIO(manifest))
+            with pytest.raises(BackupError, match="names each member once"):
+                verify_backup(colliding)
+
+    def test_a_member_listed_twice_in_the_manifest_is_refused(self, tmp_path: Path) -> None:
+        """The tar pass refuses a name carried twice; the manifest must not re-list one."""
+        duplicated = tmp_path / "dup-manifest.tar"
+        data = b"one"
+        with tarfile.open(duplicated, "w") as sink:
+            info = tarfile.TarInfo("coverage-a.toml")
+            info.size = len(data)
+            sink.addfile(info, io.BytesIO(data))
+            manifest = json.dumps(
+                {
+                    "format": FORMAT_VERSION,
+                    "created": "now",
+                    "members": [
+                        {
+                            "name": "coverage-a.toml",
+                            "size": len(data),
+                            "sha256": backup._digest(data),
+                        }
+                    ]
+                    * 2,
+                }
+            ).encode("utf-8")
+            info = tarfile.TarInfo(MANIFEST_NAME)
+            info.size = len(manifest)
+            sink.addfile(info, io.BytesIO(manifest))
+        with pytest.raises(BackupError, match="names each member once"):
+            verify_backup(duplicated)
+
 
 class TestRestoreBackup:
     """The disaster path: the documents are gone, and then they are back."""
