@@ -833,16 +833,27 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
         with _STATIC_LOCK:
             etag = _IDENTITY_ETAGS.get(key)
         if etag is None:
-            try:
-                identity_bytes = path.read_bytes()
-            except OSError as exc:
-                return _unreadable_asset(filename, exc)
-            # A rewrite racing this read moved the stat: re-stamp, so the tag
-            # filed is the file the bytes came from rather than the one before.
-            try:
-                stamp = path.stat()
-            except OSError as exc:
-                return _unreadable_asset(filename, exc)
+            # Re-read under the stamp: read the bytes, then re-stat, and file
+            # the tag only when the stat still names the bytes read.  Filing
+            # pre-rewrite bytes under the post-rewrite stamp served a 304 for
+            # content the client never had.
+            identity_bytes: bytes | None = None
+            for _attempt in range(3):
+                try:
+                    before = path.stat()
+                    identity_bytes = path.read_bytes()
+                    after = path.stat()
+                except OSError as exc:
+                    return _unreadable_asset(filename, exc)
+                if (before.st_mtime_ns, before.st_size) == (after.st_mtime_ns, after.st_size):
+                    stamp = after
+                    break
+                identity_bytes = None
+            if identity_bytes is None:
+                return _unreadable_asset(
+                    filename,
+                    OSError(f"{filename} changed while its ETag was being computed"),
+                )
             key = (filename, (stamp.st_mtime_ns, stamp.st_size))
             etag = _asset_etag(filename, "identity", identity_bytes)
             with _STATIC_LOCK:

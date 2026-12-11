@@ -1310,6 +1310,10 @@ class _SSEStream:
         self._queue = client_queue
         self._peer = peer
         self._gen: Generator[bytes] | None = None
+        # close() (WSGI server thread) and the generator's finally can race
+        # when the server tears a stream down from another thread; the lock
+        # makes the released check-and-set one step, not a lost update.
+        self._release_lock = threading.Lock()
         self._released = False
         self._stop = threading.Event()
         self._opened_at = clock.monotonic()
@@ -1333,9 +1337,10 @@ class _SSEStream:
                 return
 
     def _release(self) -> None:
-        if self._released:
-            return
-        self._released = True
+        with self._release_lock:
+            if self._released:
+                return
+            self._released = True
         self._stop.set()
         self._wake_stopped_get()
         with _SSE_CLIENTS_LOCK:
