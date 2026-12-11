@@ -269,6 +269,15 @@ export function useCoverage(target: string, section: string): Coverage {
   // shell's retry can call it without the hook re-creating the callback.
   const statsToken = useState(0);
   const [statsRetry, bumpStatsRetry] = statsToken;
+  // Mirrored at publish time, like `reloadTokenRef`: `retry === statsRetry`
+  // inside the effect read the value captured by that effect's own render,
+  // so it was true by construction and retired nothing -- the abort was the
+  // only real guard, and it cannot retract a response already decoded whose
+  // continuation runs after the retry's effect replaced this one. Reading
+  // the ref at publish retires a pre-retry reply that resolves after the
+  // retry's own, exactly as the reload token does above.
+  const statsRetryRef = useRef(statsRetry);
+  statsRetryRef.current = statsRetry;
   const retryStats = useCallback((): void => {
     bumpStatsRetry((token) => token + 1);
   }, [bumpStatsRetry]);
@@ -287,7 +296,9 @@ export function useCoverage(target: string, section: string): Coverage {
     // after the retry's own would publish stale stats over the fresh ones.
     // The abort above is the only guard the cleanup supplies, and `fetch`
     // honours it only while the request is pending -- a response already
-    // parsed but not yet continued past the `await` still publishes.
+    // parsed but not yet continued past the `await` still publishes. The
+    // stamp is compared against the ref at publish, not against this
+    // render's `statsRetry` (which is this run's own value by construction).
     const retry = statsRetry;
     void (async () => {
       try {
@@ -295,7 +306,7 @@ export function useCoverage(target: string, section: string): Coverage {
         if (
           !control.signal.aborted &&
           token === reloadTokenRef.current &&
-          retry === statsRetry
+          retry === statsRetryRef.current
         ) {
           setStats(payload);
           setStatsError(null);
@@ -305,7 +316,7 @@ export function useCoverage(target: string, section: string): Coverage {
         if (
           !control.signal.aborted &&
           token === reloadTokenRef.current &&
-          retry === statsRetry
+          retry === statsRetryRef.current
         ) {
           setStats(null);
           setStatsError(errorMessage(error));
