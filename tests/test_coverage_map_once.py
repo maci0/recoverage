@@ -13,9 +13,20 @@ from conftest import HAS_DB, decode_body, wsgi_get
 
 from recoverage import potato as _potato
 
-pytestmark = pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
+# No module-level HAS_DB gate: HAS_DB is false inside a real project
+# (cwd holds rebrew-project.toml), so a module-wide skip there retired
+# every pure gate in this file -- the hex-dump and quantile references,
+# the pack-lane defaults, the min-coverage spelling and the serve
+# timer-cancel -- behind one green "needs the synthetic coverage
+# documents" line, though none of them reads a coverage document. A
+# verdict that never reached its work must not read as passed: the
+# tests that read the synthetic documents (and the one serve test that
+# resolves the live project from cwd) carry their own @_needs_db, and
+# the rest run in every working directory.
+_needs_db = pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
 
 
+@_needs_db
 def test_two_selections_of_one_file_build_the_coverage_map_once() -> None:
     """Two block selections in one file build the coverage map once.
 
@@ -80,7 +91,7 @@ def test_two_selections_of_one_file_build_the_coverage_map_once() -> None:
     assert decode_body(body, headers) == second
 
 
-@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
+@_needs_db
 def test_a_changed_coverage_document_rebuilds_the_map_once(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -181,7 +192,7 @@ def test_a_changed_coverage_document_rebuilds_the_map_once(
         _potato.clear_cells_cache()
 
 
-@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
+@_needs_db
 def test_warmup_job_runs_exactly_once_and_matches_cold_build() -> None:
     """The ``serve`` warmup helper runs its job once per cold start.
 
@@ -387,6 +398,7 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
     )
 
 
+@_needs_db
 def test_serve_launches_the_warmup_helper_thread_and_joins_it(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -565,7 +577,7 @@ def test_warmup_thread_matches_inline_cold_build_byte_for_byte() -> None:
         ui.CACHED_INDEX_COMPRESSED = original_compressed
 
 
-@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
+@_needs_db
 def test_serve_joins_the_warmup_before_it_returns(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -692,7 +704,7 @@ def test_serve_joins_the_warmup_before_it_returns(
         assert len(calls) == 2, "the inline control did not run the job exactly once"
 
 
-@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
+@_needs_db
 def test_shared_counters_balance_under_a_concurrent_herd() -> None:
     """Every shared counter lands exactly once under a barrier herd.
 
