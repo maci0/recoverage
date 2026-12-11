@@ -100,7 +100,12 @@ def _retry_after_seconds(seconds: float) -> int:
     the constants stay integral.  One helper so a fractional constant can
     never silently change what any arm below promises, and ``max(1, ...)``
     keeps a positive sub-second window from reading as no wait at all.
+    A non-finite window answers the 1-second floor rather than raising:
+    ``math.ceil`` raises ``OverflowError`` on infinity and ``ValueError``
+    on NaN, which would turn a refused request into a 500.
     """
+    if not math.isfinite(seconds):
+        return 1
     return max(1, math.ceil(seconds))
 
 
@@ -1628,7 +1633,22 @@ def handle_api_health() -> bytes:
         # nanosecond mtime, so deriving the two independently let the ISO
         # stamp sit up to half a second off the epoch field beside it.
         stamp = _server.mtime_ns_to_utc(mtime_ns)
-        db_info["mtime"] = stamp.timestamp()
+        # Epoch seconds from integer parts, not ``stamp.timestamp()``: that
+        # float rounds the last microsecond of a second up to the NEXT whole
+        # second at the far end of datetime's range (9999-12-31T23:59:59.999999
+        # -> 253402300800.0, an instant ``datetime`` cannot represent), so the
+        # float field named a second the ISO field beside it did not.  Adding
+        # whole seconds and microseconds as ints and dividing only the
+        # fraction keeps the float inside the stamp's own second; a float
+        # addition that still reaches the next second (only possible where
+        # the whole second is not exactly representable beside its fraction)
+        # truncates to that whole second instead of crossing it.
+        _delta = stamp - _server._EPOCH
+        _whole_seconds = _delta.days * 86400 + _delta.seconds
+        _mtime_seconds = _whole_seconds + _delta.microseconds / 1_000_000
+        if _mtime_seconds >= _whole_seconds + 1:
+            _mtime_seconds = float(_whole_seconds)
+        db_info["mtime"] = _mtime_seconds
         db_info["mtime_utc"] = stamp.isoformat()
     # Counted from the built ids rather than the target list, so the health
     # number answers "how many targets did the last build write" and stays

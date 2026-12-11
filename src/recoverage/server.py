@@ -426,8 +426,15 @@ def hex_addr(address: int, width: int = 8) -> str:
     is the 32-bit reading ``0xffffffff`` at width 8. ``width=0`` spells the
     bare magnitude, which is the second of the two search columns
     :func:`_folded_va_table` builds.
+
+    The width is capped at 64 digits, the cap the SPA's ``format.hex``
+    twin applies: an uncapped width sizes ``1 << (4 * width)`` for a
+    negative address, so ``hex_addr(-1, 10**8)`` allocated a 50 MB mask
+    (and formatted a 100M-digit string) for a value no caller pads past
+    sixteen.  A positive wider than the cap still prints every digit —
+    the cap bounds the padding and the mask, never the magnitude.
     """
-    digits = max(0, width)
+    digits = min(max(0, width), 64)
     if address < 0:
         magnitude = address & ((1 << (4 * digits)) - 1) if digits else abs(address)
     else:
