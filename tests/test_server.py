@@ -7799,8 +7799,8 @@ class TestSpaLayoutAndFeedback:
         """
         live = _web("hooks/useLiveReload.ts")
         assert "onFailure" in live
-        assert "(onFailure ?? onNotice)(reason" in live
-        assert "(onFailure ?? onNotice)(MSG.REGEN_UNAVAILABLE)" in live
+        assert "(onFailureRef.current ?? onNoticeRef.current)(reason" in live
+        assert "(onFailureRef.current ?? onNoticeRef.current)(MSG.REGEN_UNAVAILABLE)" in live
         app = _web("App.tsx")
         assert "onFailure: flashPersistent" in app
 
@@ -9161,6 +9161,8 @@ for (const failed of [false, true]) {
 for (const retired of [false, true])
 for (const failed of [false, true]) {
   const target = 'A';
+  const statsRetry = 0;
+  const statsRetryRef = { current: statsRetry };
   const reloadTokenRef = { current: 0 };
   const inflight = { current: new Map() };
   const publications = [];

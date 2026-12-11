@@ -50,7 +50,17 @@ export const noObjectParametersRule = defineRule({
 		},
 	},
 	createOnce(context) {
-		const aliases = new Map<string, ESTree.TSType>();
+		// The alias map is rebuilt per Program, never left armed across files:
+		// `createOnce` shares this closure across every file the linter runs,
+		// and oxlint runs files on parallel threads, so a file whose Program
+		// has not fired yet (or whose handlers fire beside a sibling file's)
+		// must not read the previous file's aliases. `null` reads as "no map
+		// for this file yet", which resolves nothing -- the safe direction,
+		// where a stale map would file one file's alias under another's names.
+		// `context` itself is swapped per file by the runner, so the current
+		// file's map is keyed read-through `context` rather than captured by
+		// identity across files.
+		let aliases: Map<string, ESTree.TSType> | null = null;
 
 		const resolvesToObject = (
 			type: ESTree.TSType,
@@ -76,6 +86,7 @@ export const noObjectParametersRule = defineRule({
 			) {
 				return false;
 			}
+			if (aliases === null) return false;
 			const alias = aliases.get(type.typeName.name);
 			if (alias === undefined) return false;
 			// `visited` is the current alias path, not a memo: adding the hop
@@ -107,7 +118,11 @@ export const noObjectParametersRule = defineRule({
 
 		return {
 			Program(node) {
-				aliases.clear();
+				// A fresh map per file, published whole: a handler for another
+				// file reading mid-rebuild sees either the new map or null
+				// (resolves nothing), never a half-cleared, half-filled one a
+				// clear-then-fill left behind.
+				const next = new Map<string, ESTree.TSType>();
 				for (const statement of node.body) {
 					const declaration =
 						statement.type === "ExportNamedDeclaration" ? statement.declaration : statement;
@@ -115,9 +130,10 @@ export const noObjectParametersRule = defineRule({
 						declaration?.type === "TSTypeAliasDeclaration" &&
 						(declaration.typeParameters === null || declaration.typeParameters === undefined)
 					) {
-						aliases.set(declaration.id.name, declaration.typeAnnotation);
+						next.set(declaration.id.name, declaration.typeAnnotation);
 					}
 				}
+				aliases = next;
 			},
 			ArrowFunctionExpression: checkParameters,
 			FunctionDeclaration: checkParameters,

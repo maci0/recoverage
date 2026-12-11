@@ -269,13 +269,14 @@ export function useCoverage(target: string, section: string): Coverage {
   // shell's retry can call it without the hook re-creating the callback.
   const statsToken = useState(0);
   const [statsRetry, bumpStatsRetry] = statsToken;
-  // Mirrored at publish time, like `reloadTokenRef`: `retry === statsRetry`
-  // inside the effect read the value captured by that effect's own render,
-  // so it was true by construction and retired nothing -- the abort was the
-  // only real guard, and it cannot retract a response already decoded whose
-  // continuation runs after the retry's effect replaced this one. Reading
-  // the ref at publish retires a pre-retry reply that resolves after the
-  // retry's own, exactly as the reload token does above.
+  // The live retry stamp, mirrored at render like `reloadTokenRef`: a
+  // continuation that captured `statsRetry` reads its OWN closure value
+  // forever, so comparing the captured retry against itself is true by
+  // construction and retires nothing -- the abort was the only real guard,
+  // and it cannot retract a response already decoded whose continuation
+  // runs after the retry's effect replaced this one. Reading the ref at
+  // publish retires a pre-retry reply that resolves after the retry's own:
+  // the ref is what a stale continuation checks its stamp against.
   const statsRetryRef = useRef(statsRetry);
   statsRetryRef.current = statsRetry;
   const retryStats = useCallback((): void => {

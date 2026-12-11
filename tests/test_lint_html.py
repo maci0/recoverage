@@ -32,7 +32,14 @@ class _Completed:
 
 @pytest.fixture
 def no_java(monkeypatch: Any) -> None:
-    monkeypatch.setattr(lint_html.shutil, "which", lambda _name: None)
+    # Rebind on the module under test, never on `lint_html.shutil` itself:
+    # that attribute IS the process-wide `shutil` module, so patching its
+    # `which` leaked this no-java arm into every concurrent or subsequent
+    # caller of `shutil.which` in the process (another test thread, a plugin)
+    # until monkeypatch teardown restored it.
+    monkeypatch.setattr(
+        lint_html, "shutil", type("Shutil", (), {"which": staticmethod(lambda _name: None)})
+    )
 
 
 def test_a_missing_jar_names_the_install_that_produces_it(monkeypatch: Any, capsys: Any) -> None:
@@ -53,7 +60,19 @@ def test_a_missing_jre_is_not_a_finding(monkeypatch: Any, capsys: Any, no_java: 
         raise AssertionError("vnu was launched with no java on PATH")
 
     monkeypatch.setattr(lint_html, "VNU_JAR", REPO_ROOT / "package.json")
-    monkeypatch.setattr(lint_html.subprocess, "run", refuse)
+    # Rebind `subprocess` on the module under test instead of patching the
+    # shared stdlib module object: `lint_html.subprocess` IS the process-wide
+    # `subprocess` module, so its `run` leaked into every other caller (and
+    # thread) until teardown.
+    monkeypatch.setattr(
+        lint_html,
+        "subprocess",
+        type(
+            "Subprocess",
+            (),
+            {"run": staticmethod(refuse), "TimeoutExpired": subprocess.TimeoutExpired},
+        ),
+    )
     assert lint_html.main() == lint_html.RUNNER_UNAVAILABLE
     assert "java" in capsys.readouterr().out
     assert not launched
@@ -73,7 +92,15 @@ def test_a_checker_that_will_not_start_returns_the_same_status(
     def refuse(*_args: Any, **_kwargs: Any) -> Any:
         raise OSError("Exec format error")
 
-    monkeypatch.setattr(lint_html.subprocess, "run", refuse)
+    monkeypatch.setattr(
+        lint_html,
+        "subprocess",
+        type(
+            "Subprocess",
+            (),
+            {"run": staticmethod(refuse), "TimeoutExpired": subprocess.TimeoutExpired},
+        ),
+    )
     assert lint_html.run_vnu([], [REPO_ROOT / "package.json"]) == lint_html.RUNNER_UNAVAILABLE
     assert "could not run vnu" in capsys.readouterr().err
 
@@ -96,7 +123,15 @@ def test_a_checker_that_never_finishes_is_the_same_unavailable_status(
         seen.append(kwargs.get("timeout"))
         raise subprocess.TimeoutExpired(cmd, kwargs.get("timeout") or 0.0)
 
-    monkeypatch.setattr(lint_html.subprocess, "run", wedge)
+    monkeypatch.setattr(
+        lint_html,
+        "subprocess",
+        type(
+            "Subprocess",
+            (),
+            {"run": staticmethod(wedge), "TimeoutExpired": subprocess.TimeoutExpired},
+        ),
+    )
     assert lint_html.run_vnu([], [REPO_ROOT / "package.json"]) == lint_html.RUNNER_UNAVAILABLE
     assert "nothing was validated" in capsys.readouterr().err
     # The bound has to be the one the module names: a timeout of None, or a
@@ -120,7 +155,15 @@ def test_every_vnu_launch_is_bounded(monkeypatch: Any) -> None:
         seen.append(kwargs.get("timeout"))
         return _Completed(0)
 
-    monkeypatch.setattr(lint_html.subprocess, "run", record)
+    monkeypatch.setattr(
+        lint_html,
+        "subprocess",
+        type(
+            "Subprocess",
+            (),
+            {"run": staticmethod(record), "TimeoutExpired": subprocess.TimeoutExpired},
+        ),
+    )
     lint_html.run_vnu([], [REPO_ROOT / "package.json"])
     lint_html.run_vnu(["--css"], [REPO_ROOT / "package.json"])
     assert seen == [lint_html.VNU_TIMEOUT_SECONDS] * 2
@@ -129,7 +172,18 @@ def test_every_vnu_launch_is_bounded(monkeypatch: Any) -> None:
 @pytest.mark.parametrize("code", [0, 1])
 def test_a_completed_run_reports_the_checkers_own_status(monkeypatch: Any, code: int) -> None:
     """Both vnu outcomes pass through unchanged, so a clean document still says so."""
-    monkeypatch.setattr(lint_html.subprocess, "run", lambda *_a, **_k: _Completed(code))
+    monkeypatch.setattr(
+        lint_html,
+        "subprocess",
+        type(
+            "Subprocess",
+            (),
+            {
+                "run": staticmethod(lambda *_a, **_k: _Completed(code)),
+                "TimeoutExpired": subprocess.TimeoutExpired,
+            },
+        ),
+    )
     assert lint_html.run_vnu([], [REPO_ROOT / "package.json"]) == code
 
 
@@ -160,7 +214,15 @@ def test_vnu_is_launched_with_the_pinned_jar(monkeypatch: Any) -> None:
         seen.append(cmd)
         return _Completed(0)
 
-    monkeypatch.setattr(lint_html.subprocess, "run", record)
+    monkeypatch.setattr(
+        lint_html,
+        "subprocess",
+        type(
+            "Subprocess",
+            (),
+            {"run": staticmethod(record), "TimeoutExpired": subprocess.TimeoutExpired},
+        ),
+    )
     lint_html.run_vnu(["--css"], [REPO_ROOT / "package.json"])
     assert seen[0][:3] == ["java", "-jar", str(lint_html.VNU_JAR)]
     assert seen[0][3:] == ["--css", str(REPO_ROOT / "package.json")]
