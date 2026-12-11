@@ -410,6 +410,20 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
         finally:
             reader_done.set()
 
+    # Owner of the reader's exit on every path out: join once, then close
+    # the pipe only when the reader is done.  Closing while the reader is
+    # parked in readline() races it (the read can raise on a closed fd, or
+    # block on a pipe a grandchild still holds open), and not closing at
+    # all leaks the fd until the collector reaps it.  A reader still
+    # alive after the join keeps the pipe: its readline is the only thing
+    # that can release it, and the daemon thread dies with the process
+    # rather than the harness hanging on a close that waits for EOF.
+    def _reap_banner_reader(thread: threading.Thread, child: subprocess.Popen[bytes]) -> None:
+        thread.join(timeout=1)
+        if not thread.is_alive() and child.stdout is not None:
+            with contextlib.suppress(OSError, ValueError):
+                child.stdout.close()
+
     reader = threading.Thread(target=_readline, daemon=True)
     reader.start()
     # ``float()``-guarded like ``wait_for``: an unconvertible patched-clock
@@ -498,9 +512,7 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
             try:
                 proc.kill()
                 proc.wait(timeout=10)
-                reader.join(timeout=1)
-                if not reader.is_alive() and proc.stdout is not None:
-                    proc.stdout.close()
+                _reap_banner_reader(reader, proc)
             finally:
                 log.flush()
             tail = server_stderr(proc)
@@ -509,18 +521,18 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
                 + (f"; server stderr: {tail}" if tail else "")
             ) from None
         else:
+            # The reader returned on the banner line, so joining it here
+            # is immediate.  Joining (and closing, beside the reader —
+            # never concurrently with its readline) is what keeps the
+            # success path from leaving the thread and the pipe fd to
+            # the collector: a later serve in this process inherits one
+            # parked reader per boot otherwise.
+            _reap_banner_reader(reader, proc)
             return port
     try:
         proc.kill()
         proc.wait(timeout=10)
-        # Close the pipe only once its reader is done: a reader still blocked
-        # in readline() (a grandchild holding stdout open past the child's
-        # death) makes close() wait for an EOF that may never come, and the
-        # caller's except path never closes it either — the reader owns the
-        # pipe until it returns, and the collector reaps what it holds.
-        reader.join(timeout=1)
-        if not reader.is_alive() and proc.stdout is not None:
-            proc.stdout.close()
+        _reap_banner_reader(reader, proc)
     finally:
         log.flush()
     tail = server_stderr(proc)
@@ -593,8 +605,11 @@ def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
         if not wait_for(_answered, timeout=30.0):
             proc.kill()
             proc.wait(timeout=10)
+            # _banner_port owns the pipe's close on its success path;
+            # this arm tolerates that close already having happened.
             if proc.stdout is not None:
-                proc.stdout.close()
+                with contextlib.suppress(OSError, ValueError):
+                    proc.stdout.close()
             tail = server_stderr(proc)
             raise RuntimeError(
                 "server never answered /api/health" + (f"; server stderr: {tail}" if tail else "")
@@ -622,9 +637,11 @@ def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
                 # leaves a zombie behind on every timed-out teardown.
                 proc.wait()
         finally:
-            # The banner reader returned long before this teardown, so the
-            # pipe has no live reader left to block on: close it here rather
-            # than leaving it to the collector in a later test.
+            # _banner_port already reaped its reader and closed the pipe
+            # on the success path; this close tolerates that (suppressing
+            # a double-close error) and still covers a proc whose stdout
+            # survived an early _banner_port failure path.
             if proc.stdout is not None:
-                proc.stdout.close()
+                with contextlib.suppress(OSError, ValueError):
+                    proc.stdout.close()
             Path(log.name).unlink(missing_ok=True)
