@@ -318,7 +318,14 @@ class TestRedCounters:
         requests = _health()["requests"]
         assert requests["slow"] >= 1
         max_ms = max(float(row["max_ms"]) for row in requests["by_route"].values())
-        assert max_ms % (_STEP * 1000.0) == 0.0
+        # `max_ms` is `round(..., MS_DIGITS)` of a float duration: a whole
+        # number of `_STEP` seconds lands on a multiple of `_STEP * 1000` ms
+        # only up to binary representation, so compare with a tolerance of
+        # half the last retained digit rather than float equality on a modulo.
+        assert (
+            abs(max_ms % (_STEP * 1000.0)) <= 0.0005
+            or abs(max_ms % (_STEP * 1000.0) - _STEP * 1000.0) <= 0.0005
+        )
 
     def test_slow_request_carries_the_counters_as_fields(
         self,
@@ -658,7 +665,12 @@ class TestStats:
         metrics.REQUESTS.finish("/x", 200, 1.0)
         metrics.REQUESTS.finish("/x", 200, metrics.SLOW_REQUEST_MS + 1)
         metrics.REQUESTS.finish("/x", 200, metrics.SLOW_REQUEST_MS + 1)
-        assert metrics.REQUESTS.snapshot()["slow_rate"] == round(2 / 3, 6)
+        # The snapshot rounds the rate to `RATE_DIGITS` (6); compare the
+        # rounded value with tolerance for the binary representation of
+        # 2/3 rather than restating round() as an exact float equality.
+        assert metrics.REQUESTS.snapshot()["slow_rate"] == pytest.approx(
+            2 / 3, abs=0.5 * 10**-metrics.RATE_DIGITS
+        )
 
     def test_reclassify_moves_the_error_to_the_right_bucket(self) -> None:
         metrics.REQUESTS.finish("/api/x", 200, 5.0)

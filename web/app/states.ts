@@ -236,6 +236,9 @@ export function dimSummary(
   // numbers the walk never produced. `lit > total` / `groundLit > lit` are
   // the same class: the walk counts a subset, so a larger number is a walk
   // that disagreed with itself, and the honest caption for it is none.
+  // A fractional count is the same class: the walk increments by one, so
+  // `lit = 2.5` of `total = 10` would render "Showing 2.5 of 10 blocks" --
+  // a block the walk never counted -- and `plural` on it picks `other`.
   if (
     !Number.isInteger(lit) ||
     !Number.isInteger(total) ||
