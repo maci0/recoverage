@@ -1487,7 +1487,13 @@ class TestClientConnectionDeadline:
 
         from recoverage import metrics
 
-        monkeypatch.setattr(devserver._QuietTimeoutRequestHandler, "timeout", 5)
+        # The held peers park in the request-line read for the whole test,
+        # so their deadline must outlast every poll below: at 5s it equalled
+        # the 5s slot polls, and under load the parked handlers expired on
+        # the deadline instead of staying held, reading `open < 2` as a
+        # lost slot (false failure) while the server was correct. 30s
+        # outlasts the test; the sockets are closed explicitly on exit.
+        monkeypatch.setattr(devserver._QuietTimeoutRequestHandler, "timeout", 30)
         monkeypatch.setattr(devserver, "_MAX_CONNECTIONS", 2)
 
         server = devserver._ThreadingWSGIServer(

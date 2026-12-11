@@ -39,14 +39,19 @@ export GIT_LFS_SKIP_SMUDGE=1
 # Windows, where git warns that it is not a directory and may still run
 # hooks.  An empty hooks directory is the portable 'no hooks' value.
 HOOKS_EMPTY="$(mktemp -d)"
-# The clone lock directory, set once acquired below; empty until then, so the
-# trap removes it only for the process that holds it.
+# The clone lock and steal-mutex paths, named before either is taken. The
+# *_HELD flags, not the paths, say whether this process holds them: set only
+# by the mkdir that took the directory, cleared by its release. The trap
+# releases only a held lock -- releasing by path alone renamed aside a
+# successor's live lock whenever a waiter exited (lock timeout) while
+# another process held it, and the pid mismatch then dropped the claim
+# copy, leaving the holder lockless mid-clone. A killed holder leaves its
+# lock behind like the clone lock, and the acquire loop steals a dead
+# holder's mutex the same way.
 LOCK_DIR=""
-# The steal mutex, set only while this process holds it (see the acquire loop
-# below); empty at every other time, so the trap removes it only for its
-# holder. A killed holder leaves it behind like the clone lock, and the
-# acquire loop steals a dead holder's mutex the same way.
+LOCK_HELD=0
 STEAL_LOCK_DIR=""
+STEAL_HELD=0
 # The staging directory of the clone attempt in flight, set by the clone loop
 # below and cleared once its tree is moved into place or removed. Tracked here
 # so the EXIT trap removes it on every path out -- a sha-mismatch `exit`, a
@@ -73,7 +78,8 @@ cleanup() {
   # copy moved here, never the live holder's directory. The steal mutex
   # gets the same release: its holder releases without the mutex, so the
   # identical window applied one level down.
-  if [ -n "${STEAL_LOCK_DIR}" ]; then
+  if [ "${STEAL_HELD}" = "1" ]; then
+    STEAL_HELD=0
     release_claim="${STEAL_LOCK_DIR}.release.$$"
     if mv -- "${STEAL_LOCK_DIR}" "${release_claim}" 2>/dev/null; then
       if [ "$(cat -- "${release_claim}/pid" 2>/dev/null || true)" = "$$" ]; then
@@ -85,7 +91,8 @@ cleanup() {
       fi
     fi
   fi
-  if [ -n "${LOCK_DIR}" ]; then
+  if [ "${LOCK_HELD}" = "1" ]; then
+    LOCK_HELD=0
     release_claim="${LOCK_DIR}.release.$$"
     if mv -- "${LOCK_DIR}" "${release_claim}" 2>/dev/null; then
       if [ "$(cat -- "${release_claim}/pid" 2>/dev/null || true)" = "$$" ]; then
@@ -222,9 +229,12 @@ while :; do
     lock_waited=$((lock_waited + 1))
   done
   printf '%s\n' "$$" >"${STEAL_LOCK_DIR}/pid"
+  STEAL_HELD=1
   if mkdir -- "${LOCK_DIR}" 2>/dev/null; then
     printf '%s\n' "$$" >"${LOCK_DIR}/pid"
+    LOCK_HELD=1
     rm -rf -- "${STEAL_LOCK_DIR}"
+    STEAL_HELD=0
     break
   fi
   lock_pid="$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)"
@@ -252,6 +262,7 @@ while :; do
       fi
     fi
     rm -rf -- "${STEAL_LOCK_DIR}"
+    STEAL_HELD=0
     # Charge this poll to the bound like the live-holder arm below: a
     # dead holder whose lock keeps being recreated loops here without
     # ever sleeping or counting, so the timeout never fires.
@@ -260,6 +271,7 @@ while :; do
     continue
   fi
   rm -rf -- "${STEAL_LOCK_DIR}"
+  STEAL_HELD=0
   sleep 1
   lock_waited=$((lock_waited + 1))
 done
