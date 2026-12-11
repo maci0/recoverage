@@ -29,7 +29,9 @@ from _serve_harness import (  # noqa: E402
     build_sample_db,
     report_server_exit,
     server_stderr,
+    wait_for,
 )
+from smoke import _health_status  # noqa: E402
 
 
 def _digest(db: Path) -> str:
@@ -167,3 +169,28 @@ class TestServerBootFailureIsReported:
 
         assert "code 0" in out.getvalue()
         assert "server stderr was empty" in out.getvalue()
+
+
+class TestSmokeHealthVerdict:
+    """The smoke verdict is the parsed `status`, not a substring anywhere.
+
+    A degraded health body that quotes "healthy" in a config value or a
+    reason passed the old `b'"healthy"' in body` probe while the endpoint
+    itself said degraded, so the full smoke went green on a server that
+    had failed to load coverage.
+    """
+
+    def test_a_degraded_body_quoting_healthy_is_degraded(self) -> None:
+        body = b'{"status": "degraded", "config": {"x": "healthy"}}'
+        assert _health_status(body) == "degraded"
+
+    def test_an_unparseable_body_decides_nothing(self) -> None:
+        assert _health_status(b"not json") is None
+        assert _health_status(b"") is None
+        assert _health_status(b'{"status": 200}') is None
+        assert _health_status(b'{"other": "healthy"}') is None
+
+    def test_wait_for_evaluates_once_at_a_zero_timeout(self) -> None:
+        """A zero-timeout wait still asks the predicate once."""
+        assert wait_for(lambda: True, timeout=0.0) is True
+        assert wait_for(lambda: False, timeout=0.0) is False

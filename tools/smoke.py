@@ -18,6 +18,7 @@ this runs entirely inside recoverage's own CI.
 
 from __future__ import annotations
 
+import json
 import sys
 lazy import argparse
 lazy from pathlib import Path
@@ -30,6 +31,27 @@ lazy from _serve_harness import (
     scratch_project_dir,
     wait_for,
 )
+
+
+def _health_status(body: bytes) -> str | None:
+    """The `status` field of a health body, or None when it carries none.
+
+    The verdict is read off the parsed field, not by substring: a degraded
+    body that quotes "healthy" in a config value, a reason string or a
+    target name passed the old `b'"healthy"' in body` probe while the
+    endpoint itself said degraded, so the smoke went green on a server
+    that had failed to load coverage.  An unparseable body, or one whose
+    `status` is not a string, decides nothing and reads as None.
+    """
+    try:
+        parsed = json.loads(body)
+    except UnicodeDecodeError, ValueError:
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    status = parsed.get("status")
+    return status if isinstance(status, str) else None
+
 
 #: A string only the served SPA shell carries: its <title>, which the relumea
 #: brand spells in lowercase.
@@ -59,11 +81,7 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
             status, body = get(port, "/api/health")
             if status != 200:
                 return False
-            if expect_failure:
-                return b'"degraded"' in body
-            # Healthy is the literal status the endpoint serves; anything
-            # else (degraded, or a body with neither) is not healthy.
-            return b'"healthy"' in body
+            return _health_status(body) == ("degraded" if expect_failure else "healthy")
 
         if not wait_for(_health_ok):
             print("server never became healthy")
@@ -75,7 +93,7 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
             # (the SPA shell still serves 200 with its empty state — that is
             # the designed degradation, not a healthy server).
             status, body = get(port, "/api/health")
-            if status != 200 or b'"degraded"' not in body:
+            if status != 200 or _health_status(body) != "degraded":
                 print(f"expected degraded health but got status {status}: {body[:120]!r}")
                 return 1
             print("negative smoke passed (corrupt coverage reported as degraded)")

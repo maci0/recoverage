@@ -1058,6 +1058,13 @@ class TestProcessGrowthIsBounded:
         # list is closed by the import graph, which `tests/test_import_graph.py`
         # already holds acyclic and level-ordered.
         "recoverage.api._EXTRA_INVALIDATORS": ("", "imports"),
+        # The resolved dataclass schema behind `ops.parse_request`, keyed on
+        # the request-model class itself. No bound constant: the keys are the
+        # fixed classes the contract names (`OPS`'s request types plus
+        # `RetainedFile`), so the key space is closed by the code, not by a
+        # caller. A request can name only a wire op, and the op table is the
+        # enumeration that closes it.
+        "recoverage.ops._REQUEST_FIELDS": ("", "imports"),
         # The original binary's bytes, and the stamp each was read under.
         # Keyed on target alone, so the map is at most one entry per entry in
         # `[targets]`: every reader validates its target against the resolved
