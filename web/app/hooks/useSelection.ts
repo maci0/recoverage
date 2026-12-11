@@ -288,8 +288,21 @@ export function useSelection({
 
     return () => control.abort();
     // `dll` participates: the bytes pane waits for the download, so a late
-    // arrival has to re-run the selection that asked for it.
-  }, [cellIndex, dll, row, section, target]);
+    // arrival has to re-run the selection that asked for it. `cells`, not the
+    // `row` it hangs off: `merge` in useCoverage replaces a sibling row object
+    // on every payload while keeping the already-loaded cells array, so keying
+    // on the row re-fetched this selection's function, source and disassembly
+    // for a section switch that changed none of them. The row's own scalars
+    // (`va`, `fileOffset`) ride along with `cells` — they are fields of the
+    // same payload row the cells arrived on, and a payload that replaces the
+    // row replaces its cells array too (the sibling merge above keeps the
+    // prior cells only when the new row carries none).
+    //
+    // `row` itself stays out of the list: it is read above only for the
+    // `row === undefined` guard (which `cells === undefined` already implies —
+    // `cells` is `row?.cells`) and to take `cells`, so the dep that moves when
+    // the effect's inputs move is the array.
+  }, [cellIndex, cells, dll, section, target]);
 
   return panes;
 }

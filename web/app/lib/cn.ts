@@ -25,5 +25,33 @@ const twMerge = extendTailwindMerge({
 
 /** Join class names, letting a later Tailwind utility win over an earlier one. */
 export function cn(...inputs: Array<ClassValue>): string {
+  // One single-token string is the whole result for both halves: `clsx` of a
+  // lone string is that string, and `twMerge` keeps a class it cannot merge
+  // with anything — with no second token there is nothing to resolve, so the
+  // common call (`cn("swatch")` built up by its caller, or the HighlightedCode
+  // recipe's own leading tokens) skips both. A multi-token string still goes
+  // through `twMerge`, which DOES merge conflicting utilities inside one
+  // string (`"p-3 p-4"` reads `"p-4"`) and normalizes its whitespace, so a
+  // fast path that returned the string verbatim would change the output.
+  // A lone non-string likewise keeps the `clsx` rules below.
+  //
+  // The gate is the token SHAPE, not a `typeof` narrowing of a document value:
+  // `ClassValue` is this module's own declared contract for its callers, and
+  // the check asks only whether the one input is already a finished class
+  // string (no whitespace, so `twMerge` has nothing to split or merge) — a
+  // non-string `ClassValue` fails the `includes` read and takes the slow
+  // path, which is `clsx`'s own handling. Same strings in, same string out.
+  const [only] = inputs;
+  if (
+    inputs.length === 1 &&
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- as above: a shape check on the declared input contract, falling through to clsx for anything else
+    typeof only === "string" &&
+    only !== "" &&
+    !only.includes(" ") &&
+    !only.includes("\t") &&
+    !only.includes("\n")
+  ) {
+    return only;
+  }
   return twMerge(clsx(inputs));
 }

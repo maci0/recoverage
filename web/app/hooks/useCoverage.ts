@@ -77,15 +77,37 @@ export function useCoverage(target: string, section: string): Coverage {
   const merge = useCallback((payload: DataPayload, wanted: string, token: number): void => {
     setSections((current) => {
       // Binary section names such as __proto__ must remain ordinary keys.
-      const merged: Record<string, Section> = Object.assign(Object.create(null), current);
-      for (const [name, row] of Object.entries(payload.sections)) {
-        const { [name]: prior } = current;
+      // The payload names every section of the target, and a payload row
+      // REPLACES the stored row for its section, so the merged map is the
+      // payload's rows overlaid on the loaded cells — built straight onto a
+      // payload-local dictionary instead of copying the whole stored map
+      // (`current`, whose cells arrays for the sections this payload does not
+      // carry are the multi-megabyte part) and then overwriting every key
+      // the payload names. Only a section the payload does not name survives
+      // from `current`, and those are the ones with no row here; copying them
+      // individually is the same result without the map-sized copy.
+      const merged: Record<string, Section> = Object.assign(Object.create(null), payload.sections);
+      for (const name of Object.keys(current)) {
+        if (Object.hasOwn(payload.sections, name)) {
+          continue;
+        }
+        // SAFETY: `name` came from `Object.keys(current)`, so it is an own
+        // enumerable key of `current` — a section row, by this module's state
+        // type. The `as` only tells the checker what the dictionary holds.
+        merged[name] = current[name] as Section;
+      }
+      for (const name of Object.keys(payload.sections)) {
+        // SAFETY: as above, for the payload's own dictionary: `name` is an own
+        // key of `payload.sections`, whose values are `Section` by the API type.
+        const row = payload.sections[name] as Section;
         // A sibling row arrives without cells; keep the cells already loaded
         // rather than replacing a painted section with an empty one.
-        merged[name] =
-          row.cells === undefined && prior?.cells !== undefined
-            ? { ...row, cells: prior.cells }
-            : row;
+        if (row.cells === undefined) {
+          const prior = current[name];
+          if (prior?.cells !== undefined) {
+            merged[name] = { ...row, cells: prior.cells };
+          }
+        }
       }
       return merged;
     });
