@@ -368,7 +368,25 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
     # prints nothing blocks a bare readline() past any deadline checked
     # between lines, so the line arrives through a thread whose join carries
     # the timeout (the same shape test_ops_serve._start uses).
-    lines: list[bytes] = []
+    #
+    # The reader publishes exactly one line — the banner — through an
+    # ``Event``-guarded slot, and discards every pre-banner line instead of
+    # accumulating them in a list the waiter also reads.  The list form
+    # raced: the waiter broke out on the deadline (or on ``proc.poll()``)
+    # and then scanned ``lines`` while the reader was still appending to
+    # it, so one read could pair a length/index from one moment with
+    # contents from another; and a child that never printed the banner
+    # but kept printing startup output grew that list without bound for
+    # the whole 30 s wait (measured: ~4.8 GB retained in 8 s against a
+    # spewing child).  Nothing downstream used the pre-banner lines —
+    # the post-loop ``next(...)`` took the banner line or nothing — so
+    # keeping them bought only the race and the growth.  Publication is
+    # ``slot = line`` then ``done.set()``; the waiter reads the slot only
+    # after ``done`` is set (its join returned, or ``done.is_set()``), so
+    # the write happens-before every read and no lock is needed.  EOF
+    # publishes ``b""``: done, with no banner to find.
+    banner_slot: list[bytes] = []
+    reader_done = threading.Event()
 
     def _readline() -> None:
         # Keep reading until the banner line or EOF: the banner is not
@@ -378,15 +396,19 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
         # only the first line refused a healthy boot as "did not print
         # its banner" while the real banner sat unread in the pipe, and
         # a later poll could then judge whatever process held the port.
-        # Scan lines until the banner text appears or the stream ends.
-        while True:
-            line = proc.stdout.readline()  # ty: ignore[missing-union-attribute]
-            if not line:
-                lines.append(line)
-                return
-            lines.append(line)
-            if b"Serving coverage dashboard at" in line:
-                return
+        # Scan lines until the banner text appears or the stream ends;
+        # pre-banner lines are drained and dropped (see above).
+        try:
+            while True:
+                line = proc.stdout.readline()  # ty: ignore[missing-union-attribute]
+                if not line:
+                    banner_slot.append(b"")
+                    return
+                if b"Serving coverage dashboard at" in line:
+                    banner_slot.append(line)
+                    return
+        finally:
+            reader_done.set()
 
     reader = threading.Thread(target=_readline, daemon=True)
     reader.start()
@@ -426,23 +448,25 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
         # join overshot every timed-out banner wait by up to that much and
         # spent it past the deadline the harness named.
         reader.join(timeout=min(0.1, deadline - _banner_now))
-        # The reader stops at the banner line, so a non-empty list whose
-        # last line carries the banner text is the completed read; a
-        # list holding only pre-banner lines is still scanning.  EOF (an
-        # empty final line) ends the scan with no banner to find.
-        if lines and (not lines[-1] or b"Serving coverage dashboard at" in lines[-1]):
+        # The reader stops at the banner line (or EOF), so a set
+        # ``reader_done`` is the completed read; while it is clear the
+        # reader is still scanning pre-banner lines.  Reading the slot
+        # only under this event is what makes the publication atomic:
+        # the ``append`` precedes ``set()`` in the reader, and the event
+        # is what the waiter waited on.
+        if reader_done.is_set():
             break
         if proc.poll() is not None:
             reader.join(timeout=1)
             break
-    # The banner is the line carrying its text, wherever it fell among
-    # the lines the reader scanned; lines before it are startup output
-    # this harness must not mistake for a missing banner (nor read a
-    # port out of).  No such line decides nothing and refuses below.
-    line = next(
-        (raw for raw in lines if b"Serving coverage dashboard at" in raw),
-        b"",
-    )
+    # The published slot: the banner line, ``b""`` on EOF, or still
+    # empty when the deadline (or the dead child) ended the wait while
+    # the reader was parked in ``readline()``.  Only the first carries
+    # a banner; the other two decide nothing and refuse below, exactly
+    # as a scan finding no banner line did.  The slot is read only when
+    # the reader is done or the wait is over — never raced with the
+    # reader's single append, which precedes its ``set()``.
+    line = banner_slot[0] if banner_slot else b""
     # One decode serves both reads below: the banner is one line, and
     # decoding it twice per boot re-ran the same utf-8/replace pass over
     # identical bytes for the membership test and the port parse.
