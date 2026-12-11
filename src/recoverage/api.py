@@ -3421,11 +3421,22 @@ def handle_regen() -> bytes | HTTPResponse:
         if key:
             _record_active_key(key)
         now = clock.monotonic()
+        # The cooldown check and the last-attempt stamp are ONE critical
+        # section: reading under the lock and stamping after it released let
+        # a second POST that acquired _REGEN_LOCK right behind the first read
+        # the same stale last attempt, pass the check, and start a second
+        # pipeline inside the cooldown window.  Holding _REGEN_LOCK does not
+        # close that window on its own — the first run releases it while the
+        # second is still between its read and its stamp.
         with _REGEN_LAST_ATTEMPT_LOCK:
             last_attempt = _regen_last_attempt
-        since = math.inf if last_attempt is None else now - last_attempt
+            since = math.inf if last_attempt is None else now - last_attempt
+            remaining = 0.0
+            if since < _REGEN_COOLDOWN_SECONDS:
+                remaining = _REGEN_COOLDOWN_SECONDS - since
+            else:
+                _regen_last_attempt = now
         if since < _REGEN_COOLDOWN_SECONDS:
-            remaining = _REGEN_COOLDOWN_SECONDS - since
             # A broken clock read (``now`` at -inf against a finite last
             # attempt, say) makes *remaining* non-finite, and ``math.ceil``
             # raises on inf/NaN where ``_retry_after_seconds`` already
@@ -3461,8 +3472,9 @@ def handle_regen() -> bytes | HTTPResponse:
                 # one Retry-After for every 429 the server emits.
                 Retry_After=str(wait),
             )
-        with _REGEN_LAST_ATTEMPT_LOCK:
-            _regen_last_attempt = now
+        # The last-attempt stamp was written inside the check's critical
+        # section above, so no second POST can slip between the read that
+        # admitted this run and the write that records it.
         # The key is handed to _do_regen, which is the only code that can see
         # that the pipeline COMPLETED, and it records it there — before its
         # success log line, inside the same run-to-return stretch that has no

@@ -2450,7 +2450,7 @@ def clear_target_cache() -> None:
     Called on a rebuild and on the rebuild broadcast. A failed config read is
     never memoized, so a caller that fixes the file recovers without this.
     """
-    global _TOML_CONFIG_CACHE, _TOML_CACHE_MTIME, _RESOLVED_TARGETS_CACHE
+    global _TOML_CONFIG_CACHE, _TOML_CACHE_MTIME, _RESOLVED_TARGETS_CACHE, _DLL_CONFIG_MTIME
     # The config-read verdict is retried rather than memoized (see
     # _get_targets_config), so the next call reports the recovery itself; this
     # only closes a report whose next caller never arrives, so a long-broken
@@ -2467,6 +2467,11 @@ def clear_target_cache() -> None:
     with DLL_LOCK:
         DLL_DATA.clear()
         _DLL_STAMPS.clear()
+        # Same generation reset ``load_dll``'s readers take under this lock:
+        # leaving the fingerprint set would let a straddling load read the
+        # empty memo as its own generation and re-adopt the pre-clear
+        # fingerprint, pinning the cleared dict to the old config.
+        _DLL_CONFIG_MTIME = None
 
 
 def _target_filename(tid: str, t_info: Any) -> str:
