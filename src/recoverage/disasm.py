@@ -70,6 +70,9 @@ _probe_lock = threading.Lock()
 _probe_reason: str | None = None  # None once probed: either healthy or broken
 _probed = False
 
+#: Set once the countless-memo warning has fired; see ``get_disassembly``.
+_countless_memo_warned = False
+
 
 class CapstoneUnavailableError(RecoError, RuntimeError):
     """capstone is on the path but cannot be loaded (broken or partial install).
@@ -304,6 +307,16 @@ def get_disassembly(va: int, size: int, file_offset: int, target: str) -> str:
     # only when the key was already present, so the delta is the outcome.
     # The attribute check is a test seam: a harness that replaces the memo
     # with a plain callable has no counts to read, and must not fail for it.
+    # It must not stay silent either: with no ``cache_info`` the recorded
+    # hit/miss verdict for this slice is absent, so a health snapshot taken
+    # under such a harness reads as zero disassembly traffic rather than
+    # unmeasured traffic. Say so once, at WARNING.
+    global _countless_memo_warned
+    if before is None and not _countless_memo_warned:
+        _countless_memo_warned = True
+        _log.warning(
+            "disassembly memo has no cache_info; hit/miss counter decides nothing for this process"
+        )
     if before is not None:
         if cache_info is not None and cache_info().hits > before.hits:
             metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)

@@ -102,6 +102,12 @@ TAILWIND_OUTPUT_FILTER = (
 #: included, so a clean exit on its own was no evidence.
 CSS_CANARY = "\n.vnu-canary{colr:red}\n"
 
+#: An element vnu's HTML checker has to reject (unknown element, unclosed).
+#: Appended to a copy of the shipped shell, it proves the HTML pass validated
+#: the file rather than skipping it — the same failure the CSS canary catches,
+#: on the pass that currently accepted a clean exit as proof enough.
+HTML_CANARY = "\n<vnu-canary><div>\n"
+
 
 def run_vnu(args: list[str], paths: list[str | Path]) -> int:
     """Run vnu over *paths*; return its exit status (non-zero = findings).
@@ -133,9 +139,6 @@ def run_vnu(args: list[str], paths: list[str | Path]) -> int:
 
 def lint_static_assets(scratch: Path) -> int:
     """Validate the shipped assets; 0 when clean."""
-    rc = run_vnu([], [ASSETS_DIR / f for f in HTML_FILES])
-    if rc != 0:
-        return rc
     canary = scratch / "style-canary.css"
     canary.write_text(
         (ASSETS_DIR / "style.css").read_text(encoding="utf-8") + CSS_CANARY,
@@ -145,6 +148,18 @@ def lint_static_assets(scratch: Path) -> int:
     if run_vnu(["--css", "--filterpattern", TAILWIND_OUTPUT_FILTER], [canary]) == 0:
         print("vnu accepted a stylesheet with a planted error, so it validated nothing")
         return 1
+    html_canary = scratch / "index-canary.html"
+    html_canary.write_text(
+        (ASSETS_DIR / HTML_FILES[0]).read_text(encoding="utf-8") + HTML_CANARY,
+        encoding="utf-8",
+        newline="",
+    )
+    if run_vnu([], [html_canary]) == 0:
+        print("vnu accepted an HTML shell with a planted error, so it validated nothing")
+        return 1
+    rc = run_vnu([], [ASSETS_DIR / f for f in HTML_FILES])
+    if rc != 0:
+        return rc
     return run_vnu(
         ["--css", "--filterpattern", TAILWIND_OUTPUT_FILTER], [ASSETS_DIR / f for f in CSS_FILES]
     )
