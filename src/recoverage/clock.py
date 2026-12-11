@@ -227,11 +227,13 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         # No finite deadline bounds the wait either: park on the event's
         # own wake, as the bad-quantum arm above does, instead of
         # answering expired for an event nobody has set yet.  ``quantum``
-        # still slices that park (re-reading the clock between slices
-        # is harmless), but no slice can end it: only the set can.
-        while not event.wait(timeout=min(quantum, _MAX_PARK_SECONDS)):
-            pass
-        return True
+        # cannot end this park -- only the set can, and an infinite
+        # deadline never expires -- so slicing it would only buy a wakeup
+        # and a clock re-read every ``quantum`` for no bound at all:
+        # one park on the event's own wake, as above.
+        if event.wait():
+            return True
+        return event.is_set()
     # The first slice reuses the entry ``remaining`` read above instead of
     # re-reading the clock at the loop top: that read only re-derived a
     # remaining the entry check had just computed (and already proved
