@@ -171,7 +171,7 @@ class TestServerBootFailureIsReported:
         assert len(tail) <= SERVER_STDERR_CAPTURE_BYTES
         assert tail, "a short read of an oversized log is a read, not an empty answer"
 
-    def test_a_missing_capture_is_not_an_exception(self, tmp_path: Path) -> None:
+    def test_a_missing_capture_is_not_an_exception(self) -> None:
         """A process started without the harness still has a reportable exit."""
         proc = subprocess.Popen([sys.executable, "-c", "pass"])
         proc.wait()

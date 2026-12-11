@@ -7090,7 +7090,7 @@ class TestSectionStatsMemo:
     def _make_db(self, tmp_path: Any, cells: tuple[tuple[str, int, int, str], ...]) -> Any:
         return _game_coverage(tmp_path, cells)
 
-    def _patch(self, tmp_path: Any, monkeypatch: Any, directory: Any) -> Any:
+    def _patch(self, monkeypatch: Any, directory: Any) -> Any:
         """Point the app at *directory* and return the mock request."""
         import recoverage.api as api
 
@@ -7103,7 +7103,7 @@ class TestSectionStatsMemo:
         import recoverage.server as server_mod
 
         directory = self._make_db(tmp_path, ((".text", 0, 16, "exact"), (".text", 16, 32, "none")))
-        self._patch(tmp_path, monkeypatch, directory)
+        self._patch(monkeypatch, directory)
 
         # Count reads at the binding the request path consults: the handler
         # resolves the target's snapshot through server.coverage_for, so that is
@@ -7141,7 +7141,7 @@ class TestSectionStatsMemo:
         import recoverage.api as api
 
         directory = self._make_db(tmp_path, ((".text", 0, 16, "exact"),))
-        self._patch(tmp_path, monkeypatch, directory)
+        self._patch(monkeypatch, directory)
 
         body1 = json.loads(api.handle_api_stats("GAME"))
         assert body1["sections"][".text"]["total_cells"] == 1
@@ -7165,7 +7165,7 @@ class TestIndexWarmup:
     variant off the request path so handle_index's first hit is a lookup."""
 
     def test_a_missing_shell_names_the_file_and_the_cause(
-        self, monkeypatch: Any, tmp_path: Any, caplog: Any
+        self, monkeypatch: Any, tmp_path: Any
     ) -> None:
         """The shell has no degraded form, so its read must say what is absent.
 

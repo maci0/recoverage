@@ -1494,9 +1494,7 @@ class TestBackupFreshness:
         age = newest_archive_age_hours(out)
         assert age is not None and age == pytest.approx(1.0)
 
-    def test_a_hand_made_coverage_archive_is_not_a_stamped_backup(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_a_hand_made_coverage_archive_is_not_a_stamped_backup(self, tmp_path: Path) -> None:
         """Only the module's own name shape counts: an operator's other
         ``coverage-*.tar`` carrying a fresh mtime is not the newest backup."""
         out = tmp_path / "backups"

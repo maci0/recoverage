@@ -910,9 +910,7 @@ class TestServeStartup:
         assert "RECOVERAGE_TOKEN" in result.output
         assert "s3cret" not in result.output
 
-    def test_the_token_flag_gets_the_same_floor(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-    ) -> None:
+    def test_the_token_flag_gets_the_same_floor(self, capsys: pytest.CaptureFixture[str]) -> None:
         """One setting, two sources, one validator, as --bind has."""
         import typer
 
@@ -1389,7 +1387,7 @@ class TestFlagIntegersGetTheEnvironmentFloor:
         assert _checked_port("0") == 0
 
     @pytest.mark.parametrize("value", ["1_0", "inf", "nan", "٤٠", "1.2.3", "", "5%"])
-    def test_min_coverage_rejected(self, monkeypatch: pytest.MonkeyPatch, value: str) -> None:
+    def test_min_coverage_rejected(self, value: str) -> None:
         from typer.testing import CliRunner
 
         from recoverage.cli import app
@@ -1398,7 +1396,7 @@ class TestFlagIntegersGetTheEnvironmentFloor:
         assert result.exit_code == 2, (value, result.output)
         assert "--min-coverage" in _plain(result.output)
 
-    def test_min_coverage_range_still_reported(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def test_min_coverage_range_still_reported(self) -> None:
         from typer.testing import CliRunner
 
         from recoverage.cli import app

@@ -78,9 +78,8 @@ def _project_lock(root: Path) -> Generator[None]:
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError as exc:
-                raise RegenBusyError(
-                    f"another recoverage regen is running for {root}; wait for it to finish"
-                ) from exc
+                busy = f"another recoverage regen is running for {root}; wait for it to finish"
+                raise RegenBusyError(busy) from exc
             try:
                 yield
             finally:
@@ -92,6 +91,7 @@ def _project_lock(root: Path) -> Generator[None]:
             try:
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
             except OSError as exc:
+                busy = f"another recoverage regen is running for {root}; wait for it to finish"
                 if exc.errno == errno.EINVAL:
                     # A fresh lockfile carries no first byte yet, which
                     # ``msvcrt.locking`` refuses; write it and lock the same
@@ -107,13 +107,9 @@ def _project_lock(root: Path) -> Generator[None]:
                     try:
                         msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
                     except OSError as retry_exc:
-                        raise RegenBusyError(
-                            f"another recoverage regen is running for {root}; wait for it to finish"
-                        ) from retry_exc
+                        raise RegenBusyError(busy) from retry_exc
                 else:
-                    raise RegenBusyError(
-                        f"another recoverage regen is running for {root}; wait for it to finish"
-                    ) from exc
+                    raise RegenBusyError(busy) from exc
             try:
                 yield
             finally:

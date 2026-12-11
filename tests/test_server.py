@@ -494,7 +494,7 @@ class TestPathHelpers:
         clear_target_cache()
         assert _find_dll_path("NONEXISTENT") is None
 
-    def test_find_dll_path_resolves_configured_binary(self, monkeypatch: Any) -> None:
+    def test_find_dll_path_resolves_configured_binary(self) -> None:
         from unittest.mock import patch
 
         from recoverage import server as srv
@@ -507,7 +507,7 @@ class TestPathHelpers:
         ):
             assert _find_dll_path("GAME") == Path("/proj/bin/game.dll")
 
-    def test_find_dll_path_refuses_a_binary_outside_the_tree(self, monkeypatch: Any) -> None:
+    def test_find_dll_path_refuses_a_binary_outside_the_tree(self) -> None:
         """A configured binary naming a file outside the project is refused.
 
         rebrew-project.toml arrives in the checkout, and `load_dll` READS the
@@ -738,9 +738,7 @@ class TestDbEtag:
         with pytest.raises(UnicodeEncodeError):
             srv.fs_url_quote("\ud800")
 
-    def test_two_filenames_differing_only_in_an_undecodable_byte_differ(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_two_filenames_differing_only_in_an_undecodable_byte_differ(self) -> None:
         """The escape is lossless, so surrogateescape keeps the two apart."""
         import recoverage.server as srv
 
@@ -2380,7 +2378,7 @@ class TestAuthFailureLimiter:
         finally:
             srv._clear_auth_failures(WSGI_PEER)
 
-    def test_old_entries_expire_from_window(self, monkeypatch: Any) -> None:
+    def test_old_entries_expire_from_window(self) -> None:
         import recoverage.server as srv
 
         try:
@@ -2391,7 +2389,7 @@ class TestAuthFailureLimiter:
         finally:
             srv._clear_auth_failures(WSGI_PEER)
 
-    def test_concurrent_reserves_never_exceed_cap(self, monkeypatch: Any) -> None:
+    def test_concurrent_reserves_never_exceed_cap(self) -> None:
         """A burst of simultaneous bad-token requests must not slip past the
         cap: the cap check and the slot append share one critical section
         (_auth_throttle), so exactly _AUTH_FAIL_MAX reservations succeed no
@@ -4737,9 +4735,7 @@ class TestUnreadableDocumentIsNotAnEmptyTarget:
         assert status.startswith("503"), status
         assert json.loads(body)["code"] == "db_unavailable"
 
-    def test_a_byte_count_comparison_group_answers_a_wide_int(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_a_byte_count_comparison_group_answers_a_wide_int(self) -> None:
         """The floored percentage over two 10**400 counts is 100.0, not an
         OverflowError out of the float conversion the fold path takes."""
         from recoverage.reporting import coverage_pct
@@ -4750,9 +4746,7 @@ class TestUnreadableDocumentIsNotAnEmptyTarget:
         assert coverage_pct(29, 100) == 29.0
         assert coverage_pct(999_997, 1_000_000) == 99.99
 
-    def test_a_gate_with_a_wide_int_quotes_its_capped_percent(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
+    def test_a_gate_with_a_wide_int_quotes_its_capped_percent(self) -> None:
         """A section verdict over wide-int counts quotes the display cap.
 
         ``section_verdict`` compares and quotes from the counts in integers,

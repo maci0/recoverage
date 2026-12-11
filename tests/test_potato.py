@@ -4361,8 +4361,8 @@ class TestSectionDataCacheInvalidation:
                     },
                 },
             )
-            sections2, _data2 = _load_section_data(fresh, snap=srv._snapshot_db_mtime())
-            assert sections2[".rdata"]["summary"]["totalFunctions"] == 3, (
+            sections, _data = _load_section_data(fresh, snap=srv._snapshot_db_mtime())
+            assert sections[".rdata"]["summary"]["totalFunctions"] == 3, (
                 "the memo served the previous build's cell count"
             )
             assert len(potato._SECTION_DATA_CACHE) == 2

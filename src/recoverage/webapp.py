@@ -51,6 +51,8 @@ __all__ = ["RecoError", "app"]
 # neither route module has to import the other.
 _api.register_cache_invalidator(_potato.clear_cells_cache)
 
+_CATCHALL_METHODS = frozenset({"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"})
+
 
 def _build_method_probe(routes: list[bottle.Route]) -> bottle.Router:
     """A second router holding *routes*, for asking which verbs a path takes.
@@ -59,10 +61,13 @@ def _build_method_probe(routes: list[bottle.Route]) -> bottle.Router:
     never reaches its 404/405 verdict.  This probe replays the real routes
     through bottle's matcher — the authority on wildcard syntax, filters, and
     the Allow header — so the answer cannot drift from the routing that
-    actually serves requests.
+    actually serves requests.  The catch-all itself is excluded: probing
+    WITH it matches every verb, so the 405 never fires.
     """
     probe = bottle.Router()
     for route in routes:
+        if route.rule == "<path:path>" and {route.method} <= _CATCHALL_METHODS:
+            continue
         declared = route.method
         for method in [declared] if isinstance(declared, str) else declared:
             probe.add(route.rule, method, route.callback, None)
