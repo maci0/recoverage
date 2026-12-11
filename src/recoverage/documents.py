@@ -346,31 +346,51 @@ def _prune(root: Path) -> None:
         return
     seconds, remainder = divmod(now, 1.0)
     now_ns = int(seconds) * 1_000_000_000 + int(remainder * 1_000_000_000)
+    # ``scandir`` rather than ``iterdir`` + ``Path.stat``: the latter builds
+    # a ``Path`` and re-joins the name per entry, and this sweep runs on
+    # every cache write.  The suffix tests are ``endswith`` because a slot
+    # name is ``<hex>.json`` and a temp ``<name>.tmp`` by construction.
+    # ``entry.stat()`` follows links as ``Path.stat()`` did, so a symlinked
+    # slot is judged by its target's recency exactly as before (and the
+    # unlink that follows a verdict removes the link, never its target).
     slots: list[tuple[int, str, Path]] = []
+    stale_cutoff_ns = _STALE_TMP_SECONDS * 1_000_000_000
     try:
-        entries = list(root.iterdir())
+        scan = os.scandir(root)
     except OSError as exc:
         _log.debug("coverage cache: cannot list %s to prune it: %s", root, exc.strerror or exc)
         return
-    for entry in entries:
-        try:
-            st = entry.stat()
-        except FileNotFoundError:
-            # Removed by another process's prune between the listing and here.
-            continue
-        except OSError as exc:
-            _log.debug(
-                "coverage cache: cannot stat %s while pruning: %s", entry, exc.strerror or exc
-            )
-            continue
-        if entry.suffix == _TMP_SUFFIX:
-            if now_ns - st.st_mtime_ns > _STALE_TMP_SECONDS * 1_000_000_000:
-                _unlink_quiet(entry, "stale temp")
-        elif entry.suffix == _SLOT_SUFFIX:
-            # Name as the tie-breaker: two slots written in one mtime tick
-            # order by the directory listing otherwise, and which slot a prune
-            # keeps is part of what a replay observes.
-            slots.append((st.st_mtime_ns, entry.name, entry))
+    with scan:
+        for entry in scan:
+            name = entry.name
+            is_tmp = name.endswith(_TMP_SUFFIX)
+            if not is_tmp and not name.endswith(_SLOT_SUFFIX):
+                continue
+            try:
+                st = entry.stat()
+            except FileNotFoundError:
+                # Removed by another process's prune between the listing and here.
+                continue
+            except OSError as exc:
+                _log.debug(
+                    "coverage cache: cannot stat %s while pruning: %s",
+                    entry.path,
+                    exc.strerror or exc,
+                )
+                continue
+            if is_tmp:
+                if now_ns - st.st_mtime_ns > stale_cutoff_ns:
+                    _unlink_quiet(Path(entry.path), "stale temp")
+            else:
+                # Name as the tie-breaker: two slots written in one mtime tick
+                # order by the directory listing otherwise, and which slot a prune
+                # keeps is part of what a replay observes.
+                slots.append((st.st_mtime_ns, name, Path(entry.path)))
+    # Under the cap there is nothing to drop: sorting to prove it paid a
+    # full sort of the held set on every write for a verdict the length
+    # already carries.
+    if len(slots) <= _CACHE_MAX_SLOTS:
+        return
     slots.sort(key=lambda item: (item[0], item[1]), reverse=True)
     for _mtime, _name, stale in slots[_CACHE_MAX_SLOTS:]:
         _unlink_quiet(stale, "stale slot")

@@ -95,56 +95,66 @@ def __getattr__(name: str) -> object:
     and ``configure_security``/``LOOPBACK_HOSTS`` from :mod:`recoverage.server`;
     each is imported only on first access so importing ``recoverage`` does
     not pay for Bottle or Rebrew.
+
+    A resolved name is cached in the module ``__dict__``: without it every
+    ``recoverage.RecoError`` access re-entered this getter and re-ran the
+    ``sys.modules`` lookup for its target module (measured ~0.43 µs per
+    access against ~0.05 µs for a dict hit), and ``dir()`` above already
+    promises these names as ordinary module members.
     """
+    resolved: object
     if name == "RecoError":
         from recoverage.config import RecoError
 
-        return RecoError
-    if name == "ConfigError":
+        resolved = RecoError
+    elif name == "ConfigError":
         from recoverage.config import ConfigError
 
-        return ConfigError
-    if name == "BackupError":
+        resolved = ConfigError
+    elif name == "BackupError":
         from recoverage.backup import BackupError
 
-        return BackupError
-    if name == "CapstoneUnavailableError":
+        resolved = BackupError
+    elif name == "CapstoneUnavailableError":
         from recoverage.disasm import CapstoneUnavailableError
 
-        return CapstoneUnavailableError
-    if name == "MissingAssetError":
+        resolved = CapstoneUnavailableError
+    elif name == "MissingAssetError":
         from recoverage.ui import MissingAssetError
 
-        return MissingAssetError
-    if name == "OpsError":
+        resolved = MissingAssetError
+    elif name == "OpsError":
         from recoverage.ops import OpsError
 
-        return OpsError
-    if name == "RegenBusyError":
+        resolved = OpsError
+    elif name == "RegenBusyError":
         from recoverage.regen import RegenBusyError
 
-        return RegenBusyError
-    if name == "RegenError":
+        resolved = RegenBusyError
+    elif name == "RegenError":
         from recoverage.regen import RegenError
 
-        return RegenError
-    if name == "RequestBodyError":
+        resolved = RegenError
+    elif name == "RequestBodyError":
         from recoverage.server import RequestBodyError
 
-        return RequestBodyError
-    if name == "LOOPBACK_HOSTS":
+        resolved = RequestBodyError
+    elif name == "LOOPBACK_HOSTS":
         from recoverage.server import LOOPBACK_HOSTS
 
-        return LOOPBACK_HOSTS
-    if name == "configure_security":
+        resolved = LOOPBACK_HOSTS
+    elif name == "configure_security":
         from recoverage.server import configure_security
 
-        return configure_security
-    if name == "app":
+        resolved = configure_security
+    elif name == "app":
         from recoverage.webapp import app
 
-        return app
-    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+        resolved = app
+    else:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()[name] = resolved
+    return resolved
 
 
 __version__ = "11.1.0"

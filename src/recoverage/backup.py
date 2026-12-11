@@ -1244,13 +1244,24 @@ def _archive_retry_number(name: str) -> int:
 
 def _stamped_archives(directory: Path) -> list[tuple[datetime, str, Path]]:
     """Regular stamped archives in *directory*, oldest first by stamped instant."""
-    entries = [
-        (instant, path.name, path)
-        for path in directory.glob(f"{_ARCHIVE_PREFIX}*{_ARCHIVE_SUFFIX}")
-        if path.is_file()
-        and not path.is_symlink()
-        and (instant := _archive_stamp_instant(path.name)) is not None
-    ]
+    # One ``scandir`` pass with the stamp parsed before any filesystem test:
+    # ``glob`` + ``is_file()`` + ``is_symlink()`` stat'ed every match and
+    # every non-stamped ``coverage-*.tar`` besides, and this listing runs on
+    # every backup, freshness probe and prune.  ``is_file()`` with no
+    # following (a symlink is not a regular file here) plus the explicit
+    # symlink refusal reproduce the ``is_file() and not is_symlink()`` pair
+    # in one ``d_type`` check the kernel already has.  A directory that
+    # cannot be listed propagates its ``OSError`` to the callers that
+    # already handle it, exactly as ``glob`` did.
+    entries: list[tuple[datetime, str, Path]] = []
+    with os.scandir(directory) as scan:
+        for entry in scan:
+            instant = _archive_stamp_instant(entry.name)
+            if instant is None:
+                continue
+            if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                continue
+            entries.append((instant, entry.name, Path(entry.path)))
     entries.sort(key=lambda entry: (entry[0], _archive_retry_number(entry[1])))
     return entries
 
