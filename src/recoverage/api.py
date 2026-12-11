@@ -823,16 +823,52 @@ def _filtered_functions(
                     and (needle in addresses[id(fn)][0] or needle in addresses[id(fn)][1])
                 )
             ]
+        elif addresses is None:
+            # The snapshot-folded arm, branched on the two loop-invariant
+            # guards so a row that misses pays no helper call and no
+            # re-indexed table lookups beyond the one column tuple it
+            # needs: `folded_columns_match` / `folded_decimal_match` are
+            # these same substring tests (pinned against the raw fold at
+            # test_server.TestSearchColumnGuards), spelled out here where
+            # the walrus binds the row's tuple once. Arm order is the
+            # helpers' order, so short-circuiting is unchanged.
+            if match_decimal:
+                rows = [
+                    fn
+                    for fn in rows
+                    if needle in (columns := folded[id(fn)])[0]
+                    or needle in columns[1]
+                    or needle in columns[2]
+                    or needle in columns[3]
+                ]
+            else:
+                rows = [
+                    fn
+                    for fn in rows
+                    if needle in (columns := folded[id(fn)])[0]
+                    or needle in columns[1]
+                    or needle in columns[2]
+                ]
+        elif match_decimal:
+            rows = [
+                fn
+                for fn in rows
+                if needle in (columns := folded[id(fn)])[0]
+                or needle in columns[1]
+                or needle in columns[2]
+                or needle in columns[3]
+                or needle in (spellings := addresses[id(fn)])[0]
+                or needle in spellings[1]
+            ]
         else:
             rows = [
                 fn
                 for fn in rows
-                if _server.folded_columns_match(folded[id(fn)], needle)
-                or (match_decimal and _server.folded_decimal_match(folded[id(fn)], needle))
-                or (
-                    addresses is not None
-                    and (needle in addresses[id(fn)][0] or needle in addresses[id(fn)][1])
-                )
+                if needle in (columns := folded[id(fn)])[0]
+                or needle in columns[1]
+                or needle in columns[2]
+                or needle in (spellings := addresses[id(fn)])[0]
+                or needle in spellings[1]
             ]
     return rows
 

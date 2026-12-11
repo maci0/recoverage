@@ -193,7 +193,8 @@ export function CoverageMap({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const stateRef = useRef<GridState | null>(null);
   const probeRef = useRef<HTMLSpanElement | null>(null);
-  const hintId = `grid-hint-${section.name.replaceAll(".", "")}`;
+  const sectionSlug = section.name.replaceAll(".", "");
+  const hintId = `grid-hint-${sectionSlug}`;
   // What the roving cursor is on, as text. A canvas has no accessible
   // children, so this is the only thing a screen reader can read about the
   // cell the arrow keys walked to (WCAG 4.1.2, 1.1.1).
@@ -754,7 +755,7 @@ export function CoverageMap({
         // and the hairline; two boxes in one row with different corners
         // read as two layouts.
         className="grid max-w-full overflow-x-auto rounded-hair border border-border bg-surface"
-        id={`grid-${section.name.replaceAll(".", "")}`}
+        id={`grid-${sectionSlug}`}
         data-cols={declaredColumns}
         // The canvas carries no accessible children, so this is a labelled
         // region with a roving cursor rather than the listbox it used to
