@@ -128,10 +128,14 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
     # true forever, so a predicate that never held waited forever instead of
     # reporting the wait it actually bounded. Fold it onto the same one-probe
     # arm as NaN below (``now < nan`` is already false); a finite timeout
-    # saturating the float sum to ``inf`` lands here too.
-    deadline = clock.monotonic() + timeout
+    # saturating the float sum to ``inf`` lands here too. One read serves both
+    # the deadline and the non-finite fold: the second read bought nothing
+    # (the calls are adjacent) and, on a patched clock, advanced a fake by a
+    # step the replay then has to account for.
+    now = clock.monotonic()
+    deadline = now + timeout
     if not math.isfinite(deadline):
-        deadline = clock.monotonic()
+        deadline = now
     while True:
         # Evaluate once even at a zero, negative or NaN deadline: the loop
         # condition alone reads false for each (``now < now``, ``now < nan``),

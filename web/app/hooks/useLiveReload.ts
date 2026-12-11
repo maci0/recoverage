@@ -44,6 +44,26 @@ export function useLiveReload({
   // clicked within the cooldown of loading the page would read as inside the
   // window and silently skip the regen.
   const lastRegen = useRef<number | null>(null);
+  // The callbacks and the busy flag are read at FIRE time, not captured at
+  // effect or callback creation: `reload` used to capture `busy`, so its
+  // closure still read the busy it was minted under. `setBusy(true)` queued
+  // a render but `reload` only changed identity after it committed, and a
+  // second click in that window (or a dblclick dispatched before the
+  // re-render) sailed past the guard, past the cooldown ref it had just
+  // stamped, and started a second pipeline the server then had to refuse.
+  // The EventSource effect likewise captured `onDbUpdated`/`onNotice`: the
+  // shell re-mints `onDbUpdated` whenever `loadTargets` changes identity,
+  // and each change tore the stream down and reopened it — a fresh SSE
+  // connection (the server's scarcest client slot) per shell render that
+  // followed a state write. Mirroring the latest values into refs, as
+  // CodeModal's `latestClose` does, keeps both effects keyed only on what
+  // actually restarts them.
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const onDbUpdatedRef = useRef(onDbUpdated);
+  onDbUpdatedRef.current = onDbUpdated;
+  const onNoticeRef = useRef(onNotice);
+  onNoticeRef.current = onNotice;
 
   useEffect(() => {
     if (!enabled) {
@@ -62,7 +82,7 @@ export function useLiveReload({
       if (timer !== null) {
         window.clearTimeout(timer);
       }
-      timer = window.setTimeout(onDbUpdated, EVENTS_DEBOUNCE_MS);
+      timer = window.setTimeout(() => onDbUpdatedRef.current(), EVENTS_DEBOUNCE_MS);
     });
     // An EventSource that cannot connect (the server is down, /api/events is
     // refused at its client cap with 503, the network dropped) auto-reconnects
@@ -76,12 +96,12 @@ export function useLiveReload({
         return;
       }
       reloadNotice = true;
-      onNotice(MSG.LIVE_RELOAD_OFF);
+      onNoticeRef.current(MSG.LIVE_RELOAD_OFF);
     });
     events.addEventListener("open", () => {
       if (reloadNotice) {
         reloadNotice = false;
-        onNotice((current) => (current === MSG.LIVE_RELOAD_OFF ? null : current));
+        onNoticeRef.current((current) => (current === MSG.LIVE_RELOAD_OFF ? null : current));
       }
     });
     return () => {
@@ -90,10 +110,10 @@ export function useLiveReload({
       }
       events.close();
     };
-  }, [enabled, onDbUpdated, onNotice]);
+  }, [enabled]);
 
   const reload = useCallback((): void => {
-    if (busy) {
+    if (busyRef.current) {
       return;
     }
     const now = performance.now();
@@ -104,6 +124,10 @@ export function useLiveReload({
       return;
     }
     lastRegen.current = now;
+    // Stamp the ref before the state write queues, so a re-entrant call in
+    // the same tick reads busy as true rather than re-entering on the
+    // still-uncommitted state value.
+    busyRef.current = true;
     setBusy(true);
     onNotice(MSG.REGEN_IN_PROGRESS);
     // One key per action, minted here and not inside postRegen: the key is what
@@ -142,11 +166,12 @@ export function useLiveReload({
       } catch {
         (onFailure ?? onNotice)(MSG.REGEN_UNAVAILABLE);
       } finally {
+        busyRef.current = false;
         setBusy(false);
         onDbUpdated();
       }
     })();
-  }, [busy, onDbUpdated, onDone, onFailure, onNotice]);
+  }, [onDbUpdated, onDone, onFailure, onNotice]);
 
   return { reload, busy };
 }

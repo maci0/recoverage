@@ -70,9 +70,15 @@ export const noUnknownReturnsRule = defineRule({
       ) {
         return false;
       }
-      const nextVisited = new Set(visited);
-      nextVisited.add(name);
-      return resolvesToUnknown(alias.typeAnnotation, shadowedAliases, nextVisited);
+      // One set mutated in place, restored on the way out, instead of a copy
+      // per alias hop: a chain of N aliases allocated N sets that are each
+      // discarded on return, and lint runs over every file in the tree. The
+      // early returns above already bailed before the add, so the delete is
+      // the only restore this arm needs.
+      visited.add(name);
+      const resolved = resolvesToUnknown(alias.typeAnnotation, shadowedAliases, visited);
+      visited.delete(name);
+      return resolved;
     };
 
     const checkReturnType = (node: FunctionWithReturnType) => {

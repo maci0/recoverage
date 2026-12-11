@@ -122,25 +122,16 @@ export function CodeModal({
   }, []);
 
   useEffect(() => {
-    const regions = document.querySelectorAll(".skip-link, .topbar, #main-content");
+    // Closed: nothing to install, and nothing to tear down here — the open
+    // run's cleanup below already cleared `inert` and restored focus when
+    // `open` flipped false (or on unmount). The old closed arm re-queried
+    // the regions and re-cleared them on every close (and once on mount,
+    // before any open), a second DOM walk and inert loop over work the
+    // cleanup had just done in the same commit.
     if (!open) {
-      for (const region of regions) {
-        // SAFETY: the selector above names page regions this dashboard renders,
-        // and every one of them is an HTMLElement.
-        (region as HTMLElement).inert = false;
-      }
-      // Restore only if this was the newest open and no newer open has
-      // saved since: an older close committing after a newer open saved
-      // its own element must not pull focus out of the live dialog.
-      if (
-        lastFocused.current !== null &&
-        lastFocused.current.generation === openGeneration.current
-      ) {
-        lastFocused.current.element?.focus();
-        lastFocused.current = null;
-      }
       return;
     }
+    const regions = document.querySelectorAll(".skip-link, .topbar, #main-content");
     openGeneration.current += 1;
     const generation = openGeneration.current;
     lastFocused.current = {

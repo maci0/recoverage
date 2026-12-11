@@ -4,6 +4,7 @@ import http.client
 import importlib.util
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -506,8 +507,6 @@ def test_serve_names_a_mistyped_http_opt_in_value(tmp_path: Path) -> None:
 
 def test_serve_logs_each_request_and_refusal_in_the_log_format(tmp_path: Path) -> None:
     """The access line, the auth refusal and an op failure reach stderr stamped and leveled."""
-    import re
-
     workspace, store = tmp_path / "workspace", tmp_path / "store"
     workspace.mkdir()
     store.mkdir()
@@ -527,14 +526,16 @@ def test_serve_logs_each_request_and_refusal_in_the_log_format(tmp_path: Path) -
                 proc.stdout.close()
     lines = log.read_text().splitlines()
     stamp = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{4}"
-    assert any(
-        re.match(rf"{stamp} INFO \[rebrew\.ops\.core\] .* r\d+ unknown 404 ", line)
-        for line in lines
-    ), lines
-    assert any(
-        re.match(rf"{stamp} WARNING \[rebrew\.ops\.core\] .*rejected unauthenticated request", line)
-        for line in lines
-    ), lines
+    # Compiled once, outside the per-line generator: `re.match` on a string
+    # pattern goes through the module cache, but the cache key is the pattern
+    # text and the f-string rebuilt that text per line — the two-word
+    # construction was the work, not the match.
+    access = re.compile(rf"{stamp} INFO \[rebrew\.ops\.core\] .* r\d+ unknown 404 ")
+    refused = re.compile(
+        rf"{stamp} WARNING \[rebrew\.ops\.core\] .*rejected unauthenticated request"
+    )
+    assert any(access.match(line) for line in lines), lines
+    assert any(refused.match(line) for line in lines), lines
 
 
 def _get(port: int, path: str, token: str) -> tuple[int, str, bytes]:
