@@ -623,9 +623,16 @@ export function App() {
     const rows: Array<[string, string]> = [];
     for (const [name, entry] of Object.entries(coverage.searchIndex)) {
       const va = toVa(entry.va);
+      // A va the wire spells unparseably (`vaStart` is a document string the
+      // reader preserves verbatim) reads back as NaN/Infinity: interpolating
+      // it folds "nan"/"0x00000000" into the haystack, so a search for `nan`
+      // or address zero matches a row at no address. The server search folds
+      // the integer va column, which such a row spells as 0 only from its own
+      // coercion; here a non-finite va contributes no VA spelling at all.
+      const vaText = Number.isFinite(va) ? `${va} ${hex(va, 8)}` : "";
       rows.push([
         name,
-        foldForSearch(`${name} ${entry.symbol ?? ""} ${entry.name ?? ""} ${va} ${hex(va, 8)}`),
+        foldForSearch(`${name} ${entry.symbol ?? ""} ${entry.name ?? ""} ${vaText}`),
       ]);
     }
     return rows;
