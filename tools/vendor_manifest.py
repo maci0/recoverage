@@ -104,6 +104,19 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     manifest = build_manifest()
+    # Refuse a verdict over fewer cases than the tree claims: the tree is
+    # the anti-slop plugin, whose rules live under ``rules/``, so a manifest
+    # recording none of them describes a tree with no lint rules in it — and
+    # ``--check`` against a manifest regenerated over that tree would read
+    # "up to date" while deciding nothing. A re-vendor that lost the rules
+    # must fail here, not be recorded.
+    if not any(name.startswith("rules/") for name in manifest["files"]):
+        print(
+            f"{TREE} records no rule files under rules/; "
+            "the manifest would describe a vendored tree with no rules in it",
+            file=sys.stderr,
+        )
+        return 1
     body = render(manifest)
     if args.check:
         current = MANIFEST.read_text(encoding="utf-8") if MANIFEST.is_file() else ""

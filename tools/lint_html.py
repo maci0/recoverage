@@ -108,6 +108,21 @@ CSS_CANARY = "\n.vnu-canary{colr:red}\n"
 #: on the pass that currently accepted a clean exit as proof enough.
 HTML_CANARY = "\n<vnu-canary><div>\n"
 
+#: A served-shaped document carrying both planted errors, for the canary the
+#: ``--also-check-css`` pass needs.  The static canaries above prove vnu in
+#: ``--css`` and bare-HTML modes; the served pass runs in a third mode (with
+#: each document's filter), where a checker that validates nothing — or a
+#: filterpattern that matches every message — would read clean on the SPA
+#: shell, Potato Mode and the fallback pages alike.  Checked under each
+#: served pass's own arguments, the ``<style>`` copy of :data:`CSS_CANARY`
+#: covers the embedded-CSS arm and :data:`HTML_CANARY` the HTML arm; under
+#: the Potato filter the obsolete family is filtered but neither planted
+#: error is, so it must still fail there too.
+SERVED_CANARY = (
+    "<!DOCTYPE html><html><head><title>canary</title>"
+    "<style>.vnu-canary{colr:red}</style></head><body>" + HTML_CANARY + "</body></html>\n"
+)
+
 
 def run_vnu(args: list[str], paths: list[str | Path]) -> int:
     """Run vnu over *paths*; return its exit status (non-zero = findings).
@@ -174,6 +189,33 @@ def lint_static_assets(scratch: Path) -> int:
     )
 
 
+def lint_served_canary(scratch: Path) -> int:
+    """Prove the ``--also-check-css`` mode rejects a planted error.
+
+    Runs :data:`SERVED_CANARY` under each served pass's own arguments — the
+    SPA's Tailwind filter, Potato's obsolete filter and the strict fallback
+    pass — so a checker (or filter) that waves every served document
+    through fails here, before any served document is trusted. 0 when every
+    canary run rejected the planted errors, 1 when one accepted them, and
+    :data:`RUNNER_UNAVAILABLE` when a run could not start or finish, kept
+    apart from a finding the same way the static canaries keep it.
+    """
+    canary = scratch / "served-canary.html"
+    canary.write_text(SERVED_CANARY, encoding="utf-8", newline="")
+    for args in (
+        ["--also-check-css", "--filterpattern", TAILWIND_OUTPUT_FILTER],
+        ["--also-check-css", "--filterpattern", ".*obsolete.*"],
+        ["--also-check-css"],
+    ):
+        rc = run_vnu(args, [canary])
+        if rc == RUNNER_UNAVAILABLE:
+            return RUNNER_UNAVAILABLE
+        if rc == 0:
+            print("vnu accepted a served document with planted errors, so it validated nothing")
+            return 1
+    return 0
+
+
 def main() -> int:
     if not VNU_JAR.is_file():
         print("vnu.jar not found; run `bun install` first.")
@@ -209,6 +251,15 @@ def main() -> int:
                     return 1
                 (project_dir / name).write_bytes(body)
                 docs[name] = project_dir / name
+
+            # The served pass runs in --also-check-css mode, which the
+            # static canaries never exercised: refuse its clean verdicts
+            # until a planted-error document fails under each served pass's
+            # own arguments (see lint_served_canary).
+            rc = lint_served_canary(project_dir)
+            if rc != 0:
+                print("served-document lint failed")
+                return rc
 
             # SPA shell: strict apart from TAILWIND_OUTPUT_FILTER, the three
             # messages vnu raises on valid Tailwind 4 output in the inlined sheet.

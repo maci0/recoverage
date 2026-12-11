@@ -5238,6 +5238,51 @@ class TestSpaStateVocabulary:
         assert "NO_FUNCTION" in map_source
 
 
+class TestLintHtmlServedCanary:
+    """``tools/lint_html.py``'s served pass runs ``--also-check-css``, a mode
+    its static canaries never exercised, so a checker (or filterpattern)
+    that waves every served document through read clean on the SPA shell,
+    Potato Mode and the fallback pages alike. The planted-error document
+    must fail under each served pass's own arguments before any of them is
+    trusted — the served twin of the static canary tests."""
+
+    def test_a_checker_that_validates_nothing_fails_the_served_pass(
+        self, monkeypatch: Any, capsys: Any, tmp_path: Path
+    ) -> None:
+        import importlib.util
+
+        tool_path = Path(__file__).resolve().parents[1] / "tools" / "lint_html.py"
+        spec = importlib.util.spec_from_file_location("lint_html_under_test", tool_path)
+        assert spec is not None and spec.loader is not None
+        lint_html = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(lint_html)  # type: ignore[attr-defined]
+
+        calls: list[list[str]] = []
+
+        def accept_everything(args: list[str], paths: list[str | Path]) -> int:
+            calls.append([*args, *(str(p) for p in paths)])
+            return 0
+
+        monkeypatch.setattr(lint_html, "run_vnu", accept_everything)
+        assert lint_html.lint_served_canary(tmp_path) == 1
+        assert "validated nothing" in capsys.readouterr().out
+        canary = tmp_path / "served-canary.html"
+        assert canary.read_text(encoding="utf-8") == lint_html.SERVED_CANARY
+        assert calls == [
+            [
+                "--also-check-css",
+                "--filterpattern",
+                lint_html.TAILWIND_OUTPUT_FILTER,
+                str(canary),
+            ]
+        ]
+        # Both planted errors ride the one document: the embedded-CSS arm
+        # and the HTML arm. Either alone would let a checker that skips
+        # one arm of the mode pass while the other arm still fails.
+        assert "colr:red" in lint_html.SERVED_CANARY
+        assert "vnu-canary" in lint_html.SERVED_CANARY
+
+
 class TestSpaNumericBoundaries:
     """The dashboard's own arithmetic: a range, a fraction and a lattice width,
     each read off the coverage document and each with a bound the Python
