@@ -5184,9 +5184,13 @@ def _serve_wire(data: bytes) -> tuple[list[dict[str, Any]], bytes]:
             # Read the response through EOF before closing with unread input.
             # A Windows TCP reset can otherwise discard the queued response.
             server_side.shutdown(socket.SHUT_WR)
-            reader.join()
+            # Bounded joins: a daemon thread that never wakes would otherwise
+            # hold the campaign (and its socket) forever; closing in the
+            # finally below unblocks a parked recv/send, and the timeout
+            # keeps a wedged peer from hanging the whole fuzz run.
+            reader.join(timeout=10)
             server_side.close()
-        writer.join()
+        writer.join(timeout=10)
         if client_errors:
             raise client_errors[0]
         return handler.dispatched, b"".join(chunks)

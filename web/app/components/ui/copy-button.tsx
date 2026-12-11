@@ -34,8 +34,12 @@ export function CopyButton({
   // a rapid second click used to leave the first timer to fire on its own and
   // cut the second flash short.
   const resetTimer = useRef<number | null>(null);
+  // Set on unmount so an in-flight clipboard write cannot flash state into a
+  // dead component (a fast target switch unmounts the panel mid-copy).
+  const unmounted = useRef(false);
   useEffect(
     () => () => {
+      unmounted.current = true;
       if (resetTimer.current !== null) {
         window.clearTimeout(resetTimer.current);
       }
@@ -59,6 +63,9 @@ export function CopyButton({
       return;
     }
     void (async () => {
+      if (unmounted.current) {
+        return;
+      }
       try {
         // `navigator.clipboard` is undefined on insecure origins and in
         // some browsers; the guard reads as a Copy failed until the
@@ -69,9 +76,15 @@ export function CopyButton({
           throw new Error("Clipboard API unavailable");
         }
         await navigator.clipboard.writeText(value);
+        if (unmounted.current) {
+          return;
+        }
         setFlashed("Copied");
         // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- a refused clipboard is reported on the button itself ("Copy failed")
       } catch {
+        if (unmounted.current) {
+          return;
+        }
         setFlashed("Copy failed");
         scheduleReset(true);
         return;
