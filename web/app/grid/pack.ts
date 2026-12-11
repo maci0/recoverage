@@ -79,9 +79,10 @@ export function packSection(section: Section): Packed {
     // everywhere else here, and an infinite one still saturates through the
     // ceiling, which is the answer for a span no lattice can hold.
     const rawSpan = cell.span ?? 1;
-    spans[i] = Number.isNaN(rawSpan)
+    const flooredSpan = Math.floor(rawSpan);
+    spans[i] = Number.isNaN(rawSpan) || Number.isNaN(flooredSpan)
       ? 1
-      : Math.min(Math.max(Math.floor(rawSpan), 1), MAX_SPAN);
+      : Math.min(Math.max(flooredSpan, 1), MAX_SPAN);
     states[i] = stateSlot(cell.state);
     ground[i] = cell.state === "none" ? 1 : 0;
     fns[i] = cell.functions?.[0] ?? "";
