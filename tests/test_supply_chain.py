@@ -3181,6 +3181,93 @@ class TestBrowserBundleInventory:
         )
         assert proc.stdout.strip() == "ok"
 
+    def test_hit_test_lanes_equal_the_scalar_walk_on_every_probe(self, tmp_path: Path) -> None:
+        """Run shipped `hitTest` over gap, spare-dot and edge lanes, exact.
+
+        The layout harnesses probe each cell's first-dot centre and the
+        pad/outside arms, but the lanes only a click between dots reaches
+        were pattern-matched: the inter-cell gap (`gx - col*stride > cell`),
+        the spare dots of the partial last row (`map` there is `-1` from the
+        tail prefill, not a cell), and the far edge (`=== cell` still hits,
+        one pixel past it misses). Drop the gap arm and a click in the
+        2px gutter resolves to the cell beside it; drop the `-1` tail (or
+        file a spare dot under the last cell) and the partial row answers
+        that cell past its end. The oracle below is an independent scalar
+        dot walk over the packed spans plus the pad/gap arithmetic restated
+        from `hitTest`'s contract, swept over every probe point in and
+        around the canvas (0.7px steps cross centres, gaps and far edges),
+        so a lane fault cannot hide behind a centre-only probe. The bun
+        engine is the shipped level (no native lane ships, above).
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        pack_uri = (_ROOT / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ layoutSection, packSection, hitTest }} from {json.dumps(pack_uri)};\n"
+            "function oracleHit(g, spans, px, py) {\n"
+            "  const map = new Map(); let col = 0, row = 0;\n"
+            "  for (let i = 0; i < spans.length; i += 1) {\n"
+            "    let left = Math.max(1, spans[i]);\n"
+            "    while (left > 0) {\n"
+            "      const span = Math.min(left, g.cols - col);\n"
+            "      for (let k = 0; k < span; k += 1)"
+            " map.set(row * g.cols + col + k, i);\n"
+            "      left -= span; col += span;\n"
+            "      if (col >= g.cols) { col = 0; row += 1; }\n"
+            "    }\n"
+            "  }\n"
+            "  const gx = px - 8, gy = py - 8;\n"
+            "  if (gx < 0 || gy < 0) return -1;\n"
+            "  const stride = g.cell + 2;\n"
+            "  const c = Math.floor(gx / stride), r = Math.floor(gy / stride);\n"
+            "  if (c < 0 || r < 0 || c >= g.cols || r >= g.rows) return -1;\n"
+            "  if (gx - c * stride > g.cell || gy - r * stride > g.cell) return -1;\n"
+            "  return map.has(r * g.cols + c) ? map.get(r * g.cols + c) : -1;\n"
+            "}\n"
+            "function sweep(cells, usable, declared, vw) {\n"
+            "  const pack = packSection({cells});\n"
+            "  const g = layoutSection(pack, usable, declared, vw);\n"
+            "  const spans = [...pack.spans];\n"
+            "  const fail = (m, px, py) => { throw new Error(m + ' @' + px + ',' + py"
+            " + ' spans=' + JSON.stringify(spans) + ' cols=' + g.cols"
+            " + ' cell=' + g.cell + ' rows=' + g.rows); };\n"
+            "  for (let py = -2; py <= g.height + 4; py += 0.7) {\n"
+            "    for (let px = -2; px <= g.width + 4; px += 0.7) {\n"
+            "      const got = hitTest(g, px, py);\n"
+            "      const want = oracleHit(g, spans, px, py);\n"
+            "      if (got !== want) fail('hit', px, py);\n"
+            "    }\n"
+            "  }\n"
+            "  if (hitTest(g, NaN, 10) !== -1) fail('hit-nan', NaN, 10);\n"
+            "  if (hitTest(g, 10, NaN) !== -1) fail('hit-nan', 10, NaN);\n"
+            "  return g;\n"
+            "}\n"
+            "const c = (s) => ({start: 0, end: s, span: s, state: 'none', functions: []});\n"
+            "if (hitTest(null, 10, 10) !== -1) throw new Error('hit-null');\n"
+            # Wrapped cell: spare dots on the partial last row are -1, not
+            # the wrapped cell's index (the tail-prefill lane).
+            "const wrapped = sweep([c(5)], 20, 4, 1024);\n"
+            "if ([...wrapped.map].filter((v) => v === 0).length !== 5)"
+            " throw new Error('wrapped-map');\n"
+            "sweep([c(3), c(3)], 20, 4, 1024);\n"
+            "sweep([c(64)], 20, 64, 1024);\n"
+            "sweep([c(1), c(1), c(1)], 5000, 256, 699);\n"
+            "sweep([{start: 5, end: 9, span: 3, state: 'none', functions: []},"
+            " undefined,"
+            " {start: 0, end: 1, span: 200, state: 'none', functions: []}], 333, 3, 1024);\n"
+            "sweep([], 20, 64, 1024);\n"
+            "sweep([c(2), c(2)], 100, 4, 699);\n"
+            "console.log('ok');\n"
+        )
+        script = tmp_path / "hit-lanes.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, f"hitTest lane harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"
+
 
 def _locked_version(package: str) -> str:
     """The version bun.lock resolves, which is the only one a build can ship."""
