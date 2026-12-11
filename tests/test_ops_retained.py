@@ -273,6 +273,20 @@ def test_real_retained_project_map(tmp_path):
         Path(),
     )
     if not (fixture / "original/bench.exe").is_file():
+        if fixture != Path():
+            # The retained directory is present but its binary is not: a
+            # partial fixture. Skipping here would merge the retained-
+            # vs-live equality verdict as passed when the comparison
+            # never reached its input -- fewer results than cases, judged
+            # pass. Refuse loudly. A wholly absent fixture still skips:
+            # CI carries none by design, a runner shown to lack the
+            # input may skip, and failing there would red every run.
+            pytest.fail(
+                "retained rebrew-test-projects fixture is incomplete: "
+                f"{fixture} has no original/bench.exe; restore the "
+                "retained fixture or the retained-vs-live comparison "
+                "has not run"
+            )
         pytest.skip("retained rebrew-test-projects fixture is unavailable")
     import shutil
 
