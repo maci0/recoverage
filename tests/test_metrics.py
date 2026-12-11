@@ -781,7 +781,7 @@ class TestStats:
         metrics.REQUESTS.finish("/api/events", 200, 900_000.0, timed=False)
         snap = metrics.REQUESTS.snapshot()
         assert snap["total"] == 1
-        assert snap["max_ms"] == 0.0
+        assert snap["max_ms"] is None, "no timed sample: inconclusive, not fastest-ever"
         assert snap["slow"] == 0
         assert snap["latency_window"] == 0
         assert snap["p95_ms"] is None
@@ -1471,9 +1471,9 @@ class TestHighlightedCodeEscapeProof:
     the input's `&`, never a character an earlier replacement inserted.
     The probe runs the shipped file's own function (sliced from the
     `ESCAPABLE_RE` declaration to EOF), so a spelling edit there fails this
-    test rather than passing a copy. Where bun is absent the gate env
-    (`RECOVERAGE_REQUIRE_BUN=1`, set by `make test` and CI) fails rather
-    than reading the optimized escape as proved.
+    test rather than passing a copy. Skips only where bun is absent on a
+    bare probe; under `make test`/CI (`RECOVERAGE_REQUIRE_BUN=1`) a missing
+    bun fails, so the speed claim's proof cannot skip green.
     """
 
     def test_the_single_pass_spells_what_the_chain_spelled(self) -> None:
