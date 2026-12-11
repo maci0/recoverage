@@ -107,10 +107,11 @@ def truncate_text(value: str, limit: int) -> str:
     idx = len(cut)
     while idx < len(value):
         char = value[idx]
+        category = unicodedata.category(char)
         if (
             unicodedata.combining(char)
-            or unicodedata.category(char) in ("Cf", "Mn", "Me", "Mc")
-            or (unicodedata.category(char) == "Sk" and "\U0001f3fb" <= char <= "\U0001f3ff")
+            or category in ("Cf", "Mn", "Me", "Mc")
+            or (category == "Sk" and "\U0001f3fb" <= char <= "\U0001f3ff")
             or (idx > 0 and value[idx - 1] == "\u200d")
         ):
             idx += 1
@@ -496,10 +497,11 @@ def section_verdict(
 ) -> Verdict:
     """Classify one section against the gate.
 
-    *pct* is the UNROUNDED coverage percentage — callers recompute it from
-    the raw covered/total byte counts, because the gate must decide on the
-    true ratio: comparing the 2dp display value _section_stats stores lets
-    99.9997% pass a --min-coverage 100 gate.  The quoted value is the same
+    *pct* is kept for call-site compatibility and is not read: the gate
+    decides on the exact integer ratio of *covered*/*total* (comparing
+    the 2dp display value _section_stats stores lets 99.9997% pass a
+    --min-coverage 100 gate, and a float ratio loses the exact
+    boundary).  The quoted value is the same
     floored-to-2dp percentage /stats serves (server.coverage_pct), so a
     verdict never quotes a number the dashboard does not, and a FAIL line
     cannot read "coverage 100.00% < 100.00%".
@@ -649,28 +651,16 @@ def gate(
             )
             if not untracked:
                 compared += 1
-            # Gate on the unrounded byte ratio; sec["coverage_pct"] is
-            # display-rounded to 2dp (see section_verdict).  total_bytes == 0
-            # implies covered == 0 (cell spans are non-negative, so covered <=
-            # total), i.e. an untracked section whose verdict never reads pct,
-            # so no fallback value can reach a comparison.  The verdict
-            # recomputes its shown percent from these counts in integers,
-            # so a count wider than a float (10**400) needs no float
-            # division here to overflow or a hand-decided cap to quote.
-            try:
-                pct = covered / total_bytes * 100 if total_bytes else 0.0
-            except OverflowError:
-                # A count wider than a float (10**400): the float ratio
-                # overflows before the verdict can read it, but the verdict
-                # itself needs no float — it compares and quotes from the
-                # counts in integers (_coverage_meets, _shown_pct, whose
-                # cap is the same float(10**6)).  Hand it that cap so the
-                # documented ``pct`` argument stays a finite percent.
-                # Infinity would floor to 0.0 through floor_pct's finite
-                # guard and quote a PASS as 0.00%.
-                pct = float(10**6) if covered > 0 else 0.0
+            # The verdict compares and quotes from the counts in integers
+            # (_meets_threshold, _shown_pct); it never reads the ``pct``
+            # float (see section_verdict), so this loop computes no
+            # ``covered / total_bytes * 100`` per section — a division
+            # whose only readers were an OverflowError fallback for
+            # counts wider than a float.  ``0.0`` stands for the unread
+            # argument; a count wider than a float quotes through
+            # coverage_pct's cap inside _shown_pct instead.
             verdict = section_verdict(
-                pct,
+                0.0,
                 untracked,
                 bool(section),
                 min_coverage,

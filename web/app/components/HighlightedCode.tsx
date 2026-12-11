@@ -161,6 +161,11 @@ export function HighlightedCode({
 }
 
 function escapeHtml(text: string): string {
+  // Exact zero-skip, as in `highlight.ts`: with none of the three escaped
+  // characters present every replaceAll below is an identity scan.
+  if (!text.includes("&") && !text.includes("<") && !text.includes(">")) {
+    return text;
+  }
   return text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
