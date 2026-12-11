@@ -781,6 +781,10 @@ class TestStats:
         metrics.REQUESTS.finish("/api/events", 200, 900_000.0, timed=False)
         snap = metrics.REQUESTS.snapshot()
         assert snap["total"] == 1
+        # No timed sample: inconclusive, not fastest-ever. 0.0 would pass a
+        # max_ms alert as a pass -- an untimed-only route must read None,
+        # exactly as p95_ms below does, so the empty case cannot clear a
+        # latency regression it never measured.
         assert snap["max_ms"] is None, "no timed sample: inconclusive, not fastest-ever"
         assert snap["slow"] == 0
         assert snap["latency_window"] == 0
@@ -1457,6 +1461,23 @@ class TestPayloadBudgetRefusesAPartialJudgedSet:
             caplog.clear()
             ui._check_payload_budget(b"x" * 100, bodies)
         assert "payload budget" not in caplog.text.lower()
+
+    def test_an_empty_body_does_not_read_as_a_pass(self, caplog: pytest.LogCaptureFixture) -> None:
+        """An empty body measured nothing, so the verdict must say so.
+
+        A degraded shell inlines a missing bundle as "": its bodies are
+        tiny and silent, reading under budget only because the work was
+        left out. Silence here passes a regression the CI tool refuses.
+        """
+        from recoverage import ui
+
+        bodies = dict.fromkeys(ui.SUPPORTED_ENCODINGS, b"y" * 10)
+        bodies["gzip"] = b""
+        with caplog.at_level("WARNING", logger="recoverage"):
+            caplog.clear()
+            ui._check_payload_budget(b"x" * 100, bodies)
+        assert "undecided" in caplog.text.lower()
+        assert "not measured" in caplog.text.lower()
 
 
 class TestHighlightedCodeEscapeProof:

@@ -310,6 +310,20 @@ def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None
             f"{sorted(bodies)} are not the served cases {sorted(SUPPORTED_ENCODINGS)} "
             f"(missing {missing}, extra {extra}); refusing to judge a partial set"
         )
+    # An empty payload or body measured nothing: a degraded shell (missing
+    # bundle inlined as "") compresses under the budget precisely because
+    # the work was left out, so silence would read as a pass on a workload
+    # never run. tools/payload_budget.py refuses such a run outright; the
+    # live ratchet warns instead of raising, so this verdict decides
+    # nothing rather than passing.
+    if not payload or any(not bodies[name] for name in SUPPORTED_ENCODINGS):
+        _log.warning(
+            "Inlined index payload budget undecided: empty payload/body "
+            "(payload %d B, bodies %s); the shell was not measured",
+            len(payload),
+            {name: len(bodies[name]) for name in sorted(SUPPORTED_ENCODINGS)},
+        )
+        return
     overs = [
         (name, len(bodies[name]) - _TCP_CWND_BUDGET)
         for name in SUPPORTED_ENCODINGS
