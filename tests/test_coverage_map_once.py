@@ -286,6 +286,80 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
     )
 
 
+def test_serve_launches_the_warmup_helper_thread_and_joins_it(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``serve`` itself forks the warmup to its named helper and joins it.
+
+    The sibling tests call ``warm_index_cache`` directly on a fresh
+    thread, so a ``serve`` that dropped the launch (ran the job inline,
+    or never ran it) or dropped the join (left the daemon compressing
+    under ``INDEX_LOCK`` past its own exit) passed them. This drives the
+    real ``serve`` command with the listener stubbed, as the lifecycle
+    tests stub it, and proves the three halves of the one-helper-thread
+    contract: the job runs on the thread ``serve`` named
+    (``recoverage-index-warmup``), not the main thread; it runs exactly
+    once for the cold start; and it is not alive after ``serve``
+    returns, because the ``finally`` joins it. The inline switch is
+    the direct call the sibling test below compares it byte for byte
+    against, so threaded and inline are the same job either way.
+    """
+    import sys
+    import time
+
+    import recoverage.cli as cli
+    import recoverage.ui as ui
+
+    builds: list[tuple[str, bool]] = []
+    builds_lock = threading.Lock()
+    main_ident = threading.get_ident()
+
+    def counting_build() -> bytes:
+        with builds_lock:
+            builds.append((threading.current_thread().name, threading.get_ident() != main_ident))
+        # Slow enough that a serve() which dropped its join returns while
+        # this job is still running, so the liveness assertion below can
+        # see it; with the join, serve() waits the second out.
+        time.sleep(1.0)
+        return b"<html>shell</html>"
+
+    class _StubApp:
+        @staticmethod
+        def run(**kwargs: Any) -> None:
+            # Bind the class serve passed on a free port, close, stop:
+            # the shape the lifecycle tests use, so no real listener.
+            server = kwargs["server_class"]((kwargs["host"], 0), kwargs["handler_class"])
+            server.server_close()
+            raise KeyboardInterrupt
+
+    original_build = ui._build_index_payload
+    original_payload = ui.CACHED_INDEX_PAYLOAD
+    original_compressed = ui.CACHED_INDEX_COMPRESSED
+    ui._build_index_payload = counting_build  # ty: ignore[invalid-assignment]
+    try:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr("recoverage.webapp.app", _StubApp)
+        monkeypatch.setattr(cli, "open_browser", lambda _url: None)
+        monkeypatch.setattr(sys, "argv", ["recoverage", "serve", "--no-open"])
+        ui.CACHED_INDEX_PAYLOAD = None
+        ui.CACHED_INDEX_COMPRESSED = {}
+        with pytest.raises(SystemExit) as exc:
+            cli.main()
+        assert exc.value.code == 0
+        assert len(builds) == 1, f"serve ran the warmup job {len(builds)} times"
+        name, off_main = builds[0]
+        assert name == "recoverage-index-warmup", f"serve ran the job on {name!r}"
+        assert off_main, "serve ran the warmup inline on the main thread"
+        assert ui.CACHED_INDEX_PAYLOAD == b"<html>shell</html>"
+        assert [t for t in threading.enumerate() if t.name == "recoverage-index-warmup"] == [], (
+            "serve returned with its warmup helper still alive; the join was dropped"
+        )
+    finally:
+        ui._build_index_payload = original_build
+        ui.CACHED_INDEX_PAYLOAD = original_payload
+        ui.CACHED_INDEX_COMPRESSED = original_compressed
+
+
 def test_warmup_thread_matches_inline_cold_build_byte_for_byte() -> None:
     """The threaded warmup result equals the inline cold build, variant for variant.
 
