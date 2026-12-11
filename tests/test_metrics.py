@@ -871,6 +871,33 @@ class TestStats:
         snap = metrics.REQUESTS.snapshot()
         assert snap["p95_ms"] == 100.0
 
+    def test_p95_flips_at_the_heavy_share_boundary(self) -> None:
+        """A p95 at the heavy-share boundary is a coin flip, and must read so.
+
+        Five heavy units in a hundred put the sorted-tail rank exactly on
+        the last ordinary sample (p95 reads the fast class); six put it on
+        the first heavy one (p95 reads the slow class). A verdict judged on
+        that one percentile therefore passes or fails an unchanged workload
+        by sampling phase alone -- the planted-fault arm: both sides of the
+        boundary are pinned here so a change to the rank arithmetic (or a
+        future reader treating the flip as a regression signal) fails a
+        test rather than flipping a verdict. The figures that DO decide
+        ("every request slow now") are p50 and the window's slow share:
+        p50 stays in the fast class on both sides of the boundary.
+        """
+        for _ in range(95):
+            metrics.REQUESTS.finish("/api/targets", 200, 10.0)
+        for _ in range(5):
+            metrics.REQUESTS.finish("/api/targets", 200, 5_000.0)
+        snap = metrics.REQUESTS.snapshot()
+        assert snap["p50_ms"] == 10.0
+        assert snap["p95_ms"] == 10.0, "5% heavy: the p95 rank still lands on the fast class"
+
+        metrics.REQUESTS.finish("/api/targets", 200, 5_000.0)
+        snap = metrics.REQUESTS.snapshot()
+        assert snap["p50_ms"] == 10.0
+        assert snap["p95_ms"] == 5_000.0, "6% heavy: the p95 rank crosses onto the heavy class"
+
     def test_the_slow_route_is_named_by_its_own_p95(self) -> None:
         """A process-wide p95 is only half a diagnosis.
 
@@ -1052,6 +1079,9 @@ class TestProcessGrowthIsBounded:
         # Per-target image width, memoized on the binary's stamp and dropped
         # beside the disassembly memo on a rebuild.
         "recoverage.disasm._WIDTH_MEMO": ("_WIDTH_MEMO_MAX", "count"),
+        # Headers whose width fell back to the default and were logged once;
+        # the oldest entry goes first past the bound, like the width memo.
+        "recoverage.disasm._WIDTH_FALLBACK_WARNED": ("_WIDTH_FALLBACK_WARNED_MAX", "count"),
         # Per-binary loaded-data wrappers keyed on id(data); a full map is
         # dropped whole at this bound (wrappers are cheap to remake).
         "recoverage.disasm._LOADED_DATA_WRAPPERS": ("_LOADED_DATA_WRAPPERS_MAX", "count"),

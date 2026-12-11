@@ -64,6 +64,12 @@ def _health_status(body: bytes) -> str | None:
 #: brand spells in lowercase.
 SHELL_MARKER = b"<title>recoverage</title>"
 
+#: The title only Potato Mode's shell carries (``recoverage.potato``'s page
+#: template).  A 200 for ``/potato`` carrying the SPA shell — or any other
+#: document — is the swapped-template case this probe exists to refuse, and
+#: the absence of the shell marker alone never proved Potato rendered.
+POTATO_MARKER = b"<title>recoverage " + "·".encode() + b" Potato Mode</title>"
+
 
 def _full_probe_ok(path: str, status: int, body: bytes) -> bool:
     """Whether one full-mode probe did the work its 200 claims.
@@ -81,6 +87,10 @@ def _full_probe_ok(path: str, status: int, body: bytes) -> bool:
         return _health_status(body) == "healthy"
     if path.startswith("/api/"):
         return _parse_health(body) is not None
+    if path in ("/", "/index.html"):
+        return SHELL_MARKER in body and POTATO_MARKER not in body
+    if path == "/potato":
+        return POTATO_MARKER in body and SHELL_MARKER not in body
     return True
 
 
@@ -171,6 +181,11 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
                 if not shell:
                     failed += 1
                     print(f"       SPA shell marker {SHELL_MARKER!r} missing")
+            if path == "/potato" and ok:
+                potato = POTATO_MARKER in body
+                if not potato:
+                    failed += 1
+                    print(f"       Potato Mode marker {POTATO_MARKER!r} missing")
         return 1 if failed else 0
 
 

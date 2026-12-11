@@ -77,6 +77,15 @@ _probe_lock = threading.Lock()
 _probe_reason: str | None = None  # None once probed: either healthy or broken
 _probed = False
 
+#: Headers whose width fell back to the default, already warned about, so the
+#: unreadable-header arm logs once per distinct header rather than once per
+#: request.  Bounded like the width memo (oldest entry goes first): the
+#: key is a header the document supplied, and an unbounded set of them is a
+#: process-growth hole.  A fallback that decides silently would let a 64-bit
+#: image decoded at 32 bits read as a measured width verdict.
+_WIDTH_FALLBACK_WARNED: dict[bytes, None] = {}
+_WIDTH_FALLBACK_WARNED_MAX = 64
+
 #: Set once the countless-memo warning has fired; see ``get_disassembly``.
 _countless_memo_warned = False
 
@@ -94,6 +103,40 @@ class CapstoneUnavailableError(RecoError, RuntimeError):
     """
 
 
+def _width_fallback(data: bytes, reason: str) -> int:
+    """The default width, with the fallback arm named once per distinct header.
+
+    A silent counter fallback decides nothing: an unreadable header and a
+    genuine 32-bit image both answer the default, and only
+    this log line separates "the file declared 32 bits" from "this reader
+    could not read the file and guessed".  The key is the header bytes the
+    verdict was computed from (the same key the width memo uses), bounded
+    like it, so a stream of distinct hostile headers cannot grow the set
+    without bound and the log stays one line per header.
+    """
+    try:
+        key = bytes(data[:_CONTAINER_HEADER_BYTES])
+    except TypeError:
+        key = b""
+    with _WIDTH_LOCK:
+        if key not in _WIDTH_FALLBACK_WARNED:
+            if len(_WIDTH_FALLBACK_WARNED) >= _WIDTH_FALLBACK_WARNED_MAX:
+                for oldest in list(_WIDTH_FALLBACK_WARNED)[:1]:
+                    del _WIDTH_FALLBACK_WARNED[oldest]
+            _WIDTH_FALLBACK_WARNED[key] = None
+            warn = True
+        else:
+            warn = False
+    if warn:
+        _log.warning(
+            "binary width undecidable (%s); decoding at the %d-bit default",
+            reason,
+            _DEFAULT_WIDTH_BITS,
+            extra=metrics.log_fields(event="binary_width_fallback", reason=reason),
+        )
+    return _DEFAULT_WIDTH_BITS
+
+
 def binary_width_bits(data: bytes) -> int:
     """The x86 instruction width *data*'s container header declares.
 
@@ -108,28 +151,35 @@ def binary_width_bits(data: bytes) -> int:
     Every field is read little-endian, which is what PE/COFF and both x86 ELF
     variants specify; nothing here depends on the HOST's byte order, because
     the offsets and the widths are explicit rather than cast from a struct.
+
+    The default-width floor is LABELLED, not silent: every fallback arm logs
+    once per distinct header (through the fallback helper), so a verdict
+    produced at the default width never reads as a width the file declared.
+    A reader who sees only the default width cannot tell a genuine 32-bit
+    image from an unreadable 64-bit one decoded wrong unless the log names
+    the arm that decided.
     """
     if len(data) >= 4 and data[:4] == b"\x7fELF":
         if len(data) < 0x14:
-            return _DEFAULT_WIDTH_BITS
+            return _width_fallback(data, "truncated ELF header")
         machine = int.from_bytes(data[0x12:0x14], "little")
         if machine == _ELF_MACHINE_X86_64:
             return 64
-        return _DEFAULT_WIDTH_BITS
+        return _width_fallback(data, "ELF machine outside the x86 family")
     if len(data) >= 0x40 and data[:2] == b"MZ":
         # e_lfanew is a signed 32-bit file offset; a header that points outside
         # the bytes we hold names no Machine field, so it reads as unknown.
         pe_offset = int.from_bytes(data[0x3C:0x40], "little", signed=True)
         start = pe_offset + 4  # the PE signature is four bytes before Machine
         if pe_offset < 0 or start + 2 > len(data):
-            return _DEFAULT_WIDTH_BITS
+            return _width_fallback(data, "PE header outside the bytes read")
         if data[pe_offset : pe_offset + 4] != b"PE\x00\x00":
-            return _DEFAULT_WIDTH_BITS
+            return _width_fallback(data, "PE signature missing at the named offset")
         machine = int.from_bytes(data[start : start + 2], "little")
         if machine == _PE_MACHINE_AMD64:
             return 64
-        return _DEFAULT_WIDTH_BITS
-    return _DEFAULT_WIDTH_BITS
+        return _width_fallback(data, "PE machine outside the x86 family")
+    return _width_fallback(data, "not a PE or ELF container")
 
 
 def _target_width_bits(data: bytes) -> int:
@@ -161,6 +211,7 @@ def clear_width_cache() -> None:
     """Forget every memoized width, alongside the disassembly memo."""
     with _WIDTH_LOCK:
         _WIDTH_MEMO.clear()
+        _WIDTH_FALLBACK_WARNED.clear()
 
 
 def _new_cs(bits: int = _DEFAULT_WIDTH_BITS) -> Any:

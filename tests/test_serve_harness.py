@@ -217,6 +217,27 @@ class TestSmokeHealthVerdict:
         assert _full_probe_ok("/api/health", 200, b'{"status": "healthy"}')
         assert not _full_probe_ok("/", 200, b"")
 
+    def test_each_page_probe_carries_its_own_title(self) -> None:
+        """A swapped template answers 200 with the other page's document.
+
+        ``/potato`` served the SPA shell (or any title-less document) passed
+        the old absence-only check, so the smoke went green on a server
+        whose Potato Mode never rendered. Each page must carry its own
+        title and not the other's.
+        """
+        shell = b"<html><head><title>recoverage</title></head><body>x</body></html>"
+        potato = (
+            b"<html><head><title>recoverage " + "·".encode() + b" Potato Mode</title></head>"
+            b"<body>x</body></html>"
+        )
+        assert _full_probe_ok("/", 200, shell)
+        assert _full_probe_ok("/index.html", 200, shell)
+        assert _full_probe_ok("/potato", 200, potato)
+        assert not _full_probe_ok("/", 200, potato)
+        assert not _full_probe_ok("/potato", 200, shell)
+        assert not _full_probe_ok("/potato", 200, b"<html>no title at all</html>")
+        assert not _full_probe_ok("/", 200, b"<html>no title at all</html>")
+
     def test_wait_for_evaluates_once_at_a_zero_timeout(self) -> None:
         """A zero-timeout wait still asks the predicate once."""
         assert wait_for(lambda: True, timeout=0.0) is True

@@ -21,7 +21,6 @@ import json
 import logging
 import socket
 import threading
-import time
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -1036,32 +1035,11 @@ class TestListenFamilyHelperThread:
         bound = 0.3
         monkeypatch.setattr(socket, "getaddrinfo", slow_getaddrinfo)
         monkeypatch.setattr(devserver, "_LISTEN_FAMILY_TIMEOUT_SECONDS", bound)
-        try:
-            began = time.monotonic()
-            with caplog.at_level(logging.WARNING, logger="recoverage"):
-                family = devserver.listen_family("slow-bind-host.invalid")
-            elapsed = time.monotonic() - began
-        finally:
-            release.set()
-
-        assert family is socket.AF_INET
-        assert started.is_set(), "the helper thread never ran the lookup"
-        # Wall time is not this verdict's decider and must not fail it: on a
-        # loaded shared runner the thread start plus the join can exceed any
-        # slack a test names while the code is unchanged, so an upper wall
-        # arm here fails no-ops. The work-count arm below — the join handed
-        # exactly the patched bound — plus the log fields decide; elapsed
-        # stays only for the never-early lower arm at the end, which a
-        # loaded machine cannot break (load delays, it never hurries).
-        # Joining on the patched bound, not on the production one. ``join``
-        # is the one clock this verdict can trust: the lower wall arm below
-        # only proved the answer came after half the bound, so a join
-        # regressed to 0.35 s (or to the production 5 s, which the
-        # ``elapsed < bound + 2`` arm above still passed at 5.0 s on a
-        # loaded runner) read the same wall numbers here and passed. The
-        # patched bound is the value this test installed, so the join must
-        # be handed exactly it -- the work-counter arm of the same verdict,
-        # independent of how loaded the machine running it is.
+        # The work-counter arm, installed BEFORE the first ask: the join is
+        # handed exactly the patched bound, recorded from the first call --
+        # not from a re-run under a recorder installed afterwards, which
+        # would be a second sample of the same timeout dressing as the
+        # first verdict's proof.
         seen_joins: list[float | None] = []
         real_join = threading.Thread.join
 
@@ -1075,11 +1053,28 @@ class TestListenFamilyHelperThread:
                 seen_joins.append(timeout)
             real_join(self_thread, timeout)
 
-        # The sink that proves the timeout arm fired, off the clock, read
-        # from the FIRST ask before the recorder's re-run below logs a
-        # second timeout line of its own: the ``decided=False`` field only
-        # the abandonment arm writes. A gaierror arm answer reaches
-        # AF_INET too, but under a different event.
+        monkeypatch.setattr(threading.Thread, "join", recording_join)
+        try:
+            with caplog.at_level(logging.WARNING, logger="recoverage"):
+                family = devserver.listen_family("slow-bind-host.invalid")
+        finally:
+            release.set()
+
+        assert family is socket.AF_INET
+        assert started.is_set(), "the helper thread never ran the lookup"
+        # Wall time is not this verdict's decider and must not fail it: on a
+        # loaded shared runner the thread start plus the join can exceed any
+        # slack a test names while the code is unchanged, so an upper wall
+        # arm here fails no-ops, and even the never-early lower arm a
+        # loaded machine cannot break still spends the bound in real time
+        # to say what the recorded join already says. The work-counter arm
+        # -- the join handed exactly the patched bound, recorded on the
+        # FIRST ask -- plus the log fields decide. ``join`` is the one
+        # clock this verdict can trust: a join regressed to 0.35 s (or to
+        # the production 5 s) reads the same wall numbers here and passes,
+        # while the recorded timeout fails it at any load. The abandonment
+        # sink is the ``decided=False`` field only that arm writes; a
+        # gaierror arm answer reaches AF_INET too, under a different event.
         first_warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
         assert len(first_warnings) == 1, [r.getMessage() for r in first_warnings]
         first_fields = getattr(first_warnings[0], _server.LOG_FIELDS_ATTR)
@@ -1087,15 +1082,12 @@ class TestListenFamilyHelperThread:
         assert first_fields["host"] == "slow-bind-host.invalid"
         assert first_fields["family"] == "AF_INET"
         assert first_fields["decided"] is False
-        monkeypatch.setattr(threading.Thread, "join", recording_join)
-        # Re-run the timed-out resolution under the recorder: the first
-        # answer above already joined once, unrecorded. The stub still
-        # blocks on ``release`` (unset until the finally below), so this
-        # second ask times out the same way.
-        devserver._LISTEN_FAMILY_MEMO.clear()
-        devserver.listen_family("slow-bind-host.invalid")
+        # The join the FIRST ask actually made carried the patched bound --
+        # the work-counter arm, read off the verdict's own run, not a
+        # re-run staged under a recorder installed after it. A join
+        # regressed to 0.35 s (or to the production 5 s) fails here at any
+        # machine load, which no wall-clock arm can promise.
         assert seen_joins == [bound], seen_joins
-        assert elapsed >= bound * 0.5, f"resolution returned before its bound ({elapsed:.2f}s)"
 
     def test_threaded_and_immediate_answers_agree_on_family(
         self, monkeypatch: pytest.MonkeyPatch
