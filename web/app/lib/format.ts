@@ -132,9 +132,10 @@ const PERCENT_SLACK = 1e-9;
  * write is the zero the other surfaces fall back on for an absent figure,
  * so the column stays numeric. The zero arm formats through the same cached
  * formatter as the finite arm: spelling it `(0).toLocaleString(...)` built a
- * fresh `Intl.NumberFormat` per call (~13µs against ~0.3µs cached, measured
- * under bun), and the zero arm is the one a target with no coverage hits on
- * every figure it prints. */
+ * fresh `Intl.NumberFormat` per call, and the zero arm is the one a target
+ * with no coverage hits on every figure it prints. No figure is quoted for the
+ * saving here: it was measured once under bun with no saved interleaved
+ * base/candidate pair, so a number would claim a verdict no gate re-runs. */
 // One formatter per option set, reused across calls: constructing an
 // `Intl.NumberFormat` resolves the reader's locale each time, so a fresh
 // one per call costs far more than the formatting it then does. The locale

@@ -149,8 +149,17 @@ def _have_html5_tidy() -> bool:
     """HTML Tidy 5 understands <main>; Apple's 2006 tidy does not."""
     try:
         proc = subprocess.run(["tidy", "-version"], capture_output=True, timeout=5, check=False)
-    except FileNotFoundError, subprocess.TimeoutExpired:
+    except FileNotFoundError:
         return False
+    except subprocess.TimeoutExpired:
+        # A hang is not "tidy absent": folding it into the missing-tool
+        # answer below makes ``_test_tidy`` return ``None`` and its caller
+        # skip the check entirely, so a verdict that decides nothing reads
+        # as a pass (review section 1: a refused counter falling back
+        # silently).  Name the refusal instead of deciding nothing.
+        raise RuntimeError(
+            "HTML tidy did not answer `tidy -version` within 5s; refusing to skip"
+        ) from None
     text = b"".join((proc.stdout, proc.stderr)).decode("utf-8", "replace").lower()
     return "version 5" in text
 
@@ -171,7 +180,10 @@ def _test_tidy(html: str) -> tuple[bool | None, str]:
     except FileNotFoundError:
         return None, "tidy not installed"
     except subprocess.TimeoutExpired:
-        return False, "tidy timeout"
+        # Keep the failure arm distinct from both the pass and the skip:
+        # a timeout must fail the render check below, not be folded into
+        # the not-installed skip (which the caller treats as no verdict).
+        return False, "tidy timeout (30s)"
     diag = (proc.stderr or b"").decode("utf-8", "replace") or (proc.stdout or b"").decode(
         "utf-8", "replace"
     )

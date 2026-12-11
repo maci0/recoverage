@@ -667,6 +667,10 @@ class TestOpenAndReap:
         timer.start()
         timer.join(5)
 
+        # The waits assertion below is only a verdict if the thread
+        # finished: a parked-never thread reads the same ``waits`` a
+        # correct one-park timer does, so ``len(waits) == 1`` passes a
+        # timer that never woke.  Every sibling asserts finished first.
         assert not timer.is_alive(), "timer did not finish after its wait"
         assert fired == ["fired"], fired
         assert len(waits) == 1, f"parked {len(waits)} times: {waits}"
@@ -689,6 +693,13 @@ class TestOpenAndReap:
         timer.start()
         timer.join(5)
 
+        # ``fired == []`` alone passes a timer still parked inside its
+        # fake sleep (never scheduled, or sleep never returns): reaching
+        # join's own timeout is indistinguishable from having finished
+        # without firing.  The thread must be shown finished first, so
+        # "never fires" is a verdict about the cancel check and not
+        # about never reaching it (section 4: runs that did not do the work).
+        assert not timer.is_alive(), "cancelled timer never finished its wait"
         assert fired == [], fired
 
     @pytest.mark.parametrize("interval", [float("inf"), float("nan"), 10**400])
