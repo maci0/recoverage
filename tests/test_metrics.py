@@ -1081,16 +1081,14 @@ class TestProcessGrowthIsBounded:
         # so the map never needs emptying; the closed key space is the bound.
         "recoverage.ui.CACHED_INDEX_COMPRESSED": ("SUPPORTED_ENCODINGS", "keys"),
         "recoverage.ui._STATIC_CACHE": ("SUPPORTED_ENCODINGS", "keys"),
-        # The identity-encoding ETags for the same fixed route filename set.
-        # A rebuild's new stat deletes the filename's stale entries under
-        # `_STATIC_LOCK` before the new one is filed, so the map holds at
-        # most one entry per route filename (seven, named by the route's own
-        # filename regex). That deletion is a per-filename bound, not a
-        # request-closed vocabulary and not a named numeric cap, so no
-        # existing kind states it honestly; the route regex is the closed
-        # set. Recorded under `imports` (no constant) until the ui module
-        # names the seven (or a cap) in its own source.
-        "recoverage.ui._IDENTITY_ETAGS": ("", "imports"),
+        # One identity ETag per routed asset filename (the fixed route set:
+        # app.js, style.css, print.css, favicon.svg, highlight.js, the two
+        # fonts -- seven, named by the route's own filename regex), keyed on
+        # (filename, file stat). The publish arm deletes every stale key for
+        # the filename under `_STATIC_LOCK` before filing the fresh one, so
+        # the map holds at most one entry per filename however many rebuilds
+        # stamp it -- no bound constant, the route table is the bound.
+        "recoverage.ui._IDENTITY_ETAGS": ("serve_static_asset", "keys"),
         # The decided listener family per bind host, taken once per host at
         # startup and cleared whole at its cap: `serve` asks for the one host
         # it binds twice (the `--port 0` probe and the server class), and the
@@ -1113,6 +1111,9 @@ class TestProcessGrowthIsBounded:
         "recoverage.server._DLL_STAMPS": "server._find_dll_path",
         "recoverage.ui.CACHED_INDEX_COMPRESSED": "server.static_variant_key",
         "recoverage.ui._STATIC_CACHE": "server.static_variant_key",
+        # Keyed on the route-matched `filename` (the route regex closes the
+        # set) plus the file's own stat; the handler is the producer.
+        "recoverage.ui._IDENTITY_ETAGS": "ui.serve_static_asset",
     }
 
     def _modules(self) -> list[ModuleType]:

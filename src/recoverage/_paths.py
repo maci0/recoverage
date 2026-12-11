@@ -61,6 +61,15 @@ _VALIDATED: tuple[Path, int, int, int, int] | None = None
 #: concurrent caller.
 _VALIDATED_LOCK = threading.Lock()
 
+#: Guards _CACHED_ROOT and _CACHED_OVERRIDE: both are checked, evicted and
+#: published from every request thread without it, so a cold herd re-walks
+#: ``find_root`` once per caller and a thread holding a stale stamp evicts
+#: (``_CACHED_ROOT = None``) a fresh entry another thread just published.
+#: The lock is held only across the tuple publish/evict, never across
+#: ``find_root``/``resolve``/``read_config`` (filesystem I/O); the evict arm
+#: re-checks the tuple it read still is the cached one before clearing.
+_CACHED_LOCK = threading.Lock()
+
 #: The resolved live root for the cwd it was found from, valid while the
 #: config stat in its key still matches: ``(cwd, root, mtime_ns, ctime_ns,
 #: size, ino)``.  ``coverage_source`` runs on every request thread and
@@ -100,14 +109,17 @@ def coverage_source() -> Path:
         return named
     override = config.snapshot_override()
     if override is not None:
-        cached_override = _CACHED_OVERRIDE
+        with _CACHED_LOCK:
+            cached_override = _CACHED_OVERRIDE
         if cached_override is not None and cached_override[0] == override:
             return cached_override[1]
         resolved = override.resolve()
-        _CACHED_OVERRIDE = (override, resolved)
+        with _CACHED_LOCK:
+            _CACHED_OVERRIDE = (override, resolved)
         return resolved
     cwd = str(Path.cwd())
-    cached = _CACHED_ROOT
+    with _CACHED_LOCK:
+        cached = _CACHED_ROOT
     if cached is not None and cached[0] == cwd:
         try:
             stamp = (cached[1] / CONFIG_NAME).stat()
@@ -121,7 +133,9 @@ def coverage_source() -> Path:
             and stamp.st_ino == cached[5]
         ):
             return cached[1]
-        _CACHED_ROOT = None
+        with _CACHED_LOCK:
+            if _CACHED_ROOT is cached:
+                _CACHED_ROOT = None
     root = find_root()
     stamp = (root / CONFIG_NAME).stat()
     key = (root, stamp.st_mtime_ns, stamp.st_ctime_ns, stamp.st_size, stamp.st_ino)
@@ -131,12 +145,13 @@ def coverage_source() -> Path:
                 read_config(root)
                 _VALIDATED = key
     if str(root) == cwd:
-        _CACHED_ROOT = (
-            cwd,
-            root,
-            stamp.st_mtime_ns,
-            stamp.st_ctime_ns,
-            stamp.st_size,
-            stamp.st_ino,
-        )
+        with _CACHED_LOCK:
+            _CACHED_ROOT = (
+                cwd,
+                root,
+                stamp.st_mtime_ns,
+                stamp.st_ctime_ns,
+                stamp.st_size,
+                stamp.st_ino,
+            )
     return root
