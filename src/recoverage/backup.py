@@ -1175,22 +1175,50 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     # is compared byte-for-byte only against an explicit destination
     # below, which is the one read that needs it before the write.
     blob = _tar_bytes(members, manifest)
+    # The stamped-default probe above ran outside the archive-directory
+    # lock, and this process holds only its own coverage directory's file
+    # lock: two backup runs of DIFFERENT coverage directories sharing one
+    # archive directory (or one run racing a same-instant retry the
+    # identical-archive scan already passed) can both probe the same free
+    # name, and the fail-if-exists publish then refuses the loser even
+    # though the next suffix is free.  Re-probe and retry under that lock
+    # (innermost, the order the prune below uses), bounded by the probe's
+    # own suffix range; an explicit destination keeps the fail-if-exists
+    # refusal, since its name was chosen, not probed.
+    # Held for explicit destinations too: its identical-bytes re-read below
+    # otherwise races a concurrent prune unlinking between the exists
+    # check and the read, and a reader of the just-published archive is
+    # owed the same list-then-open exclusion verify_backup takes.
+    publish_lock = _archive_dir_lock(destination.parent)
+    publish_lock.__enter__()
     try:
-        _atomic_write(destination, blob)
-    except BackupError:
-        # A repeat at an explicit path holds identical bytes: its retry
-        # converged, so verify the existing archive instead of refusing.
-        try:
-            identical = destination.is_file() and _same_bytes(destination, blob)
-        except OSError as exc:
+        for _attempt in range(1000):
+            try:
+                _atomic_write(destination, blob)
+                break
+            except BackupError:
+                # A repeat at an explicit path holds identical bytes: its retry
+                # converged, so verify the existing archive instead of refusing.
+                try:
+                    identical = destination.is_file() and _same_bytes(destination, blob)
+                except OSError as exc:
+                    raise BackupError(
+                        f"cannot read existing backup {destination} to check a repeat: {exc}"
+                    ) from exc
+                if identical:
+                    return replace(verify_backup(destination), left_out=left_out)
+                if not stamped_default:
+                    raise
+                destination = _default_archive_path(destination.parent, now)
+            except OSError as exc:
+                raise BackupError(f"cannot write backup {destination}: {exc}") from exc
+        else:
             raise BackupError(
-                f"cannot read existing backup {destination} to check a repeat: {exc}"
-            ) from exc
-        if identical:
-            return replace(verify_backup(destination), left_out=left_out)
-        raise
-    except OSError as exc:
-        raise BackupError(f"cannot write backup {destination}: {exc}") from exc
+                f"cannot write backup {destination}: every stamped name in "
+                f"{destination.parent} was taken during this write"
+            )
+    finally:
+        publish_lock.__exit__(None, None, None)
     try:
         info = verify_backup(destination)
     except BackupError:
