@@ -59,6 +59,34 @@ STEAL_HELD=0
 # paths that happened to spell the removal out: a leaked stage beside dest is
 # a half-cloned tree the next run's lock cannot tell from a live attempt's.
 STAGE_DIR=""
+# Release one lock/mutex directory this process holds, by atomic rename-aside.
+# Takes the directory path; the caller clears its *_HELD flag first, so a
+# re-entrant trap never releases twice. Exactly one side -- this release or a
+# stealer that claimed the path first -- moves the directory this process
+# created, and the pid re-read inside the claimed copy then decides: ours is
+# removed, another's is put back only while the path is still absent (`mv`
+# onto a recreated path would nest, not restore) and otherwise only the copy
+# moved here is dropped, never the live holder's directory. A plain
+# `rm -rf` at the path is never safe for either lock: the steal-mutex release
+# inside the acquire loop runs without holding any mutex, so a stealer can
+# claim a dead-seeming mutex, reacquire a live one at the same path between a
+# holder's pid check and its `rm -rf`, and the delayed rm then deletes the
+# LIVE mutex -- two waiters inside the steal sequence at once, and the third
+# entrant the mutex exists to exclude. Renaming aside closes that window for
+# the mutex exactly as it already did for the clone lock in cleanup.
+release_held_lock() {
+  local lock_path="$1"
+  local claim="${lock_path}.release.$$"
+  if mv -- "${lock_path}" "${claim}" 2>/dev/null; then
+    if [ "$(cat -- "${claim}/pid" 2>/dev/null || true)" = "$$" ]; then
+      rm -rf -- "${claim}"
+    elif [ ! -e "${lock_path}" ]; then
+      mv -- "${claim}" "${lock_path}" 2>/dev/null || rm -rf -- "${claim}"
+    else
+      rm -rf -- "${claim}"
+    fi
+  fi
+}
 cleanup() {
   rm -rf -- "$HOOKS_EMPTY"
   if [ -n "${STAGE_DIR}" ]; then
@@ -80,29 +108,11 @@ cleanup() {
   # identical window applied one level down.
   if [ "${STEAL_HELD}" = "1" ]; then
     STEAL_HELD=0
-    release_claim="${STEAL_LOCK_DIR}.release.$$"
-    if mv -- "${STEAL_LOCK_DIR}" "${release_claim}" 2>/dev/null; then
-      if [ "$(cat -- "${release_claim}/pid" 2>/dev/null || true)" = "$$" ]; then
-        rm -rf -- "${release_claim}"
-      elif [ ! -e "${STEAL_LOCK_DIR}" ]; then
-        mv -- "${release_claim}" "${STEAL_LOCK_DIR}" 2>/dev/null || rm -rf -- "${release_claim}"
-      else
-        rm -rf -- "${release_claim}"
-      fi
-    fi
+    release_held_lock "${STEAL_LOCK_DIR}"
   fi
   if [ "${LOCK_HELD}" = "1" ]; then
     LOCK_HELD=0
-    release_claim="${LOCK_DIR}.release.$$"
-    if mv -- "${LOCK_DIR}" "${release_claim}" 2>/dev/null; then
-      if [ "$(cat -- "${release_claim}/pid" 2>/dev/null || true)" = "$$" ]; then
-        rm -rf -- "${release_claim}"
-      elif [ ! -e "${LOCK_DIR}" ]; then
-        mv -- "${release_claim}" "${LOCK_DIR}" 2>/dev/null || rm -rf -- "${release_claim}"
-      else
-        rm -rf -- "${release_claim}"
-      fi
-    fi
+    release_held_lock "${LOCK_DIR}"
   fi
 }
 trap cleanup EXIT
@@ -185,7 +195,8 @@ esac
 # after mkdir; a waiter steals a mutex whose recorded pid is dead by the
 # same rename-aside claim, and a mutex with no pid yet is a live acquirer
 # mid-flight, never stolen. A killed mutex holder therefore cannot wedge
-# every later run. The trap release of LOCK_DIR does not take the mutex:
+# every later run. The release of either lock does not take the mutex
+# (release_held_lock):
 # it claims the lock by rename-aside and removes it only while the claimed
 # copy's pid file still names this process, and a stealer holding the
 # mutex re-reads the claimed pid before deleting, so a release racing a
@@ -233,8 +244,8 @@ while :; do
   if mkdir -- "${LOCK_DIR}" 2>/dev/null; then
     printf '%s\n' "$$" >"${LOCK_DIR}/pid"
     LOCK_HELD=1
-    rm -rf -- "${STEAL_LOCK_DIR}"
     STEAL_HELD=0
+    release_held_lock "${STEAL_LOCK_DIR}"
     break
   fi
   lock_pid="$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)"
@@ -261,8 +272,8 @@ while :; do
         rm -rf -- "${dead_claim}"
       fi
     fi
-    rm -rf -- "${STEAL_LOCK_DIR}"
     STEAL_HELD=0
+    release_held_lock "${STEAL_LOCK_DIR}"
     # Charge this poll to the bound like the live-holder arm below: a
     # dead holder whose lock keeps being recreated loops here without
     # ever sleeping or counting, so the timeout never fires.
@@ -270,8 +281,8 @@ while :; do
     lock_waited=$((lock_waited + 1))
     continue
   fi
-  rm -rf -- "${STEAL_LOCK_DIR}"
   STEAL_HELD=0
+  release_held_lock "${STEAL_LOCK_DIR}"
   sleep 1
   lock_waited=$((lock_waited + 1))
 done
