@@ -57,7 +57,9 @@ const searchResultOptionId = (index: number): string => `search-result-${index}`
 /** Sections in PE load order (ascending VA), which puts `.text` first instead
  * of leaving the section that carries the work at the end of an alphabetical
  * row. Sections without a VA sort last, keeping their relative order. */
-function sectionNames(sections: Record<string, { va: number | null }>): Array<string> {
+function computeSectionNames(
+  sections: Record<string, { va: number | null }>,
+): Array<string> {
   // A missing VA sorts last by rank, never by a magnitude sentinel: a
   // 64-bit VA (up to 2^64-1) is past any finite sentinel a reader could
   // spell, so ``?? 1e18`` filed a section at 2^63 BEFORE a VA-less one
@@ -88,6 +90,28 @@ function sectionNames(sections: Record<string, { va: number | null }>): Array<st
     return a.va > b.va ? 1 : 0;
     })
     .map((row) => row.name);
+}
+
+// One slot per sections object: `names` is read on every render, and the
+// ordering is pure over `sections`, so a re-render with the same object
+// (a keystroke that leaves the section set alone) reuses the sorted array
+// instead of re-sorting. A new object — a new payload — gets its own
+// entry; keying on identity here is exact, never stale.
+const sectionNamesCache = new WeakMap<
+  Record<string, { va: number | null }>,
+  Array<string>
+>();
+
+function sectionNames(
+  sections: Record<string, { va: number | null }>,
+): Array<string> {
+  const cached = sectionNamesCache.get(sections);
+  if (cached !== undefined) {
+    return cached;
+  }
+  sectionNamesCache.set(sections, computeSectionNames(sections));
+  // SAFETY: the value set on the line above is the one returned here.
+  return sectionNamesCache.get(sections) as Array<string>;
 }
 
 /** One navigation key of the section tab row, mapped to the index it moves
@@ -614,8 +638,13 @@ export function App() {
   // term and a symbol agree on `ß`/`ss` and on an NFD spelling alike. The
   // needle is folded here and the rows above: folding is what decides the match
   // set, and both halves now run it once each rather than once per row.
+  // The needle is folded once per trimmed query, not once per keystroke
+  // pass: `matchedNames` reruns on `query` changes that leave the trimmed
+  // term unchanged (a trailing space), and refolding there paid the NFC +
+  // full-fold scan for a needle it already had.
+  const foldedNeedle = useMemo(() => foldForSearch(trimmedQuery), [trimmedQuery]);
   const matchedNames = useMemo(() => {
-    const needle = foldForSearch(trimmedQuery);
+    const needle = foldedNeedle;
     if (needle === "") {
       return null;
     }
@@ -626,7 +655,7 @@ export function App() {
       }
     }
     return matched;
-  }, [foldedIndex, query]);
+  }, [foldedIndex, foldedNeedle]);
 
   const matchedFns = useMemo(() => {
     if (matchedNames === null) {

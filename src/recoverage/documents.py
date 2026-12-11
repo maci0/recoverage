@@ -585,35 +585,24 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
     Zero-length cells (``start == end``) overlap nothing.
     """
     for name, section in snapshot.sections.items():
-        if section.size < 0:
+        size = section.size
+        if size < 0:
             raise CoverageTomlError(
-                f"{path}: section {name!r} declares a negative size ({section.size} bytes)"
+                f"{path}: section {name!r} declares a negative size ({size} bytes)"
             )
-        previous_end: int | None = None
-        # The grid writer emits cells in (start, end) order, so the common
-        # case is already sorted: scan it as stored and sort only a section
-        # whose order is not, rather than paying a full sort and copy of the
-        # largest section on every load. The overlap verdict is on the
-        # sorted intervals either way, so a pre-sorted scan reaches the
-        # same errors in the same order.
         cells = section.cells
-        # The tuple comparison spelled as its two arms rather than
-        # ``(start, end) < (prev.start, prev.end)``: same verdict (a
-        # lexicographic pair is less iff the first arm is, or the firsts
-        # tie and the second is), without two tuples allocated per cell
-        # on the common already-sorted path over the largest section.
+        # One validation pass, not two walks of the largest section: the
+        # sortedness scan used to precede the validation scan over the
+        # same 40k cells. Validating as stored while tracking the
+        # previous (start, end) pair decides sortedness on the fly; on
+        # the first inversion the validated prefix is discarded and the
+        # section is re-validated from the sorted copy. The prefix before
+        # an inversion is sorted by construction, so its overlap verdict
+        # matches the sorted pass; per-cell checks are order-independent.
+        previous_end: int | None = None
+        previous_start: int | None = None
+        previous_pair_end: int | None = None
         unsorted = False
-        previous_cell = None
-        for cell in cells:
-            if previous_cell is not None and (
-                cell.start < previous_cell.start
-                or (cell.start == previous_cell.start and cell.end < previous_cell.end)
-            ):
-                unsorted = True
-                break
-            previous_cell = cell
-        if unsorted:
-            cells = sorted(cells, key=lambda c: (c.start, c.end))
         for cell in cells:
             # Rebrew's writer coerces an unknown state to ``unknown``
             # (``normalize_cell_row``) and never writes one outside the
@@ -649,15 +638,61 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
                     f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
                     f"has span {cell.span} < 1"
                 )
-            if section.size > 0 and cell.end > section.size:
+            if size > 0 and cell.end > size:
                 raise CoverageTomlError(
                     f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
-                    f"{name!r} ({section.size} bytes)"
+                    f"{name!r} ({size} bytes)"
                 )
+            if (
+                previous_start is not None
+                and previous_pair_end is not None
+                and (
+                    cell.start < previous_start
+                    or (cell.start == previous_start and cell.end < previous_pair_end)
+                )
+            ):
+                unsorted = True
+                break
+            previous_start = cell.start
+            previous_pair_end = cell.end
             if cell.start == cell.end:
                 # Zero-length: covers no bytes, so it overlaps nothing and
                 # must not move the watermark either -- a 7..7 cell inside
                 # 0..10 read as overlapping a range it spans no byte of.
+                continue
+            if previous_end is not None and cell.start < previous_end:
+                raise CoverageTomlError(
+                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
+                    f"a cell ending at {previous_end}"
+                )
+            previous_end = cell.end if previous_end is None else max(previous_end, cell.end)
+        if not unsorted:
+            continue
+        previous_end = None
+        for cell in sorted(cells, key=lambda c: (c.start, c.end)):
+            if (
+                cell.state not in KNOWN_CELL_STATES
+                and cell.state.strip().casefold() not in KNOWN_CELL_STATES
+            ):
+                raise CoverageTomlError(
+                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
+                    f"has unknown state {cell.state!r}"
+                )
+            if cell.start < 0 or cell.end < cell.start:
+                raise CoverageTomlError(
+                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
+                )
+            if cell.span < 1:
+                raise CoverageTomlError(
+                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
+                    f"has span {cell.span} < 1"
+                )
+            if size > 0 and cell.end > size:
+                raise CoverageTomlError(
+                    f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
+                    f"{name!r} ({size} bytes)"
+                )
+            if cell.start == cell.end:
                 continue
             if previous_end is not None and cell.start < previous_end:
                 raise CoverageTomlError(
