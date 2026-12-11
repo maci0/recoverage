@@ -122,7 +122,12 @@ def _quantile(samples: deque[float], fraction: float) -> float:
     k = min(len(samples) - 1, math.floor(position)) + 1
     if k == len(samples):
         return float(max(samples))
-    return float(nsmallest(k, samples)[-1])
+    if k <= 2:
+        return float(min(samples) if k == 1 else nsmallest(2, samples)[-1])
+    # One sorted pass decides both snapshot quantiles; a lone quantile at a
+    # wide window (only the test calls this directly) sorts once here too,
+    # the form _quantiles already proved faster than two nsmallest passes.
+    return float(sorted(samples)[k - 1])
 
 
 def _quantiles(samples: deque[float]) -> tuple[float, float]:
