@@ -63,25 +63,29 @@ CONTENT_TYPES: Mapping[str, str] = {
 #: or control sequences when a CSV cell starts with them.
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
-#: Line terminators a Markdown reader breaks on and `str.splitlines` splits on,
-#: beyond the CR and LF the table's own rows are made of.  A section name or
-#: target id carrying U+2028 or U+2029 came from a PE image, so it is a value a
-#: hostile sample plants, and it turns one table row into two: the export
-#: renders ragged and the row after it reads as a section that does not exist.
-#: Folding them to a space is what the CR/LF arms already do, and it keeps the
-#: value recognisable, which an escape sequence would not.
-_MD_LINE_BREAKS = str.maketrans(
+#: Every rewrite :func:`md_safe` makes, in one table: the backslash and pipe
+#: escapes plus the line terminators a Markdown reader breaks on and
+#: `str.splitlines` splits on, beyond the CR and LF the table's own rows are
+#: made of.  A section name or target id carrying U+2028 or U+2029 came from a
+#: PE image, so it is a value a hostile sample plants, and it turns one table
+#: row into two: the export renders ragged and the row after it reads as a
+#: section that does not exist.  Folding them to a space is what the CR/LF
+#: arms already do, and it keeps the value recognisable, which an escape
+#: sequence would not.  One `str.translate` pass applies all of it: mapping
+#: each source character independently is what the three sequential
+#: `replace`/`translate` scans it replaces already computed, with no
+#: intermediate string for a value holding `\\|` to be double-escaped through
+#: (see :func:`md_safe`).
+_MD_SAFE_TABLE = str.maketrans(
     {
+        "\\": "\\\\",
+        "|": "\\|",
         "\r": " ",
         "\n": " ",
         "\u2028": " ",
         "\u2029": " ",
     }
 )
-
-#: The one character a pipe inside a table cell ends, and the escape the export
-#: writes in its place (GFM's own spelling, so the file stays readable).
-_MD_PIPE = "\\|"
 
 #: Markdown header and separator.  Figures right-aligned, the way the table
 #: prints them, and the same column count as :data:`SECTION_COLUMNS` or the
@@ -252,7 +256,12 @@ def csv_safe(value: Any) -> Any:
             return f"'{value}"
         # Exact-zero skip: lstrip+slicing the whole cell is wasted when
         # its first character cannot, after stripping only whitespace,
-        # become a formula prefix.
+        # become a formula prefix. The stripped re-check only matters when
+        # the value starts with the whitespace `lstrip` would remove: for
+        # every other spelling the stripped first character is the first
+        # character the `startswith` above already cleared, so the scan is
+        # a second pass over the cell (and an allocation) that cannot
+        # change the answer.
         if value[:1] in (" ", "\t", "\r", "\n") and value.lstrip(" \t\r\n")[:1] in (
             "=",
             "+",
@@ -271,10 +280,11 @@ def csv_row(target: str, section: str, sec: Mapping[str, Any]) -> list[Any]:
 def md_safe(value: str) -> str:
     """*value* as one Markdown table cell: backslashes and pipes escaped, line breaks folded.
 
-    The backslash first: a value holding `\\|` would otherwise become `\\\\|`, which
-    GFM reads as an escaped backslash followed by a cell break.
+    One `translate` pass over :data:`_MD_SAFE_TABLE`, so a value holding `\\|`
+    becomes `\\\\\\|` in a single scan: escaping the backslash first and then
+    the pipe would re-read the inserted backslash on the next scan.
     """
-    return value.replace("\\", "\\\\").replace("|", _MD_PIPE).translate(_MD_LINE_BREAKS)
+    return value.translate(_MD_SAFE_TABLE)
 
 
 def markdown_lines(stats: Iterable[Mapping[str, Any]]) -> Iterator[str]:
@@ -498,6 +508,7 @@ def section_verdict(
     total: int,
     _threshold: Fraction | None = None,
     _threshold_ready: bool = False,
+    _threshold_text: str | None = None,
 ) -> Verdict:
     """Classify one section against the gate.
 
@@ -563,11 +574,16 @@ def section_verdict(
     # A threshold past the float range (an int of 10**400) cannot be
     # formatted through float either — that conversion overflowed the
     # whole verdict — so it too quotes as given, digit for digit.
-    threshold = _threshold if _threshold_ready else _threshold_rational(min_coverage)
-    try:
-        threshold_text = f"{float(threshold):.2f}" if threshold is not None else str(min_coverage)
-    except OverflowError:
-        threshold_text = str(min_coverage)
+    if _threshold_text is not None:
+        threshold_text = _threshold_text
+    else:
+        threshold = _threshold if _threshold_ready else _threshold_rational(min_coverage)
+        try:
+            threshold_text = (
+                f"{float(threshold):.2f}" if threshold is not None else str(min_coverage)
+            )
+        except OverflowError:
+            threshold_text = str(min_coverage)
     if not meets:
         return Verdict(
             target,
@@ -606,8 +622,14 @@ def gate(
     verdicts: list[Verdict] = []
     skipped: list[str] = []
     # One threshold rational for the whole run: _coverage_meets used to
-    # rebuild it (Fraction(repr(...))) once per section.
+    # rebuild it (Fraction(repr(...))) once per section.  Its quoted
+    # spelling is hoisted with it for the same reason: `float(threshold)`
+    # plus a `%.2f` format per section answered the same text every time.
     threshold = _threshold_rational(min_coverage)
+    try:
+        threshold_text = f"{float(threshold):.2f}" if threshold is not None else str(min_coverage)
+    except OverflowError:
+        threshold_text = str(min_coverage)
     for target, data in stats:
         sections = data["sections"]
         if section:
@@ -674,6 +696,7 @@ def gate(
                 total=total_bytes,
                 _threshold=threshold,
                 _threshold_ready=True,
+                _threshold_text=threshold_text,
             )
             if verdict.status == "FAIL":
                 failed = True
