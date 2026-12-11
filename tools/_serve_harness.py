@@ -105,6 +105,7 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
     both sides of the probe, and a replayed run makes the same attempts in the
     same order instead of inheriting whatever cadence the wall clock decided.
     """
+
     # A non-finite timeout names no deadline: ``+inf`` made ``now < deadline``
     # true forever, so a predicate that never held waited forever instead of
     # reporting the wait it actually bounded. Fold it onto the same one-probe
@@ -113,9 +114,32 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
     # the deadline and the non-finite fold: the second read bought nothing
     # (the calls are adjacent) and, on a patched clock, advanced a fake by a
     # step the replay then has to account for.
-    now = clock.monotonic()
-    deadline = now + timeout
-    if not math.isfinite(deadline):
+    #
+    # The timeout and the clock read go through ``float()`` under the same
+    # guard ``clock.sleep``/``wait_event`` use: ``now + 10**400`` raised
+    # ``OverflowError`` and ``now + "30"``/``now + None`` raised ``TypeError``
+    # out of the wait before the predicate was ever asked, and a patched
+    # ``monotonic`` returning a huge int or text raised the same way. An
+    # unconvertible or non-finite sum is no deadline the clock can name, so
+    # it folds onto the one-probe arm instead of raising out of a bounded
+    # wait. ``now`` itself is only compared and subtracted below, so the
+    # converted float is what the loop re-reads with.
+    def _now() -> float:
+        try:
+            return float(clock.monotonic())
+        except OverflowError, TypeError, ValueError, ArithmeticError:
+            return float("nan")
+
+    try:
+        span = float(timeout)
+    except OverflowError, TypeError, ValueError, ArithmeticError:
+        span = float("nan")
+    now = _now()
+    try:
+        deadline = now + span
+    except OverflowError, TypeError, ValueError, ArithmeticError:
+        deadline = float("nan")
+    if not math.isfinite(deadline) or not math.isfinite(now):
         deadline = now
     while True:
         # Evaluate once even at a zero, negative or NaN deadline: the loop
@@ -125,7 +149,7 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
         # timeout for a wait that never ran.
         if predicate():
             return True
-        now = clock.monotonic()
+        now = _now()
         if not now < deadline:
             return False
         # Cap the park at the time left: a full interval here overshot every
@@ -224,8 +248,27 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
 
     reader = threading.Thread(target=_readline, daemon=True)
     reader.start()
-    deadline = clock.monotonic() + 30.0
-    while clock.monotonic() < deadline:
+    # ``float()``-guarded like ``wait_for``: an unconvertible patched-clock
+    # read (a huge int, text) raised ``OverflowError``/``TypeError`` out of
+    # the deadline sum before the banner was ever read, and a non-finite
+    # deadline made ``now < deadline`` true forever, parking the harness on
+    # a child that never printed.  A dead clock folds onto an already-past
+    # deadline, so the loop exits at once and the missing banner is reported
+    # below instead of crashing or hanging the harness.
+    try:
+        _banner_now = float(clock.monotonic())
+    except OverflowError, TypeError, ValueError, ArithmeticError:
+        _banner_now = float("nan")
+    deadline = _banner_now + 30.0
+    if not math.isfinite(deadline):
+        deadline = _banner_now
+    while True:
+        try:
+            _banner_now = float(clock.monotonic())
+        except OverflowError, TypeError, ValueError, ArithmeticError:
+            break
+        if not _banner_now < deadline:
+            break
         reader.join(timeout=0.1)
         if lines:
             break
@@ -243,8 +286,23 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
         # report a harness fault instead of the server output that caused it.
         tail_text = line_text.strip()
         port_text = tail_text.rsplit(":", 1)[-1].strip()
+        # ``parse_ascii_int`` (config's, via server's shared copy) rather
+        # than ``int()``: ``int`` takes the separator in ``1_0``, a sign in
+        # ``-1``, and digits from every Unicode Nd set, so a banner spelling
+        # port 10 or 4096 that way was accepted as that port, and a value
+        # past 65535 was returned as a port no socket can hold — the harness
+        # then probed the wrong process or nothing at all. A banner port is
+        # one the listener bound, so it is ASCII decimal within ``1..65535``
+        # (``--port 0`` is already resolved by the time it prints); anything
+        # else refuses below as "named no port" instead of silently joining
+        # the wrong server.
+        port_token = port_text.split("/", 1)[0].strip()
         try:
-            return int(port_text.split("/", 1)[0].strip())
+            from recoverage.config import parse_ascii_int
+
+            port = parse_ascii_int(port_token)
+            if not 1 <= port <= 65535:
+                raise ValueError("banner port out of range")
         except ValueError:
             try:
                 proc.kill()
@@ -259,6 +317,8 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
                 f"server banner named no port: {tail_text!r}"
                 + (f"; server stderr: {tail}" if tail else "")
             ) from None
+        else:
+            return port
     try:
         proc.kill()
         proc.wait(timeout=10)

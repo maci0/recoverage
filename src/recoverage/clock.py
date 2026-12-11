@@ -111,6 +111,15 @@ def sleep(seconds: float) -> None:
     # a wait whose whole contract is bounding one.
     try:
         deadline = float(monotonic()) + park
+        # Float addition saturates to ``inf`` instead of raising when the
+        # operands are merely near the float ceiling (``DBL_MAX + 1e308``):
+        # the except arm never fires, ``remaining`` is ``inf`` forever, and
+        # the sliced park looped day-long sleeps with no deadline any clock
+        # could reach.  A non-finite deadline is no date the clock can
+        # name, so it reads as already expired — the same collapse
+        # ``wait_event`` gives a deadline past float range.
+        if not math.isfinite(deadline):
+            return
         while True:
             remaining = deadline - float(monotonic())
             if not remaining > 0:
@@ -199,6 +208,18 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         remaining = deadline_f - float(monotonic())
     except OverflowError, TypeError, ValueError, ArithmeticError:
         return event.is_set()
+    # The subtraction saturates to ``inf`` instead of raising when the
+    # deadline and the clock sit at opposite float extremes (a finite
+    # deadline of ``DBL_MAX`` against a patched clock at ``-DBL_MAX``), so
+    # ``remaining > 0`` holds forever and a patched clock advancing by
+    # ``quantum`` slices is absorbed below float resolution at that
+    # magnitude and never reaches the deadline.  The gap is real but
+    # unrepresentable as a duration: cap it at the longest park, re-read
+    # between slices, so the wait still ends at the deadline a clock that
+    # can name it reports.  A genuine ``+inf`` deadline is untouched —
+    # ``have_deadline`` below still routes it to the event's own wake.
+    if remaining == float("inf") and math.isfinite(deadline_f):
+        remaining = _MAX_PARK_SECONDS
     if not remaining > 0:
         return event.is_set()
     # Hoisted verbatim from the float already converted above: converting
@@ -350,6 +371,17 @@ class Timer(threading.Thread):
         try:
             deadline = float(monotonic()) + interval
         except OverflowError, TypeError, ValueError, ArithmeticError:
+            deadline = float("nan")
+        # Float addition saturates to ``inf`` instead of raising near the
+        # float ceiling: the except arm never fires, ``remaining`` is
+        # ``inf`` forever, and the park below looped day-long slices with
+        # no deadline a clock could reach — for the real-sleep arm the
+        # ``wait_event`` park on an infinite deadline, for the patched
+        # arm a day-slice per iteration.  A finite interval whose sum
+        # saturates names a deadline float arithmetic cannot represent,
+        # so it reads the same way an unreadable clock does above: fire
+        # at once rather than park past every representable instant.
+        if deadline == float("inf") and math.isfinite(interval):
             deadline = float("nan")
         # Park in bounded slices rather than one ``sleep(remaining)``:
         # a finite interval past ``time.sleep``'s range (about 292 years

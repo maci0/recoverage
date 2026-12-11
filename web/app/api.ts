@@ -363,6 +363,17 @@ export async function fetchAsm(
   section: string,
   signal?: AbortSignal,
 ): Promise<string> {
+  // `size` crosses into the query string verbatim: a fractional, NaN,
+  // infinite, negative or zero spelling (`size=NaN`, `size=4096.5`) is one
+  // the server's `parse_ascii_int` refuses, and the pane then rendered that
+  // refusal as if it were the disassembly. The callers already guard
+  // `Number.isInteger(size) && size > 0`; hold the same line here so a
+  // future caller cannot spell a size the endpoint never documented. A
+  // refused size answers the no-disassembly message rather than a trip whose
+  // only possible reply is the server's own refusal text.
+  if (!Number.isInteger(size) || size <= 0) {
+    return MSG.ASM_PLACEHOLDER;
+  }
   const query = `?va=${encodeUrlValue(String(address))}&size=${size}&section=${encodeUrlValue(section)}`;
   // `priority: "high"`: like `fetchFunction` above, this fires on selection
   // and the assembly pane is waiting on nothing else.
