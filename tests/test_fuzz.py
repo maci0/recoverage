@@ -148,11 +148,20 @@ def _parse_fuzz_env(name: str, raw: str) -> int:
     tying it to the knob the operator set.  ``config.parse_ascii_int`` already
     holds every RECOVERAGE_* integer to ASCII digits; the two fuzz knobs get
     the same floor through it, and a refusal states the required form.
+
+    Zero is refused for ``RECOVERAGE_FUZZ_ITERATIONS``: ``range(0)`` runs no
+    check at all, so an exported ``0`` (the spelling a unit file or CI job
+    uses for "not configured") turned every campaign into a vacuous pass and
+    the suite green with no surface exercised.  A run that does no work must
+    refuse, never pass.
     """
     try:
-        return config.parse_ascii_int(raw.strip())
+        value = config.parse_ascii_int(raw.strip())
     except ValueError:
         raise ValueError(f"{name}: {raw!r} is not an integer") from None
+    if name == "RECOVERAGE_FUZZ_ITERATIONS" and value == 0:
+        raise ValueError(f"{name}: 0 runs no campaign; unset it or give a positive count")
+    return value
 
 
 def _fuzz_int_env(name: str, default: int) -> int:
@@ -363,7 +372,16 @@ def _fuzz(
     reading this module for the constant the environment did not set, and the
     round is the only handle on where the campaign stood.  The reported seed is
     the DERIVED one, because that is the value this campaign drew from.
+
+    A campaign with no seeds or no rounds refuses rather than passing: both
+    run zero checks, and a green verdict over zero inputs is the empty-path
+    pass this harness exists to prevent.  Callers pass explicit positive
+    counts (the env knob refuses ``0`` at import for the same reason).
     """
+    if not seeds:
+        raise AssertionError(f"campaign={label}: no seeds, so no input was ever checked")
+    if iterations < 1:
+        raise AssertionError(f"campaign={label}: {iterations} rounds runs no check at all")
     seed = campaign_seed(label)
     rng = random.Random(seed)
     for round_index in range(iterations):

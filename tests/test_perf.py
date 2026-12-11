@@ -34,17 +34,41 @@ def test_function_list_does_not_rewalk_the_functions_table():
         return real(fn)  # pyright: ignore[reportArgumentType]
 
     _api._clear_list_total_cache()
+    # The snapshot-index memo ``function_rows`` reads is process state the
+    # suite never clears between tests, so an earlier test may have warmed
+    # it: the cold request below would then run the predicate zero times and
+    # prove nothing.  Drop the entry so the cold arm is a real build whose
+    # count must move before the warm arm is trusted to stay still — the
+    # same cold-arm proof every sibling gate below asserts.
+    index_key = (id(_server.coverage_for("FAKEDLL")), "function_rows")
+    _server._SNAPSHOT_INDEX.pop(index_key, None)
     snapshot_len = len(_server.coverage_for("FAKEDLL").functions)
     queries = (
         "/api/targets/FAKEDLL/functions?limit=50",
         "/api/targets/FAKEDLL/functions?limit=50&search=FAKEDLL",
     )
     for query in queries:
-        # The first request builds the snapshot and the memo, so it may run the
-        # predicate over the table once.  Every request after it must run it
-        # ZERO times: that is the whole content of the memo.
-        status, _h, _b = wsgi_get(query)
+        # Each query gets its own cold arm: the memo is snapshot-wide, so
+        # the second query's first request is already warm and would read
+        # the same zero.  Drop the entry again per query.
+        _server._SNAPSHOT_INDEX.pop(index_key, None)
+        # The first request builds the snapshot and the memo UNDER the
+        # counter, so the probe is shown to see the walk once before it is
+        # trusted to see zero.  A predicate the build never calls (the memo
+        # dropped, or the filter deleted) reads the same warm zero, so
+        # without this arm the gate passes a table that was never filtered.
+        calls.clear()
+        _server._is_data_marker = counting  # pyright: ignore[reportAttributeAccessIssue]
+        try:
+            status, _h, _b = wsgi_get(query)
+        finally:
+            _server._is_data_marker = real  # pyright: ignore[reportAttributeAccessIssue]
         assert status.startswith("200"), status
+        assert calls, (
+            f"{query} never ran the marker predicate on a cold build over a "
+            f"{snapshot_len}-row functions table; the probe cannot see a "
+            "warm re-walk, so it proves nothing"
+        )
 
         calls.clear()
         _server._is_data_marker = counting  # pyright: ignore[reportAttributeAccessIssue]
@@ -127,21 +151,21 @@ def test_function_list_total_memo_serves_the_repeat():
 
 
 def test_potato_grid_memo_skips_decode():
+    # Count the merge, not only the projection.  ``_load_grid_cells`` builds
+    # the cell objects AND merges them into grid rows, and the memo caches
+    # the pair; counting ``_cell_json`` alone passes a render that served
+    # cached cells and re-merged the whole section on every request — half
+    # the work the memo exists to skip, invisible to the old probe.
     _potato._GRID_CACHE.clear()
     calls = 0
-    orig = _potato._cell_json
+    orig = _potato._merge_cells
 
     def counting(*a, **k):
         nonlocal calls
         calls += 1
         return orig(*a, **k)
 
-    # The cells come from the frozen snapshot now, so the work a memo miss
-    # would repeat is building the grid's cell objects — one call per cell.
-    # The cold render is counted too: a probe that never saw the count move
-    # reads the same `0` whether the memo answers or the render path stopped
-    # asking for cells at all.
-    _potato._cell_json = counting  # type: ignore[method-assign]
+    _potato._merge_cells = counting  # type: ignore[method-assign]
     try:
         s, h, b = wsgi_get("/potato?target=FAKEDLL&section=.text")
         assert s.startswith("200"), s
@@ -150,10 +174,10 @@ def test_potato_grid_memo_skips_decode():
         calls = 0
         s2, h2, b2 = wsgi_get("/potato?target=FAKEDLL&section=.text")
     finally:
-        _potato._cell_json = orig
+        _potato._merge_cells = orig
     assert s2.startswith("200"), s2
     assert decode_body(b2, h2) == body1
-    assert calls == 0, f"grid memo miss: cell fetch {calls}x"
+    assert calls == 0, f"grid memo miss: cells re-merged {calls}x"
 
 
 def test_potato_section_data_memo_skips_the_cell_walk():
@@ -165,16 +189,23 @@ def test_potato_section_data_memo_skips_the_cell_walk():
     It is a pure function of the frozen snapshot, so the two memos beside it
     (``_GRID_CACHE``, ``_POTATO_STATS_CACHE``) already keyed on the same token.
     """
+    # Count the walk itself, not its neighbour.  ``load_metadata`` rebuilds
+    # the summary blob, but the cost the memo exists to skip is the
+    # per-section ``_section_summary`` walk over every non-``.text`` section
+    # (``_load_section_data`` computes it for each); a render that kept the
+    # metadata memo and re-walked the sections would read zero here on the
+    # old probe and pass.  It is potato's own imported name, so patching it
+    # patches the render path.
     _potato._SECTION_DATA_CACHE.clear()
     calls = 0
-    orig = _potato.load_metadata
+    orig = _potato._section_summary
 
     def counting(*a, **k):
         nonlocal calls
         calls += 1
         return orig(*a, **k)
 
-    _potato.load_metadata = counting  # type: ignore[method-assign]
+    _potato._section_summary = counting  # type: ignore[method-assign]
     try:
         s, h, b = wsgi_get("/potato?target=FAKEDLL&section=.text")
         assert s.startswith("200"), s
@@ -183,11 +214,11 @@ def test_potato_section_data_memo_skips_the_cell_walk():
         calls = 0
         s2, h2, b2 = wsgi_get("/potato?target=FAKEDLL&section=.text")
     finally:
-        _potato.load_metadata = orig
+        _potato._section_summary = orig
         _potato._SECTION_DATA_CACHE.clear()
     assert s2.startswith("200"), s2
     assert decode_body(b2, h2) == body1
-    assert calls == 0, f"section-data memo miss: metadata rebuilt {calls}x"
+    assert calls == 0, f"section-data memo miss: section summaries rebuilt {calls}x"
 
 
 def test_resolve_targets_memo_skips_the_coverage_reader():
