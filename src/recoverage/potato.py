@@ -957,6 +957,13 @@ def _is_continuation(char: str, previous: str = "") -> bool:
     return False
 
 
+#: The five characters ``html.escape`` rewrites.  A text carrying none of
+#: them escapes to itself, which is the fast arm the grid's per-cell title
+#: takes (see ``_coverage_map``); the pattern is one character class, so
+#: the test is the same five-way check the escape itself makes.
+_ESC_SPECIALS = re.compile(r"[&<>\"']")
+
+
 def _esc(text: object) -> str:
     """HTML-escape text for safe rendering."""
     return _html_escape(str(text))
@@ -2687,7 +2694,22 @@ def _merge_cells(cells: list[dict[str, Any]], grid_columns: int) -> list[dict[st
     for i, cell in enumerate(cells):
         state = cell.get("state")
         fns = cell.get("functions")
-        span = _cell_span(cell)
+        # The plain-int arm of _cell_span spelled inline: a section's cells
+        # arrive from _cell_json carrying an int span, so the common cell
+        # takes no call, no isinstance and no min/max pair.  ``type(span) is
+        # int`` (not isinstance) keeps a bool on the helper's arm, and every
+        # other spelling -- missing, bool, float including non-finite, str --
+        # still resolves through _cell_span itself, so the two answers cannot
+        # drift: this arm is _cell_span's floor/ceiling applied verbatim.
+        span_raw = cell.get("span", 1)
+        if type(span_raw) is int:
+            span = span_raw
+            if span < 1:
+                span = 1
+            elif span > _MAX_GRID_COLUMNS:
+                span = _MAX_GRID_COLUMNS
+        else:
+            span = _cell_span(cell)
         if (
             acc_cell is not None
             and state not in ("none", None)
@@ -3033,16 +3055,26 @@ def _coverage_map(
         if st_word is None:
             st_word = _STATE_WORD.get(state.lower(), state.upper())
             _state_words[state] = st_word
+        # hex_addr(v, 1) for a non-negative v is f"0x{v:x}" verbatim (width 1
+        # is a floor the magnitude already clears), so the common cell needs
+        # no call; a negative address still takes hex_addr, which masks it at
+        # the caller's width -- the one arm the f-string cannot spell.
+        _va0 = sec_va + (cell.get("start") or 0)
+        _va1 = sec_va + (cell.get("end") or 0)
         title = (
-            f"{hex_addr(sec_va + (cell.get('start') or 0), 1)}.."
-            f"{hex_addr(sec_va + (cell.get('end') or 0), 1)} | {st_word}"
+            f"{f'0x{_va0:x}' if _va0 >= 0 else hex_addr(_va0, 1)}.."
+            f"{f'0x{_va1:x}' if _va1 >= 0 else hex_addr(_va1, 1)} | {st_word}"
         )
         if funcs:
             title += f" | {funcs[0]}"
         # The alt text IS the link's accessible name here, so it carries the
         # same address range the title does.  With state alone, thousands of
         # links announced as "none" with no way to tell them apart (WCAG 2.4.4).
-        escaped_title = _esc(title)
+        # A title with none of html.escape's five specials escapes to itself,
+        # so the common cell (an address range and a verdict word) takes no
+        # escape call; a title carrying one -- a function name with & or < --
+        # still takes _esc, so the spelling cannot drift.
+        escaped_title = title if _ESC_SPECIALS.search(title) is None else _esc(title)
 
         # A cell wider than the lattice cannot be one <td>. A colspan past
         # grid_columns adds columns the sizing row never declared, so the row

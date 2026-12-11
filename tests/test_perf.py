@@ -711,3 +711,107 @@ def test_potato_panel_source_cap_marks_only_a_truncated_file(tmp_path, monkeypat
     assert truncated is not None
     assert truncated.endswith("\n... (truncated)")
     assert truncated[:cap] == "a" * cap
+
+
+def test_potato_merge_takes_the_int_span_arm_without_the_helper():
+    """The merge walk must not call ``_cell_span`` for a plain-int span cell.
+
+    ``_merge_cells`` walks every cell of a 40k-cell section on a cold render,
+    and ``_cell_span`` paid a call, an isinstance and a min/max pair per cell
+    to spell a clamp the cell's int span almost always passes unchanged.
+    The int arm is the helper's floor/ceiling verbatim, and every other
+    spelling still resolves through the helper, so the merged rows are the
+    same rows element for element.
+
+    A WORK COUNTER, not a clock: the helper is counted on a section of
+    plain-int cells (zero calls) and on one hostile cell (one call), so the
+    probe is shown to see the walk before it is trusted to stay still.
+    """
+    calls: list[object] = []
+    real = _potato._cell_span
+
+    def counting(cell: object) -> int:
+        calls.append(cell)
+        return real(cell)  # type: ignore[arg-type]
+
+    plain = [{"start": i * 16, "end": (i + 1) * 16, "span": 1, "state": "none"} for i in range(400)]
+    hostile = [{"start": 0, "end": 16, "span": "3", "state": "exact", "functions": ["a"]}]
+    _potato._cell_span = counting  # type: ignore[method-assign]
+    try:
+        merged_plain = _potato._merge_cells([dict(c) for c in plain], 64)
+        assert not calls, f"int-span cells paid the helper {len(calls)}x in one merge walk"
+        merged_hostile = _potato._merge_cells([dict(c) for c in hostile], 64)
+        assert len(calls) == 1, f"hostile span never reached the helper ({len(calls)} calls)"
+    finally:
+        _potato._cell_span = real  # type: ignore[method-assign]
+    # Byte-for-byte against the helper spellings the fast arm replaces: the
+    # merged rows carry the helper's clamped spans, hostile or not.
+    assert [real(c) for c in hostile] == [1]
+    assert merged_plain == plain
+    # The merged row keeps the cell's own span spelling; the renderer
+    # re-resolves it through _cell_span, which is the clamp proven above.
+    assert merged_hostile[0]["span"] == "3"
+
+
+def test_potato_grid_titles_skip_hex_and_escape_calls_on_the_common_cell():
+    """A grid page must not call ``hex_addr``/``_esc`` for an ordinary title.
+
+    ``_coverage_map`` titles every cell of the page (~2k per render) with an
+    address range, a verdict word and usually no function name, and spelled
+    each range through two ``hex_addr`` calls and the whole title through
+    ``_esc``.  Width-1 hex of a non-negative address is the f-string itself,
+    and a title carrying none of ``html.escape``'s five specials escapes to
+    itself, so both arms are exact spellings of the calls they replace; a
+    negative address or a name carrying a special still takes the helper.
+
+    A WORK COUNTER, not a clock, with both arms forced: the common page
+    records zero calls, the hostile cell records both, and the hostile
+    title in the output is the escaped/masked spelling the helpers give.
+    """
+    hex_calls: list[object] = []
+    esc_calls: list[object] = []
+    real_hex = _potato.hex_addr
+    real_esc = _potato._esc
+
+    def counting_hex(address: int, width: int = 8) -> str:
+        hex_calls.append(address)
+        return real_hex(address, width)
+
+    def counting_esc(text: object) -> str:
+        esc_calls.append(text)
+        return real_esc(text)
+
+    common = [{"start": i * 16, "end": (i + 1) * 16, "span": 1, "state": "none"} for i in range(64)]
+    hostile = [
+        {
+            "start": -0x2000,
+            "end": -0x1FF0,
+            "span": 1,
+            "state": "exact",
+            "functions": ['a<b>&"x"'],
+        }
+    ]
+    _potato.hex_addr = counting_hex  # type: ignore[method-assign]
+    _potato._esc = counting_esc  # type: ignore[method-assign]
+    try:
+        built = _potato._coverage_map(common, {"va": 0x1000}, 40, set(), "", set(), "F", ".text", 0)
+        assert not hex_calls and not esc_calls, (
+            f"common cells paid {len(hex_calls)} hex_addr and {len(esc_calls)} _esc calls"
+        )
+        built_hostile = _potato._coverage_map(
+            hostile, {"va": 0x1000}, 40, set(), "", set(), "F", ".text", 0
+        )
+        assert len(hex_calls) == 2, (
+            f"negative addresses never reached hex_addr ({len(hex_calls)} calls)"
+        )
+        assert len(esc_calls) == 1, (
+            f"special-carrying title never reached _esc ({len(esc_calls)} calls)"
+        )
+    finally:
+        _potato.hex_addr = real_hex  # type: ignore[method-assign]
+        _potato._esc = real_esc  # type: ignore[method-assign]
+    title = built_hostile.pieces[0].escaped_title
+    assert title == "0x0..0x0 | EXACT | a&lt;b&gt;&amp;&quot;x&quot;", title
+    assert built.pieces[0].escaped_title.startswith("0x1000..0x1010 | UNDOCUMENTED"), built.pieces[
+        0
+    ].escaped_title
