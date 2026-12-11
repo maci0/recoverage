@@ -182,10 +182,14 @@ def _marker_after_requirement(requirement: str) -> str:
     return tail if separator else ""
 
 
-#: Tokenizes a marker tail into its name tokens, compiled once: this runs
-#: per requirement on the tree walk, and ``re.split`` with a string pattern
-#: re-compiles (cache lookup aside) on every call.
-_MARKER_TOKEN_SPLIT = re.compile(r"[^A-Za-z0-9_]+")
+#: Finds the token ``extra`` in a marker tail, compiled once: this runs per
+#: requirement on the tree walk.  A name-token boundary is a non-name
+#: character (or the string's end) on each side — the same split the token
+#: list read off — so the search answers the membership question directly
+#: instead of materializing every token of the tail to test one; a tail
+#: that never spells ``extra`` still exits on the cheaper substring test
+#: in the callers below.
+_MARKER_TOKEN_SPLIT = re.compile(r"(?<![A-Za-z0-9_])extra(?![A-Za-z0-9_])")
 
 
 def _is_extra_guarded(requirement: str) -> bool:
@@ -208,7 +212,7 @@ def _is_extra_guarded(requirement: str) -> bool:
     tail = _marker_after_requirement(requirement)
     if _EXTRA_MARKER not in tail:
         return False
-    return _EXTRA_MARKER in _MARKER_TOKEN_SPLIT.split(tail)
+    return _MARKER_TOKEN_SPLIT.search(tail) is not None
 
 
 def _walk(roots: list[str]) -> list[Distribution]:
@@ -259,7 +263,7 @@ def _walk(roots: list[str]) -> list[Distribution]:
             # test above already read the tail) for the emptiness answer
             # this arm needs when it promotes the name.
             tail = _marker_after_requirement(requirement)
-            if _EXTRA_MARKER in tail and _EXTRA_MARKER in _MARKER_TOKEN_SPLIT.split(tail):
+            if _EXTRA_MARKER in tail and _MARKER_TOKEN_SPLIT.search(tail) is not None:
                 continue
             dependency = requirement_name(requirement)
             if not dependency:
