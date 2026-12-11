@@ -435,8 +435,88 @@ def test_cell_index_for_va_matches_the_linear_reference_on_every_lane() -> None:
         )
     assert proc.returncode == 0, f"cellIndexForVa driver failed: {proc.stdout} {proc.stderr}"
     # The sweep ran the seeded cases as well as the named ones; a driver that
-    # silently compared nothing would pass on exit code alone.
-    assert proc.stdout.strip() != "", "cellIndexForVa driver printed no case count"
+    # silently compared nothing would pass on exit code alone. The count is
+    # checked exactly, not for non-emptiness: `cases=0` (or any shortened
+    # sweep) is a non-empty line and would have passed, letting the binary
+    # search keep its speed claim with no equivalence proof behind it. The
+    # named cases above are 22 and the seeded sweep pushes 500 more, so a
+    # driver that compared fewer -- a dropped loop, a truncated list --
+    # fails here rather than passing as a run that did no work.
+    assert proc.stdout.strip() == "cases=522", (
+        f"cellIndexForVa driver compared the wrong number of cases: {proc.stdout.strip()!r}"
+    )
+
+
+def test_cn_fast_path_matches_its_slow_path_on_every_lane() -> None:
+    """Run the shipped `cn` fast path against its own slow path, lane by lane.
+
+    The single-token fast path in `web/app/lib/cn.ts` skips `clsx` and
+    `twMerge` for a lone non-empty string with no whitespace. It claims to
+    return exactly what the slow path returns on that shape, and the claim
+    is load-bearing: a token carrying `\\r`, `\\f`, `\\v`, U+00A0 or any
+    other whitespace spelling must take the slow path, because `twMerge`
+    splits and merges there (`"p-3 p-4"` reads `"p-4"`, `"\\r"` reads
+    `""`). Nothing executed the fast path before this driver: the server
+    test holds the extended scale NAMES, and the source comments argue the
+    equivalence. A fast path whose whitespace gate drifted (space/tab/LF
+    only) would return `"p-3\\rp-4"` verbatim while every comment still
+    read as if it could not. This driver forces the slow path by appending
+    an empty trailing input (`cn(...case, "")` has two inputs, so the
+    `inputs.length === 1` gate cannot fire, and `clsx`/`twMerge` ignore
+    the empty string), and requires the shipped `cn` to agree with it on
+    single tokens, multi-token strings, objects, arrays and null spellings
+    -- the equivalence proof the speed-up owes, rerun by the suite rather
+    than made once by hand.
+    """
+    bun = shutil.which("bun")
+    if bun is None:
+        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+
+    web_app = Path(__file__).resolve().parent.parent / "web" / "app"
+    driver = (
+        "const { cn } = await import("
+        + json.dumps((web_app / "lib" / "cn.ts").resolve().as_uri())
+        + ");\n"
+        "const cases = [\n"
+        '  ["p-3"], ["p-3 p-4"], [""], ["\\r"], ["a\\rb"], ["a b"], ["  a  "],\n'
+        '  [{ "a": true, "b": false }], [["x", ["y"]]], [null], [undefined], [0], [false],\n'
+        '  ["p-3", "p-4"], ["text-chip", "text-red-500"], ["swatch"],\n'
+        '  ["a\\u00a0b"], ["a\\u2028b"],\n'
+        '  ["a\\fb"], ["a\\vb"], ["a\\tb"], ["a\\nb"], [["p-3 p-4"]],\n'
+        '  ["rounded-control", "rounded-chip"], ["leading-body", "leading-snug"],\n'
+        '  ["p-3 "], ["a/b"],\n'
+        "];\n"
+        "let failures = 0;\n"
+        "for (const c of cases) {\n"
+        "  const fast = cn(...c);\n"
+        '  const slow = cn(...c, "");\n'
+        "  if (fast !== slow) {\n"
+        "    console.error('FAIL', JSON.stringify(c),\n"
+        "      JSON.stringify(fast), JSON.stringify(slow));\n"
+        "    failures += 1;\n"
+        "  }\n"
+        "}\n"
+        "if (failures > 0) process.exit(1);\n"
+        "console.log('cases=' + cases.length);\n"
+    )
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "cn_lane_driver.mts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+    assert proc.returncode == 0, f"cn driver failed: {proc.stdout} {proc.stderr}"
+    # Exact count, for the same reason as the cellIndex driver above: a
+    # non-empty `cases=0` line would pass a check that only asks the driver
+    # to have printed something, letting the fast path keep its speed claim
+    # with no comparison behind it. The list above holds 27 cases.
+    assert proc.stdout.strip() == "cases=27", (
+        f"cn driver compared the wrong number of cases: {proc.stdout.strip()!r}"
+    )
 
 
 @pytest.mark.parametrize("enabled", [True, False])
