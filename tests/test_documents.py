@@ -850,6 +850,34 @@ def test_a_negative_section_size_makes_the_document_unreadable(
     assert f"declares a negative size ({size} bytes)" in why
 
 
+@pytest.mark.parametrize("field", ["unitBytes", "columns"])
+def test_a_negative_section_geometry_makes_the_document_unreadable(db: Path, field: str) -> None:
+    write_coverage(
+        db,
+        "BROKEN",
+        {".text": {"va": 0x1000, "size": 16, field: -1, "cells": [cell(0, 16, "exact")]}},
+    )
+
+    assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
+    [(name, target, why)] = documents.unreadable(db)
+    assert (name, target) == ("coverage-BROKEN.toml", "BROKEN")
+    assert f"declares a negative {field} (-1" in why
+
+
+@pytest.mark.parametrize("kind", ["function", "global"])
+def test_a_negative_row_size_makes_the_document_unreadable(db: Path, kind: str) -> None:
+    if kind == "function":
+        kwargs: dict[str, Any] = {"functions": [{"va": 0x1000, "name": "a", "size": -1}]}
+    else:
+        kwargs = {"globals_": [{"va": 0x2000, "name": "g", "size": -1}]}
+    write_coverage(db, "BROKEN", _sections(16), **kwargs)
+
+    assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
+    [(name, target, why)] = documents.unreadable(db)
+    assert (name, target) == ("coverage-BROKEN.toml", "BROKEN")
+    assert "declares a negative size (-1 bytes)" in why
+
+
 @pytest.mark.parametrize(
     "state",
     [

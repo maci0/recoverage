@@ -848,6 +848,21 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
             raise CoverageTomlError(
                 f"{path}: section {name!r} declares a negative size ({size} bytes)"
             )
+        # The same writer clamp covers the other non-negative geometry: 0 is
+        # "absent" for unitBytes/columns (the readers' defaults), and a
+        # negative spelling is corrupt-only.  Section VA and file offset are
+        # NOT here: a negative VA is a deliberate document value (ops adds it
+        # to cell offsets; `server.hex_addr` renders it), and a negative file
+        # offset already answers as a refused byte slice at the route.
+        if section.unit_bytes < 0:
+            raise CoverageTomlError(
+                f"{path}: section {name!r} declares a negative unitBytes "
+                f"({section.unit_bytes} bytes)"
+            )
+        if section.columns < 0:
+            raise CoverageTomlError(
+                f"{path}: section {name!r} declares a negative columns ({section.columns})"
+            )
         cells = section.cells
         # One validation pass, not two walks of the largest section: the
         # sortedness scan used to precede the validation scan over the
@@ -903,6 +918,20 @@ def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapsho
                     f"{path}: {kind} {label!r} shares VA {va} with another {kind} row"
                 )
             seen.add(va)
+    # Row sizes are non-negative too: the writer clamps them
+    # (`clamp_nonneg_int`), so a negative size is corrupt-only.  Rebrew's
+    # stats derivation clamps a function size before summing, which would
+    # otherwise hide the corruption behind a zero total while the served
+    # row still carried -48, and a global row's size is served verbatim.
+    # ``None`` (an unrecorded function size) stays exempt.
+    for kind, rows in (("function", snapshot.functions), ("global", snapshot.globals)):
+        for row in rows:
+            row_size = row.size
+            if row_size is not None and row_size < 0:
+                label = getattr(row, "name", "") or ""
+                raise CoverageTomlError(
+                    f"{path}: {kind} {label!r} declares a negative size ({row_size} bytes)"
+                )
     # verify_results is keyed by VA in ``server.verify_by_va`` (a dict
     # comprehension, last row wins) -- the same silent-overwrite the check
     # above refuses for functions/globals. A non-int ``va`` is skipped there
