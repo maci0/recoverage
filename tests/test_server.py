@@ -3733,18 +3733,29 @@ class TestGetDisassemblyNoNegativeCache:
         import recoverage.disasm as disasm
 
         before = disasm._DISASSEMBLY_GENERATION
+        started = threading.Event()
         bumped = threading.Event()
 
         def bump() -> None:
+            started.set()
             disasm.clear_disassembly_cache()
             bumped.set()
 
         with disasm._GENERATION_LOCK:
             thread = threading.Thread(target=bump)
             thread.start()
-            assert not bumped.wait(0.2)
+            # started rendezvous, not a timed wait: the bump thread sets
+            # started, then heads for the lock only clear_disassembly_cache
+            # takes, which this block holds, so bumped cannot be set and the
+            # counter cannot have moved yet however the scheduler interleaves
+            # it. The wait(0.2) this replaces proved only that the thread had
+            # not run within 0.2s -- a slow start read as blocked, so it
+            # passed on a thread that never contended at all.
+            assert started.wait(timeout=5)
+            assert not bumped.is_set()
             assert before == disasm._DISASSEMBLY_GENERATION
         thread.join(timeout=5)
+        assert not thread.is_alive(), "bump thread wedged"
         assert bumped.is_set()
         assert before + 1 == disasm._DISASSEMBLY_GENERATION
 
