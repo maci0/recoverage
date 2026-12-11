@@ -764,6 +764,14 @@ class _KeepAliveRequestHandler(_QuietTimeoutRequestHandler):
         return str(client[0]) if client else "unknown peer"
 
     def _serve_requests(self) -> None:
+        # The full per-connection deadline, taken once for the connection:
+        # ``configure_transport`` publishes it before the listener binds (and
+        # tests that patch the bound do so before the server starts), so
+        # every request on this connection reads the same value, and the
+        # locked pair read below -- ``_transport()`` -- becomes a single
+        # read per connection instead of one per request on a keep-alive
+        # loop that serves the shell, the bundle and every poll in turn.
+        request_timeout = _transport()[1]
         self.raw_requestline = self.rfile.readline(_MAX_REQUEST_LINE + 1)
         while self.raw_requestline:
             if len(self.raw_requestline) > _MAX_REQUEST_LINE:
@@ -776,7 +784,7 @@ class _KeepAliveRequestHandler(_QuietTimeoutRequestHandler):
                 return
             # The request is in flight now, so the full per-connection
             # deadline applies to its reads and writes again.
-            self.connection.settimeout(_transport()[1])
+            self.connection.settimeout(request_timeout)
             self._run_wsgi()
             if self.close_connection:
                 return
