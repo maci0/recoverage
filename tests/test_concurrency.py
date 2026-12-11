@@ -889,9 +889,12 @@ class TestCoverageSourceValidation:
         (root / "rebrew-project.toml").write_text("[project]\nname = x\n", encoding="utf-8")
         monkeypatch.setattr(_paths, "find_root", lambda: root)
         monkeypatch.setattr(_paths, "_VALIDATED", None)
-        import recoverage.config as _config
-
-        monkeypatch.setattr(_config, "snapshot_override", lambda: None)
+        # The portable memo keys on the raw environ string, so the live arm
+        # is reached by clearing both the variable and any cached entry,
+        # not by stubbing ``config.snapshot_override`` (which this path no
+        # longer consults on a hit).
+        monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
+        monkeypatch.setattr(_paths, "_CACHED_OVERRIDE", None)
         validations = 0
         lock = threading.Lock()
 

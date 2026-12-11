@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import os
 import threading
 lazy from collections.abc import Generator
 lazy from pathlib import Path
@@ -84,17 +85,30 @@ _CACHED_LOCK = threading.Lock()
 _CACHED_ROOT: tuple[str, Path, int, int, int, int] | None = None
 
 #: The resolved portable override for the raw value it was resolved from:
-#: ``(raw, resolved)``.  ``Path.resolve`` walks and stats every ancestor (and,
-#: on a path through a symlink, re-reads the link), and ``coverage_source``
-#: runs on every request thread, so a portable deployment paid that walk per
-#: request to resolve the one string the environment names.  The entry is
-#: replaced whole when the raw value differs, so a changed
-#: ``RECOVERAGE_SNAPSHOTS`` re-resolves exactly once and a symlink retargeted
-#: to a new directory under the same spelling is -- like the live root above,
-#: whose validity is its config stat -- not re-read per request.  Keyed on the
-#: raw string rather than on a stat: the override is a directory the operator
-#: names, and its contents are versioned by their own digests downstream.
-_CACHED_OVERRIDE: tuple[Path, Path] | None = None
+#: ``(raw, expanded, resolved)``.  ``Path.resolve`` walks and stats every
+#: ancestor (and, on a path through a symlink, re-reads the link), and
+#: ``coverage_source`` runs on every request thread, so a portable deployment
+#: paid that walk per request to resolve the one string the environment
+#: names.  The entry is replaced whole when the raw value differs, so a
+#: changed ``RECOVERAGE_SNAPSHOTS`` re-resolves exactly once and a symlink
+#: retargeted to a new directory under the same spelling is -- like the live
+#: root above, whose validity is its config stat -- not re-read per request.
+#: Keyed on the raw string rather than on a stat: the override is a directory
+#: the operator names, and its contents are versioned by their own digests
+#: downstream.
+#:
+#: The cache sits on the RAW environ string, read here rather than through
+#: ``config.snapshot_override()``: that reader builds a fresh ``Path`` and
+#: runs ``expanduser`` per call (~2.4 µs measured, against ~0.2 µs for the
+#: environ read), and ``coverage_source`` runs on every request thread, so
+#: the memo below still paid the expansion the resolve cache exists to skip.
+#: Only the comparison is against the raw string: on a miss the expansion,
+#: its refusals (empty value, ``~`` with no home) and the resolve all run
+#: through ``config.snapshot_override`` exactly as before, so this path and
+#: that reader name one answer and one error wording.  A monkeypatched
+#: ``snapshot_override`` is not the seam this memo reads, so a test that
+#: stubs it (rather than the environment) must clear this cache too.
+_CACHED_OVERRIDE: tuple[str, Path, Path] | None = None
 
 
 def coverage_source() -> Path:
@@ -107,16 +121,25 @@ def coverage_source() -> Path:
     named = current_project_override()
     if named is not None:
         return named
-    override = config.snapshot_override()
-    if override is not None:
+    # Keyed on the raw environ string, read directly: a hit skips both the
+    # ``Path`` + ``expanduser`` in ``config.snapshot_override`` and the
+    # ``resolve`` walk, which is the per-request cost this cache exists to
+    # avoid.  A miss runs that reader (and its refusals) unchanged.
+    raw_override = os.environ.get("RECOVERAGE_SNAPSHOTS")
+    if raw_override is not None:
         with _CACHED_LOCK:
             cached_override = _CACHED_OVERRIDE
-        if cached_override is not None and cached_override[0] == override:
-            return cached_override[1]
-        resolved = override.resolve()
-        with _CACHED_LOCK:
-            _CACHED_OVERRIDE = (override, resolved)
-        return resolved
+        if cached_override is not None and cached_override[0] == raw_override:
+            return cached_override[2]
+        expanded = config.snapshot_override()
+        if expanded is None:  # raw read raced an environ mutation
+            with _CACHED_LOCK:
+                _CACHED_OVERRIDE = None
+        else:
+            resolved = expanded.resolve()
+            with _CACHED_LOCK:
+                _CACHED_OVERRIDE = (raw_override, expanded, resolved)
+            return resolved
     cwd = str(Path.cwd())
     with _CACHED_LOCK:
         cached = _CACHED_ROOT

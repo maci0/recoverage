@@ -292,6 +292,13 @@ export const STATE_FILTERS = [
   { key: "size_mismatch", label: "SIZE_MISMATCH", title: "Compiled size differs from the original", swatch: "bg-cell-fail mark-hatch" },
 ] as const;
 
+/** Filter key → swatch, built once from ``STATE_FILTERS`` above. The lookup
+ * was a linear ``find`` over the nine rows per call; a map makes it one
+ * probe, the same shape ``STATE_SLOTS`` uses for cell states. */
+const FILTER_SWATCHES: ReadonlyMap<string, string> = new Map<string, string>(
+  STATE_FILTERS.map((entry) => [entry.key, entry.swatch]),
+);
+
 export function swatchForFilter(key: string): string {
-  return STATE_FILTERS.find((entry) => entry.key === key)?.swatch ?? "bg-cell-unlit";
+  return FILTER_SWATCHES.get(key) ?? "bg-cell-unlit";
 }
