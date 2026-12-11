@@ -226,6 +226,26 @@ class TestWaitEventFiniteBounds:
         preset.set()
         assert clock.wait_event(preset, 10**400, quantum=0.01) is True  # type: ignore[arg-type]
 
+    def test_a_huge_int_bound_does_not_raise(self) -> None:
+        """A 10**400 quantum/deadline and a Decimal NaN bound do not raise.
+
+        ``float()``/``math.isfinite`` raise ``OverflowError`` on an int
+        too large to convert, and a Decimal NaN raises on comparison, so
+        the bound the finite-bounds guard exists to give a wait raised
+        instead.  A huge negative deadline is expired; a huge positive
+        one answers the event's own state, and a bad quantum still
+        wakes on a set event.
+        """
+        import threading
+        from decimal import Decimal
+
+        unset = threading.Event()
+        assert clock.wait_event(unset, -(10**400), quantum=0.01) is False
+        event = threading.Event()
+        event.set()
+        assert clock.wait_event(event, 10**400, quantum=10**400) is True
+        assert clock.wait_event(event, Decimal("NaN"), quantum=Decimal("NaN")) is True
+
 
 class TestSleepAndTimerFiniteBounds:
     """``sleep``/``Timer`` refuse no park differently: a bad interval parks 0.
@@ -243,6 +263,21 @@ class TestSleepAndTimerFiniteBounds:
     def test_sleep_refuses_no_park(self, seconds: Any) -> None:
         started = time.monotonic()
         clock.sleep(seconds)  # type: ignore[arg-type]
+        assert time.monotonic() - started < 5.0
+
+    def test_sleep_refuses_an_unrepresentable_park(self) -> None:
+        """10**400 and Decimal NaN raised out of isfinite/the comparison.
+
+        math.isfinite(10**400) raises OverflowError (too large to convert
+        to float) and Decimal("NaN") > 0 raises decimal.InvalidOperation;
+        both are the expired-remaining shape sleep collapses, so neither
+        parks nor raises.
+        """
+        from decimal import Decimal
+
+        started = time.monotonic()
+        clock.sleep(10**400)  # type: ignore[arg-type]
+        clock.sleep(Decimal("NaN"))  # type: ignore[arg-type]
         assert time.monotonic() - started < 5.0
 
     def test_sleep_parks_for_a_finite_interval(self) -> None:

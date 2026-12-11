@@ -1084,6 +1084,38 @@ class TestCheckCommand:
         assert verdict.human == "coverage 29.00% >= 29.00%"
         assert verdict.document()["coverage_pct"] == 29.0
 
+    def test_a_finer_threshold_quotes_both_figures_at_its_precision(self) -> None:
+        """A 57.579% gate met exactly must not read ``57.57% >= 57.58%``.
+
+        ``%.2f`` rounded the threshold up to 57.58 beside the floored
+        57.57 the section meets, and rounded 57.565 down to the 57.56 a
+        missing section quotes — either verdict read as its own
+        negation.  A threshold finer than 2dp quotes its exact decimal
+        and the coverage figure widens to the same places, floored.
+        """
+        from recoverage.reporting import gate
+
+        def verdict(covered: int, threshold: float) -> Any:
+            stats = [
+                (
+                    "t",
+                    {
+                        "sections": {
+                            ".text": {
+                                "covered_bytes": covered,
+                                "total_bytes": 100_000,
+                            }
+                        }
+                    },
+                )
+            ]
+            [result] = gate(stats, min_coverage=threshold).verdicts
+            return result
+
+        assert verdict(57_579, 57.579).human == "coverage 57.579% >= 57.579%"
+        assert verdict(57_564, 57.565).human == "coverage 57.564% < 57.565%"
+        assert verdict(57_565, 57.567).human == "coverage 57.565% < 57.567%"
+
     @pytest.mark.parametrize(
         "covered",
         [float("inf"), float("nan"), "50", True, 50.9, -5],

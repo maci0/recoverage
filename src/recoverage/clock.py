@@ -84,7 +84,7 @@ def sleep(seconds: float) -> None:
     """
     try:
         park = float(seconds)
-    except TypeError, ValueError, OverflowError:
+    except TypeError, ValueError, OverflowError, ArithmeticError:
         return
     if not park > 0.0 or not math.isfinite(park):
         return
@@ -140,7 +140,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     """
     try:
         quantum = float(quantum)
-    except OverflowError, TypeError, ValueError:
+    except OverflowError, TypeError, ValueError, ArithmeticError:
         quantum = float("nan")
     # No governing slice: wait on the event itself, parking with
     # no timeout rather than polling in zero-length slices.  The
@@ -150,7 +150,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         return True
     try:
         have_deadline = math.isfinite(float(deadline))
-    except TypeError, ValueError, OverflowError:
+    except TypeError, ValueError, OverflowError, ArithmeticError:
         have_deadline = False
     if not have_deadline:
         return event.is_set()

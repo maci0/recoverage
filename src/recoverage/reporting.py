@@ -179,6 +179,51 @@ def coverage_pct(covered: int, total: int) -> float:
         return float(10**6)
 
 
+def _floored_pct(value: Any, decimals: int) -> float:
+    """*value* floored to *decimals* places, or 0.0 when it is not a number.
+
+    Floors the exact rational the value's shortest repr names, not the
+    binary float product: a similarity fraction is scaled by its caller
+    (``0.29 * 100`` is 28.999999999999996 in binary) and ``floor_pct``
+    reading that repr floored 29.0 to 28.9 on this side while the SPA,
+    whose ``percent1`` adds a 1e-9 slack before flooring, showed 29.0%.
+    The slack here is the same 1e-9 in scaled units, in rationals, so
+    both surfaces floor the same figure the same way.  Ints, Decimals and
+    Fractions are already exact and take the same floor.  A negative or
+    non-finite value floors to 0.0, and a result past float range
+    saturates at ``floor_pct``'s ``10**6``.
+    """
+    try:
+        if type(value) is bool or value is None:
+            return 0.0
+        if type(value) is int:
+            return floor_pct(value, 100, decimals)
+        if type(value) is float:
+            if not math.isfinite(value) or value <= 0:
+                return 0.0
+            exact = Fraction(repr(value))
+        elif isinstance(value, Decimal):
+            if not value.is_finite() or value <= 0:
+                return 0.0
+            exact = Fraction(value)
+        elif isinstance(value, Fraction):
+            if value <= 0:
+                return 0.0
+            exact = value
+        else:
+            return floor_pct(value, 100, decimals)
+        scale = 10**decimals
+        units = (exact * scale + Fraction(1, 10**9)).numerator // (
+            exact * scale + Fraction(1, 10**9)
+        ).denominator
+        try:
+            return float(units) / scale
+        except OverflowError:
+            return float(10**6)
+    except TypeError, ValueError, OverflowError:
+        return 0.0
+
+
 def pct_1dp(value: float) -> float:
     """*value* (a :func:`coverage_pct` figure) at 1dp, floored like it was.
 
@@ -197,10 +242,7 @@ def pct_1dp(value: float) -> float:
     number (a hostile stats dict handed straight to this module) floors to
     0.0 instead of raising out of ``floor_pct``'s float conversion.
     """
-    try:
-        return floor_pct(value, 100, 1)
-    except TypeError, ValueError, OverflowError:
-        return 0.0
+    return _floored_pct(value, 1)
 
 
 def _floor2(value: Any) -> float:
@@ -212,10 +254,7 @@ def _floor2(value: Any) -> float:
     as no coverage.  Formatting the floored result with ``%.2f`` cannot
     round back up: the value it formats is already at 2dp.
     """
-    try:
-        return floor_pct(value, 100, 2)
-    except TypeError, ValueError, OverflowError:
-        return 0.0
+    return _floored_pct(value, 2)
 
 
 def _byte_count(value: Any) -> int | None:
@@ -461,6 +500,52 @@ def _threshold_rational(min_coverage: Any) -> Fraction | None:
     return None
 
 
+def _threshold_text(threshold: Fraction) -> tuple[str, int | None]:
+    """*threshold* spelled for a verdict line, and the places it needs.
+
+    Exact at 2dp, the familiar two-place spelling; finer places quote the
+    exact decimal instead of a ``%.2f`` rounding that could name a figure
+    on the other side of the shown coverage, and report how many places
+    that spelling used so the coverage figure can be quoted to the same
+    precision (see ``section_verdict``).  Past twenty places (a subnormal
+    float's exact decimal) the 2dp spelling stands in, since no typed
+    threshold carries more.
+    """
+    scaled = threshold * 100
+    if scaled.denominator == 1:
+        cents = scaled.numerator
+        sign = "-" if cents < 0 else ""
+        cents = abs(cents)
+        return f"{sign}{cents // 100}.{cents % 100:02d}", 2
+    sign = "-" if threshold < 0 else ""
+    numerator = abs(threshold.numerator)
+    denominator = threshold.denominator
+    places = 0
+    while (10**places) % denominator != 0:
+        places += 1
+        if places > 20:
+            # Finer than any typed threshold (a subnormal float's exact
+            # decimal runs to 324 places): the 2dp spelling is the honest
+            # precision left, and a verdict at that distance decides on
+            # figures indistinguishable at the precision anyone quotes.
+            cents = (threshold * 100).numerator // (threshold * 100).denominator
+            sign = "-" if cents < 0 else ""
+            cents = abs(cents)
+            return f"{sign}{cents // 100}.{cents % 100:02d}", 2
+    digits = str(numerator * (10**places // denominator)).rjust(places + 1, "0")
+    whole, fraction = digits[:-places], digits[-places:].rstrip("0")
+    if not fraction:
+        return f"{sign}{whole}.00", 2
+    return f"{sign}{whole}.{fraction}", len(fraction)
+
+
+def _floored_at(covered: int, total: int, places: int) -> str:
+    """*covered* of *total* as a percent floored to *places*, in integers."""
+    units = covered * 100 * 10**places // total
+    digits = str(units).rjust(places + 1, "0")
+    return f"{digits[:-places]}.{digits[-places:]}"
+
+
 def _meets_threshold(covered: int, total: int, threshold: Fraction | None) -> bool:
     """True when *covered* of *total* meets *threshold* percent, exactly.
 
@@ -516,7 +601,7 @@ def section_verdict(
     total: int,
     _threshold: Fraction | None = None,
     _threshold_ready: bool = False,
-    _threshold_text: str | None = None,
+    _threshold_spelling: str | None = None,
 ) -> Verdict:
     """Classify one section against the gate.
 
@@ -570,42 +655,58 @@ def section_verdict(
         meets = _meets_threshold(covered, total, _threshold)
     else:
         meets = _coverage_meets(covered, total, min_coverage)
-    # The quoted threshold is the threshold as given, formatted to 2dp —
-    # never floored like the coverage figure: flooring 57.567 to the
-    # 57.56 the line would print still leaves the decision exact, but a
-    # FAIL whose true ratio is 57.565 would then read "57.56% < 57.56%",
-    # the same contradiction the floored figure exists to prevent on the
-    # other side.  ``%.2f`` rounds the threshold the way it always did;
-    # what must not round is the figure compared against it.  A threshold
-    # with no rational spelling (NaN/inf/text) quotes as its own text so
-    # the line still names what was compared instead of posing as 0.00%.
-    # A threshold past the float range (an int of 10**400) cannot be
-    # formatted through float either — that conversion overflowed the
-    # whole verdict — so it too quotes as given, digit for digit.
-    if _threshold_text is not None:
-        threshold_text = _threshold_text
-    else:
-        threshold = _threshold if _threshold_ready else _threshold_rational(min_coverage)
-        try:
-            threshold_text = (
-                f"{float(threshold):.2f}" if threshold is not None else str(min_coverage)
+    # The quoted threshold is the threshold as given — never floored like
+    # the coverage figure, and never rounded to 2dp either: ``%.2f`` on
+    # 57.579 prints 57.58 beside a floored 57.57 the section meets, and on
+    # 57.565 prints 57.56 beside a floored 57.56 it misses, so either
+    # verdict read as its own negation.  A threshold exact at 2dp keeps
+    # the ``50.00`` spelling beside the 2dp coverage figure; one carrying
+    # more places quotes its exact decimal (a float/Decimal/int
+    # threshold's rational always has a finite decimal expansion) and the
+    # coverage figure widens to the same places, floored — at 2dp the
+    # floored figure sits below any finer threshold it meets, which is
+    # the same contradiction with the sides swapped.  A threshold with
+    # no rational spelling (NaN/inf/text) quotes as its own text so the
+    # line still names what was compared instead of posing as 0.00%, and
+    # one past float range (an int of 10**400) quotes digit for digit
+    # the same way.  A caller that hoists the threshold spelling for the
+    # whole run (``gate``) passes it in; the coverage figure still widens
+    # beside a finer-than-2dp threshold.
+    threshold = _threshold if _threshold_ready else _threshold_rational(min_coverage)
+    if _threshold_spelling is not None:
+        threshold_text = _threshold_spelling
+        if threshold is not None:
+            _, places = _threshold_text(threshold)
+            shown_text = (
+                _floored_at(covered, total, places)
+                if places is not None and places > 2
+                else f"{shown:.2f}"
             )
-        except OverflowError:
-            threshold_text = str(min_coverage)
+        else:
+            shown_text = f"{shown:.2f}"
+    elif threshold is None:
+        threshold_text, shown_text = str(min_coverage), f"{shown:.2f}"
+    else:
+        threshold_text, places = _threshold_text(threshold)
+        shown_text = (
+            _floored_at(covered, total, places)
+            if places is not None and places > 2
+            else f"{shown:.2f}"
+        )
     if not meets:
         return Verdict(
             target,
             section,
             "FAIL",
             {"coverage_pct": shown},
-            f"coverage {shown:.2f}% < {threshold_text}%",
+            f"coverage {shown_text}% < {threshold_text}%",
         )
     return Verdict(
         target,
         section,
         "PASS",
         {"coverage_pct": shown},
-        f"coverage {shown:.2f}% >= {threshold_text}%",
+        f"coverage {shown_text}% >= {threshold_text}%",
     )
 
 
@@ -631,13 +732,10 @@ def gate(
     skipped: list[str] = []
     # One threshold rational for the whole run: _coverage_meets used to
     # rebuild it (Fraction(repr(...))) once per section.  Its quoted
-    # spelling is hoisted with it for the same reason: `float(threshold)`
-    # plus a `%.2f` format per section answered the same text every time.
+    # spelling is hoisted with it for the same reason: the exact-decimal
+    # spelling per section answered the same text every time.
     threshold = _threshold_rational(min_coverage)
-    try:
-        threshold_text = f"{float(threshold):.2f}" if threshold is not None else str(min_coverage)
-    except OverflowError:
-        threshold_text = str(min_coverage)
+    threshold_text = _threshold_text(threshold)[0] if threshold is not None else str(min_coverage)
     for target, data in stats:
         sections = data["sections"]
         if section:
@@ -704,7 +802,7 @@ def gate(
                 total=total_bytes,
                 _threshold=threshold,
                 _threshold_ready=True,
-                _threshold_text=threshold_text,
+                _threshold_spelling=threshold_text,
             )
             if verdict.status == "FAIL":
                 failed = True

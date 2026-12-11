@@ -2057,6 +2057,12 @@ def test_similarity_near_complete_does_not_render_as_100(
     ("value", "expected"),
     [
         (0.873, "87.3%"),
+        # ``0.29 * 100`` undershoots in binary float (28.999999999999996);
+        # flooring that product read 29.0 as 28.9 while the SPA showed
+        # 29.0% for the same stored fraction.
+        (0.29, "29.0%"),
+        (0.58, "58.0%"),
+        (0.57, "57.0%"),
         (0.9999, "99.9%"),
         (0.99999, "99.9%"),
         (1.0, "100.0%"),
