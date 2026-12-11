@@ -6716,16 +6716,23 @@ class TestSpaLocaleFormatting:
         against a restatement of it. Regenerate with
         `tools/gen_full_fold.py --write` after a Unicode version bump.
         """
-        expected = {
-            chr(codepoint): chr(codepoint).casefold()
-            for codepoint in range(0x110000)
-            if not 0xD800 <= codepoint <= 0xDFFF
+        #: One ``chr`` per code point, read once into ``char``: the
+        #: comprehension spelled it four times per point over the whole
+        #: scalar range (measured 0.64 s against 0.43 s best-of-3, same 183
+        #: expected rows on the development machine; the invariant kept is
+        #: one materialisation per code point, not that ratio).
+        expected: dict[str, str] = {}
+        for codepoint in range(0x110000):
+            if 0xD800 <= codepoint <= 0xDFFF:
+                continue
+            char = chr(codepoint)
             # A code point `toLowerCase` rewrites is already rewritten by the
             # time `foldForSearch` reaches its replace pass, so it can never be
             # the character that matches and is not the table's business.
-            and chr(codepoint).lower() == chr(codepoint)
-            and chr(codepoint).casefold() != chr(codepoint)
-        }
+            if char.lower() == char:
+                folded = char.casefold()
+                if folded != char:
+                    expected[char] = folded
         assert expected, "str.casefold diverged nowhere, so this asserts nothing"
 
         shipped = dict(_full_fold_pairs())

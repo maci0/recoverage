@@ -665,14 +665,17 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
         try:
             slot_count = 0
             junk = False
-            for entry in root.iterdir():
-                name = entry.name
-                if name.endswith(_SLOT_SUFFIX):
-                    slot_count += 1
-                    if len(name) != _SLOT_HEX_CHARS + len(_SLOT_SUFFIX):
+            # ``scandir`` names only, like ``_prune``: ``iterdir`` builds a
+            # ``Path`` per entry for a listing this arm never stats.
+            with os.scandir(root) as scan:
+                for entry in scan:
+                    name = entry.name
+                    if name.endswith(_SLOT_SUFFIX):
+                        slot_count += 1
+                        if len(name) != _SLOT_HEX_CHARS + len(_SLOT_SUFFIX):
+                            junk = True
+                    elif name.endswith(_TMP_SUFFIX):
                         junk = True
-                elif name.endswith(_TMP_SUFFIX):
-                    junk = True
         except OSError:
             junk = True
         if junk or slot_count > _CACHE_MAX_SLOTS:
