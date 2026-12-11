@@ -71,6 +71,13 @@ def main(argv: list[str]) -> int:
     if not declared:
         print("no --asset was given, so there is nothing the wheel has to carry", file=sys.stderr)
         return 2
+    if len(args.asset) != len(declared):
+        print(
+            "a --asset flag repeats a name, so the declared list does not name "
+            "what BUNDLE_ASSETS holds; pass each asset once",
+            file=sys.stderr,
+        )
+        return 2
     wheels = sorted(args.root.glob("*.whl")) if args.root.is_dir() else []
     if not wheels:
         print(f"no wheel (*.whl) under {args.root}", file=sys.stderr)

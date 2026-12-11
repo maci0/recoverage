@@ -100,15 +100,16 @@ def test_data_memo_skips_rebuild():
     # shown to move once before it is trusted to stay still.
     _api._build_data_raw = counting  # type: ignore[method-assign]
     try:
-        s, _, _b = wsgi_get("/api/targets/FAKEDLL/data")
+        s, _, b = wsgi_get("/api/targets/FAKEDLL/data")
         assert s.startswith("200"), s
         assert calls == 1, f"the probe never saw a cold build ({calls} calls)"
         calls = 0
-        s2, _, _ = wsgi_get("/api/targets/FAKEDLL/data")
+        s2, _, b2 = wsgi_get("/api/targets/FAKEDLL/data")
     finally:
         _api._build_data_raw = orig
     assert s2.startswith("200"), s2
     assert calls == 0, f"memo miss: rebuilt {calls}x"
+    assert b2 == b, "a warm /data hit must serve the cold payload byte for byte"
 
 
 #: A total no real filter produces, so a served `total` of it can only have
@@ -190,33 +191,49 @@ def test_potato_grid_build_resolves_library_keys_once():
 
 
 def test_potato_grid_memo_skips_decode():
-    # Count the merge, not only the projection.  ``_load_grid_cells`` builds
-    # the cell objects AND merges them into grid rows, and the memo caches
-    # the pair; counting ``_cell_json`` alone passes a render that served
-    # cached cells and re-merged the whole section on every request — half
-    # the work the memo exists to skip, invisible to the old probe.
+    # Count BOTH halves of the derived pair, not one.  ``_load_grid_cells``
+    # projects every cell through ``_cell_json`` and then merges the result
+    # into grid rows; the memo caches the pair.  Counting ``_merge_cells``
+    # alone passes a render that re-decodes the whole section and then
+    # serves cached rows, or one hoisting the projection above the cache
+    # check -- half the work the memo exists to skip, invisible to a
+    # merge-only probe.  ``_cell_json`` is ``server``'s, imported into
+    # ``potato``, so patch the name the render path resolves.
     _potato._GRID_CACHE.clear()
-    calls = 0
-    orig = _potato._merge_cells
+    merge_calls = 0
+    proj_calls = 0
+    orig_merge = _potato._merge_cells
+    orig_proj = _potato._cell_json
 
-    def counting(*a, **k):
-        nonlocal calls
-        calls += 1
-        return orig(*a, **k)
+    def counting_merge(*a, **k):
+        nonlocal merge_calls
+        merge_calls += 1
+        return orig_merge(*a, **k)
 
-    _potato._merge_cells = counting  # type: ignore[method-assign]
+    def counting_proj(*a, **k):
+        nonlocal proj_calls
+        proj_calls += 1
+        return orig_proj(*a, **k)
+
+    _potato._merge_cells = counting_merge  # type: ignore[method-assign]
+    _potato._cell_json = counting_proj  # type: ignore[method-assign]
     try:
         s, h, b = wsgi_get("/potato?target=FAKEDLL&section=.text")
         assert s.startswith("200"), s
-        assert calls > 0, "the probe never saw a cold build, so it cannot see a warm one"
+        assert merge_calls > 0 and proj_calls > 0, (
+            "the probe never saw a cold build, so it cannot see a warm one"
+        )
         body1 = decode_body(b, h)
-        calls = 0
+        merge_calls = 0
+        proj_calls = 0
         s2, h2, b2 = wsgi_get("/potato?target=FAKEDLL&section=.text")
     finally:
-        _potato._merge_cells = orig
+        _potato._merge_cells = orig_merge
+        _potato._cell_json = orig_proj
     assert s2.startswith("200"), s2
     assert decode_body(b2, h2) == body1
-    assert calls == 0, f"grid memo miss: cells re-merged {calls}x"
+    assert merge_calls == 0, f"grid memo miss: cells re-merged {merge_calls}x"
+    assert proj_calls == 0, f"grid memo miss: cells re-decoded {proj_calls}x on a hit"
 
 
 def test_potato_section_data_memo_skips_the_cell_walk():
@@ -235,29 +252,49 @@ def test_potato_section_data_memo_skips_the_cell_walk():
     # metadata memo and re-walked the sections would read zero here on the
     # old probe and pass.  It is potato's own imported name, so patching it
     # patches the render path.
+    # Count the whole cold build, not only the summary walk.  A warm render
+    # must skip ``load_metadata`` (the ``_summary`` rebuild) as well as each
+    # ``_section_summary``: counting the walk alone passes a render that
+    # hoisted ``load_metadata`` above the cache check and rebuilt the
+    # metadata blob on every hit while the summaries still read zero.
+    # Both are ``server`` names imported into ``potato``, so patching the
+    # names the render path resolves is patching the render path.
     _potato._SECTION_DATA_CACHE.clear()
-    calls = 0
-    orig = _potato._section_summary
+    summary_calls = 0
+    meta_calls = 0
+    orig_summary = _potato._section_summary
+    orig_meta = _potato.load_metadata
 
-    def counting(*a, **k):
-        nonlocal calls
-        calls += 1
-        return orig(*a, **k)
+    def counting_summary(*a, **k):
+        nonlocal summary_calls
+        summary_calls += 1
+        return orig_summary(*a, **k)
 
-    _potato._section_summary = counting  # type: ignore[method-assign]
+    def counting_meta(*a, **k):
+        nonlocal meta_calls
+        meta_calls += 1
+        return orig_meta(*a, **k)
+
+    _potato._section_summary = counting_summary  # type: ignore[method-assign]
+    _potato.load_metadata = counting_meta  # type: ignore[method-assign]
     try:
         s, h, b = wsgi_get("/potato?target=FAKEDLL&section=.text")
         assert s.startswith("200"), s
-        assert calls > 0, "the probe never saw a cold build, so it cannot see a warm one"
+        assert summary_calls > 0 and meta_calls > 0, (
+            "the probe never saw a cold build, so it cannot see a warm one"
+        )
         body1 = decode_body(b, h)
-        calls = 0
+        summary_calls = 0
+        meta_calls = 0
         s2, h2, b2 = wsgi_get("/potato?target=FAKEDLL&section=.text")
     finally:
-        _potato._section_summary = orig
+        _potato._section_summary = orig_summary
+        _potato.load_metadata = orig_meta
         _potato._SECTION_DATA_CACHE.clear()
     assert s2.startswith("200"), s2
     assert decode_body(b2, h2) == body1
-    assert calls == 0, f"section-data memo miss: section summaries rebuilt {calls}x"
+    assert summary_calls == 0, f"section-data memo miss: summaries rebuilt {summary_calls}x"
+    assert meta_calls == 0, f"section-data memo miss: metadata rebuilt {meta_calls}x"
 
 
 def test_resolve_targets_memo_skips_the_coverage_reader():
