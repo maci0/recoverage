@@ -3,6 +3,7 @@ import math
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -11,6 +12,24 @@ import pytest
 
 BASE_URL = os.environ.get("BASE_URL", "http://localhost:8787")
 
+
+def _skip_or_fail(message: str) -> None:
+    """Skip in a probe, fail in a verdict.
+
+    Naming this file (`make test-browser`, `pytest tests/test_playwright.py`)
+    is the run whose exit code gates merges: a module-level skip there
+    reports exit 0 ("1 skipped") when the browser or the server it was
+    pointed at never ran, so a missing setup passes the gate that exists to
+    catch it. A whole-suite collection keeps the skip, which is what lets a
+    clean clone collect without the playwright extra.
+    """
+    if os.environ.get("RECOVERAGE_REQUIRE_PLAYWRIGHT") == "1" or any(
+        "test_playwright" in arg for arg in sys.argv[1:]
+    ):
+        raise RuntimeError(message)
+    pytest.skip(message, allow_module_level=True)
+
+
 # The playwright extra is not in the dev extra `make setup` installs, so a
 # clean clone reaches this file with no playwright at all. A bare import would
 # turn that into a ModuleNotFoundError traceback, which names the missing
@@ -18,10 +37,9 @@ BASE_URL = os.environ.get("BASE_URL", "http://localhost:8787")
 try:
     from playwright.sync_api import expect, sync_playwright
 except ModuleNotFoundError:
-    pytest.skip(
+    _skip_or_fail(
         "playwright is not installed — run 'uv sync --extra playwright'"
-        " (or 'make test-browser', which also installs chromium)",
-        allow_module_level=True,
+        " (or 'make test-browser', which also installs chromium)"
     )
 
 # Skip cleanly (not error) when the pinned playwright browser is not
@@ -34,10 +52,7 @@ try:
 except Exception:
     _HAS_BROWSER = False
 if not _HAS_BROWSER:
-    pytest.skip(
-        "playwright browser not installed — run 'uv run playwright install chromium'",
-        allow_module_level=True,
-    )
+    _skip_or_fail("playwright browser not installed — run 'uv run playwright install chromium'")
 
 # The tests also need a live server at BASE_URL; skip (not fail) when it
 # is not running — e.g. CI that builds but does not launch the dashboard.
@@ -46,11 +61,10 @@ try:
 
     urllib.request.urlopen(f"{BASE_URL}/api/health", timeout=2).close()
 except Exception:
-    pytest.skip(
+    _skip_or_fail(
         f"no recoverage server at {BASE_URL} — start one with "
         f"'uv run --frozen --extra dev recoverage serve --port {urlsplit(BASE_URL).port or 8000}'"
-        f" (serve defaults to 8001, BASE_URL to {BASE_URL}), or point BASE_URL at it",
-        allow_module_level=True,
+        f" (serve defaults to 8001, BASE_URL to {BASE_URL}), or point BASE_URL at it"
     )
 
 

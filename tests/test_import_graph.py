@@ -165,6 +165,20 @@ def _in_package_imports(path: Path) -> set[str]:
                 head = alias.name.split(".")
                 if len(head) >= 2 and head[0] == _PACKAGE:
                     found.add(head[1])
+                elif alias.name == _PACKAGE:
+                    # `import recoverage` alone names no submodule, but
+                    # `recoverage.potato._render` in a sibling route module
+                    # does, so the bare spelling must not pass every level
+                    # and sibling check while reaching the same edge.
+                    bound = alias.asname or _PACKAGE
+                    for sub in ast.walk(tree):
+                        if (
+                            isinstance(sub, ast.Attribute)
+                            and isinstance(sub.value, ast.Name)
+                            and sub.value.id == bound
+                            and sub.attr in _LEVELS
+                        ):
+                            found.add(sub.attr)
     if path.stem == "__init__":
         # The package's own lazy re-exports (RecoError, app) are not static
         # edges; see _LAZY_PACKAGE_EXPORTS.
@@ -229,6 +243,29 @@ def test_a_relative_import_is_seen_as_an_edge(tmp_path: Path) -> None:
         encoding="utf-8",
     )
     assert _in_package_imports(probe) == {"server", "potato"}
+
+
+@pytest.mark.parametrize(
+    "source,expected",
+    [
+        ("import recoverage\nx = recoverage.potato._render\n", {"potato"}),
+        ("import recoverage as rc\nx = rc.potato._render\n", {"potato"}),
+        ("import recoverage\nx = recoverage.server.y\n", {"server"}),
+    ],
+)
+def test_a_bare_package_import_is_seen_as_an_edge(
+    tmp_path: Path, source: str, expected: set[str]
+) -> None:
+    """`import recoverage` reaches a submodule only through attribute use.
+
+    The level and sibling checks judge edges, so a bare-package spelling that
+    records none passes while importing exactly what they refuse: a route
+    module reaching ``recoverage.potato`` by attribute is the same sibling
+    edge as ``from recoverage import potato``.
+    """
+    probe = tmp_path / "api.py"
+    probe.write_text(source, encoding="utf-8")
+    assert _in_package_imports(probe) == expected
 
 
 def test_every_module_declares_its_level() -> None:
