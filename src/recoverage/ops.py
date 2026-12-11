@@ -536,10 +536,10 @@ def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
 #:so the map an attacker names through project_dir cannot grow without
 #:bound; the stat is re-taken on every lookup, so a stale entry is
 #:unreachable whatever the eviction policy.
-_FILE_HASHES: dict[tuple[int, int, int, int], str] = {}
+_FILE_HASHES: dict[tuple[int, int, int, int, int], str] = {}
 _FILE_HASH_LOCK = threading.Lock()
 _FILE_HASH_MAX = 64
-_StatStamp = tuple[int, int, int, int]
+_StatStamp = tuple[int, int, int, int, int]
 
 
 def _file_sha256(path: Path) -> str:
@@ -547,8 +547,15 @@ def _file_sha256(path: Path) -> str:
         st = path.stat()
     except OSError:
         st = None
+    # ``st_dev`` belongs in the stamp beside ``st_ino``: inode numbers are
+    # unique only within one filesystem, so two binaries on different
+    # mounts with the same inode, size and timestamps would otherwise
+    # collide here and serve one binary's digest for the other -- the
+    # memo would pass a wrong-target verdict the hash exists to refuse.
     stamp: _StatStamp | None = (
-        (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns) if st is not None else None
+        (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns, st.st_dev)
+        if st is not None
+        else None
     )
     if stamp is not None:
         with _FILE_HASH_LOCK:
@@ -576,6 +583,7 @@ def _file_sha256(path: Path) -> str:
                 now.st_size,
                 now.st_ino,
                 now.st_ctime_ns,
+                now.st_dev,
             )
             == stamp
         ):
