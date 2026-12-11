@@ -10024,6 +10024,27 @@ class TestPruneDoesNotDeleteARefreshedSlot:
         assert slot_b.exists()
 
 
+class TestPruneToleratesAClockNoFloatCanHold:
+    """``math.isfinite`` raises before it can answer on a huge clock.
+
+    ``10**400`` overflows a float (OverflowError) and a string clock is a
+    TypeError; guarding only the ``divmod`` left both escaping the sweep
+    whose contract is best-effort deletion.  A non-finite or unrepresentable
+    wall clock must skip the prune, not abort the write that triggered it.
+    """
+
+    def test_a_clock_past_float_range_skips_the_sweep(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from recoverage import documents
+
+        root = tmp_path / "cache"
+        root.mkdir()
+        for bad in (10**400, "now", None, float("nan"), float("inf")):
+            monkeypatch.setattr(documents.clock, "wall_time", lambda bad=bad: bad)
+            documents._prune(root)  # must not raise
+
+
 class TestMethodProbeTracksLateRoutes:
     """The 405 probe must see routes registered after webapp imported.
 

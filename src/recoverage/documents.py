@@ -450,7 +450,15 @@ def _prune(root: Path) -> None:
     # conversion stays exact (``int(now * 1e9)`` rounds the last ~256 ns
     # at present-day magnitudes from the float's 53-bit mantissa).
     now = clock.wall_time()
-    if not math.isfinite(now):
+    try:
+        finite = math.isfinite(now)
+    except OverflowError, TypeError, ValueError:
+        # ``math.isfinite`` itself raises on a clock no float can hold
+        # (``10**400``: OverflowError) and on a non-number (TypeError);
+        # guarding only the ``divmod`` below let those escape a sweep
+        # whose contract is best-effort deletion.
+        finite = False
+    if not finite:
         # ``divmod``/``int`` on nan/inf raises ValueError, which would
         # escape a maintenance sweep whose whole contract is best-effort
         # deletion: a frozen or bad wall clock must skip the prune, not
