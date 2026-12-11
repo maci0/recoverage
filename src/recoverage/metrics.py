@@ -348,49 +348,63 @@ class RequestStats:
         handler, so a snapshot taken from ``/api/health`` includes the
         request asking.
         """
+        # Copy every figure under the lock, then sort and take quantiles
+        # outside it: a full 64-route x 512-sample snapshot spends ~0.5 ms
+        # sorting windows, and holding ``_lock`` across it stalls every
+        # request's ``finish`` behind a health poll that only reads.
         with self._lock:
-            mean = self._sum_ms / self._timed if self._timed else 0.0
-            by_route: dict[str, Any] = {}
-            for route, row in sorted(self._by_route.items()):
-                p50, p95 = _quantiles(row.recent_ms)
-                by_route[route] = {
-                    "requests": row.requests,
-                    "errors": row.errors,
-                    "max_ms": round(row.max_ms, MS_DIGITS),
-                    "latency_window": len(row.recent_ms),
-                    "p50_ms": round(p50, MS_DIGITS),
-                    "p95_ms": round(p95, MS_DIGITS),
-                }
-            top_p50, top_p95 = _quantiles(self._recent_ms)
-            return {
-                "total": self._total,
-                "errors": self._errors,
-                # The 5xx share, so an operator (or a monitor polling
-                # /api/health) can alert on the error rate without
-                # dividing two lifetime counters by hand.  ``None`` until
-                # the first request finishes: 0/0 is not a rate.
-                "error_rate": round(self._errors / self._total, RATE_DIGITS)
-                if self._total
-                else None,
-                "slow": self._slow,
-                # The slow share of finished requests, beside error_rate:
-                # a latency regression reads as every request slow, not as
-                # an error spike, and the alert has to be tuned on the one
-                # number that moves.  ``None`` until the first timed request.
-                "slow_rate": round(self._slow / self._timed, RATE_DIGITS) if self._timed else None,
-                "invalid_durations": self._invalid_durations,
-                "in_flight": self._in_flight,
-                "stale_claims": self._stale_claims,
-                "transport_rejected": self._transport_rejected,
-                "slow_threshold_ms": SLOW_REQUEST_MS,
-                "mean_ms": round(mean, MS_DIGITS),
-                "max_ms": round(self._max_ms, MS_DIGITS),
-                "latency_window": len(self._recent_ms),
-                "p50_ms": round(top_p50, MS_DIGITS),
-                "p95_ms": round(top_p95, MS_DIGITS),
-                "by_status": {k: self._by_status[k] for k in sorted(self._by_status)},
-                "by_route": by_route,
+            total, errors, slow = self._total, self._errors, self._slow
+            timed, invalid = self._timed, self._invalid_durations
+            in_flight, stale_claims = self._in_flight, self._stale_claims
+            transport_rejected = self._transport_rejected
+            mean = self._sum_ms / timed if timed else 0.0
+            max_ms = self._max_ms
+            recent_copy = deque(self._recent_ms)
+            by_status_copy = dict(self._by_status)
+            route_copies = {
+                route: (row.requests, row.errors, row.max_ms, deque(row.recent_ms))
+                for route, row in self._by_route.items()
             }
+        by_route: dict[str, Any] = {}
+        for route in sorted(route_copies):
+            requests, route_errors, route_max_ms, recent_ms = route_copies[route]
+            p50, p95 = _quantiles(recent_ms)
+            by_route[route] = {
+                "requests": requests,
+                "errors": route_errors,
+                "max_ms": round(route_max_ms, MS_DIGITS),
+                "latency_window": len(recent_ms),
+                "p50_ms": round(p50, MS_DIGITS),
+                "p95_ms": round(p95, MS_DIGITS),
+            }
+        top_p50, top_p95 = _quantiles(recent_copy)
+        return {
+            "total": total,
+            "errors": errors,
+            # The 5xx share, so an operator (or a monitor polling
+            # /api/health) can alert on the error rate without
+            # dividing two lifetime counters by hand.  ``None`` until
+            # the first request finishes: 0/0 is not a rate.
+            "error_rate": round(errors / total, RATE_DIGITS) if total else None,
+            "slow": slow,
+            # The slow share of finished requests, beside error_rate:
+            # a latency regression reads as every request slow, not as
+            # an error spike, and the alert has to be tuned on the one
+            # number that moves.  ``None`` until the first timed request.
+            "slow_rate": round(slow / timed, RATE_DIGITS) if timed else None,
+            "invalid_durations": invalid,
+            "in_flight": in_flight,
+            "stale_claims": stale_claims,
+            "transport_rejected": transport_rejected,
+            "slow_threshold_ms": SLOW_REQUEST_MS,
+            "mean_ms": round(mean, MS_DIGITS),
+            "max_ms": round(max_ms, MS_DIGITS),
+            "latency_window": len(recent_copy),
+            "p50_ms": round(top_p50, MS_DIGITS),
+            "p95_ms": round(top_p95, MS_DIGITS),
+            "by_status": {k: by_status_copy[k] for k in sorted(by_status_copy)},
+            "by_route": by_route,
+        }
 
     def reset(self) -> None:
         """Zero the lifetime counters.
