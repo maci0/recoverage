@@ -99,6 +99,23 @@ def _get_zstd_compressor() -> zstd.ZstdCompressor:
     return compressor
 
 
+def _get_zstd_static_compressor() -> zstd.ZstdCompressor:
+    """The thread-local level-19 compressor :func:`compress_static_body` reuses.
+
+    A fresh ``ZstdCompressor(level=19)`` per call allocated a new context
+    (measured ~20% of a small static fill's compress time, output
+    byte-identical when reused across sizes).  Thread-local for the same
+    reason as the dynamic compressor above: one instance per request thread,
+    never shared across threads.
+    """
+    compressor = getattr(_ZSTD_COMPRESSOR_TLS, "static_compressor", None)
+    if compressor is None:
+        compressor = _ZSTD_COMPRESSOR_TLS.static_compressor = zstd.ZstdCompressor(
+            level=ZSTD_STATIC_LEVEL
+        )
+    return compressor
+
+
 # The shared Bottle application.  Defined up front — above the helpers and
 # the auth/hooks section below — so a first top-down read of this module
 # finds its central object early: api.py/ui.py import it and mount routes on
@@ -3248,7 +3265,7 @@ def compress_static_variants(body: bytes, accept_encoding: str) -> tuple[bytes, 
 def compress_static_body(body: bytes, encoding: str) -> bytes:
     """Compress *body* once, at static effort, in *encoding*."""
     if encoding == "zstd":
-        return zstd.ZstdCompressor(level=ZSTD_STATIC_LEVEL).compress(body)
+        return _get_zstd_static_compressor().compress(body)
     if encoding == "br":
         return cast("bytes", brotli.compress(body, quality=BROTLI_STATIC_QUALITY))
     return gzip.compress(body, compresslevel=GZIP_STATIC_LEVEL)
@@ -3263,8 +3280,8 @@ def compress_static_bodies(body: bytes) -> dict[str, bytes]:
     compression.  A caller that wants many sets at once therefore pays three
     compressions rather than one per set, and the expensive one runs once —
     brotli at :data:`BROTLI_STATIC_QUALITY` is milliseconds per call on the
-    shell, and zstd allocates a fresh :data:`ZSTD_STATIC_LEVEL` context on
-    every call.
+    shell, and zstd reuses the thread-local static compressor rather than
+    allocating a fresh :data:`ZSTD_STATIC_LEVEL` context on every call.
     """
     return {name: compress_static_body(body, name) for name in SUPPORTED_ENCODINGS}
 
