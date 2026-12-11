@@ -55,7 +55,7 @@ lazy from rebrew.workspace import (
 )
 
 from recoverage import clock, config, metrics
-from recoverage.config import _ASCII_DIGITS, RecoError, parse_ascii_int
+from recoverage.config import RecoError, parse_ascii_int
 from recoverage.reporting import coverage_pct, truncate_text
 lazy from recoverage._paths import config_fingerprint, coverage_source
 lazy from recoverage.documents import COVERAGE_GLOB, load_all, snapshot_set, versions
@@ -3111,9 +3111,11 @@ def fold_can_match_decimal(folded_needle: str) -> bool:
     ``str(va)`` is ASCII digits alone, so the folded needle must be ASCII
     digits.  ``str.isdigit`` also accepts every Unicode ``Nd`` digit, which
     the column it guards can never hold: an Arabic-Indic needle passes the
-    guard, pays for the folded column and then matches nothing.
+    guard, pays for the folded column and then matches nothing.  ``isascii``
+    is what rejects those, and over ASCII ``isdigit`` is exactly ``0``-``9``:
+    an empty string is not a digit string on either spelling.
     """
-    return bool(folded_needle) and all(ch in _ASCII_DIGITS for ch in folded_needle)
+    return folded_needle.isascii() and folded_needle.isdigit()
 
 
 # ── Function list ordering ─────────────────────────────────────────
@@ -3429,9 +3431,14 @@ def _name_index[NamedRow: (Function, Global)](
     def build() -> NameIndex[NamedRow]:
         exact: dict[str, NamedRow] = {}
         folded: dict[str | None, NamedRow | None] = {}
+        # One read of `name` and one resolved fold per row, bound here
+        # rather than per row: this build walks every row of the snapshot,
+        # and the same name feeds both maps.
+        fold = fold_text
         for row in rows:
-            exact.setdefault(row.name, row)
-            folded.setdefault(fold_text(row.name), row)
+            name = row.name
+            exact.setdefault(name, row)
+            folded.setdefault(fold(name), row)
         return NameIndex(exact, folded)
 
     return _snapshot_index(snap, kind, build)
@@ -3591,12 +3598,18 @@ def folded_row_columns(
         # attribute entirely. The decimal VA is folded once here too: the
         # search loops used to build `str(va)` and fold it per row per
         # keystroke, which is the same pure function of the frozen row.
+        # Bound once per build, not resolved per row: this runs over every
+        # row of the snapshot on the first search, and a global lookup plus
+        # a builtin lookup per column per row is the build's whole cost on
+        # the ASCII names that dominate it. Same folds, same order.
+        fold = fold_text
+        get = getattr
         return {
             id(row): (
-                fold_text(getattr(row, "name", None)) or "",
-                fold_text(getattr(row, "symbol", None)) or "",
-                fold_text(getattr(row, "vaStart", None)) or "",
-                fold_text(str(getattr(row, "va", 0))) or "",
+                fold(get(row, "name", None)) or "",
+                fold(get(row, "symbol", None)) or "",
+                fold(get(row, "vaStart", None)) or "",
+                fold(str(get(row, "va", 0))) or "",
             )
             for row in source
         }
@@ -3635,8 +3648,11 @@ def folded_va_columns(snap: CoverageSnapshot, rows: Sequence[Any]) -> Mapping[in
 def _folded_va_table(rows: Sequence[Any]) -> Mapping[int, tuple[str, str]]:
     """``id(row) -> (folded padded, folded bare)`` hex spellings of ``row.va``."""
     out: dict[int, tuple[str, str]] = {}
+    # Bound once per build: this walks every row of the snapshot.
+    get = getattr
+    spell = hex_addr
     for row in rows:
-        raw_va = getattr(row, "va", 0)
+        raw_va = get(row, "va", 0)
         # ``int()`` truncates a float (1.9 -> 1) and reads ``True`` as 1, so a
         # non-int VA would spell a different row's address. A row the reader
         # produced always carries an int; anything else spells as 0 here
@@ -3645,12 +3661,12 @@ def _folded_va_table(rows: Sequence[Any]) -> Mapping[int, tuple[str, str]]:
         # hex_addr is pure hex digits plus '0x': NFC and casefold are
         # identity on this alphabet (digits, a-f, x), so fold_text would
         # only re-allocate the same string. Spell directly.
-        padded = f"0x{va & 0xFFFFFFFFFFFFFFFF:08x}" if va >= 0 else hex_addr(va)
-        bare = f"0x{va:x}" if va >= 0 else hex_addr(va, 0)
+        padded = f"0x{va & 0xFFFFFFFFFFFFFFFF:08x}" if va >= 0 else spell(va)
+        bare = f"0x{va:x}" if va >= 0 else spell(va, 0)
         # For va >= 2**64 the mask would truncate; keep those on the helper.
         if va >= 1 << 64:
-            padded = hex_addr(va)
-            bare = hex_addr(va, 0)
+            padded = spell(va)
+            bare = spell(va, 0)
         out[id(row)] = (padded, bare)
     return out
 
