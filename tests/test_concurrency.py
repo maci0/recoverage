@@ -1139,6 +1139,49 @@ class TestListenFamilyHelperThread:
         finally:
             devserver._LISTEN_FAMILY_MEMO.clear()
 
+    def test_a_timed_out_resolution_is_not_memoised_as_a_decision(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A resolution abandoned at the join timeout must not pin AF_INET.
+
+        `_listen_family` returns the same ``AF_INET`` for a timeout as for
+        a genuine IPv4 answer; only the decided flag tells them apart, and
+        an undecided answer must not be memoised (see ``listen_family``).
+        The gaierror arm of that rule is already pinned above; this is the
+        timeout arm, reached deterministically off a shrunk bound: the
+        first ask blocks past the bound and answers ``AF_INET``, the
+        resolver then answers IPv6-only (it was merely slow, not failed),
+        and the second ask must re-resolve rather than serve the pinned
+        fallback, which would fail an IPv6-only bind for the life of the
+        process over one slow answer.  The decided second answer IS
+        memoised: a third ask resolves nothing.
+        """
+        from recoverage import devserver
+
+        release = threading.Event()
+        calls = [0]
+
+        def slow_then_v6(*args: Any, **kwargs: Any) -> Any:
+            calls[0] += 1
+            if calls[0] == 1:
+                release.wait(timeout=30)
+                return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
+            return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 0))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", slow_then_v6)
+        monkeypatch.setattr(devserver, "_LISTEN_FAMILY_TIMEOUT_SECONDS", 0.3)
+        devserver._LISTEN_FAMILY_MEMO.clear()
+        try:
+            assert devserver.listen_family("slow-then-v6.invalid") is socket.AF_INET
+            assert calls[0] == 1, calls
+            release.set()
+            assert devserver.listen_family("slow-then-v6.invalid") is socket.AF_INET6
+            assert devserver.listen_family("slow-then-v6.invalid") is socket.AF_INET6
+            assert calls[0] == 2, calls
+        finally:
+            release.set()
+            devserver._LISTEN_FAMILY_MEMO.clear()
+
 
 class TestTransportPublishIsAtomic:
     """``configure_transport`` publishes cap+deadline as one value.
