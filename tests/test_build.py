@@ -1278,10 +1278,21 @@ class TestReproducibleBuild:
         the same rule for the Python build: `.NOTPARALLEL` forbids a banded
         `make -j` build over the shared venv/dist, and no native ISA flag in
         the Makefile, `pyproject.toml`, the CI workflow, `package.json`, the
-        Vite config or `build-constraints.txt` may pick the build machine's
-        CPU. Both shipped bundles are read: `highlight.js` is a second lib
-        build (see `web/vite.config.ts`), so a lane there shipped unseen
-        while only `app.js` was checked.
+        Vite config, `web/build.ts` (the builder that runs both Vite configs)
+        or `build-constraints.txt` may pick the build machine's CPU. Both
+        shipped bundles are read: `highlight.js` is a second lib build (see
+        `web/vite.config.ts`), so a lane there shipped unseen while only
+        `app.js` was checked.
+
+        The token list is the ways a lane reaches a bundle, not just the
+        `Worker(` spelling: an `OffscreenCanvas` worker, a band count read
+        off `hardwareConcurrency`, and an inlined wasm module (its base64
+        `AGFzbQ` magic, or a `.wasm` fetch) all carry work off the scalar
+        thread without ever spelling `WebAssembly`. A bare `Worker` (not
+        `Worker(`) catches a construction through a minified alias or a
+        named constructor reference; the present bundles contain none, and
+        a future lane arrives spelled one of these ways or is added here
+        with its bit test.
         """
         bundles = {
             name: (_ASSETS / name).read_text(encoding="utf-8")
@@ -1291,11 +1302,22 @@ class TestReproducibleBuild:
             assert bundle, (
                 f"shipped bundle {bundle_name} is empty, so this lane check checked nothing"
             )
-            for forbidden in ("WebAssembly", "SharedArrayBuffer", "Atomics", "Worker("):
+            for forbidden in (
+                "WebAssembly",
+                "SharedArrayBuffer",
+                "Atomics",
+                "OffscreenCanvas",
+                "hardwareConcurrency",
+                "AGFzbQ",
+            ):
                 assert forbidden not in bundle, (
                     f"shipped bundle {bundle_name} carries a {forbidden} lane with no "
                     "scalar bit-for-bit reference test in this suite"
                 )
+            assert "Worker" not in bundle, (
+                f"shipped bundle {bundle_name} carries a Worker lane with no "
+                "scalar bit-for-bit reference test in this suite"
+            )
         assert "Float64Array" in bundles["app.js"], (
             "bundle lost the Float64Array offset columns: a Uint32Array there "
             "wraps a document offset past 2^32 to a different section"
@@ -1306,13 +1328,26 @@ class TestReproducibleBuild:
             ".github/workflows/ci.yml": _CI_YML,
             "package.json": (_ROOT / "package.json").read_text(encoding="utf-8"),
             "web/vite.config.ts": (_ROOT / "web/vite.config.ts").read_text(encoding="utf-8"),
+            "web/build.ts": (_ROOT / "web/build.ts").read_text(encoding="utf-8"),
             "build-constraints.txt": _BUILD_CONSTRAINTS.read_text(encoding="utf-8"),
         }
         for input_name, input_text in build_inputs.items():
             assert input_text.strip(), (
                 f"build input {input_name} is empty, so this ISA check checked nothing"
             )
-            for flag in ("-march=", "-mcpu=", "target-cpu=", "-mavx", "-Ofast", "-ffast-math"):
+            for flag in (
+                "-march=",
+                "-march ",
+                "-mcpu=",
+                "-mcpu ",
+                "target-cpu=",
+                "target_cpu=",
+                "-mavx",
+                "-mfma",
+                "-Ofast",
+                "-ffast-math",
+                "-ffp-contract=fast",
+            ):
                 assert flag not in input_text, (
                     f"build input {input_name} picks an instruction-set level ({flag}); "
                     "measure on the shipped level, not the build machine's"
