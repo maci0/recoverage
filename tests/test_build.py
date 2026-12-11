@@ -199,6 +199,9 @@ class TestShippedAssetsReachTheWheel:
         module = _wheel_assets_checker()
         declared = _declared_assets()
         present = {p.name for p in _ASSETS.iterdir() if p.is_file()}
+        assert present and declared, (
+            "no assets on disk or none declared, so the wheel comparison checked nothing"
+        )
         with _scratch_dir() as td:
             wheel = Path(td) / "recoverage-0.0.0-py3-none-any.whl"
             _build_wheel(wheel, sorted(present))
@@ -562,9 +565,11 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
     def test_every_image_file_matches_its_extension(self) -> None:
         """The container is what the name says, or the host serves it wrong."""
         wrong: list[str] = []
-        for image in sorted((_ROOT / "docs").iterdir()):
-            if not image.is_file() or image.suffix == ".md":
-                continue
+        images = [
+            p for p in sorted((_ROOT / "docs").iterdir()) if p.is_file() and p.suffix != ".md"
+        ]
+        assert images, "docs/ holds no image files, so the extension check checked nothing"
+        for image in images:
             with image.open("rb") as fh:
                 head = fh.read(8)
             for magic, suffix in self._SIGNATURES:

@@ -86,6 +86,7 @@ def test_sections_present(page: Any):
     page.goto(f"{BASE_URL}/")
     page.wait_for_selector(".tab-btn")
     og_tabs = page.locator(".tab-btn").all_inner_texts()
+    assert og_tabs, "the SPA drew no section tabs, so the comparison below checked nothing"
 
     # Potato UI
     page.goto(f"{BASE_URL}/potato")
@@ -218,6 +219,7 @@ def test_filters_present(page: Any):
     page.goto(f"{BASE_URL}/")
     page.wait_for_selector(".filter-btn")
     og_filters = page.locator(".filter-btn").all_inner_texts()
+    assert og_filters, "the SPA drew no filter pills, so the comparison below checked nothing"
 
     # Potato UI
     page.goto(f"{BASE_URL}/potato")
