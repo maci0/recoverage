@@ -19,7 +19,11 @@ string) did not do the measured work, so its sizes are a verdict on nothing:
 a truncated shell compresses under the budget precisely because the bundle
 that would bust it was left out.  The tool refuses such a run (exit 1) by
 checking the assets ``_build_index_payload`` inlines are present and non-empty
-before measuring, rather than reporting the degraded sizes as a pass.
+before measuring, rather than reporting the degraded sizes as a pass.  The
+same refusal covers a shell template whose ``INJECT_CSS``/``INJECT_JS``
+placeholders are gone: the build then inlines neither bundle, and a template
+large enough to compress under the budget made the tool report a pass over a
+workload the shipped shell never was.
 
 Run it from the repository root through the locked interpreter:
 
@@ -61,7 +65,56 @@ def main() -> int:
                 file=sys.stderr,
             )
         return 1
+    # Refuse a template that inlines nothing: ``_read_index_payload`` splices
+    # the bundles at ``<!-- INJECT_CSS -->``/``<!-- INJECT_JS -->``, so a
+    # template without them drops both bundles and measures only itself --
+    # and itself alone can compress under the budget while the shipped shell
+    # (template plus both bundles) would not.  The placeholders are the sink
+    # that proves the measured payload carried the bundles: present, the
+    # splice is unconditional; absent, no compressed size is a verdict on
+    # the shell.  A whitespace-only bundle is the empty arm again (``js`` is
+    # stripped before splicing, and minified whitespace CSS is empty), so it
+    # is refused on content, not on the byte count above.
+    try:
+        template = (assets / "index.html").read_text(encoding="utf-8", newline="")
+        js_text = (assets / "app.js").read_text(encoding="utf-8", newline="")
+        css_text = (assets / "style.css").read_text(encoding="utf-8", newline="")
+    except OSError as exc:
+        print(
+            f"REFUSED: shell asset unreadable ({type(exc).__name__}: {exc}); "
+            "the inlined shell was not measured",
+            file=sys.stderr,
+        )
+        return 1
+    absent = [
+        marker for marker in ("<!-- INJECT_CSS -->", "<!-- INJECT_JS -->") if marker not in template
+    ]
+    if absent:
+        print(
+            f"REFUSED: index.html carries no {absent} placeholder(s); "
+            "the bundles would not be inlined and the shell was not measured",
+            file=sys.stderr,
+        )
+        return 1
+    if not js_text.strip() or not css_text.strip():
+        blank = "app.js" if not js_text.strip() else "style.css"
+        print(
+            f"REFUSED ({blank}): whitespace-only at {assets / blank}; "
+            "the inlined shell was not measured",
+            file=sys.stderr,
+        )
+        return 1
     payload = ui._build_index_payload()
+    # The sink one level down: the spliced payload must carry the shipped
+    # bundle byte for byte (``js`` enters stripped, as the budget tests in
+    # test_api.py already require of the cached shell).  A payload without
+    # it measured a shell that never loaded the dashboard.
+    if js_text.strip().encode("utf-8") not in payload:
+        print(
+            "REFUSED: built shell does not carry app.js; the inlined shell was not measured",
+            file=sys.stderr,
+        )
+        return 1
     bodies = server.compress_static_bodies(payload)
     # A variant that did not shrink the shell is not a measurement of it: an
     # empty or incompressible stand-in body would otherwise fail (or, at zero

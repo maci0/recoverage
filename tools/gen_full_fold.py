@@ -104,6 +104,23 @@ def render(table: dict[str, str]) -> str:
         if key in specials:
             msg = f"key {key!r} needs escaping in the character class"
             raise SystemExit(msg)
+    # A key or folded value spelled raw into a "..." literal must be able to
+    # stand there unchanged: a quote ends the literal early, a backslash is
+    # read by the JS parser as an escape (one written backslash before a
+    # letter parses as a different character), and a control character
+    # cannot be spelled in a plain string literal at all.  Emitting any of
+    # them made the generated table differ from casefold while the generator
+    # still reported format.ts matches str.casefold for the bytes it wrote --
+    # a verdict on a table the SPA never received.  Refuse here, where the
+    # mapping is still in hand, as the specials check above refuses.
+    for spelling in [*keys, *table.values()]:
+        if (
+            '"' in spelling
+            or "\\" in spelling
+            or any(ord(c) < 0x20 or ord(c) == 0x7F for c in spelling)
+        ):
+            msg = f"spelling {spelling!r} cannot stand raw in a JS string literal"
+            raise SystemExit(msg)
 
     return (
         _BEGIN
@@ -118,9 +135,9 @@ def render(table: dict[str, str]) -> str:
 def region(source: str) -> tuple[int, int]:
     """The bounds of the generated region: marker through the pattern line.
 
-    The region ends at the blank line before the docstring, so a region left
-    by an older generator (or a bad edit) is replaced whole rather than
-    spliced into, and cannot accumulate a stale duplicate.
+    The region ends at the pattern line's own newline, so a region left by
+    an older generator is replaced whole rather than spliced into, and code
+    after the pattern -- blank line or not -- is never part of it.
     """
     start = source.find(_BEGIN)
     if start < 0:
@@ -130,8 +147,17 @@ def region(source: str) -> tuple[int, int]:
     if pattern < 0:
         msg = "format.ts does not carry FULL_FOLD_PATTERN after the table"
         raise SystemExit(msg)
-    end = source.index("\n\n", pattern)
-    return start, end
+    # The end is the pattern LINE's own terminator, not the next blank line:
+    # the shipped spelling puts a blank line there, but a file edited to drop
+    # it made the old search swallow every line down to the following blank
+    # one, and --write then deleted that code as if it were generated.
+    # Ending at the line's newline replaces exactly the generated text and
+    # leaves whatever follows it -- blank line included -- untouched.
+    line_end = source.find("\n", pattern + 1)
+    if line_end < 0:
+        msg = "FULL_FOLD_PATTERN line is not newline-terminated"
+        raise SystemExit(msg)
+    return start, line_end
 
 
 def main(argv: list[str] | None = None) -> int:
