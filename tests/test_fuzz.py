@@ -95,6 +95,7 @@ from conftest import (
     path_the_filesystem_holds,
     require_target,
     security_policy,
+    skip_or_fail_without_bun,
     skip_or_fail_without_capstone,
     wsgi_request,
 )
@@ -7786,6 +7787,133 @@ class TestOpsAllowedHosts:
             num_tokens=self._TOKENS,
             label="TestOpsAllowedHosts.test_a_host_is_accepted_only_as_one_plain_authority",
         )
+
+
+class TestStateSlotProbe:
+    """``states.ts[stateSlot]`` must answer cell-for-cell as the Map it replaced.
+
+    The object probe replaced a ``Map.get`` on a speed claim no gate held
+    (softened in ``states.ts`` to a local figure that decides nothing), so
+    the replacement owes the proof an optimization owes: the shipped
+    ``stateSlot`` run under bun over every known state, every inherited
+    ``Object.prototype`` name (``constructor``, ``toString``, ``__proto__``
+    -- the spellings a hostile document can carry as a cell state, where a
+    bare probe hands back a function as a palette slot), and unknown
+    states, compared against the Map spelling restated here.  Removing
+    the ``hasOwnProperty`` guard, or desyncing ``STATE_SLOTS_OBJECT`` from
+    ``STATE_SLOTS``, fails this test by construction.  Skipped without
+    bun (failed where the suite is the gate, via
+    ``skip_or_fail_without_bun``), never a silent pass.
+    """
+
+    def test_state_slot_matches_the_map_on_known_unknown_and_inherited(
+        self, tmp_path: Path
+    ) -> None:
+        import shutil
+        import subprocess
+
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        root = Path(__file__).resolve().parent.parent
+        states_path = root / "web" / "app" / "states.ts"
+        assert states_path.is_file(), "web/app/states.ts missing"
+        probes = [
+            "none",
+            "exact",
+            "verified",
+            "reloc",
+            "near_match",
+            "near_matching",
+            "size_mismatch",
+            "stub",
+            "thunk",
+            "uninitialized",
+            "data",
+            "overlap",
+            "constructor",
+            "toString",
+            "__proto__",
+            "hasOwnProperty",
+            "valueOf",
+            "prototype",
+            "__defineGetter__",
+            "unknown_state",
+            "",
+            "NONE",
+            "library",
+            "padding",
+            "proven",
+            "compile_error",
+            "extract_error",
+            "invalid_va",
+            "missing_file",
+            "missing_size",
+            "skip",
+            "unknown",
+            "drift",
+            "displaced",
+            "unchecked",
+        ]
+        driver = tmp_path / "state_slot_probe.ts"
+        driver.write_text(
+            "const states = await import("
+            + json.dumps(states_path.as_uri())
+            + ");\n"
+            + "const probes = "
+            + json.dumps(probes)
+            + ";\n"
+            + "const out = Object.create(null);\n"
+            + "for (const s of probes) out[s] = states.stateSlot(s);\n"
+            + "console.log(JSON.stringify(out));\n",
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            [
+                bun,
+                "run",
+                "--tsconfig-override",
+                str(root / "web" / "tsconfig.json"),
+                str(driver),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert proc.returncode == 0, f"stateSlot probe failed to run: {proc.stderr}"
+        probed = json.loads(proc.stdout)
+        assert probed, "stateSlot probe answered nothing; this check would pass vacuously"
+        # Every probe must have ANSWERED: a function-valued slot (the
+        # bare-probe failure on an inherited name) is dropped by
+        # JSON.stringify, so a missing key is itself the failure -- a
+        # loop over the answered keys alone would pass it vacuously.
+        assert set(probed) == set(probes), (
+            f"stateSlot left probes unanswered: {sorted(set(probes) - set(probed))!r}"
+        )
+        # The Map spelling, read from the shipped table literal (line
+        # slice, not a restated table) the same way the sibling suites
+        # read STATE_SLOTS.
+        lines = states_path.read_text(encoding="utf-8").splitlines()
+        start = next(i for i, line in enumerate(lines) if "const STATE_SLOTS" in line)
+        block_lines: list[str] = []
+        for line in lines[start:]:
+            block_lines.append(line)
+            if "]);" in line:
+                break
+        block = "\n".join(block_lines)
+        table = {name: int(slot) for name, slot in re.findall(r'"(\w+)",\s*(\d+)', block)}
+        assert table, "STATE_SLOTS literal parsed empty; this check would pass vacuously"
+        for name, slot in probed.items():
+            expected = table.get(name, 7)
+            assert isinstance(slot, int) and not isinstance(slot, bool), (
+                f"stateSlot({name!r}) handed back a non-slot: {slot!r}"
+            )
+            assert slot == expected, (
+                f"stateSlot({name!r}) = {slot!r}, Map spelling says {expected!r}"
+            )
+        for known, slot in table.items():
+            assert probed.get(known) == slot, f"known state {known!r} slot changed"
 
 
 class TestJsonDepthGuard:

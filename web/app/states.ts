@@ -49,12 +49,18 @@ const STATE_SLOTS = new Map<string, number>([
 
 /** The palette slot a raw cell state paints as, slot 7 for a state a newer
  * producer wrote. This runs once per cell in `packSection` (40k cells on a
- * large section), so it is a plain object probe rather than a Map get:
- * measured in bun at n=40k x25 over the whole vocabulary, the object probe
- * answers in about half the Map's time (25 ms -> 12 ms), and the table is
- * module-private and never mutated, so the probe cannot miss a later set.
- * `hasOwnProperty` keeps an inherited name (`constructor`, `toString`) on
- * the unknown-state arm instead of handing back a function as a slot. */
+ * large section), so it is a plain object probe rather than a Map get.
+ * (A local bun timing once put the object probe at about half the Map's
+ * time, 25 ms -> 12 ms at n=40k x25; no gate holds that figure and it
+ * decides nothing -- the probe stands because it is the simpler spelling
+ * for a fixed table, and its equality with the Map is pinned, not timed.)
+ * The table is module-private and never mutated, so the probe cannot miss
+ * a later set.  `hasOwnProperty` keeps an inherited name (`constructor`,
+ * `toString`) on the unknown-state arm instead of handing back a function
+ * as a slot.  Pinned cell-for-cell against the Map (known states, unknown
+ * states, and inherited names alike) in `tests/test_fuzz.py`
+ * (`TestStateSlotProbe`), so a table edit that desyncs the two spellings
+ * fails there rather than painting slot 7 for a known state. */
 const STATE_SLOTS_OBJECT: Readonly<Record<string, number>> = Object.fromEntries(STATE_SLOTS);
 
 export function stateSlot(state: string): number {

@@ -185,16 +185,24 @@ def _copy_json(value: Any) -> Any:
     """A mutable copy of a parsed JSON value, for handing out of the cache.
 
     ``copy.deepcopy`` pays a memo dict plus type-dispatch per node; a parsed
-    document holds only dict/list/str/number/bool/None, so the two-type
-    recursion below is the same isolation at roughly half the cost
-    (measured: 0.18 ms against 0.39 ms per copy of the 219-package
-    bun.lock parse, which ``resolve()`` hands out on every call).
+    document holds only dict/list/str/number/bool/None, so the recursion
+    below is the same isolation for those types.  The copy is a proof
+    obligation, not a speed claim: ``tests/test_perf.py`` pins it against
+    ``copy.deepcopy`` on JSON values (including nested mutation isolation),
+    and the arms below refuse any other container rather than sharing it
+    silently -- a tuple/set/object handed in here would otherwise alias
+    the cached parse, and a later caller's mutation would rewrite what
+    every later reader is handed (the failure ``_cache_json`` exists to
+    prevent).  ``json.loads`` never yields those types, so the refusal
+    can only fire on a caller bug.
     """
     if isinstance(value, dict):
         return {key: _copy_json(item) for key, item in value.items()}
     if isinstance(value, list):
         return [_copy_json(item) for item in value]
-    return value
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    raise TypeError(f"_copy_json copies JSON values only, not {type(value).__name__}")
 
 
 def _cache_json(key: tuple[Path, str], parsed: dict[str, Any]) -> dict[str, Any]:

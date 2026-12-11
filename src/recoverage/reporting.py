@@ -438,8 +438,11 @@ def section_row(sec: Mapping[str, Any]) -> list[Any]:
 
     The fast arm reads the seven keys directly and the ``.get`` form above
     runs only when one is absent: a section this package builds carries
-    every key, and the direct reads measured ~2x the per-key lookup loop
-    over a full row, paid once per section in every export and stats table.
+    every key, paid once per section in every export and stats table.
+    (A local timing once suggested the direct reads were faster; no
+    work-counter gate holds that figure, so it decides nothing -- the
+    lane is kept for the simpler spelling, and
+    ``tests/test_perf.py`` pins that the lane is actually taken.)
     A missing key is the hostile/partial spelling, and it takes the same
     fallback it always did. The fast arm is taken only for a plain
     ``dict``: a mapping subclass whose ``.get`` answers differently

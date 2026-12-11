@@ -103,9 +103,13 @@ def json_depth_exceeds(raw: bytes) -> bool:
     cannot nest past the bound and answers False without tokenising.
     Every real caller is such a body (a batch lookup opens two containers
     for up to 500 VAs; an ops envelope and a backup manifest likewise),
-    and tokenising one paid ~250 us -- over ten times the ``json.loads``
-    the guard exists to protect -- where two ``bytes.count`` memchr
-    passes cost ~6 us.  A body past the prefilter (a hostile deep body,
+    and tokenising one once cost far more than the ``json.loads`` the
+    guard exists to protect (a local micro-timing put the tokeniser at
+    ~250 us against ~6 us for two ``bytes.count`` memchr passes; no gate
+    holds either figure and they decide nothing -- the prefilter stands
+    because the skip is provably answer-preserving, pinned by
+    ``TestJsonDepthGuard`` in ``tests/test_fuzz.py``).  A body past the
+    prefilter (a hostile deep body,
     a sibling-heavy shallow one, or brackets planted inside a string)
     takes the exact scan below unchanged, so the answer is identical on
     every input; the prefilter only ever skips work the scan would prove
@@ -906,8 +910,10 @@ def log_level() -> int:
 #: keyed like ``_paths._CACHED_OVERRIDE``: ``snapshot_override`` is read on
 #: the request path (``server`` asks it on every stats/data render, for the
 #: ``is not None`` portable check beside the payload), and ``Path`` +
-#: ``expanduser`` (~1-4 µs, more for a ``~`` spelling) answered the same
-#: string identically on every call.  One entry, replaced whole when the
+#: ``expanduser`` answered the same string identically on every call (a
+#: local micro-timing once put that at ~1-4 µs; no gate holds the figure
+#: and it decides nothing -- the memo is for the identical-answer reuse).
+#: One entry, replaced whole when the
 #: raw value differs: a changed variable re-derives exactly once, and a
 #: ``HOME`` retarget under the same spelling is not re-read per request --
 #: the same freeze ``_paths.coverage_source`` already takes on its resolve.

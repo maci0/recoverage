@@ -51,13 +51,14 @@ def config_fingerprint(root: Path) -> tuple[int, int, int, int] | None:
     """
     try:
         # ``os.stat`` on a joined string, not ``Path.stat``: the same four
-        # fields, at roughly a third of the cost (measured on the build
-        # machine only, best of three 30k runs, ~1.2 µs against ~3.7 µs for
-        # ``(root / CONFIG_NAME).stat()``; a local figure, not a gate),
-        # and this runs on the request path wherever a config-derived memo
-        # is consulted.  ``os.path.join`` of the root's own spelling is the
-        # path ``root / CONFIG_NAME`` names.
-        st = os.stat(os.path.join(str(root), CONFIG_NAME))  # noqa: PTH116, PTH118  # measured hot-path spelling, see above
+        # fields.  (A local best-of-three once put the string form ahead;
+        # no gate holds that figure and it decides nothing here -- the
+        # spelling is kept because it avoids a ``Path`` construction on
+        # the request path, and correctness is pinned by the fingerprint
+        # tests, not by a clock.)
+        # ``os.path.join`` of the root's own spelling is the path
+        # ``root / CONFIG_NAME`` names.
+        st = os.stat(os.path.join(str(root), CONFIG_NAME))  # noqa: PTH116, PTH118  # hot-path spelling, see above
     except OSError:
         return None
     return (st.st_mtime_ns, st.st_size, st.st_ctime_ns, st.st_ino)
@@ -83,10 +84,12 @@ _CACHED_LOCK = threading.Lock()
 #: mtime_ns, ctime_ns, size, ino)`` -- ``config_path`` is ``cwd`` joined with
 #: the config name as a plain string, the spelling the per-call ``os.stat``
 #: reads, so a hit pays no ``Path`` construction for the path it stats
-#: (``~0.3`` of the call) nor for the cwd it compares.  ``coverage_source``
+#: nor for the cwd it compares.  ``coverage_source``
 #: runs on every request thread and
-#: ``find_root`` re-walks and re-resolves the cwd on every call (~13-48 µs,
-#: the walk growing with depth below the root), so the walk is paid once per
+#: ``find_root`` re-walks and re-resolves the cwd on every call
+#: (the walk growing with depth below the root; a local micro-timing
+#: once put it at ~13-48 µs -- no gate holds that figure and it
+#: decides nothing), so the walk is paid once per
 #: (cwd, config stamp) instead of once per request.  Only the
 #: cwd-is-the-root shape is cached -- the shape ``serve`` runs in -- because
 #: there the root config's own stamp proves no nearer config can have
@@ -110,8 +113,10 @@ _CACHED_ROOT: tuple[str, Path, str, int, int, int, int] | None = None
 #:
 #: The cache sits on the RAW environ string, read here rather than through
 #: ``config.snapshot_override()``: that reader builds a fresh ``Path`` and
-#: runs ``expanduser`` per call (~2.4 µs measured, against ~0.2 µs for the
-#: environ read), and ``coverage_source`` runs on every request thread, so
+#: runs ``expanduser`` per call (a local micro-timing once put the
+#: environ read at ~0.2 µs against ~2.4 µs for the expansion; no gate
+#: holds either figure and they decide nothing), and ``coverage_source``
+#: runs on every request thread, so
 #: the memo below still paid the expansion the resolve cache exists to skip.
 #: Only the comparison is against the raw string: on a miss the expansion,
 #: its refusals (empty value, ``~`` with no home) and the resolve all run
@@ -176,19 +181,20 @@ def coverage_source() -> Path:
                     _CACHED_OVERRIDE = (resolved_raw, expanded, resolved)
             return resolved
     # ``os.getcwd()``, not ``str(Path.cwd())``: the same string (the cwd the
-    # ``find_root`` walk below starts from), at ~0.25 µs against ~0.75 µs
-    # measured on the build machine, paid on every request thread that
-    # reaches the live arm.
-    cwd = os.getcwd()  # noqa: PTH109  # measured hot-path spelling, see above
+    # ``find_root`` walk below starts from) without a ``Path`` construction,
+    # paid on every request thread that reaches the live arm.  (A local
+    # micro-timing once favoured it ~0.25 µs against ~0.75 µs; no gate
+    # holds the figure and it decides nothing.)
+    cwd = os.getcwd()  # noqa: PTH109  # hot-path spelling, see above
     stamp: os.stat_result | None = None
     with _CACHED_LOCK:
         cached = _CACHED_ROOT
     if cached is not None and cached[0] == cwd:
         try:
             # The joined spelling published with the entry, statted as a
-            # string: see :func:`config_fingerprint` for the measured gap
-            # against ``Path.stat`` on this per-request arm.
-            stamp = os.stat(cached[2])  # noqa: PTH116  # measured hot-path spelling, see config_fingerprint
+            # string: see :func:`config_fingerprint` for why the string
+            # spelling stands (no clock decides it).
+            stamp = os.stat(cached[2])  # noqa: PTH116  # hot-path spelling, see config_fingerprint
         except OSError:
             stamp = None
         if (

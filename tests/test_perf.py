@@ -22,8 +22,10 @@ def test_function_list_does_not_rewalk_the_functions_table():
     them.  Dropping them is a per-row test, and the SPA's search box is a
     request per keystroke, so a per-request pass put one walk of the whole
     function table on every character typed to drop a set that cannot change
-    until the next build — measured at 2.05 ms over a 40,000-function target,
-    and ~20% of a search request on top of the search itself.
+    until the next build.  (A local timing once put that walk at 2.05 ms
+    over a 40,000-function target, ~20% of a search request; no gate holds
+    either figure and they decide nothing -- the counter below is the
+    verdict.)
 
     A WORK COUNTER, not a clock: the arm is proven by counting calls, so this
     holds on any machine.  A search is included because that is the path the
@@ -1089,6 +1091,64 @@ def test_truncate_text_never_leaves_a_lone_regional_indicator() -> None:
     assert _reporting.truncate_text("x" + ri * 3 + "b", 4) == "x" + ri * 2
 
 
+def test_copy_json_handout_matches_deepcopy_and_refuses_non_json() -> None:
+    """``bundled_js_inventory._copy_json`` must hand out the deepcopy answer.
+
+    The inventory caches one parsed ``bun.lock`` and hands every caller a
+    copy: a caller that mutates its copy (``pop``, an assignment into a
+    nested ``packages`` entry) must not rewrite the parse later readers
+    see.  ``_copy_json`` replaced ``copy.deepcopy`` for that copy on a
+    speed claim no gate held, so the replacement owes a differential
+    proof rerun here: equal to ``deepcopy`` on JSON values, mutation of
+    the copy never reaching the source (nested included), and -- an
+    optimization must prove its output unchanged -- a non-JSON container
+    refused rather than aliased.  The old two-type recursion returned a
+    tuple/set unchanged, so ``({"a": [1]},)`` handed out the cached
+    nested dict itself and a mutation leaked into every later handout;
+    that spelling fails this test by construction, not by a clock.
+    """
+    import copy as _copy
+    import importlib.util
+    from pathlib import Path as _Path
+
+    path = _Path(__file__).resolve().parent.parent / "tools" / "bundled_js_inventory.py"
+    spec = importlib.util.spec_from_file_location("bundled_js_inventory_copy", path)
+    assert spec and spec.loader, "tools/bundled_js_inventory.py is not importable"
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    values = [
+        {"packages": {"preact": ["preact@10", {"version": "10"}]}, "workspaces": {"": {}}},
+        [1, [2, {"a": None}], "x", 1.5, True, False],
+        {"nested": [[[{"deep": [1, 2, 3]}]]]},
+        {},
+        [],
+        "text",
+        0,
+        None,
+    ]
+    for value in values:
+        copied = module._copy_json(value)
+        assert copied == _copy.deepcopy(value), value
+        assert copied == value
+    # Mutation isolation, nested: editing the copy at depth must leave
+    # the cached source byte-identical.
+    source = {"packages": {"preact": ["preact@10", {"version": "10"}]}}
+    copied = module._copy_json(source)
+    copied["packages"]["preact"][1]["version"] = "mutated"
+    copied["packages"]["new"] = []
+    assert source == {"packages": {"preact": ["preact@10", {"version": "10"}]}}
+    # Non-JSON containers are refused, never shared: the two-type
+    # recursion aliased exactly these, so this arm fails on it.
+    for hostile in [({"a": [1]},), {1, 2}, frozenset({1}), object()]:
+        with pytest.raises(TypeError):
+            module._copy_json(hostile)
+    # The refusal is recursive too: a tuple buried in a JSON-shaped
+    # dict must not hand out an alias of the buried mutable.
+    with pytest.raises(TypeError):
+        module._copy_json({"a": [({"b": 1},)]})
+
+
 def test_section_row_fast_lane_agrees_with_get_on_every_mapping() -> None:
     class GetItemSubclass(dict):
         def __getitem__(self, key: str) -> int:
@@ -1114,3 +1174,45 @@ def test_section_row_fast_lane_agrees_with_get_on_every_mapping() -> None:
     assert dict(partial) == {"size_bytes": 1}
 
     assert _reporting.section_row(dict(full)) == [full[f] for f in _reporting.SECTION_COLUMNS]
+
+    # The fast lane must be TAKEN on a plain dict, counted, not assumed:
+    # a plain dict answers ``.get`` and ``__getitem__`` identically, so
+    # deleting the lane (or narrowing it to the ``.get`` loop) leaves every
+    # equality above green over work the lane never did -- the verdict
+    # this suite exists to refuse.  ``dict.get`` itself cannot be probed
+    # (the type is immutable), so the counter rides the name the two arms
+    # resolve differently: the fallback loop iterates the module-global
+    # ``SECTION_COLUMNS`` (looked up at call time), while the lane spells
+    # its seven keys literally and never reads it.  An iterable that
+    # counts its own iteration therefore moves only on the fallback arm,
+    # and the probe is tied to the fallback first (a partial dict must
+    # move it) before the plain-dict arm is trusted to stay still --
+    # the same tied-probe shape the ``_floored_pct`` sweep above uses.
+    class CountingColumns(list):
+        def __iter__(self) -> object:  # type: ignore[override]
+            counting_columns.iterations += 1
+            return super().__iter__()
+
+    class _Counter:
+        iterations = 0
+
+    counting_columns = _Counter()
+    counting_columns.iterations = 0  # type: ignore[attr-defined]
+    real_columns = _reporting.SECTION_COLUMNS
+    _reporting.SECTION_COLUMNS = CountingColumns(real_columns)  # type: ignore[assignment]
+    try:
+        # Tie the probe: the fallback arm (partial plain dict) iterates
+        # the columns exactly once per call.
+        assert _reporting.section_row({"size_bytes": 1}) == [1, 0, 0, 0, 0, 0, 0]
+        fallback_iterations = counting_columns.iterations
+        assert fallback_iterations == 1, (
+            f"probe never saw the fallback run: {fallback_iterations} iterations"
+        )
+        assert _reporting.section_row(dict(full)) == [full[f] for f in real_columns]
+        assert counting_columns.iterations == fallback_iterations, (
+            "plain-dict fast lane never ran: SECTION_COLUMNS was iterated, "
+            "so the .get fallback took a full row; the lane was removed "
+            "or narrowed over figures it claims to take"
+        )
+    finally:
+        _reporting.SECTION_COLUMNS = real_columns  # type: ignore[assignment]
