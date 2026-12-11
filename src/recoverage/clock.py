@@ -136,12 +136,29 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     A deadline past the float range (an int of ``10**400``) is no date
     the clock can name either: ``deadline - monotonic()`` raised
     ``OverflowError`` out of the wait.  It reads as already expired,
-    the same answer a NaN deadline gets.
+    the same answer a NaN deadline gets.  A non-numeric deadline (a
+    string, ``None``) raised ``TypeError`` on the same subtraction and
+    reads the same way instead of escaping a bounded wait.
+
+    Expiry is read BEFORE the no-slice park below: that park waits on
+    the event with no timeout, so a wait entered with a bad *quantum*
+    and an already-expired deadline never re-read the clock and hung
+    past its bound — for the ``/data`` single-flight follower, a claim
+    whose reclaim the expired wait exists to reach stayed registered
+    and every later request for the key parked behind it.  An expired
+    deadline answers ``event.is_set()`` whichever quantum it carries;
+    only an unexpired wait parks on the event's own wake.
     """
     try:
         quantum = float(quantum)
     except OverflowError, TypeError, ValueError, ArithmeticError:
         quantum = float("nan")
+    try:
+        remaining = deadline - monotonic()
+    except OverflowError, TypeError, ValueError:
+        return event.is_set()
+    if not remaining > 0:
+        return event.is_set()
     # No governing slice: wait on the event itself, parking with
     # no timeout rather than polling in zero-length slices.  The
     # deadline bounds this only as far as any clock-bounded loop
@@ -157,7 +174,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     while True:
         try:
             remaining = deadline - monotonic()
-        except OverflowError:
+        except OverflowError, TypeError, ValueError:
             return event.is_set()
         if not remaining > 0:
             return event.is_set()

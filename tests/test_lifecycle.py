@@ -175,7 +175,8 @@ class TestWaitEventFiniteBounds:
         A work counter, not wall time: the clock reads are counted over a
         real 0.3 s window an unset event is waited for.  Polling in
         zero-length slices read ``monotonic`` ~200,000 times in that
-        window; parking reads it never, and wakes only when the event
+        window; parking reads it once at entry (the expiry check that
+        precedes the park), and wakes only when the event
         is set — measured here by joining the waiting thread and
         showing it was still parked, then released by the set.
         """
@@ -200,10 +201,42 @@ class TestWaitEventFiniteBounds:
         waiter.start()
         waiter.join(0.3)
         assert waiter.is_alive(), "a bad-quantum wait ended without the event or the deadline"
-        assert reads[0] == 0, f"the wait polled the clock {reads[0]} times instead of parking"
+        assert reads[0] <= 1, f"the wait polled the clock {reads[0]} times instead of parking"
         event.set()
         waiter.join(5)
         assert answer == [True], answer
+
+    @pytest.mark.parametrize("quantum", [float("nan"), float("inf"), -1.0, 0.0])
+    def test_an_expired_deadline_ends_a_bad_quantum_wait(self, quantum: float) -> None:
+        """Expiry is read before the no-slice park, or the wait hangs past its bound.
+
+        The bad-quantum arm parks on ``event.wait()`` with no timeout, so a
+        wait entered with an already-expired deadline never re-read the
+        clock: measured parked past 1 s against a deadline 1 s in the past.
+        For the /data follower that is the reclaim path itself never being
+        reached.  The answer is the event's own state, as on the finite arm.
+        """
+        import threading
+
+        unset = threading.Event()
+        assert clock.wait_event(unset, clock.monotonic() - 1.0, quantum=quantum) is False
+        unset.set()
+        assert clock.wait_event(unset, clock.monotonic() - 1.0, quantum=quantum) is True
+
+    def test_a_non_numeric_deadline_is_already_expired(self) -> None:
+        """``"soon" - monotonic()`` raised ``TypeError`` out of the wait.
+
+        The subtraction's other arms (overflow, NaN) already collapse to
+        the expired answer; a deadline that is not a number at all is no
+        date the clock can name either, and a bounded wait must not raise
+        instead of answering whether the event was set.
+        """
+        import threading
+
+        assert clock.wait_event(threading.Event(), "soon", quantum=0.01) is False  # type: ignore[arg-type]
+        preset = threading.Event()
+        preset.set()
+        assert clock.wait_event(preset, None, quantum=float("nan")) is True  # type: ignore[arg-type]
 
     def test_a_set_event_still_wakes_a_nan_quantum_wait(self) -> None:
         import threading
