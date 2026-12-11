@@ -60,11 +60,24 @@ export type SelectionInput = {
  * loaded section), at zero cost for a first look. A `WeakSet`, so an array the
  * payload dropped is collected with its entry rather than pinned. Only a
  * VERIFIED array is stored: an unsorted array re-scans (and re-falls-back)
- * every call, exactly as it did before the memo, so a mutation that unsorts a
- * previously sorted array is the one stale case — the arrays here are payload
- * objects (`useCoverage.merge` builds a fresh map per payload and never
- * mutates a loaded `cells` array), so no caller can unsort one in place. */
-const sortedCells = new WeakSet<Array<{ start: number; end: number }>>();
+ * every call. Identity alone cannot prove the array still holds what was
+ * verified — an in-place edit (a replaced element object, a pushed cell)
+ * keeps the identity and unsorts it, and the search then answers -1 where
+ * the linear scan answers the covering cell (proven by mutating a verified
+ * array in the bun driver in `tests/test_release.py`). The memo therefore
+ * records the verified length and the first/last cell identities beside the
+ * array, and a hit is trusted only when all three still match; any in-place
+ * change re-verifies, so the fast path can never outlive the premise it was
+ * filed under. A mid-array element swap keeping length and endpoints is the
+ * one spelling this fingerprint cannot see — and it is also the spelling no
+ * caller produces: `useCoverage.merge` builds a fresh map per payload and
+ * never mutates a loaded `cells` array. (Ceiling: a fingerprint over every
+ * element would be the O(n) scan the memo exists to skip; the upgrade path,
+ * if a mutating caller ever appears, is to drop the memo, not widen it.) */
+const sortedCells = new WeakMap<
+  Array<{ start: number; end: number }>,
+  { length: number; first: unknown; last: unknown }
+>();
 
 export function cellIndexForVa(section: Section | undefined, va: number): number {
   const cells = section?.cells;
@@ -101,7 +114,12 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   // linear scan answers 0 — so equal starts with a covering cell among
   // them take the scan too, and the search's premise is the two
   // properties together, not sorted starts alone.
-  let sorted = sortedCells.has(cells);
+  const filed = sortedCells.get(cells);
+  let sorted =
+    filed !== undefined &&
+    filed.length === cells.length &&
+    filed.first === cells.at(0) &&
+    filed.last === cells.at(-1);
   if (!sorted) {
     // One read per cell: the pair test below reads `curr` twice (start
     // sorted, start past predecessor's end) and `prev` once, so holding the
@@ -125,7 +143,11 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
       }
     }
     if (sorted) {
-      sortedCells.add(cells);
+      sortedCells.set(cells, {
+        length: cells.length,
+        first: cells.at(0),
+        last: cells.at(-1),
+      });
     }
   }
   if (!sorted) {

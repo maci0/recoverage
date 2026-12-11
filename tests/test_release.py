@@ -1028,3 +1028,75 @@ class TestSearchResultRowsMatchTheFullSort:
             )
         assert proc.returncode == 0, f"searchResultRows harness failed: {proc.stdout} {proc.stderr}"
         assert proc.stdout.strip() == "cases=3000"
+
+
+class TestCellIndexMemoSurvivesInPlaceMutation:
+    """The sorted-cells memo in `cellIndexForVa` is keyed by array identity.
+
+    Identity alone proved nothing about the current elements: replacing an
+    element object or pushing a cell kept the identity, unsorted the array,
+    and the binary search then answered -1 where the linear reference
+    answers the covering cell -- a search jump opening nothing, from a fast
+    path whose equivalence proof (`tests/test_documents.py`) only ever
+    called it on fresh, unmutated arrays, twice each. The memo now records
+    length plus first/last cell identities and re-verifies on any mismatch;
+    this driver mutates a verified array in place (element swap, push,
+    zero-width equal-start spelling) and requires the linear answer after
+    every mutation. Planted fault: filing by identity alone (the old
+    `WeakSet`) fails the first mutated lane. Skipped without bun.
+    """
+
+    def test_a_mutated_verified_array_reverifies(self) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        web_app = _MANIFEST.parent / "web" / "app"
+        driver = (
+            "const { cellIndexForVa } = await import("
+            + json.dumps((web_app / "hooks" / "useSelection.ts").resolve().as_uri())
+            + ");\n"
+            + "function ref(section, va) {\n"
+            + "  const rel = va - section.va;\n"
+            + "  return section.cells.findIndex((c) => rel >= c.start && rel < c.end);"
+            + "}\n"
+            + "let failures = 0;\n"
+            + "function check(label, section, va) {\n"
+            + "  const got = cellIndexForVa(section, va);\n"
+            + "  const want = ref(section, va);\n"
+            + "  if (got !== want) { failures += 1;"
+            + " console.error('FAIL', label, got, want); }\n"
+            + "}\n"
+            + "const cells = [{start:0,end:16},{start:16,end:24}];\n"
+            + "const sec = { va: 0x1000, cells };\n"
+            + "check('before', sec, 0x1008);\n"
+            + "cells[0] = {start:16,end:24}; cells[1] = {start:0,end:16};\n"
+            + "check('swapped-rel8', sec, 0x1008);\n"
+            + "check('swapped-rel20', sec, 0x1014);\n"
+            + "cells[0] = {start:0,end:2}; cells[1] = {start:0,end:0};\n"
+            + "check('zero-width-equal-start', sec, 0x1001);\n"
+            + "cells.push({start:2,end:4});\n"
+            + "check('pushed', sec, 0x1003);\n"
+            + "check('pushed-rel1', sec, 0x1001);\n"
+            + "if (failures > 0) process.exit(1);\n"
+            + "console.log('cases=6');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "cell_memo.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [
+                    bun,
+                    "run",
+                    "--tsconfig-override",
+                    str(_MANIFEST.parent / "web" / "tsconfig.json"),
+                    str(script),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        assert proc.returncode == 0, (
+            f"cellIndexForVa mutation harness failed: {proc.stdout} {proc.stderr}"
+        )
+        assert proc.stdout.strip() == "cases=6"
