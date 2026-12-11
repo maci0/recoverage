@@ -635,6 +635,25 @@ class TestStructuredFormatter:
         record = logging.LogRecord("bottle", logging.INFO, __file__, 1, "hello", (), None)
         assert formatter.format(record).endswith("hello")
 
+    def test_a_broken_duration_shape_decides_nothing_in_the_fields(self) -> None:
+        """``request_log_fields`` omits a duration the counters refuse.
+
+        ``math.isfinite`` alone raised on a string, a bool or an int past
+        float range out of every line a broken clock read reached. The
+        field must be omitted (decides nothing) on every such shape, and
+        a real sample must still land — driven through a real request so
+        the method/path reads the helper makes are the production ones.
+        """
+        from conftest import wsgi_get
+
+        assert wsgi_get("/api/health")[0].startswith("200")
+        for broken in ("5", True, 10**400, float("nan"), float("inf"), -1.0):
+            fields = server.request_log_fields(200, broken)  # type: ignore[arg-type]
+            context = fields[server.LOG_FIELDS_ATTR]
+            assert "duration_ms" not in context, (broken, context)
+        good = server.request_log_fields(200, 5.0)[server.LOG_FIELDS_ATTR]
+        assert good["duration_ms"] == 5.0
+
 
 # ── Export command (actual CLI) ───────────────────────────────────
 

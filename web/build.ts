@@ -17,6 +17,17 @@ import { configs } from "./vite.config.ts";
 
 /** Both builds, in order. */
 async function buildAll(): Promise<void> {
+  // Refuse a shorter list than the two named bundles this script exists to
+  // emit: `for...of` over an empty (or single-entry) `configs` exits 0
+  // having built nothing (or one bundle), and every gate downstream reads
+  // "build passed" as "both bundles present" — a verdict with fewer
+  // results than cases. The names are the shipped files `ui.py` reads, so
+  // the count is checked against them, not against the loop's own length.
+  if (configs.length !== 2) {
+    throw new Error(
+      `expected exactly 2 Vite configs (dashboard + highlighter), got ${configs.length}`,
+    );
+  }
   for (const config of configs) {
     // `configFile: false` because the config is passed INLINE: Vite would
     // otherwise look for a config file under `root` (`web/`), find this one and

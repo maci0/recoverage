@@ -112,21 +112,56 @@ def _retry_after_seconds(seconds: float) -> int:
     60s, SSE poll 2s), so the day cap sits orders of magnitude past all
     of them and only the broken-read class reaches it.
     """
-    if not math.isfinite(seconds) or seconds > 86_400:
+    # ``math.isfinite``/``ceil`` raise on a non-number or an int past the
+    # float range (a patched clock's ``10**400`` remainder) instead of
+    # answering False: the same broken-read class that reads as already
+    # expired in ``clock.wait_event``, so it answers the 1-second floor
+    # here instead of turning a refusal into a 500 beside the arms that
+    # already collapse it.  A bool is an int subclass: ``True`` read as a
+    # 1-second window by ``ceil(True)`` just below, which is no window
+    # anyone named, so it takes the floor too.
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
         return 1
-    return max(1, math.ceil(seconds))
+    try:
+        value = float(seconds)
+    except OverflowError:
+        return 1
+    if not math.isfinite(value) or value > 86_400:
+        return 1
+    return max(1, math.ceil(value))
 
 
 def _regen_elapsed_s(elapsed: float) -> float | None:
     """*elapsed* if it can be quoted, else ``None`` (decides nothing).
 
     A broken ``clock.monotonic()`` read (non-finite or negative) is already
-    refused by ``RegenStats.finish`` through ``metrics._finite_duration``,
-    so the health snapshot reads ``last_duration_ms: None``; quoting
-    ``nan``/``inf``/a negative in the lifecycle prose would let the log
-    line read as a measured duration beside a counter that refused it.
+    refused by ``RegenStats.finish`` through ``metrics._finite_duration``
+    (on the millisecond spelling), so the health snapshot reads
+    ``last_duration_ms: None``; quoting ``nan``/``inf``/a negative in the
+    lifecycle prose would let the log line read as a measured duration
+    beside a counter that refused it.
+
+    Refused through ``metrics._finite_duration`` itself, so the prose and
+    the counter share one verdict: that helper refuses every shape the
+    counter refuses (a string, ``None``, a bool, an int past float range)
+    where ``math.isfinite`` alone raised on those shapes out of the regen
+    lifecycle tail — after the run, inside the ``finally``-adjacent log
+    line, stranding ``REGEN.in_flight`` at 1.  A surviving int is read as
+    the float the counter stores anyway.
     """
-    return elapsed if math.isfinite(elapsed) and elapsed >= 0 else None
+    # Scale through the counter's own refusal (on the millisecond spelling
+    # it files), then hand back the seconds form the log line quotes: a
+    # value the counter refuses in milliseconds (``1e308`` s scales to
+    # ``inf`` ms) decides nothing here either.  The multiply cannot raise
+    # past the ``float()`` guard: a surviving int converts, and a float
+    # multiply saturates to ``inf`` instead of raising.
+    if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)):
+        return None
+    try:
+        seconds = float(elapsed)
+    except OverflowError:
+        return None
+    return seconds if _metrics._finite_duration(seconds * 1000.0) is not None else None
 
 
 # ── Cache invalidation ─────────────────────────────────────────────

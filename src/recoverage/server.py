@@ -2354,8 +2354,13 @@ def request_log_fields(
     # formatter's ``json.dumps`` would write the non-JSON tokens ``NaN`` /
     # ``Infinity`` into an aggregator field.  Omit it, the same refusal
     # ``metrics._finite_duration`` applies to the latency figures.
-    if duration_ms is not None and math.isfinite(duration_ms) and duration_ms >= 0:
-        context["duration_ms"] = round(duration_ms, 1)
+    # Through ``metrics._finite_duration``, the one refusal the counters
+    # file under: ``math.isfinite`` alone raised on a non-number or an int
+    # past float range here, out of every log line a broken clock read
+    # reached, taking the line (and its request id) with it.
+    finite_ms = metrics._finite_duration(duration_ms) if duration_ms is not None else None
+    if finite_ms is not None:
+        context["duration_ms"] = round(finite_ms, 1)
     context.update(fields)
     return {LOG_FIELDS_ATTR: context}
 
@@ -4936,11 +4941,37 @@ def _finish_request() -> None:
             status,
         )
         return
-    duration_ms = (clock.monotonic() - started_at) * 1000.0
+    # The subtraction is the verdict's first read and the count's last
+    # chance to be filed: a broken clock shape (a patched ``monotonic``
+    # returning text or an int past float range) raised here, BEFORE
+    # ``REQUESTS.finish`` below could count the request at all, so the
+    # request vanished from every counter and the latency window read the
+    # requests around it as if it were fast.  ``metrics._finite_duration``
+    # is the one refusal every counter already files under
+    # ``invalid_durations`` and never as a 0 ms sample; the count must be
+    # filed on ITS verdict, so the subtraction goes through the same guard
+    # and a refused read still reaches ``finish`` (as ``nan``, which
+    # ``finish`` refuses identically) instead of escaping the hook.  The
+    # guard reads both operands: a start stamp a patched clock wrote can
+    # be the broken one, not only the finish read.
+    now = clock.monotonic()
+    duration_ms: float = float("nan")
+    if (
+        isinstance(now, (int, float))
+        and not isinstance(now, bool)
+        and isinstance(started_at, (int, float))
+        and not isinstance(started_at, bool)
+    ):
+        try:
+            raw_ms = (float(now) - float(started_at)) * 1000.0
+        except OverflowError:
+            raw_ms = float("nan")
+        if metrics._finite_duration(raw_ms) is not None:
+            duration_ms = raw_ms
     timed = route not in metrics.UNBOUNDED_ROUTES
     metrics.REQUESTS.finish(route, status, duration_ms, timed=timed, rule_matched=rule is not None)
     _REQUEST_TLS.counted = (route, status)
-    duration_ok = math.isfinite(duration_ms) and duration_ms >= 0
+    duration_ok = metrics._finite_duration(duration_ms) is not None
     if status >= 500:
         level, template = logging.WARNING, "%s %s -> %d in %s"
     elif timed and duration_ok and duration_ms >= metrics.SLOW_REQUEST_MS:
