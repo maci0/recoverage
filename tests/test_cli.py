@@ -1249,6 +1249,21 @@ class TestCheckCommand:
         assert row(float("inf")).endswith("0.00% |")
         assert row("50").endswith("0.00% |")
 
+    def test_coverage_pct_answers_zero_for_a_value_with_no_number_spelling(self) -> None:
+        """Text/None counts read as no coverage, never as a crash.
+
+        ``coverage_pct``'s non-int arm called ``floor_pct`` bare, whose
+        ``math.isfinite`` raises ``TypeError`` on text — while ``pct_1dp``
+        and the verified-percent arm above already collapsed the same
+        values to 0.0.  One hostile count crashed the helper every
+        surface shares instead of reading as no coverage on all of them.
+        """
+        from recoverage.reporting import coverage_pct
+
+        assert coverage_pct("50", 100) == 0.0  # type: ignore[arg-type]
+        assert coverage_pct(50, None) == 0.0  # type: ignore[arg-type]
+        assert coverage_pct(50, 100) == 50.0
+
     def test_the_json_export_refuses_a_non_finite_figure(self) -> None:
         """``export --format json`` never writes the ``Infinity`` token.
 

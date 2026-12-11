@@ -166,7 +166,7 @@ class TestWaitEventFiniteBounds:
         unset.set()
         assert clock.wait_event(unset, float("nan"), quantum=0.01) is True
 
-    @pytest.mark.parametrize("quantum", [float("nan"), float("inf"), -1.0, 0.0])
+    @pytest.mark.parametrize("quantum", [float("nan"), float("inf"), -1.0, 0.0, 10**400])
     def test_a_bad_quantum_parks_instead_of_spinning(
         self, quantum: float, monkeypatch: Any
     ) -> None:

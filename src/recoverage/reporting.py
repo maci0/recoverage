@@ -157,11 +157,19 @@ def coverage_pct(covered: int, total: int) -> float:
     The integer spelling is the same floor, with no float error to absorb:
     29 of 100 floors to 29.0 rather than the 28.99 a float undershoot gave.
     A percentage past the float range keeps ``floor_pct``'s largest-finite
-    answer instead of raising, and a non-int caller keeps the ``floor_pct``
-    path unchanged.
+    answer instead of raising.  A non-int caller keeps the ``floor_pct``
+    path for numbers, but a value with no numeric spelling (text, ``None``,
+    a bool) answers 0.0 rather than raising out of ``floor_pct``'s
+    ``math.isfinite`` — the same collapse :func:`pct_1dp` and
+    :func:`_floor2` already give the renders that consume this figure, so
+    a hostile count reads as no coverage on every surface instead of
+    crashing the one that calls this helper directly.
     """
     if type(covered) is not int or type(total) is not int:
-        return floor_pct(covered, total, 2)
+        try:
+            return floor_pct(covered, total, 2)
+        except TypeError, ValueError, OverflowError:
+            return 0.0
     if covered <= 0 or total <= 0:
         return 0.0
     floored = covered * 10_000 // total

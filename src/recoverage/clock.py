@@ -78,16 +78,17 @@ def sleep(seconds: float) -> None:
     ``Exception in thread`` and a callback that never fired in a ``Timer`` —
     a wait whose whole contract is bounding one answering by crashing, the
     same class :func:`wait_event` already collapses a bad *quantum* for.
-    A count wider than a float raises converting it for the comparison
-    itself, and reads the same way.
+    A value with no float spelling (``10**400``, text) is the same refusal:
+    ``float(10**400)`` raised ``OverflowError`` before the finite check
+    could collapse it, so the conversion is guarded here, not by callers.
     """
     try:
-        seconds = float(seconds)
-        if not seconds > 0.0 or not math.isfinite(seconds):
-            return
-    except OverflowError, TypeError, ValueError:
+        park = float(seconds)
+    except TypeError, ValueError, OverflowError:
         return
-    time.sleep(seconds)
+    if not park > 0.0 or not math.isfinite(park):
+        return
+    time.sleep(park)
 
 
 def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -> bool:
@@ -147,6 +148,12 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     # can: a clock that never advances never ends it either.
     if (not math.isfinite(quantum) or quantum <= 0) and event.wait():
         return True
+    try:
+        have_deadline = math.isfinite(float(deadline))
+    except TypeError, ValueError, OverflowError:
+        have_deadline = False
+    if not have_deadline:
+        return event.is_set()
     while True:
         try:
             remaining = deadline - monotonic()
