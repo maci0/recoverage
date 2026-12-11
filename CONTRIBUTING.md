@@ -13,7 +13,7 @@ pinned in `.python-version` (3.15.2); uv downloads it if necessary.
 make setup          # uv sync --locked --extra dev
 ```
 
-Normal installs and CI resolve the public Rebrew wheel declared with its SHA-256
+Normal installs and CI resolve the public Rebrew release archive declared with its SHA-256
 in `pyproject.toml`; they never inspect or replace a sibling source checkout.
 On Windows, where Make is not preinstalled, run (the seed pins `PYTHONHASHSEED`
 to the same value the Makefile exports and CI sets, so set-order flakes cannot

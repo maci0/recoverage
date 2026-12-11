@@ -387,14 +387,14 @@ class TestTargetResolution:
         assert "src/rebrew-functions.toml" in body["detail"]
 
     @pytest.mark.parametrize("op", ["recoverage.coverage_gate", "recoverage.coverage_export"])
-    def test_a_source_the_person_can_correct_is_a_400_naming_file_and_line(
+    def test_a_source_the_person_can_correct_is_a_422_naming_file_and_line(
         self, tmp_path: Path, op: str
     ) -> None:
         """rebrew refuses a source holding a metadata tag (`SourceRefusal`).
 
-        The request's source is the person's to fix, so the answer is 400
-        `invalid-request` naming the file and line, as rebrew's own
-        `project_report` answers the same view; it was 500 `engine-error`
+        The request's source is the person's to fix, so the answer is 422
+        `source-refused` naming the file and line, a code the backend passes
+        through; `invalid-request` reads there as a request it built wrong
         (D-engines10-720).
         """
         root = _project(tmp_path / "project", document=False).resolve()
@@ -403,8 +403,8 @@ class TestTargetResolution:
         )
         request = _gate(root) if op.endswith("gate") else _export(root)
         body = _refusal(request, op=op)
-        assert body["status"] == 400, body
-        assert body["error"] == "invalid-request"
+        assert body["status"] == 422, body
+        assert body["error"] == "source-refused"
         assert "src/fn.c:2" in body["detail"]
         assert str(root) not in body["detail"]
 

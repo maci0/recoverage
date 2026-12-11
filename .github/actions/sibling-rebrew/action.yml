@@ -1,7 +1,7 @@
 name: sibling-rebrew
 description: >-
   Optional upstream source checkout at the guarded tag/commit pin in
-  tools/ci_clone_rebrew.sh. Normal builds use the public wheel.
+  tools/ci_clone_rebrew.sh. Normal builds use the public release archive.
 
 inputs:
   clone-url:

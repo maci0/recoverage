@@ -75,6 +75,7 @@ __all__ = [
     "MIN_TOKEN_BYTES",
     "OPS",
     "PORT_ENV",
+    "SOURCE_REFUSED",
     "TARGET_NOT_FOUND",
     "TOKEN_ENV",
     "UNKNOWN_OP",
@@ -89,6 +90,7 @@ __all__ = [
     "PlanRequest",
     "RetainedFile",
     "RetainedRequest",
+    "SourceRefusedError",
     "WorkerConfig",
     "app",
     "call_command",
@@ -127,6 +129,7 @@ UNKNOWN_OP = "unknown-op"
 TARGET_NOT_FOUND = "target-not-found"
 COVERAGE_NOT_FOUND = "coverage-not-found"
 ENGINE_ERROR = "engine-error"
+SOURCE_REFUSED = "source-refused"
 
 _SHA256 = re.compile(r"[0-9a-f]{64}\Z")
 
@@ -162,6 +165,15 @@ class NotFoundError(OpsError):
 
     def __init__(self, detail: str, *, code: str) -> None:
         super().__init__(detail, code=code, status=404)
+
+
+class SourceRefusedError(OpsError):
+    """A target source rebrew refuses to read for coverage, named by file and line (HTTP 422)."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(
+            f"a source cannot be read for coverage: {reason}", code=SOURCE_REFUSED, status=422
+        )
 
 
 class ConflictError(OpsError):
@@ -445,9 +457,8 @@ def _target_snapshot(root: Path, target: str) -> Any:
                 with project_override(root):
                     correctable = target in refused(root)
                 if correctable:
-                    # rebrew's project_report answers the same view this way: the
-                    # reason names the file and line the person can fix.
-                    raise InvalidRequestError(f"a source cannot be read for coverage: {reason}")
+                    # The reason names the file and line the person can fix.
+                    raise SourceRefusedError(reason)
                 raise OpsError(
                     f"coverage document for target {target} is unreadable: {reason}",
                     code=ENGINE_ERROR,
@@ -462,8 +473,14 @@ def _target_snapshot(root: Path, target: str) -> Any:
 def _trusted_snapshot(root: Path, target: str, trusted: Any) -> Any:
     from rebrew.config import load_config
     from rebrew.coverage.project import trusted_project_coverage
+    from rebrew.metadata.bindings import SourceRefusal
 
-    return trusted_project_coverage(load_config(root, target=target), trusted)
+    from recoverage.documents import relative_text
+
+    try:
+        return trusted_project_coverage(load_config(root, target=target), trusted)
+    except SourceRefusal as exc:
+        raise SourceRefusedError(relative_text(str(exc), root)) from None
 
 
 def _verified_section_bytes(section: Any, trusted: Any) -> int:
@@ -1029,6 +1046,7 @@ def serve_command(
 
     from rebrew import ops as rebrew_ops
     from rebrew import telemetry
+    from rebrew.errors import ConfigError as RebrewConfigError
 
     from recoverage import __version__
 
@@ -1151,12 +1169,31 @@ def serve_command(
             if endpoint
             else lambda: None
         )
+    except RebrewConfigError as exc:
+        # A malformed opt-in value: rebrew's message names the variable and the accepted values.
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(EXIT_ERROR) from None
     except ValueError:
-        typer.secho(
-            "Error: RECOVERAGE_OTLP_ENDPOINT must be an http(s) URL without credentials",
-            fg=typer.colors.RED,
-            err=True,
+        from urllib.parse import urlsplit
+
+        try:
+            parts = urlsplit(endpoint)
+            # A well-formed http URL is refused only for its host: rebrew sends plain
+            # http to loopback alone unless the operator opts in.
+            remote_http = (
+                parts.scheme == "http"
+                and bool(parts.hostname)
+                and not (parts.username or parts.password)
+            )
+        except ValueError:
+            remote_http = False
+        reason = (
+            "must use https for a host other than this machine; "
+            f"plain http needs {telemetry.ALLOW_HTTP_ENV}=1"
+            if remote_http
+            else "must be an http(s) URL without credentials"
         )
+        typer.secho(f"Error: RECOVERAGE_OTLP_ENDPOINT {reason}", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_ERROR) from None
 
     def answer(_config: rebrew_ops.WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:

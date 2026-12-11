@@ -144,6 +144,15 @@ class TestLiveViewContracts:
         status, _, body = wsgi_request("GET", "/api/health")
         assert status.startswith("200")
         assert json.loads(body)["status"] == "healthy"
+        # The freshness stamp is the newest live input, all of them ten days old.
+        assert json.loads(body)["db"]["mtime"] == pytest.approx(old, abs=1)
+        # A changed input gives a new live view, and the stamp follows it.
+        monkeypatch.setattr("rebrew.coverage.project._POLL_INTERVAL", 0.0)
+        newer = old + 3600
+        os.utime(tmp_path / "rebrew-project.toml", (newer, newer))
+        status, _, body = wsgi_request("GET", "/api/health")
+        assert status.startswith("200")
+        assert json.loads(body)["db"]["mtime"] == pytest.approx(newer, abs=1)
 
     def test_offline_target_list_ignores_incidental_project(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -3990,7 +3990,7 @@ class TestSummaryHoldsOnlyTheTextFigures:
 class TestLibraryRowsPaintAsLibrary:
     """A cell naming a `markerType = "LIBRARY"` function row is painted LIBRARY.
 
-    rebrew 6.116.0 writes no `library` cell state; identified library code is a
+    rebrew 6.143.0 writes no `library` cell state; identified library code is a
     function row's `markerType` (D-engines10-719, rebrew row D-engines10-055).
     The dashboard paths read that field: `/data` serves such a cell as
     `library` and counts it under `library` instead of its verdict, and Potato
@@ -4820,6 +4820,26 @@ class TestSpaUnreadableListNamesTheTarget:
             (True, False),
             (False, True),
         }
+
+
+class TestHealthNamesFailedLiveTargets:
+    """Every live unreadable row's `file` is the project file; health names the target."""
+
+    @pytest.mark.filterwarnings("ignore::rebrew.config.constants.ConfigWarning")
+    def test_two_failing_live_targets_are_named_in_health(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from conftest import decode_body, wsgi_get
+
+        (tmp_path / "rebrew-project.toml").write_text(
+            '[targets.alpha]\nbinary = "alpha.exe"\n\n[targets.beta]\nbinary = "beta.exe"\n',
+            encoding="utf-8",
+        )
+        monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
+        monkeypatch.chdir(tmp_path)
+        status, headers, body = wsgi_get("/api/health")
+        assert status.startswith("200"), status
+        assert json.loads(decode_body(body, headers))["db"]["unreadable"] == ["alpha", "beta"]
 
 
 class TestSpaStateVocabulary:

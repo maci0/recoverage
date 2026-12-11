@@ -1121,6 +1121,35 @@ def read_request_body(limit: int) -> bytes:
     raise RequestBodyTooLargeError(f"body over the {limit}-byte limit")
 
 
+#: The live view the input stats were computed for, and those stats.
+_live_stats_memo: tuple[object, tuple[tuple[str, int, int], ...]] | None = None
+
+
+def _live_input_stats(source: Path) -> tuple[tuple[str, int, int], ...]:
+    """``(name, mtime_ns, size)`` of every input the loaded targets' coverage reads.
+
+    Rebrew's ``coverage_inputs`` per target, the stat rows its live view keys on.
+    ``load_project_coverage`` returns the same view object until an input
+    changes, so the stats are computed once per view, not once per request.
+    """
+    global _live_stats_memo
+    from rebrew.config import load_config
+    from rebrew.coverage.project import coverage_inputs, load_project_coverage
+
+    view = load_project_coverage(source)
+    memo = _live_stats_memo
+    if memo is not None and memo[0] is view:
+        return memo[1]
+    rows = {
+        (row[0], row[1], row[3])
+        for target in view.snapshots
+        for row in coverage_inputs(load_config(source, target=target))
+    }
+    stats = tuple((Path(path).name, mtime, size) for path, mtime, size in sorted(rows))
+    _live_stats_memo = (view, stats)
+    return stats
+
+
 def _coverage_file_stats() -> tuple[tuple[str, int, int], ...]:
     """``(name, mtime_ns, size)`` for every coverage document, name-sorted.
 
@@ -1135,12 +1164,7 @@ def _coverage_file_stats() -> tuple[tuple[str, int, int], ...]:
     """
     source = coverage_source()
     if config.snapshot_override() is None and (source / "rebrew-project.toml").exists():
-        from rebrew.coverage.project import load_project_coverage
-
-        return tuple(
-            (Path(path).name, mtime, size)
-            for path, mtime, size in load_project_coverage(source).input_stats
-        )
+        return _live_input_stats(source)
     entries: list[tuple[str, int, int]] = []
     for path in source.glob(COVERAGE_GLOB):
         try:
@@ -1327,7 +1351,9 @@ def unreadable_documents() -> list[dict[str, str]]:
     """Every coverage document the reader skipped, as served by ``/api/targets``.
 
     ``file`` is the document's name (never its path), ``target`` the id the
-    name carries and ``error`` why it did not load.  A directory whose only
+    name carries and ``error`` why it did not load.  In live mode every row's
+    ``file`` is the project file (``rebrew-project.toml``) and ``target`` the
+    failed target.  A directory whose only
     document is corrupt otherwise reads as one with no document at all, and a
     broken document beside good ones drops its target from every list without
     a word, so the surfaces that list targets name these beside them.

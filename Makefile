@@ -91,7 +91,7 @@ PYTHON_VERSION := $(shell cat .python-version)
 REBREW_DIR := $(abspath $(CURDIR)/../rebrew)
 
 # Required Rebrew metadata reader version, pinned by the public artifact URL.
-REBREW_FLOOR ?= 6.116.0
+REBREW_FLOOR ?= 6.143.0
 
 # Timestamp the built artifacts are stamped with, so two builds of one commit
 # agree byte for byte. The commit's own date, which is what a release wants and
@@ -146,7 +146,7 @@ help:
 		'' \
 		'Bootstrap (clean clone):' \
 		'  1. Install uv $(UV_VERSION)+ (https://docs.astral.sh/uv/); Python $(PYTHON_VERSION) is pinned in .python-version' \
-		'  2. make setup           # installs the public hash-pinned Rebrew wheel' \
+		'  2. make setup           # installs the public hash-pinned Rebrew release archive' \
 		'  3. make test-one T=tests/test_api.py' \
 		'  Before a PR: make all' \
 		'' \
@@ -200,7 +200,7 @@ setup: ensure-rebrew warn-uv-version
 #
 # The final uv run syncs the public dependency environment.
 #
-# --build-constraints pins the build backend. setuptools is not in uv.lock (uv
+# --build-constraints pins the build backend by hash. uv build does not read uv.lock (uv
 # resolves PEP 517 build requirements in an isolated env of its own), so
 # without it `uv build` installs whatever setuptools PyPI serves that day, and a
 # backend release can change the artifact bytes under a fixed
@@ -525,7 +525,7 @@ browser-sbom-spdx:
 # browser half, and until this target existed the Python half was the one
 # artifact a contributor could not reproduce without CI.
 #
-# Export the validated lock plus the source tag/commit of its public Rebrew wheel.
+# Export the validated lock plus the source tag/commit of its public Rebrew release archive.
 python-sbom: ensure-uv
 	@$(SET_STRICT) \
 	uv export --frozen --all-extras --format requirements-txt --hashes; \

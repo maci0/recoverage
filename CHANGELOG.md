@@ -5,6 +5,37 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [11.0.0] - 2026-12-10
+
+### Breaking
+
+- D-engines10-720. The ops `coverage_map`, `coverage_gate` and `coverage_export` answer 422 `source-refused` "a source cannot be read for coverage: <file>:<line>: ..." when Rebrew refuses a target source (a metadata tag in a comment, a malformed address anchor). The live path answered 400 `invalid-request`, which the backend reads as a request it built wrong, and the retained (trusted) path answered 500 `engine-error` with a fixed detail; the backend served both as 502.
+
+### Changed
+
+- Bundle Rebrew 6.143.0 (was 6.122.1). This raises the Rebrew floor to 6.143.0. `pyproject.toml` and `uv.lock` name its tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`). Rebrew 6.143.0 declares the same dependencies as 6.122.1.
+
+### Fixed
+
+- D-engines10-716. In live mode `/api/health` `db.unreadable` lists the failed targets' names, as `docs/REFERENCE.md` states; it listed `rebrew-project.toml` once per failed target. `/api/targets` `unreadable` rows are unchanged: in live mode each row's `file` is the project file and `target` the failed target, which the `unreadable_documents` docstring now says.
+
+- D-engines16-901. `recoverage ops serve` with a malformed `REBREW_OTLP_ALLOW_HTTP` value (such as `flase`) prints Rebrew's "is not a boolean" message and exits 2; it said "plain http needs REBREW_OTLP_ALLOW_HTTP=1" about a variable that was set. A `RECOVERAGE_OTLP_ENDPOINT` with an unclosed IPv6 bracket (`http://[::1:4318`) exits 2 with "must be an http(s) URL without credentials" instead of a traceback.
+
+## [10.0.2] - 2026-12-09
+
+### Changed
+
+- Bundle Rebrew 6.122.1 (was 6.122.0). This raises the Rebrew floor to 6.122.1. `pyproject.toml` and `uv.lock` name its tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`). Rebrew 6.122.1's one change hands `REBREW_RECOMPILE_INSECURE_CLUSTER_HOST` to a compiling `rebrew ops serve` child; its dependencies are those of 6.122.0.
+
+## [10.0.1] - 2026-12-09
+
+### Changed
+
+- Bundle Rebrew 6.122.0 (was 6.116.0). This raises the Rebrew floor to 6.122.0. The release ships no wheel, so `pyproject.toml` and `uv.lock` name its tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`). Rebrew's `ops serve` access line now names a request for an unknown op `unknown` instead of the path the caller sent.
+- Every source build installs its build dependencies by hash (`tool.uv` `require-build-hashes`). This package builds from the hashed setuptools 84.2.1 wheel URL in `[build-system] requires` (and `build-constraints.txt` now carries its hashes). Rebrew's archive and zstandard (no cp315 wheel) build against setuptools, cffi and packaging pinned in `uv.lock` through the new default `build` dependency group. uv resolves Rebrew from a copy of its metadata in `[[tool.uv.dependency-metadata]]`, and a test compares that copy with the installed release.
+- `recoverage ops serve` with a plain `http://` `RECOVERAGE_OTLP_ENDPOINT` on a host other than `localhost`, `127.0.0.1` or `::1` (such as `http://otelcol:4318`) exits 2 with "must use https for a host other than this machine; plain http needs REBREW_OTLP_ALLOW_HTTP=1". Since Rebrew 6.117.0 `rebrew.telemetry.configure` refuses such an endpoint unless `REBREW_OTLP_ALLOW_HTTP=1` is set, and the refusal said the URL was not an http(s) URL. Set `REBREW_OTLP_ALLOW_HTTP=1` for an in-cluster collector on plain http; `docs/REFERENCE.md` and `.env.example` say so.
+- In live mode, the `/api/health` freshness stamp and size and Potato Mode's footer stamp read each loaded target's inputs through Rebrew's public `rebrew.coverage.project.coverage_inputs`, computed once per live view. They read `ProjectCoverageView.input_stats`, which Rebrew 6.117.0 removed, so on a newer Rebrew `/api/health` answered 500.
+
 ## [10.0.0] - 2026-12-07
 
 ### Breaking

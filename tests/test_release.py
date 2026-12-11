@@ -322,11 +322,11 @@ class TestDeclaredFloorsAreRecorded:
             for m in (re.fullmatch(r"([\w.-]+)>=([\w.]+)", d) for d in deps)
             if m is not None
         }
-        # Direct GitHub wheels declare an exact version instead of a registry floor.
+        # Direct GitHub release tag archives declare an exact version instead of a registry floor.
         for dependency in deps:
             direct = re.fullmatch(
-                r"([\w.-]+) @ https://[^ ]+/[^/]+-(\d+\.\d+\.\d+)"
-                r"-py3-none-any\.whl#sha256=[a-f0-9]{64}",
+                r"([\w.-]+) @ https://github\.com/[^ ]+/archive/refs/tags/v(\d+\.\d+\.\d+)"
+                r"\.tar\.gz#sha256=[a-f0-9]{64}",
                 dependency,
             )
             if direct:

@@ -181,6 +181,44 @@ def test_snapshot_tamper_and_changed_during_operation_are_refused(tmp_path, monk
 
 
 @retained_unsupported_on_windows
+@pytest.mark.parametrize(
+    "op,extra",
+    [
+        ("recoverage.coverage_map", {}),
+        ("recoverage.coverage_gate", {"min_coverage": 0}),
+        ("recoverage.coverage_export", {"format": "json"}),
+    ],
+)
+def test_a_retained_source_rebrew_refuses_is_a_422_naming_file_and_line(tmp_path, op, extra):
+    """The trusted path answers a `SourceRefusal` as the live path does (D-engines10-720).
+
+    It was 500 `engine-error` with a fixed detail, which the backend served as an outage.
+    """
+    workspace = tmp_path / "workspace"
+    store = tmp_path / "store"
+    workspace.mkdir()
+    store.mkdir()
+    root = workspace / "project"
+    request = request_for(root, store, "int f(void) { return 0; }\n/* ORIGIN: GAME */\n")
+    # The fixture's empty functions file stops rebrew before it reads a source.
+    data = b"format = 3\n"
+    (root / "rebrew-functions.toml").write_bytes(data)
+    key = digest(data)
+    (store / key).write_bytes(data)
+    request["files"][2] = {
+        "path": "rebrew-functions.toml",
+        "digest": key,
+        "size": len(data),
+        "key": key,
+    }
+    config = ops.WorkerConfig(workspace=workspace, filestore=store)
+    status, body = call(config, op, {**bound_request(config, request), **extra})
+    assert (status, body["code"]) == (422, "source-refused"), body
+    assert body["detail"].startswith("a source cannot be read for coverage: src/marker.c:2"), body
+    assert str(workspace) not in body["detail"]
+
+
+@retained_unsupported_on_windows
 def test_windows_refuses_retained_snapshots_and_names_the_platform(tmp_path, monkeypatch):
     monkeypatch.setattr(ops, "_ON_WINDOWS", True)
     workspace = tmp_path / "workspace"

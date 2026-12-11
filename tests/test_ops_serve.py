@@ -364,7 +364,13 @@ def test_serve_exports_one_server_span_per_post_to_the_collector(tmp_path: Path)
 
 
 def test_serve_refuses_an_endpoint_that_is_not_an_http_url(tmp_path: Path) -> None:
-    for endpoint in ("collector:4318", "ftp://collector", "http://user:pw@collector:4318"):
+    # An unclosed IPv6 bracket makes urlsplit itself raise.
+    for endpoint in (
+        "collector:4318",
+        "ftp://collector",
+        "http://user:pw@collector:4318",
+        "http://[::1:4318",
+    ):
         result = subprocess.run(
             [
                 sys.executable,
@@ -392,6 +398,87 @@ def test_serve_refuses_an_endpoint_that_is_not_an_http_url(tmp_path: Path) -> No
         assert "serving recoverage ops" not in result.stdout
 
 
+def test_serve_refuses_a_plain_http_remote_collector_without_the_opt_in(tmp_path: Path) -> None:
+    """Plain http to a remote collector needs REBREW_OTLP_ALLOW_HTTP=1; the refusal names it."""
+    env = {
+        **os.environ,
+        "RECOVERAGE_OPS_TOKEN": "t" * 40,
+        "RECOVERAGE_OTLP_ENDPOINT": "http://otelcol:4318",
+    }
+    env.pop("REBREW_OTLP_ALLOW_HTTP", None)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "recoverage",
+            "ops",
+            "serve",
+            "--port",
+            "0",
+            "--workspace",
+            str(tmp_path),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=START_TIMEOUT,
+        check=False,
+    )
+    assert result.returncode == ops.EXIT_ERROR, result.stderr
+    assert (
+        "RECOVERAGE_OTLP_ENDPOINT must use https for a host other than this machine; "
+        "plain http needs REBREW_OTLP_ALLOW_HTTP=1"
+    ) in result.stderr
+    assert "serving recoverage ops" not in result.stdout
+
+    workspace, store = tmp_path / "workspace", tmp_path / "store"
+    workspace.mkdir()
+    store.mkdir()
+    opted_in = {"RECOVERAGE_OTLP_ENDPOINT": "http://otelcol:4318", "REBREW_OTLP_ALLOW_HTTP": "1"}
+    proc, _port = _start(workspace, store, secrets.token_hex(16), opted_in)
+    proc.terminate()
+    try:
+        proc.wait(timeout=30)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        raise
+    finally:
+        assert proc.stdout is not None
+        proc.stdout.close()
+
+
+def test_serve_names_a_mistyped_http_opt_in_value(tmp_path: Path) -> None:
+    """A malformed REBREW_OTLP_ALLOW_HTTP value is reported as malformed, not as missing."""
+    env = {
+        **os.environ,
+        "RECOVERAGE_OPS_TOKEN": "t" * 40,
+        "RECOVERAGE_OTLP_ENDPOINT": "http://otelcol:4318",
+        "REBREW_OTLP_ALLOW_HTTP": "flase",
+    }
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "recoverage",
+            "ops",
+            "serve",
+            "--port",
+            "0",
+            "--workspace",
+            str(tmp_path),
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=START_TIMEOUT,
+        check=False,
+    )
+    assert result.returncode == ops.EXIT_ERROR, result.stderr
+    assert "REBREW_OTLP_ALLOW_HTTP='flase' is not a boolean" in result.stderr
+    assert "plain http needs" not in result.stderr
+    assert "serving recoverage ops" not in result.stdout
+
+
 def test_serve_logs_each_request_and_refusal_in_the_log_format(tmp_path: Path) -> None:
     """The access line, the auth refusal and an op failure reach stderr stamped and leveled."""
     import re
@@ -416,7 +503,7 @@ def test_serve_logs_each_request_and_refusal_in_the_log_format(tmp_path: Path) -
     lines = log.read_text().splitlines()
     stamp = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}[+-]\d{4}"
     assert any(
-        re.match(rf"{stamp} INFO \[rebrew\.ops\.core\] .* r\d+ recoverage\.nope 404 ", line)
+        re.match(rf"{stamp} INFO \[rebrew\.ops\.core\] .* r\d+ unknown 404 ", line)
         for line in lines
     ), lines
     assert any(

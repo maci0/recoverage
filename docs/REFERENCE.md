@@ -480,15 +480,18 @@ status. A retained request does not read its `project_dir` (it need not exist);
 the worker writes its private snapshots under the workspace. `serve` logs to
 stderr in the dashboard's format at `RECOVERAGE_LOG_LEVEL` (default `INFO`): one
 access line per request (rebrew's request id, op, status, size, elapsed time and
-trace id), refusals such as a bad token or a busy worker as `WARNING`, and a
-failure the worker could not classify with its traceback. SIGTERM stops it
+trace id; a name that is no op logs as `unknown`), refusals such as a bad token
+or a busy worker as `WARNING`, and a failure the worker could not classify with
+its traceback. SIGTERM stops it
 through the server's documented stop (`OpsServer.request_stop` and `drain`): new
 calls are refused 503, the calls in flight answer within 30 s
 (`ops.DRAIN_TIMEOUT_SECONDS`; a `WARNING` with `event=ops_shutdown_drain_timeout`
 names the ones still running after it), and the process exits 0.
 
 With `--otlp-endpoint URL` (or `RECOVERAGE_OTLP_ENDPOINT`, an `http(s)` URL without
-credentials; empty leaves export off) each `POST` exports one OTLP/HTTP server
+credentials; empty leaves export off; plain `http` to a host other than `localhost`,
+`127.0.0.1` or `::1` also needs `REBREW_OTLP_ALLOW_HTTP=1`, and rebrew logs one warning
+naming the endpoint at start) each `POST` exports one OTLP/HTTP server
 span to `URL/v1/traces`, resource `service.name=relumea-recoverage`, continuing
 the caller's `traceparent`, through `rebrew.telemetry.configure`, the export
 entry rebrew documents for engines. The span is named `POST /<op>` for a recoverage op
@@ -506,10 +509,11 @@ A request is refused, with a JSON `{"error", "code", "detail", "status"}` on std
 exit 2, when it is not JSON, repeats a key, names an unknown field, misses a required one, or
 names an op that does not exist. The `code` is the machine-readable key, matching
 the HTTP envelope shape: 400 `invalid-request` (malformed or out-of-workspace
-request, or a target source rebrew refuses to read for coverage, named by file and
-line), 404 `unknown-op`, `target-not-found` or `coverage-not-found`, 409
+request), 404 `unknown-op`, `target-not-found` or `coverage-not-found`, 409
 `coverage-input-invalid` (a retained scoring call whose envelope is missing or no
-longer matches the staged inputs), 413 `invalid-request`, and 500 `engine-error`
+longer matches the staged inputs), 413 `invalid-request`, 422 `source-refused` (a
+target source rebrew refuses to read for coverage, live or retained, named by file
+and line: "a source cannot be read for coverage: src/fn.c:2: ..."), and 500 `engine-error`
 (a failure the worker logs and answers with a fixed detail). A refusal from rebrew's
 retained staging keeps rebrew's code and status (`invalid-project-config`,
 `readset-too-large` and the rest). `--workspace` (or `RECOVERAGE_OPS_WORKSPACE`)
