@@ -920,11 +920,14 @@ def log_level() -> int:
 #: the same freeze ``_paths.coverage_source`` already takes on its resolve.
 #: A refused value is never filed, so the refusal still raises per call.
 _SNAPSHOT_OVERRIDE_CACHE: tuple[str, Path] | None = None
-#: Guards _SNAPSHOT_OVERRIDE_CACHE: ``snapshot_override`` runs on every
-#: request thread, so the publish check and the assignment must be one
-#: critical section -- apart, a thread paused between them lets a peer
-#: publish the new value and then clobbers it with its stale entry
-#: (the lost update ``_paths._CACHED_LOCK`` exists to prevent there).
+#: Guards ``_SNAPSHOT_OVERRIDE_CACHE``: ``snapshot_override`` is read on
+#: every request thread, so the publish check and the assignment must be
+#: one critical section -- apart, a thread paused in ``expanduser`` (or
+#: between the environ re-check and the publish) while a peer publishes a
+#: fresher entry under the same raw spelling -- a ``HOME`` retarget --
+#: must not overwrite it with its stale resolution (the lost update
+#: ``_paths._CACHED_LOCK`` exists to prevent there); the re-check and the
+#: publish are one critical section so the stale publisher files nothing.
 #: Held only across the read/publish, never across ``expanduser``.
 _SNAPSHOT_OVERRIDE_CACHE_LOCK = threading.Lock()
 
@@ -952,15 +955,21 @@ def snapshot_override() -> Path | None:
             f"RECOVERAGE_SNAPSHOTS: {raw!r} expands a home directory this host cannot determine"
         ) from None
     # File only while the environ still spells the raw this entry resolved
-    # from, and only over the entry this caller read: a peer flipping the
-    # variable between the read above and here leaves the next caller a
-    # miss on its own key rather than a poisoned hit under the old
-    # spelling, and a thread paused in ``expanduser`` while a peer
-    # published the new value must not clobber it with its stale entry.
-    # The check and the assignment are one critical section, so no peer
-    # publishes in between them.  This call still answers its own read.
+    # from, and only over an entry that is not fresher than this call's read:
+    # a peer flipping the variable between the read above and here leaves the
+    # next caller a miss on its own key rather than a poisoned hit under the
+    # old spelling, and a thread paused in ``expanduser`` (or a peer publishing
+    # a fresher resolution under the SAME raw spelling -- a ``HOME`` retarget
+    # -- while this thread was paused) must not clobber the fresh entry with
+    # its stale one, or the next caller would be handed the stale path
+    # indefinitely.  The check and the assignment are one critical section,
+    # so no peer publishes in between them.  This call still answers its
+    # own read.
     with _SNAPSHOT_OVERRIDE_CACHE_LOCK:
-        if _raw("RECOVERAGE_SNAPSHOTS") == raw and _SNAPSHOT_OVERRIDE_CACHE is cached:
+        current = _SNAPSHOT_OVERRIDE_CACHE
+        if _raw("RECOVERAGE_SNAPSHOTS") == raw and (
+            current is None or current[0] != raw or current is cached
+        ):
             _SNAPSHOT_OVERRIDE_CACHE = (raw, resolved)
     return resolved
 

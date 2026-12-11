@@ -1436,3 +1436,67 @@ def test_spa_state_slot_probe_matches_the_map_on_every_spelling(tmp_path) -> Non
         f"unknown state answered {actual['no_such_state_xyz']!r}, not the unknown slot"
     )
     assert actual[""] == (7, "number"), f"empty state answered {actual['']!r}, not the unknown slot"
+
+
+def test_snapshot_override_stale_publisher_cannot_overwrite_fresh_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A paused publisher must not file its stale resolution over a fresh one.
+
+    ``snapshot_override`` is read on every request thread, so two threads
+    racing one ``RECOVERAGE_SNAPSHOTS`` spelling (``~`` under a ``HOME``
+    retarget) could interleave: thread A resolves under the old ``HOME``
+    and pauses, thread B resolves under the new ``HOME`` and publishes,
+    thread A resumes and publishes its stale path under the same raw key.
+    Every later call then answered the stale directory indefinitely, the
+    key matching so the memo never re-resolved.  The gate drives that
+    interleaving deterministically (events, not sleeps): pause A inside
+    ``expanduser``, publish from B, release A, then require B entry to
+    survive and the next call to answer B path.
+    """
+    import threading as _threading
+    from pathlib import Path as _Path
+
+    from recoverage import config as _config
+
+    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+    monkeypatch.setenv("HOME", "/home/a")
+    monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
+    real_expand = _Path.expanduser
+    entered = _threading.Event()
+    release = _threading.Event()
+    slow_result: list[object] = []
+    slow_errors: list[BaseException] = []
+
+    def fake_expanduser(self: _Path) -> _Path:
+        resolved = real_expand(self)
+        if _threading.current_thread().name == "stale-publisher":
+            entered.set()
+            release.wait(timeout=10)
+        return resolved
+
+    def slow() -> None:
+        try:
+            slow_result.append(_config.snapshot_override())
+        except BaseException as exc:
+            slow_errors.append(exc)
+
+    thread = _threading.Thread(target=slow, name="stale-publisher")
+    monkeypatch.setattr(_Path, "expanduser", fake_expanduser)
+    try:
+        thread.start()
+        assert entered.wait(timeout=10), "stale publisher never reached expanduser"
+        monkeypatch.setenv("HOME", "/home/b")
+        fresh = _config.snapshot_override()
+        assert fresh == _Path("/home/b/snapdir")
+        release.set()
+        thread.join(timeout=10)
+        assert not thread.is_alive(), "stale publisher thread did not finish"
+    finally:
+        release.set()
+        if thread.is_alive():
+            thread.join(timeout=10)
+    assert not slow_errors, f"stale publisher failed: {slow_errors!r}"
+    assert slow_result == [_Path("/home/a/snapdir")], slow_result
+    assert _config.snapshot_override() == _Path("/home/b/snapdir")
+    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
