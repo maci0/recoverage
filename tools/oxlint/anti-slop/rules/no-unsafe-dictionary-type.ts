@@ -5,6 +5,7 @@ import {
 	classifyUnsafeDictionaryValue,
 	createTypeEnvironment,
 	type TypeEnvironment,
+	type UnsafeDictionary,
 } from "../shared/dictionary-types.ts";
 
 import type { ESTree } from "@oxlint/plugins";
@@ -72,9 +73,15 @@ function isPlainAliasConsumerUse(node: ESTree.TSType, environment: TypeEnvironme
 	return name !== null && environment.aliases.has(name) && !isInsideTypeAliasDeclaration(node);
 }
 
-function shouldReportType(node: ESTree.TSType, environment: TypeEnvironment): boolean {
-	if (isPlainAliasConsumerUse(node, environment)) return false;
-	if (classifyUnsafeDictionary(node, environment) === null) return false;
+function shouldReportType(
+	node: ESTree.TSType,
+	environment: TypeEnvironment,
+	unsafe: UnsafeDictionary | null,
+): boolean {
+	// Classify the node once: shouldReportType used to re-run the whole
+	// alias-resolving classification only to discard its answer, and the
+	// caller then ran it a third time to read the value it reports.
+	if (unsafe === null) return false;
 	let current: ESTree.Node | null = node.parent;
 	while (current !== null && current.type !== "Program") {
 		if (isTypeNode(current) && classifyUnsafeDictionary(current, environment) !== null)
@@ -103,8 +110,9 @@ export const noUnsafeDictionaryTypeRule = defineRule({
 			context.report({ node, messageId: "unsafeDictionary", data: { value } });
 		};
 		const reportIfUnsafe = (node: ESTree.TSType) => {
-			if (environment === null || !shouldReportType(node, environment)) return;
+			if (environment === null || isPlainAliasConsumerUse(node, environment)) return;
 			const unsafe = classifyUnsafeDictionary(node, environment);
+			if (!shouldReportType(node, environment, unsafe)) return;
 			if (unsafe === null) return;
 			report(node, unsafe.unsafeValue);
 		};

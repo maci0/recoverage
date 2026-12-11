@@ -1884,10 +1884,12 @@ def _load_grid_cells(
         ),
         None,
     )
+    # Hoisted out of the per-cell comprehension: library_keys is one frozenset
+    # per snapshot, so resolving it per cell paid a snapshot-index lock plus a
+    # _touch on every one of the section's cells to fetch the same object.
+    lib_keys = library_keys(coverage) if found is not None else frozenset()
     cells: list[dict[str, Any]] = (
-        [_cell_json(cell, library_keys(coverage)) for cell in found.cells]
-        if found is not None
-        else []
+        [_cell_json(cell, lib_keys) for cell in found.cells] if found is not None else []
     )
     merged = _merge_cells(cells, grid_columns)
     # The watermark re-check: *snap* predates this cursor's read snapshot, so
@@ -1996,10 +1998,16 @@ def _compute_section_stats(
     # /data use, over the section's own cells: the three cases a materialized
     # cache used to create (present, partial, absent) are one case now that the
     # counts are derived rather than stored.
+    # One lookup for every section, and one _section_pct per section: both are
+    # pure functions of inputs fixed for the whole call, so the per-section
+    # spellings paid a snapshot-index lock per section and computed the same
+    # coverage percentage twice to floor it once.
+    lib_keys = library_keys(coverage)
     for name, section in coverage.sections.items():
         if name not in sections:
             continue
-        buckets = _painted_bucket_row(section, library_keys(coverage))
+        buckets = _painted_bucket_row(section, lib_keys)
+        pct = _section_pct(summary, sections, name)
         per_section_stats[name] = {
             "total": buckets["total_cells"],
             "exact": buckets["exact"],
@@ -2007,8 +2015,8 @@ def _compute_section_stats(
             "near_match": buckets["near_match"],
             "stub": buckets["stub"],
             "padding": buckets["padding"],
-            "pct": _section_pct(summary, sections, name),
-            "pct_1dp": pct_1dp(_section_pct(summary, sections, name)),
+            "pct": pct,
+            "pct_1dp": pct_1dp(pct),
         }
     return per_section_stats
 

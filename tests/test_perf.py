@@ -150,6 +150,45 @@ def test_function_list_total_memo_serves_the_repeat():
         _api._clear_list_total_cache()
 
 
+def test_potato_grid_build_resolves_library_keys_once():
+    """A cold Potato render must resolve the snapshot's library keys once per build.
+
+    ``library_keys`` is memoized per snapshot, but every call still takes the
+    snapshot-index lock and touches (pops and reinserts) the index entry, so
+    resolving it inside the per-cell comprehension paid that on every cell of
+    the section to fetch the one frozenset the whole section shares.  The
+    cold arm is counted too: a probe that only ever watched the warm request
+    passes for the same ``1`` whether the build resolves once or never
+    resolves at all.
+    """
+    _potato._GRID_CACHE.clear()
+    calls = 0
+    orig = _potato.library_keys
+
+    def counting(*a, **k):
+        nonlocal calls
+        calls += 1
+        return orig(*a, **k)
+
+    _potato.library_keys = counting  # type: ignore[method-assign]
+    try:
+        s, h, b = wsgi_get("/potato?target=FAKEDLL&section=.text")
+        assert s.startswith("200"), s
+        # One for the grid build, one for the section-stats build beside it:
+        # the per-cell and per-section spellings both collapsed to one
+        # resolution each, and the warm request resolves none (the memos
+        # answer it), so the probe still catches a per-cell regression.
+        assert calls == 2, f"cold potato render resolved library keys {calls}x, not once per build"
+        calls = 0
+        s2, h2, b2 = wsgi_get("/potato?target=FAKEDLL&section=.text")
+    finally:
+        _potato.library_keys = orig
+        _potato._GRID_CACHE.clear()
+    assert s2.startswith("200"), s2
+    assert decode_body(b2, h2) == decode_body(b, h)
+    assert calls == 0, f"grid memo miss: library keys resolved {calls}x on a hit"
+
+
 def test_potato_grid_memo_skips_decode():
     # Count the merge, not only the projection.  ``_load_grid_cells`` builds
     # the cell objects AND merges them into grid rows, and the memo caches
