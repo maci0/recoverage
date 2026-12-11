@@ -437,6 +437,13 @@ def _fsync_dir(path: Path) -> None:
         )
 
 
+def _backup_exists(path: Path) -> BackupError:
+    return BackupError(
+        f"backup {path} already exists; refusing to overwrite it "
+        "(a repeat run must not silently replace an earlier backup)"
+    )
+
+
 def _atomic_write(path: Path, data: bytes) -> None:
     """Publish *data* at *path* through a temp file in the same directory.
 
@@ -458,10 +465,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
     """
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
-        raise BackupError(
-            f"backup {path} already exists; refusing to overwrite it "
-            "(a repeat run must not silently replace an earlier backup)"
-        )
+        raise _backup_exists(path)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
@@ -478,10 +482,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
         try:
             os.link(tmp, path)
         except FileExistsError as exc:
-            raise BackupError(
-                f"backup {path} already exists; refusing to overwrite it "
-                "(a repeat run must not silently replace an earlier backup)"
-            ) from exc
+            raise _backup_exists(path) from exc
         except OSError:
             # Windows: hard links need privilege / share the volume and
             # fail with PermissionError (EPERM) on some filesystems.
@@ -496,10 +497,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
                     dst.flush()
                     os.fsync(dst.fileno())
             except FileExistsError as exists_exc:
-                raise BackupError(
-                    f"backup {path} already exists; refusing to overwrite it "
-                    "(a repeat run must not silently replace an earlier backup)"
-                ) from exists_exc
+                raise _backup_exists(path) from exists_exc
     except BaseException:
         with contextlib.suppress(OSError):
             tmp.unlink()
@@ -1347,7 +1345,6 @@ def _drill_into(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> li
     comparison here and the restore it guards cannot be interleaved
     by a second drill into the same directory.
     """
-    target = drill_dir
     if drill_dir.exists():
         if not drill_dir.is_dir():
             raise BackupError(
@@ -1359,7 +1356,7 @@ def _drill_into(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> li
         except OSError as exc:
             raise BackupError(f"cannot list drill directory {drill_dir}: {exc}") from exc
         if entries:
-            if _is_converged_drill(drill_dir, entries, members):
+            if _is_converged_drill(entries, members):
                 return [drill_dir / name for name in sorted(members)]
             listed = ", ".join(str(p) for p in entries[:5])
             more = "" if len(entries) <= 5 else f", and {len(entries) - 5} more"
@@ -1368,17 +1365,15 @@ def _drill_into(archive: Path, drill_dir: Path, members: dict[str, bytes]) -> li
                 f"entr(ies) ({listed}{more}); a drill needs a fresh directory so a "
                 "stale set cannot pass as restored"
             )
-        target = drill_dir
     else:
         try:
             drill_dir.mkdir(parents=True)
         except OSError as exc:
             raise BackupError(f"cannot create drill directory {drill_dir}: {exc}") from exc
-        target = drill_dir
-    return restore_backup(archive, target)
+    return restore_backup(archive, drill_dir)
 
 
-def _is_converged_drill(drill_dir: Path, entries: list[Path], members: dict[str, bytes]) -> bool:
+def _is_converged_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
     """Whether *entries* are exactly *members*, byte for byte.
 
     The rerun of a finished drill converges only on the state the first

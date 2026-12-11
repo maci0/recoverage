@@ -237,9 +237,7 @@ def error_body(code: str, detail: str, status: int) -> bytes:
     )
 
 
-# ---------------------------------------------------------------------------
-# Worker configuration
-# ---------------------------------------------------------------------------
+# ── Worker configuration ───────────────────────────────────────────
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -286,9 +284,7 @@ def project_root(config: WorkerConfig, project_dir: str) -> Path:
     return root
 
 
-# ---------------------------------------------------------------------------
-# Requests (field names and required fields follow the backend's Go types)
-# ---------------------------------------------------------------------------
+# ── Requests (field names and required fields follow the backend's Go types)
 
 
 @dataclass(frozen=True)
@@ -420,9 +416,7 @@ def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
     return cls(**values)
 
 
-# ---------------------------------------------------------------------------
-# Target resolution and statistics
-# ---------------------------------------------------------------------------
+# ── Target resolution and statistics ───────────────────────────────
 
 
 def _file_sha256(path: Path) -> str:
@@ -589,9 +583,7 @@ def _target_stats(root: Path, target: str, trusted: Any = None) -> dict[str, Any
         ) from exc
 
 
-# ---------------------------------------------------------------------------
-# Ops
-# ---------------------------------------------------------------------------
+# ── Ops ────────────────────────────────────────────────────────────
 
 
 def coverage_plan(config: WorkerConfig, request: PlanRequest) -> Mapping[str, Any]:
@@ -951,9 +943,7 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
     return 200, reply
 
 
-# ---------------------------------------------------------------------------
-# CLI
-# ---------------------------------------------------------------------------
+# ── CLI ────────────────────────────────────────────────────────────
 
 app = typer.Typer(
     help="Answer the relumea backend's recoverage ops over stdin/stdout.",
