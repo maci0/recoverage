@@ -488,7 +488,23 @@ def _epoch_plus(seconds: float) -> datetime:
     # and one just above the maximum would overflow ``datetime`` outright
     # once the fraction is added.  The clamp is on the instant, so the
     # fraction only counts when its whole second survived unclamped.
-    micros = int(frac * 1_000_000) if whole == int(whole_float) else 0
+    #
+    # The remainder is ROUNDED to the nearest microsecond, not truncated:
+    # ``frac * 1_000_000`` in binary floating point lands a hair below the
+    # integer for spellings like 1767225600.29 (289999.999...), and
+    # ``int()`` then stamped the instant one microsecond early
+    # (``.289999`` for a clock reading of ``.29``).  Rounding half-up on
+    # the already-floored fraction keeps the microsecond the reading
+    # names; a carry out of the rounding rolls into the whole second,
+    # which the clamp above already bounds when it survived unclamped.
+    if whole != int(whole_float):
+        micros = 0
+    else:
+        micros = math.floor(frac * 1_000_000 + 0.5)
+        if micros >= 1_000_000:
+            whole += 1
+            micros = 0
+            whole = min(whole, _MAX_WALL_SECONDS)
     return _EPOCH + timedelta(seconds=whole, microseconds=micros)
 
 

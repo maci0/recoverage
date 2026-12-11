@@ -183,7 +183,13 @@ const NARROW_CELL_PX = 12;
 const WIDE_CELL_PX = 6;
 
 function minCellPx(viewportWidth: number): number {
-  return viewportWidth < NARROW_VIEWPORT_PX ? NARROW_CELL_PX : WIDE_CELL_PX;
+  // A non-finite viewport is not "wide": `NaN < 700` and `Infinity < 700`
+  // are both false, so either spelled a narrow-readable map as a wide one
+  // (Infinity did so while also enlarging the lattice below). Treat only a
+  // finite, at-or-past-the-breakpoint width as wide.
+  return Number.isFinite(viewportWidth) && viewportWidth >= NARROW_VIEWPORT_PX
+    ? WIDE_CELL_PX
+    : NARROW_CELL_PX;
 }
 
 export function layoutSection(
@@ -225,7 +231,18 @@ export function layoutSection(
   // (a hidden tab measures 0 wide). A zero-column lattice makes
   // latticeCount's `take = min(left, cols - col)` zero on every pass, so
   // `left` never reaches 0 and the walk spins forever in the render.
-  const cols = Math.max(1, declared, Math.floor((usableWidth + GAP) / (TARGET_CELL_PX + GAP)));
+  // The width-derived term has no ceiling of its own: a finite but absurd
+  // usable width (1e12 px) made `cols` 83 billion, and the hit map
+  // `new Int32Array(rows * cols)` then threw `RangeError: Out of memory`
+  // even for an empty section whose map is one zero-length row. The caller
+  // passes a real `clientWidth`, but a layout that owns the declared-count
+  // clamp owns this one too: cap the width-derived count so the map stays
+  // allocatable, and let the cell size absorb the surplus width instead.
+  const widthCols = Math.min(
+    Math.floor((usableWidth + GAP) / (TARGET_CELL_PX + GAP)),
+    MAX_GRID_COLUMNS,
+  );
+  const cols = Math.max(1, declared, widthCols);
   const cell = Math.max(min, (usableWidth - GAP * (cols - 1)) / cols);
   const { parts, rows } = latticeCount(pack, cols);
   const map = new Int32Array(Math.max(1, rows) * cols);
