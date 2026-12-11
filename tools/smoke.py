@@ -22,6 +22,7 @@ import json
 import sys
 lazy import argparse
 lazy from pathlib import Path
+lazy from typing import Any
 
 lazy from _serve_harness import (
     build_sample_db,
@@ -33,7 +34,7 @@ lazy from _serve_harness import (
 )
 
 
-def _parse_health(body: bytes) -> dict | None:
+def _parse_health(body: bytes) -> dict[str, Any] | None:
     """The parsed health body as a dict, or None when it is not one."""
     try:
         parsed = json.loads(body)

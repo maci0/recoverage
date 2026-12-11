@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Generator, Iterator
 from contextlib import AbstractContextManager as ContextManager
 from types import ModuleType
-from typing import ClassVar, cast
+from typing import Any, ClassVar, cast
 from unittest.mock import patch
 
 import pytest
@@ -58,7 +58,7 @@ def _header(headers: dict[str, str], name: str) -> str:
     return next((v for k, v in headers.items() if k.lower() == name.lower()), "")
 
 
-def _health() -> dict:
+def _health() -> dict[str, Any]:
     status, _headers, body = wsgi_get("/api/health")
     assert status.startswith("200"), status
     return json.loads(body)
@@ -90,7 +90,9 @@ def _one_slow_request(
 
 
 @contextlib.contextmanager
-def _swap_route(rule: str, wrapper: Callable[[Callable], object]) -> Generator[None]:
+def _swap_route(
+    rule: str, wrapper: Callable[[Callable[..., object]], Callable[..., object]]
+) -> Generator[None]:
     for route in server.app.routes:
         if route.rule == rule and "GET" in route.method:
             break
@@ -114,7 +116,7 @@ def replace_route() -> Swap:
     return _swap_route
 
 
-def _boom(original: Callable) -> object:
+def _boom(original: Callable[..., object]) -> Callable[..., object]:
     def _handler() -> object:
         raise ValueError("instrumented failure")
 
@@ -123,7 +125,9 @@ def _boom(original: Callable) -> object:
 
 #: What the ``replace_route`` fixture hands a test: install ``wrapper`` over
 #: the route serving ``rule`` for the duration of a ``with`` block.
-Swap = Callable[[str, Callable[[Callable], object]], ContextManager[None]]
+Swap = Callable[
+    [str, Callable[[Callable[..., object]], Callable[..., object]]], ContextManager[None]
+]
 
 
 class TestRequestId:
@@ -449,7 +453,7 @@ class TestAuthCounters:
         server._auth_failures.clear()
 
     @staticmethod
-    def _probe() -> dict:
+    def _probe() -> dict[str, Any]:
         """The health snapshot, read by a peer the lockout does not touch.
 
         A verified request clears the WINDOW OF ITS OWN PEER (the mistyped-
@@ -1064,11 +1068,13 @@ class TestProcessGrowthIsBounded:
         # here from `potato._FUNCTION_ROWS` when the API list endpoint started
         # reading the same derived set instead of re-deriving it per request.
         "recoverage.server._SNAPSHOT_INDEX": ("_SNAPSHOT_INDEX_MAX", "count"),
-        # Single-flight claims beside it: one entry per in-flight build,
-        # deleted when the build publishes or fails, so the map holds at
-        # most one claim per concurrent builder and empties at rest. The
-        # bound it shares is the index's own: a claim exists only for a key
-        # the index will hold, of which there are _SNAPSHOT_INDEX_MAX.
+        # Single-flight claims beside it: one claim per in-flight
+        # (snapshot, kind) build, deleted when the build publishes or
+        # abandons the claim, so the map holds at most one claim per
+        # concurrent builder, holds no more keys than _SNAPSHOT_INDEX
+        # is building at once, and empties at rest. The bound it shares
+        # is the index's own: a claim exists only for a key the index
+        # will hold, of which there are _SNAPSHOT_INDEX_MAX.
         "recoverage.server._SNAPSHOT_INDEX_BUILDING": ("_SNAPSHOT_INDEX_MAX", "count"),
         "recoverage.server._OPENED_FILE_ETAGS": ("_OPENED_FILE_ETAG_MAX", "count"),
         # The resolved `rebrew-functions.toml` directory per (project,
@@ -1094,6 +1100,7 @@ class TestProcessGrowthIsBounded:
         # `config_fingerprint` they are keyed beside. `recoverage.api.DLL_DATA`
         # is the same dict under an import alias, and the eviction is the same.
         "recoverage.server.DLL_DATA": ("", "keys"),
+        "recoverage.disasm._LOADED_DATA_WRAPPERS": ("_LOADED_DATA_WRAPPERS_MAX", "count"),
         "recoverage.server._DLL_STAMPS": ("", "keys"),
         # One precompressed SPA shell per accepted-encoding set. The key is
         # `static_variant_key`, which draws from `SUPPORTED_ENCODINGS` in that

@@ -24,7 +24,7 @@ import zipfile
 from collections.abc import Callable, Mapping
 from functools import lru_cache
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -50,7 +50,7 @@ _BUILD_CONSTRAINTS = _ROOT / "build-constraints.txt"
 #: them.  Nothing under test rewrites it mid-run (the manifest is a
 #: checked-in fixture), so the memo cannot go stale within a run.
 @lru_cache(maxsize=1)
-def _pyproject() -> dict:
+def _pyproject() -> dict[str, Any]:
     return tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
 
 
@@ -1492,7 +1492,7 @@ class TestReproducibleBuild:
             assert archive.read_bytes() == before, "a refused run still rewrote the archive"
 
     def test_one_unreadable_archive_does_not_stop_the_others(
-        self, capsys: pytest.CaptureFixture
+        self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """A corrupt sdist is named and the rest of the run still normalizes.
 

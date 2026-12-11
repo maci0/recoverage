@@ -348,13 +348,27 @@ select = [
     # guarding nothing (the import it held moved out, so the guard is dead
     # weight that still reads as a claim); TC007 finds a `TypeAlias` naming a
     # TYPE_CHECKING-only symbol unquoted, which is a NameError at import.
-    # TC001-TC004 and TC010 are NOT here: TC004 misreads a runtime import
-    # that a TYPE_CHECKING import of the same name shadows
+    # TC001 joined once it ran clean on the whole tree (first-party
+    # annotation-only imports belong in TYPE_CHECKING or lazy, the tree's
+    # import idiom). TC002-TC004 and TC010 are NOT here: TC004 misreads a
+    # runtime import that a TYPE_CHECKING import of the same name shadows
     # (src/recoverage/devserver.py binds wsgiref's InputStream at runtime and
-    # _typeshed's for ty), TC001/TC003 are a tree-wide import move rather
-    # than a defect class, and TC010 reports nothing on the union it documents
-    # in ruff 0.16.4 — a rule that cannot be shown to fire is not a gate.
-    "TC005", "TC007",
+    # _typeshed's for ty), TC003 is a tree-wide import move rather than a
+    # defect class (29 sites, unsafe fix), TC002 would force pytest lazy in
+    # the suite where every module imports it eagerly on purpose, and TC010
+    # reports nothing on the union it documents in ruff 0.16.4 — a rule that
+    # cannot be shown to fire is not a gate.
+    "TC001", "TC005", "TC007",
+    # flake8-annotations, scoped: ANN001/ANN201/ANN202/ANN205 run clean on
+    # src/ and tools/ (the shipped code, where an unannotated function is a
+    # public surface ty cannot check its callers against) and are ignored
+    # for the suite below like S101 — a test helper joins annotation
+    # completeness when its module joins the ty gate (the
+    # _UNTYPED_TEST_MODULES deferral list). ANN204/ANN206 (special/class
+    # methods) run clean on the whole tree, so they carry no per-file
+    # exception. ANN401 (Any) is NOT here: Any at a trust boundary is this
+    # tree's documented spelling and ty's rules above judge its uses.
+    "ANN001", "ANN201", "ANN202", "ANN204", "ANN205", "ANN206",
 ]
 # `ignore` is the one severity-downgrade list here, and the reason each entry
 # is in it is held by `recorded` in
@@ -385,10 +399,13 @@ extend-immutable-calls = ["typer.Option", "typer.Argument"]
 # test asserts because that is how a test says what it believes, binds
 # 0.0.0.0 to prove the server refuses a non-loopback peer, passes a token and
 # a /tmp db path through the config parser, and seeds a PRNG for the fuzz
-# campaign. None of this reaches the server: it binds 127.0.0.1, and the S1xx
+# campaign. The ANN001/ANN201/ANN202/ANN205 entries are the same shape:
+# annotation completeness is gated on src/ and tools/, and a test helper
+# joins it when its module joins the ty gate (see _UNTYPED_TEST_MODULES).
+# None of this reaches the server: it binds 127.0.0.1, and the S1xx
 # codes are on for src/ and tools/, where a wildcard bind or a hardcoded
 # secret would be a real finding, and an assert would vanish under `python -O`.
-"tests/*" = ["S101", "S104", "S105", "S106", "S108", "S310", "S311"]
+"tests/*" = ["S101", "S104", "S105", "S106", "S108", "S310", "S311", "ANN001", "ANN201", "ANN202", "ANN205"]
 
 [tool.ty.environment]
 python-version = "3.15"
@@ -430,3 +447,5 @@ unresolved-reference = "error"
 unsupported-operator = "error"
 invalid-await = "error"
 call-to-function-with-unknown-signature = "error"
+missing-type-argument = "error"
+possibly-unresolved-reference = "error"

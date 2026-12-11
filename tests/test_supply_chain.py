@@ -28,6 +28,7 @@ import tomllib
 from itertools import pairwise
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -146,7 +147,7 @@ _UNTYPED_TEST_MODULES = {
 }
 
 
-def _bun_lock() -> dict:
+def _bun_lock() -> dict[str, Any]:
     """bun.lock parsed, which is JSONC rather than the JSON bun.lock claims to be.
 
     Every entry block ends with a trailing comma, so `json.loads` rejects the
@@ -1684,7 +1685,7 @@ class TestPythonAnalysisIsEnforced:
     """Keep the Python file scope and suppression checks enforced."""
 
     @staticmethod
-    def _ty() -> dict:
+    def _ty() -> dict[str, Any]:
         return tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["tool"]["ty"]
 
     def test_a_type_ignore_that_silences_nothing_fails_the_run(self) -> None:
@@ -1734,6 +1735,8 @@ class TestPythonAnalysisIsEnforced:
             "unsupported-operator",
             "invalid-await",
             "call-to-function-with-unknown-signature",
+            "missing-type-argument",
+            "possibly-unresolved-reference",
         ):
             assert rules.get(rule) == "error", f"{rule} dropped back from error"
 
@@ -1744,7 +1747,7 @@ class TestPythonAnalysisIsEnforced:
         assert "ignore" not in config.get("rules", {}).values()
 
     @staticmethod
-    def _ruff() -> dict:
+    def _ruff() -> dict[str, Any]:
         return tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]
 
     def test_an_assert_outside_the_suite_fails_the_run(self) -> None:
@@ -3007,8 +3010,17 @@ class TestToolWritesReportTheirFailures:
         monkeypatch.setattr(Path, "write_text", refuse)
         monkeypatch.setattr(tempfile, "mkstemp", refuse)
 
+        # The inventory writer temp-files then renames (never write_text), so
+        # its read-only mount arrives at mkstemp instead.
+        def refuse_mk(*_args: object, **_kwargs: object) -> int:
+            raise OSError(30, "Read-only file system")
+
+        import tempfile
+
+        monkeypatch.setattr(tempfile, "mkstemp", refuse_mk)
+
     def test_the_inventory_refuses_an_unwritable_output(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         module = _js_inventory_module()
 
@@ -3027,7 +3039,7 @@ class TestToolWritesReportTheirFailures:
         )
 
     def test_the_inventory_still_reports_a_build_failure(
-        self, capsys: pytest.CaptureFixture
+        self, capsys: pytest.CaptureFixture[str]
     ) -> None:
         module = _js_inventory_module()
         # A SOURCE_DATE_EPOCH that is not a timestamp is refused through
@@ -3040,7 +3052,7 @@ class TestToolWritesReportTheirFailures:
         assert "SOURCE_DATE_EPOCH" in capsys.readouterr().err
 
     def test_the_vendor_manifest_refuses_an_unwritable_target(
-        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         script = _vendor_manifest_module()
         self._deny_writes(monkeypatch)
@@ -3105,7 +3117,7 @@ class TestVendoredLintPlugin:
     """
 
     @staticmethod
-    def _manifest() -> dict:
+    def _manifest() -> dict[str, Any]:
         manifest = _VENDOR_MANIFEST
         assert manifest.is_file(), (
             f"{manifest.name} is missing; run tools/vendor_manifest.py to record the vendored tree"
@@ -3173,7 +3185,7 @@ class TestUpdateBots:
     """
 
     @staticmethod
-    def _renovate() -> dict:
+    def _renovate() -> dict[str, Any]:
         config = _RENOVATE
         assert config.is_file(), f"{config.name} is missing, so nothing updates uv.lock or bun.lock"
         return json.loads(config.read_text(encoding="utf-8"))

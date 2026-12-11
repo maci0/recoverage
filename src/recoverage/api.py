@@ -20,6 +20,7 @@ lazy import math
 lazy import queue
 lazy import reprlib
 lazy from collections.abc import Callable, Generator, Mapping, Sequence
+lazy from datetime import datetime
 lazy from heapq import nlargest, nsmallest
 lazy from pathlib import Path
 lazy from typing import Any
@@ -1457,6 +1458,7 @@ def handle_api_events() -> Any:
     # the one every later log line about this stream names.
     peer = _server.peer_label()
     client_queue: queue.Queue[bytes] | None
+    connected = 0
     with _SSE_CLIENTS_LOCK:
         # The check and the reservation are ONE critical section (the reason
         # this lock exists), so every accepting thread sees the room left by
@@ -1608,6 +1610,7 @@ def handle_api_health() -> bytes:
     # let the reported stamp and the reported size come from different builds.
     documents = _server._coverage_file_stats()
     mtime_ns = max((mtime for _name, mtime, _size in documents), default=None)
+    stamp: datetime | None = None
     if mtime_ns is not None:
         # Seconds since the epoch (UTC) plus the same instant spelled out with
         # an explicit zone, so a client never has to assume the host's TZ.
@@ -1647,7 +1650,7 @@ def handle_api_health() -> bytes:
             )
     else:
         reasons.append(f"no coverage-*.toml document in {db}")
-    if mtime_ns is not None and _config.snapshot_override() is not None:
+    if mtime_ns is not None and stamp is not None and _config.snapshot_override() is not None:
         # The one fault every other signal here stays quiet through: the
         # documents parse, every route answers 200, the caches hit and no
         # counter moves, so a regen that stopped running days ago reads

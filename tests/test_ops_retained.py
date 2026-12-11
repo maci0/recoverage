@@ -5,6 +5,7 @@ import importlib.util
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from coverage_fixture import coverage_dir
@@ -31,7 +32,7 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def request_for(root: Path, store: Path, marker: str) -> dict:
+def request_for(root: Path, store: Path, marker: str) -> dict[str, Any]:
     _project(root)
     source = root / "src" / "marker.c"
     source.write_text(marker)
