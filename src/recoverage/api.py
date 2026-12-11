@@ -102,9 +102,17 @@ def _retry_after_seconds(seconds: float) -> int:
     keeps a positive sub-second window from reading as no wait at all.
     A non-finite window answers the 1-second floor rather than raising:
     ``math.ceil`` raises ``OverflowError`` on infinity and ``ValueError``
-    on NaN, which would turn a refused request into a 500.
+    on NaN, which would turn a refused request into a 500.  A finite
+    window past a day answers the same floor: a broken clock read at
+    ``-1e308`` against a finite last attempt leaves a finite remainder
+    near ``1e308``, whose ceiling is a 309-digit ``Retry-After`` header
+    naming a wait no client can act on (``10**400`` spells the same
+    through ``float()`` at the callers that pass a remainder).  Every
+    real window here is a named constant of seconds (cooldown 5s, auth
+    60s, SSE poll 2s), so the day cap sits orders of magnitude past all
+    of them and only the broken-read class reaches it.
     """
-    if not math.isfinite(seconds):
+    if not math.isfinite(seconds) or seconds > 86_400:
         return 1
     return max(1, math.ceil(seconds))
 
@@ -3504,7 +3512,7 @@ def handle_regen() -> bytes | HTTPResponse:
             # the header waited the 5s the header named.  The header is the
             # whole seconds RFC 9110 allows, so the body carries that same
             # value and the human-precision wait stays in ``detail``.
-            wait = math.ceil(remaining)
+            wait = _retry_after_seconds(remaining)
             # Ceil the human figure to its own step too: rounding to nearest
             # rendered a 0.04s remainder as "retry after 0.0s" beside a
             # `retry_after` of 1, a wait that reads as already over.

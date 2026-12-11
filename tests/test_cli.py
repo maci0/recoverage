@@ -3767,6 +3767,21 @@ class TestOpenWarnsWithoutAListener:
         assert "nothing is listening" not in result.stderr
 
 
+def test_retry_after_collapses_a_broken_clock_reading_to_the_floor() -> None:
+    """A finite-but-huge remainder is the broken-clock class.
+
+    ``ceil(1e308)`` is a 309-digit Retry-After naming a wait no client
+    can act on; the cooldown arm's own ``wait`` took that spelling
+    directly beside the guarded detail figure.
+    """
+    from recoverage import api
+
+    assert api._retry_after_seconds(1e308) == 1
+    assert api._retry_after_seconds(float("inf")) == 1
+    assert api._retry_after_seconds(float("nan")) == 1
+    assert api._retry_after_seconds(2.5) == 3
+
+
 @pytest.mark.parametrize("force_color", [False, True])
 def test_the_root_help_examples_line_up_inside_80_columns(
     monkeypatch: pytest.MonkeyPatch, force_color: bool
