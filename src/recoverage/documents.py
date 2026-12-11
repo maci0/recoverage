@@ -58,7 +58,7 @@ lazy from collections.abc import Generator, Mapping
 lazy from typing import Any, Final
 
 from rebrew.coverage.db import KNOWN_CELL_STATES
-from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, snapshot_from_document
+from rebrew.coverage.toml import Cell, CoverageSnapshot, CoverageTomlError, snapshot_from_document
 lazy from rebrew.coverage.project import (
     ProjectCoverageError,
     ProjectCoverageView,
@@ -636,6 +636,31 @@ def _parse_toml(path: Path, data: bytes, digest: str) -> dict[str, Any]:
     return doc
 
 
+def _check_cell(path: Path, cell: Cell, name: str, size: int) -> None:
+    """Raise ``CoverageTomlError`` when *cell* breaks a per-cell rule."""
+    if (
+        cell.state not in KNOWN_CELL_STATES
+        and cell.state.strip().casefold() not in KNOWN_CELL_STATES
+    ):
+        raise CoverageTomlError(
+            f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
+            f"has unknown state {cell.state!r}"
+        )
+    if cell.start < 0 or cell.end < cell.start:
+        raise CoverageTomlError(
+            f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
+        )
+    if cell.span < 1:
+        raise CoverageTomlError(
+            f"{path}: cell {cell.start}..{cell.end} in section {name!r} has span {cell.span} < 1"
+        )
+    if size > 0 and cell.end > size:
+        raise CoverageTomlError(
+            f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
+            f"{name!r} ({size} bytes)"
+        )
+
+
 def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
     """*snapshot* with every cell inside its section, else ``CoverageTomlError``.
 
@@ -695,33 +720,11 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
             # (``Exact``, ``" exact"`` -- what ``_canonical_cell_state``
             # folds on write) is served as written: the grid and panel
             # already fold it for colour, and refusing it would 503 a
-            # document the rest of the package reads.
-            if (
-                cell.state not in KNOWN_CELL_STATES
-                and cell.state.strip().casefold() not in KNOWN_CELL_STATES
-            ):
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
-                    f"has unknown state {cell.state!r}"
-                )
-            if cell.start < 0 or cell.end < cell.start:
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
-                )
-            if cell.span < 1:
-                # The writer normalizes span to >= 1 (rebrew ``normalize_cell_row``
-                # ``max(span, 1)``) and every lattice reader assumes a positive
-                # width (Potato ``_cell_span``, SPA ``packSection``). Serving a
-                # raw 0/negative span would be the one surface that disagrees.
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
-                    f"has span {cell.span} < 1"
-                )
-            if size > 0 and cell.end > size:
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
-                    f"{name!r} ({size} bytes)"
-                )
+            # document the rest of the package reads.  The writer also
+            # normalizes span to >= 1 (rebrew ``normalize_cell_row``
+            # ``max(span, 1)``); a raw 0/negative span is the one surface
+            # that would disagree with every lattice reader.
+            _check_cell(path, cell, name, size)
             if (
                 previous_start is not None
                 and previous_pair_end is not None
@@ -749,28 +752,7 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
             continue
         previous_end = None
         for cell in sorted(cells, key=lambda c: (c.start, c.end)):
-            if (
-                cell.state not in KNOWN_CELL_STATES
-                and cell.state.strip().casefold() not in KNOWN_CELL_STATES
-            ):
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
-                    f"has unknown state {cell.state!r}"
-                )
-            if cell.start < 0 or cell.end < cell.start:
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
-                )
-            if cell.span < 1:
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
-                    f"has span {cell.span} < 1"
-                )
-            if size > 0 and cell.end > size:
-                raise CoverageTomlError(
-                    f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
-                    f"{name!r} ({size} bytes)"
-                )
+            _check_cell(path, cell, name, size)
             if cell.start == cell.end:
                 continue
             if previous_end is not None and cell.start < previous_end:
@@ -1118,25 +1100,32 @@ def _rebuild(db_dir: Path, key: tuple[_StatKey, ...]) -> _State:
     snapshots: dict[str, CoverageSnapshot] = {}
     failures: dict[str, str] = {}
     collisions = _target_collision_failures(key)
+
+    def unreadable(name: str, target: str, path: Path, reason: str) -> None:
+        # %r, not %s: a filename can carry a line break (legal on ext4), and
+        # the parse error quotes document values.  repr escapes every
+        # character that ends a log line, the guarantee server._log_safe
+        # gives the request path, which this level cannot import.
+        failures[name] = reason
+        _log.warning(
+            "skipping unreadable coverage document %r: %r",
+            str(path),
+            reason,
+            extra=metrics.log_fields(
+                event="document_unreadable",
+                path=str(path),
+                document=name,
+                target=target,
+                reason=reason,
+            ),
+        )
+
     for stat in key:
         name = stat[0]
         target = unicodedata.normalize("NFC", name[len(_PREFIX) : -len(_SUFFIX)])
         path = db_dir / name
         if name in collisions:
-            reason = collisions[name]
-            failures[name] = reason
-            _log.warning(
-                "skipping unreadable coverage document %r: %r",
-                str(path),
-                reason,
-                extra=metrics.log_fields(
-                    event="document_unreadable",
-                    path=str(path),
-                    document=name,
-                    target=target,
-                    reason=reason,
-                ),
-            )
+            unreadable(name, target, path, collisions[name])
             continue
         if stat[2] == -1:
             # The sentinel _stat_key files for a document it globbed but
@@ -1161,41 +1150,12 @@ def _rebuild(db_dir: Path, key: tuple[_StatKey, ...]) -> _State:
                     docs[name] = doc
                     snapshots[target] = doc.snapshot
                     continue
-            failures[name] = stat_reason
-            _log.warning(
-                "skipping unreadable coverage document %r: %r",
-                str(path),
-                stat_reason,
-                extra=metrics.log_fields(
-                    event="document_unreadable",
-                    path=str(path),
-                    document=name,
-                    target=target,
-                    reason=stat_reason,
-                ),
-            )
+            unreadable(name, target, path, stat_reason)
             continue
         try:
             doc = _load(path, target, stat, previous.get(name))
         except CoverageTomlError as exc:
-            reason = _reason(path, exc)
-            failures[name] = reason
-            # %r, not %s: a filename can carry a line break (legal on ext4), and
-            # the parse error quotes document values.  repr escapes every
-            # character that ends a log line, the guarantee server._log_safe
-            # gives the request path, which this level cannot import.
-            _log.warning(
-                "skipping unreadable coverage document %r: %r",
-                str(path),
-                reason,
-                extra=metrics.log_fields(
-                    event="document_unreadable",
-                    path=str(path),
-                    document=name,
-                    target=target,
-                    reason=reason,
-                ),
-            )
+            unreadable(name, target, path, _reason(path, exc))
             continue
         docs[name] = doc
         snapshots[target] = doc.snapshot

@@ -57,7 +57,6 @@ _LOG = logging.getLogger("recoverage")
 #: ``time.sleep`` raises ``OverflowError`` on it, so slicing is what keeps a
 #: merely huge finite park a park instead of a crash.
 _MAX_PARK_SECONDS = 86_400.0
-_MAX_TIMER_PARK_SECONDS = _MAX_PARK_SECONDS
 
 
 def monotonic() -> float:
@@ -386,7 +385,7 @@ class Timer(threading.Thread):
                 if wait_event(self._cancelled, deadline, quantum=0.0):
                     break
             else:
-                sleep(min(remaining, _MAX_TIMER_PARK_SECONDS))
+                sleep(min(remaining, _MAX_PARK_SECONDS))
         # The cancel check and the callback invocation are one critical
         # section: ``cancel`` cannot return — with the event set — while a
         # callback it raced is still about to fire, so serve's finally

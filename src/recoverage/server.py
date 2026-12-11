@@ -3622,12 +3622,14 @@ def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, A
             name if type(name) is str and name.isascii() else plain(name) for name in cell.functions
         ]
     if cell.label:
-        label = cell.label
-        obj["label"] = label if type(label) is str and label.isascii() else plain(label)
+        obj["label"] = (
+            cell.label if type(cell.label) is str and cell.label.isascii() else plain(cell.label)
+        )
     if cell.parent_function:
-        parent = cell.parent_function
         obj["parent_function"] = (
-            parent if type(parent) is str and parent.isascii() else plain(parent)
+            cell.parent_function
+            if type(cell.parent_function) is str and cell.parent_function.isascii()
+            else plain(cell.parent_function)
         )
     return obj
 
@@ -3670,12 +3672,16 @@ def cells_json(cells: Sequence[Cell], library: frozenset[str] = frozenset()) -> 
                 for name in cell.functions
             ]
         if cell.label:
-            label = cell.label
-            obj["label"] = label if type(label) is str and label.isascii() else plain(label)
+            obj["label"] = (
+                cell.label
+                if type(cell.label) is str and cell.label.isascii()
+                else plain(cell.label)
+            )
         if cell.parent_function:
-            parent = cell.parent_function
             obj["parent_function"] = (
-                parent if type(parent) is str and parent.isascii() else plain(parent)
+                cell.parent_function
+                if type(cell.parent_function) is str and cell.parent_function.isascii()
+                else plain(cell.parent_function)
             )
         append(obj)
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
