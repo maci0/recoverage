@@ -1287,6 +1287,8 @@ export function App() {
                   // (WCAG 2.1.1).
                   tabIndex={current ? 0 : -1}
                   aria-controls="section-panel"
+                  onMouseEnter={() => coverage.ensureCells(name)}
+                  onFocus={() => coverage.ensureCells(name)}
                   onClick={() => {
                     setSection(name);
                     setSelectedIndex(null);

@@ -9604,6 +9604,37 @@ class TestSpaPaneFetchPriority:
     def test_both_pane_fetches_ask_high_priority(self) -> None:
         assert _web("api.ts").count('{ ...init(signal), priority: "high" }') == 2
 
+    def test_the_data_fetch_asks_high_priority(self) -> None:
+        """`/data` is the fetch the first usable frame waits on.
+
+        The shell preloads `/api/targets` at high priority, but the cells
+        were fetched at the default priority, so the browser scheduled the
+        largest wait on the path behind the low-priority font preloads. The
+        pane fetches already asked high for the same reason; `/data` now
+        follows them, which is three high-priority call sites in all.
+        """
+        api = _web("api.ts")
+        fetch_data = api.split("export async function fetchData(", 1)[1].split(
+            "export async function fetchStats(", 1
+        )[0]
+        assert 'priority: "high"' in fetch_data
+
+    def test_section_cells_are_fetched_on_hover_and_focus(self) -> None:
+        """/data for a sibling section starts on intent, not on the click.
+
+        A section switch discovered its cells only after the tab was
+        activated: the request started at the click, so the map waited a
+        full round trip plus transfer for a section the reader had already
+        pointed at. Hover and focus are the intent signals the tab already
+        gets, and `ensureCells` is idempotent, so starting there hides the
+        latency without fetching a section nobody selects beyond the one
+        hovered. Keyboard focus is the same intent for a reader who never
+        hovers, so both carry it.
+        """
+        app = _web("App.tsx")
+        assert "onMouseEnter={() => coverage.ensureCells(name)}" in app
+        assert "onFocus={() => coverage.ensureCells(name)}" in app
+
 
 class TestSpaFetchDeadline:
     """Cancellation supplied by a component must keep the API deadline."""

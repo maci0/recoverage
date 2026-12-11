@@ -173,7 +173,14 @@ export async function fetchData(
     query.set("index", "0");
   }
   const suffix = query.size === 0 ? "" : `?${query.toString()}`;
-  const res = await fetch(`/api/targets/${encodeUrlValue(target)}/data${suffix}`, init(signal));
+  // The map cannot paint until these cells land, so the fetch asks high
+  // priority: the browser otherwise schedules it behind the shell's low
+  // priority font preloads, and the `/data` wait was the one wait on the
+  // critical path with no priority at all (the pane fetches below already ask).
+  const res = await fetch(`/api/targets/${encodeUrlValue(target)}/data${suffix}`, {
+    ...init(signal),
+    priority: "high",
+  });
   if (!res.ok) {
     throw new Error(await refusal(res));
   }

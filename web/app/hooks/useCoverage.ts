@@ -25,7 +25,9 @@ export type Coverage = {
   error: string | null;
   /** A section whose cells could not be fetched, with the reason. */
   cellError: { section: string; detail: string } | null;
-  /** Fetch the cells of a section that has none yet. */
+  /** Fetch the cells of a section that has none yet. Called on tab hover and
+   * focus as well as on selection, so the fetch is already in flight when
+   * the click lands rather than discovered by it. */
   ensureCells: (name: string) => void;
   /** Refetch after a regen or a `db-updated` event. */
   reload: () => void;
