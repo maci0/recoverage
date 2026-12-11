@@ -2139,6 +2139,73 @@ _GridKey = tuple[int, int, str, str, int]
 #: later reader.  Absent ``functions`` stays absent, exactly as ``_cell_json``
 #: spelled it; an empty/absent list needs no tuple.
 _GridCell = Mapping[str, Any]  # noqa: TID255 -- alias reads lazy Mapping at module load, by design (see _GridKey above)
+
+
+class _FrozenGridCells(list[_GridCell]):
+    """A filed grid payload list that refuses every mutator.
+
+    The cells inside are read-only proxies, but the outer lists were plain
+    ``list`` objects handed to every concurrent render thread: one
+    ``append``/``sort``/item assignment from any reader would corrupt the
+    memo every later render reads (and tear a concurrent reader's binary
+    search or iteration mid-flight).  Slices still return a plain ``list``
+    (per-render page slices are caller-owned, as before), and equality with
+    a plain list is ``list`` equality, so the filed form reads exactly like
+    the list it replaces.
+    """
+
+    # Mutators that return a value (`pop`) are spelled out instead of
+    # aliased to one helper: the alias's ``None`` return is an incompatible
+    # override ty rightly refuses, and each spelling says what it refuses.
+    @override
+    def append(self, _obj: _GridCell) -> None:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def extend(self, _iterable: Any) -> None:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def insert(self, _index: Any, _obj: _GridCell) -> None:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def pop(self, _index: int = -1) -> _GridCell:  # ty: ignore[incompatible-method-override]
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def remove(self, _obj: _GridCell) -> None:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def clear(self) -> None:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def sort(self, *, key: Any = None, reverse: bool = False) -> None:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def reverse(self) -> None:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def __setitem__(self, _index: Any, _obj: Any) -> None:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def __delitem__(self, _index: Any) -> None:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def __iadd__(self, _iterable: Any) -> _FrozenGridCells:
+        raise TypeError("filed grid cells are read-only")
+
+    @override
+    def __imul__(self, _n: int) -> _FrozenGridCells:  # ty: ignore[incompatible-method-override]
+        raise TypeError("filed grid cells are read-only")
+
+
 _GRID_CACHE: dict[
     _GridKey,
     tuple[list[_GridCell], list[_GridCell], _GridKey],
@@ -2247,10 +2314,18 @@ def _load_grid_cells(
     # per snapshot, so resolving it per cell paid a snapshot-index lock plus a
     # _touch on every one of the section's cells to fetch the same object.
     lib_keys = library_keys(coverage) if found is not None else frozenset()
-    cells: list[_GridCell] = _freeze_grid_cells(
-        [_cell_json(cell, lib_keys) for cell in found.cells] if found is not None else []
+    # Frozen at publication, not at build: ``_merge_cells`` appends to its
+    # own fresh output list while building, and its no-merge arm returns
+    # *cells* itself, so freezing both arms here — the one seam where the
+    # payload enters the shared memo — covers every aliasing case (both
+    # arms filed, and the no-merge case where they are the same list).
+    cells: list[_GridCell] = _FrozenGridCells(
+        _freeze_grid_cells(
+            [_cell_json(cell, lib_keys) for cell in found.cells] if found is not None else []
+        )
     )
-    merged = _merge_cells(cells, grid_columns)
+    merged_raw = _merge_cells(cells, grid_columns)
+    merged: list[_GridCell] = cells if merged_raw is cells else _FrozenGridCells(merged_raw)
     # The watermark re-check: *snap* predates this cursor's read snapshot, so
     # equality here means no rebuild committed while these rows were read.  A
     # broadcast that cleared the cache can then still be overtaken by this
