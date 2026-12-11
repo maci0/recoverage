@@ -905,16 +905,29 @@ def test_cell_file_offset():
 def test_format_data_inspector():
     import struct
 
-    test_bytes = struct.pack(
-        "<bBhHiIfd", -42, 200, -1000, 60000, -100000, 3000000000, 3.14, 2.71828
-    )
-    inspector = _format_data_inspector(test_bytes)
-    assert "int8" in inspector and "-42" in inspector
-    assert "uint8" in inspector and "214" in inspector
-    assert "int16" in inspector
-    assert "int32" in inspector
-    assert "float32" in inspector
-    assert "float64" in inspector
+    # Each value in its own row-sized buffer: _format_data_inspector reads
+    # every field from offset 0, so packing them together would show the
+    # first field's bytes reinterpreted at every width, and the label-only
+    # assertions below passed while the rendered numbers were garbage.
+    cases = [
+        ("<b", -42, "int8"),
+        ("<B", 200, "uint8"),
+        ("<h", -1000, "int16"),
+        ("<H", 60000, "uint16"),
+        ("<i", -100000, "int32"),
+        ("<I", 3000000000, "uint32"),
+        ("<f", 3.14, "float32"),
+        ("<d", 2.71828, "float64"),
+    ]
+    for fmt, value, label in cases:
+        inspector = _format_data_inspector(struct.pack(fmt, value))
+        assert label in inspector, inspector
+        if isinstance(value, float):
+            assert f"{value:.6g}" in inspector, inspector
+        else:
+            assert str(value) in inspector, inspector
+
+    inspector = _format_data_inspector(struct.pack("<b", -42))
     assert "<table" in inspector and "</table>" in inspector
     assert _format_data_inspector(b"") == ""
     assert _format_data_inspector(None) == ""
@@ -948,15 +961,24 @@ def test_grid_structure():
         # lattice the page draws.
         grid_columns = min(int(snap.sections[sec].columns) or 64, _MAX_RENDERED_COLUMNS)
 
-        assert len(first_row_tds) >= grid_columns, f"grid {sec}: sizing row"
+        assert len(first_row_tds) == grid_columns, f"grid {sec}: sizing row"
 
+        # Every data row must carry colspans summing to the grid width; rows
+        # without spans (merged cells rendered as plain <td>s) still occupy
+        # grid_columns cells by count. Count both: a row missing colspans
+        # entirely would pass a `if spans` guard vacuously.
+        assert len(table_rows) > 1, f"grid {sec}: no data rows to check spans on"
         for ri in range(1, len(table_rows)):
             row = table_rows[ri]
-            spans = re.findall(r'colspan="(\d+)"', row) or []
+            spans = re.findall(r'colspan="(\d+)"', row)
             if spans:
                 total = sum(int(s) for s in spans)
                 assert total == grid_columns, (
                     f"grid {sec}: row {ri} sums to {total} not {grid_columns}"
+                )
+            else:
+                assert row.count("<td") == grid_columns, (
+                    f"grid {sec}: row {ri} has neither spans nor {grid_columns} cells"
                 )
 
 

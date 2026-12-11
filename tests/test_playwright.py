@@ -191,20 +191,18 @@ def test_filters_present(page: Any):
 
 
 def test_cell_selection_panel(page: Any):
-    # Potato UI cell selection
+    # Potato UI cell selection. .text idx=0 is _func_a's cell in the
+    # synthetic fixture (EXACT, 0x10001000..0x10001010): pin those facts,
+    # not a disjunction that "range" alone satisfies for any block.
     page.goto(f"{BASE_URL}/potato?section=.text&idx=0")
     panel_text = page.locator("#panel").inner_text()
 
-    # Should show block details
     assert "Block Details" in panel_text
     assert "State:" in panel_text
-    assert (
-        "Function Details" in panel_text
-        or "undocumented" in panel_text.lower()
-        or "no functions in this block" in panel_text.lower()
-        or "original bytes" in panel_text.lower()
-        or "range" in panel_text.lower()
-    )
+    assert "EXACT" in panel_text
+    assert "0x10001000" in panel_text
+    assert "_func_a" in panel_text
+    assert "Function Details" in panel_text
 
 
 def test_asm_pane_renders_disassembly(page: Any):

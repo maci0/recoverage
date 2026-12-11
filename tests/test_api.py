@@ -3650,9 +3650,7 @@ class TestBatchFunctionLookup:
         for as long as the client cared to keep writing. Refused past the
         trailer bound, with the read count asserted so a future cap that only
         moved the status code cannot pass for one that moved the read."""
-        target = get_first_target()
-        if not target:
-            pytest.skip("No targets in DB")
+        target = require_target()
         trailer = b"x" * 64 + b"\r\n"
         stream = _CountingStream(b"0\r\n" + trailer * 1024)
         status, headers, _body = wsgi_request(
@@ -3834,9 +3832,7 @@ class TestBatchFunctionLookup:
         """
         import recoverage.api as api
 
-        target = get_first_target()
-        if not target:
-            pytest.skip("No targets in DB")
+        target = require_target()
         too_big = api.VA_MAX + 1
         for entry in (too_big, f"0x{too_big:x}"):
             status, headers, body = self._post(target, json.dumps({"vas": [entry]}))
@@ -5716,9 +5712,7 @@ class TestApiEtagContract:
         """The function list is a pure function of the snapshot and its query
         string, so it revalidates like /stats and /data instead of answering
         no-store. A polling client must be able to skip the page."""
-        target = get_first_target()
-        if not target:
-            pytest.skip("No targets in DB")
+        target = require_target()
         status, headers, _ = wsgi_get(f"/api/targets/{target}/functions?limit=2")
         assert status.startswith("200")
         etag = _header(headers, "ETag")
@@ -5733,9 +5727,7 @@ class TestApiEtagContract:
     def test_functions_list_etag_covers_every_query_parameter(self) -> None:
         """A tag that ignored the page it paged would answer 304 for a page the
         client never received: one per input, so each change moves the tag."""
-        target = get_first_target()
-        if not target:
-            pytest.skip("No targets in DB")
+        target = require_target()
         base = f"/api/targets/{target}/functions"
         variants = [
             "",
@@ -5758,9 +5750,7 @@ class TestApiEtagContract:
         target and the requested spelling, so it revalidates like every other
         DB-derived read. It used to be the one that could only answer no-store:
         a client watching a cell re-downloaded the row on every poll."""
-        target = get_first_target()
-        if not target:
-            pytest.skip("No targets in DB")
+        target = require_target()
         path = f"/api/targets/{target}/functions/0x10001000"
         status, headers, _ = wsgi_get(path)
         assert status.startswith("200")
@@ -5775,9 +5765,7 @@ class TestApiEtagContract:
         """The tag is over the requested spelling, not the row it resolves to:
         two URLs that answer the same function stay separate identities, and a
         tag from one can never 304 a body the client never received."""
-        target = get_first_target()
-        if not target:
-            pytest.skip("No targets in DB")
+        target = require_target()
         base = f"/api/targets/{target}/functions"
         tags = set()
         for va in ("0x10001000", str(0x10001000), "0x10001030", "_func_a"):
@@ -5790,9 +5778,7 @@ class TestApiEtagContract:
     def test_function_detail_etag_differs_from_the_list(self) -> None:
         """Same snapshot, different route: a client that revalidated the list
         page must not cache the detail row under the list's validator."""
-        target = get_first_target()
-        if not target:
-            pytest.skip("No targets in DB")
+        target = require_target()
         _, list_headers, _ = wsgi_get(f"/api/targets/{target}/functions?limit=1")
         _, detail_headers, _ = wsgi_get(f"/api/targets/{target}/functions/0x10001000")
         assert _header(list_headers, "ETag") != _header(detail_headers, "ETag")
@@ -5801,9 +5787,7 @@ class TestApiEtagContract:
         """Every revalidating body here is content-negotiated, so the 304
         names Accept-Encoding too: a shared cache keyed without it would hand
         a compressed body to a client that accepted none."""
-        target = get_first_target()
-        if not target:
-            pytest.skip("No targets in DB")
+        target = require_target()
         for path in (
             f"/api/targets/{target}/data",
             f"/api/targets/{target}/stats",
