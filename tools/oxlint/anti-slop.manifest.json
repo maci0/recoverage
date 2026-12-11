@@ -17,7 +17,7 @@
     "rules/no-object-parameters.ts": "755fd897c570bf6f5675a8f1a546c6160d4f4f16572b43c0c1179f841e201075",
     "rules/no-reflect-apply.ts": "f7920a332106252d6a24cdc917a2c1a433eb438792996ccceb5a25cd6e591dbb",
     "rules/no-reflect-get.ts": "5c9d689efba63961637b76407e624d99181e99d66735c90d7c9e98f3ecbb2966",
-    "rules/no-runtime-typeof.ts": "eed63d5667763ddbc48a6b83662e446f100c444cddefc3d066ac0015670590b8",
+    "rules/no-runtime-typeof.ts": "85c423e4484038685e0e2869f007a5ad4d0b081b40b29eace8db5032913b3817",
     "rules/no-shape-in-symbol-names.ts": "54aebfebb25c1f8f2ce181f8f82fd05413a0a63f7cdac52e9d570ea1cd284510",
     "rules/no-unknown-parameters.ts": "ab5cd31a9a464dd12e4e930298fcd773c1c1badfaf66619915d5435b5d57db61",
     "rules/no-unknown-returns.ts": "8077a47c397fab556eb458f406278696012d3cdc5cd21b318c4cd9c5a656ad00",

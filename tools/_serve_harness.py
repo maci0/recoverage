@@ -84,17 +84,41 @@ def build_sample_db(project_dir: Path) -> Path:
     return build_synthetic_coverage(project_dir / "db")
 
 
+# One keep-alive connection per port carries a caller's probe sequence:
+# `wait_for` polls a not-yet-listening server for up to 30 s and `lint_html`
+# then fetches two documents, so a fresh TCP connection (and the server's
+# thread) per call was startup-only work paid dozens of times — the same
+# per-call connection `smoke.py`'s probe already avoids on its own. Any
+# failure closes the entry, so a dead or restarted server reconnects on the
+# next probe instead of pinning a stale socket. A connection is a property
+# of the probing process, never shared across ports or after it closes.
+_PROBE_CONNECTIONS: dict[int, http.client.HTTPConnection] = {}
+
+
+def _probe_connection(port: int) -> http.client.HTTPConnection:
+    conn = _PROBE_CONNECTIONS.get(port)
+    if conn is None:
+        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        _PROBE_CONNECTIONS[port] = conn
+    return conn
+
+
+def _drop_probe_connection(port: int) -> None:
+    conn = _PROBE_CONNECTIONS.pop(port, None)
+    if conn is not None:
+        conn.close()
+
+
 def get(port: int, path: str) -> tuple[int, bytes]:
     """GET *path* uncompressed (Accept-Encoding: identity); (0, b"") when down."""
-    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
     try:
+        conn = _probe_connection(port)
         conn.request("GET", path, headers={"Accept-Encoding": "identity"})
         resp = conn.getresponse()
         return resp.status, resp.read()
-    except ConnectionRefusedError, OSError:
+    except ConnectionRefusedError, OSError, http.client.HTTPException:
+        _drop_probe_connection(port)
         return 0, b""
-    finally:
-        conn.close()
 
 
 def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
