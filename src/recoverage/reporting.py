@@ -148,8 +148,6 @@ def truncate_text(value: str, limit: int) -> str:
     for char in reversed(cut):
         if 0x1F1E6 <= ord(char) <= 0x1F1FF:
             trailing_ri += 1
-            if trailing_ri == 2:
-                break
         else:
             break
     if trailing_ri % 2 == 1:
@@ -443,13 +441,15 @@ def section_row(sec: Mapping[str, Any]) -> list[Any]:
     every key, and the direct reads measured ~2x the per-key lookup loop
     over a full row, paid once per section in every export and stats table.
     A missing key is the hostile/partial spelling, and it takes the same
-    fallback it always did. The fast arm is taken only when ``get`` is
-    the standard ``dict.get``: a mapping subclass whose ``.get`` answers
-    differently from ``__getitem__`` must take the ``.get`` fallback even
-    when every key is present, or the two arms would disagree on the
-    same input.
+    fallback it always did. The fast arm is taken only for a plain
+    ``dict``: a mapping subclass whose ``.get`` answers differently
+    from ``__getitem__`` (an overridden ``__getitem__``, a
+    ``defaultdict`` insert-on-read) must take the ``.get`` fallback
+    even when every key is present, or the two arms would disagree on
+    the same input. Testing ``get`` alone cannot see an overridden
+    ``__getitem__``, so the type itself gates the lane.
     """
-    if type(sec).get is not dict.get:
+    if type(sec) is not dict:
         return [sec.get(field, 0) for field in SECTION_COLUMNS]
     try:
         return [

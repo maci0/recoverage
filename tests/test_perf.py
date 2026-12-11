@@ -943,3 +943,39 @@ def test_the_binary_fast_lane_floors_every_lane_like_the_exact_arm():
             assert _reporting._floored_pct(value, places) == exact_floor(value, places), (
                 f"_floored_pct({value!r}, {places}) disagrees with the exact repr arm"
             )
+
+
+def test_truncate_text_never_leaves_a_lone_regional_indicator() -> None:
+    ri = "\U0001f1e6"
+    assert _reporting.truncate_text(ri * 3 + "b", 3) == ri * 2
+    assert _reporting.truncate_text(ri * 5 + "b", 5) == ri * 4
+    assert _reporting.truncate_text(ri * 2 + "b", 2) == ri * 2
+    assert _reporting.truncate_text(ri * 4 + "b", 4) == ri * 4
+    assert _reporting.truncate_text("x" + ri * 3 + "b", 4) == "x" + ri * 2
+
+
+def test_section_row_fast_lane_agrees_with_get_on_every_mapping() -> None:
+    class GetItemSubclass(dict):
+        def __getitem__(self, key: str) -> int:
+            return 999 if key == "exact" else super().__getitem__(key)
+
+    full = {
+        "size_bytes": 1,
+        "total_cells": 2,
+        "exact": 3,
+        "reloc": 4,
+        "near_match": 5,
+        "stub": 6,
+        "coverage_pct": 7,
+    }
+    evil = GetItemSubclass(full)
+    expected = [evil.get(field, 0) for field in _reporting.SECTION_COLUMNS]
+    assert _reporting.section_row(evil) == expected
+
+    from collections import defaultdict
+
+    partial = defaultdict(int, {"size_bytes": 1})
+    assert _reporting.section_row(partial) == [1, 0, 0, 0, 0, 0, 0]
+    assert dict(partial) == {"size_bytes": 1}
+
+    assert _reporting.section_row(dict(full)) == [full[f] for f in _reporting.SECTION_COLUMNS]
