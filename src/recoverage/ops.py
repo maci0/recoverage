@@ -40,6 +40,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import re
 import sys
 import threading
@@ -359,7 +360,7 @@ class ExportRequest(RetainedRequest):
     format: str
 
 
-def _plain_decimals(value: Any) -> Any:
+def _plain_decimals(value: Any, where: str = "value") -> Any:
     """*value* with every wire ``Decimal`` spelled back as a float.
 
     The passthrough envelope and verification records are handed to
@@ -368,13 +369,27 @@ def _plain_decimals(value: Any) -> Any:
     as it was.  Only the ``float`` field keeps its exact ``Decimal``.
     Depth is already bounded by :func:`json_depth_exceeds` on the wire
     body, and Python-side callers contain no ``Decimal`` to restore.
+
+    A non-finite number is refused rather than spelled back as a float:
+    ``float(Decimal("1e999"))`` is ``inf`` (and the wire constants ``NaN`` /
+    ``Infinity`` arrive as float ``nan``/``inf``), which ``json.dumps``
+    then writes as the non-JSON tokens ``Infinity``/``NaN`` into the
+    canonical bytes rebrew digests -- a digest no strict-JSON reader (the
+    backend) can reproduce over the value it sent.  The envelope's own
+    fields are all strings, bools and bounded ints, so a non-finite float
+    anywhere inside is a corrupt manifest, refused at the wire like the
+    ``float`` field's bound below.
     """
     if type(value) is Decimal:
+        if not value.is_finite() or not -_MAX_FINITE_FLOAT <= value <= _MAX_FINITE_FLOAT:
+            raise _invalid(f"{where} must be a number")
         return float(value)
+    if type(value) is float and not math.isfinite(value):
+        raise _invalid(f"{where} must be a number")
     if type(value) is dict:
-        return {key: _plain_decimals(item) for key, item in value.items()}
+        return {key: _plain_decimals(item, where) for key, item in value.items()}
     if type(value) is list:
-        return [_plain_decimals(item) for item in value]
+        return [_plain_decimals(item, where) for item in value]
     return value
 
 
@@ -402,11 +417,11 @@ def _decode(value: Any, hint: Any, where: str) -> Any:
     if hint == dict[str, Any]:
         if type(value) is not dict:
             raise _invalid(f"{where} must be a JSON object")
-        return _plain_decimals(value)
+        return _plain_decimals(value, where)
     if hint == list[dict[str, Any]]:
         if type(value) is not list or any(type(item) is not dict for item in value):
             raise _invalid(f"{where} must be an array of objects")
-        return [_plain_decimals(item) for item in value]
+        return [_plain_decimals(item, where) for item in value]
     if hint is float:
         # A JSON integer is the same number: Go writes 50 for a whole
         # percentage and 87.5 for the rest. The bound is the largest finite
@@ -422,7 +437,11 @@ def _decode(value: Any, hint: Any, where: str) -> Any:
         # passed a section the typed bound fails).  Python-side callers
         # hand in ``int``/``float`` as before.
         if type(value) is Decimal:
-            if not -_MAX_FINITE_FLOAT <= value <= _MAX_FINITE_FLOAT:
+            # ``is_finite`` first: measuring a NaN Decimal against the bound
+            # raises ``InvalidOperation`` (signaling NaNs and quiet NaNs
+            # alike) rather than answering False, which would escape as a
+            # 500 instead of this refusal.
+            if not value.is_finite() or not -_MAX_FINITE_FLOAT <= value <= _MAX_FINITE_FLOAT:
                 raise _invalid(f"{where} must be a number")
             return value
         if type(value) not in (int, float) or not -_MAX_FINITE_FLOAT <= value <= _MAX_FINITE_FLOAT:
@@ -806,7 +825,12 @@ def coverage_gate(
     config: WorkerConfig, request: GateRequest, trusted: Any = None
 ) -> Mapping[str, Any]:
     """Compare one target's sections with ``min_coverage``."""
-    if not 0.0 <= request.min_coverage <= 100.0:
+    # A Decimal NaN makes the chained comparison raise ``InvalidOperation``
+    # instead of answering False; ``is_finite`` keeps every non-finite
+    # spelling (float or Decimal) on the same refusal.
+    if (
+        isinstance(request.min_coverage, Decimal) and not request.min_coverage.is_finite()
+    ) or not 0.0 <= request.min_coverage <= 100.0:
         raise _invalid("min_coverage must be between 0 and 100")
     metric = request.metric or "identified"
     if metric not in ("identified", "verified"):
