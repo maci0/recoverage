@@ -193,22 +193,28 @@ def _check_payload_budget(payload: bytes) -> None:
     document has grown past its budget, naming the exact overage.  See
     ``_TCP_CWND_BUDGET`` for why the number is what it is, and docs/DESIGN.md
     for the measurement.
+
+    Every served encoding is judged, not only the smallest: a client that
+    accepts only an over-budget encoding still receives that body, so a
+    best-only check lets it pass a regression it never sees.  This matches
+    ``tools/payload_budget.py`` and ``tests/test_api.py``'s budget tests,
+    which fail on any over-budget encoding.
     """
     # The same bodies the shell is served from, at the same effort, so the
-    # measured figure is the one a client receives.  A tie goes to the earlier
-    # name in SUPPORTED_ENCODINGS, the tie-break the rest of the package uses.
+    # measured figure is the one a client receives.
     bodies = compress_static_bodies(payload)
-    best_name = min(SUPPORTED_ENCODINGS, key=lambda name: len(bodies[name]))
-    best_size = len(bodies[best_name])
-    if best_size <= _TCP_CWND_BUDGET:
+    overs = [
+        (name, len(bodies[name]) - _TCP_CWND_BUDGET)
+        for name in SUPPORTED_ENCODINGS
+        if len(bodies[name]) > _TCP_CWND_BUDGET
+    ]
+    if not overs:
         return
 
-    over = best_size - _TCP_CWND_BUDGET
+    over = ", ".join(f"{name} by {excess} bytes" for name, excess in overs)
     _log.warning(
-        "Inlined index payload (%s %d bytes) exceeds TCP cwnd budget (%d bytes) by %d bytes"
+        "Inlined index payload exceeds TCP cwnd budget (%d bytes) for %s"
         " (see docs/DESIGN.md, 'First Draw Without a Render-Blocking Request')",
-        best_name,
-        best_size,
         _TCP_CWND_BUDGET,
         over,
     )

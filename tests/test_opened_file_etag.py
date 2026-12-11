@@ -62,6 +62,19 @@ def test_an_opened_file_builds_its_etag_once(
         assert _etag(second_headers) == _etag(first_headers)
         assert builds == 1, f"two requests for one unchanged file built the etag {builds} times"
 
+        # A second encoding key is a different validator, so it builds once
+        # more -- and no further on a repeat.  A memo keyed without the
+        # encoding would answer the gzip tag for the brotli body.  (No
+        # Accept-Encoding takes the uncompressed arm, which never calls
+        # _opened_file_etag at all.)
+        status, plain_headers, plain_body = wsgi_get("/src/opened.c", {"Accept-Encoding": "br"})
+        assert status.startswith("200"), status
+        assert decode_body(plain_body, plain_headers) == original
+        assert _etag(plain_headers) != _etag(first_headers)
+        assert builds == 2, f"a new encoding key built the etag {builds} times"
+        wsgi_get("/src/opened.c", {"Accept-Encoding": "br"})
+        assert builds == 2, f"a repeat request rebuilt the etag {builds} times"
+
         rewritten = _source(b"2")
         assert len(rewritten) == len(original)
         stamp = path.stat()
@@ -72,7 +85,7 @@ def test_an_opened_file_builds_its_etag_once(
 
         status, third_headers, third_body = wsgi_get("/src/opened.c", headers)
         assert status.startswith("200"), status
-        assert builds == 2, f"a byte change built the etag {builds} times"
+        assert builds == 3, f"a byte change built the etag {builds} times"
         assert decode_body(third_body, third_headers) == rewritten
         assert _etag(third_headers) != _etag(first_headers)
         assert third_body != first_body
