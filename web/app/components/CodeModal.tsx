@@ -43,7 +43,13 @@ export function CodeModal({
     dialogSeq += 1;
     return `code-modal-title-${dialogSeq}`;
   });
-  const lastFocused = useRef<HTMLElement | null>(null);
+  // The element this open stole focus from, WITH its generation: a close
+  // whose effect runs after a newer open has already saved its own element
+  // must not restore the older one over the newer dialog — the save below
+  // overwrites the ref, so the close reads back its own generation's value
+  // and a superseded close restores nothing.
+  const lastFocused = useRef<{ generation: number; element: HTMLElement | null } | null>(null);
+  const openGeneration = useRef(0);
   // Escape is one listener for the life of the component, not one per open:
   // `addEventListener` and `removeEventListener` match on the function
   // identity, so a handler rebuilt on each open left the previous one attached
@@ -123,12 +129,25 @@ export function CodeModal({
         // and every one of them is an HTMLElement.
         (region as HTMLElement).inert = false;
       }
-      lastFocused.current?.focus();
-      lastFocused.current = null;
+      // Restore only if this was the newest open and no newer open has
+      // saved since: an older close committing after a newer open saved
+      // its own element must not pull focus out of the live dialog.
+      if (
+        lastFocused.current !== null &&
+        lastFocused.current.generation === openGeneration.current
+      ) {
+        lastFocused.current.element?.focus();
+        lastFocused.current = null;
+      }
       return;
     }
-    lastFocused.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    openGeneration.current += 1;
+    const generation = openGeneration.current;
+    lastFocused.current = {
+      generation,
+      element:
+        document.activeElement instanceof HTMLElement ? document.activeElement : null,
+    };
     for (const region of regions) {
       // SAFETY: as above: the page regions this dashboard renders are elements.
       (region as HTMLElement).inert = true;
@@ -145,6 +164,19 @@ export function CodeModal({
       for (const region of regions) {
         // SAFETY: as above: the page regions this dashboard renders are elements.
         (region as HTMLElement).inert = false;
+      }
+      // Focus returns to where THIS open took it from — but only if this is
+      // still the newest generation (no reopen has superseded this cleanup)
+      // and the saved element is not inside a dialog this cleanup is
+      // tearing down (a reopen's focus save taken from inside this dialog):
+      // restoring an older element over a live dialog would pull focus out
+      // of it.
+      if (lastFocused.current?.generation === generation && generation === openGeneration.current) {
+        const saved = lastFocused.current.element;
+        if (saved !== null && !saved.closest("dialog")) {
+          saved.focus();
+        }
+        lastFocused.current = null;
       }
     };
   }, [onEscape, onTrapTab, open]);

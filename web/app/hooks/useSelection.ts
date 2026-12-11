@@ -2,7 +2,7 @@
    `MSG.*PLACEHOLDER` below is a user-facing pane message from the shared MSG
    vocabulary ("(no disassembly for this block)"), not an unimplemented stub. */
 
-import { useEffect, useState } from "preact/compat";
+import { useEffect, useRef, useState } from "preact/compat";
 
 import { fetchAsm, fetchFunction, fetchTextSafe, type FunctionDetail, type Section } from "@/api";
 import type { OriginalBinary } from "@/hooks/useOriginalBinary";
@@ -209,11 +209,29 @@ export function useSelection({
     start: number | null;
     size: number | null;
     base: number | null;
+    /** Identity of the selection the slice was recorded for, and of the
+     * effect run that recorded it. The bytes effect compares both before
+     * re-slicing: the fetch effect records only after its first await for a
+     * documented cell, so between the selection change and that record the
+     * standing slice is the PREVIOUS selection's, at the previous buffer —
+     * and a download landing in that window otherwise re-slices the old
+     * range and paints it under the new block's address. */
+    epoch: object;
   } | null>(null);
+  // The epoch the current fetch-effect run records under, held so the bytes
+  // effect below can tell a slice recorded for the current selection from
+  // the previous selection's slice still standing in the window before the
+  // current run's first await resolves. Set at the top of that effect,
+  // which runs before the bytes effect in the same commit.
+  const currentEpoch = useRef<object | null>(null);
   const row = sections[section];
   const cells = row?.cells;
 
   useEffect(() => {
+    // This run's stamp, published before any await so the bytes effect in
+    // this same commit already knows the standing slice belongs to the
+    // previous selection and must not be re-sliced onto this one.
+    currentEpoch.current = { cellIndex, section, target };
     if (cellIndex === null || row === undefined || cells === undefined) {
       setPanes(IDLE);
       setByteSlice((current) => (current === null ? current : null));
@@ -227,13 +245,15 @@ export function useSelection({
     }
     const control = new AbortController();
     const { signal } = control;
+    const epoch = currentEpoch.current;
+    const isCurrentSelection = (): boolean => epoch !== null && !signal.aborted;
     const firstFn = cell.functions?.[0] ?? null;
     const sectionBase = row.va ?? 0;
     const sectionOffset = row.fileOffset;
 
     const bytesPane = (buffer: ArrayBuffer | null, start: number | null, size: number | null, base: number): Pick<Panes, "bytes" | "inspector"> => {
       const sliced = sliceAt(buffer, start, size);
-      if (!signal.aborted) {
+      if (isCurrentSelection()) {
         // Record every decision, including a miss: recording only a success
         // left a stale slice from the previous selection standing, and the
         // bytes effect below re-sliced THAT range onto this selection when
@@ -241,7 +261,7 @@ export function useSelection({
         // block's bytes painted under the new block's address). A slice
         // recorded with this buffer can never be mistaken for one still
         // waiting on it.
-        setByteSlice({ buffer, start, size, base });
+        setByteSlice({ buffer, start, size, base, epoch });
       }
       if (sliced === null) {
         // While no buffer is held the miss is "still loading" and the bytes
@@ -270,8 +290,8 @@ export function useSelection({
               // onto this .bss cell when the download lands after this arm
               // runs (setPanes below already shows BYTES_BSS correctly).
               ((): Pick<Panes, "bytes" | "inspector"> => {
-                if (!signal.aborted) {
-                  setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null });
+                if (isCurrentSelection()) {
+                  setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, epoch });
                 }
                 return { bytes: MSG.BYTES_BSS, inspector: null };
               })()
@@ -351,8 +371,8 @@ export function useSelection({
               ? // As in the undocumented arm: record the .bss decision so no
                 // stale slice survives onto it.
                 ((): Pick<Panes, "bytes" | "inspector"> => {
-                  if (!signal.aborted) {
-                    setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null });
+                  if (isCurrentSelection()) {
+                    setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, epoch });
                   }
                   return { bytes: MSG.BYTES_BSS, inspector: null };
                 })()
@@ -408,6 +428,11 @@ export function useSelection({
         if (signal.aborted) {
           return;
         }
+        // A failed fetch decides no slice: record that under this epoch (a
+        // null-base slice, which the bytes effect never re-slices) rather
+        // than leaving the previous selection's slice standing for a late
+        // download to re-slice under this selection's address.
+        setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, epoch });
         setPanes({
           fn: null,
           fnKey: firstFn,
@@ -439,10 +464,14 @@ export function useSelection({
     // they are fields of the same payload row the cells arrived on, and a
     // payload that replaces the row replaces its cells array too (the sibling
     // merge above keeps the prior cells only when the new row carries none).
-    // Every arm records its bytes decision in `byteSlice` before its first
-    // await completes (`bytesPane` for the file-backed arms, a null-base
-    // record for .bss), so no stale slice from the previous selection
-    // survives onto an arm that decided nothing.
+    // Every arm records its bytes decision in `byteSlice` under this effect
+    // run's `epoch` (`bytesPane` for the file-backed arms, a null-base
+    // record for .bss), and the bytes effect re-slices only a slice that
+    // carries the CURRENT epoch — so the window before a documented cell's
+    // first await resolves, where the standing slice is still the previous
+    // selection's at the previous buffer, cannot be re-sliced onto the new
+    // selection when the download lands in it. The error arm below likewise
+    // records under the epoch and leaves no slice decision standing.
     //
     // `row` itself stays out of the list: it is read above only for the
     // `row === undefined` guard (which `cells === undefined` already implies —
@@ -457,13 +486,15 @@ export function useSelection({
   // was decided with the bytes in hand and needs no second pass.
   const { buffer: dllBuffer, failed: dllFailed } = dll;
   useEffect(() => {
-    // A null base is the .bss slice, which has no bytes to re-read. Every
-    // arm of the fetch effect above records its own slice (and nulls it on
-    // deselect) before this effect commits against it, and the
-    // buffer-identity guard below makes a slice decided against the current
-    // buffer a no-op in any case, so a slice reaching this effect is the
-    // current selection's, recorded against the buffer it was decided with.
-    if (byteSlice === null || byteSlice.base === null) {
+    // A null base is the .bss slice, which has no bytes to re-read. And only
+    // a slice recorded under the CURRENT fetch effect's epoch may be
+    // re-sliced: a documented cell records after its first await, so until
+    // it does the standing slice is the previous selection's — at the
+    // previous buffer — and a download landing in that window must not
+    // paint that old range under the new selection's address. The epoch
+    // check is the whole guard for that window; the buffer-identity guard
+    // below is the one for a slice decided against a buffer already held.
+    if (byteSlice === null || byteSlice.base === null || byteSlice.epoch !== currentEpoch.current) {
       return;
     }
     if (byteSlice.buffer === dllBuffer) {
