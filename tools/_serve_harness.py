@@ -10,13 +10,13 @@ from __future__ import annotations
 
 import contextlib
 import subprocess
+import tempfile
+import threading
 from pathlib import Path
 lazy import http.client
 lazy import math
 lazy import os
 lazy import sys
-lazy import tempfile
-lazy import threading
 lazy from collections.abc import Callable, Generator
 lazy from typing import Any
 
@@ -92,21 +92,37 @@ def build_sample_db(project_dir: Path) -> Path:
 # failure closes the entry, so a dead or restarted server reconnects on the
 # next probe instead of pinning a stale socket. A connection is a property
 # of the probing process, never shared across ports or after it closes.
+#
+# `threading` is already imported lazily above. One lock guards the whole
+# probe: `HTTPConnection` is not thread-safe, so handing the same cached
+# connection to two concurrent `get` callers interleaves their request /
+# response bytes on one socket (each reads the other's status/body, or a
+# `(0, b"")` refusal), and the check-then-act in `_probe_connection` lets
+# two racers both miss, both connect, and leak the overwritten socket.
+# Holding the lock across the request (not only the dict) serializes
+# probes on a port; it is the only lock in this module, so no acquisition
+# order can invert. `RLock` because `get` drops the entry on failure
+# through `_drop_probe_connection` while already holding it.
 _PROBE_CONNECTIONS: dict[int, http.client.HTTPConnection] = {}
+_PROBE_LOCK = threading.RLock()
 
 
 def _probe_connection(port: int) -> http.client.HTTPConnection:
-    conn = _PROBE_CONNECTIONS.get(port)
-    if conn is None:
-        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
-        _PROBE_CONNECTIONS[port] = conn
-    return conn
+    # The lock makes the check-then-act one step: without it two racers on
+    # one port both miss, both connect, and the overwritten socket leaks.
+    with _PROBE_LOCK:
+        conn = _PROBE_CONNECTIONS.get(port)
+        if conn is None:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            _PROBE_CONNECTIONS[port] = conn
+        return conn
 
 
 def _drop_probe_connection(port: int) -> None:
-    conn = _PROBE_CONNECTIONS.pop(port, None)
-    if conn is not None:
-        conn.close()
+    with _PROBE_LOCK:
+        conn = _PROBE_CONNECTIONS.pop(port, None)
+        if conn is not None:
+            conn.close()
 
 
 def get(port: int, path: str) -> tuple[int, bytes]:
@@ -134,32 +150,39 @@ def get(port: int, path: str) -> tuple[int, bytes]:
     a status has been read the connection is dropped rather than
     re-asked for bytes it already failed to deliver.
     """
-    for attempt in range(2):
-        try:
-            conn = _probe_connection(port)
-            conn.request("GET", path, headers={"Accept-Encoding": "identity"})
-            resp = conn.getresponse()
-            status = resp.status
+    # Serialize the whole probe (see `_PROBE_LOCK`): the cached connection
+    # must serve one caller at a time from `request` through the body read,
+    # or two callers' bytes interleave on its socket.
+    with _PROBE_LOCK:
+        for attempt in range(2):
+            result: tuple[int, bytes] | None = None
             try:
-                body = resp.read()
-            except http.client.IncompleteRead as exc:
+                conn = _probe_connection(port)
+                conn.request("GET", path, headers={"Accept-Encoding": "identity"})
+                resp = conn.getresponse()
+                status = resp.status
+                try:
+                    body = resp.read()
+                except http.client.IncompleteRead as exc:
+                    _drop_probe_connection(port)
+                    return 0, exc.partial or b""
+                except http.client.HTTPException:
+                    _drop_probe_connection(port)
+                    return 0, b""
+                result = (status, body)
+            except ConnectionRefusedError, OSError, http.client.HTTPException:
+                # A failed probe must not leave its socket in the cache: a
+                # half-open connection kept there is retried by the next caller
+                # as if it were the live server's, and a down server reads as a
+                # stale failure instead of a fresh refusal.  Drop EVERY failed
+                # attempt's entry, not only the last one's predecessor.
                 _drop_probe_connection(port)
-                return 0, exc.partial or b""
-            except http.client.HTTPException:
-                _drop_probe_connection(port)
-                return 0, b""
-            return status, body
-        except ConnectionRefusedError, OSError, http.client.HTTPException:
-            # A failed probe must not leave its socket in the cache: a
-            # half-open connection kept there is retried by the next caller
-            # as if it were the live server's, and a down server reads as a
-            # stale failure instead of a fresh refusal.  Drop EVERY failed
-            # attempt's entry, not only the last one's predecessor.
-            _drop_probe_connection(port)
-            if attempt == 1:
-                return 0, b""
-            continue
-    return 0, b""  # pragma: no cover - the loop returns on every path
+                if attempt == 1:
+                    return 0, b""
+                continue
+            if result is not None:
+                return result
+        return 0, b""  # pragma: no cover - the loop returns on every path
 
 
 def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
