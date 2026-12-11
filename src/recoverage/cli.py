@@ -31,7 +31,7 @@ from rich.theme import Theme
 from recoverage import clock, config, metrics, ops
 from recoverage._paths import coverage_source
 from recoverage.config import parse_ascii_int
-from recoverage.documents import COVERAGE_GLOB
+from recoverage.documents import COVERAGE_GLOB, snapshot_set
 from recoverage.reporting import (
     CSV_HEADER,
     Verdict,
@@ -754,15 +754,20 @@ def coverage_source_or_exit(*, json_output: bool = False) -> Path:
 
 def _load_coverage_or_exit(
     *, missing_exit_code: int, json_output: bool
-) -> Mapping[str, CoverageSnapshot]:
+) -> tuple[Mapping[str, CoverageSnapshot], tuple[tuple[str, str, str], ...]]:
     """Load every coverage document, exiting the process on failure.
 
     A directory with no ``coverage-*.toml`` exits with *missing_exit_code*
     (``check`` passes 2: its documented contract classifies a missing or
     unreadable coverage set as an infrastructure error, distinct from
     "coverage below threshold" = 1); sibling commands keep their historical 1.
+
+    One ``snapshot_set`` read answers both the snapshots and the unreadable
+    rows: the reader walks the whole source (a stat per document portable,
+    a ``load_project_coverage`` fingerprint walk live), so a second read for
+    the rows paid that walk twice per command for one build's data.
     """
-    from recoverage.server import _log_safe, coverage_snapshots, unreadable_documents
+    from recoverage.server import _log_safe, _unreadable_rows
 
     _check_env_or_exit(json_output=json_output)
     p = coverage_source_or_exit(json_output=json_output)
@@ -779,9 +784,17 @@ def _load_coverage_or_exit(
             json_output,
         )
     try:
-        return coverage_snapshots()
+        snapshots, unreadable_rows, _versions = snapshot_set(p)
+        if not snapshots:
+            raise CoverageTomlError(f"{p}: no readable coverage targets")
     except CoverageTomlError as exc:
-        broken = unreadable_documents()
+        # The read that raised named no rows, so the error arm re-reads for
+        # them: the cold path, where a second walk costs nothing beside the
+        # failure it explains.
+        try:
+            broken = _unreadable_rows(snapshot_set(p)[1])
+        except CoverageTomlError:
+            broken = []
         if broken:
             # Documents are there and none parses: "no document" and its
             # rebuild hint would send the reader after a build that already
@@ -807,6 +820,7 @@ def _load_coverage_or_exit(
             2,
             json_output,
         )
+    return snapshots, unreadable_rows
 
 
 def _select_targets(target: str | None, known: list[str], *, json_output: bool) -> list[str]:
@@ -858,14 +872,16 @@ def _open_targets(
     *missing_exit_code* is ``check``'s 2 for unreadable coverage; the siblings
     keep their historical 1.
     """
-    snapshots = _load_coverage_or_exit(missing_exit_code=missing_exit_code, json_output=json_output)
-    from recoverage.server import target_key, unreadable_documents
+    snapshots, unreadable_rows = _load_coverage_or_exit(
+        missing_exit_code=missing_exit_code, json_output=json_output
+    )
+    from recoverage.server import _unreadable_rows, target_key
 
     if target is not None:
         target = unicodedata.normalize("NFC", target)
     failed = [
         row
-        for row in unreadable_documents()
+        for row in _unreadable_rows(unreadable_rows)
         if target is None
         or (target not in snapshots and target_key(row["target"]) == target_key(target))
     ]
@@ -1075,8 +1091,8 @@ _OPEN_LISTEN_POLL_SECONDS = 0.05
 _OPEN_PROBE_TIMEOUT_SECONDS = 1.0
 
 
-def _is_listening(url: str) -> bool:
-    """Whether something accepts a connection on the address *url* names.
+def _probe_candidates(url: str) -> tuple[tuple[str, ...], int]:
+    """The ``(host, port)`` a probe of *url* connects to, parsed once.
 
     ``localhost`` resolves through DNS and may return only ``::1`` on an
     IPv6-only host, so a literal probe address is tried directly: on an
@@ -1089,6 +1105,11 @@ def _is_listening(url: str) -> bool:
     candidates = [host]
     if host == "localhost":
         candidates.extend(["127.0.0.1", "::1"])
+    return tuple(candidates), port
+
+
+def _listening(candidates: tuple[str, ...], port: int) -> bool:
+    """Whether something accepts a connection on any of *candidates*."""
     for candidate in candidates:
         try:
             with socket.create_connection(
@@ -1099,6 +1120,12 @@ def _is_listening(url: str) -> bool:
         except OSError:
             continue
     return False
+
+
+def _is_listening(url: str) -> bool:
+    """Whether something accepts a connection on the address *url* names."""
+    candidates, port = _probe_candidates(url)
+    return _listening(candidates, port)
 
 
 #: How long after the listener is asked to start the opener is scheduled.  It
@@ -1155,13 +1182,11 @@ def _open_when_listening(url: str) -> None:
     address *url* names rather than the bind address, which for a wildcard is
     not connectable.
     """
-    parts = urlsplit(url)
-    host = parts.hostname or "127.0.0.1"
-    port = parts.port or _DEFAULT_HTTP_PORT
+    candidates, port = _probe_candidates(url)
+    host = candidates[0]
     deadline = clock.monotonic() + _OPEN_LISTEN_WAIT_SECONDS
-    probe_host = f"[{host}]" if ":" in host else host
     while True:
-        if _is_listening(f"http://{probe_host}:{port}"):
+        if _listening(candidates, port):
             break
         if clock.monotonic() >= deadline:
             _log.debug("no listener on %s:%d; not opening a browser", host, port)
@@ -2983,8 +3008,6 @@ def restore_drill(
     except BackupError as exc:
         _fail(f"Error: {exc}", str(exc), 1, as_json)
     try:
-        from recoverage.documents import snapshot_set
-
         snapshots, unreadable, _versions = snapshot_set(drill_dir)
     except (OSError, ValueError) as exc:
         _fail(
