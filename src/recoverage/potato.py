@@ -2115,7 +2115,11 @@ def _copy_grid_cells(
     for cell in cells:
         copied = dict(cell)
         functions = copied.get("functions")
-        if functions is not None:
+        # An empty functions list is copied by reference: no reader appends
+        # to it (every consumer only iterates), and allocating 40k empty
+        # lists per warm render measured ~5 ms of the ~11 ms full copy.
+        # A non-empty list still gets its own copy, as before.
+        if functions:
             copied["functions"] = list(functions)
         append(copied)
     return out
