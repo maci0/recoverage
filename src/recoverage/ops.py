@@ -45,6 +45,7 @@ import sys
 import threading
 import typing
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass, replace
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 lazy from collections.abc import Callable, Mapping
@@ -358,6 +359,25 @@ class ExportRequest(RetainedRequest):
     format: str
 
 
+def _plain_decimals(value: Any) -> Any:
+    """*value* with every wire ``Decimal`` spelled back as a float.
+
+    The passthrough envelope and verification records are handed to
+    rebrew's digest code, which canonicalizes them with ``json.dumps``;
+    restoring the pre-``Decimal`` wire types there keeps that path exactly
+    as it was.  Only the ``float`` field keeps its exact ``Decimal``.
+    Depth is already bounded by :func:`json_depth_exceeds` on the wire
+    body, and Python-side callers contain no ``Decimal`` to restore.
+    """
+    if type(value) is Decimal:
+        return float(value)
+    if type(value) is dict:
+        return {key: _plain_decimals(item) for key, item in value.items()}
+    if type(value) is list:
+        return [_plain_decimals(item) for item in value]
+    return value
+
+
 def _decode(value: Any, hint: Any, where: str) -> Any:
     """Check one JSON value against the field type *hint*."""
     if hint is str:
@@ -382,11 +402,11 @@ def _decode(value: Any, hint: Any, where: str) -> Any:
     if hint == dict[str, Any]:
         if type(value) is not dict:
             raise _invalid(f"{where} must be a JSON object")
-        return value
+        return _plain_decimals(value)
     if hint == list[dict[str, Any]]:
         if type(value) is not list or any(type(item) is not dict for item in value):
             raise _invalid(f"{where} must be an array of objects")
-        return value
+        return [_plain_decimals(item) for item in value]
     if hint is float:
         # A JSON integer is the same number: Go writes 50 for a whole
         # percentage and 87.5 for the rest. The bound is the largest finite
@@ -395,6 +415,16 @@ def _decode(value: Any, hint: Any, where: str) -> Any:
         # while ``json`` parses ``1e999`` to ``inf`` and a huge int stays
         # past the bound without ``float()`` raising ``OverflowError`` out
         # of the decoder (the comparison never converts a huge int).
+        # A ``Decimal`` arrives only from the wire parse in :func:`_answer`,
+        # which reads every JSON fraction exactly; it stays exact here so
+        # the gate compares the digits the backend sent, not the nearest
+        # double (``57.500000000000000001`` once read back as ``57.5`` and
+        # passed a section the typed bound fails).  Python-side callers
+        # hand in ``int``/``float`` as before.
+        if type(value) is Decimal:
+            if not -_MAX_FINITE_FLOAT <= value <= _MAX_FINITE_FLOAT:
+                raise _invalid(f"{where} must be a number")
+            return value
         if type(value) not in (int, float) or not -_MAX_FINITE_FLOAT <= value <= _MAX_FINITE_FLOAT:
             raise _invalid(f"{where} must be a number")
         return float(value)
@@ -788,6 +818,9 @@ def coverage_gate(
     root = project_root(config, request.project_dir)
     target = request.rebrew_target or _resolve_target(root, request.sha256)
     stats = _target_stats(root, target, trusted)
+    # A wire ``Decimal`` threshold reaches ``gate`` unchanged and is
+    # compared exactly there; the reply spells the deciding value
+    # through ``float`` below, since JSON has no Decimal.
     outcome = reporting.gate(
         [(target, stats)],
         min_coverage=request.min_coverage,
@@ -796,6 +829,7 @@ def coverage_gate(
         zero_is_untracked=metric != "verified",
     )
     reply = outcome.document()
+    reply["min_coverage"] = float(reply["min_coverage"])
     reply["metric"] = metric
     if trusted is not None:
         for result in reply["results"]:
@@ -893,7 +927,13 @@ def _answer(config: WorkerConfig, name: str, body: bytes) -> Mapping[str, Any]:
     try:
         if json_depth_exceeds(body):
             raise _invalid("request is not JSON")
-        raw = json.loads(body, object_pairs_hook=_unique_object)
+        # Fractions parse as exact Decimals: ``parse_float`` is the one
+        # place the digits a backend sent can still be preserved, instead
+        # of collapsing ``57.500000000000000001`` to the nearest double
+        # ``57.5`` before the gate ever sees it.  Passthrough dicts spell
+        # them back to floats in ``_decode``; the threshold keeps its
+        # Decimal into the comparison.
+        raw = json.loads(body, parse_float=Decimal, object_pairs_hook=_unique_object)
     except json.JSONDecodeError, UnicodeDecodeError, RecursionError:
         raise _invalid("request is not JSON") from None
     request: Any = parse_request(op.request, raw)

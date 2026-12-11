@@ -19,8 +19,9 @@ import threading
 import unicodedata
 import webbrowser
 from collections.abc import Callable, Generator, Mapping
+from decimal import Decimal
 from pathlib import Path
-from typing import IO, Any, NamedTuple, NoReturn, override
+from typing import IO, Any, NamedTuple, NoReturn, cast, override
 from urllib.parse import urlsplit
 
 import typer
@@ -2581,6 +2582,35 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
     return parsed
 
 
+def _exact_min_coverage(value: str, fallback: float) -> Decimal | float:
+    """The typed threshold as an exact ``Decimal``, or *fallback*.
+
+    ``_checked_min_coverage`` validates the spelling and range and returns
+    a float, but a threshold typed with more significant digits than a
+    double holds is rounded on the way in: ``57.500000000000000001`` became
+    ``57.5``, so a section at exactly 57.5% passed a gate the operator set
+    above it, and ``99.99999999999999999`` became ``100.0``, failing a
+    section that meets the typed bound.  ``reporting.gate`` compares an
+    exact ``Decimal`` threshold against the exact byte ratio, so the
+    decision never has to go through a binary float.  Spellings with very
+    long digit runs keep the float: past 40 significant digits the exact
+    ``Fraction`` the gate builds would dwarf the counts it is compared
+    against, and the float's shortest round-trip spelling is the value
+    those digits can distinguish anyway.
+    """
+    text = value.strip()
+    if text[:1] in ("+", "-"):
+        text = text[1:]
+    whole, _, frac = text.partition(".")
+    significant = (whole + frac).lstrip("0")
+    if len(significant) > 40:
+        return fallback
+    # The caller has already validated the grammar and the 0..100 range,
+    # so the stripped text is a plain ASCII decimal ``Decimal`` reads
+    # exactly; a sign can only precede zero here, which reads the same.
+    return Decimal(text) if text else fallback
+
+
 @app.command()
 def check(
     min_coverage: str = typer.Option(
@@ -2614,6 +2644,11 @@ def check(
     # usage error; the range check lives there so the parser and the
     # check command cannot disagree about which message a bad gate gets.
     threshold = _checked_min_coverage(min_coverage, json_output)
+    # The decision compares the typed digits exactly (see
+    # ``_exact_min_coverage``); the float stays the fallback for digit
+    # runs too long to carry exactly, and the JSON document below spells
+    # whichever value decided through ``float``.
+    exact_threshold = _exact_min_coverage(min_coverage, threshold)
 
     with _open_targets(target, missing_exit_code=2, json_output=json_output) as (
         snapshots,
@@ -2621,7 +2656,10 @@ def check(
     ):
         stats = [(tid, _get_stats(snapshots, tid, json_output=json_output)) for tid in targets]
 
-    outcome = gate(stats, min_coverage=threshold, section=section)
+    # ``gate`` annotates the threshold ``float``; its comparison reads an
+    # exact Decimal through ``_threshold_rational``, so cast here rather
+    # than widening that signature from this module.
+    outcome = gate(stats, min_coverage=cast("float", exact_threshold), section=section)
     skipped = set(outcome.skipped_targets)
     by_target: dict[str, list[Verdict]] = {}
     for verdict in outcome.verdicts:
@@ -2648,7 +2686,12 @@ def check(
             )
 
     if json_output:
-        typer.echo(_dumps(outcome.document()))
+        # The document echoes the deciding threshold; an exact Decimal
+        # spells through float here, the one JSON number a reader gets,
+        # while the verdict above was compared without the rounding.
+        document = outcome.document()
+        document["min_coverage"] = float(document["min_coverage"])
+        typer.echo(_dumps(document))
     if outcome.reason is not None:
         _fail(
             f"Error: {outcome.reason}.",
