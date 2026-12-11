@@ -5465,6 +5465,96 @@ class TestSpaNumericBoundaries:
         assert proc.returncode == 0, f"layoutSection harness failed: {proc.stdout} {proc.stderr}"
         assert proc.stdout.strip() == "ok"
 
+    def test_geometry_lanes_equal_a_scalar_dot_walk(self) -> None:
+        """`layoutSection`'s two passes (the `latticeCount` closed form sizing
+        the arrays, then the filling walk) must agree lane-for-lane with a
+        scalar dot-by-dot walk: every placement count, every hit-map dot, and
+        the first-placement index of each cell.  A count pass that undercounts
+        drops placements past the array end (a typed-array store there is a
+        silent no-op), and an overcount leaves zero-filled spare lanes the
+        painter draws at the origin; neither is visible in `rows` alone, which
+        several cases share.  The cases hit the row-boundary arms (a span
+        ending exactly on `cols`, one filling whole rows plus a partial, the
+        empty section) the closed form handles separately, and a seeded spread
+        of spans/widths.  Stored geometry must stay finite; a lane the walks
+        never wrote would read 0, which the per-lane map comparison catches
+        through `cellFirst`/`parts` rather than through the coordinates.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ layoutSection, packSection }} from {json.dumps(pack_uri)};\n"
+            "function oracle(spans, cols) {\n"
+            "  let col = 0, row = 0; const placements = []; const cellFirst = [];\n"
+            "  const expected = new Map();\n"
+            "  for (let i = 0; i < spans.length; i += 1) {\n"
+            "    let left = Math.max(1, spans[i]);\n"
+            "    let first = true;\n"
+            "    while (left > 0) {\n"
+            "      const span = Math.min(left, cols - col);\n"
+            "      if (first) { cellFirst[i] = placements.length; first = false; }\n"
+            "      placements.push(i);\n"
+            "      for (let k = 0; k < span; k += 1)"
+            " expected.set(row * cols + col + k, i);\n"
+            "      left -= span; col += span;\n"
+            "      if (col >= cols) { col = 0; row += 1; }\n"
+            "    }\n"
+            "  }\n"
+            "  return { parts: placements.length,"
+            " rows: spans.length === 0 ? 0 : row + (col > 0 ? 1 : 0),"
+            " cellFirst, expected };\n"
+            "}\n"
+            "function check(spans, usable, declared) {\n"
+            "  const cells = spans.map((s) => ({start: 0, end: s, span: s,"
+            " state: 'none', functions: []}));\n"
+            "  const g = layoutSection(packSection({cells}), usable, declared, 1024);\n"
+            "  const exp = oracle(spans.map((s) =>"
+            " Math.min(Math.max(Math.floor(s), 1), 65535)), g.cols);\n"
+            "  const fail = (m) => { throw new Error(m + ' ' + JSON.stringify({spans,"
+            " usable, declared, cols: g.cols, parts: g.parts, rows: g.rows,"
+            " expParts: exp.parts, expRows: exp.rows})); };\n"
+            "  if (g.parts !== exp.parts || g.rows !== exp.rows) fail('count');\n"
+            "  if (g.pCell.length !== g.parts) fail('pCell-length');\n"
+            "  for (let i = 0; i < spans.length; i += 1)"
+            " if (g.cellFirst[i] !== exp.cellFirst[i]) fail('cellFirst');\n"
+            "  for (let k = 0; k < g.map.length; k += 1) {\n"
+            "    const want = exp.expected.has(k) ? exp.expected.get(k) : -1;\n"
+            "    if (g.map[k] !== want) fail('map@' + k);\n"
+            "  }\n"
+            "  for (let k = 0; k < g.parts; k += 1) {\n"
+            "    if (!Number.isFinite(g.pX[k]) || !Number.isFinite(g.pY[k]))"
+            " fail('geometry-nonfinite');\n"
+            "  }\n"
+            "}\n"
+            "for (const spans of [[64], [32, 32], [63, 1], [63, 2],"
+            " [65535], [1, 65535], [2, 2, 2], []]) check(spans, 20, 64);\n"
+            "let seed = 12345;\n"
+            "const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648;"
+            " return seed / 2147483648; };\n"
+            "for (let t = 0; t < 120; t += 1) {\n"
+            "  const n = Math.floor(rnd() * 24);\n"
+            "  const spans = Array.from({length: n}, () =>"
+            " rnd() < 0.08 ? 65535 : Math.floor(rnd() * 200));\n"
+            "  check(spans, [0, 20, 700, 5000][Math.floor(rnd() * 4)],"
+            " [1, 2, 3, 64, 256][Math.floor(rnd() * 5)]);\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "geometry.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        assert proc.returncode == 0, f"geometry harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"
+
     def test_a_negative_address_is_not_spelled_as_a_signed_hex_string(self) -> None:
         """`hex` pads a LENGTH, and a sign is not padding.
 
