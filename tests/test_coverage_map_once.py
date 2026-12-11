@@ -658,3 +658,43 @@ def test_quantiles_paired_form_matches_scalar_on_every_lane() -> None:
             scalar_reference(samples, metrics.P95),
         )
         assert paired == expected, (list(samples), paired, expected)
+
+
+def test_export_md_separates_targets_with_a_blank_line(tmp_path: Any, monkeypatch: Any) -> None:
+    """Two targets' Markdown tables are separated by one blank line.
+
+    The CLI fed each target to ``markdown_lines`` as a one-item list, whose
+    separator only fires between items, so a multi-target export ran the
+    tables together.  The one-pass spelling emits the blank line the
+    reporting module defines; a blank-filtering check reads the joined
+    tables as fine, so this pins the raw lines.
+    """
+    from pathlib import Path
+
+    from coverage_fixture import cell, coverage_dir, write_coverage
+    from typer.testing import CliRunner
+
+    from recoverage.cli import app
+
+    directory = coverage_dir(Path(tmp_path))
+    directory.mkdir(parents=True)
+    for target in ("AAA", "BBB"):
+        write_coverage(
+            directory,
+            target,
+            {
+                ".text": {
+                    "size": 100,
+                    "unitBytes": 16,
+                    "columns": 8,
+                    "cells": [cell(0, 50, "exact")],
+                }
+            },
+        )
+    monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+    result = CliRunner().invoke(app, ["export", "--format", "md"])
+    assert result.exit_code == 0, result.output
+    lines = result.output.splitlines()
+    assert lines[0].startswith("## AAA"), lines
+    separator = next(i for i, line in enumerate(lines) if line.startswith("## BBB"))
+    assert lines[separator - 1] == "", f"no blank line before the second table: {lines!r}"

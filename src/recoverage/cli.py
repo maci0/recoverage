@@ -2335,10 +2335,22 @@ def export(
         written = 0
         total = sum(len(data["sections"]) for data in all_data)
         try:
-            for data in all_data:
-                for line in markdown_lines([data]):
-                    typer.echo(line)
-                written += len(data["sections"])
+            # One pass over every target through `markdown_lines` itself, so
+            # the blank separator line between targets is the one the
+            # reporting module emits; the per-target loop this replaces
+            # re-entered it with a one-item list each time and dropped every
+            # separator.  Row accounting stays per target: a target's rows
+            # are credited once the separator that follows its table has
+            # been written (the last target's, at end of stream), so a
+            # failure still reports the last fully written target.
+            current = 0
+            for line in markdown_lines(all_data):
+                typer.echo(line)
+                if line == "" and current < len(all_data):
+                    written += len(all_data[current]["sections"])
+                    current += 1
+            if current < len(all_data):
+                written += len(all_data[current]["sections"])
         except (OSError, UnicodeError) as exc:
             # BrokenPipeError reaches main(); see the CSV arm above.
             if isinstance(exc, BrokenPipeError):
