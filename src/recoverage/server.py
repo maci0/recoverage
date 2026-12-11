@@ -2935,7 +2935,13 @@ def accepted_encodings(accept_encoding: str) -> frozenset[str]:
                 # gzip;q=<Arabic-Indic 1> selected gzip.  A q that is not
                 # a finite ASCII number in 0..1 is not acceptable at all.
                 spelling = param[2:]
-                q = float(spelling) if _QVALUE.fullmatch(spelling) else 0.0
+                # ``min``, not assignment: a token carrying ``q`` twice
+                # (``gzip;q=0;q=1``) must not let the later spelling revive
+                # an exclusion the earlier one made, which is the same
+                # lower-q-wins rule the candidate merge below applies
+                # across duplicate tokens.
+                parsed_q = float(spelling) if _QVALUE.fullmatch(spelling) else 0.0
+                q = min(q, parsed_q)
         candidates[name] = min(candidates.get(name, 1.0), q)
     return frozenset(name for name in SUPPORTED_ENCODINGS if candidates.get(name, 0.0) > 0)
 
@@ -4675,7 +4681,7 @@ def _evict_spent_peer_window(now: float) -> None:
     guess rather than an unbounded map.
     """
     for key, window in _auth_failures.items():
-        if not window or now - window[-1] > _AUTH_FAIL_WINDOW_SECONDS:
+        if not window or now - window[-1] >= _AUTH_FAIL_WINDOW_SECONDS:
             del _auth_failures[key]
             return
     _evict_oldest(_auth_failures, _AUTH_FAIL_MAX_PEERS)
@@ -4700,7 +4706,11 @@ def _auth_throttle(peer: str, now: float, reserve_slot: bool) -> bool:
             if len(_auth_failures) >= _AUTH_FAIL_MAX_PEERS:
                 _evict_spent_peer_window(now)
             _auth_failures[peer] = window
-        while window and now - window[0] > _AUTH_FAIL_WINDOW_SECONDS:
+        # ``>=``, matching the ``Retry-After`` the 429 advertises: at
+        # exactly one window past the oldest failure that failure has
+        # aged out, so a client retrying when told to is not refused
+        # for a boundary the prune still held.
+        while window and now - window[0] >= _AUTH_FAIL_WINDOW_SECONDS:
             window.popleft()
         if len(window) >= _AUTH_FAIL_MAX:
             return True
@@ -4722,7 +4732,7 @@ def auth_locked_peers() -> int:
     now = clock.monotonic()
     with _AUTH_FAILURES_LOCK:
         for key, window in list(_auth_failures.items()):
-            if not window or now - window[-1] > _AUTH_FAIL_WINDOW_SECONDS:
+            if not window or now - window[-1] >= _AUTH_FAIL_WINDOW_SECONDS:
                 del _auth_failures[key]
         return sum(1 for window in _auth_failures.values() if len(window) >= _AUTH_FAIL_MAX)
 
@@ -4833,14 +4843,19 @@ def _require_auth() -> None:
         # regen route sends and the 503 the SSE cap sends both put the wait in
         # the envelope, so a client reading the documented JSON contract gets
         # the same field whichever limit it hit.  One value in both places.
+        # Ceiled, never truncated, like ``api._retry_after_seconds``: the
+        # window is a float, so ``int()`` would tell a client to retry inside
+        # a fractional remainder the gate still holds, and ``max(1, ...)``
+        # keeps a sub-second window from reading as no wait at all.
+        retry_after = max(1, math.ceil(_AUTH_FAIL_WINDOW_SECONDS))
         raise _json_err(
             429,
             {
                 "error": "rate limited",
                 "detail": "too many failed token attempts; retry later",
-                "retry_after": int(_AUTH_FAIL_WINDOW_SECONDS),
+                "retry_after": retry_after,
             },
-            Retry_After=str(int(_AUTH_FAIL_WINDOW_SECONDS)),
+            Retry_After=str(retry_after),
         )
 
     # Audit trail for brute-force visibility: on a network-reachable server
