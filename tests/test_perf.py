@@ -639,20 +639,23 @@ def test_pygments_cold_herd_loads_once_and_lexes_per_thread():
     template pair.  Both arms are work counters: gate calls, and distinct
     lexer identities across threads.
 
-    An unavailable pygments stack decides nothing, so it skips by name
-    rather than passing through the verdict guard below: the herd's
-    per-thread pair assertion needs a real pair, and a ``None`` answer
-    would either fail as a herd error or, for a herd that never finished,
-    slip past the guard with the gate never run.  The probe runs the real
-    loader once before the counting wrapper is installed and the cache is
-    cleared again, so it never enters ``loads``.
+    An unavailable pygments stack decides nothing: the herd's per-thread
+    pair assertion needs a real pair, and a ``None`` answer would either
+    fail as a herd error or, for a herd that never finished, slip past the
+    verdict guard below with the gate never run.  Skipping here would be
+    the same silent pass with pytest's blessing — the gate blocks merges,
+    so a runner missing the stack must fail by name (and the failure
+    names the install) rather than report green over work never done.
+    The probe runs the real loader once before the counting wrapper is
+    installed and the cache is cleared again, so it never enters ``loads``.
     """
     _potato._clear_pygments_cache()
     if _potato._pygments() is None:
         _potato._clear_pygments_cache()
-        pytest.skip(
-            "pygments unavailable, so the cold-herd gate decides nothing; "
-            "install the pygments extra to run it"
+        pytest.fail(
+            "pygments unavailable, so the cold-herd gate cannot run; "
+            "install the pygments extra (make setup UV_SYNC_FLAGS=...) "
+            "on the runner whose verdict gates merges"
         )
     _potato._clear_pygments_cache()
     loads: list[int] = []

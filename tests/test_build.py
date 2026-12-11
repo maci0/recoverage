@@ -20,6 +20,7 @@ import stat
 import tarfile
 import tempfile
 import tomllib
+import warnings
 import zipfile
 from collections.abc import Callable, Mapping
 from functools import lru_cache
@@ -224,7 +225,10 @@ class TestShippedAssetsReachTheWheel:
                 for name in sorted(declared):
                     archive.writestr(f"{module.ASSET_PREFIX}{name}", b"")
                 archive.writestr(f"{module.ASSET_PREFIX}nested/app.js", b"")
-                archive.writestr("recoverage/assets", b"")  # the directory entry
+                # The directory entry, spelled with its trailing slash: its
+                # asset suffix is empty, so counting it as a carried file
+                # fails a wheel that ships every declared asset.
+                archive.writestr(f"{module.ASSET_PREFIX}", b"")
                 archive.writestr("recoverage/other/stray.js", b"")
             assert module.check(wheel, declared) == [], (
                 "a nested member or one outside the asset prefix was read as a "
@@ -256,6 +260,26 @@ class TestShippedAssetsReachTheWheel:
             reasons = module.check(wheel, declared)
             assert len(reasons) == 1
             assert "app.js.orig" in reasons[0]
+
+    def test_a_duplicated_asset_member_is_named(self) -> None:
+        """A wheel carrying one asset twice has no declared answer to why:
+        the set the checker reads would collapse the duplicate and pass a
+        corrupt archive, so the repetition itself is the refusal."""
+        module = _wheel_assets_checker()
+        declared = _declared_assets()
+        with _scratch_dir() as td:
+            wheel = Path(td) / "recoverage-0.0.0-py3-none-any.whl"
+            with zipfile.ZipFile(wheel, "w") as archive, warnings.catch_warnings():
+                # The duplicate is the fixture: zipfile warns on the second
+                # write, and the checker, not the writer, is under test.
+                warnings.simplefilter("ignore", UserWarning)
+                for name in sorted(declared):
+                    archive.writestr(f"{module.ASSET_PREFIX}{name}", b"")
+                archive.writestr(f"{module.ASSET_PREFIX}app.js", b"")
+            reasons = module.check(wheel, declared)
+            assert len(reasons) == 1
+            assert "app.js" in reasons[0]
+            assert "more than once" in reasons[0]
 
     def test_the_build_recipe_checks_the_wheel_it_just_built(self) -> None:
         """The check is a package directory listing until the recipe runs it

@@ -24,6 +24,7 @@ from __future__ import annotations
 import sys
 lazy import argparse
 lazy import zipfile
+lazy from collections import Counter
 lazy from pathlib import Path
 
 #: Where `[tool.setuptools.package-data]`'s `assets/*` glob puts the bundle in
@@ -32,19 +33,35 @@ ASSET_PREFIX = "recoverage/assets/"
 
 
 def wheel_assets(path: Path) -> set[str]:
-    """Return the bundle file names a wheel carries."""
+    """Return the bundle file names a wheel carries.
+
+    A directory entry (``recoverage/assets/`` itself, which some builders
+    write) is not a carried file: its suffix is empty and no declared asset
+    is ever empty, so counting it fails a wheel that ships everything it
+    should. The set also collapses duplicate members, which a wheel must
+    never carry twice: refuse them by name rather than leaving the last
+    copy to win silently.
+    """
     with zipfile.ZipFile(path) as archive:
         names = archive.namelist()
-    return {
+    asset_names = [
         name[len(ASSET_PREFIX) :]
         for name in names
-        if name.startswith(ASSET_PREFIX) and "/" not in name[len(ASSET_PREFIX) :]
-    }
+        if name.startswith(ASSET_PREFIX) and name[len(ASSET_PREFIX) :]
+    ]
+    top_level = [name for name in asset_names if "/" not in name]
+    duplicated = sorted(name for name, count in Counter(top_level).items() if count > 1)
+    if duplicated:
+        raise ValueError(f"{path}: carries {duplicated} more than once")
+    return set(top_level)
 
 
 def check(wheel: Path, declared: set[str]) -> list[str]:
     """Return the reasons *wheel* fails its asset contract, empty when it holds."""
-    carried = wheel_assets(wheel)
+    try:
+        carried = wheel_assets(wheel)
+    except ValueError as exc:
+        return [str(exc)]
     reasons = []
     if carried - declared:
         reasons.append(f"{wheel}: ships {sorted(carried - declared)} which nothing declares")

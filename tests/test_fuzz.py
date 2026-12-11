@@ -4955,6 +4955,8 @@ class TestProjectConfigDocument:
         """
         seed = campaign_seed("TestProjectConfigDocument")
         rng = random.Random(seed)
+        rounds_run = 0
+        contained_checked = 0
         for round_index in range(FUZZ_ITERATIONS):
             # Distinct ids: TOML refuses to declare one table twice, and a
             # round that landed on that refusal would test the parser's error
@@ -4976,13 +4978,24 @@ class TestProjectConfigDocument:
             except UnicodeEncodeError:  # a lone surrogate is not a file
                 continue
             try:
-                self._check_round(project, ids, binaries)
+                contained_checked += self._check_round(project, ids, binaries)
+                rounds_run += 1
             except AssertionError as failure:
                 raise AssertionError(
                     f"seed={seed} round={round_index}: {failure}\nconfig was:\n{text}"
                 ) from failure
+        # A campaign whose every round was skipped (a lone-surrogate id in
+        # every draw) or whose containment arm never resolved a binary
+        # checked nothing, and a pass that checked nothing is the verdict
+        # this campaign exists to refuse: its sibling above asserts the
+        # same for its own rounds.
+        assert rounds_run, "the filesystem refused every round in this campaign"
+        assert contained_checked, (
+            "no configured binary resolved inside the project in any round, "
+            "so the containment arm never ran"
+        )
 
-    def _check_round(self, project: Path, ids: list[str], binaries: dict[str, str]) -> None:
+    def _check_round(self, project: Path, ids: list[str], binaries: dict[str, str]) -> int:
         status, headers, body, page = self._drive("/api/targets")
         payload = _body_json(body, headers, "/api/targets")
         served = payload.get("targets") if isinstance(payload, dict) else None
@@ -5012,13 +5025,20 @@ class TestProjectConfigDocument:
             f"the hostile target id reached the page unescaped: {page[:300]!r}"
         )
         # The containment rule, on the reader rather than on the response.
+        # A ``None`` is the reader's refusal (outside the tree, a NUL, no
+        # entry), which is containment holding by another spelling; only a
+        # resolved path can escape, so only those are counted, and the
+        # caller refuses a campaign in which none ever resolved.
+        checked = 0
         for tid, binary in binaries.items():
             resolved = srv._find_dll_path(tid)
             if resolved is None:
                 continue
+            checked += 1
             assert not _escapes(resolved, project), (
                 f"[targets.{tid}].binary = {binary!r} resolved outside the project: {resolved}"
             )
+        return checked
 
     def _project(self) -> Path:
         return srv._project_dir()
