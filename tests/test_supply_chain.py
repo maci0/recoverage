@@ -2948,12 +2948,19 @@ class TestToolWritesReportTheirFailures:
 
     @staticmethod
     def _deny_writes(monkeypatch: pytest.MonkeyPatch) -> None:
-        """Make every ``Path.write_text`` raise, as a read-only mount would."""
+        """Make every write raise, as a read-only mount would.
+
+        Both tools write now: the manifest through ``Path.write_text`` and
+        the inventory atomically through ``tempfile.mkstemp`` beside the
+        target, so denying only ``write_text`` no longer denies the second.
+        """
+        import tempfile
 
         def refuse(*_args: object, **_kwargs: object) -> int:
             raise OSError(30, "Read-only file system")
 
         monkeypatch.setattr(Path, "write_text", refuse)
+        monkeypatch.setattr(tempfile, "mkstemp", refuse)
 
     def test_the_inventory_refuses_an_unwritable_output(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture

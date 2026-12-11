@@ -290,7 +290,7 @@ export function reading(measurement: number, locale?: string | ReadonlyArray<str
   // readonly caller list reaches the mutable `string[]` the constructor
   // takes without a second spelling of the guard.
   const locales = _localeList(locale);
-  const key = locales.join("\u0001");
+  const key = JSON.stringify(locales);
   let format = _cacheGet(READING_FORMATS, key);
   if (format === undefined) {
     format = new Intl.NumberFormat(locales, {

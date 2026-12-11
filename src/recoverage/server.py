@@ -2355,6 +2355,9 @@ def clear_target_cache() -> None:
         _RESOLVED_TARGETS_CACHE = None
     with _FUNCTION_STORE_CACHE_LOCK:
         _FUNCTION_STORE_CACHE.clear()
+    with DLL_LOCK:
+        DLL_DATA.clear()
+        _DLL_STAMPS.clear()
 
 
 def _target_filename(tid: str, t_info: Any) -> str:

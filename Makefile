@@ -594,6 +594,6 @@ all: setup format-check lint type-check shell-lint yaml-lint test web-lint typec
 	@printf '%s\n' 'all checks passed (CI: lint, web-lint, test, build, smoke)'
 
 clean:
-	rm -rf .pytest_cache .pytest-tmp .pyre_configuration .ruff_cache .mypy_cache .scratch \
+	rm -rf .pytest_cache .pytest-tmp test-results .pyre_configuration .ruff_cache .mypy_cache .scratch \
 		.bun-cache .bun-tmp .uv-cache .playwright-browsers build dist src/recoverage.egg-info
 	find src tests tools -type d -name __pycache__ -prune -exec rm -rf {} +

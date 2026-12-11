@@ -1036,6 +1036,9 @@ class TestProcessGrowthIsBounded:
         # Per-target image width, memoized on the binary's stamp and dropped
         # beside the disassembly memo on a rebuild.
         "recoverage.disasm._WIDTH_MEMO": ("_WIDTH_MEMO_MAX", "count"),
+        # Per-binary loaded-data wrappers keyed on id(data); a full map is
+        # dropped whole at this bound (wrappers are cheap to remake).
+        "recoverage.disasm._LOADED_DATA_WRAPPERS": ("_LOADED_DATA_WRAPPERS_MAX", "count"),
         "recoverage.potato._GRID_CACHE": ("_GRID_CACHE_MAX", "count"),
         # The Potato coverage lattice for one opened file. A later selection
         # outlines a block on the map this row already holds.
@@ -1049,6 +1052,12 @@ class TestProcessGrowthIsBounded:
         # here from `potato._FUNCTION_ROWS` when the API list endpoint started
         # reading the same derived set instead of re-deriving it per request.
         "recoverage.server._SNAPSHOT_INDEX": ("_SNAPSHOT_INDEX_MAX", "count"),
+        # Single-flight claims beside it: one entry per in-flight build,
+        # deleted when the build publishes or fails, so the map holds at
+        # most one claim per concurrent builder and empties at rest. The
+        # bound it shares is the index's own: a claim exists only for a key
+        # the index will hold, of which there are _SNAPSHOT_INDEX_MAX.
+        "recoverage.server._SNAPSHOT_INDEX_BUILDING": ("_SNAPSHOT_INDEX_MAX", "count"),
         "recoverage.server._OPENED_FILE_ETAGS": ("_OPENED_FILE_ETAG_MAX", "count"),
         # The resolved `rebrew-functions.toml` directory per (project,
         # config stat, target), capped by eviction.
