@@ -1261,6 +1261,80 @@ class TestFoldedSearchColumns:
             second, second.functions
         )
 
+    def test_the_decimal_column_is_the_folded_decimal_va(self) -> None:
+        """``folded_decimal_match`` reads column 3, and only column 3.
+
+        The differential above checks columns 0-2 and the hex pair; the
+        decimal needle path (``fold_can_match_decimal`` -> ``folded_decimal_match``)
+        is what the API/Potato search arms actually call, so a column-index
+        slip there (reading the name column) would match "sub" and miss the
+        VA digits, and no existing assert would notice.
+        """
+        from recoverage.server import folded_decimal_match
+
+        snap = self._snap()
+        columns = folded_row_columns(snap, snap.functions)
+        first = snap.functions[0]
+        row = columns[id(first)]
+        assert row[3] == str(first.va), row
+        assert folded_decimal_match(row, fold_needle(str(first.va)[1:4]))
+        assert not folded_decimal_match(row, fold_needle("sub")), (
+            "the decimal arm matched the name column"
+        )
+        assert not folded_decimal_match(row, fold_needle("nope"))
+        # The guard that decides whether the arm runs at all.
+        assert fold_can_match_decimal(fold_needle("41984"))
+        assert not fold_can_match_decimal(fold_needle("sub"))
+        assert not fold_can_match_decimal(fold_needle("0x401000"))
+
+
+class TestSectionKeyIdentity:
+    """``section_key`` joins NFD/NFC spellings but never folds case."""
+
+    def test_nfc_and_nfd_spellings_are_one_key(self) -> None:
+        import unicodedata
+
+        from recoverage.server import section_key
+
+        nfc = unicodedata.normalize("NFC", ".café")
+        nfd = unicodedata.normalize("NFD", ".café")
+        assert nfc != nfd
+        assert section_key(nfd) == nfc
+        assert section_key(nfc) == section_key(nfd)
+
+    def test_case_is_not_folded(self) -> None:
+        from recoverage.server import section_key
+
+        assert section_key(".TEXT") != section_key(".text")
+        assert section_key(".Text") == ".Text"
+
+    def test_ascii_name_is_unchanged(self) -> None:
+        from recoverage.server import section_key
+
+        assert section_key(".text") == ".text"
+        assert section_key("") == ""
+
+
+class TestCanonicalFnStatusDirect:
+    """``canonical_fn_status`` never returns "" for an absent status."""
+
+    @pytest.mark.parametrize(
+        "stored,expected",
+        [
+            ("", "UNKNOWN"),
+            ("   ", "UNKNOWN"),
+            ("exact", "EXACT"),
+            ("  stub  ", "STUB"),
+            ("near_match", "NEAR_MATCHING"),
+        ],
+    )
+    def test_absent_and_alias_spellings(self, stored: str, expected: str) -> None:
+        from types import SimpleNamespace
+
+        from recoverage.server import canonical_fn_status
+
+        assert canonical_fn_status(SimpleNamespace(status=stored)) == expected  # type: ignore[arg-type]
+
 
 class TestCoverageDocumentShapeGuard:
     """A document that is not shaped like this schema must not serve.
@@ -3099,6 +3173,28 @@ class TestLogInjection:
 
         assert _log_safe("normal/path?q=1") == "normal/path?q=1"
         assert _log_safe("a\nb\rc\x00d\x7f") == "a\\x0ab\\x0dc\\x00d\\x7f"
+
+    def test_peer_label_escapes_remote_addr_and_falls_back(self, monkeypatch: Any) -> None:
+        """``peer_label`` is the one spelling every request log line uses.
+
+        ``REMOTE_ADDR`` arriving through a proxy can carry a newline; leaving
+        it raw would forge a second log line naming a different peer. A
+        missing or empty peer reads ``unknown peer`` rather than ``""``.
+        """
+        import recoverage.server as srv
+
+        class _Req:
+            def __init__(self, environ: dict[str, str]) -> None:
+                self.environ = environ
+
+        monkeypatch.setattr(srv, "request", _Req({"REMOTE_ADDR": "evil\nforged"}))
+        assert srv.peer_label() == "evil\\x0aforged"
+        monkeypatch.setattr(srv, "request", _Req({"REMOTE_ADDR": "192.0.2.1"}))
+        assert srv.peer_label() == "192.0.2.1"
+        monkeypatch.setattr(srv, "request", _Req({}))
+        assert srv.peer_label() == "unknown peer"
+        monkeypatch.setattr(srv, "request", _Req({"REMOTE_ADDR": ""}))
+        assert srv.peer_label() == "unknown peer"
 
     def test_log_safe_escapes_every_line_terminator(self) -> None:
         """C1 controls and U+2028/U+2029 break a log line the same way \\n does.

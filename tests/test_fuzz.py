@@ -2253,7 +2253,9 @@ class TestConfigEnvParsers:
             except config.ConfigError:
                 return
             assert isinstance(level, int) and not isinstance(level, bool), f"{data!r}: {level!r}"
-            assert level in config.LOG_LEVELS.values() or level >= 0, f"{data!r}: level {level}"
+            # Exactly the table: `or level >= 0` let 9999 through, the very
+            # silencing value parse_log_level exists to refuse.
+            assert level in set(config.LOG_LEVELS.values()), f"{data!r}: level {level}"
 
         _fuzz(
             ENV_VALUE_SEEDS,

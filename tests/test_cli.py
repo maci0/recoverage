@@ -1590,7 +1590,7 @@ class TestExportCsvStdoutEncoding:
         section = ".données_café"
         raw = self._export_to_ascii_stdout(tmp_path, monkeypatch, section)
         rows = list(csv.reader(io.StringIO(raw.decode("utf-8"))))
-        assert rows[0].index("section") >= 0
+        # index() raises if the column is absent, so no >= 0 tautology needed.
         assert rows[1][rows[0].index("section")] == section
 
     def test_utf8_stream_is_a_passthrough_for_utf8_stdout(self) -> None:

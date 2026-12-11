@@ -34,6 +34,32 @@ def _no_home(self: Path) -> Path:
     raise RuntimeError("Could not determine home directory.")
 
 
+class TestStripSign:
+    """``strip_sign`` splits exactly one leading sign; the rest is verbatim.
+
+    ``api._parse_byte_count`` and ``potato._format_va`` both read through
+    it, so a slip that also stripped a second sign, whitespace, or a ``0x``
+    prefix would silently change the number a request means.
+    """
+
+    @pytest.mark.parametrize(
+        "text,expected",
+        [
+            ("-42", (-1, "42")),
+            ("+42", (1, "42")),
+            ("42", (1, "42")),
+            ("", (1, "")),
+            ("-", (-1, "")),
+            ("+", (1, "")),
+            ("--42", (-1, "-42")),
+            ("-0x10", (-1, "0x10")),
+            (" 42", (1, " 42")),
+        ],
+    )
+    def test_split(self, text: str, expected: tuple[int, str]) -> None:
+        assert config.strip_sign(text) == expected
+
+
 class TestDefaults:
     def test_defaults_match_the_flag_help(self) -> None:
         assert config.port() == 8001
