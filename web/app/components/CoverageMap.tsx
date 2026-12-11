@@ -528,13 +528,30 @@ export function CoverageMap({
     if (wrap === null) {
       return;
     }
+    // Coalesce a size-change burst into one repaint per frame: geometry(true)
+    // re-lays-out the lattice and paint() walks every cell, so a drag that
+    // fires the observer per frame otherwise pays that full walk per event
+    // instead of once per painted frame. The pending flag also keeps the
+    // overflow read after the canvas is sized, in the same frame.
+    let frame = 0;
     const observer = new ResizeObserver(() => {
-      geometry(true);
-      paint();
-      setOverflows(wrap.scrollWidth > wrap.clientWidth);
+      if (frame !== 0) {
+        return;
+      }
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        geometry(true);
+        paint();
+        setOverflows(wrap.scrollWidth > wrap.clientWidth);
+      });
     });
     observer.observe(wrap);
-    return () => observer.disconnect();
+    return () => {
+      if (frame !== 0) {
+        cancelAnimationFrame(frame);
+      }
+      observer.disconnect();
+    };
   }, [geometry, paint]);
 
   const onPointer = (clientX: number, clientY: number, select: boolean): void => {

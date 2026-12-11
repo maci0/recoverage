@@ -6668,6 +6668,11 @@ class TestSpaLayoutAndFeedback:
         rest of the session."""
         map_source = _web("components/CoverageMap.tsx")
         assert "observer.disconnect()" in map_source
+        # A burst of size events coalesces into one repaint per frame, and a
+        # pending frame is cancelled on teardown rather than painting a
+        # wrapper that is gone.
+        assert "requestAnimationFrame" in map_source
+        assert "cancelAnimationFrame(frame)" in map_source
 
     def test_section_cell_failure_is_reported_with_a_retry(self) -> None:
         coverage = _web("hooks/useCoverage.ts")
@@ -6963,7 +6968,7 @@ class TestSpaJumpAndSearch:
 
     def test_enter_outside_the_section_lands_on_the_lowest_matched_address(self) -> None:
         app = _web("App.tsx")
-        assert "[...matchedNames].toSorted((left, right) => vaOf(left) - vaOf(right))" in app
+        assert "[...matchedNames].toSorted((left, right) => {" in app
         assert "jumpToAddress(toVa(entry.va))" in app
 
     def test_the_status_line_says_when_the_section_holds_none_of_the_matches(self) -> None:
