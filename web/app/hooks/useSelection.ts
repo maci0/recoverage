@@ -56,8 +56,13 @@ export type SelectionInput = {
  * opened the block before the one named. */
 export function cellIndexForVa(section: Section | undefined, va: number): number {
   const cells = section?.cells;
-  const base = section?.va ?? 0;
-  if (cells === undefined) {
+  // A section with no VA has no base to relativize an address against:
+  // `?? 0` filed it at VA 0, so a small jump address matched section
+  // OFFSETS as if they were addresses (App.tsx guards the same spelling
+  // before calling here, but the helper is exported and must not invent
+  // the base its callers refuse). No base, no cell.
+  const base = section?.va;
+  if (cells === undefined || base === null || base === undefined || Number.isNaN(base)) {
     return -1;
   }
   const relative = va - base;
@@ -210,6 +215,18 @@ export function useSelection({
         if (section !== ".text") {
           return;
         }
+        // A VA-less section has no address to disassemble at: the display
+        // base filed it at 0, so fetching `0 + cell.start` asked for the
+        // disassembly of a section OFFSET as if it were a VA, and the pane
+        // showed the server's refusal for an address nobody holds. Leave
+        // the placeholder (the catch below would only have replaced the
+        // loading line with it).
+        if (row.va === null) {
+          if (!signal.aborted) {
+            setPanes((current) => ({ ...current, asm: MSG.ASM_PLACEHOLDER }));
+          }
+          return;
+        }
         try {
           const asm = await fetchAsm(target, hex(base, 8), size, section, signal);
           if (!signal.aborted) {
@@ -244,11 +261,23 @@ export function useSelection({
         }
         if (global) {
           const address = toVa(detail.va);
+          // The slice offset is `fileOffset + (address - sectionVa)`, and
+          // BOTH terms must be known: a VA-less section (`row.va` null,
+          // filed as 0 by the display base above) has no base, so the
+          // subtraction invents one and reads the binary at
+          // `fileOffset + address` — bytes the global's VA never named,
+          // labelled with its address. Mirror the fileOffset guard: no
+          // base, no slice.
           const start = (sectionOffset ?? 0) + (address - sectionBase);
           const bytes =
             section === ".bss"
               ? { bytes: MSG.BYTES_BSS, inspector: null }
-              : bytesPane(dll.buffer, sectionOffset === null ? null : start, 16, address);
+              : bytesPane(
+                  dll.buffer,
+                  sectionOffset === null || row.va === null ? null : start,
+                  16,
+                  address,
+                );
           setPanes({
             fn: { ...detail, isGlobal: true },
             fnKey: firstFn,
