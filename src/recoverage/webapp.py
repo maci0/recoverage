@@ -34,6 +34,7 @@ route registered; importing bare ``recoverage.server`` yields a routeless app.
 
 from __future__ import annotations
 
+import threading
 lazy from typing import Any
 
 lazy import bottle
@@ -112,24 +113,43 @@ _METHOD_PROBE: bottle.Router | None = None
 _METHOD_PROBE_ROUTES: tuple[object, ...] = ()
 _METHOD_PROBE_ROUTE_COUNT: int = -1
 
+# Serializes the lazy probe build below. Without it two request threads
+# cold-starting the probe both build, and a builder's three separate global
+# stores could be observed torn by a reader (see _method_probe). The lock
+# is taken also on the hit path so the read of the triple is one critical
+# section; a route registration is not under this lock (bottle owns
+# ``app.routes``), so the pre-build snapshot still decides staleness.
+_METHOD_PROBE_LOCK = threading.Lock()
+
 
 def _method_probe() -> bottle.Router:
     global _METHOD_PROBE, _METHOD_PROBE_ROUTES, _METHOD_PROBE_ROUTE_COUNT
-    probe = _METHOD_PROBE
-    if probe is not None and tuple(app.routes) == _METHOD_PROBE_ROUTES:
-        return probe
-    # The count is taken BEFORE the build, from the snapshot the build reads,
-    # never after it: a registration landing between the build loop and a
-    # post-build ``len`` would file the new count under a probe built without
-    # that route, and the count would then match forever, so the probe stayed
-    # stale until the NEXT registration.  Publishing the pre-build count makes
-    # any mid-build registration a mismatch on the next call, which rebuilds.
-    routes = list(app.routes)
-    built = _build_method_probe(routes)
-    _METHOD_PROBE = built
-    _METHOD_PROBE_ROUTES = tuple(routes)
-    _METHOD_PROBE_ROUTE_COUNT = len(routes)
-    return built
+    # One lock around the check, the build and the publish: the three
+    # globals are a triple (probe, routes it was built from, their count),
+    # and storing/reading them separately let a reader pair a stale probe
+    # with a fresh route tuple -- ``probe = _METHOD_PROBE`` read before a
+    # concurrent rebuild, ``_METHOD_PROBE_ROUTES`` read after it, the
+    # comparison passed on the new tuple and the old probe was returned,
+    # answering 404/405 for a route the real router serves. GIL atomicity
+    # of each store does not make the triple atomic. The stale-pair
+    # interleaving is pinned by TestMethodProbePublicationIsAtomic.
+    with _METHOD_PROBE_LOCK:
+        probe = _METHOD_PROBE
+        if probe is not None and tuple(app.routes) == _METHOD_PROBE_ROUTES:
+            return probe
+        # The count is taken BEFORE the build, from the snapshot the build
+        # reads, never after it: a registration landing between the build
+        # loop and a post-build ``len`` would file the new count under a
+        # probe built without that route, and the count would then match
+        # forever, so the probe stayed stale until the NEXT registration.
+        # Publishing the pre-build count makes any mid-build registration a
+        # mismatch on the next call, which rebuilds.
+        routes = list(app.routes)
+        built = _build_method_probe(routes)
+        _METHOD_PROBE = built
+        _METHOD_PROBE_ROUTES = tuple(routes)
+        _METHOD_PROBE_ROUTE_COUNT = len(routes)
+        return built
 
 
 def _allowed_methods(path: str) -> list[str]:

@@ -10952,6 +10952,92 @@ class TestMethodProbeCountIsTakenBeforeTheBuild:
             webapp._method_probe()
 
 
+class TestMethodProbePublicationIsAtomic:
+    """The probe triple is published and read as one critical section.
+
+    ``_METHOD_PROBE`` / ``_METHOD_PROBE_ROUTES`` / ``_METHOD_PROBE_ROUTE_COUNT``
+    are three globals a reader must see consistently. Unlocked, a reader
+    could read the probe before a concurrent rebuild and the route tuple
+    after it, pass the freshness comparison on the NEW tuple and return
+    the OLD probe -- answering 404/405 for a route the real router serves.
+    This drives that interleaving deterministically from inside the build
+    the reader takes: the rebuild registers a route and swaps the globals
+    while a second thread is parked in ``_method_probe``; the parked
+    reader must never be served the pre-registration probe for the new
+    route. Planted fault: dropping the lock (or reading the globals
+    outside it) lets the parked reader return the stale probe and the
+    ``match`` below raises ``HTTPError`` 404.
+    """
+
+    def test_a_reader_parked_during_a_rebuild_is_never_served_the_stale_probe(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+
+        import recoverage.webapp as webapp
+        from recoverage.server import app
+
+        webapp._method_probe()  # warm the memo
+        parked = threading.Event()
+        release = threading.Event()
+        real_build = webapp._build_method_probe
+        builds = 0
+
+        def parking_build(routes: object) -> object:
+            nonlocal builds
+            builds += 1
+            built = real_build(routes)  # ty: ignore[invalid-argument-type]
+            if builds == 1:
+                # Hold the builder inside the build (lock held) while the
+                # reader thread enters _method_probe; the reader must
+                # block on the lock, not observe a half-published triple.
+                parked.set()
+                assert release.wait(timeout=10)
+                app.route("/atomic-fixture", method="GET")(lambda: "ok")
+            return built
+
+        monkeypatch.setattr(webapp, "_build_method_probe", parking_build)
+        webapp._METHOD_PROBE = None
+        webapp._METHOD_PROBE_ROUTES = ()
+        webapp._METHOD_PROBE_ROUTE_COUNT = -1
+        result: dict[str, object] = {}
+
+        def reader() -> None:
+            try:
+                result["probe"] = webapp._method_probe()
+            except BaseException as exc:
+                result["error"] = exc
+
+        try:
+            builder = threading.Thread(target=webapp._method_probe)
+            builder.start()
+            assert parked.wait(timeout=10)
+            reader_thread = threading.Thread(target=reader)
+            reader_thread.start()
+            # Give the reader its chance to race the lock; bounded, and the
+            # assertion is on the probe it is served, not on timing.
+            release.set()
+            builder.join(timeout=10)
+            reader_thread.join(timeout=10)
+            assert not builder.is_alive() and not reader_thread.is_alive()
+            assert "error" not in result, f"reader raised: {result.get('error')!r}"
+            probe = result["probe"]
+            assert probe is webapp._method_probe()
+            target, _args = probe.match(  # ty: ignore[attr-defined]
+                {"REQUEST_METHOD": "GET", "PATH_INFO": "/atomic-fixture"}
+            )
+            assert target is not None
+        finally:
+            release.set()
+            monkeypatch.undo()
+            if app.routes and getattr(app.routes[-1], "rule", None) == "/atomic-fixture":
+                app.routes.remove(app.routes[-1])
+            webapp._METHOD_PROBE = None
+            webapp._METHOD_PROBE_ROUTES = ()
+            webapp._METHOD_PROBE_ROUTE_COUNT = -1
+            webapp._method_probe()
+
+
 class TestLiveCheckedMemoIsSerialized:
     """Concurrent live reads must not sweep the verdict memo under each other."""
 
@@ -11013,8 +11099,11 @@ class TestLiveCheckedMemoIsSerialized:
             threads = [threading.Thread(target=worker) for _ in range(8)]
             for thread in threads:
                 thread.start()
+            # Bounded join, as in the concurrency classes above: a wedged
+            # worker must fail this test, never hang the suite forever.
             for thread in threads:
-                thread.join()
+                thread.join(timeout=30)
+            assert [t for t in threads if t.is_alive()] == [], "worker thread wedged"
         finally:
             __import__("sys").setswitchinterval(old_interval)
         assert errors == [], f"concurrent live reads raised: {errors[:3]!r}"
