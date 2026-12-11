@@ -517,7 +517,13 @@ class TestApiHealth:
         assert isinstance(data["db"], dict) and "exists" in data["db"]
         assert isinstance(data["extras"], dict)
         assert set(data["extras"]) == {"capstone", "pygments"}
-        assert data["status"] in {"healthy", "degraded"}
+        # The synthetic fixture is present and fresh, so healthy exactly:
+        # accepting "degraded" let a spurious degradation reason (stale
+        # probe, dead watcher, unreadable document) pass as a pass.
+        # Degraded is pinned where it is caused --
+        # test_health_degraded_when_db_missing and the TestHealthDbMtime
+        # staleness cases.
+        assert data["status"] == "healthy", data
 
     def test_health_has_security_headers(self) -> None:
         _status, headers, _ = wsgi_get("/api/health")
@@ -4068,8 +4074,10 @@ class TestHostHeaderValidation:
         # 200 is not "the Host passed": a before_request refusal answers 400
         # and a broken health handler 500, but the health payload is what
         # proves the request reached the route past the allowlist check.
+        # Fresh synthetic fixture, so exactly healthy (see
+        # test_health_returns_200 for why degraded is not accepted here).
         data = json.loads(decode_body(body, headers))
-        assert data["status"] in {"healthy", "degraded"}
+        assert data["status"] == "healthy", data
 
     def test_evil_host_rejected(self) -> None:
         self._set_allowed({"127.0.0.1", "localhost", "::1"})
@@ -4131,7 +4139,7 @@ class TestHostHeaderValidation:
         status, headers, body = wsgi_get("/api/health", headers={"Host": "anything.example.com"})
         assert status.startswith("200")
         data = json.loads(decode_body(body, headers))
-        assert data["status"] in {"healthy", "degraded"}
+        assert data["status"] == "healthy", data
 
 
 class TestCorsOriginAllowlist:
@@ -6570,7 +6578,13 @@ class TestRepoFileServing:
         (tmp_path / "src").mkdir()
         (tmp_path / "secret.txt").write_text("top secret", encoding="utf-8")
         status, _, body = wsgi_get("/src/%252e%252e/secret.txt")
-        assert status.startswith(("403", "404"))
+        # Bottle decodes %25 to %, so the segment is the literal text
+        # "%2e%2e" -- a plain filename under src/ that does not exist (404),
+        # not a parent hop (403). Pinning 404, not either refusal, is what
+        # catches a second decode: decoding again would make it "../" and
+        # answer 403 (or worse, serve the secret) while this test's old
+        # ("403", "404") assertion still passed.
+        assert status.startswith("404"), status
         assert b"top secret" not in body
 
     def test_original_prefix_serves_original_dir(self, tmp_path: Path, monkeypatch: Any) -> None:
@@ -6722,12 +6736,21 @@ class TestRepoFileCompression:
         raw = b"0123456789abcdef" * 200
         (src / "main.c").write_bytes(raw)
 
-        status, _headers, body = wsgi_get(
+        status, headers, body = wsgi_get(
             "/src/demo/main.c", {**_ACCEPT_ALL_ENCODINGS, "Range": "bytes=0-15"}
         )
 
-        assert status.startswith(("206", "200")), status
-        assert raw[:16] in body
+        # Bottle's static_file honours the Range window: 206 with exactly
+        # that window, uncompressed (a compressed body cannot describe a
+        # byte range of the file). Pinning 206 and the exact bytes, not
+        # ("206", "200") + containment, is what catches handing the Range
+        # to the compression path: that answered 200 with the whole file
+        # compressed, which contained raw[:16] only by accident of the
+        # fixture's repeating pattern.
+        assert status.startswith("206"), status
+        assert headers.get("Content-Range") == "bytes 0-15/3200"
+        assert "Content-Encoding" not in headers
+        assert body == raw[:16]
 
     def test_the_content_type_follows_the_file_not_the_host(
         self, tmp_path: Path, monkeypatch: Any

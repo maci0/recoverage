@@ -3143,14 +3143,18 @@ class TestUndecodableRequestHeader:
         from conftest import wsgi_get
 
         status, headers, body = wsgi_get(path, {"X-Request-ID": value})
-        assert not status.startswith("5")
-        # Served by the route, not merely not-500: a 401/404/400 the broken
-        # header provoked also clears "not 5xx" while never reaching the
-        # handler the guard exists to protect. The minted (hex) request id
-        # is the marker that before_request ran past the unreadable value.
+        # Every path here is served by its route in the synthetic
+        # fixture (fresh documents, so /api/health is healthy, not merely
+        # not-degraded). "Not 5xx" let a 503 db_unavailable or a 500
+        # /potato render pass while never reaching the handler the guard
+        # exists to protect -- and a 401/404/400 provoked by the broken
+        # header would have cleared it too. Pin 200.
+        assert status.startswith("200"), (path, status)
+        # The minted (hex) request id is the marker that before_request
+        # ran past the unreadable value.
         assert set(headers["X-Request-Id"]) <= set("0123456789abcdef")
         if path == "/api/health":
-            assert json.loads(body)["status"] in {"healthy", "degraded"}
+            assert json.loads(body)["status"] == "healthy"
 
     def test_header_reads_as_absent_not_as_the_value(self) -> None:
         """The value is dropped, not passed through: an unreadable one cannot
@@ -10140,13 +10144,31 @@ class TestPruneToleratesAClockNoFloatCanHold:
     def test_a_clock_past_float_range_skips_the_sweep(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        import os
+        import time
+
         from recoverage import documents
 
         root = tmp_path / "cache"
         root.mkdir()
+        # A stale orphaned tmp file a working sweep deletes (see the
+        # contrast at the end). Seeding it makes "skips the sweep"
+        # observable: without it, a prune that deleted everything, or
+        # nothing, against an empty/short-lived directory passes the
+        # must-not-raise loop below either way.
+        stale_tmp = root / "orphan.tmp"
+        stale_tmp.write_text("x", encoding="utf-8")
+        stale = time.time() - 10_000_000
+        os.utime(stale_tmp, (stale, stale))
         for bad in (10**400, "now", None, float("nan"), float("inf")):
             monkeypatch.setattr(documents.clock, "wall_time", lambda bad=bad: bad)
             documents._prune(root)  # must not raise
+            assert stale_tmp.exists(), f"prune with clock {bad!r} deleted past its guard"
+        # Contrast: with a real clock the same sweep does delete it, so
+        # the survival above is the guard skipping, not a dead sweep.
+        monkeypatch.setattr(documents.clock, "wall_time", time.time)
+        documents._prune(root)
+        assert not stale_tmp.exists(), "a working prune left the stale tmp behind"
 
 
 class TestMethodProbeTracksLateRoutes:
