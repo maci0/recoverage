@@ -141,6 +141,10 @@ _BACKUP_LOCK_NAME: Final = ".recoverage-backup.lock"
 #: archive directory's lock that verifies an archive in another (nested dirs
 #: are reachable through ``verify_backup``'s consult) must not re-block on
 #: its own lock; cross-thread it still serializes exactly as a Lock did.
+#: :func:`_archive_dir_lock` takes ``_BACKUP_LOCK`` OUTSIDE this lock (see
+#: there): without that outer lock, two threads nesting opposite directory
+#: pairs deadlock on the flocks themselves, each holding its first flock
+#: and waiting for the other's.
 _ARCHIVE_DIR_LOCK = threading.RLock()
 
 #: Per-thread depth of :func:`_archive_dir_lock` holds, keyed by the resolved
@@ -340,20 +344,33 @@ def _archive_dir_lock(archive_dir: Path) -> Generator[None]:
             if depths[key] <= 0:
                 del depths[key]
         return
-    # Flock before the threading lock, always: ``restore_backup`` and
-    # ``write_backup`` reach this lock already holding ``_BACKUP_LOCK``
-    # and both directories' flocks (taken by ``_backup_file_locks`` in
-    # resolved-path order) while the prune / read-back inside takes this
-    # lock, so the flock-first order they imply is the only one that
-    # cannot invert against a free-standing verify taking both halves
-    # here -- with the threading lock first, that verify holds it while
-    # blocking on the flock the restore holds, and the restore blocks on
-    # the threading lock the verify holds: a same-process two-lock
-    # deadlock. The threading lock is taken nowhere else, so acquiring
-    # the flock first makes it innermost -- the last lock taken on every
-    # path -- which orders every path.
+    # ``_BACKUP_LOCK`` first, always, when not already held by this
+    # thread: it is the one lock every two-directory nesting path must
+    # share, and holding it from the first directory's acquisition makes
+    # a second thread's opposite nesting queue on it before it takes
+    # ANY flock -- so the two threads can never each hold one directory's
+    # flock and wait for the other's (the flock-first order below alone
+    # deadlocks exactly there: flock(A)->flock(B) against
+    # flock(B)->flock(A), with the global thread lock held past the
+    # first flock by the holder and waited on by the other).  The lock
+    # is an RLock, so paths that already hold it (``write_backup`` /
+    # ``restore_backup`` / the drill, whose flocks were taken canonically
+    # by ``_backup_file_locks``) re-enter without blocking.
+    #
+    # Flock before the threading lock next, always: ``restore_backup``
+    # and ``write_backup`` reach this lock already holding ``_BACKUP_LOCK``
+    # and both directories' flocks while the prune / read-back inside
+    # takes this lock, so the flock-first order they imply is the only
+    # one that cannot invert against a free-standing verify taking both
+    # halves here -- with the threading lock first, that verify holds it
+    # while blocking on the flock the restore holds, and the restore
+    # blocks on the threading lock the verify holds: a same-process
+    # two-lock deadlock.  The threading lock is taken nowhere else, so
+    # acquiring the flock first makes it innermost -- the last lock taken
+    # on every path.  Total order, every path: ``_BACKUP_LOCK`` -> flock
+    # -> ``_ARCHIVE_DIR_LOCK``.
 
-    with _backup_file_lock(archive_dir), _ARCHIVE_DIR_LOCK:
+    with _BACKUP_LOCK, _backup_file_lock(archive_dir), _ARCHIVE_DIR_LOCK:
         depths[key] = depths.get(key, 0) + 1
         try:
             yield

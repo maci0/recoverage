@@ -1191,3 +1191,76 @@ class TestTwoDirectoryLockOrder:
         assert not verifier.is_alive(), "verify sweep deadlocked against write_backup"
         assert not isinstance(outcomes["write"], BaseException), outcomes["write"]
         assert not isinstance(outcomes["verify"], BaseException), outcomes["verify"]
+
+    def test_nested_archive_locks_for_opposite_directory_pairs_do_not_deadlock(
+        self, tmp_path: Path
+    ) -> None:
+        """Two threads nesting opposite archive-directory pairs cannot deadlock.
+
+        Each thread holds its first directory's lock and then takes the
+        other directory's.  Flock-first alone deadlocks there: each holds
+        its first flock (and, past it, the one global thread lock) and
+        waits for the other's flock, forever.  ``_archive_dir_lock`` now
+        takes ``_BACKUP_LOCK`` (an RLock) outside every other lock, so the
+        second thread queues on it before holding any flock and the first
+        thread's nesting completes.  The rendezvous is by events, not
+        timing: both threads are released together to race for the outer
+        lock with opposite nestings queued behind it.
+        """
+        import threading
+
+        from recoverage import backup
+
+        first_dir = tmp_path / "first"
+        second_dir = tmp_path / "second"
+        first_dir.mkdir()
+        second_dir.mkdir()
+        db = build_synthetic_coverage(tmp_path / "db").parent
+        backup.write_backup(db, first_dir)
+        backup.write_backup(db, second_dir)
+
+        first_in, second_in = threading.Event(), threading.Event()
+        outcomes: dict[str, object] = {}
+
+        def run(
+            label: str,
+            held: Path,
+            nested: Path,
+            mine: threading.Event,
+            other: threading.Event,
+        ) -> None:
+            try:
+                # Signal before acquiring: after the fix the second thread
+                # queues on ``_BACKUP_LOCK`` and never enters its first
+                # hold while the first thread holds it, so signalling from
+                # inside the hold would rendezvous forever.  Signalling
+                # here still puts both threads racing for the outer lock
+                # with opposite nestings queued behind it.
+                mine.set()
+                assert other.wait(timeout=30), "rendezvous partner never started"
+                with backup._archive_dir_lock(held), backup._archive_dir_lock(nested):
+                    outcomes[label] = True
+            except BaseException as exc:  # asserted below, in this thread
+                outcomes[label] = exc
+
+        threads = [
+            threading.Thread(
+                target=run,
+                args=("a-then-b", first_dir, second_dir, first_in, second_in),
+                name="a-then-b",
+                daemon=True,
+            ),
+            threading.Thread(
+                target=run,
+                args=("b-then-a", second_dir, first_dir, second_in, first_in),
+                name="b-then-a",
+                daemon=True,
+            ),
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=30)
+        for thread in threads:
+            assert not thread.is_alive(), f"{thread.name} deadlocked on nested archive locks"
+        assert outcomes == {"a-then-b": True, "b-then-a": True}, outcomes
