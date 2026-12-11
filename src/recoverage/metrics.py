@@ -96,20 +96,6 @@ RATE_DIGITS: Final = 6
 _STATUS_BUCKETS: Final = tuple(f"{digit}xx" for digit in range(10))
 
 
-def _is_error_status(status: int) -> bool:
-    """Whether *status* counts as an error, for the same out-of-shape inputs
-    :func:`status_bucket` refuses a class.
-
-    ``status >= 500`` on a ``str`` status raised ``TypeError`` out of
-    ``finish``/``reclassify`` -- the request path -- while the bucket arm
-    already spelled it ``0xx``, so the two arms disagreed about whether the
-    value was countable at all.  A non-int (or bool) status is no error:
-    it files under ``0xx`` and moves no error count, so a reclassification
-    from it to a real 5xx still delta-counts correctly.
-    """
-    return isinstance(status, int) and not isinstance(status, bool) and status >= 500
-
-
 def status_bucket(status: int) -> str:
     """The ``by_status`` key a *status* is counted under, e.g. ``"2xx"``.
 
@@ -347,7 +333,8 @@ class RequestStats:
             self._total += 1
             if finite is None:
                 self._invalid_durations += 1
-            if _is_error_status(status):
+            is_error = _is_error_status(status)
+            if is_error:
                 self._errors += 1
             if slow:
                 self._slow += 1
@@ -373,7 +360,7 @@ class RequestStats:
                     del self._by_route[next(iter(self._by_route))]
                 route_row = self._by_route[route] = _RouteRow()
             route_row.requests += 1
-            if _is_error_status(status):
+            if is_error:
                 route_row.errors += 1
             if timed and finite is not None:
                 route_row.max_ms = max(route_row.max_ms, finite)
