@@ -104,6 +104,10 @@ _SOURCES: dict[str, str] | None = None
 
 
 def _sources() -> dict[str, str]:
+    # Read once per process, like `_shared_graph` below: collection already
+    # materializes the importer list via `sorted(_sources())` in the
+    # parametrize decorator, and `test_every_module_declares_its_level`
+    # re-read the whole tree a second time to ask the same question.
     global _SOURCES
     if _SOURCES is None:
         _SOURCES = {

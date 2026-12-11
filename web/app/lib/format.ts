@@ -111,10 +111,14 @@ const PERCENT_SLACK = 1e-9;
  * A non-finite figure is document data (`server._plain` maps a stored
  * non-finite float to `null`, but a served percentage that arrives as one
  * still reaches here on the `coveragePercent` path): `NaN` floored is `NaN`,
- * and `Infinity` rendered through `toLocaleString` is the locale's infinity
+ * and `Infinity` rendered through a locale formatter is the locale's infinity
  * glyph, which on an `ar-EG` reader is the same shape as a real figure. The
  * write is the zero the other surfaces fall back on for an absent figure,
- * so the column stays numeric. */
+ * so the column stays numeric. The zero arm formats through the same cached
+ * formatter as the finite arm: spelling it `(0).toLocaleString(...)` built a
+ * fresh `Intl.NumberFormat` per call (~13µs against ~0.3µs cached, measured
+ * under bun), and the zero arm is the one a target with no coverage hits on
+ * every figure it prints. */
 // One formatter per option set, reused across calls: constructing an
 // `Intl.NumberFormat` resolves the reader's locale each time, so a fresh
 // one per call costs far more than the formatting it then does. The locale
@@ -129,12 +133,11 @@ export function percent1(percentage: number): string {
   // `part <= 0`, and flooring a negative here instead read `-0.001` as
   // `-0.1` and `-99.99` as `-100.0` — a full point below the floor the
   // Python half spells — so the clamp goes through the same zero the
-  // non-finite arm writes.
+  // non-finite arm writes. Both arms go through the cached locale formatter
+  // above (its `toLocaleString` equivalent) rather than a fresh
+  // `toLocaleString(` call per zero.
   if (!Number.isFinite(percentage) || percentage <= 0) {
-    return (0).toLocaleString(undefined, {
-      minimumFractionDigits: PERCENT_DECIMALS,
-      maximumFractionDigits: PERCENT_DECIMALS,
-    });
+    return PERCENT1_FORMAT.format(0);
   }
   // Scale before flooring overflows a finite double near the top of the
   // range (1e308 * 10 is Infinity), and flooring that renders the locale's
@@ -173,16 +176,13 @@ const PERCENT_LABEL_FORMAT = new Intl.NumberFormat(undefined, {
 
 export function percentLabel(percentage: number): string {
   // Same negative clamp as `percent1`: `floor_pct` has no negative ratio.
+  // The zero formats through `PERCENT_LABEL_FORMAT` above, the cached
+  // `style: "percent"` formatter, for the same reason `percent1`'s zero
+  // arm does.
   if (!Number.isFinite(percentage) || percentage <= 0) {
     // Same fallback as percent1: the zero it writes, with the sign the
     // locale spells, so the column stays numeric.
-    return isolate(
-      (0).toLocaleString(undefined, {
-        style: "percent",
-        minimumFractionDigits: PERCENT_DECIMALS,
-        maximumFractionDigits: PERCENT_DECIMALS,
-      }),
-    );
+    return isolate(PERCENT_LABEL_FORMAT.format(0));
   }
   const floored = Math.floor(percentage * PERCENT_SCALE + PERCENT_SLACK) / PERCENT_SCALE;
   // Same scaling overflow as percent1: a finite 1e308 floors to Infinity

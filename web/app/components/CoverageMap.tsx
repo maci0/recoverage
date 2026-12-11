@@ -181,27 +181,38 @@ export function CoverageMap({
   // identity is "the cells changed" and a stale hit map cannot survive it.
   const pack = useMemo(() => packSection(section), [section]);
 
-  // The packed names, folded into the form `matchedFns` holds, so the paint
-  // loop's membership test is one form compared one way. Built here rather
-  // than in `isDim`: a cell's `functions[0]` is the RAW document spelling, the
-  // match set is the FOLDED one the search produced, and the two spellings of
-  // one name are different strings (an NFD symbol against an NFC row, or two
-  // rows of one build that disagree). Folding per cell per frame would put
-  // `normalize` on the hot path of every repaint; folding once per pack costs
-  // one pass when the cells or the search change and nothing between.
+  // The packed names folded once per pack, into the form `matchedFns`
+  // holds. Keyed on `pack` alone, NOT on `matchedFns`: a cell's
+  // `functions[0]` is the RAW document spelling, the match set is the FOLDED
+  // one the search produced, and the two spellings of one name are different
+  // strings (an NFD symbol against an NFC row, or two rows of one build that
+  // disagree). Folding per cell per frame would put `normalize` on the hot
+  // path of every repaint, and folding inside the `isMatched` memo re-ran it
+  // on every search keystroke (a new `matchedFns` each character over a
+  // 40k-cell section rebuilt 40k folded strings to re-ask the same question).
+  // Folded here, once per pack: a keystroke's memo below is one `Set.has`
+  // per cell against strings that already exist.
+  const foldedFns = useMemo(() => {
+    const folded: Array<string> = Array.from({ length: pack.n }, (): string => "");
+    for (let i = 0; i < pack.n; i += 1) {
+      const name = pack.fns[i] ?? "";
+      folded[i] = foldCellName(name);
+    }
+    return folded;
+  }, [pack]);
+
   const isMatched = useMemo(() => {
     if (matchedFns === null) {
       return null;
     }
     const hit = new Uint8Array(pack.n);
     for (let i = 0; i < pack.n; i += 1) {
-      const name = pack.fns[i];
-      if (matchedFns.has(foldCellName(name))) {
+      if (matchedFns.has(foldedFns[i] ?? "")) {
         hit[i] = 1;
       }
     }
     return hit;
-  }, [matchedFns, pack]);
+  }, [foldedFns, matchedFns, pack]);
 
   // First cell per function name, built once per pack. The paint's
   // `activeFn` arm outlined the FIRST cell whose `functions[0]` equalled the
