@@ -27,6 +27,14 @@ const BUCKET_KEY = {
  * target" claimed the data sections too, which the figure never counts. */
 const TEXT_SECTION = ".text";
 
+/** The noun forms the pill's accessible name selects between. Hoisted: the
+ * object was spelled at the call site in the per-pill map, allocating one
+ * per pill per render for no variation between calls. `plural` only reads
+ * `forms`, so sharing the one object changes no output. */
+const BLOCK_FORMS = { one: "block", other: "blocks" } satisfies Readonly<
+  Partial<Record<Intl.LDMLPluralRule, string>>
+>;
+
 export type StatsStripProps = {
   stats: StatsPayload | null;
   /** Why the numbers are missing, when they are. */
@@ -70,9 +78,15 @@ export function StatsStrip({
   // order from the same `blockCount` read, so the pairs cannot disagree
   // with the figures the pills print.
   const moveValues: Array<readonly [string, number | null]> = [];
+  // The rendered count text rides beside the figure it formats: the pill
+  // rendering formatted the same count twice (once for its accessible name,
+  // once for the visible figure), two `Intl` formats for one string per pill
+  // per render. Formatted once here, read by both, changes no output.
+  const blockLabels: Array<string | null> = [];
   const blockValues = STATE_FILTERS.map((entry) => {
     const blocks = blockCount(row?.[BUCKET_KEY[entry.key]] ?? null);
     moveValues.push([entry.key, blocks] as const);
+    blockLabels.push(blocks === null ? null : count(blocks));
     return blocks;
   });
   const moves = useMoves(
@@ -106,6 +120,7 @@ export function StatsStrip({
         </Button>
         {STATE_FILTERS.map((entry, index) => {
           const blocks = blockValues[index] ?? null;
+          const blockLabel = blockLabels[index] ?? null;
           const on = filters.has(entry.key);
           return (
             <Button
@@ -115,12 +130,9 @@ export function StatsStrip({
               active={on}
               aria-pressed={on}
               aria-label={
-                blocks === null
+                blocks === null || blockLabel === null
                   ? entry.label
-                  : `${entry.label}, ${count(blocks)} ${plural(blocks, {
-                      one: "block",
-                      other: "blocks",
-                    })}`
+                  : `${entry.label}, ${blockLabel} ${plural(blocks, BLOCK_FORMS)}`
               }
               title={entry.title}
               onClick={() => onToggleFilter(entry.key)}
@@ -130,12 +142,12 @@ export function StatsStrip({
                 aria-hidden="true"
               />
               <span className={verdictFace(entry.label)}>{entry.label}</span>
-              {blocks === null ? null : (
+              {blocks === null || blockLabel === null ? null : (
                 <span
                   key={moves[entry.key] ?? 0}
                   className={cn("font-mono tabular-nums text-text-muted", moves[entry.key] !== undefined && "count-changed")}
                 >
-                  {count(blocks)}
+                  {blockLabel}
                 </span>
               )}
             </Button>
