@@ -352,23 +352,34 @@ export function CoverageMap({
     const { pCell, pX, pY, pW, parts } = geo;
     // `dimmed` is the one answer `isDimmed` gave for this filter and search.
     // Reading it here keeps the paint and the caption on that one pass.
+    //
+    // Bucket the placements by (pass, slot) in one walk, in placement order
+    // within each bucket — the same rects the slot loop below added, in the
+    // same order, so the fills and marks are unchanged. The old form scanned
+    // every placement once per slot per pass (20 walks of a 40k-cell map on
+    // every repaint: hover, cursor move, click) to keep only one slot's.
+    const slotCount = state.palette.length;
+    const buckets: Array<Array<number>> = Array.from({ length: slotCount * 2 }, () => []);
+    for (let k = 0; k < parts; k += 1) {
+      const index = pCell[k] ?? -1;
+      const slot = states[index] ?? 0;
+      if (slot < 0 || slot >= slotCount) {
+        continue;
+      }
+      buckets[(dimmed[index] === 1 ? slotCount : 0) + slot]?.push(k);
+    }
     ctx.clearRect(0, 0, geo.width, geo.height);
     for (let pass = 0; pass < 2; pass += 1) {
       ctx.globalAlpha = pass === 0 ? 1 : 0.15;
-      for (let slot = 0; slot < state.palette.length; slot += 1) {
+      for (let slot = 0; slot < slotCount; slot += 1) {
+        const bucket = buckets[(pass === 0 ? 0 : slotCount) + slot] ?? [];
+        if (bucket.length === 0) {
+          continue;
+        }
         ctx.fillStyle = state.palette[slot] || state.palette[0] || "";
         ctx.beginPath();
-        let rects = 0;
-        for (let k = 0; k < parts; k += 1) {
-          const index = pCell[k] ?? -1;
-          if (states[index] !== slot || (pass === 0) === (dimmed[index] === 1)) {
-            continue;
-          }
-          rects += 1;
+        for (const k of bucket) {
           ctx.rect(pX[k] ?? 0, pY[k] ?? 0, pW[k] ?? 0, cell);
-        }
-        if (rects === 0) {
-          continue;
         }
         ctx.fill();
         const mark = state.marks[slot] ?? null;
