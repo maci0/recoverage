@@ -71,11 +71,16 @@ PYTHON_HASH_SEED ?= 0
 export PYTHONHASHSEED := $(PYTHON_HASH_SEED)
 
 
-# uv floor the local toolchain is checked against; warn (do not fail) when the
-# installed one is older, matching the sibling rebrew checkout's policy.  CI
-# installs the same version: setup-uv has no version-file input, so ci.yml
-# carries the literal and tests/test_supply_chain.py fails when the two
-# disagree.  Bump both together.
+# uv, the local toolchain `make setup` and the `build` job resolve and
+# install through. CI installs this exact version (setup-uv has no
+# version-file input, so ci.yml carries the literal and
+# tests/test_supply_chain.py fails when the two disagree; bump both
+# together), and a local `make setup` refuses any other version rather
+# than warning: a warned-about uv syncs a lockfile whose resolution and
+# cache layout a different uv wrote differently, so the bytes it installs
+# are not the ones CI installed from the same lock. Same refusal shape as
+# ensure-bun. Override only to reproduce a known-good checkout:
+# `make setup UV_VERSION=<installed>`.
 UV_VERSION ?= 0.13.10
 
 # The interpreter pin, read from the file that owns it rather than restated
@@ -151,7 +156,7 @@ help:
 		'  make clean              # remove caches and build artifacts' \
 		'' \
 		'Bootstrap (clean clone):' \
-		'  1. Install uv $(UV_VERSION)+ (https://docs.astral.sh/uv/); Python $(PYTHON_VERSION) is pinned in .python-version' \
+		'  1. Install uv $(UV_VERSION) (https://docs.astral.sh/uv/); Python $(PYTHON_VERSION) is pinned in .python-version' \
 		'  2. make setup           # installs the public hash-pinned Rebrew release archive' \
 		'  3. make test-one T=tests/test_api.py' \
 		'  Before a PR: make all' \
@@ -163,7 +168,7 @@ help:
 ensure-uv:
 	@$(SET_STRICT) \
 	if ! command -v uv >/dev/null 2>&1; then \
-	  echo "ERROR: uv not on PATH (required for setup/test/lint; $(UV_VERSION)+ is the tested floor)."; \
+	  echo "ERROR: uv not on PATH (required for setup/test/lint; uv $(UV_VERSION) is the pinned version)."; \
 	  echo "Install it from https://docs.astral.sh/uv/ then re-run 'make setup'."; \
 	  exit 1; \
 	fi
@@ -175,11 +180,12 @@ ensure-rebrew: ensure-uv
 warn-uv-version: ensure-uv
 	@$(SET_STRICT) \
 	uv_ver=$$(uv --version | awk '{print $$2}'); \
-	lowest=$$(printf '%s\n%s\n' "$$uv_ver" "$(UV_VERSION)" | sort -t. -k1,1n -k2,2n -k3,3n | sed -n '1p'); \
-	if [ "$$lowest" != "$(UV_VERSION)" ]; then \
-	  echo "WARNING: uv $$uv_ver is older than the tested floor UV_VERSION=$(UV_VERSION)."; \
-	  echo "Sync usually still works; upgrade when you can (https://docs.astral.sh/uv/)."; \
-	  echo "To silence this: make setup UV_VERSION=$$uv_ver"; \
+	if [ "$$uv_ver" != "$(UV_VERSION)" ]; then \
+	  echo "ERROR: uv $$uv_ver is not the pinned uv $(UV_VERSION) (Makefile UV_VERSION; ci.yml installs the same)."; \
+	  echo "A different uv resolves and caches the lockfile differently, so 'make setup' here"; \
+	  echo "installs bytes CI never verified from the same uv.lock. Install uv $(UV_VERSION)"; \
+	  echo "(https://docs.astral.sh/uv/), or override deliberately: make setup UV_VERSION=$$uv_ver"; \
+	  exit 1; \
 	fi
 
 clone-rebrew:
@@ -297,9 +303,15 @@ check-bundle-clean: web-build
 # exports a non-C locale or a non-UTC timezone therefore produced a bundle no
 # CI run ever byte-compared, and `check-bundle-clean` would report the
 # committed one as stale.
+#
+# NODE_ENV=production on the same line: Vite reads the ambient NODE_ENV to
+# pick its mode, so a shell exporting NODE_ENV=development bundled the
+# dashboard at 147.15 kB against 129.90 kB in production (measured) and
+# `make build` shipped whichever the builder's shell happened to spell.
+# Pinning it makes the bundle a function of web/ and the lockfile alone.
 web-build: ensure-bun
 	@$(SET_STRICT) \
-	export SOURCE_DATE_EPOCH="$(SOURCE_DATE_EPOCH)" LC_ALL=C TZ=UTC; \
+	export SOURCE_DATE_EPOCH="$(SOURCE_DATE_EPOCH)" LC_ALL=C TZ=UTC NODE_ENV=production; \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache" UV_CACHE_DIR="$(CURDIR)/.uv-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache" "$(CURDIR)/.uv-cache"; \
 	umask 022; \

@@ -1211,6 +1211,21 @@ class TestReproducibleBuild:
             "follow the calling shell's"
         )
 
+    def test_the_setup_recipe_refuses_an_unpinned_uv(self) -> None:
+        """`warn-uv-version` exits 1 on any uv but the pinned one.
+
+        The recipe used to warn and sync anyway, so a local `make setup`
+        under a floating uv installed a lockfile resolution CI never
+        verified: the same lock, different bytes. It now refuses like
+        `ensure-bun` does for bun, and the override is named in the refusal
+        so a deliberate checkout can still proceed.
+        """
+        recipe = _MAKEFILE.split("\nwarn-uv-version:", 1)[1].split("\n\n", 1)[0]
+        assert '"$$uv_ver" != "$(UV_VERSION)"' in recipe, (
+            "warn-uv-version accepts any uv version; the pin is advisory only"
+        )
+        assert "exit 1" in recipe, "an unpinned uv warns and syncs anyway"
+
     def test_the_bundle_recipe_pins_locale_and_timezone(self) -> None:
         """`web-build` is a prerequisite of `build`, so it runs in its own
         shell and the recipe's exports do not reach it. The two files it writes
@@ -1218,7 +1233,7 @@ class TestReproducibleBuild:
         non-UTC timezone is a wheel input no CI run byte-compared, and
         `check-bundle-clean` then reports the committed bundle as stale."""
         recipe = _MAKEFILE.split("\nweb-build:", 1)[1].split("\n\n", 1)[0]
-        for var in ("LC_ALL=C", "TZ=UTC"):
+        for var in ("LC_ALL=C", "TZ=UTC", "NODE_ENV=production"):
             assert var in recipe, f"the bundle recipe does not export {var}"
         assert 'SOURCE_DATE_EPOCH="$(SOURCE_DATE_EPOCH)"' in recipe, (
             "the bundle recipe does not export SOURCE_DATE_EPOCH, so a "
