@@ -93,6 +93,7 @@ _CELL_DEFAULTS: dict[str, Any] = {
     "label": "",
     "parent_function": "",
 }
+_CELL_KEYS = frozenset(_CELL_DEFAULTS)
 
 
 _TOML_STRING_CACHE: dict[str, str] = {}
@@ -209,7 +210,16 @@ def _global_row(entry: dict[str, Any]) -> dict[str, Any]:
 
 
 def _cell_row(entry: dict[str, Any]) -> dict[str, Any]:
-    """One cell, from a dict or the compact ``(start, end, state)`` tuple."""
+    """One cell, from a dict or the compact ``(start, end, state)`` tuple.
+
+    An unknown field refuses here, as `_function_row`/`_global_row` do:
+    the document reader ignores a field it does not spell, so a typo'd
+    ``statee=`` rendered silently into the TOML and the case never
+    reached the work it claimed to time or judge -- a verdict over a
+    section the builder thought it had varied and had not.
+    """
+    if any(key not in _CELL_KEYS for key in entry):
+        raise KeyError(f"unknown cell field(s): {sorted(set(entry) - _CELL_KEYS)}")
     row = dict(_CELL_DEFAULTS)
     row.update(entry)
     return row

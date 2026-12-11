@@ -321,6 +321,17 @@ def test_real_retained_project_map(tmp_path):
         key = digest(data)
         (store / key).write_bytes(data)
         files.append({"path": relative.as_posix(), "digest": key, "size": len(data), "key": key})
+    # The staging walk admits only src/, db/ and the three named tomls,
+    # and drops any file over 1 MiB. A fixture whose inputs all fall
+    # outside that filter (or over the cap) staged nothing: judging the
+    # retained call on an empty envelope reads a comparison that never
+    # reached its input as passed. Refuse a staged set holding no db/
+    # document whole, as the partial-fixture arm above refuses a
+    # missing binary.
+    assert any(file["path"].startswith("db/") for file in files), (
+        "retained fixture staged no db/ coverage document; "
+        "the retained-vs-live comparison has not run"
+    )
     binary = (fixture / "original/bench.exe").read_bytes()
     binary_sha = digest(binary)
     (store / binary_sha).write_bytes(binary)
