@@ -187,8 +187,17 @@ def test_a_checker_that_validates_no_html_fails_the_html_pass(
     before the shipped shell is passed as clean, exactly as the CSS canary
     does in the test above.
     """
-    if not (lint_html.ASSETS_DIR / "style.css").is_file():
-        pytest.skip("shipped style.css absent; the HTML canary needs the CSS pass to run")
+    style_css = lint_html.ASSETS_DIR / "style.css"
+    if not style_css.is_file():
+        # A missing shipped stylesheet is a broken tree, not a skip: the
+        # CSS canary reads it, so this test would otherwise pass without
+        # ever running the HTML canary it exists to judge. Fail here
+        # rather than letting ``lint_static_assets`` raise FileNotFoundError
+        # out of the canary copy below, which names neither the canary
+        # nor the gate.
+        raise AssertionError(
+            f"shipped style.css absent at {style_css}; the HTML canary needs the CSS pass to run"
+        )
 
     calls: list[list[str]] = []
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import ast
 import functools
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -990,6 +991,30 @@ class TestPayloadBudgetRefusesADegradedShell:
         assert "inlined shell:" in capsys.readouterr().out
 
 
+# Captured at import, before the autouse fixture drops RECOVERAGE_*.
+_REQUIRE_BUN = os.environ.get("RECOVERAGE_REQUIRE_BUN") == "1"
+
+
+def _skip_or_fail_without_bun() -> None:
+    """Skip without bun, or fail where this file is the gate.
+
+    The two bun drivers below are the only rerunnable proof that the
+    capped search sort and the sorted-cells memo keep their output (a
+    proof made once by hand misses the next edit). A plain skip reads as
+    covered in a suite summary, so a checkout without bun passes them
+    without running them. ``RECOVERAGE_REQUIRE_BUN=1`` -- set by
+    ``make test``/``make test-one``, whose recipes own the bun pin --
+    turns the skip into a failure: a gate target that cannot run its
+    proof must refuse its verdict, not pass on zero cases. A bare
+    ``pytest tests/`` keeps the skip, which is what lets a clean clone
+    without bun collect. The flag is captured at import above, before
+    the autouse fixture drops ``RECOVERAGE_*`` from the test environment.
+    """
+    if _REQUIRE_BUN:
+        pytest.fail("bun not on PATH; install the bun pinned in package.json and re-run")
+    pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+
+
 _WEB_APP = _MANIFEST.parent / "web" / "app"
 
 
@@ -1003,13 +1028,17 @@ class TestSearchResultRowsMatchTheFullSort:
     index entries, unreadable VAs, fractional/empty caps) and requires
     agreement with the collect-then-sort-then-slice reference on every case.
     A planted fault -- inserting at the binary-search lower bound instead
-    of the upper bound -- fails here. Skipped without bun.
+    of the upper bound -- fails here. Skipped without bun, except that
+    ``RECOVERAGE_REQUIRE_BUN=1`` (set by the gate target) turns the skip
+    into a failure: CI installs bun, so a missing bun there is a broken
+    gate, and a skipped equivalence proof must not read as a pass.
     """
 
     def test_search_result_rows_match_the_full_sort_on_every_lane(self) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            _skip_or_fail_without_bun()
+            bun = ""  # unreachable: the skip above always raises
         driver = (
             "const { searchResultRows } = await import("
             + json.dumps((_WEB_APP / "components" / "SearchResults.tsx").resolve().as_uri())
@@ -1104,13 +1133,16 @@ class TestCellIndexMemoSurvivesInPlaceMutation:
     this driver mutates a verified array in place (element swap, push,
     zero-width equal-start spelling) and requires the linear answer after
     every mutation. Planted fault: filing by identity alone (the old
-    `WeakSet`) fails the first mutated lane. Skipped without bun.
+    `WeakSet`) fails the first mutated lane. Skipped without bun, except
+    that ``RECOVERAGE_REQUIRE_BUN=1`` turns the skip into a failure (see
+    `_skip_or_fail_without_bun`).
     """
 
     def test_a_mutated_verified_array_reverifies(self) -> None:
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+            _skip_or_fail_without_bun()
+            bun = ""  # unreachable: the skip above always raises
         web_app = _MANIFEST.parent / "web" / "app"
         driver = (
             "const { cellIndexForVa } = await import("
