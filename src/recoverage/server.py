@@ -4923,7 +4923,18 @@ def _finish_request() -> None:
         response.set_header(_REQUEST_ID_HEADER, request_id)
     if started_at is None:
         # before_request never ran (an error raised ahead of it, or a request
-        # the WSGI harness issued without the hook): nothing to time.
+        # the WSGI harness issued without the hook): nothing to time. Say so:
+        # a silent return filed no duration and no count, and a latency
+        # verdict read off the window alone cannot tell "no request timed"
+        # from "every request was fast". Per-request DEBUG, because the
+        # harness-shaped case (a mounted app, a unit test driving the hook
+        # directly) is the ordinary one and must not warn on every call.
+        _log.debug(
+            "Request %s %s -> %d untimed: no start stamp, deciding nothing",
+            _log_safe(request.method),
+            _log_safe(request.path),
+            status,
+        )
         return
     duration_ms = (clock.monotonic() - started_at) * 1000.0
     timed = route not in metrics.UNBOUNDED_ROUTES
