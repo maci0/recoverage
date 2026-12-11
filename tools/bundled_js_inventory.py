@@ -47,6 +47,8 @@ lazy import tempfile
 _COMMENT_LINE = re.compile(r"^\s*//.*$", flags=re.MULTILINE)
 _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
 _INTEGRITY = re.compile(r"sha\d{3}-.+")
+#: Retained only as documentation of what bun.lock carries; the parse in
+#: _strip_jsonc is string-aware and does not use the two patterns above it.
 _VERSION_LINE = re.compile(r'^__version__ = "([^"]+)"', flags=re.MULTILINE)
 _SPDX_BAD = re.compile(r"[^A-Za-z0-9.-]")
 
@@ -222,23 +224,76 @@ def _read_json(path: Path) -> dict[str, Any]:
     return _cache_json(key, _as_object(json.loads(raw.decode("utf-8")), path))
 
 
+def _strip_jsonc(text: str) -> str:
+    """Strip ``//`` comments and trailing commas outside string literals only.
+
+    The regex strips this replaced matched inside strings too, so a digest
+    containing ``,}`` lost its comma and the gate passed on a corrupted
+    digest. Walk the text tracking string/escape state: drop a ``//``
+    comment to end-of-line, and drop a comma whose next non-space char
+    closes an object or array. Anything else is left for json.loads to
+    refuse by name.
+    """
+    out: list[str] = []
+    i = 0
+    n = len(text)
+    in_str = False
+    while i < n:
+        ch = text[i]
+        if in_str:
+            out.append(ch)
+            if ch == "\\" and i + 1 < n:
+                out.append(text[i + 1])
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            out.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            while i < n and text[i] != "\n":
+                i += 1
+            continue
+        if ch == ",":
+            j = i + 1
+            while j < n and text[j] in " \t\r\n":
+                j += 1
+            if j < n and text[j] in "}]":
+                i += 1
+                continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def _bun_lock() -> dict[str, Any]:
     """bun.lock is JSONC, and its own trailing commas are what uv-free readers trip on.
 
     A comment or a trailing comma in the lockfile is a syntax error to
     json.loads, and the failure would read as a corrupt lock rather than as
-    the parser. Strip both, which is all the file ever carries.
+    the parser. Strip both (string-aware, see _strip_jsonc), which is all
+    the file ever carries; a file that still does not parse is refused by
+    name. `InventoryError` matches the module's other refusals.
     """
+    if not BUN_LOCK.is_file():
+        raise InventoryError(f"{BUN_LOCK} is missing")
     raw = BUN_LOCK.read_bytes()
     key = _json_key(BUN_LOCK, raw)
     with _JSON_CACHE_LOCK:
         cached = _JSON_CACHE.get(key)
         if cached is not None:
             return copy.deepcopy(cached)
-    text = raw.decode("utf-8")
-    text = _COMMENT_LINE.sub("", text)
-    text = _TRAILING_COMMA.sub(r"\1", text)
-    return _cache_json(key, _as_object(json.loads(text), BUN_LOCK))
+    text = _strip_jsonc(raw.decode("utf-8"))
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise InventoryError(f"{BUN_LOCK} does not parse as JSONC: {error}") from error
+    return _cache_json(key, _as_object(parsed, BUN_LOCK))
 
 
 def resolve() -> list[tuple[Shipped, str, str]]:

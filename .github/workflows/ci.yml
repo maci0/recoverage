@@ -431,8 +431,23 @@ jobs:
           # diffoscope, so the unguarded call was a `command not found`
           # swallowed by `|| true`: the step failed naming the artifact and
           # nothing else, which is the one answer that cannot say what moved.
+          # Both directions, by name: a first-build artifact the second build
+          # stopped producing is a dropped case (name it, fail), and one the
+          # second build adds is the same. Comparing only the second build's
+          # list passed a dropped artifact silently.
+          for expected in "$first"/*.whl "$first"/*.tar.gz; do
+            name="$(basename "$expected")"
+            if [ ! -f "dist/$name" ]; then
+              echo "::error::$name from the first build is missing from the second build"
+              exit 1
+            fi
+          done
           for artifact in dist/*.whl dist/*.tar.gz; do
             name="$(basename "$artifact")"
+            if [ ! -f "$first/$name" ]; then
+              echo "::error::$name is in the second build but not the first"
+              exit 1
+            fi
             if ! cmp -s "$artifact" "$first/$name"; then
               echo "::error::$name is not reproducible across path, locale and timezone"
               echo "$name expected: $(sha256sum "$first/$name" | cut -d' ' -f1)"
