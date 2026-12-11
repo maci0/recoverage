@@ -232,6 +232,14 @@ class BackupError(RecoError, RuntimeError):
     """
 
 
+def _no_backup_dir(directory: Path) -> BackupError:
+    return BackupError(f"no backup directory at {directory}; no backup has been taken there")
+
+
+def _no_stamped_backup(directory: Path) -> BackupError:
+    return BackupError(f"no stamped backup in {directory}; no backup has been taken there")
+
+
 class _BoundedTarInfo(tarfile.TarInfo):
     """Bound hidden headers: stdlib reads extension data before returning members."""
 
@@ -1327,7 +1335,7 @@ def check_backup_freshness(directory: Path, *, max_age_hours: float = BACKUP_OVE
             "must be a finite, non-negative number of hours"
         )
     if not directory.is_dir():
-        raise BackupError(f"no backup directory at {directory}; no backup has been taken there")
+        raise _no_backup_dir(directory)
     # One listing serves both the age and the newest path: listing twice
     # (``newest_archive_age_hours`` then ``_newest_stamped_archive``) re-globs
     # and re-parses every stamp for one filename.  The empty-listing and
@@ -1335,10 +1343,10 @@ def check_backup_freshness(directory: Path, *, max_age_hours: float = BACKUP_OVE
     # refusals stay word-for-word what they were.
     newest = _newest_stamped_archive(directory)
     if newest is None:
-        raise BackupError(f"no stamped backup in {directory}; no backup has been taken there")
+        raise _no_stamped_backup(directory)
     instant = _archive_stamp_instant(newest.name)
     if instant is None:
-        raise BackupError(f"no stamped backup in {directory}; no backup has been taken there")
+        raise _no_stamped_backup(directory)
     seconds, remainder = divmod(clock.wall_time(), 1.0)
     now_ns = int(seconds) * 1_000_000_000 + int(remainder * 1_000_000_000)
     delta = instant - _EPOCH
@@ -1373,13 +1381,13 @@ def verify_all_backups(directory: Path) -> list[Path]:
     all 30 are read back, not only the newest.
     """
     if not directory.is_dir():
-        raise BackupError(f"no backup directory at {directory}; no backup has been taken there")
+        raise _no_backup_dir(directory)
     try:
         stamped = _stamped_archives(directory)
     except OSError as exc:
         raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
     if not stamped:
-        raise BackupError(f"no stamped backup in {directory}; no backup has been taken there")
+        raise _no_stamped_backup(directory)
     for _instant, _name, archive in stamped:
         verify_backup(archive)
     return [archive for _instant, _name, archive in stamped]

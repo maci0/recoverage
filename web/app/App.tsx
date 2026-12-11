@@ -74,9 +74,15 @@ function sectionNames(sections: Record<string, { va: number | null }>): Array<st
     const a = rank(left);
     const b = rank(right);
     if (a.missing || b.missing) {
-      return a.missing === b.missing ? 0 : a.missing ? 1 : -1;
+      if (a.missing === b.missing) {
+        return 0;
+      }
+      return a.missing ? 1 : -1;
     }
-    return a.va < b.va ? -1 : a.va > b.va ? 1 : 0;
+    if (a.va < b.va) {
+      return -1;
+    }
+    return a.va > b.va ? 1 : 0;
   });
 }
 
@@ -467,7 +473,6 @@ export function App() {
       url.searchParams.set("target", target);
     }
     url.searchParams.set("section", section);
-    const trimmedQuery = trimSearch(query);
     if (trimmedQuery === "") {
       url.searchParams.delete("q");
     } else {
@@ -735,18 +740,18 @@ export function App() {
     if (matchedFns === null || foldedCellNames === null) {
       return null;
     }
-    let count = 0;
+    let localCount = 0;
     let first = -1;
     for (let i = 0; i < foldedCellNames.length; i += 1) {
       const name = foldedCellNames[i];
       if (name !== undefined && matchedFns.has(name)) {
-        count += 1;
+        localCount += 1;
         if (first < 0) {
           first = i;
         }
       }
     }
-    return { count, first };
+    return { count: localCount, first };
   }, [foldedCellNames, matchedFns]);
   const sectionMatches = sectionMatch?.count ?? null;
 
@@ -916,9 +921,15 @@ export function App() {
       const a = vaOf(left);
       const b = vaOf(right);
       if (a === null || b === null) {
-        return a === b ? 0 : a === null ? 1 : -1;
+        if (a === b) {
+          return 0;
+        }
+        return a === null ? 1 : -1;
       }
-      return a < b ? -1 : a > b ? 1 : 0;
+      if (a < b) {
+        return -1;
+      }
+      return a > b ? 1 : 0;
     });
     if (first === undefined) {
       flash("Search matched nothing in this target.");

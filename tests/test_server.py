@@ -6976,6 +6976,13 @@ class TestSpaJumpAndSearch:
     def test_enter_outside_the_section_lands_on_the_lowest_matched_address(self) -> None:
         app = _web("App.tsx")
         assert "[...matchedNames].toSorted((left, right) => {" in app
+        # A three-way comparison, not a subtraction: ``Infinity - Infinity``
+        # and a NaN VA poison a subtraction comparator (the sort reads it
+        # as "equal"), so a name with no address sorts after every
+        # addressed one instead.
+        assert "const a = vaOf(left);" in app
+        assert "const b = vaOf(right);" in app
+        assert "a === null ? 1 : -1" in app
         assert "jumpToAddress(toVa(entry.va))" in app
 
     def test_the_status_line_says_when_the_section_holds_none_of_the_matches(self) -> None:

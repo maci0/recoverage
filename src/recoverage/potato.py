@@ -218,6 +218,18 @@ _FALLBACK_PAGE_STYLE = (
     f"main{{max-width:60ch;padding:1rem}}a{{color:{ACCENT_COLOR}}}</style>"
 )
 
+
+#: The head every fallback page shares: doctype, language, charset and
+#: viewport, with *title* interpolated.  Escaping a document-derived title
+#: is the caller's job, as it was at each of the three inline copies.
+def _fallback_head(title: str) -> str:
+    return (
+        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>recoverage · {title}</title>{_FALLBACK_PAGE_STYLE}</head>"
+    )
+
+
 # The keys a ?filter= may name, and the cell states each one stands for.  A
 # filter is a key, not a state name, so the states the SPA packs onto one cell
 # state (its STATE_ID: VERIFIED onto exact, NEAR_MATCHING
@@ -1411,10 +1423,8 @@ def _db_unavailable_page(broken: Sequence[Mapping[str, str]]) -> HTTPResponse:
     return HTTPResponse(
         status=503,
         body=(
-            '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
-            '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>recoverage · coverage unavailable</title>{_FALLBACK_PAGE_STYLE}</head>"
-            f"<body><main><h1>Coverage unavailable</h1>{cause}"
+            _fallback_head("coverage unavailable")
+            + f"<body><main><h1>Coverage unavailable</h1>{cause}"
             '<a href="/potato">retry Potato Mode</a> or '
             '<a href="/">open the dashboard</a>.</p></main></body></html>'
         ),
@@ -1445,10 +1455,8 @@ def _no_data_page(target: str, error: str | None) -> str:
             "Fix the reported inputs, or pick"
         )
     return (
-        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>recoverage · no data for {_esc(target)}</title>{_FALLBACK_PAGE_STYLE}</head>"
-        f"<body><main><h1>No data for target {_esc(target)}</h1>"
+        _fallback_head(f"no data for {_esc(target)}")
+        + f"<body><main><h1>No data for target {_esc(target)}</h1>"
         f'<p>{cause} a built target from <a href="/potato">Potato Mode</a> or '
         '<a href="/">the dashboard</a>.</p></main></body></html>'
     )
@@ -1462,10 +1470,7 @@ def _no_data_page(target: str, error: str | None) -> str:
 #: nothing to navigate (WCAG 1.3.1 / 2.4.2 / 3.1.1).  The detail itself belongs
 #: in the log line, never in the body.
 _RENDER_ERROR_BODY = (
-    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
-    '<meta name="viewport" content="width=device-width, initial-scale=1">'
-    f"<title>recoverage · internal server error</title>{_FALLBACK_PAGE_STYLE}</head>"
-    "<body><main><h1>Internal server error</h1>"
+    _fallback_head("internal server error") + "<body><main><h1>Internal server error</h1>"
     "<p>Potato Mode could not render this page. The server log carries the "
     'detail; <a href="/potato">retry</a> or <a href="/">open the SPA</a>.</p>'
     "</main></body></html>"
