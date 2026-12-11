@@ -66,7 +66,7 @@ export function packSection(section: Section): Packed {
     // the other side, and the ceiling alone does not catch it: a -1 stores as
     // 65535, so the one cell claimed the whole map. Both ends are the SAME
     // store, so a document value the walk must never see is clamped here,
-    // beside the range, rather than after it in `forEachPlacement`.
+    // beside the range, rather than after it in `layoutSection`.
     // A NaN is the one value neither bound catches: Math.max and Math.min both
     // hand it straight back, and a Uint16Array holds it as zero, so the cell
     // was laid out over no dots at all, missing from the map and from every hit
@@ -84,33 +84,27 @@ export function packSection(section: Section): Packed {
   return { n, starts, ends, spans, states, ground, fns };
 }
 
-export type Placement = {
-  cell: number;
-  col: number;
-  row: number;
-  span: number;
-};
-
 /** What one walk of the lattice measures. */
 type Lattice = {
   parts: number;
   rows: number;
 };
 
-/** The lattice walk, and the two numbers it measures. A block lays out like a
- * line of text: it fills the columns left on its row and continues on the next.
+/** The lattice count pass. A block lays out like a line of text: it fills
+ * the columns left on its row and continues on the next. One placement per
+ * line a block touches, so the rect geometry is per placement while the hit
+ * map answers every dot of the block with the same cell. A span never
+ * occupies less than one dot.
  *
- * One placement per line a block touches, so the rect geometry is per placement
- * while the hit map answers every dot of the block with the same cell. A span
- * never occupies less than one dot.
- *
- * `parts` and `rows` come out of the same pass that emits the placements, so
- * sizing the geometry and filling it cannot disagree about the lattice, and
- * an empty section reports 0 lines and 0 placements rather than 1 line. */
-function forEachPlacement(pack: Packed, cols: number, visit?: (p: Placement) => void): Lattice {
+ * Only `parts` and `rows` come out of this pass, so the geometry arrays can
+ * be sized before the single filling walk in `layoutSection` writes them.
+ * `rows` is `ceil(totalDots / cols)`: dots are laid out consecutively with
+ * no gaps, so that is the walk's `row + (col > 0)` without a second walk.
+ * An empty section reports 0 lines and 0 placements rather than 1 line. */
+function latticeCount(pack: Packed, cols: number): Lattice {
   let col = 0;
-  let row = 0;
   let parts = 0;
+  let dots = 0;
   for (let i = 0; i < pack.n; i += 1) {
     let left = pack.spans[i] ?? 1;
     if (left < 1) {
@@ -118,17 +112,16 @@ function forEachPlacement(pack: Packed, cols: number, visit?: (p: Placement) => 
     }
     while (left > 0) {
       const take = Math.min(left, cols - col);
-      visit?.({ cell: i, col, row, span: take });
       parts += 1;
+      dots += take;
       left -= take;
       col += take;
       if (col >= cols) {
         col = 0;
-        row += 1;
       }
     }
   }
-  return { parts, rows: parts === 0 ? 0 : row + (col > 0 ? 1 : 0) };
+  return { parts, rows: parts === 0 ? 0 : Math.ceil(dots / cols) };
 }
 
 export type Geometry = {
@@ -212,11 +205,11 @@ export function layoutSection(
   // from the coverage document, so a section declaring a negative count drops
   // the first term, and a wrapper narrower than one cell drops the second
   // (a hidden tab measures 0 wide). A zero-column lattice makes
-  // forEachPlacement's `take = min(left, cols - col)` zero on every pass, so
+  // latticeCount's `take = min(left, cols - col)` zero on every pass, so
   // `left` never reaches 0 and the walk spins forever in the render.
   const cols = Math.max(1, declared, Math.floor((usableWidth + GAP) / (TARGET_CELL_PX + GAP)));
   const cell = Math.max(min, (usableWidth - GAP * (cols - 1)) / cols);
-  const { parts, rows } = forEachPlacement(pack, cols);
+  const { parts, rows } = latticeCount(pack, cols);
   const map = new Int32Array(Math.max(1, rows) * cols);
   map.fill(-1);
   const cellFirst = new Int32Array(pack.n);
@@ -228,27 +221,47 @@ export function layoutSection(
   const pX = new Float32Array(parts);
   const pY = new Float32Array(parts);
   const pW = new Float32Array(parts);
+  // The filling walk recomputes col/row from the same spans in the same
+  // order as `latticeCount`, so every geometry field is written by this one
+  // pass — the count pass that preceded it emitted no placement objects.
   let placed = 0;
-  forEachPlacement(pack, cols, ({ cell: i, col, row, span }) => {
-    const base = row * cols + col;
-    for (let k = 0; k < span; k += 1) {
-      map[base + k] = i;
+  let col = 0;
+  let row = 0;
+  for (let i = 0; i < pack.n; i += 1) {
+    let left = pack.spans[i] ?? 1;
+    if (left < 1) {
+      left = 1;
     }
-    const x = PAD + col * (cell + GAP);
-    const y = PAD + row * (cell + GAP);
-    const w = span * cell + (span - 1) * GAP;
-    if (cellFirst[i] === -1) {
-      cellFirst[i] = placed;
-      cellRow[i] = row;
-      cellX[i] = x;
-      cellW[i] = w;
+    let first = true;
+    while (left > 0) {
+      const span = Math.min(left, cols - col);
+      const base = row * cols + col;
+      for (let k = 0; k < span; k += 1) {
+        map[base + k] = i;
+      }
+      const x = PAD + col * (cell + GAP);
+      const y = PAD + row * (cell + GAP);
+      const w = span * cell + (span - 1) * GAP;
+      if (first) {
+        cellFirst[i] = placed;
+        cellRow[i] = row;
+        cellX[i] = x;
+        cellW[i] = w;
+        first = false;
+      }
+      pCell[placed] = i;
+      pX[placed] = x;
+      pY[placed] = y;
+      pW[placed] = w;
+      placed += 1;
+      left -= span;
+      col += span;
+      if (col >= cols) {
+        col = 0;
+        row += 1;
+      }
     }
-    pCell[placed] = i;
-    pX[placed] = x;
-    pY[placed] = y;
-    pW[placed] = w;
-    placed += 1;
-  });
+  }
   return {
     cols,
     gap: GAP,
