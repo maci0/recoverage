@@ -115,11 +115,18 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   // them take the scan too, and the search's premise is the two
   // properties together, not sorted starts alone.
   const filed = sortedCells.get(cells);
+  // Endpoint reads hoisted verbatim: the fingerprint check and the filing
+  // below both read them, and the verification scan already holds the first
+  // cell in `prev` — re-indexing `cells` for either repeats work the scan
+  // did. `cells.at(0)`/`at(-1)` spellings are kept at the two reads that
+  // remain (a sparse array's hole reads `undefined` either way).
+  const firstCell = cells.at(0);
+  const lastCell = cells.at(-1);
   let sorted =
     filed !== undefined &&
     filed.length === cells.length &&
-    filed.first === cells.at(0) &&
-    filed.last === cells.at(-1);
+    filed.first === firstCell &&
+    filed.last === lastCell;
   if (!sorted) {
     // One read per cell: the pair test below reads `curr` twice (start
     // sorted, start past predecessor's end) and `prev` once, so holding the
@@ -128,7 +135,7 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     // `>=` reads stay verbatim — `!(a >= b)` is the NaN refusal above, where
     // `a < b` would read a NaN start as sorted.
     sorted = true;
-    let [prev] = cells;
+    let prev = firstCell;
     if (prev === undefined) {
       sorted = true;
     } else {
@@ -145,8 +152,8 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     if (sorted) {
       sortedCells.set(cells, {
         length: cells.length,
-        first: cells.at(0),
-        last: cells.at(-1),
+        first: firstCell,
+        last: lastCell,
       });
     }
   }
