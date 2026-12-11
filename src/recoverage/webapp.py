@@ -54,15 +54,21 @@ _api.register_cache_invalidator(_potato.clear_cells_cache)
 _CATCHALL_METHODS = frozenset({"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"})
 
 
+_CATCHALL_RULE = "<path:path>"
+
+
 def _build_method_probe(routes: list[bottle.Route]) -> bottle.Router:
     """A second router holding *routes*, for asking which verbs a path takes.
 
-    The catch-all below makes every path "routable", so bottle's own router
-    never reaches its 404/405 verdict.  This probe replays the real routes
-    through bottle's matcher — the authority on wildcard syntax, filters, and
-    the Allow header — so the answer cannot drift from the routing that
-    actually serves requests.  The catch-all itself is excluded: probing
-    WITH it matches every verb, so the 405 never fires.
+    The catch-alls below (and the CORS preflight in ``server``) make every
+    path "routable", so bottle's own router never reaches its 404/405
+    verdict.  This probe replays the real routes through bottle's matcher —
+    the authority on wildcard syntax, filters, and the Allow header — so the
+    answer cannot drift from the routing that actually serves requests.
+    Catch-all rules are excluded: including them would make the probe match
+    every path on every verb and never raise 405 (the snapshot built at
+    import never saw them because it ran before they registered; the lazy
+    rebuild must exclude them explicitly).
     """
     probe = bottle.Router()
     for route in routes:
@@ -74,7 +80,7 @@ def _build_method_probe(routes: list[bottle.Route]) -> bottle.Router:
         # ``<path:path>`` route on a verb outside the catch-all set (a
         # host's TRACE handler) stays, because it is a real route the
         # probe must answer for.
-        if route.rule == "<path:path>" and {route.method} <= _CATCHALL_METHODS:
+        if route.rule == _CATCHALL_RULE and {route.method} <= _CATCHALL_METHODS:
             continue
         declared = route.method
         for method in [declared] if isinstance(declared, str) else declared:
