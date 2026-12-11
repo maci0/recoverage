@@ -2400,6 +2400,56 @@ def _search_functions(coverage: CoverageSnapshot, search_query: str) -> set[str]
     return search_matched_fns
 
 
+def _search_match_label(coverage: CoverageSnapshot, search_query: str) -> str:
+    """The topbar's match count, disclosing the search row cap it is under.
+
+    :func:`_search_functions` keeps only the first ``_SEARCH_ROW_LIMIT``
+    rows per side, so its set size is a capped figure: 600 matching
+    functions read as "500 matches" with no sign the rest exist, exactly
+    the silent drop the functions view avoids by labelling its capped
+    list "first 500 of N results".  Below the cap this label is exactly
+    the set size the topbar always showed (distinct names, across both
+    sides); only when a side's matching ROWS pass the cap does it switch
+    to the capped-row disclosure, counting rows so the kept figure names
+    what the selection kept.  The highlight set above keeps its capped
+    selection unchanged, so the dimming a reader sees does not move.
+    """
+    if not search_query:
+        return "0 matches"
+    needle = fold_needle(search_query)
+    match_hex = fold_can_match_hex(needle)
+    match_decimal = fold_can_match_decimal(needle)
+    folded_fns = folded_row_columns(coverage, coverage.functions)
+    folded_vas = folded_va_columns(coverage, coverage.functions) if match_hex else None
+    fn_rows = [
+        fn
+        for fn in coverage.functions
+        if folded_columns_match(folded_fns[id(fn)], needle)
+        or (match_decimal and folded_decimal_match(folded_fns[id(fn)], needle))
+        or _va_matches_folded(
+            folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+        )
+    ]
+    folded_gls = folded_row_columns(coverage, coverage.globals)
+    folded_gl_vas = folded_va_columns(coverage, coverage.globals) if match_hex else None
+    gl_rows = [
+        gl
+        for gl in coverage.globals
+        if folded_columns_match(folded_gls[id(gl)], needle)
+        or (match_decimal and folded_decimal_match(folded_gls[id(gl)], needle))
+        or _va_matches_folded(
+            folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
+        )
+    ]
+    # The cap is per side (functions and globals each keep their first
+    # _SEARCH_ROW_LIMIT rows), so the disclosure triggers per side.
+    if len(fn_rows) > _SEARCH_ROW_LIMIT or len(gl_rows) > _SEARCH_ROW_LIMIT:
+        kept = min(len(fn_rows), _SEARCH_ROW_LIMIT) + min(len(gl_rows), _SEARCH_ROW_LIMIT)
+        return f"first {kept} of {len(fn_rows) + len(gl_rows)} matches"
+    names = {fn.name for fn in fn_rows} | {gl.name for gl in gl_rows}
+    return f"{len(names)} match{'' if len(names) == 1 else 'es'}"
+
+
 def _cell_dim_keys(coverage: CoverageSnapshot, matched: set[str]) -> set[str]:
     """The values a grid cell's ``functions`` field is tested against for *matched*.
 
@@ -3847,6 +3897,11 @@ def _render_potato_inner(
     panel_html = ""
     sec_stats: dict[str, Any] = {}
     functions_html = ""
+    # The functions view labels its own capped list; the grid view's
+    # topbar count is capped by _search_functions, so it needs the
+    # disclosure _search_match_label gives it.  Both views render the
+    # same topbar line, so the label is decided here, not in the template.
+    search_match_label: str | None = None
     if view == "functions":
         functions_html, search_match_count = _render_function_list(
             coverage,
@@ -3870,6 +3925,7 @@ def _render_potato_inner(
         # both and read "2 matches" for a single function found by its address.
         matched_fns = _search_functions(coverage, search_query)
         search_match_count = len(matched_fns)
+        search_match_label = _search_match_label(coverage, search_query)
         search_matched_fns = _cell_dim_keys(coverage, matched_fns)
         grid_html, block_count, panel_html, sec_stats = _render_grid_view(
             coverage,
@@ -3959,7 +4015,13 @@ def _render_potato_inner(
         search_query=search_query,
         search_match_count=search_match_count,
         # "1 match" reads as a count; "1 matches" reads as a bug beside it.
-        search_match_label=f"{search_match_count} match{'' if search_match_count == 1 else 'es'}",
+        # The grid view's label discloses its search cap (see
+        # _search_match_label); the functions view keeps this spelling.
+        search_match_label=(
+            search_match_label
+            if search_match_label is not None
+            else f"{search_match_count} match{'' if search_match_count == 1 else 'es'}"
+        ),
         clear_search_url=clear_search_url,
         targets=targets,
         section_tab_data=section_tab_data,
