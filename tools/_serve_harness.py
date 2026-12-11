@@ -12,6 +12,7 @@ import contextlib
 import subprocess
 from pathlib import Path
 lazy import http.client
+lazy import math
 lazy import os
 lazy import socket
 lazy import sys
@@ -123,7 +124,14 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
     both sides of the probe, and a replayed run makes the same attempts in the
     same order instead of inheriting whatever cadence the wall clock decided.
     """
+    # A non-finite timeout names no deadline: ``+inf`` made ``now < deadline``
+    # true forever, so a predicate that never held waited forever instead of
+    # reporting the wait it actually bounded. Fold it onto the same one-probe
+    # arm as NaN below (``now < nan`` is already false); a finite timeout
+    # saturating the float sum to ``inf`` lands here too.
     deadline = clock.monotonic() + timeout
+    if not math.isfinite(deadline):
+        deadline = clock.monotonic()
     while True:
         # Evaluate once even at a zero, negative or NaN deadline: the loop
         # condition alone reads false for each (``now < now``, ``now < nan``),
