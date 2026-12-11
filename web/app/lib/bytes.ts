@@ -33,11 +33,25 @@ const HEX_PAIR: Array<string> = Array.from({ length: 256 }, (_, b) =>
 const ASCII_GUTTER: Array<string> = Array.from({ length: 256 }, (_, b) => asciiChar(b));
 const BLANK_LANE = "  ";
 
+/** Hex digits *address* needs at the dump's floor width: 8 below 2^32, else
+ * just enough for the value. Verbatim per-row expression, factored so the
+ * row loop can hoist it when every row shares one width. */
+function offsetDigits(address: number): number {
+  return address > 0xFF_FF_FF_FF ? Math.max(8, Math.ceil(Math.log2(address) / 4)) : 8;
+}
+
 /** A classic 16-byte-per-row dump: offset, two hex columns, ASCII gutter, in
  * the lowercase `server._format_hex_dump` prints for Potato Mode and `/bytes`. */
 export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
   const bytes = new Uint8Array(buffer);
   const rows: Array<string> = [];
+  // Hoist the width when first and last rows agree (verified case: uniform
+  // for any slice not crossing 2^32 or a power-of-16 boundary): the width
+  // is monotone in the address, so equal endpoints mean every row between
+  // them shares it. Crossing slices fall back to the per-row spelling.
+  const lastRow = bytes.length === 0 ? 0 : Math.floor((bytes.length - 1) / 16) * 16;
+  const firstDigits = offsetDigits(baseOffset);
+  const uniformDigits = offsetDigits(baseOffset + lastRow) === firstDigits ? firstDigits : null;
   for (let i = 0; i < bytes.length; i += 16) {
     // `hex`, not the open-coded `toString(16)` this used to spell: the row
     // offset is a document-derived address (`section.va + cell.start`), and
@@ -58,10 +72,7 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
     // ULP), so no width recovers digits the precision never held -- the
     // spelling at the widened width is the value the double holds, which
     // is what `hex`'s unsafe arm documents.
-    const digits =
-      baseOffset + i > 0xFF_FF_FF_FF
-        ? Math.max(8, Math.ceil(Math.log2(baseOffset + i) / 4))
-        : 8;
+    const digits = uniformDigits ?? offsetDigits(baseOffset + i);
     const offset = hex(baseOffset + i, digits).slice(2);
     const rowEnd = Math.min(i + 16, bytes.length);
     const left: Array<string> = [];
