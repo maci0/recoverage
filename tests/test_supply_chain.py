@@ -395,6 +395,14 @@ class TestRbrewPin:
         assert uv["extra-build-dependencies"] == {
             "rebrew": [{"requirement": "setuptools", "match-runtime": True}]
         }
+        (maturin,) = uv["build-constraint-dependencies"]
+        assert maturin["requirement"] == "maturin==1.15.0"
+        assert maturin["hashes"]
+        assert all(re.fullmatch(r"sha256:[0-9a-f]{64}", item) for item in maturin["hashes"])
+        lock = tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
+        assert lock["manifest"]["build-constraints"] == [
+            {"name": "maturin", "specifier": "==1.15.0", "hashes": maturin["hashes"]}
+        ]
         constraints = (_ROOT / "build-constraints.txt").read_text(encoding="utf-8")
         assert re.search(
             r"(?m)^setuptools==84\.2\.1(?: \\\n\s+--hash=sha256:[0-9a-f]{64})+$", constraints
