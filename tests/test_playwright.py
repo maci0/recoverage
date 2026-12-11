@@ -1,4 +1,5 @@
 import json
+import math
 import os
 import re
 import subprocess
@@ -614,7 +615,31 @@ def _session_window_cls(shifts: list[list[float]]) -> float:
     window_start: float | None = None
     previous: float | None = None
     for start, value in sorted(shifts):
-        if not (math.isfinite(start) and math.isfinite(value)) or value < 0:
+        # ``math.isfinite`` alone does not hold the docstring's promise:
+        # it raises ``OverflowError`` on an int too large to convert to
+        # float (``10**400``, reachable from a hand-built list -- the
+        # drift stream below is ints), it passes booleans (``True`` is
+        # a finite 1), and it says nothing about a negative start, so
+        # ``[[-400, 0.06], [0, 0.06]]`` summed two impossible-time
+        # shifts into one window and read 0.12 instead of poisoning.
+        # Reject in the order that cannot raise: type, then range,
+        # then finiteness.
+        if (
+            isinstance(start, bool)
+            or isinstance(value, bool)
+            or not isinstance(start, (int, float))
+            or not isinstance(value, (int, float))
+            or start < 0
+            or value < 0
+        ):
+            return math.inf
+        try:
+            finite = math.isfinite(start) and math.isfinite(value)
+        except OverflowError:
+            # An int past float range (``10**400``): no JS number --
+            # the only honest source of a start or a value -- is one.
+            return math.inf
+        if not finite:
             return math.inf
         if (
             window_start is None
@@ -650,6 +675,14 @@ def test_the_session_window_cls_follows_the_web_vitals_rule() -> None:
     assert _session_window_cls([[0, 0.06], [500, 0.06]]) == pytest.approx(0.12)
     # An empty run measured nothing and shifted nothing.
     assert _session_window_cls([]) == 0.0
+    # The poison arm holds for every operand, not only the value: a
+    # negative start is a time no entry carries, a boolean is not a
+    # number these records hold, and an int past float range raised
+    # OverflowError out of ``isfinite`` instead of poisoning.
+    assert _session_window_cls([[-400, 0.06], [0, 0.06]]) == math.inf
+    assert _session_window_cls([[0, True]]) == math.inf
+    assert _session_window_cls([[True, 0.06]]) == math.inf
+    assert _session_window_cls([[10**400, 0.09]]) == math.inf
 
 
 def test_phone_load_holds_its_layout(page: Any):
