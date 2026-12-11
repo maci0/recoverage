@@ -1,5 +1,12 @@
 """Summarize a pytest JUnit report: suite time, top-10 slow tests, skips.
 
+A report whose declared counts do not match its testcase elements, or
+whose numeric fields do not parse, is refused as truncated/malformed
+rather than summarized as a smaller clean run: fewer result lines than
+cases claimed must never read as a pass with a shorter suite time.
+Nan/inf suite times likewise decide nothing and are refused.
+
+
 `make test` writes ``test-results/pytest.xml`` (CI uploads it, pass or
 fail, and the test job prints this same summary into its step summary).
 Neither consumer alone says how long the suite took, which test was
@@ -11,9 +18,31 @@ clean pass: the run that produced no report is the run to look at.
 
 from __future__ import annotations
 
+import math
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+
+def _num(value: str | None) -> float:
+    """Parsed float, or nan when absent/malformed/non-finite (refused by caller)."""
+    try:
+        out = float(value or 0)
+    except ValueError:
+        return float("nan")
+    return out
+
+
+def _count(value: str | None) -> int:
+    """Parsed int, or -1 when malformed (refused by caller)."""
+    try:
+        return int(value or 0)
+    except ValueError:
+        return -1
+
+
+def _refusal(path: Path, why: str) -> list[str]:
+    return [f"pytest junit: {path} refused ({why}); no summary"]
 
 
 def summarize(path: Path, *, markdown: bool = False) -> list[str]:
@@ -29,18 +58,34 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
     except ET.ParseError as exc:
         return [f"pytest junit: {path} unreadable ({exc}); no summary"]
     suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
-    total = sum(float(suite.get("time") or 0) for suite in suites)
-    tests = sum(int(suite.get("tests") or 0) for suite in suites)
-    failures = sum(int(suite.get("failures") or 0) for suite in suites)
-    errors = sum(int(suite.get("errors") or 0) for suite in suites)
-    skipped = sum(int(suite.get("skipped") or 0) for suite in suites)
+    if not suites:
+        return _refusal(path, "no testsuite element; fewer results than cases claimed")
+    raw_cases = [case for suite in suites for case in suite.iter("testcase")]
+    total = sum(_num(suite.get("time")) for suite in suites)
+    tests = sum(_count(suite.get("tests")) for suite in suites)
+    failures = sum(_count(suite.get("failures")) for suite in suites)
+    errors = sum(_count(suite.get("errors")) for suite in suites)
+    skipped = sum(_count(suite.get("skipped")) for suite in suites)
+    if (
+        tests < 0
+        or failures < 0
+        or errors < 0
+        or skipped < 0
+        or not math.isfinite(total)
+        or any(not math.isfinite(_num(case.get("time"))) for case in raw_cases)
+    ):
+        return _refusal(path, "malformed or non-finite numeric field")
+    if tests != len(raw_cases):
+        return _refusal(
+            path,
+            f"{tests} tests declared but {len(raw_cases)} testcase elements present",
+        )
     cases = [
         (
-            float(case.get("time") or 0),
+            _num(case.get("time")),
             f"{case.get('classname', '')}.{case.get('name', '')}",
         )
-        for suite in suites
-        for case in suite.iter("testcase")
+        for case in raw_cases
     ]
     cases.sort(reverse=True)
     skip_reasons: dict[str, int] = {}
@@ -85,8 +130,17 @@ def main(argv: list[str] | None = None) -> int:
     markdown = "--markdown" in args
     paths = [arg for arg in args if arg != "--markdown"]
     path = Path(paths[0]) if paths else Path("test-results/pytest.xml")
-    for line in summarize(path, markdown=markdown):
+    lines = summarize(path, markdown=markdown)
+    for line in lines:
         print(line)
+    # A missing/unreadable/refused/truncated report decides nothing: exit
+    # nonzero so CI and `make test` cannot read it as a clean suite time.
+    # The plain "no report" line and every "refused"/"unreadable" line are
+    # the categorical refusals; a summarized run exits 0 only when its
+    # declared counts matched its testcase elements.
+    joined = "\n".join(lines)
+    if "no report at" in joined or "unreadable" in joined or "refused" in joined:
+        return 2
     return 0
 
 

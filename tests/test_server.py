@@ -9614,3 +9614,68 @@ class TestPackNonFiniteOffsets:
             )
         assert proc.returncode == 0, f"packSection harness failed: {proc.stdout} {proc.stderr}"
         assert proc.stdout.strip() == "ok"
+
+
+class TestPausedGcGateReachesTheWork:
+    """The collector pause's perf claim must fail when the pause is removed.
+
+    documents._current pauses the cyclic collector for the rebuild on the
+    claim that allocation-triggered collections were once half the warm
+    load. The pre-existing collector test only checked that a load
+    restores the enabled state afterwards, which passes identically with
+    the pause deleted. This class observes the collector inside the
+    rebuild, with a work count rather than a wall-clock figure.
+    """
+
+    def test_collector_is_paused_inside_a_cold_rebuild(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gc
+
+        from recoverage import documents
+
+        directory = coverage_dir(tmp_path)
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+        monkeypatch.setattr(documents, "_STATE", None)
+        write_coverage(
+            directory,
+            "GAME",
+            {
+                ".text": {
+                    "va": 0x1000,
+                    "size": 64,
+                    "fileOffset": 0x200,
+                    "unitBytes": 16,
+                    "columns": 8,
+                    "cells": [cell(0, 16, "exact"), cell(16, 48, "none")],
+                }
+            },
+        )
+        seen_enabled: list[bool] = []
+        real_rebuild = documents._rebuild
+
+        def spy(db_dir: Path, key: object) -> object:
+            seen_enabled.append(gc.isenabled())
+            return real_rebuild(db_dir, key)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(documents, "_rebuild", spy)
+        documents.load_all(directory)
+        assert seen_enabled == [False], (
+            f"rebuild ran with collector enabled={seen_enabled}; "
+            "the pause was removed or never reached the work"
+        )
+        assert gc.isenabled() is True
+
+    def test_collector_is_paused_inside_the_context_manager(self) -> None:
+        import gc
+
+        from recoverage import documents
+
+        was = gc.isenabled()
+        try:
+            with documents._paused_gc():
+                assert gc.isenabled() is False
+            assert gc.isenabled() is was
+        finally:
+            if was and not gc.isenabled():
+                gc.enable()

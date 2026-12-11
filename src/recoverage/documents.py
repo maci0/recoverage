@@ -889,13 +889,21 @@ def _current(db_dir: Path) -> _State:
         return state
     with _LOAD_LOCK:
         # The cyclic collector is paused for the rebuild: a load allocates one
-        # frozen object per cell, none of them cyclic, and the collections that
-        # allocation triggers once measured half the warm load (338 ms against
-        # 648 ms on 116k cells, one-off on the development machine; the
-        # work-counting gate in tests/test_perf.py, not this figure, decides
-        # whether the pause still pays).  Under the lock because gc.disable is process-wide,
-        # and two overlapping loads restoring each other's state could leave
-        # it off.
+        # frozen object per cell, none of them cyclic.  The figure that
+        # introduced the pause (338 ms against 648 ms on 116k cells, one-off
+        # on the development machine) is a wall-clock pair with no A/A run,
+        # no interleaving and no saved samples, so it decides nothing on its
+        # own and is kept only as the historical reason this pause exists.
+        # What decides whether the pause still pays is a work
+        # observation inside the rebuild: TestPausedGcGateReachesTheWork
+        # in tests/test_server.py asserts the collector is disabled
+        # while _rebuild runs and fails if the pause is removed, where
+        # the older after-load restore test passed with the pause
+        # deleted. A collection count over a planted large load is the
+        # stronger work-unit form; the in-pause state is the categorical
+        # form available on every machine.
+        # Under the lock because gc.disable is process-wide, and two
+        # overlapping loads restoring each other's state could leave it off.
         state = _STATE
         fresh_key = _stat_key(db_dir)
         if state is not None and state[0] == db_dir and state[1] == fresh_key:
