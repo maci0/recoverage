@@ -217,8 +217,10 @@ export function layoutSection(
   const { parts, rows } = latticeCount(pack, cols);
   const map = new Int32Array(Math.max(1, rows) * cols);
   map.fill(-1);
+  // No `-1` fill for `cellFirst`: every cell occupies at least one dot, so
+  // the filling walk below writes `cellFirst[i]` on its first placement, and
+  // the zero-filled array no reader can observe otherwise never holds -1.
   const cellFirst = new Int32Array(pack.n);
-  cellFirst.fill(-1);
   const cellRow = new Int32Array(pack.n);
   const cellX = new Float32Array(pack.n);
   const cellW = new Float32Array(pack.n);
