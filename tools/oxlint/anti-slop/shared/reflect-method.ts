@@ -26,10 +26,34 @@ export function isGlobalReflectMethodCall(
   callee: ESTree.Expression,
   methodName: string,
 ): boolean {
-  if (!("property" in callee) || !("object" in callee) || !("computed" in callee)) return false;
-  if (!isGlobalReflect(sourceCode, callee.object)) return false;
+  return reflectMethodOf(sourceCode, callee, [methodName]) !== null;
+}
+
+/**
+ * The method a callee names on the global Reflect object, or null when it
+ * names none of `methods`.
+ *
+ * One probe for a rule that bans several spellings: the global test is the
+ * expensive half (a scope walk per candidate), and spelling the three bans as
+ * three calls re-ran it three times per CallExpression -- for every ordinary
+ * call in the tree, which the first spelling already ruled out. Naming the
+ * method once and asking which of a fixed set it is pays the walk once.
+ */
+export function reflectMethodOf(
+  sourceCode: SourceCode,
+  callee: ESTree.Expression,
+  methods: readonly string[] = ["get", "call", "construct", "apply"],
+): string | null {
+  if (!("property" in callee) || !("object" in callee) || !("computed" in callee)) return null;
+  if (!isGlobalReflect(sourceCode, callee.object)) return null;
   const property = callee.property;
-  return callee.computed
-    ? property.type === "Literal" && property.value === methodName
-    : property.type === "Identifier" && property.name === methodName;
+  const name = callee.computed
+    ? property.type === "Literal" && typeof property.value === "string"
+      ? property.value
+      : null
+    : property.type === "Identifier"
+      ? property.name
+      : null;
+  if (name === null || !methods.includes(name)) return null;
+  return name;
 }

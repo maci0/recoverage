@@ -1,6 +1,15 @@
 import { defineRule } from "@oxlint/plugins";
 
-import { isGlobalReflectMethodCall } from "../shared/reflect-method.ts";
+import { reflectMethodOf } from "../shared/reflect-method.ts";
+
+const REFLECT_METHODS = ["get", "call", "construct"] as const;
+type ReflectMethod = (typeof REFLECT_METHODS)[number];
+
+const REPORT: Record<ReflectMethod, string> = {
+  get: "reflectGet",
+  call: "reflectCall",
+  construct: "reflectConstruct",
+};
 
 /**
  * Ban Reflect.get / Reflect.call / Reflect.construct, which bypass ordinary
@@ -32,12 +41,13 @@ export const noReflectGetRule = defineRule({
     return {
       CallExpression(node) {
         if (node.callee.type === "Super" || node.callee.type === "V8IntrinsicExpression") return;
-        if (isGlobalReflectMethodCall(context.sourceCode, node.callee, "get")) {
-          context.report({ node, messageId: "reflectGet" });
-        } else if (isGlobalReflectMethodCall(context.sourceCode, node.callee, "call")) {
-          context.report({ node, messageId: "reflectCall" });
-        } else if (isGlobalReflectMethodCall(context.sourceCode, node.callee, "construct")) {
-          context.report({ node, messageId: "reflectConstruct" });
+        // One probe names the method (see `shared/reflect-method.ts`): the
+        // three spellings used to each re-run the global-Reflect and scope
+        // walk, so a `Reflect.apply`-shaped or plain call paid the walk
+        // three times per CallExpression over the whole linted tree.
+        const method = reflectMethodOf(context.sourceCode, node.callee, REFLECT_METHODS);
+        if (method === "get" || method === "call" || method === "construct") {
+          context.report({ node, messageId: REPORT[method] });
         }
       },
     };

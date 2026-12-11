@@ -437,7 +437,13 @@ def _target_file_snapshot(target: str) -> CoverageSnapshot:
     """
     try:
         known = _server.resolve_targets()
-        if _server.target_key(target) not in {_server.target_key(row["id"]) for row in known}:
+        # `any` over the memoized list with the one probed key folded once,
+        # rather than a fresh folded-key set per file request: perf-review's
+        # categorical win is eliminating per-request re-derivation, and the
+        # target count is the config vocabulary (single digits), so the scan
+        # is shorter than building the set it searches.
+        wanted = _server.target_key(target)
+        if not any(_server.target_key(row["id"]) == wanted for row in known):
             raise _server._json_err(
                 404, {"error": "Not found", "detail": f"unknown target {target!r}"}
             )

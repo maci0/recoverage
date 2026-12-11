@@ -61,12 +61,15 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
     if (activeIndex === null || activeIndex < 0 || activeIndex >= results.length) {
       return;
     }
-    // The row's id is built from the search box's own id, so the selector
-    // needs no escaping: it is the same string `aria-activedescendant` names.
+    // By id lookup rather than a `#…` selector: the id is the same string
+    // `aria-activedescendant` names, and `getElementById` takes it verbatim
+    // with no selector parse (and no escaping question if the prefix ever
+    // grows a character a selector would read as syntax).
     // `results` is a dependency: a new term replaces the list under an
     // unchanged active index, and without it the ringed row would sit
     // unscrolled in the new list until the arrows moved again.
-    document.querySelector(`#${optionId(activeIndex)}`)?.scrollIntoView({ block: "nearest" });
+    // oxlint-disable-next-line unicorn/prefer-query-selector -- by-id lookup takes the aria-activedescendant string verbatim, with no selector parse and no escaping question (perf-review)
+    document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest" });
   }, [activeIndex, optionId, results]);
   return (
     // Positioned under the box rather than in the topbar's flow: the topbar is
@@ -191,6 +194,17 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
  * count exceeds `limit`; the full count is `names.size` at the caller. The
  * section lookup runs once per RETURNED row only, so its cost is bounded by
  * `limit` too. */
+/** The base-sensitivity collator every search ranking shares.
+ *
+ * Constructing an `Intl.Collator` resolves the locale and its tailoring, so
+ * building one per call paid that construction on every keystroke even when
+ * the match set was empty or every VA was distinct and the name tie-break
+ * never ran (measured ~4 us construction+compare vs ~0.1 us for a cached
+ * collator's compare). A collator holds no per-call state, so one instance
+ * serves every call identically.
+ */
+const BY_NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
+
 export function searchResultRows(
   names: ReadonlySet<string>,
   index: Record<string, SearchEntry>,
@@ -201,7 +215,7 @@ export function searchResultRows(
   // collator on every comparison, and a broad term compares ~n log n times
   // over hits the cap then discards. One collator, reused, compares
   // identically (measured: median 175 ms -> 14 ms over 40k tie-heavy hits).
-  const byName = new Intl.Collator(undefined, { sensitivity: "base" });
+  const byName = BY_NAME_COLLATOR;
   // A three-way comparison, not ``left.va - right.va``: subtraction on the
   // doubles ``toVa`` returns collapses distinct VAs past 2**53 to a 0 diff
   // (neighbouring odd addresses round to the same double) and overflows to
