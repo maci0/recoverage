@@ -347,6 +347,18 @@ for stale_stage in "${dest_dir}"/.rebrew-clone.*; do
   fi
 done
 
+# The old-tree asides the swap below leaves when a holder is SIGKILLed
+# between its two renames. Same ownership argument: this process holds
+# LOCK_DIR, so no live swap owns an aside; the only `.rebrew-old.*`
+# siblings are a dead holder's, and deleting one cannot free a tree a
+# live run is about to rename into place. `.rebrew-old.` never matches
+# a stage or a lock path, which carry the `.rebrew-clone.` prefix.
+for stale_aside in "${dest_dir}"/.rebrew-old.*; do
+  if [ -e "${stale_aside}" ] || [ -L "${stale_aside}" ]; then
+    rm -rf -- "${stale_aside}"
+  fi
+done
+
 # A destination already holding the pinned commit is left as it is.  Every
 # installing CI job restores it from a cache keyed on this file, and re-running
 # `make clone-rebrew` finds the tree the previous run fetched: re-cloning is a
@@ -400,9 +412,36 @@ for attempt in 1 2 3; do
       echo "rebrew ${REBREW_REF} resolves to ${got_sha}, expected ${REBREW_SHA}" >&2
       exit 1
     fi
-    rm -rf -- "${dest}"
-    mv -- "${stage}" "${dest}"
+    # Swap by rename, never `rm -rf dest` then `mv`: the rm takes seconds
+    # on a full checkout and deletes file by file, so a concurrent reader
+    # (`uv sync` against this checkout, another CI step) watches dest go
+    # torn -- present but missing files -- for that whole span, and
+    # reads a half-tree as the pin. Renaming dest aside is atomic (the
+    # old tree stays whole at the aside path), the stage rename puts the
+    # verified tree at dest in one step, and only then is the old tree
+    # deleted, off to the side where no reader looks. The aside name is
+    # this process's mktemp sibling, so no other run's aside or stage
+    # can collide with it, and the trap already removes STAGE_DIR if a
+    # signal lands between the two renames... it cannot remove the
+    # aside, so the sweep below owns it: a crash here leaves dest absent
+    # with the old tree at the aside path, which the next run's sweep
+    # deletes before re-cloning (dest absent is the refused state the
+    # caller fixes by re-running, never a torn tree read as the pin).
+    aside="$(mktemp -u "${dest_dir}/.rebrew-old.XXXXXX")"
+    if [ -e "${dest}" ] || [ -L "${dest}" ]; then
+      if ! mv -- "${dest}" "${aside}"; then
+        echo "refusing to replace ${dest}: could not rename the old tree aside to ${aside}; the stage is left at ${stage}" >&2
+        exit 1
+      fi
+    fi
+    if ! mv -- "${stage}" "${dest}"; then
+      echo "refusing to delete the old tree at ${aside}: could not rename the verified stage ${stage} into place at ${dest}" >&2
+      exit 1
+    fi
     STAGE_DIR=""
+    if [ -e "${aside}" ] || [ -L "${aside}" ]; then
+      rm -rf -- "${aside}"
+    fi
     exit 0
   fi
   rm -rf -- "${stage}"
