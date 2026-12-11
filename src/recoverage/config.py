@@ -194,6 +194,11 @@ KNOWN_VARS: Final[frozenset[str]] = frozenset(
     }
 )
 
+#: The known names as one sorted spelling for the refusal message, built
+#: once beside :data:`KNOWN_VARS`: ``check_unknown_vars`` re-sorted the set
+#: on every refused run, for text that never changes after import.
+_KNOWN_VARS_SPELLING: Final[str] = ", ".join(sorted(KNOWN_VARS))
+
 
 # Command-line defaults, the single definition the environment defaults and
 # the CLI --help strings share: each of those renders its default from the
@@ -275,6 +280,10 @@ DEFAULT_MAX_DB_AGE_HOURS: Final = 24
 
 _TRUE_VALUES: Final[frozenset[str]] = frozenset({"1", "true", "yes", "on"})
 _FALSE_VALUES: Final[frozenset[str]] = frozenset({"0", "false", "no", "off"})
+#: The boolean spellings as one sorted list for the refusal message, built
+#: once beside the tables it spells: ``_bool_var`` rebuilt it (a union plus
+#: a sort) on every refused value, for text that never changes after import.
+_BOOL_SPELLINGS: Final[str] = ", ".join(sorted(_TRUE_VALUES | _FALSE_VALUES))
 
 #: An integer setting is an ASCII decimal run with an optional sign, optional
 #: surrounding whitespace.  ``int()`` alone is not that test: it reads any
@@ -544,8 +553,7 @@ def _bool_var(name: str) -> bool:
         return True
     if lowered in _FALSE_VALUES:
         return False
-    allowed = ", ".join(sorted(_TRUE_VALUES | _FALSE_VALUES))
-    raise ConfigError(f"{name}: {raw!r} is not a boolean (use one of: {allowed})")
+    raise ConfigError(f"{name}: {raw!r} is not a boolean (use one of: {_BOOL_SPELLINGS})")
 
 
 def port() -> int:
@@ -894,15 +902,32 @@ def log_level() -> int:
         raise ConfigError(f"RECOVERAGE_LOG_LEVEL: {exc}") from None
 
 
+#: The last ``RECOVERAGE_SNAPSHOTS`` spelling and the path it resolved to,
+#: keyed like ``_paths._CACHED_OVERRIDE``: ``snapshot_override`` is read on
+#: the request path (``server`` asks it on every stats/data render, for the
+#: ``is not None`` portable check beside the payload), and ``Path`` +
+#: ``expanduser`` (~1-4 µs, more for a ``~`` spelling) answered the same
+#: string identically on every call.  One entry, replaced whole when the
+#: raw value differs: a changed variable re-derives exactly once, and a
+#: ``HOME`` retarget under the same spelling is not re-read per request --
+#: the same freeze ``_paths.coverage_source`` already takes on its resolve.
+#: A refused value is never filed, so the refusal still raises per call.
+_SNAPSHOT_OVERRIDE_CACHE: tuple[str, Path] | None = None
+
+
 def snapshot_override() -> Path | None:
     """Explicit portable snapshot directory; unset means live project metadata."""
+    global _SNAPSHOT_OVERRIDE_CACHE
     raw = _raw("RECOVERAGE_SNAPSHOTS")
     if raw is None:
         return None
     if not raw:
         raise ConfigError("RECOVERAGE_SNAPSHOTS: set but empty (unset it, or give it a path)")
+    cached = _SNAPSHOT_OVERRIDE_CACHE
+    if cached is not None and cached[0] == raw:
+        return cached[1]
     try:
-        return Path(raw).expanduser()
+        resolved = Path(raw).expanduser()
     except RuntimeError:
         # ``Path.expanduser`` raises RuntimeError when no home can be
         # determined (no HOME/USERPROFILE and no passwd entry).  A tilde
@@ -911,6 +936,13 @@ def snapshot_override() -> Path | None:
         raise ConfigError(
             f"RECOVERAGE_SNAPSHOTS: {raw!r} expands a home directory this host cannot determine"
         ) from None
+    # File only while the environ still spells the raw this entry resolved
+    # from: a peer flipping the variable between the read above and here
+    # leaves the next caller a miss on its own key rather than a poisoned
+    # hit under the old spelling.  This call still answers its own read.
+    if _raw("RECOVERAGE_SNAPSHOTS") == raw:
+        _SNAPSHOT_OVERRIDE_CACHE = (raw, resolved)
+    return resolved
 
 
 def check_snapshot_override() -> None:
@@ -947,7 +979,7 @@ def check_unknown_vars() -> None:
     if unknown:
         raise ConfigError(
             f"unknown configuration variable(s): {', '.join(unknown)} "
-            f"(known: {', '.join(sorted(KNOWN_VARS))})"
+            f"(known: {_KNOWN_VARS_SPELLING})"
         )
 
 
