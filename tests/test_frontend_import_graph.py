@@ -182,41 +182,97 @@ def _specifiers_in_code(source: str) -> list[str]:
     literal the scan walks past (including a real specifier's own quotes)
     is skipped whole, so ``@/api`` inside a string never counts and the
     real ``from "@/api"`` still does.  Template literals are walked whole
-    too -- ``${...}`` interpolation holding a dynamic import is the one
-    form this loses, and no source here spells one; the multiline
-    ``import {`` form the gate exists for carries no backticks.
+    too EXCEPT their ``${...}`` interpolations, which are code again: a
+    dynamic import spelled inside one counted as template text and a
+    wrong-way lazy import there passed this gate while reading checked.
+    The interpolation body is scanned as code (nested templates
+    included) up to its matching ``}``; the template text around it is
+    not.
     """
     found: list[str] = []
-    i = 0
     n = len(source)
-    while i < n:
-        ch = source[i]
-        if ch == "/" and source[i + 1 : i + 2] == "/":
-            end = source.find("\n", i)
-            i = n if end < 0 else end
-            continue
-        if ch == "/" and source[i + 1 : i + 2] == "*":
-            end = source.find("*/", i + 2)
-            i = n if end < 0 else end + 2
-            continue
-        if ch in "\"'`":
-            quote = ch
-            i += 1
-            while i < n:
-                if source[i] == "\\":
-                    i += 2
-                    continue
-                if source[i] == quote:
-                    i += 1
-                    break
+
+    def _scan_expr(i: int) -> int:
+        # Scan JS expression code starting at *i*; return the index just
+        # past the expression, or the ``}`` that closes an interpolation
+        # (left for the caller) at brace depth zero.  ``${`` inside a
+        # nested template re-enters here, so depth counts only braces
+        # this expression opened itself.
+        depth = 0
+        while i < n:
+            ch = source[i]
+            if ch == "/" and source[i + 1 : i + 2] == "/":
+                end = source.find("\n", i)
+                i = n if end < 0 else end
+                continue
+            if ch == "/" and source[i + 1 : i + 2] == "*":
+                end = source.find("*/", i + 2)
+                i = n if end < 0 else end + 2
+                continue
+            if ch in "\"'":
+                quote = ch
                 i += 1
-            continue
-        match = _IMPORT.match(source, i)
-        if match is not None:
-            found.append(match.group(1))
-            i = match.end()
-            continue
+                while i < n:
+                    if source[i] == "\\":
+                        i += 2
+                        continue
+                    if source[i] == quote:
+                        i += 1
+                        break
+                    i += 1
+                continue
+            if ch == "`":
+                i = _scan_template(i)
+                continue
+            if ch == "{":
+                depth += 1
+                i += 1
+                continue
+            if ch == "}":
+                if depth == 0:
+                    return i
+                depth -= 1
+                i += 1
+                continue
+            match = _IMPORT.match(source, i)
+            if match is not None:
+                found.append(match.group(1))
+                i = match.end()
+                continue
+            i += 1
+        return i
+
+    def _scan_template(i: int) -> int:
+        # Scan a template literal starting at its backtick; return the
+        # index just past the closing backtick.  Text is skipped; each
+        # ``${...}`` interpolation is scanned as expression code.
         i += 1
+        while i < n:
+            ch = source[i]
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "`":
+                return i + 1
+            if ch == "$" and source[i + 1 : i + 2] == "{":
+                i = _scan_expr(i + 2)
+                if i < n and source[i] == "}":
+                    i += 1
+                continue
+            i += 1
+        return i
+
+    # Top level is one expression scan with no enclosing brace: a ``}``
+    # at depth zero there is stray text the gate has no business
+    # stopping on, so advance past it and keep scanning.
+    i = 0
+    while i < n:
+        before = i
+        i = _scan_expr(i)
+        if i < n and source[i] == "}":
+            i += 1
+        if i <= before:  # pragma: no cover - _scan_expr always advances
+            i = before + 1
     return found
 
 
@@ -352,3 +408,25 @@ def test_an_unknown_dependency_is_refused_not_levelled() -> None:
     assert unknown.isdisjoint(_sources())
     assert _level("lib/does-not-exist") == _LEVELS["lib"]
     assert _find_cycles({"App": unknown}) == []
+
+
+def test_a_dynamic_import_inside_a_template_interpolation_is_an_edge() -> None:
+    tick = chr(96)
+    interp = (
+        f"const p = {tick}"
+        + chr(36)
+        + "{import("
+        + chr(34)
+        + "@/components/evil"
+        + chr(34)
+        + ")}"
+        + f"{tick};"
+    )
+    assert _in_app_imports(interp, "lib/foo") == {"components/evil"}
+    text = f"const p = {tick}import x from " + chr(34) + "@/components/evil" + chr(34) + f"{tick};"
+    assert _in_app_imports(text, "lib/foo") == set()
+    inner = (
+        tick + "x" + chr(36) + "{import(" + chr(34) + "@/components/evil" + chr(34) + ")}y" + tick
+    )
+    nested = tick + chr(36) + "{" + inner + "}" + tick
+    assert _in_app_imports(nested, "lib/foo") == {"components/evil"}

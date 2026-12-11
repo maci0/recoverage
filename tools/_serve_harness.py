@@ -136,16 +136,23 @@ def get(port: int, path: str) -> tuple[int, bytes]:
             conn = _probe_connection(port)
             conn.request("GET", path, headers={"Accept-Encoding": "identity"})
             resp = conn.getresponse()
+            status = resp.status
+            try:
+                body = resp.read()
+            except http.client.HTTPException:
+                _drop_probe_connection(port)
+                return status, b""
+            return status, body
         except ConnectionRefusedError, OSError, http.client.HTTPException:
+            # A failed probe must not leave its socket in the cache: a
+            # half-open connection kept there is retried by the next caller
+            # as if it were the live server's, and a down server reads as a
+            # stale failure instead of a fresh refusal.  Drop EVERY failed
+            # attempt's entry, not only the last one's predecessor.
             _drop_probe_connection(port)
             if attempt == 1:
                 return 0, b""
             continue
-        try:
-            return resp.status, resp.read()
-        except http.client.HTTPException:
-            _drop_probe_connection(port)
-            return resp.status, b""
     return 0, b""  # pragma: no cover - the loop returns on every path
 
 
@@ -449,6 +456,11 @@ def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
     try:
         yield port, proc
     finally:
+        # The probe cache is keyed by port alone: a later server bound to
+        # the same port would inherit this one's keep-alive connection and
+        # probe a dead socket as if it were the new server.  Drop it so
+        # each ``running_server`` session starts from a fresh connection.
+        _drop_probe_connection(port)
         log.close()
         try:
             proc.terminate()
