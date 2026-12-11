@@ -985,6 +985,46 @@ class TestIndexShellBuild:
             body, encoding, _etag = published[key]
             assert (body, encoding) == (expected_body, expected_encoding), key
 
+    def test_every_warmed_variant_equals_the_inline_form(self, monkeypatch: Any) -> None:
+        """Each warmed (key, encoding) body equals the inline build's own.
+
+        ``warm_index_cache`` files eight variants -- one per non-empty
+        subset of the supported encodings, plus identity -- by selecting
+        from the bodies its one build judged, while ``handle_index`` on a
+        cold miss selects from its own build's bodies; the two routes
+        must serve byte-identical bodies (and the ETag the inline route
+        derives) for every key, or the first client after a warm-up and
+        the first after a cold miss receive different shells under one
+        validator.  The oracle is the inline form itself: a fresh cold
+        build through the same seams, compared variant by variant.  The
+        destination is pre-filled with noise, so an unwritten or
+        misfiled key shows instead of comparing equal to itself.
+        """
+        import recoverage.ui as ui
+
+        payload = b"<html>shell</html>" * 64
+        monkeypatch.setattr(ui, "_build_index_payload", lambda: payload)
+        monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
+        monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {"<noise>": ui._Variant(b"x", "y", "z")})
+
+        ui.warm_index_cache()
+
+        expected_keys = {""}
+        for mask in range(1, 1 << len(ui._server.SUPPORTED_ENCODINGS)):
+            subset = [
+                name for i, name in enumerate(ui._server.SUPPORTED_ENCODINGS) if mask & (1 << i)
+            ]
+            expected_keys.add(", ".join(subset))
+        assert set(ui.CACHED_INDEX_COMPRESSED) - {"<noise>"} == expected_keys
+        assert payload == ui.CACHED_INDEX_PAYLOAD
+        bodies = ui._server.compress_static_bodies(payload)
+        for key in sorted(expected_keys):
+            variant = ui.CACHED_INDEX_COMPRESSED[key]
+            body, encoding = ui._server.select_static_variant(bodies, key, payload)
+            assert variant.body == body, (key, variant.encoding, encoding)
+            assert variant.encoding == encoding, key
+            assert variant.etag == ui._index_etag(payload, encoding), key
+
 
 class TestDataEntryPublication:
     """A /data entry must never be served half-built."""
@@ -1846,6 +1886,56 @@ class TestDisassemblyBandsAreOneThread:
                 "one worker thread filed both widths under a single handle",
             )
             assert rendered[index] == expected, (index, rendered[index])
+
+
+class TestDisassemblyAddressSpelling:
+    """The fast address arm must spell exactly what ``hex_addr`` spells.
+
+    ``_disassemble_slice`` carries a fast lane beside the one address
+    spelling: an in-range int address formats itself, anything outside
+    falls to ``hex_addr``.  Real capstone reports only uint64 addresses,
+    so every decode test stays inside the fast arm and a drift there --
+    a dropped ``8`` width, a sign leaking into the field -- passes while
+    rendering a different address than the search index, the hex dump
+    and the SPA spell for the same value.  The oracle is ``hex_addr``
+    itself, driven lane by lane through a fake handle reporting the
+    addresses a real one never does: both edges of the uint64 range and
+    the negative and over-wide arms the helper exists for.  The fake
+    handle needs no capstone, so neither arm is skipped where the extra
+    is absent.
+    """
+
+    def test_every_lane_spells_what_hex_addr_spells(self, monkeypatch: Any) -> None:
+        from collections import namedtuple
+
+        import recoverage.disasm as disasm
+
+        Insn = namedtuple("Insn", ["address", "mnemonic", "op_str"])
+        addresses = [0, 1, 0xFFF, 2**32 - 1, 2**32, 2**63, 2**64 - 1, 2**64, -1, -0x1000, 2**70]
+
+        class FakeHandle:
+            def disasm(self, _code: bytes, _va: int) -> list[Any]:
+                return [Insn(a, "nop", "") for a in addresses]
+
+        monkeypatch.setattr(disasm, "get_capstone_md", lambda bits=32: FakeHandle())
+        rendered = disasm._disassemble_slice(0x1000, 4, 0, b"\x90" * 4)
+        expected = "\n".join(f"{disasm.hex_addr(a)}  {'nop':8s} " for a in addresses)
+        assert rendered == expected
+
+    def test_a_sign_leaking_lane_fails_the_comparison(self) -> None:
+        """The oracle above is a real oracle, not a tautology.
+
+        Plant the drift it guards against -- the format spec spelling a
+        negative through ``:08x``, sign inside the field -- and require
+        the lane comparison to fail: ``0x-0000001`` is not the address
+        ``hex_addr`` spells, and if the plant compared equal the test
+        above would be comparing a spelling with itself.
+        """
+        import recoverage.disasm as disasm
+
+        planted = f"0x{-1:08x}"
+        assert planted == "0x-0000001"
+        assert planted != disasm.hex_addr(-1)
 
 
 class TestRefusalWriteIsBounded:
