@@ -1036,6 +1036,10 @@ class TestDataEntryPublication:
         readers = 8
         writers = 4
         stop = threading.Event()
+        # Observation counter: readers that only ever saw ``None`` checked
+        # nothing, so the verdict needs at least one reader to have held a
+        # published entry before ``stop`` closes the window.
+        observed_entry = threading.Event()
         errors: list[BaseException] = []
         errors_lock = threading.Lock()
 
@@ -1046,6 +1050,7 @@ class TestDataEntryPublication:
                         entry = api_mod._DATA_CACHE.get(key)
                         if entry is None:
                             continue
+                        observed_entry.set()
                         assert "raw" in entry, "entry published without raw"
                         for enc in list(entry.keys()):
                             assert entry[enc] is not None
@@ -1084,6 +1089,7 @@ class TestDataEntryPublication:
             thread.join(timeout=30)
             assert not thread.is_alive(), "a cache reader never finished"
         assert not errors, errors
+        assert observed_entry.is_set(), "no reader ever observed a published entry"
 
     def test_duplicate_insert_keeps_the_first_variant(self) -> None:
         import recoverage.api as api_mod
@@ -1328,20 +1334,52 @@ class TestTransportPublishIsAtomic:
 
         devserver.configure_transport(max_connections=7, client_timeout_seconds=300)
         stop = threading.Event()
+        # Work counters for the verdict: every reader must have entered its
+        # loop and at least one must have observed the switched pair while
+        # the writer ran. Without them the test passed vacuously when the
+        # writer finished (or a reader died) before any reader sampled a
+        # pair: ``torn`` stayed empty because nothing was ever observed.
+        all_readers_started = threading.Event()
+        saw_switched_pair = threading.Event()
+        started = 0
+        started_lock = threading.Lock()
         torn: list[tuple[int, int]] = []
         torn_lock = threading.Lock()
+        thread_errors: list[BaseException] = []
 
         def reader() -> None:
-            while not stop.is_set():
-                pair = devserver._transport()
-                if pair not in [(7, 300), (128, 120)]:
-                    with torn_lock:
-                        torn.append(pair)
+            nonlocal started
+            try:
+                with started_lock:
+                    started += 1
+                    if started == 4:
+                        all_readers_started.set()
+                while not stop.is_set():
+                    pair = devserver._transport()
+                    if pair == (128, 120):
+                        saw_switched_pair.set()
+                    if pair not in [(7, 300), (128, 120)]:
+                        with torn_lock:
+                            torn.append(pair)
+            except BaseException as exc:  # surfaced below, not lost in the thread
+                with torn_lock:
+                    thread_errors.append(exc)
 
         def writer() -> None:
-            for _ in range(4):
+            try:
+                # Hold the switched pair until a reader has actually
+                # observed it, so overlap is a fact rather than a schedule
+                # the GIL happened to grant.
+                assert all_readers_started.wait(timeout=30), "a reader never started"
                 devserver.configure_transport(max_connections=128, client_timeout_seconds=120)
+                assert saw_switched_pair.wait(timeout=30), "no reader observed the switched pair"
                 devserver.configure_transport(max_connections=7, client_timeout_seconds=300)
+                for _ in range(3):
+                    devserver.configure_transport(max_connections=128, client_timeout_seconds=120)
+                    devserver.configure_transport(max_connections=7, client_timeout_seconds=300)
+            except BaseException as exc:  # surfaced below, not lost in the thread
+                with torn_lock:
+                    thread_errors.append(exc)
 
         readers = [threading.Thread(target=reader, daemon=True) for _ in range(4)]
         try:
@@ -1350,9 +1388,14 @@ class TestTransportPublishIsAtomic:
             writer_thread = threading.Thread(target=writer)
             writer_thread.start()
             writer_thread.join(timeout=30)
+            assert not writer_thread.is_alive(), "transport writer never finished"
             stop.set()
             for thread in readers:
                 thread.join(timeout=30)
+                assert not thread.is_alive(), "a transport reader never finished"
+            assert not thread_errors, thread_errors[:3]
+            assert started == 4, started
+            assert saw_switched_pair.is_set(), "readers never observed the switched pair"
             assert not torn, f"torn transport pairs observed: {torn[:3]}"
             assert devserver._transport() == (7, 300)
             assert devserver._QuietTimeoutRequestHandler.timeout == 300
