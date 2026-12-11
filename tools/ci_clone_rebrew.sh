@@ -59,11 +59,43 @@ cleanup() {
   if [ -n "${STAGE_DIR}" ]; then
     rm -rf -- "${STAGE_DIR}"
   fi
-  if [ -n "${STEAL_LOCK_DIR}" ] && [ "$(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || true)" = "$$" ]; then
-    rm -rf -- "${STEAL_LOCK_DIR}"
+  # Release by atomic rename-aside, never by verify-then-rm at the lock path:
+  # a pid check followed by `rm -rf LOCK_DIR` is two actions, and the second
+  # lands wherever the path points when it runs. A stealer can claim this
+  # (dead-seeming) lock, drop it, and reacquire a live one at the same path
+  # between the check and the rm, so the delayed rm deletes the LIVE lock
+  # and a third run enters the clone alongside its holder. Renaming aside
+  # is atomic: exactly one side -- this release or a stealer -- moves the
+  # directory this process created, and the pid re-read inside the claimed
+  # copy then decides. A mismatch means the path was already replaced:
+  # put the claim back only while the path is still absent (mv onto a
+  # recreated path would nest, not restore) and otherwise drop only the
+  # copy moved here, never the live holder's directory. The steal mutex
+  # gets the same release: its holder releases without the mutex, so the
+  # identical window applied one level down.
+  if [ -n "${STEAL_LOCK_DIR}" ]; then
+    release_claim="${STEAL_LOCK_DIR}.release.$$"
+    if mv -- "${STEAL_LOCK_DIR}" "${release_claim}" 2>/dev/null; then
+      if [ "$(cat -- "${release_claim}/pid" 2>/dev/null || true)" = "$$" ]; then
+        rm -rf -- "${release_claim}"
+      elif [ ! -e "${STEAL_LOCK_DIR}" ]; then
+        mv -- "${release_claim}" "${STEAL_LOCK_DIR}" 2>/dev/null || rm -rf -- "${release_claim}"
+      else
+        rm -rf -- "${release_claim}"
+      fi
+    fi
   fi
-  if [ -n "${LOCK_DIR}" ] && [ "$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)" = "$$" ]; then
-    rm -rf -- "${LOCK_DIR}"
+  if [ -n "${LOCK_DIR}" ]; then
+    release_claim="${LOCK_DIR}.release.$$"
+    if mv -- "${LOCK_DIR}" "${release_claim}" 2>/dev/null; then
+      if [ "$(cat -- "${release_claim}/pid" 2>/dev/null || true)" = "$$" ]; then
+        rm -rf -- "${release_claim}"
+      elif [ ! -e "${LOCK_DIR}" ]; then
+        mv -- "${release_claim}" "${LOCK_DIR}" 2>/dev/null || rm -rf -- "${release_claim}"
+      else
+        rm -rf -- "${release_claim}"
+      fi
+    fi
   fi
 }
 trap cleanup EXIT
@@ -132,9 +164,12 @@ STEAL_LOCK_DIR="${LOCK_DIR}.steal"
 # same rename-aside claim, and a mutex with no pid yet is a live acquirer
 # mid-flight, never stolen. A killed mutex holder therefore cannot wedge
 # every later run. The trap release of LOCK_DIR does not take the mutex:
-# it removes the lock only while its pid file still names this process, and
-# a stealer holding the mutex re-reads the claimed pid before deleting, so
-# a release racing a steal removes only the still-owned directory.
+# it claims the lock by rename-aside and removes it only while the claimed
+# copy's pid file still names this process, and a stealer holding the
+# mutex re-reads the claimed pid before deleting, so a release racing a
+# steal removes only the still-owned directory. A pid check at the path
+# followed by rm would not: the rm lands on whatever a successor recreated
+# at that path between the two actions.
 while :; do
   # Take the steal mutex (stealing it from a dead holder the same way).
   while ! mkdir -- "${STEAL_LOCK_DIR}" 2>/dev/null; do
