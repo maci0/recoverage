@@ -3130,7 +3130,7 @@ def _grid_page(
         except ValueError:
             return 1
         pos = _block_position(merged_cells, idx)
-        if pos is not None:
+        if pos is not None and page_cells > 0:
             return max(1, min(page_count, pos // page_cells + 1))
     return 1
 
