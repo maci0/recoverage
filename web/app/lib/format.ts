@@ -124,8 +124,17 @@ export function percent1(percentage: number): string {
       maximumFractionDigits: PERCENT_DECIMALS,
     });
   }
+  // Scale before flooring overflows a finite double near the top of the
+  // range (1e308 * 10 is Infinity), and flooring that renders the locale's
+  // infinity glyph for a figure that arrived finite. The Python half
+  // saturates the same overflow to its largest finite answer
+  // (`floor_pct`'s 10**6); mirror that ceiling here so both surfaces
+  // answer a finite figure, never ∞.
   const floored = Math.floor(percentage * PERCENT_SCALE + PERCENT_SLACK) / PERCENT_SCALE;
-  return PERCENT1_FORMAT.format(floored);
+  if (Number.isFinite(floored)) {
+    return PERCENT1_FORMAT.format(floored);
+  }
+  return PERCENT1_FORMAT.format(floored > 0 ? 10 ** 6 : 0);
 }
 
 /** A percentage carrying its own sign, as one directional run.
@@ -163,7 +172,14 @@ export function percentLabel(percentage: number): string {
     );
   }
   const floored = Math.floor(percentage * PERCENT_SCALE + PERCENT_SLACK) / PERCENT_SCALE;
-  return isolate(PERCENT_LABEL_FORMAT.format(floored / 100));
+  // Same scaling overflow as percent1: a finite 1e308 floors to Infinity
+  // once multiplied, and the percent formatter then spells ∞. Saturate at
+  // the Python half's ceiling (10**6) instead.
+  let finiteFloored = floored;
+  if (!Number.isFinite(finiteFloored)) {
+    finiteFloored = floored > 0 ? 10 ** 6 : 0;
+  }
+  return isolate(PERCENT_LABEL_FORMAT.format(finiteFloored / 100));
 }
 
 /** A count, grouped the way the reader's locale groups digits.

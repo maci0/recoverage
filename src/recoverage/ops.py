@@ -360,6 +360,13 @@ def _decode(value: Any, hint: Any, where: str) -> Any:
     if hint is int:
         if type(value) is not int:
             raise _invalid(f"{where} must be an integer")
+        # The one int field is RetainedFile.size, a byte count: a negative
+        # length is not a small file, it is a corrupt manifest, and a value
+        # past every file an object store holds (2**63) cannot be the size
+        # of the bytes the digest names either. Both reach rebrew staging
+        # verbatim today; refuse them at the wire instead.
+        if not 0 <= value < 2**63:
+            raise _invalid(f"{where} must be a non-negative integer")
         return value
     if hint == list[RetainedFile]:
         if type(value) is not list:
@@ -537,6 +544,12 @@ def _verified_ranges(trusted: Any) -> list[tuple[int, int]]:
         # raise a bare ``TypeError`` instead of the documented refusal.
         if type(va) is not int or type(size) is not int:
             raise _invalid(f"verification record for {record.source!r} names a non-integer extent")
+        # A non-positive size is an inverted or empty extent [va, va+size):
+        # merging it yields a range whose end precedes its start, which the
+        # byte walk then reads as covering nothing while the binding that
+        # admitted it passed. Refuse it beside the non-integer arm.
+        if size <= 0:
+            raise _invalid(f"verification record for {record.source!r} names a non-positive extent")
         extents.append((va, va + size))
     extents.sort()
     ranges: list[list[int]] = []

@@ -8438,3 +8438,81 @@ class TestOpsConcurrentSnapshotReads:
 
         assert failures == []
         assert peak == 1
+
+
+class TestNumericInputBoundaries:
+    """Negative/overflowing numbers on the ops wire and the SPA percent path.
+
+    Each case names the concrete input that produced a wrong figure before
+    the fix: a negative retained-file size accepted verbatim, a non-positive
+    verification extent merged into an inverted range, and a finite 1e308
+    percent whose scaling overflowed to infinity in the browser.
+    """
+
+    def test_a_negative_retained_file_size_is_refused(self) -> None:
+        from recoverage import ops
+
+        for bad in (-1, -(2**63), 2**63):
+            with pytest.raises(ops.InvalidRequestError, match="size"):
+                ops.parse_request(
+                    ops.RetainedFile,
+                    {"path": "a.c", "digest": "d", "size": bad, "key": "k", "url": ""},
+                    "files[0]",
+                )
+        assert (
+            ops.parse_request(
+                ops.RetainedFile,
+                {"path": "a.c", "digest": "d", "size": 0, "key": "k", "url": ""},
+                "files[0]",
+            ).size
+            == 0
+        )
+
+    def test_a_non_positive_verification_extent_is_refused(self) -> None:
+        from rebrew.workspace.status import TrustedCoverage, TrustedVerification
+
+        from recoverage import ops
+
+        section = SimpleNamespace(
+            va=0x1000,
+            cells=(SimpleNamespace(start=0, end=16, state="exact"),),
+        )
+        for bad in (-4, 0):
+            trusted = TrustedCoverage((TrustedVerification("src/a.c", 0x1000, bad, "EXACT", 4),))
+            with pytest.raises(ops.InvalidRequestError, match="extent"):
+                ops._verified_section_bytes(section, trusted)
+
+    def test_the_spa_percent_saturates_instead_of_spelling_infinity(self) -> None:
+        """1e308 * 10 is Infinity: flooring the scaled figure rendered the
+        infinity glyph for a finite input. Run the shipped helpers under
+        bun (skipped without it, as the existing similarity harness is)."""
+        import shutil
+        import subprocess
+        import tempfile
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        fmt = (
+            Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
+        ).resolve()
+        driver = (
+            "import { percent1, percentLabel } from " + json.dumps(fmt.as_uri()) + ";\n"
+            "const cases = [[1e308, '1,000,000.0'], [-1e308, '0.0'], [99.99, '99.9']];\n"
+            "for (const [v, want] of cases) {\n"
+            "  const got = percent1(v).replace(/[\\u2068\\u2069]/g, '');\n"
+            "  if (got !== want) { console.error('FAIL', String(v), got, want);\n"
+            "    process.exit(1); }\n"
+            "}\n"
+            "const label = percentLabel(1e308).replace(/[\\u2068\\u2069]/g, '');\n"
+            "if (label.includes('\\u221e') || label.includes('Infinity')) {\n"
+            "  console.error('FAIL label', label); process.exit(1); }\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "pct.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+            )
+        assert proc.returncode == 0, f"percent harness failed: {proc.stdout} {proc.stderr}"
