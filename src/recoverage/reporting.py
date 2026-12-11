@@ -18,6 +18,8 @@ import json
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
+from math import isfinite
 from typing import Any
 lazy import csv
 lazy import io
@@ -368,17 +370,13 @@ def _coverage_meets(covered: int, total: int, min_coverage: float) -> bool:
         return False
     # A non-finite threshold meets nothing: NaN comparisons raise
     # InvalidOperation in Decimal, and inf would compare as a real number.
-    import math
-
-    if not math.isfinite(min_coverage):
+    if not isfinite(min_coverage):
         return False
-    # Exact rational comparison: min_coverage is a percentage (float from CLI/ops).
-    # Use Decimal(repr(min_coverage)) to recover the intended decimal text;
-    # covered/total are ints, so Decimal keeps the cross-multiplication exact.
-    from decimal import Decimal
-
-    threshold = Decimal(repr(min_coverage))
-    return Decimal(covered) * 100 >= threshold * Decimal(total)
+    # covered/total*100 >= min_coverage, cross-multiplied in exact integers
+    # against the threshold read as the decimal its repr spells (see above):
+    # ``numerator / denominator`` is the exact value of that decimal.
+    threshold = Decimal(repr(min_coverage)).as_integer_ratio()
+    return covered * 100 * threshold[1] >= threshold[0] * total
 
 
 def section_verdict(
