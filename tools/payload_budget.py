@@ -15,7 +15,7 @@ decides a pass.
 
 Run it from the repository root through the locked interpreter:
 
-    uv run --locked --extra dev python tools/payload_budget.py
+    uv run --frozen --extra dev python tools/payload_budget.py
 """
 
 from __future__ import annotations

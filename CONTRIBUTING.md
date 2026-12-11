@@ -5,7 +5,7 @@ edit-test loop, and the one command that reproduces CI before you push.
 
 ## Bootstrap (clean clone)
 
-Needs [uv](https://docs.astral.sh/uv/) 0.13.6 or newer (`UV_VERSION` in the
+Needs [uv](https://docs.astral.sh/uv/) 0.13.10 or newer (`UV_VERSION` in the
 `Makefile`, the version CI installs). The interpreter is
 pinned in `.python-version` (3.15.2); uv downloads it if necessary.
 
@@ -22,7 +22,7 @@ appear locally on a run CI would pass):
 ```powershell
 $env:PYTHONHASHSEED = "0"
 uv sync --locked --extra dev
-uv run --locked --extra dev python -m pytest tests/ --ignore=tests/test_playwright.py
+uv run --frozen --extra dev python -m pytest tests/ --ignore=tests/test_playwright.py
 ```
 
 For explicit upstream development, `make clone-rebrew` uses the guarded
@@ -38,7 +38,7 @@ Use `--no-sync` for that development session. A normal `uv sync` or `uv run`
 restores the public hash-pinned wheel. No path override is committed.
 
 Web lint additionally needs [bun](https://bun.sh) (`packageManager` pins
-1.4.4) and a JDK on `PATH`, since `vnu-jar` validates the HTML and CSS
+1.4.5) and a JDK on `PATH`, since `vnu-jar` validates the HTML and CSS
 under `java`. CI tests Temurin 27.0.1. `make web-lint` names whichever is missing.
 
 `make shell-lint` and `make yaml-lint` need `shellcheck` and `yamllint` on
@@ -76,15 +76,19 @@ artifact from a tree with no git.
 Run tools through `uv run` (which the Makefile does) rather than a globally
 installed copy: the suite's assertions and the ruff rules are pinned in
 `uv.lock`, and an older global ruff formats and lints differently. That is why
-the Makefile calls `uv run --locked --extra dev python -m pytest` /
+the Makefile calls `uv run --frozen --extra dev python -m pytest` /
 `... -m ruff` instead of `uv run pytest` / `uv run ruff`: the module form runs
 the locked interpreter, and `--extra dev` is what installs pytest and ruff
 when a target is the first command you run on a clean clone, so `make test-one`
 works without `make setup` ahead of it.
 
-`--locked`, not `--frozen`: both refuse to rewrite `uv.lock`, but `--frozen`
-installs the committed lock even when `pyproject.toml` no longer matches it, so
-editing a dependency without running `uv lock` would test the old tree and pass.
+`--locked` on the sync (`make setup`), `--frozen` on every `uv run`: both refuse
+to rewrite `uv.lock`, but only the sync re-checks that the lock matches
+`pyproject.toml`, so editing a dependency without running `uv lock` fails at
+`make setup` / `make all` instead of silently testing the old tree. A `--locked`
+`uv run` would re-check on every call and revalidate the release-URL artifacts
+(rebrew, python-flirt), whose downloads GitHub's release storage answers 501
+unreliably; `make all` runs the locked sync first, so a stale lock still fails.
 After changing a dependency, run `uv lock` (and bump `REBREW_REF`/`REBREW_SHA`
 in `tools/ci_clone_rebrew.sh` if rebrew moved) before the next `make`.
 
@@ -124,7 +128,7 @@ start the server on the port the tests ask for (or point `BASE_URL` at the one
 you started):
 
 ```bash
-uv run --locked --extra dev recoverage serve --port 8787 --no-open   # in another shell
+uv run --frozen --extra dev recoverage serve --port 8787 --no-open   # in another shell
 make test-browser
 ```
 
@@ -141,7 +145,7 @@ dev:web`) serves `web/index.html` on `127.0.0.1:5173` and proxies
 `recoverage serve` in another shell for the API half:
 
 ```bash
-uv run --locked --extra dev recoverage serve --no-open   # 127.0.0.1:8001, the proxy's default
+uv run --frozen --extra dev recoverage serve --no-open   # 127.0.0.1:8001, the proxy's default
 make web-dev                        # http://127.0.0.1:5173
 ```
 
@@ -178,7 +182,7 @@ Each target is the command CI runs:
 | `make smoke` | smoke | `python tools/smoke.py` |
 | `make smoke-fail` | smoke | `python tools/smoke.py --expect-failure` |
 | `make browser-sbom` | sbom | `python tools/bundled_js_inventory.py` |
-| `make python-sbom` | sbom | `uv export --locked --all-extras --hashes`, then the rebrew tag and commit read from `tools/ci_clone_rebrew.sh` |
+| `make python-sbom` | sbom | `uv export --frozen --all-extras --hashes`, then the rebrew tag and commit read from `tools/ci_clone_rebrew.sh` |
 | `make license-inventory` | lint | `python tools/license_inventory.py` |
 
 The `sbom` job is the only one that reads a lockfile without installing from
@@ -254,8 +258,8 @@ change the dependency used by `uv sync`.
 
 The inventory targets `make python-sbom`, `make browser-sbom` (and `-spdx`),
 and `make vendor-manifest` need no synced environment. Their stdlib-only tools
-run through `uv run --no-project`; `python-sbom` validates and exports the lock
-with `uv export --locked`. `make web-lint` also imports the application and
+run through `uv run --no-project`; `python-sbom` reads and exports the lock
+with `uv export --frozen`. `make web-lint` also imports the application and
 therefore uses the normal public dependency environment.
 
 Conventions, the project layout, architecture, and the design rules are in

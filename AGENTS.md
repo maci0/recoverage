@@ -196,32 +196,34 @@ make build                  # wheel + sdist into dist/, reproducibly
 uv sync --locked --extra dev --extra playwright   # browser tests: playwright, pytest-playwright
 
 # Checks. Every recipe runs the tool as a module of the locked interpreter
-# with the dev extra synced (`uv run --locked --extra dev python -m <tool>`),
+# with the dev extra synced (`uv run --frozen --extra dev python -m <tool>`),
 # never the bare name: without the extra, `uv run` installs the runtime
 # packages only and `python -m pytest` dies with "No module named pytest",
-# while a bare `uv run ruff` falls back to whatever is on PATH. `--locked`,
-# not `--frozen`: both refuse to rewrite uv.lock, but `--frozen` installs the
-# committed lock even when pyproject.toml no longer matches it, so a dependency
-# edit that skipped `uv lock` would test a tree the manifest does not
-# describe. `tests/test_supply_chain.py` pins the flag in the Makefile and in
-# every ci.yml job. `uv export --locked` validates the same public dependency.
-make test                   # uv run --locked --extra dev python -m pytest tests/ -v --ignore=tests/test_playwright.py
+# while a bare `uv run ruff` falls back to whatever is on PATH. `--locked` on
+# the sync, `--frozen` on every run: only the sync re-checks that uv.lock
+# matches pyproject.toml, so a dependency edit that skipped `uv lock` fails
+# at `make setup` / `make all`; a `--locked` run would re-check on every call
+# and revalidate the release-URL artifacts, whose downloads GitHub's release
+# storage answers 501 unreliably. `tests/test_supply_chain.py` pins the flags
+# in the Makefile and in every ci.yml job. `uv export --frozen` reads the same
+# committed lock.
+make test                   # uv run --frozen --extra dev python -m pytest tests/ -v --ignore=tests/test_playwright.py
 make test-one T=tests/test_api.py  # one file or pytest node id (FLAGS="-k name" narrows it)
 make fuzz                  # the seeded fuzz campaigns (SEED=, ITERATIONS= widen one)
 make test-browser          # uv sync --locked --extra dev --extra playwright, the
                             #   chromium install, then pytest tests/test_playwright.py
 make check-bundle-clean    # rebuild web/ and fail if a tracked asset changed
-make lint                   # uv run --locked --extra dev python -m ruff check src/ tests/ tools/
-make type-check             # uv run --locked --extra dev ty check (src/ + tools/ + the annotated test modules, strict)
-make format-check           # uv run --locked --extra dev python -m ruff format --check src/ tests/ tools/
-make format                 # uv run --locked --extra dev python -m ruff format (writes)
+make lint                   # uv run --frozen --extra dev python -m ruff check src/ tests/ tools/
+make type-check             # uv run --frozen --extra dev ty check (src/ + tools/ + the annotated test modules, strict)
+make format-check           # uv run --frozen --extra dev python -m ruff format --check src/ tests/ tools/
+make format                 # uv run --frozen --extra dev python -m ruff format (writes)
 make shell-lint             # shellcheck -x tools/*.sh .github/actions/*/*.sh (needs shellcheck on PATH)
 make yaml-lint              # yamllint -c .yamllint.yaml .github/ (needs yamllint on PATH)
 make web-build              # bun install --frozen-lockfile && bun run build:web (the dashboard bundle)
 make web-dev                # bun install --frozen-lockfile && bun run dev:web (the frontend edit loop)
 make web-lint               # bun install --frozen-lockfile && bun run lint
 make typecheck-web          # bun install --frozen-lockfile && bun run typecheck:web (tsc --noEmit)
-make smoke                  # uv run --locked --extra dev python tools/smoke.py
+make smoke                  # uv run --frozen --extra dev python tools/smoke.py
 make payload-budget         # the inlined shell's size at each static encoding, which the
                             #   payload budget in docs/DESIGN.md quotes
 make smoke-fail             # same, against a deliberately corrupt db: must degrade, not lie
@@ -269,7 +271,7 @@ uv run recoverage check --min-coverage 60  # CI gate
 
 # Browser tests
 uv sync --locked --extra dev --extra playwright && uv run playwright install chromium
-uv run --locked --extra dev python -m pytest tests/test_playwright.py
+uv run --frozen --extra dev python -m pytest tests/test_playwright.py
 ```
 
 Normal syncs install the public hash-pinned Rebrew release archive from
