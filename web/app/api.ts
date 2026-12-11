@@ -565,7 +565,7 @@ export async function postRegen(key: RegenKey): Promise<RegenResult> {
     // request id is what turns any of them into a line in the server log.
     return {
       ok: false,
-      inProgress: res.status === 202,
+      inProgress: res.status === 202 && payload.in_progress === true,
       reason: describeRefusal(res, payload),
     };
   }

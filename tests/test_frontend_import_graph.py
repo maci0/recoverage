@@ -317,6 +317,16 @@ def test_every_module_declares_its_level() -> None:
         m for m in _sources() if m not in _LEVELS and m.split("/", 1)[0] not in _LEVELS
     )
     assert not unplaced, f"unplaced: {unplaced}"
+    # The converse: a named module/entry with no source is a case this gate
+    # never ran (its parametrize case vanishes with the file), so deleting
+    # ``main``/``App``/``highlight-entry`` passed while reading as checked.
+    # A level is covered by its own source or, for a directory level, by
+    # any source beneath it.
+    _src = _sources()
+    missing = sorted(
+        k for k in _LEVELS if k not in _src and not any(s.startswith(k + "/") for s in _src)
+    )
+    assert not missing, f"levelled modules with no source: {missing}"
 
 
 def test_every_imported_module_exists() -> None:

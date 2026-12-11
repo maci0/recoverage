@@ -212,7 +212,9 @@ class TestSmokeHealthVerdict:
         assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b"")
         assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b"not json")
         assert not _full_probe_ok("/api/targets/FAKEDLL/data", 200, b"[1, 2]")
-        assert _full_probe_ok("/api/targets/FAKEDLL/data", 200, b'{"target": "FAKEDLL"}')
+        assert _full_probe_ok(
+            "/api/targets/FAKEDLL/data", 200, b'{"target": "FAKEDLL", "sections": {".text": {}}}'
+        )
         assert not _full_probe_ok("/api/health", 200, b'{"status": "degraded"}')
         assert _full_probe_ok("/api/health", 200, b'{"status": "healthy"}')
         assert not _full_probe_ok("/", 200, b"")
