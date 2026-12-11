@@ -125,6 +125,17 @@ class TestDeclaredCountsAreReconciled:
         assert _run(path).returncode == 2
         assert _run(path, "--markdown").returncode == 2
 
+    def test_a_directory_at_the_report_path_is_refused_not_a_crash(self, tmp_path: Path) -> None:
+        # A directory where the report should be: ``is_file`` refuses it
+        # before the parse, so main exits 2 (refused) rather than letting
+        # IsADirectoryError escape past the verdict as a traceback.
+        report_dir = tmp_path / "pytest.xml"
+        report_dir.mkdir()
+        result = _run(report_dir)
+        assert result.returncode == 2, result.stdout + result.stderr
+        assert "no report" in result.stdout
+        assert "Traceback" not in result.stderr
+
     def test_missing_report_exit_propagates_through_make_recipe(self) -> None:
         # The `make test` recipe must not mask a summarizer refusal (exit 2)
         # behind a passing pytest exit (0): the recipe captures both.

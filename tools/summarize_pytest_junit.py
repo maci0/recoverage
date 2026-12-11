@@ -144,6 +144,13 @@ def _refusal(path: Path, why: str) -> list[str]:
 
 
 def summarize(path: Path, *, markdown: bool = False) -> list[str]:
+    """Rendered lines only; a refusal still renders its line here.
+
+    Callers that decide on the outcome must use :func:`_summarize` (or
+    ``main``, which exits 2 on a refusal): this spelling drops the refused
+    flag, so reading its lines' length or text as a verdict would pass a
+    refused report as a clean suite time.
+    """
     lines, _refused = _summarize(path, markdown=markdown)
     return lines
 
@@ -153,6 +160,11 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     lines merely describe, so ``main`` never has to guess it back from
     substrings of test names or skip reasons."""
     if not path.is_file():
+        # A missing report decides nothing. A directory (or any non-file)
+        # at this path is the same refusal, never an empty parse below:
+        # ``ET.parse`` on a directory raises IsADirectoryError, not the
+        # ParseError caught next, and escaping main would crash instead
+        # of refusing.
         return [
             (f"pytest junit: no report at {path} (run cancelled or failed before tests wrote one)")
         ], True
@@ -162,6 +174,11 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
         # for a stdlib-only summarizer CI also runs bare.
         root = ET.parse(path).getroot()  # noqa: S314
     except ET.ParseError as exc:
+        return [f"pytest junit: {path} unreadable ({exc}); no summary"], True
+    except OSError as exc:
+        # Unreadable between the is_file check and the parse (a race, a
+        # permission): the same refusal, never a traceback past main's
+        # exit-2 verdict.
         return [f"pytest junit: {path} unreadable ({exc}); no summary"], True
     suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
     if not suites:

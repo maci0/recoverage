@@ -180,14 +180,16 @@ def _finite_duration(duration_ms: float) -> float | None:
 def _quantile(samples: deque[float], fraction: float) -> float:
     """Quantile of an unsorted window without sorting it.
 
-    A non-finite *fraction* decides nothing: it returns ``0.0`` (no sample)
-    but warns first, so a broken caller can never silently read as the
-    fastest window in a latency verdict.  The snapshot path never passes
-    one (:data:`P50`/:data:`P95` are the only fractions), so this arm is
+    An empty window or a non-finite *fraction* decides nothing: it returns
+    ``0.0`` (no sample) but warns first, so a broken caller can never
+    silently read as the fastest window in a latency verdict -- the warning
+    is the refusal, and the number under it is never a verdict.  The
+    snapshot path never passes either (:data:`P50`/:data:`P95` over a
+    non-empty recent window are the only calls), so these arms are
     reachable only from a direct caller.
     """
     if not samples:
-        _log.warning("quantile of an empty window; returning 0.0 (no sample)")
+        _log.warning("quantile of an empty window decides nothing; returning 0.0 (no sample)")
         return 0.0
     # ``math.isfinite`` raises on a non-number or an int past the float
     # range rather than answering False, so the guard reads the fraction as
@@ -203,7 +205,10 @@ def _quantile(samples: deque[float], fraction: float) -> float:
     except OverflowError, TypeError, ValueError:
         fraction_value = math.nan
     if not math.isfinite(fraction_value):
-        _log.warning("non-finite quantile fraction %r; returning 0.0 (no sample)", fraction)
+        _log.warning(
+            "non-finite quantile fraction %r decides nothing; returning 0.0 (no sample)",
+            fraction,
+        )
         return 0.0
     fraction = fraction_value
     share = min(max(fraction, 0.0), 1.0)
@@ -232,7 +237,9 @@ def _quantiles(samples: deque[float]) -> tuple[float, float]:
     :data:`P50`/:data:`P95` are the only fractions ever passed.
     """
     if not samples:
-        _log.warning("quantiles of an empty window; returning (0.0, 0.0) (no sample)")
+        _log.warning(
+            "quantiles of an empty window decide nothing; returning (0.0, 0.0) (no sample)"
+        )
         return (0.0, 0.0)
     ordered = sorted(samples)
     last = len(ordered) - 1
@@ -923,11 +930,15 @@ class ConnectionStats:
         """Take a slot if the map of connections has room; answer whether it did.
 
         *limit* is passed rather than read from a module constant so the cap
-        and the gauge cannot be configured apart.
+        and the gauge cannot be configured apart.  The 0 the snapshot spells
+        for "no cap configured" is not an admission cap: reaching it here
+        refuses rather than admitting without bound, and the refusal below
+        (counted, windowed) is what ``/api/health`` can see, so an
+        unconfigured transport degrades visibly instead of reading unlimited.
         """
         limit = _valid_limit(limit)
         with self._lock:
-            if self._open >= limit:
+            if limit == 0 or self._open >= limit:
                 self._refused += 1
                 self._last_refused = clock.monotonic()
                 return False
