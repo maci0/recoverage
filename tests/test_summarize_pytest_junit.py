@@ -1,0 +1,119 @@
+"""The JUnit summarizer reconciles declared counts with result elements."""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+_ROOT = Path(__file__).resolve().parent.parent
+_TOOL = _ROOT / "tools" / "summarize_pytest_junit.py"
+
+
+def _load() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("summarize_pytest_junit", _TOOL)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _write(tmp_path: Path, body: str) -> Path:
+    path = tmp_path / "pytest.xml"
+    path.write_text(body, encoding="utf-8")
+    return path
+
+
+def _run(path: Path, *extra: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, str(_TOOL), *extra, str(path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+class TestDeclaredCountsAreReconciled:
+    def test_declared_skips_must_match_skipped_elements(self, tmp_path: Path) -> None:
+        path = _write(
+            tmp_path,
+            '<testsuite tests="2" failures="0" errors="0" skipped="5" time="1.0">'
+            '<testcase classname="a" name="t1" time="0.5"/>'
+            '<testcase classname="a" name="t2" time="0.5">'
+            '<skipped message="why"/></testcase></testsuite>',
+        )
+        result = _run(path)
+        assert result.returncode == 2
+        assert "refused" in result.stdout
+        assert "skipped=5" in result.stdout
+
+    def test_declared_failures_must_match_failure_elements(self, tmp_path: Path) -> None:
+        path = _write(
+            tmp_path,
+            '<testsuite tests="1" failures="1" errors="0" skipped="0" time="0">'
+            '<testcase classname="a" name="t1" time="0"/></testsuite>',
+        )
+        result = _run(path)
+        assert result.returncode == 2
+        assert "failures=1" in result.stdout
+
+    def test_matching_counts_summarize(self, tmp_path: Path) -> None:
+        path = _write(
+            tmp_path,
+            '<testsuite tests="2" failures="0" errors="0" skipped="1" time="1.0">'
+            '<testcase classname="a" name="t1" time="0.5"/>'
+            '<testcase classname="a" name="t2" time="0.5">'
+            '<skipped message="why"/></testcase></testsuite>',
+        )
+        result = _run(path)
+        assert result.returncode == 0
+        assert "1 skipped" in result.stdout
+        assert "skipped: a.t2: why" in result.stdout
+
+    def test_zero_test_report_is_refused_in_both_modes(self, tmp_path: Path) -> None:
+        module = _load()
+        path = _write(
+            tmp_path,
+            '<testsuite tests="0" failures="0" errors="0" skipped="0" time="0"></testsuite>',
+        )
+        for markdown in (False, True):
+            lines = module.summarize(path, markdown=markdown)
+            assert any("refused" in line for line in lines), lines
+        assert _run(path).returncode == 2
+        assert _run(path, "--markdown").returncode == 2
+
+    def test_missing_report_exit_propagates_through_make_recipe(self) -> None:
+        # The `make test` recipe must not mask a summarizer refusal (exit 2)
+        # behind a passing pytest exit (0): the recipe captures both.
+        makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+        assert "summary_status" in makefile
+        assert "pytest passed but its JUnit report was missing or refused" in makefile
+
+
+def test_summarizer_refuses_truncated_report(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path,
+        '<testsuite tests="3" failures="0" errors="0" skipped="0" time="1.0">'
+        '<testcase classname="a" name="t1" time="0.5"/></testsuite>',
+    )
+    result = _run(path)
+    assert result.returncode == 2
+    assert "3 tests declared but 1 testcase" in result.stdout
+
+
+@pytest.mark.parametrize("markdown", [False, True])
+def test_summarize_entrypoint(tmp_path: Path, markdown: bool) -> None:
+    _ = _load()
+    path = _write(
+        tmp_path,
+        '<testsuite tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+        '<testcase classname="a" name="t1" time="0.1"/></testsuite>',
+    )
+    args = ["--markdown"] if markdown else []
+    result = _run(path, *args)
+    assert result.returncode == 0

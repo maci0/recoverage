@@ -252,10 +252,12 @@ jobs:
       # `--durations=25` in the log names only the slowest 25 and scrolls
       # away on failure; this names the floor test (the longest single
       # case, which bounds any future parallel split) and the skip count
-      # unconditionally. Runs on failure too, and never fails the job: a
-      # missing report (cancelled in setup) prints that fact instead of
-      # erroring, so the absence is a visible line rather than a silent
-      # gap beside the `warn` upload.
+      # unconditionally. Runs on failure too. A missing/refused report is
+      # said in the step output (tee, not only the summary file a reader
+      # may never open) and exits nonzero with a ::warning:: naming the
+      # gap; when the suite itself passed, that exit is what keeps a
+      # green leg from losing its times silently — the same refusal
+      # `make test` now propagates.
       - name: Summarise suite time and skips
         if: always()
         shell: bash
@@ -267,7 +269,14 @@ jobs:
         # `python3` is whatever the runner image carries (measured: 3.12
         # beside this tree's 3.15.2), so the reduction's interpreter is the
         # one input this pipeline left to the host.
-        run: python tools/summarize_pytest_junit.py --markdown >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          python tools/summarize_pytest_junit.py --markdown | tee -a "$GITHUB_STEP_SUMMARY"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::warning::suite summary refused its JUnit report; \
+            per-test times and skips for this leg are unrecorded"
+            exit "$status"
+          fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

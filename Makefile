@@ -329,6 +329,11 @@ test: ensure-rebrew
 	$(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
 	status=$$?; \
 	$(UV_RUN) python tools/summarize_pytest_junit.py; \
+	summary_status=$$?; \
+	if [ $$status -eq 0 ] && [ $$summary_status -ne 0 ]; then \
+	  echo "ERROR: pytest passed but its JUnit report was missing or refused, so the run kept no per-test times to check; failing instead of passing on an unrecorded suite."; \
+	  exit $$summary_status; \
+	fi; \
 	exit $$status
 
 # -rs prints each skip's reason. tests/test_playwright.py skips at module

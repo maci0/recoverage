@@ -144,6 +144,7 @@ _UNTYPED_TEST_MODULES = {
     "test_playwright.py": "playwright ships no py.typed, so every page object is Any",
     "test_potato.py": "direct writes into the private grid cache and unannotated helpers",
     "test_server.py": "the largest module in the suite; its fixtures are not annotated yet",
+    "test_summarize_pytest_junit.py": "loads the summarizer from tools/ by path; dynamic type",
 }
 
 
@@ -1320,7 +1321,7 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "times, or skips, so CI and `make test` print a verdict without "
             "the gate's own time or the reason a test ran nowhere"
         )
-        assert "run: python tools/summarize_pytest_junit.py" in test_job, (
+        assert "python tools/summarize_pytest_junit.py" in test_job, (
             "the summarizer runs under an interpreter other than setup-python's, "
             "so its version is the runner image's rather than .python-version's"
         )

@@ -80,6 +80,26 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
             path,
             f"{tests} tests declared but {len(raw_cases)} testcase elements present",
         )
+    # The declared failure/error/skip counts must also match the result
+    # elements, or a report claiming e.g. 5 skipped with 1 <skipped/>
+    # element summarizes a skip count no testcase carries. Reconcile
+    # all three: a crash-truncated or hand-edited report that drops
+    # result elements while keeping case elements is refused here
+    # rather than read as a smaller clean run.
+    failures_elems = sum(len(list(case.iter("failure"))) for case in raw_cases)
+    errors_elems = sum(len(list(case.iter("error"))) for case in raw_cases)
+    skipped_elems = sum(len(list(case.iter("skipped"))) for case in raw_cases)
+    if (failures, errors, skipped) != (failures_elems, errors_elems, skipped_elems):
+        return _refusal(
+            path,
+            f"declared failures={failures} errors={errors} skipped={skipped} but "
+            f"{failures_elems} failure, {errors_elems} error, {skipped_elems} "
+            "skipped elements present",
+        )
+    if tests == 0:
+        # Count reconciliation above passed trivially (0 == 0); an empty
+        # report decides nothing and must not read as a clean suite.
+        return _refusal(path, "declares 0 tests; an empty report is not a passing suite")
     cases = [
         (
             _num(case.get("time")),
@@ -120,8 +140,6 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
                 lines.append(
                     f"  skipped: {case.get('classname', '')}.{case.get('name', '')}: {message}"
                 )
-    if not cases:
-        lines.append(f"pytest junit: {path} holds no testsuite; no summary")
     return lines
 
 
