@@ -70,8 +70,15 @@ _ALLOWED = frozenset(
 )
 
 # A requirement guarded on an extra is only reachable by a consumer who asked
-# for that extra, so it is not part of the tree this project resolves.
-_EXTRA_MARKER = "extra =="
+# for that extra, so it is not part of the tree this project resolves. The
+# spacing is not part of the marker: `extra=="x"` and `extra == "x"` name the
+# same guard (PEP 508 allows either, and a producer/relayed metadata line
+# need not carry the spaced spelling), so matching the spaced substring alone
+# followed an extra-only requirement as if it were runtime -- reporting a
+# package this environment never installed, or, where that package is
+# absent, narrowing the walk below. The marker is parsed, not searched:
+# :func:`_is_extra_guarded` asks whether the marker mentions `extra` at all.
+_EXTRA_MARKER = "extra"
 
 # `License` is a free-text field and predates the SPDX expression, so the
 # spellings the packages in this tree actually use are translated here. A
@@ -157,16 +164,64 @@ def declared_roots() -> list[str]:
     return roots
 
 
+def _marker_after_requirement(requirement: str) -> str:
+    """The environment marker after the first ``;``, or ``""`` when there is none.
+
+    PEP 508 spells a requirement `name[extra]specifier ; marker`; everything
+    before the first `;` is the specifier (a `;` cannot occur inside it), so
+    the marker is the tail. Reading the tail -- never the whole line -- keeps
+    a distribution whose NAME merely contains the marker word (e.g.
+    ``extra-tools``) from reading as extra-guarded, which would drop a
+    runtime requirement from the walk the gate judges.
+    """
+    _head, separator, tail = requirement.partition(";")
+    return tail if separator else ""
+
+
+def _is_extra_guarded(requirement: str) -> bool:
+    """Whether *requirement*'s marker guards it on an extra.
+
+    Spacing-insensitive by construction: the marker tail is split into its
+    name tokens and the guard is the token ``extra`` itself, so
+    `extra=="x"`, `extra == "x"` and `extra=='x'` all count, while a marker
+    over another variable (`python_version`, `sys_platform`) does not -- any
+    OTHER marker is followed (see the module docstring). A marker that
+    mentions `extra` in a value rather than as a variable would need the
+    full PEP 508 grammar to tell apart; the tail tokens are split on the
+    comparison operators and quotes too, so a quoted `"extra"` value reads
+    guarded -- the refusing side: it narrows nothing the gate must judge,
+    because an extra value is only reachable by asking for that extra.
+    """
+    tokens = re.split(r"[^A-Za-z0-9_]+", _marker_after_requirement(requirement))
+    return _EXTRA_MARKER in tokens
+
+
 def _dependencies(dist: Distribution) -> list[str]:
     """The distribution names `dist` requires, minus the extra-guarded ones."""
     names = []
     for requirement in dist.requires or ():
-        if _EXTRA_MARKER in requirement:
+        if _is_extra_guarded(requirement):
             continue
         name = requirement_name(requirement)
         if name:
             names.append(name)
     return names
+
+
+def _is_always_required(requirement: str) -> bool:
+    """Whether *requirement* carries no environment marker at all.
+
+    An unmarked transitive must be installed wherever its parent is: there
+    is no platform or version on which a consumer of the parent lacks it,
+    so its absence here is a broken sync, not a platform guard. A MARKED
+    requirement (`colorama` on Windows, `exceptiongroup` below Python 3.11)
+    is absent on this platform by design and stays skipped: it is not
+    installed here, so no consumer here installs it, and the platform that
+    installs it runs this gate there. `_UNDECLARED_METADATA`'s colorama
+    entry is exactly that case. Extra-guarded requirements never reach
+    here (``_dependencies`` drops them first).
+    """
+    return not _marker_after_requirement(requirement).strip()
 
 
 def _walk(roots: list[str]) -> list[Distribution]:
@@ -177,12 +232,13 @@ def _walk(roots: list[str]) -> list[Distribution]:
     a refusal, not a skip: the roots come from the manifest, so a missing
     root means the walk judged fewer packages than the manifest declares
     and the allowlist verdict over the remainder decides nothing about the
-    absent one -- a broken sync would otherwise pass as a clean tree. A
-    transitive behind a platform or version marker (`colorama` on Windows,
-    `exceptiongroup` below Python 3.11) is absent on this platform by
-    design and stays skipped: it is not installed here, so no consumer
-    here installs it, and the platform that installs it runs this gate
-    there. `_UNDECLARED_METADATA`'s colorama entry is exactly that case.
+    absent one -- a broken sync would otherwise pass as a clean tree. An
+    UNMARKED transitive the environment does not have is the same refusal
+    for the same reason (:func:`_is_always_required`): nothing guards it, so
+    every consumer of its parent installs it, and silently skipping it let
+    a broken sync pass as a clean tree over fewer packages than the walk
+    reached. A transitive behind a platform or version marker stays
+    skipped, as above.
     """
     found: dict[str, Distribution] = {}
     # Enqueue each name once: marking it seen at enqueue (not at pop) keeps
@@ -193,6 +249,11 @@ def _walk(roots: list[str]) -> list[Distribution]:
     seen = root_set.copy()
     pending = list(roots)
     missing_roots: list[str] = []
+    # Names reached only through an unmarked requirement (or as a root):
+    # their absence is a refusal. A name first reached behind a marker and
+    # later also unmarked is promoted here, so the stricter reading wins
+    # regardless of traversal order.
+    always_required: set[str] = set(root_set)
     while pending:
         name = pending.pop()
         if name in found:
@@ -200,11 +261,18 @@ def _walk(roots: list[str]) -> list[Distribution]:
         try:
             dist = distribution(name)
         except PackageNotFoundError:
-            if name in root_set:
+            if name in always_required:
                 missing_roots.append(name)
             continue
         found[name] = dist
-        for dependency in _dependencies(dist):
+        for requirement in dist.requires or ():
+            if _is_extra_guarded(requirement):
+                continue
+            dependency = requirement_name(requirement)
+            if not dependency:
+                continue
+            if _is_always_required(requirement):
+                always_required.add(dependency)
             if dependency not in seen:
                 seen.add(dependency)
                 pending.append(dependency)

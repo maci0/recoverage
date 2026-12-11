@@ -197,13 +197,6 @@ def on_listening(callback: Callable[[], None] | None) -> None:
         _ON_LISTENING = callback
 
 
-#: Bound on DNS resolution for the listener.  ``getaddrinfo`` carries no
-#: timeout, so a wedged resolver parks startup before watcher, banner and
-#: listener exist; 5 seconds matches the opener's listen wait.
-_LISTEN_RESOLVE_TIMEOUT_SECONDS = 5.0
-_LISTEN_RESOLVE_POLL_SECONDS = 0.05
-
-
 #: Decided families by bind host.  ``serve`` asks twice for the one host it
 #: binds (the ``--port 0`` probe and the server class), and each uncached ask
 #: spawned a helper thread and a ``getaddrinfo``; the bind host is fixed for

@@ -1051,17 +1051,49 @@ class TestListenFamilyHelperThread:
         # 5.0 s here and cleared bound + 5), so the wall-clock arm stays a
         # verdict on THIS bound, not on "eventually".
         assert elapsed < bound + 2, f"timed-out resolution held startup for {elapsed:.2f}s"
-        # The sink that proves the timeout arm fired, off the clock: the
-        # ``decided=False`` field only the abandonment arm writes. A gaierror
-        # arm answer reaches AF_INET too, but under a different event.
+        # Joining on the patched bound, not on the production one. ``join``
+        # is the one clock this verdict can trust: the lower wall arm below
+        # only proved the answer came after half the bound, so a join
+        # regressed to 0.35 s (or to the production 5 s, which the
+        # ``elapsed < bound + 2`` arm above still passed at 5.0 s on a
+        # loaded runner) read the same wall numbers here and passed. The
+        # patched bound is the value this test installed, so the join must
+        # be handed exactly it -- the work-counter arm of the same verdict,
+        # independent of how loaded the machine running it is.
+        seen_joins: list[float | None] = []
+        real_join = threading.Thread.join
+
+        def recording_join(
+            self_thread: threading.Thread, timeout: float | None = None, **_kw: Any
+        ) -> None:
+            # ``join`` is called by keyword (``thread.join(timeout=...)``)
+            # in production and positionally elsewhere; accept both so the
+            # recorder itself never changes the verdict it records.
+            if self_thread.name == "recoverage-dns-resolve":
+                seen_joins.append(timeout)
+            real_join(self_thread, timeout)
+
+        # The sink that proves the timeout arm fired, off the clock, read
+        # from the FIRST ask before the recorder's re-run below logs a
+        # second timeout line of its own: the ``decided=False`` field only
+        # the abandonment arm writes. A gaierror arm answer reaches
+        # AF_INET too, but under a different event.
+        first_warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert len(first_warnings) == 1, [r.getMessage() for r in first_warnings]
+        first_fields = getattr(first_warnings[0], _server.LOG_FIELDS_ATTR)
+        assert first_fields["event"] == "dns_resolution_timeout"
+        assert first_fields["host"] == "slow-bind-host.invalid"
+        assert first_fields["family"] == "AF_INET"
+        assert first_fields["decided"] is False
+        monkeypatch.setattr(threading.Thread, "join", recording_join)
+        # Re-run the timed-out resolution under the recorder: the first
+        # answer above already joined once, unrecorded. The stub still
+        # blocks on ``release`` (unset until the finally below), so this
+        # second ask times out the same way.
+        devserver._LISTEN_FAMILY_MEMO.clear()
+        devserver.listen_family("slow-bind-host.invalid")
+        assert seen_joins == [bound], seen_joins
         assert elapsed >= bound * 0.5, f"resolution returned before its bound ({elapsed:.2f}s)"
-        warnings = [r for r in caplog.records if r.levelno >= logging.WARNING]
-        assert len(warnings) == 1, [r.getMessage() for r in warnings]
-        fields = getattr(warnings[0], _server.LOG_FIELDS_ATTR)
-        assert fields["event"] == "dns_resolution_timeout"
-        assert fields["host"] == "slow-bind-host.invalid"
-        assert fields["family"] == "AF_INET"
-        assert fields["decided"] is False
 
     def test_threaded_and_immediate_answers_agree_on_family(
         self, monkeypatch: pytest.MonkeyPatch
