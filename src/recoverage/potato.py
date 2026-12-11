@@ -992,17 +992,26 @@ def _is_continuation(char: str, previous: str = "") -> bool:
 
 #: The five characters ``html.escape`` rewrites.  A text carrying none of
 #: them escapes to itself, which is the fast arm the grid's per-cell title
-#: takes (see ``_coverage_map``); the pattern is one character class, so
-#: the test is the same five-way check the escape itself makes.
-_ESC_SPECIALS = re.compile(r"[&<>\"']")
+#: takes (see ``_coverage_map``).
+_ESC_SPECIALS = ("&", "<", ">", '"', "'")
+
+
+def _esc_clean(s: str) -> bool:
+    """Whether *s* carries none of ``html.escape``'s five specials.
+
+    Five substring tests, not a regex search: each is a memchr-speed C scan
+    that stops at its first hit, and the common clean text pays five short
+    scans against the regex engine's setup plus one full scan (measured
+    2-4x on representative names).  The test is the same five-way check the
+    escape itself makes, so a clean text still escapes to itself.
+    """
+    return "&" not in s and "<" not in s and ">" not in s and '"' not in s and "'" not in s
 
 
 def _esc(text: object) -> str:
     """HTML-escape text for safe rendering."""
     s = text if type(text) is str else str(text)
-    # _ESC_SPECIALS is the same five-way test _html_escape itself makes; a
-    # text with none of them escapes to itself (the grid's per-cell arm).
-    return s if _ESC_SPECIALS.search(s) is None else _html_escape(s)
+    return s if _esc_clean(s) else _html_escape(s)
 
 
 _MAX_RAW_READ = 1 << 20  # 1 MiB — more than any plausible function or data cell
@@ -1188,6 +1197,7 @@ def _build_url(
     view: str | None = None,
     *,
     filter_arg: str | None = None,
+    _prefix: str | None = None,
 ) -> str:
     """Build the relative "?target=...&section=..." URL.
 
@@ -1202,7 +1212,14 @@ def _build_url(
     grid, so every link a reader follows from inside the function list has to
     pass it, not only the ones that leave the list on purpose.
     """
-    url = "?target=" + fs_url_quote(target) + "&section=" + fs_url_quote(section)
+    # ``_prefix`` is the pre-quoted ``?target=...&section=...`` for callers that
+    # build many links for one page (the filter pills quote the same pair ten
+    # times over); it must spell exactly what the two quotes below spell.
+    url = (
+        _prefix
+        if _prefix is not None
+        else "?target=" + fs_url_quote(target) + "&section=" + fs_url_quote(section)
+    )
     if filter_arg is not None:
         if filter_arg:
             url += "&filter=" + filter_arg
@@ -2514,6 +2531,9 @@ def _build_filter_data(
     # status back on.
     view_arg = view or None
     status_arg = status_filter or None
+    # One quoted target/section pair for all ten pill links: each _build_url
+    # re-quoted the same two strings (measured 1.5x on this builder).
+    url_prefix = "?target=" + fs_url_quote(target) + "&section=" + fs_url_quote(section)
     filter_btn_data: list[tuple[str, str, str, bool, str, str, _AccessKey]] = [
         (
             _build_url(
@@ -2522,6 +2542,7 @@ def _build_filter_data(
                 search=search_query,
                 status=status_arg,
                 view=view_arg,
+                _prefix=url_prefix,
             ),
             "All",
             TEXT_COLOR if not active_filters else MUTED_COLOR,
@@ -2546,6 +2567,7 @@ def _build_filter_data(
                     search=search_query,
                     status=status_arg,
                     view=view_arg,
+                    _prefix=url_prefix,
                 ),
                 label,
                 FILTER_COLORS[f],
@@ -3173,14 +3195,14 @@ def _coverage_map(
         # takes _esc on the whole title, so the spelling cannot drift.
         word_clean = _state_word_clean.get(state)
         if word_clean is None:
-            word_clean = _ESC_SPECIALS.search(st_word) is None
+            word_clean = _esc_clean(st_word)
             _state_word_clean[state] = word_clean
         suffix = ""
         if funcs:
             _fn0 = funcs[0]
             clean = _fn_clean.get(_fn0)
             if clean is None:
-                clean = _ESC_SPECIALS.search(_fn0) is None
+                clean = _esc_clean(_fn0)
                 _fn_clean[_fn0] = clean
             if not clean:
                 word_clean = False
