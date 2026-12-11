@@ -1234,6 +1234,32 @@ class TestTransportPublishIsAtomic:
                 client_timeout_seconds=config.DEFAULT_CLIENT_TIMEOUT_SECONDS,
             )
 
+    @pytest.mark.parametrize(
+        ("max_connections", "client_timeout_seconds"),
+        [
+            (0, 120),
+            (-1, 120),
+            (128, 0),
+            (128, -1),
+            (65_537, 120),
+            (128, 86_401),
+        ],
+    )
+    def test_out_of_range_bounds_are_refused_not_installed(
+        self, max_connections: int, client_timeout_seconds: int
+    ) -> None:
+        """A cap of 0 refuses every connection and a timeout of 0 makes
+        client sockets non-blocking, so neither may be installed silently."""
+        from recoverage import config, devserver
+
+        before = devserver._transport()
+        with pytest.raises(config.ConfigError):
+            devserver.configure_transport(
+                max_connections=max_connections,
+                client_timeout_seconds=client_timeout_seconds,
+            )
+        assert devserver._transport() == before
+
     def test_on_listening_arm_is_never_lost_to_a_concurrent_take(self) -> None:
         from recoverage import devserver
 

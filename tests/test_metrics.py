@@ -1081,6 +1081,16 @@ class TestProcessGrowthIsBounded:
         # so the map never needs emptying; the closed key space is the bound.
         "recoverage.ui.CACHED_INDEX_COMPRESSED": ("SUPPORTED_ENCODINGS", "keys"),
         "recoverage.ui._STATIC_CACHE": ("SUPPORTED_ENCODINGS", "keys"),
+        # The identity-encoding ETags for the same fixed route filename set.
+        # A rebuild's new stat deletes the filename's stale entries under
+        # `_STATIC_LOCK` before the new one is filed, so the map holds at
+        # most one entry per route filename (seven, named by the route's own
+        # filename regex). That deletion is a per-filename bound, not a
+        # request-closed vocabulary and not a named numeric cap, so no
+        # existing kind states it honestly; the route regex is the closed
+        # set. Recorded under `imports` (no constant) until the ui module
+        # names the seven (or a cap) in its own source.
+        "recoverage.ui._IDENTITY_ETAGS": ("", "imports"),
         # The decided listener family per bind host, taken once per host at
         # startup and cleared whole at its cap: `serve` asks for the one host
         # it binds twice (the `--port 0` probe and the server class), and the

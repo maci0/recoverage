@@ -125,8 +125,14 @@ def requirement_name(requirement: str) -> str:
     A requirement is `name[extra]specifier ; marker`, and only the first field
     names a distribution. The name ends at the first character that cannot be
     in one, so the manifest's `bottle>=0.13` and a `Requires-Dist` line both
-    reduce to a name `importlib.metadata` can resolve.
+    reduce to a name `importlib.metadata` can resolve. Leading whitespace is
+    skipped first, not treated as the terminator: `" bottle>=0.13"` ended at
+    index 0 and reduced to `""`, which both callers drop with `if name`, so a
+    root spelled with a leading space left the license walk narrower than
+    the manifest declares -- the exact silent narrowing the walk refuses for
+    a missing root.
     """
+    requirement = requirement.lstrip()
     end = len(requirement)
     for index, char in enumerate(requirement):
         if char in _NAME_END:

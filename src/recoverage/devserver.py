@@ -129,7 +129,29 @@ def configure_transport(*, max_connections: int, client_timeout_seconds: int) ->
     handler class, because ``http.server`` reads ``timeout`` at instance
     construction and the per-request reset in
     :meth:`_KeepAliveRequestHandler._serve_requests` reads the module global.
+
+    The ranges are re-checked here rather than trusted from the caller: a cap
+    of 0 or less makes ``ConnectionStats.admit`` refuse every connection
+    (``open >= limit`` holds at ``open == 0``), a timeout of 0 makes every
+    client socket non-blocking, and a negative one raises from
+    ``settimeout`` mid-request.  ``serve`` resolves both through
+    :mod:`recoverage.config`'s readers, which enforce the same ranges; this
+    is the boundary an embedder or a second caller reaches directly, so it
+    refuses the values that cannot serve over silently accepting them.
     """
+    if not 1 <= max_connections <= config.MAX_MAX_CONNECTIONS:
+        raise config.ConfigError(
+            f"max_connections: {max_connections} is not in the range 1-{config.MAX_MAX_CONNECTIONS}"
+        )
+    if (
+        not config.MIN_CLIENT_TIMEOUT_SECONDS
+        <= client_timeout_seconds
+        <= config.MAX_CLIENT_TIMEOUT_SECONDS
+    ):
+        raise config.ConfigError(
+            f"client_timeout_seconds: {client_timeout_seconds} is not in the range "
+            f"{config.MIN_CLIENT_TIMEOUT_SECONDS}-{config.MAX_CLIENT_TIMEOUT_SECONDS} seconds"
+        )
     # One locked publish of the pair: a compound reader (:func:`_transport`,
     # the refusal's cap-plus-log read) takes the lock and so cannot observe a
     # new cap beside the old deadline, nor a health limit naming a cap the
