@@ -2654,7 +2654,17 @@ def _exact_min_coverage(value: str, json_output: bool, fallback: float) -> Decim
     # Rebuilt from the trimmed parts: leading fractional zeros stay
     # (they are positional), trailing ones are gone above.
     if not whole and not frac:
-        return Decimal(fallback)
+        # No digits were typed ("" / "." / a bare sign): the float passed
+        # in is not a threshold anybody typed, so deciding on it would
+        # judge the gate on a value the operator never wrote.  The caller
+        # validated the grammar, so this is unreachable through ``check``;
+        # refuse rather than let a future caller decide on the fallback.
+        _fail(
+            f"Error: --min-coverage is not a number: {value.strip()!r}.",
+            "--min-coverage is not a number",
+            2,
+            json_output,
+        )
     return Decimal(f"{whole}.{frac}" if frac else whole or "0")
 
 

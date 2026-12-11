@@ -2026,6 +2026,28 @@ class TestPythonAnalysisIsEnforced:
             f"_TCP_CWND_BUDGET is {budget.group(1)}; the 90,000 B ceiling in "
             "docs/DESIGN.md moved without this pin moving with it"
         )
+        # The tool's own refusals are the gate, not only its wiring: a
+        # payload-budget edit that dropped a REFUSED arm (a missing asset,
+        # a dropped encoding case) would pass on a shell that was never
+        # measured, while this test still pinned the budget number.  Pin
+        # the refusal markers the verdict depends on so removing one is
+        # a visible change here, not a silent pass in CI.
+        tool_text = (_ROOT / "tools" / "payload_budget.py").read_text(encoding="utf-8")
+        for marker in (
+            "REFUSED ({name})",
+            "REFUSED: index.html carries no",
+            "REFUSED: built shell does not carry app.js",
+            "REFUSED: built shell does not carry style.css",
+            "REFUSED: built shell still carries an INJECT placeholder",
+            "REFUSED: judged encodings",
+            "REFUSED: static compression did not shorten",
+            "missing_cases",
+            "extra_cases",
+        ):
+            assert marker in tool_text, (
+                f"payload_budget.py no longer carries {marker!r}; the budget "
+                "gate would judge a shell it refused to measure"
+            )
 
     def test_each_shell_lint_target_preflights_only_its_own_tool(self) -> None:
         """`make shell-lint` needs shellcheck, `make yaml-lint` needs yamllint,
