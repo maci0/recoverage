@@ -10,8 +10,20 @@ Needs [uv](https://docs.astral.sh/uv/) 0.13.10 exactly (`UV_VERSION` in the
 any other version). The interpreter is pinned in `.python-version`
 (3.15.2); uv downloads it if necessary.
 
+`make test` and `make test-one` additionally require bun (the version in
+`package.json`'s `packageManager`) and Node.js on `PATH`: they set
+`RECOVERAGE_REQUIRE_BUN=1` / `RECOVERAGE_REQUIRE_NODE=1`, so the bun- and
+node-driven proofs fail with "bun/node not on PATH; install … and re-run"
+instead of skipping green. Install both before the first test run (bun:
+https://bun.sh); a bare `uv run … pytest` without those variables skips
+instead. Capstone needs no separate step: it arrives transitively via
+rebrew, so the `--extra dev` sync already carries it (the
+`RECOVERAGE_REQUIRE_CAPSTONE=1` gate still refuses a sync that somehow
+lacks it).
+
 ```bash
 make setup          # uv sync --locked --extra dev
+make test-one T=tests/test_api.py
 ```
 
 Normal installs and CI resolve the public Rebrew release archive declared with its SHA-256
@@ -23,8 +35,13 @@ appear locally on a run CI would pass):
 ```powershell
 $env:PYTHONHASHSEED = "0"
 uv sync --locked --extra dev
+$env:RECOVERAGE_REQUIRE_BUN = "1"; $env:RECOVERAGE_REQUIRE_NODE = "1"
+$env:RECOVERAGE_REQUIRE_CAPSTONE = "1"; $env:RECOVERAGE_REQUIRE_CONTRACT = "1"
 uv run --frozen --extra dev python -m pytest tests/ --ignore=tests/test_playwright.py
 ```
+
+(`RECOVERAGE_REQUIRE_*` is what `make test` sets; without it the same run
+succeeds but skips the bun/node/capstone proofs instead of refusing them.)
 
 For explicit upstream development, `make clone-rebrew` uses the guarded
 `tools/ci_clone_rebrew.sh` tag/commit pin. The helper refuses to overwrite

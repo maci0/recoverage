@@ -1655,7 +1655,7 @@ class TestDisassemblyBandsAreOneThread:
             (0x1000, True, 0),
             (0x1000, 4, True),
         ):
-            assert disasm._disassemble_slice(va, size, offset, data) == "", (
+            assert disasm._disassemble_slice(va, size, offset, data) == "", (  # ty: ignore[invalid-argument-type]
                 va,
                 size,
                 offset,

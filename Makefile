@@ -161,7 +161,11 @@ help:
 		'Bootstrap (clean clone):' \
 		'  1. Install uv $(UV_VERSION) (https://docs.astral.sh/uv/); Python $(PYTHON_VERSION) is pinned in .python-version' \
 		'  2. make setup           # installs the public hash-pinned Rebrew release archive' \
-		'  3. make test-one T=tests/test_api.py' \
+		'  3. Install bun $(BUN_PIN) (package.json packageManager) and Node.js on PATH:' \
+		'     make test/test-one require them (RECOVERAGE_REQUIRE_BUN/NODE=1) and' \
+		'     refuse with "bun/node not on PATH" until present; capstone arrives' \
+		'     transitively via rebrew, so --extra dev already carries it.' \
+		'  4. make test-one T=tests/test_api.py' \
 		'  Before a PR: make all' \
 		'' \
 		'Web lint additionally needs bun and a JDK on PATH (vnu-jar runs under java).'
