@@ -7026,6 +7026,31 @@ class TestReportExportAndGate:
             assert outcome.skipped_targets == ("T",), (
                 f"{raw[:80]!r}: an absent section was not skipped: {outcome!r}"
             )
+            assert outcome.passed is False, (
+                f"{raw[:80]!r}: an absent section passed the gate: {outcome!r}"
+            )
+            # Mixed run: a sibling target carrying the section must not
+            # decide the verdict alone while this target never reaches it.
+            mixed = reporting.gate(
+                [
+                    ("T", stats),
+                    (
+                        "U",
+                        {"sections": {"__absent__": {"covered_bytes": 100, "total_bytes": 100}}},
+                    ),
+                ],
+                min_coverage=min_coverage,
+                section="__absent__",
+            )
+            assert mixed.skipped_targets == ("T",), (
+                f"{raw[:80]!r}: mixed run did not skip the absent target: {mixed!r}"
+            )
+            assert mixed.passed is False, (
+                f"{raw[:80]!r}: mixed run passed while a target lacked the section: {mixed!r}"
+            )
+            assert mixed.reason == "a target has no section; nothing was checked for it", (
+                f"{raw[:80]!r}: mixed run misnamed its refusal: {mixed!r}"
+            )
             outcome = reporting.gate([("T", stats)], min_coverage=min_coverage)
             for verdict in outcome.verdicts:
                 assert verdict.status in ("PASS", "FAIL", "SKIP"), (

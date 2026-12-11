@@ -1007,8 +1007,9 @@ def gate(
 
     *stats* pairs each target name with the ``_section_stats`` result for it,
     in the order the caller wants the verdicts printed.  A target without
-    *section* is listed in ``skipped_targets`` rather than failing: it has
-    nothing the user asked to gate.
+    *section* is listed in ``skipped_targets`` and the run FAILs: it was
+    asked to gate that section and never reached the work, so a sibling
+    target meeting the threshold must not decide the verdict alone.
     """
     failed = False
     checked = 0
@@ -1094,7 +1095,21 @@ def gate(
             verdicts.append(verdict)
 
     reason: str | None = None
-    if checked == 0:
+    if skipped:
+        # A target that lacks the requested section never reached the
+        # compared work.  ``checked == 0`` below already refuses a run
+        # where every target lacks it; a mixed run must refuse too,
+        # or the targets that do carry the section decide a pass the
+        # skipped ones never earned.  The reason keeps the nothing-
+        # matched spelling only when nothing was checked at all; a
+        # mixed run checked some sections, and saying so is the refusal.
+        failed = True
+        reason = (
+            "no sections matched; nothing was checked"
+            if checked == 0
+            else "a target has no section; nothing was checked for it"
+        )
+    elif checked == 0:
         reason = "no sections matched; nothing was checked"
     elif compared == 0 and not failed:
         # Every section was skipped as untracked and nothing failed — a
