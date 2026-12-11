@@ -521,10 +521,21 @@ def _disassemble_slice(
         return ""
 
     md = get_capstone_md(_target_width_bits(target_data))
-    asm_lines = [
-        f"{hex_addr(insn.address)}  {insn.mnemonic:8s} {insn.op_str}"
-        for insn in md.disasm(code_bytes, va)
-    ]
+    # One line per instruction, spelled exactly as `hex_addr(address)` spells
+    # it: capstone's `address` is an unsigned 64-bit value, and for every such
+    # value `f"0x{address:08x}"` is the helper's own fast arm (``address`` is
+    # never negative and never wider than the 64-bit mask spaces it), so the
+    # bytes are the helper's bytes.  Anything outside that range — a fake
+    # handle in a test, a future capstone that reports a wider address —
+    # keeps the helper, whose negative and over-wide arms spell what the
+    # format spec would not.  The join runs once over the built list, as it
+    # did when the lines were a comprehension.
+    asm_lines: list[str] = []
+    append = asm_lines.append
+    for insn in md.disasm(code_bytes, va):
+        address = insn.address
+        spelled = f"0x{address:08x}" if 0 <= address < (1 << 64) else hex_addr(address)
+        append(f"{spelled}  {insn.mnemonic:8s} {insn.op_str}")
 
     return "\n".join(asm_lines) if asm_lines else "  (no instructions)"
 
