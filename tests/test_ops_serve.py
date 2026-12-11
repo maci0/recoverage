@@ -56,13 +56,31 @@ def _start(
         text=True,
     )
     assert proc.stdout is not None
+    # The deadline is checked between reads, so a child that prints nothing
+    # blocks readline() past it: bound the read itself with a thread whose
+    # join carries the timeout, and take the line only when one arrived.
+    # A verdict that never arrives must fail at START_TIMEOUT, not hang the
+    # suite on a silent child's pipe.
+    lines: list[str] = []
+
+    def _readline() -> None:
+        lines.append(proc.stdout.readline())  # type: ignore[union-attr]
+
+    reader = threading.Thread(target=_readline, daemon=True)
+    reader.start()
     deadline = time.monotonic() + START_TIMEOUT
     while time.monotonic() < deadline:
-        line = proc.stdout.readline()
-        if "serving recoverage ops on" in line:
-            return proc, int(line.rsplit(":", 1)[1])
-        if proc.poll() is not None:
+        reader.join(timeout=0.1)
+        if lines:
             break
+        if proc.poll() is not None:
+            reader.join(timeout=1)
+            break
+        if not reader.is_alive():
+            break
+    line = lines[0] if lines else ""
+    if "serving recoverage ops on" in line:
+        return proc, int(line.rsplit(":", 1)[1])
     # Reaped and closed here, as every caller does on its own exit: left open, the
     # pipe is finalized in whichever later test runs the collector, and fails that
     # test with a ResourceWarning (test_potato, Windows run 46577659196).

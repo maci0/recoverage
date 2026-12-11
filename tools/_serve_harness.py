@@ -16,6 +16,7 @@ lazy import socket
 lazy import subprocess
 lazy import sys
 lazy import tempfile
+lazy import threading
 lazy from collections.abc import Callable, Generator
 lazy from typing import Any, cast
 
@@ -72,6 +73,16 @@ def build_sample_db(project_dir: Path) -> Path:
 
 
 def free_port() -> int:
+    """An ephemeral port the OS just had free, released again at once.
+
+    Kept for callers that need a number before any child exists.  The server
+    path no longer uses it: probing a port and binding it later races every
+    other process on the machine, and when another server wins the port the
+    health probe in :func:`wait_for` answers from *that* server, so a smoke
+    or lint verdict can pass against a process the harness never started.
+    :func:`running_server` passes ``--port 0`` instead and reads the bound
+    port from the child's banner, which it prints only after the bind.
+    """
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         # getsockname() is typed as a union of address shapes, so the [1] is Any
@@ -162,6 +173,49 @@ def report_server_exit(proc: subprocess.Popen[bytes], stream: Any = None) -> Non
         print("server stderr was empty", file=out)
 
 
+def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
+    """The port *proc* bound, read from its banner line on stdout.
+
+    The banner is printed by the listener callback once the socket holds
+    its port, so the number read here is one this child provably owns: no
+    probe-and-release window for a foreign server to take, and no health
+    answer from a process this run never started.  A child that exits
+    first (or never prints) raises instead of blocking the harness on a
+    pipe nobody writes to.
+    """
+    if proc.stdout is None:  # spawn above asks for a pipe; none means no banner can arrive
+        raise RuntimeError("server produced no stdout pipe to read its banner from")
+    # The read itself is bounded, not only the loop around it: a child that
+    # prints nothing blocks a bare readline() past any deadline checked
+    # between lines, so the line arrives through a thread whose join carries
+    # the timeout (the same shape test_ops_serve._start uses).
+    lines: list[bytes] = []
+
+    def _readline() -> None:
+        lines.append(proc.stdout.readline())  # ty: ignore[missing-union-attribute]
+
+    reader = threading.Thread(target=_readline, daemon=True)
+    reader.start()
+    deadline = clock.monotonic() + 30.0
+    while clock.monotonic() < deadline:
+        reader.join(timeout=0.1)
+        if lines:
+            break
+        if proc.poll() is not None:
+            reader.join(timeout=1)
+            break
+    line = lines[0] if lines else b""
+    if "Serving coverage dashboard at" in line.decode("utf-8", errors="replace"):
+        return int(line.rsplit(b":", 1)[1])
+    try:
+        proc.kill()
+        proc.wait(timeout=10)
+    finally:
+        log.flush()
+    tail = server_stderr(proc)
+    raise RuntimeError(f"server did not print its banner{': ' + tail if tail else ''}")
+
+
 @contextlib.contextmanager
 def running_server(project_dir: Path) -> Generator[tuple[int, subprocess.Popen[bytes]]]:
     """Run ``recoverage serve`` in *project_dir*; yield ``(port, process)``, stop it.
@@ -174,7 +228,13 @@ def running_server(project_dir: Path) -> Generator[tuple[int, subprocess.Popen[b
     default, so a healthy run fills a little of it and the file is where that
     goes instead of the parent terminal.
     """
-    port = free_port()
+    # Pass --port 0 and read the bound port back from the banner (printed on
+    # stdout once the listener holds its port) rather than probing a free
+    # port and releasing it: the released port can be taken by a foreign
+    # server between probe and bind, and every probe after that judges the
+    # wrong process — a verdict against a server this run never started.
+    # stdout therefore goes to a pipe the caller reads here, not DEVNULL;
+    # the banner is the first line, ahead of anything the server logs.
     # A NamedTemporaryFile kept open is unlinkable-as-a-directory-entry on
     # Windows, and the child inherits the handle; delete=False plus an
     # explicit unlink in the finally is the shape that works on both.
@@ -185,16 +245,17 @@ def running_server(project_dir: Path) -> Generator[tuple[int, subprocess.Popen[b
     log = tempfile.NamedTemporaryFile(prefix="recoverage-serve-", suffix=".log", delete=False)  # noqa: SIM115
     try:
         proc = subprocess.Popen(
-            [sys.executable, "-m", "recoverage", "serve", "--no-open", "--port", str(port)],
+            [sys.executable, "-m", "recoverage", "serve", "--no-open", "--port", "0"],
             cwd=str(project_dir),
             env={**os.environ, "RECOVERAGE_SNAPSHOTS": str(project_dir / "db")},
-            stdout=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
             stderr=log,
         )
         # Carried on the handle rather than yielded as a third element, so
         # every existing caller keeps its two and a call site that forgets to
         # report still gets a file it can read.
         proc.stderr_tail = Path(log.name)  # ty: ignore[missing-attribute]
+        port = _banner_port(proc, log)
     except BaseException:
         log.close()
         Path(log.name).unlink(missing_ok=True)
