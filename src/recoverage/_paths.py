@@ -145,11 +145,25 @@ def coverage_source() -> Path:
         expanded = config.snapshot_override()
         if expanded is None:  # raw read raced an environ mutation
             with _CACHED_LOCK:
-                _CACHED_OVERRIDE = None
+                # Evict only the entry this caller read: an unconditional
+                # clear drops a fresh entry another thread just published
+                # for the value the environ now holds.
+                if _CACHED_OVERRIDE is cached_override:
+                    _CACHED_OVERRIDE = None
         else:
             resolved = expanded.resolve()
             with _CACHED_LOCK:
-                _CACHED_OVERRIDE = (raw_override, expanded, resolved)
+                # Publish only while the environ still spells the raw value
+                # this entry was resolved from, and only over the entry
+                # this caller read: a thread paused in ``resolve`` while
+                # the environ flipped (and a peer re-resolved the new
+                # value) must not clobber the fresh entry with its stale
+                # one.  The return below still answers this call's own
+                # read; the next caller re-resolves the current value.
+                if (
+                    _CACHED_OVERRIDE is cached_override or _CACHED_OVERRIDE is None
+                ) and os.environ.get("RECOVERAGE_SNAPSHOTS") == raw_override:
+                    _CACHED_OVERRIDE = (raw_override, expanded, resolved)
             return resolved
     # ``os.getcwd()``, not ``str(Path.cwd())``: the same string (the cwd the
     # ``find_root`` walk below starts from), at ~0.25 µs against ~0.75 µs
@@ -187,13 +201,19 @@ def coverage_source() -> Path:
                 _VALIDATED = key
     if str(root) == cwd:
         with _CACHED_LOCK:
-            _CACHED_ROOT = (
-                cwd,
-                root,
-                str(root / CONFIG_NAME),
-                stamp.st_mtime_ns,
-                stamp.st_ctime_ns,
-                stamp.st_size,
-                stamp.st_ino,
-            )
+            # Publish only over the entry this caller read (identity, as
+            # the evict arm above): a thread paused in ``find_root``
+            # while a peer published a fresher stamp must not overwrite
+            # it with the stamp it statted before the pause.  The entry
+            # it built is still returned below; it is simply not cached.
+            if _CACHED_ROOT is cached or _CACHED_ROOT is None:
+                _CACHED_ROOT = (
+                    cwd,
+                    root,
+                    str(root / CONFIG_NAME),
+                    stamp.st_mtime_ns,
+                    stamp.st_ctime_ns,
+                    stamp.st_size,
+                    stamp.st_ino,
+                )
     return root

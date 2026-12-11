@@ -29,6 +29,7 @@ import re
 from collections.abc import Mapping, Sequence
 from ipaddress import IPv6Address, ip_address
 from pathlib import Path, PurePath
+from types import MappingProxyType
 from typing import Final
 
 __all__ = [
@@ -179,7 +180,11 @@ DEFAULT_LOG_LEVEL: Final = logging.INFO
 #: Level names accepted from the environment, and the values they resolve to.
 #: Read from the stdlib's own table rather than restated here, so the accepted
 #: spellings are exactly the ones ``logging.getLevelNamesMapping`` understands.
-LOG_LEVELS: Final[Mapping[str, int]] = logging.getLevelNamesMapping()
+#: A ``MappingProxyType`` over a private copy: ``parse_log_level`` runs on
+#: request threads, and a bare dict in a public name is shared mutable
+#: state any importer (or thread) could rewrite to invent a level the
+#: stdlib never named.
+LOG_LEVELS: Final[Mapping[str, int]] = MappingProxyType(dict(logging.getLevelNamesMapping()))
 
 #: A port of 0 asks the OS for an ephemeral port; both bounds are the ones
 #: socket.bind() enforces, checked here so a bad value is a startup error.

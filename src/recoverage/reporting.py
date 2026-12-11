@@ -18,6 +18,7 @@ import json
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any
 lazy import csv
 lazy import io
@@ -53,11 +54,16 @@ CSV_HEADER: tuple[str, ...] = ("target", "section", *SECTION_COLUMNS)
 #: The formats ``recoverage export`` and the export op accept, and the media
 #: type each body is written as.
 EXPORT_FORMATS: tuple[str, ...] = ("json", "csv", "md")
-CONTENT_TYPES: Mapping[str, str] = {
-    "json": "application/json",
-    "csv": "text/csv; charset=utf-8",
-    "md": "text/markdown; charset=utf-8",
-}
+#: A ``MappingProxyType`` over a private copy: the ops worker reads a
+#: format's media type per export on its own thread, and a bare dict in a
+#: public name is shared mutable state any importer could rewrite.
+CONTENT_TYPES: Mapping[str, str] = MappingProxyType(
+    {
+        "json": "application/json",
+        "csv": "text/csv; charset=utf-8",
+        "md": "text/markdown; charset=utf-8",
+    }
+)
 
 #: Leading characters spreadsheets (Excel, LibreOffice) interpret as formulas
 #: or control sequences when a CSV cell starts with them.
@@ -510,8 +516,14 @@ class Verdict:
     target: str
     section: str
     status: str
+    # Frozen at construction (see ``__post_init__``): a frozen dataclass
+    # over a bare dict still shares a mutable mapping every reader of
+    # ``document()`` on another thread could rewrite.
     extras: Mapping[str, Any]
     human: str
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "extras", MappingProxyType(dict(self.extras)))
 
     def document(self) -> dict[str, Any]:
         """The JSON object ``check --json`` lists under ``results``."""
