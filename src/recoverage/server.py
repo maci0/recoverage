@@ -3383,12 +3383,26 @@ def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, A
     # `_plain` sanitizer is the identity on it and per cell over a 40k-cell
     # section it was a call plus an `isascii()` scan for nothing.
     obj["state"] = painted_state(cell, library)
+    # The string arm of `_plain`, inlined: `Cell.functions` is a
+    # `tuple[str, ...]` and `label`/`parent_function` are `str` (rebrew
+    # coerces both at load), so the per-element `_plain` walk over a
+    # 40k-cell section was function-call and `isinstance`-chain overhead
+    # around the same `isascii()` test this spells out.  A value that is
+    # not a plain `str` still takes `_plain`, so a hand-built cell keeps
+    # the old answer element for element.
+    plain = _plain
     if cell.functions:
-        obj["functions"] = _plain(cell.functions)
+        obj["functions"] = [
+            name if type(name) is str and name.isascii() else plain(name) for name in cell.functions
+        ]
     if cell.label:
-        obj["label"] = _plain(cell.label)
+        label = cell.label
+        obj["label"] = label if type(label) is str and label.isascii() else plain(label)
     if cell.parent_function:
-        obj["parent_function"] = _plain(cell.parent_function)
+        parent = cell.parent_function
+        obj["parent_function"] = (
+            parent if type(parent) is str and parent.isascii() else plain(parent)
+        )
     return obj
 
 
@@ -3421,12 +3435,22 @@ def cells_json(cells: Sequence[Cell], library: frozenset[str] = frozenset()) -> 
             "span": cell.span,
             "state": cell.state,
         }
+        # The string arm of `_plain`, inlined as in `_cell_json`: the
+        # fields are typed `str` by rebrew's reader, and a non-`str`
+        # value still takes `_plain` element for element.
         if cell.functions:
-            obj["functions"] = plain(cell.functions)
+            obj["functions"] = [
+                name if type(name) is str and name.isascii() else plain(name)
+                for name in cell.functions
+            ]
         if cell.label:
-            obj["label"] = plain(cell.label)
+            label = cell.label
+            obj["label"] = label if type(label) is str and label.isascii() else plain(label)
         if cell.parent_function:
-            obj["parent_function"] = plain(cell.parent_function)
+            parent = cell.parent_function
+            obj["parent_function"] = (
+                parent if type(parent) is str and parent.isascii() else plain(parent)
+            )
         append(obj)
     return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
