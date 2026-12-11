@@ -455,10 +455,22 @@ class TestSleepAndTimerFiniteBounds:
         timer.start()
         assert started.wait(5), "timer never fired"
         returned: list[str] = []
-        canceller = threading.Thread(
-            target=lambda: (timer.cancel(), returned.append("cancelled")), daemon=True
-        )
+        entered = threading.Event()
+
+        def cancel_and_record() -> None:
+            entered.set()
+            timer.cancel()
+            returned.append("cancelled")
+
+        canceller = threading.Thread(target=cancel_and_record, daemon=True)
         canceller.start()
+        # Positive control before the negative window: a thread never
+        # scheduled in 0.3 s reads the same ``returned == []`` as one
+        # blocked inside ``cancel()``, so a broken cancel passed under
+        # load for the same reason a parked wait read zero clock reads.
+        # ``entered`` proves the thread reached the call; only then does
+        # the short join mean "has not returned".
+        assert entered.wait(5), "canceller thread never entered cancel()"
         canceller.join(0.3)
         assert returned == [], "cancel returned while the callback it raced was still running"
         proceed.set()
