@@ -3023,6 +3023,11 @@ def fold_text(text: str | None) -> str | None:
     """
     if text is None:
         return None
+    # ASCII is a fixed point of both halves: NFC composes nothing (no ASCII
+    # sequence composes or decomposes) and `casefold` on ASCII is `lower`.
+    # Spelling the fast path out keeps the output, not a regrouping of it.
+    if text.isascii():
+        return text.lower()
     return unicodedata.normalize("NFC", text).casefold()
 
 
@@ -3202,7 +3207,9 @@ def _plain(value: Any) -> Any:
     every other path survived; sanitizing here makes the two agree.
     """
     if isinstance(value, str):
-        return _SURROGATE_RE.sub("\ufffd", value)
+        # ASCII holds no surrogate, so the substitution is the identity on
+        # it; skip the regex pass over every cell name in the payload.
+        return value if value.isascii() else _SURROGATE_RE.sub("\ufffd", value)
     if isinstance(value, Mapping):
         return {_plain_key(key): _plain(item) for key, item in value.items()}
     if isinstance(value, tuple | list):
