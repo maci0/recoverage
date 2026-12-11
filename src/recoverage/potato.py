@@ -1917,23 +1917,37 @@ _SECTION_DATA_CACHE_LOCK = threading.Lock()
 _SECTION_DATA_CACHE_MAX = 4
 
 
+def _copy_json_value(value: Any) -> Any:
+    """A fresh copy of a JSON-shaped value (dicts/lists recurse, scalars pass).
+
+    ``load_metadata`` comes out of ``server._plain``, which thaws a frozen
+    snapshot recursively, so its ``function_stats`` carries nested dicts
+    (``by_status``, ``by_module_counts``) below the top level.  Copying only
+    that top level left those nested dicts shared with the memo: a caller
+    mutating one rewrote the filed copy every later render served.  The copy
+    recurses to whatever depth the value actually has instead of asserting
+    the depth it happens to have today.  ``copy.deepcopy`` is still avoided:
+    it walked the memo's dispatch machinery for each of the blob's handful
+    of dicts on every warm render, and these values are plain containers.
+    """
+    if isinstance(value, dict):
+        return {key: _copy_json_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copy_json_value(item) for item in value]
+    return value
+
+
 def _copy_section_data(
     cached: tuple[dict[str, dict[str, Any]], dict[str, Any]],
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
     """A caller-owned copy of a memoized ``(sections, data)`` pair.
 
     The descriptors are copied with their ``summary`` and ``cells`` arms,
-    and the metadata blob is copied one level down with its list values,
-    so no assignment a caller makes reaches the filed objects.  A shallow
-    copy of the blob left its ``summary``/``paths`` values (and the lists
-    ``_plain`` thawed into them) shared with the memo, and a caller
-    mutating one raced every concurrent reader of the filed copy.  One
-    level is the depth every reader reaches: the blob is built by
-    ``load_metadata`` (flat scalars in ``summary``, flat counts in
-    ``function_stats``, string values in ``paths``) and every consumer
-    only ``.get``s from it.  ``copy.deepcopy`` also walked the memo's
-    dispatch machinery for each of the blob's handful of dicts on every
-    warm render.
+    and the metadata blob is copied to the depth it actually holds, so no
+    assignment a caller makes reaches the filed objects.  A shallow copy of
+    the blob left its ``summary``/``paths`` values (and the lists ``_plain``
+    thawed into them) shared with the memo, and a caller mutating one raced
+    every concurrent reader of the filed copy.
     """
     sections, data = cached
     copied_sections = {
@@ -1941,25 +1955,14 @@ def _copy_section_data(
             **descriptor,
             "cells": list(descriptor.get("cells") or ()),
             **(
-                {"summary": dict(descriptor["summary"])}
+                {"summary": _copy_json_value(descriptor["summary"])}
                 if isinstance(descriptor.get("summary"), dict)
                 else {}
             ),
         }
         for name, descriptor in sections.items()
     }
-    copied_data: dict[str, Any] = {}
-    for key, value in data.items():
-        if isinstance(value, dict):
-            copied_data[key] = {
-                inner_key: (list(inner) if isinstance(inner, list) else inner)
-                for inner_key, inner in value.items()
-            }
-        elif isinstance(value, list):
-            copied_data[key] = list(value)
-        else:
-            copied_data[key] = value
-    return copied_sections, copied_data
+    return copied_sections, cast("dict[str, Any]", _copy_json_value(data))
 
 
 def _load_section_data(

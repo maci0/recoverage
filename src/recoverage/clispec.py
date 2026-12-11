@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-lazy from typing import Any
+lazy from typing import Any, cast
 
 lazy from recoverage import __version__
 
@@ -23,20 +23,30 @@ _ITEMS = [
 ]
 
 
+def _copy_json_value(value: Any) -> Any:
+    """A fresh copy of a JSON-shaped value (dicts/lists recurse, scalars pass).
+
+    Not a deepcopy: its memo machinery costs several times the copy it
+    makes, and every value this module holds is a plain container.  The copy
+    recurses to whatever depth the value actually has rather than stopping
+    at the levels ``_ITEMS`` holds today: a key added below the copied
+    levels (a nested ``items`` schema) would otherwise stay aliased to the
+    module-level literal, and a caller mutating a returned document would
+    poison every later ``build_schema`` call in the process.
+    """
+    if isinstance(value, dict):
+        return {key: _copy_json_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_copy_json_value(item) for item in value]
+    return value
+
+
 def _copy_items() -> list[dict[str, Any]]:
-    # Fresh dicts per call (the two levels ``_ITEMS`` actually holds), not a
-    # deepcopy: the entries are strings plus one ``items`` dict, and a
-    # deepcopy's memo machinery costs several times the copy it makes.
-    # Copy every key present rather than naming the current ones: a key
-    # added to ``_ITEMS`` and omitted here would be silently dropped from
-    # every bounded command's schema while this copy still read as tested.
-    copied: list[dict[str, Any]] = []
-    for item in _ITEMS:
-        entry: dict[str, Any] = {}
-        for key, value in item.items():
-            entry[key] = dict(value) if isinstance(value, dict) else value
-        copied.append(entry)
-    return copied
+    # Fresh containers per call.  Copy every key present rather than naming
+    # the current ones: a key added to ``_ITEMS`` and omitted here would be
+    # silently dropped from every bounded command's schema while this copy
+    # still read as tested.
+    return cast("list[dict[str, Any]]", _copy_json_value(_ITEMS))
 
 
 def _command(
@@ -162,18 +172,10 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
 
 
 def _copy_command(command: dict[str, Any]) -> dict[str, Any]:
-    # One fresh dict per command, with its nested ``output_fields`` copied
-    # field by field: that is every mutable level a command holds (strings
-    # and empty/singleton dicts besides), so the copy isolates the caller
+    # One fresh copy per command, recursing through every mutable level it
+    # holds (``output_fields`` included), so the copy isolates the caller
     # exactly as a deepcopy did.
-    copied = dict(command)
-    fields = copied.get("output_fields")
-    if fields is not None:
-        copied["output_fields"] = _copy_items()
-    schema = copied.get("stdout_schema")
-    if isinstance(schema, dict):
-        copied["stdout_schema"] = dict(schema)
-    return copied
+    return cast("dict[str, Any]", _copy_json_value(command))
 
 
 def build_schema(path: str | None = None) -> dict[str, Any]:

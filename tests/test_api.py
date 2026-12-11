@@ -1108,17 +1108,34 @@ class TestApiFunctions:
     def test_every_known_status_is_accepted(self) -> None:
         """The guard rejects typos only: no status in the vocabulary 400s."""
         target = require_target()
+        # The synthetic DB seeds exactly one row per carried status
+        # (_func_a EXACT, _func_b RELOC, _func_c STUB); every other
+        # vocabulary value legitimately carries none.
+        carried = {"EXACT": "_func_a", "RELOC": "_func_b", "STUB": "_func_c"}
         for value in sorted(api._FUNCTION_STATUSES):
             status, headers, body = wsgi_get(f"/api/targets/{target}/functions?status={value}")
             assert status.startswith("200"), f"{value} is in the vocabulary but was refused"
             # Accepted means FILTERED, not merely not-400: a ?status= the
             # endpoint ignored would answer 200 with every row, and a status
             # nothing stores would read the same as one that filtered to its
-            # (possibly empty) rows. Every returned row must carry it.
-            rows = json.loads(decode_body(body, headers))["functions"]
+            # (possibly empty) rows. Every returned row must carry it, the
+            # total must name the rows actually carried, and a status the
+            # fixture does carry must return its row: `all()` over an empty
+            # page passes vacuously, so an endpoint that answered 200 with
+            # no rows for every status would read as filtering correctly.
+            payload = json.loads(decode_body(body, headers))
+            rows = payload["functions"]
             assert all(row["status"] == value for row in rows), (
                 f"{value}: unfiltered rows leaked past the status filter: {rows!r}"
             )
+            assert payload["total"] == len(rows), (
+                f"{value}: total {payload['total']!r} over {rows!r}"
+            )
+            expected = carried.get(value)
+            if expected is not None:
+                assert [row["name"] for row in rows] == [expected], (
+                    f"{value}: the carried row did not come back: {rows!r}"
+                )
 
     def test_search_matches_name_substring(self) -> None:
         target = require_target()
@@ -8617,8 +8634,6 @@ class TestOpsConcurrentSnapshotReads:
     """
 
     def test_concurrent_reads_do_not_overlap(self, tmp_path: Path) -> None:
-        import contextlib
-
         from recoverage import documents, ops
 
         roots = [tmp_path / "one", tmp_path / "two"]
@@ -8626,21 +8641,36 @@ class TestOpsConcurrentSnapshotReads:
             root.mkdir()
         inside = 0
         peak = 0
+        calls = 0
+        rendezvoused = False
         guard = threading.Lock()
         rendezvous = threading.Barrier(2, timeout=5)
 
         def fake_snapshot_set(
             _source: Path,
         ) -> tuple[dict[str, Any], tuple[Any, ...], tuple[Any, ...]]:
-            nonlocal inside, peak
+            nonlocal inside, peak, calls, rendezvoused
             with guard:
                 inside += 1
+                calls += 1
                 peak = max(peak, inside)
             try:
                 # Hold the read open so a second concurrent call either
                 # overlaps here (peak 2, the race) or waits on the lock.
-                with contextlib.suppress(threading.BrokenBarrierError):
+                # The barrier timeout is the serialized arm: the second
+                # reader is stopped at the lock, never reaches the barrier,
+                # and the first reader's wait expires. Suppressing that
+                # timeout is sound only because the verdict below also pins
+                # that both readers ran the fake (`calls`) and neither
+                # rendezvoused (`rendezvoused`): peak 1 alone also reads
+                # true for a single worker that never contended at all.
+                try:
                     rendezvous.wait()
+                except threading.BrokenBarrierError:
+                    pass
+                else:
+                    with guard:
+                        rendezvoused = True
                 return {}, (), ()
             finally:
                 with guard:
@@ -8672,6 +8702,8 @@ class TestOpsConcurrentSnapshotReads:
             documents.snapshot_set = original  # type: ignore[assignment]
 
         assert failures == []
+        assert calls == 2, f"both readers must run the fake snapshot set, ran {calls} times"
+        assert not rendezvoused, "both readers were inside one snapshot read at once"
         assert peak == 1, f"snapshots overlapped (peak {peak}) or fake never ran (peak 0)"
 
 
