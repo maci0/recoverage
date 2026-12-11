@@ -584,3 +584,57 @@ def test_python_hex_dump_reference_reproduces_itself() -> None:
         f"formatBytes comparison above would judge against a stale reference:\n"
         f"got={got!r}\nexpected={expected!r}"
     )
+
+
+def test_quantiles_paired_form_matches_scalar_on_every_lane() -> None:
+    """``_quantiles`` (one sort) equals ``_quantile`` (scalar) at P50/P95.
+
+    ``snapshot`` serves ``_quantiles``; the scalar ``_quantile`` is the
+    definition its docstring claims it matches index for index. The
+    existing metrics tests pin that index on two tiny windows only, so a
+    drift in either spelling (a clamped-index or floor change in one)
+    would move the served p50/p95 while the tiny cases still passed.
+    This is the exact-output contract for latency figures: every window
+    below, including duplicate-heavy and unsorted orders, must agree
+    exactly, and the scalar form is checked against an independent
+    sorted-order restatement so neither side can drift together.
+    """
+    import math as _math
+    import random
+    from collections import deque
+
+    from recoverage import metrics
+
+    def scalar_reference(samples: deque[float], fraction: float) -> float:
+        if not samples:
+            return 0.0
+        share = min(max(fraction, 0.0), 1.0)
+        ordered = sorted(samples)
+        index = min(len(ordered) - 1, _math.floor(share * (len(ordered) - 1) + 0.5))
+        return float(ordered[index])
+
+    rng = random.Random(0)
+    windows: list[deque[float]] = [deque(), deque([1.0]), deque([2.0, 1.0])]
+    for size in range(40):
+        windows.extend(
+            deque(
+                rng.choice([0.0, 1.0, 1.0, 2.0, 5.0, 10.0, 100.0, rng.random() * 1000.0])
+                for _ in range(size)
+            )
+            for _trial in range(25)
+        )
+    windows.append(deque([float(v) for v in range(512)]))
+    windows.append(deque([float(v) for v in reversed(range(512))]))
+    for samples in windows:
+        assert metrics._quantile(samples, metrics.P50) == scalar_reference(samples, metrics.P50), (
+            list(samples)
+        )
+        assert metrics._quantile(samples, metrics.P95) == scalar_reference(samples, metrics.P95), (
+            list(samples)
+        )
+        paired = metrics._quantiles(samples)
+        expected = (
+            scalar_reference(samples, metrics.P50),
+            scalar_reference(samples, metrics.P95),
+        )
+        assert paired == expected, (list(samples), paired, expected)
