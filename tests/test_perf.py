@@ -256,8 +256,22 @@ def test_parent_index_publish_skips_a_superseded_snapshot():
     cells = [{"functions": ["stale_parent"]}]
     orig = _potato._snapshot_db_mtime
     try:
-        _potato._snapshot_db_mtime = lambda: (999, 999)  # type: ignore[method-assign]
-        index = _potato._parent_index(key, cells)  # type: ignore[arg-type]
+        # The rebuild lands MID-WALK: the token still matches the key when
+        # the walk starts and moves before the walk finishes.  A constant
+        # mismatched token (the previous spelling) cannot tell a re-check
+        # at publish from a check at entry: both skip filing, so moving
+        # the re-check to the entry -- past which a rebuild landing during
+        # the walk files the stale index -- passed this gate.  The cells
+        # iterable flips the token after yielding its first cell, so only
+        # a publish-time re-check sees the superseded snapshot.
+        token: list[tuple[int, int]] = [(111, 222)]
+
+        def flipped_cells() -> object:
+            yield cells[0]
+            token[0] = (999, 999)
+
+        _potato._snapshot_db_mtime = lambda: token[0]  # type: ignore[method-assign]
+        index = _potato._parent_index(key, flipped_cells())  # type: ignore[arg-type]
         assert index == {"stale_parent": 0}
         assert key not in _potato._PARENT_INDEX, (
             "parent index built across a rebuild was published under the superseded snapshot key"
@@ -775,7 +789,11 @@ def test_potato_merge_takes_the_int_span_arm_without_the_helper():
 
     A WORK COUNTER, not a clock: the helper is counted on a section of
     plain-int cells (zero calls) and on one hostile cell (one call), so the
-    probe is shown to see the walk before it is trusted to stay still.
+    probe is shown to see the walk before it is trusted to stay still.  The
+    second spelled-inline arm, in ``_coverage_map``, is counted the same
+    way below: the merge walk's verdict covers only its own arm, and a
+    face-value read in the map builder's arm rendered ``colspan="3"`` for
+    the hostile cell with nothing here to fail.
     """
     calls: list[object] = []
     real = _potato._cell_span
@@ -785,7 +803,16 @@ def test_potato_merge_takes_the_int_span_arm_without_the_helper():
         return real(cell)  # type: ignore[arg-type]
 
     plain = [{"start": i * 16, "end": (i + 1) * 16, "span": 1, "state": "none"} for i in range(400)]
-    hostile = [{"start": 0, "end": 16, "span": "3", "state": "exact", "functions": ["a"]}]
+    # Two hostile cells in one mergeable run, not one: a single hostile
+    # cell merges to itself whatever span the walk read for it, so a walk
+    # that took the spelling "3" at face value (span 3) filed the same
+    # one-cell row and passed.  Two cells make the read value observable:
+    # the helper clamps "3" to 1, so the run merges to span 2; a face-value
+    # read merges it to span 4 and moves the row break.
+    hostile = [
+        {"start": 0, "end": 16, "span": "3", "state": "exact", "functions": ["a"]},
+        {"start": 16, "end": 32, "span": 1, "state": "exact", "functions": ["a"]},
+    ]
     _potato._cell_span = counting  # type: ignore[method-assign]
     try:
         merged_plain = _potato._merge_cells([dict(c) for c in plain], 64)
@@ -796,11 +823,35 @@ def test_potato_merge_takes_the_int_span_arm_without_the_helper():
         _potato._cell_span = real  # type: ignore[method-assign]
     # Byte-for-byte against the helper spellings the fast arm replaces: the
     # merged rows carry the helper's clamped spans, hostile or not.
-    assert [real(c) for c in hostile] == [1]
+    assert [real(c) for c in hostile] == [1, 1]
     assert merged_plain == plain
-    # The merged row keeps the cell's own span spelling; the renderer
-    # re-resolves it through _cell_span, which is the clamp proven above.
-    assert merged_hostile[0]["span"] == "3"
+    # The merged span is the walk's accumulation of both reads: 1 (the
+    # clamped hostile) + 1 = 2, filed on the merged row.  A face-value
+    # read of the hostile spelling accumulates 3 + 1 = 4 and fails here,
+    # which a one-cell run could not see.
+    assert len(merged_hostile) == 1
+    assert merged_hostile[0]["span"] == 2, merged_hostile
+    # The ``_coverage_map`` arm: zero helper calls on plain-int cells, one
+    # on the hostile cell, and the hostile span clamped to a single
+    # ``colspan`` piece (a face-value read pieces it out to ``colspan="3"``).
+    calls.clear()
+    _potato._cell_span = counting  # type: ignore[method-assign]
+    try:
+        built_plain = _potato._coverage_map(
+            [dict(c) for c in plain[:8]], {"va": 0x1000}, 40, set(), "", set(), "F", ".text", 0
+        )
+        assert not calls, f"_coverage_map paid the helper {len(calls)}x on int-span cells"
+        built_hostile = _potato._coverage_map(
+            [dict(hostile[0])], {"va": 0x1000}, 40, set(), "", set(), "F", ".text", 0
+        )
+        assert len(calls) == 1, (
+            f"_coverage_map hostile span never reached the helper ({len(calls)})"
+        )
+    finally:
+        _potato._cell_span = real  # type: ignore[method-assign]
+    assert 'colspan="3"' not in built_plain.plain_body
+    assert 'colspan="3"' not in built_hostile.plain_body
+    assert 'colspan="1"' in built_hostile.plain_body
 
 
 def test_potato_grid_titles_skip_hex_and_escape_calls_on_the_common_cell():

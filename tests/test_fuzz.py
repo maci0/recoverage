@@ -7956,14 +7956,28 @@ class TestJsonDepthGuard:
         except UnicodeError, ValueError, RecursionError:
             return None
 
-        def depth(o: Any) -> int:
-            if isinstance(o, (list, tuple)):
-                return 1 + max((depth(x) for x in o), default=0)
-            if isinstance(o, dict):
-                return 1 + max((depth(x) for x in o.values()), default=0)
-            return 0
-
-        return depth(obj)
+        # Iterative, capped just past the guard bound: the exact oracle
+        # now asks for the depth of deep bodies too (the one-sided form
+        # returned before measuring them), and a recursive walk recurses
+        # past the interpreter limit on a legally decoded 1000-deep body
+        # -- crashing the oracle on the input it exists to judge.
+        best = 0
+        stack: list[tuple[Any, int]] = [(obj, 0)]
+        while stack:
+            node, depth = stack.pop()
+            if isinstance(node, (list, tuple)):
+                depth += 1
+                best = max(best, depth)
+                if best > config.MAX_JSON_DEPTH:
+                    return best
+                stack.extend((item, depth) for item in node)
+            elif isinstance(node, dict):
+                depth += 1
+                best = max(best, depth)
+                if best > config.MAX_JSON_DEPTH:
+                    return best
+                stack.extend((item, depth) for item in node.values())
+        return best
 
     def test_guard_never_undercounts_the_decoder(self) -> None:
         def check(data: bytes) -> None:
@@ -7974,13 +7988,17 @@ class TestJsonDepthGuard:
                     f"json_depth_exceeds raised {type(exc).__name__}: {exc}"
                 ) from exc
             assert isinstance(exceeds, bool)
-            if exceeds:
-                return
             decoded = self._decoded_depth(data)
             if decoded is None:
                 return
-            assert decoded <= config.MAX_JSON_DEPTH, (
-                f"{data[:60]!r}: guard shallow but depth {decoded}"
+            # Exact, both directions: an over-refusal is a verdict too.
+            # The one-sided form (returning early on ``exceeds``) passed a
+            # guard that refused every body past the prefilter's bracket
+            # count without scanning -- brackets planted inside a string
+            # literal counted toward the prefilter then refused a shallow,
+            # valid body no scan would have refused.
+            assert exceeds == (decoded > config.MAX_JSON_DEPTH), (
+                f"{data[:60]!r}: guard={exceeds} but decoded depth {decoded}"
             )
 
         _fuzz(
@@ -8010,17 +8028,18 @@ class TestJsonDepthGuard:
                 b'""' + b"[" * depth + b"]" * depth,
                 b'{"a": "' + b"[[[[" * depth + b'"}',
             )
-            for raw in bodies[:2]:
-                exceeds = config.json_depth_exceeds(raw)
-                if depth > config.MAX_JSON_DEPTH:
-                    assert exceeds, f"depth {depth} not refused"
             for raw in bodies:
                 exceeds = config.json_depth_exceeds(raw)
-                if exceeds:
-                    continue
                 decoded = self._decoded_depth(raw)
-                if decoded is not None:
-                    assert decoded <= config.MAX_JSON_DEPTH
+                if decoded is None:
+                    continue
+                # Exact both ways, as in the fuzz check above: the
+                # string-bracket body (``bodies[3]``) is shallow at every
+                # ``depth`` here, so an over-refusing guard fails on it
+                # instead of being skipped by ``continue``.
+                assert exceeds == (decoded > config.MAX_JSON_DEPTH), (
+                    f"depth {depth}: guard={exceeds} but decoded depth {decoded}"
+                )
 
 
 class TestCorsOriginValidator:
