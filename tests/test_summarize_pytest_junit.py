@@ -164,7 +164,7 @@ def test_summarizer_refuses_truncated_report(tmp_path: Path) -> None:
     )
     result = _run(path)
     assert result.returncode == 2
-    assert "3 tests declared but 1 testcase" in result.stdout
+    assert "tests=3" in result.stdout and "1 testcase" in result.stdout
 
 
 def test_a_passing_test_named_unreadable_does_not_fail_the_summary(tmp_path: Path) -> None:
@@ -258,6 +258,51 @@ def test_slowest_selection_matches_a_full_sort_on_every_row(tmp_path: Path) -> N
     assert markdown_lines[4:9] == [
         f"  - {seconds:.2f}s {name}" for seconds, name in expected[:5]
     ], markdown_lines
+
+
+def test_suites_cannot_trade_counts_between_them(tmp_path: Path) -> None:
+    # Totals-only reconciliation let suite A carry the failure element
+    # while suite B declared it (and the mirror for test counts): the
+    # sums matched, so a report misattributing which suite failed read
+    # as a clean summary. Each suite must reconcile against its own
+    # elements, in both modes.
+    swapped_failure = (
+        "<testsuites>"
+        '<testsuite tests="1" failures="0" errors="0" skipped="0" time="1">'
+        '<testcase classname="a" name="t1" time="0.5"><failure/></testcase></testsuite>'
+        '<testsuite tests="1" failures="1" errors="0" skipped="0" time="1">'
+        '<testcase classname="a" name="t2" time="0.5"/></testsuite>'
+        "</testsuites>"
+    )
+    swapped_tests = (
+        "<testsuites>"
+        '<testsuite tests="2" failures="0" errors="0" skipped="0" time="1">'
+        '<testcase classname="a" name="t1" time="0.5"/></testsuite>'
+        '<testsuite tests="0" failures="0" errors="0" skipped="0" time="1">'
+        '<testcase classname="a" name="t2" time="0.5"/></testsuite>'
+        "</testsuites>"
+    )
+    for body in (swapped_failure, swapped_tests):
+        for markdown in (False, True):
+            result = _run(_write(tmp_path, body), *(["--markdown"] if markdown else []))
+            assert result.returncode == 2, (markdown, result.stdout)
+            assert "refused" in result.stdout
+            assert "pytest:" not in result.stdout
+
+
+def test_a_case_with_two_results_is_refused(tmp_path: Path) -> None:
+    # pytest emits at most one of failure/error/skipped per testcase.
+    # Two on one case (a failure beside a skip, two failures) reconcile
+    # in element totals while the case decided two ways at once; the
+    # skip rendering then hid the failure beside it.
+    for results in ("<failure/><skipped message='why'/>", "<failure/><failure/>"):
+        body = (
+            '<testsuite tests="1" failures="1" errors="0" skipped="1" time="1">'
+            f'<testcase classname="a" name="t1" time="0.5">{results}</testcase></testsuite>'
+        )
+        result = _run(_write(tmp_path, body))
+        assert result.returncode == 2, result.stdout
+        assert "more than one" in result.stdout
 
 
 @pytest.mark.parametrize("markdown", [False, True])

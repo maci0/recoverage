@@ -183,8 +183,8 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     # One walk over the cases collects every fact the verdict and the
     # rendering read, instead of re-walking the tree per fact (identity,
     # duration, element counts, skip reasons, slowest list). The refusal
-    # precedence is unchanged: nameless, then duplicate, then malformed,
-    # then declared-count, then element-count, then the zero-test report.
+    # precedence is: stray, nameless, duplicate, multi-result, malformed,
+    # then per-suite declared-count, then totals, then the zero-test report.
     # A malformed count contributes one -1; checking the sums for a
     # negative total let a second suite's count cancel it back to the
     # declared total (``tests="x"`` beside ``tests="3"`` read as 2).
@@ -198,23 +198,36 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     total_hundredths = 0
     tests = failures = errors = skipped = 0
     malformed = False
+    # Declared counts per suite, in suite order. The reconciliation below
+    # judges each suite against its own testcase elements, not only the
+    # totals: totals-only let two suites trade a failure (or a test count)
+    # between them and still read clean, so a report naming the wrong
+    # suite as failing passed its verdict.
+    declared: list[tuple[int, int, int, int]] = []
     for suite in suites:
         suite_hundredths = _num_hundredths(suite.get("time"))
         if suite_hundredths < 0:
             malformed = True
         total_hundredths += suite_hundredths
+        d_tests = d_failures = d_errors = d_skipped = 0
         for attr in ("tests", "failures", "errors", "skipped"):
             value = _count(suite.get(attr))
             if value < 0:
                 malformed = True
-            elif attr == "tests":
-                tests += value
+                value = -1
+            if attr == "tests":
+                tests += max(value, 0) if value >= 0 else 0
+                d_tests = value
             elif attr == "failures":
-                failures += value
+                failures += max(value, 0) if value >= 0 else 0
+                d_failures = value
             elif attr == "errors":
-                errors += value
+                errors += max(value, 0) if value >= 0 else 0
+                d_errors = value
             else:
-                skipped += value
+                skipped += max(value, 0) if value >= 0 else 0
+                d_skipped = value
+        declared.append((d_tests, d_failures, d_errors, d_skipped))
     # A test reported twice (and its sibling missing) or with no name is a
     # split/crashed run whose cases cannot be told apart: counts reconcile
     # in totals while per-test times name the wrong test. Refuse it like a
@@ -231,14 +244,24 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     # would compare by their binary approximations, not their values.
     cases: list[tuple[int, str]] = []
     case_count = 0
-    # A case whose result elements disagree with its own time decides
-    # nothing: a passed case carries none, a case carrying failure/error
-    # is not a pass. Without this a report could move a failure onto a
-    # case by nesting it (counted for nothing, below) or by pairing two
-    # result elements with one case while the declared totals still
-    # reconciled across the suite, and read clean on a run that failed.
+    # Per-suite element counts beside the totals (see the per-suite
+    # reconciliation below), plus a case carrying more than one result
+    # element: pytest emits at most one of failure/error/skipped per
+    # testcase, so two on one case (or a failure beside a skip) is a
+    # hand-edited/truncated merge whose declared counts can reconcile
+    # in totals while the case itself decided two ways at once. A case
+    # whose result elements disagree with its own time likewise decides
+    # nothing: a passed case carries none, a case carrying
+    # failure/error is not a pass. Without this a report could move a
+    # failure onto a case by nesting it (counted for nothing, below) or
+    # by pairing two result elements with one case while the declared
+    # totals still reconciled across the suite, and read clean on a run
+    # that failed.
+    per_suite: list[list[int]] = []
     result_mismatch = False
     for suite in suites:
+        suite_counts = [0, 0, 0, 0]  # cases, failures, errors, skipped
+        per_suite.append(suite_counts)
         for case in suite.iter("testcase"):
             case_count += 1
             classname = case.get("classname")
@@ -260,16 +283,20 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
             # counting them in one direct-children pass replaces three
             # full-subtree ``iter()`` walks per case, each re-traversing
             # every descendant the other two already visited.
+            suite_counts[0] += 1
             case_results = 0
             for node in case:
                 if node.tag == "failure":
                     failures_elems += 1
+                    suite_counts[1] += 1
                     case_results += 1
                 elif node.tag == "error":
                     errors_elems += 1
+                    suite_counts[2] += 1
                     case_results += 1
                 elif node.tag == "skipped":
                     skipped_elems += 1
+                    suite_counts[3] += 1
                     case_results += 1
                     raw_message = node.get("message")
                     reason = (raw_message or "(no reason)").strip()
@@ -316,6 +343,19 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
         ), True
     if malformed:
         return _refusal(path, "malformed or non-finite numeric field"), True
+    # Each suite against its own elements (see ``declared`` above): a
+    # totals-only match let suites trade counts and pass misattributed.
+    # Nested suites double-count their cases above and refuse as
+    # duplicates before this arm, so no suite is judged twice here.
+    for suite_declared, suite_counts in zip(declared, per_suite, strict=True):
+        if tuple(suite_counts) != suite_declared:
+            return _refusal(
+                path,
+                f"declared tests={suite_declared[0]} failures={suite_declared[1]} "
+                f"errors={suite_declared[2]} skipped={suite_declared[3]} but "
+                f"{suite_counts[0]} testcase, {suite_counts[1]} failure, "
+                f"{suite_counts[2]} error, {suite_counts[3]} skipped elements in one suite",
+            ), True
     if tests != case_count:
         return _refusal(
             path,
