@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import signal
 import struct
 import threading
 import unicodedata
@@ -1250,6 +1251,85 @@ def test_serve_cancels_the_browser_timer_when_the_signal_arm_refuses(
     result = CliRunner().invoke(cli.app, ["serve", "--port", "0"])
     assert result.exit_code != 0, result.output
     assert cancelled == [True], "the armed browser timer was left live on a failed start"
+
+
+@pytest.mark.skipif(
+    not hasattr(signal, "pthread_sigmask"),
+    reason="signal deferral needs pthread_sigmask",
+)
+def test_serve_survives_a_second_stop_signal_during_cleanup(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second stop landing in serve's finally must not abort the cleanup.
+
+    The stop handler is still installed while its restore runs, so a second
+    SIGTERM there raised KeyboardInterrupt out of the restore and skipped
+    everything after it in the finally: the watcher kept polling, the
+    browser timer stayed armed for a dead port, and the warmup thread was
+    never joined. Serve's own restore is wrapped so the second signal is
+    delivered from inside it -- the deterministic stand-in for landing
+    mid-loop -- and the steps after the restore are recorded. The exit
+    stays the clean stop-signal exit.
+    """
+    import os
+    import signal
+
+    from typer.testing import CliRunner
+
+    import recoverage.cli as cli
+    from recoverage.server import app as server_app
+
+    watcher_stopped: list[bool] = []
+    cancelled: list[bool] = []
+
+    class _RecordingTimer:
+        def __init__(self, *_args: Any, **_kwargs: Any) -> None:
+            pass
+
+        def start(self) -> None:
+            pass
+
+        def cancel(self) -> None:
+            cancelled.append(True)
+
+    real_stop = cli._stop_on_sigterm
+
+    def stop_then_restore_with_signal() -> Any:
+        real_restore = real_stop()
+
+        def wrapped_restore() -> None:
+            # Delivered while the arm is still installed (real_restore has
+            # not run yet): pre-fix this raised KeyboardInterrupt out of
+            # the restore and aborted serve's finally.
+            os.kill(os.getpid(), signal.SIGTERM)
+            real_restore()
+
+        return wrapped_restore
+
+    def stop(self: Any, **_kwargs: Any) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli.clock, "Timer", _RecordingTimer)
+    monkeypatch.setattr(cli, "_stop_on_sigterm", stop_then_restore_with_signal)
+    monkeypatch.setattr(cli, "coverage_source_or_exit", lambda: tmp_path)
+    monkeypatch.setattr(cli, "open_browser", lambda _url: True)
+    monkeypatch.setattr("recoverage.api._ensure_db_watcher", lambda: None)
+    monkeypatch.setattr("recoverage.api._stop_db_watcher", lambda: watcher_stopped.append(True))
+    monkeypatch.setattr(type(server_app), "run", stop)
+    previous = signal.getsignal(signal.SIGTERM)
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    try:
+        result = CliRunner().invoke(cli.app, ["serve", "--port", "0"])
+    finally:
+        # The second signal is still pending (blocked across serve's
+        # cleanup tail, delivered at _resume_signals to the then-current
+        # SIG_IGN disposition and discarded there). Restore the previous
+        # handler only once no signal is pending into it.
+        signal.signal(signal.SIGTERM, previous)
+    assert result.exit_code == 0, result.output
+    assert watcher_stopped == [True], "watcher stop skipped by a signal during restore"
+    assert cancelled == [True], "browser timer cancel skipped by a signal during restore"
 
 
 def test_min_coverage_trailing_zeros_are_not_significant() -> None:

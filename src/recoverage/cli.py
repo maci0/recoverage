@@ -1623,6 +1623,43 @@ def _ack_warnings(bind: str, allow_remote: bool) -> list[str]:
     return []
 
 
+def _stop_signals() -> list[Any]:
+    """The signals serve stops on: SIGTERM, plus SIGBREAK where it exists."""
+    return [getattr(signal, name) for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)]
+
+
+def _defer_signals() -> None:
+    """Block the stop signals on this thread until :func:`_resume_signals`.
+
+    ``serve``'s finally calls this before restoring the stop handler: while
+    that handler is still installed, a second SIGTERM/SIGBREAK would raise
+    KeyboardInterrupt from inside the restore and abort the rest of the
+    finally (watcher stopped, opener cancelled, warmup joined). SIGINT is
+    blocked beside them: it needs no installed handler to raise
+    KeyboardInterrupt, so a second Ctrl+C anywhere in the tail aborted it
+    the same way. Blocking on the main thread makes the whole tail atomic
+    against delivery; a pending signal stays pending until the tail has
+    run, then delivers at the restored disposition to a ``serve`` that is
+    already leaving. No-op where the platform has no ``pthread_sigmask``
+    (Windows): there a second Ctrl+C during cleanup simply re-enters the
+    same unwind, which the ``finally`` below still bounds.
+    """
+    pthread_sigmask = getattr(signal, "pthread_sigmask", None)
+    if pthread_sigmask is None:
+        return
+    blocked = [*_stop_signals(), signal.SIGINT]
+    pthread_sigmask(signal.SIG_BLOCK, blocked)
+
+
+def _resume_signals() -> None:
+    """Undo :func:`_defer_signals`; see its docstring for the pending case."""
+    pthread_sigmask = getattr(signal, "pthread_sigmask", None)
+    if pthread_sigmask is None:
+        return
+    blocked = [*_stop_signals(), signal.SIGINT]
+    pthread_sigmask(signal.SIG_UNBLOCK, blocked)
+
+
 def _stop_on_sigterm() -> Callable[[], None]:
     """Stop on SIGTERM the way Ctrl+C stops; return the restore callable.
 
@@ -2145,22 +2182,42 @@ def serve(
         # Cancel alone cannot be the whole answer: it returns before the timer
         # thread has stopped, so a callback already past its own check runs
         # anyway — hence the listener probe inside the opener.
-        restore_stop_handler()
-        # The watcher this run started is this run's to stop: left running, it
-        # outlives serve() in the process that called it and keeps polling.
-        _stop_db_watcher()
-        # A start that never reached the bind leaves the banner armed; it must
-        # not fire for a listener some later caller in this process builds.
-        on_listening(None)
-        if browser_timer is not None:
-            browser_timer.cancel()
-        if warmup is not None and warmup_started:
-            # No timeout: the build is bounded work (one shell, three
-            # compressions), and an unbounded join here is the honest price
-            # of not leaving it running under the next serve. A join that
-            # timed out and fell through would re-open exactly the leak this
-            # closes while reading as if it were closed.
-            warmup.join()
+        # A second stop signal landing inside restore_stop_handler (still
+        # installed while its loop runs) raised KeyboardInterrupt out of the
+        # restore and aborted this finally before the steps below ran: the
+        # watcher kept polling, the browser timer stayed armed for a dead
+        # port's successor, and the warmup thread was never joined. Defer
+        # delivery across the restore so this cleanup always completes; a
+        # stop that arrives here is already being honoured by this exit, and
+        # the deferred signal is discarded by the restore below rather than
+        # re-raised into a serve that is already leaving.
+        # Blocked for the whole tail, not just the restore: unblocking after
+        # the restore would deliver a pending stop at the restored
+        # disposition in the middle of this cleanup (the default disposition
+        # kills the process where it stands, the exact abrupt stop the arm
+        # exists to prevent), and leaving the arm installed across the tail
+        # would raise out of it the same way. Blocked here, the pending
+        # signal is delivered only once serve has returned to its caller.
+        _defer_signals()
+        try:
+            restore_stop_handler()
+            # The watcher this run started is this run's to stop: left running, it
+            # outlives serve() in the process that called it and keeps polling.
+            _stop_db_watcher()
+            # A start that never reached the bind leaves the banner armed; it must
+            # not fire for a listener some later caller in this process builds.
+            on_listening(None)
+            if browser_timer is not None:
+                browser_timer.cancel()
+            if warmup is not None and warmup_started:
+                # No timeout: the build is bounded work (one shell, three
+                # compressions), and an unbounded join here is the honest price
+                # of not leaving it running under the next serve. A join that
+                # timed out and fell through would re-open exactly the leak this
+                # closes while reading as if it were closed.
+                warmup.join()
+        finally:
+            _resume_signals()
 
 
 def _export_write_failed(
