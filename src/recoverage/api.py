@@ -2730,6 +2730,13 @@ def handle_api_functions_batch(target: str) -> bytes | HTTPResponse:
         # rows and the `last_verify` attached to them cannot describe two builds.
         verify_rows = _server.verify_by_va(coverage)
         global_rows: Mapping[int, Global] | None = None
+        # One project directory for the whole batch: `_project_dir()` walks
+        # up from the cwd stat-ing each ancestor (rebrew caches the walk, so
+        # each call is a handful of stats plus a lock), and nothing in this
+        # loop changes the cwd or the project — the value is a per-request
+        # invariant repeated per hit.  Hoisted verbatim: every hit reads the
+        # same Path the first hit would have read.
+        project_dir = _server._project_dir()
         results: list[dict[str, Any]] = []
         for wanted in unique_vas:
             fn = coverage.functions_by_va.get(wanted)
@@ -2742,7 +2749,7 @@ def handle_api_functions_batch(target: str) -> bytes | HTTPResponse:
                     payload,
                     target=target,
                     paths=coverage.paths,
-                    project_dir=_server._project_dir(),
+                    project_dir=project_dir,
                 )
                 results.append(payload)
                 continue
