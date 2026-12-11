@@ -627,7 +627,7 @@ export function dateTime(stamp: string): string {
   // carry is ABSENT rather than present-and-undefined, which is what the
   // `literal.hour === undefined` test in the comparison reads.
   const literal = NAIVE_STAMP.exec(anchored)?.groups as NaiveStamp | undefined;
-  if (literal !== undefined && !readersClockAgreesWith(parsed, literal)) {
+  if (literal !== undefined && !readersClockAgreesWith(parsed, literal, anchored)) {
     return stamp;
   }
   return parsed.toLocaleString();
@@ -643,15 +643,36 @@ export function dateTime(stamp: string): string {
  * parsed value in the reader's own zone is therefore the check, and comparing
  * them to the literal is what separates "the zone has this reading" from
  * "`Date` found something to substitute for it". */
-function readersClockAgreesWith(parsed: Date, literal: NaiveStamp): boolean {
+/**
+ * The stamp's two-digit field at `offset`, read off its char codes.
+ *
+ * `NAIVE_STAMP` has already matched, so every named field is ASCII digits at
+ * a fixed offset (the layout is `YYYY-MM-DD`, then optionally `HH:MM` with
+ * an optional `:SS` after a `T` or space): the year occupies 0-3, month
+ * 5-6, day 8-9, hour 11-12, minute 14-15 and second 17-18. Reading those
+ * positions arithmetically is the identity on a matched stamp and skips
+ * the named-group `Number()` conversions per `dateTime` call. `dateTime`
+ * renders per stamp on a cold path, so this is a small constant; it is
+ * here because the fields are cheaper where they already sit than as six
+ * string conversions.
+ */
+function stampField(stamp: string, offset: number): number {
+  return (stamp.charCodeAt(offset) - 48) * 10 + (stamp.charCodeAt(offset + 1) - 48);
+}
+
+function readersClockAgreesWith(parsed: Date, literal: NaiveStamp, stamp: string): boolean {
   return (
-    parsed.getFullYear() === Number(literal.year) &&
-    parsed.getMonth() + 1 === Number(literal.month) &&
-    parsed.getDate() === Number(literal.day) &&
+    parsed.getFullYear() ===
+      (stamp.charCodeAt(0) - 48) * 1000 +
+        (stamp.charCodeAt(1) - 48) * 100 +
+        (stamp.charCodeAt(2) - 48) * 10 +
+        (stamp.charCodeAt(3) - 48) &&
+    parsed.getMonth() + 1 === stampField(stamp, 5) &&
+    parsed.getDate() === stampField(stamp, 8) &&
     (literal.hour === undefined ||
-      (parsed.getHours() === Number(literal.hour) &&
-        parsed.getMinutes() === Number(literal.minute) &&
-        (literal.second === undefined || parsed.getSeconds() === Number(literal.second))))
+      (parsed.getHours() === stampField(stamp, 11) &&
+        parsed.getMinutes() === stampField(stamp, 14) &&
+        (literal.second === undefined || parsed.getSeconds() === stampField(stamp, 17))))
   );
 }
 
@@ -1039,7 +1060,8 @@ export function sameOriginPath(rawPath: string, fallback: string): string {
     return fallback;
   }
   const colon = rawPath.indexOf(":");
-  if (colon !== -1 && (!rawPath.includes("/") || colon < rawPath.indexOf("/"))) {
+  const slash = rawPath.indexOf("/");
+  if (colon !== -1 && (slash === -1 || colon < slash)) {
     return fallback;
   }
   return rawPath;
