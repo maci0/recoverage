@@ -1340,6 +1340,34 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "whatever the runner image carries, not the pinned one"
         )
 
+    def test_the_gate_settings_require_bun(self) -> None:
+        """`make test` and the CI test job refuse a missing bun, not skip.
+
+        test_release.py's two bun drivers are the only rerunnable proof
+        that the capped search sort and the sorted-cells memo keep their
+        output; its skip-or-fail helper fails only where
+        RECOVERAGE_REQUIRE_BUN=1, documented as set by `make test` /
+        `make test-one`. Neither recipe set it, so a contributor without
+        bun (a fresh clone, a PATH missing ~/.bun/bin) passed the gate
+        with those proofs skipped green, and CI -- which installs bun from
+        package.json's pin on every matrix leg -- left the same proofs
+        unrequired: a broken bun install there skipped instead of failing.
+        """
+        makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+        for target in ("test", "test-one"):
+            recipe = re.search(rf"^{target}:.*?(?=^\S)", makefile, re.MULTILINE | re.DOTALL)
+            assert recipe and "RECOVERAGE_REQUIRE_BUN=1" in recipe[0], (
+                f"`make {target}` does not set RECOVERAGE_REQUIRE_BUN=1, so its "
+                "bun-driven proofs skip green without bun instead of refusing "
+                "the verdict; test_release.py proves the flag is load-bearing"
+            )
+        test_job = _jobs()["test"]
+        assert 'RECOVERAGE_REQUIRE_BUN: "1"' in test_job, (
+            "the CI test job does not set RECOVERAGE_REQUIRE_BUN=1, so a leg "
+            "whose bun install failed skips its bun proofs green instead of "
+            "failing; this job installs the pinned bun above the suite"
+        )
+
     def test_every_node_modules_cache_prints_its_verdict(self) -> None:
         """A restored cache says whether it hit, in the job that paid for it.
 

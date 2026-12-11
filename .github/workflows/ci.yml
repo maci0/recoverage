@@ -236,6 +236,11 @@ jobs:
         # too late.  tests/test_supply_chain.py fails when the two disagree.
         env:
           PYTHONHASHSEED: "0"
+          # This leg installs bun (above, from package.json's pin), so the
+          # bun-driven proofs must run, not skip green: test_release.py's
+          # _REQUIRE_BUN turns a missing bun into a failure here and in
+          # `make test`/`make test-one`, which set the same variable.
+          RECOVERAGE_REQUIRE_BUN: "1"
         run: >-
           uv run --frozen --extra dev python -m pytest tests/ -v
           --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml
