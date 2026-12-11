@@ -25,8 +25,10 @@ import contextlib
 import os
 import sys
 import tempfile
+import time
 from pathlib import Path
 lazy import json
+lazy from collections.abc import Generator
 lazy from typing import Any, cast
 
 REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
@@ -72,7 +74,84 @@ def oxlint_version() -> str:
     return cast(str, load(_PACKAGE_JSON)["devDependencies"]["oxlint"])
 
 
+@contextlib.contextmanager
+def _publish_lock() -> Generator[None]:
+    """Hold the cross-process publish lock for OUT (blocking).
+
+    Two concurrent regenerations must not interleave read-walk-publish:
+    the first reads the preset chain, the second (started after a bump
+    swapped ``node_modules``) reads the new chain and publishes, then
+    the first publishes its stale walk over it — a lost update the
+    atomic replace cannot see because both writes are individually
+    complete. The same hazard applies on Windows, where ``Path.replace``
+    onto an existing destination is not atomic (it can fail while a
+    peer holds the file) — the lock serializes publishers there too.
+
+    The lock is the open descriptor, so a crashed holder releases it.
+    On POSIX the holder unlinks the lock path while still holding the
+    flock (the tree's ``backup._backup_file_lock`` shape) and a waiter
+    that acquires the unlinked inode re-opens the path, so it queues
+    behind whoever created the new file rather than racing the publish
+    it waited for. On Windows the file is removed after close, best
+    effort: removal fails while any peer has it open, so a waiter's
+    file is never pulled from it.
+    """
+    lock_path = OUT.parent / f".{OUT.name}.lock"
+    if os.name == "posix":
+        import fcntl
+
+        while True:
+            handle = lock_path.open("a+")
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                held = os.fstat(handle.fileno())
+                try:
+                    current = lock_path.stat()
+                except FileNotFoundError:
+                    current = None
+            except BaseException:
+                handle.close()
+                raise
+            if current is not None and os.path.samestat(current, held):
+                break
+            handle.close()  # the holder before us unlinked this inode
+        try:
+            yield
+        finally:
+            try:
+                with contextlib.suppress(OSError):
+                    lock_path.unlink()
+            finally:
+                handle.close()  # closing the descriptor releases the flock
+        return
+
+    import msvcrt
+
+    handle = lock_path.open("a+")
+    try:
+        while True:
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]
+                break
+            except OSError:
+                time.sleep(0.05)  # device lock is poll-based on Windows
+        try:
+            yield
+        finally:
+            with contextlib.suppress(OSError):
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
+    finally:
+        handle.close()
+        with contextlib.suppress(OSError):
+            lock_path.unlink()
+
+
 def main() -> int:
+    with _publish_lock():
+        return _run()
+
+
+def _run() -> int:
     if not PRESET_DIR.is_dir():
         print(f"error: {PRESET_DIR} not found; run `bun install` first", file=sys.stderr)
         return 1
