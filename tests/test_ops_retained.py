@@ -709,11 +709,14 @@ def test_resolve_target_does_not_rehash_an_unchanged_binary(tmp_path: Path) -> N
         assert ops._resolve_target(root, SHA256) == "FAKEDLL"
     finally:
         ops.hashlib.sha256 = real_sha256  # type: ignore[misc]
-    # read_config hashes the project TOML (297 bytes here) on every
-    # resolve; the binaries are 160 and 22 bytes and must not appear.
-    assert constructed == [297] or all(
-        n not in (len(BINARY), len(b"other binary contents")) for n in constructed
-    ), f"an unchanged binary was re-hashed on the second resolve: {constructed}"
+    # read_config hashes the project TOML on every resolve; the binaries
+    # must not appear.  Exact, not "no binary size present": an empty list
+    # (the probe saw no work at all) or any wrong-sized construction also
+    # satisfied the disjunction, so a resolve that stopped hashing the
+    # config, or started hashing something else, passed this gate.
+    assert constructed == [len((root / "rebrew-project.toml").read_bytes())], (
+        f"an unchanged binary was re-hashed on the second resolve: {constructed}"
+    )
     (root / "a.bin").write_bytes(b"rewritten binary contents")
     new_sha = digest(b"rewritten binary contents")
     assert ops._resolve_target(root, new_sha) == "FAKEDLL"

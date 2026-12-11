@@ -4062,6 +4062,7 @@ class TestPythonDependencyLicenses:
             "the table is empty, so the packages without a METADATA license are unchecked"
         )
         checked = 0
+        skipped: list[str] = []
         for name, (license_id, path) in recorded.items():
             assert license_id in module._ALLOWED, (
                 f"{name} records {license_id}, which is not on the allowlist"
@@ -4069,6 +4070,7 @@ class TestPythonDependencyLicenses:
             try:
                 dist = importlib.metadata.distribution(name)
             except importlib.metadata.PackageNotFoundError:
+                skipped.append(name)
                 continue
             checked += 1
             tails = {module._after_dist_info(str(f)) for f in dist.files or ()}
@@ -4079,6 +4081,18 @@ class TestPythonDependencyLicenses:
         assert checked, (
             "no recorded distribution is installed, so the LICENSE-file gate checked "
             "nothing; install the resolved tree (`make setup`) and re-run"
+        )
+        # A partial tree (one recorded distribution installed, the rest
+        # missing) passed the `checked` guard above while leaving every
+        # missing entry's LICENSE path stale-unread -- fewer results than
+        # cases, judged pass.  `colorama` is the one entry the inventory
+        # itself documents as platform-absent (Windows only); any other
+        # absence means the resolved tree the gate judges is not
+        # installed, so refuse it whole.
+        assert set(skipped) <= {"colorama"}, (
+            f"recorded distributions {sorted(skipped)} are not installed, so their "
+            "LICENSE files were never re-read; install the resolved tree "
+            "(`make setup`) and re-run"
         )
 
     def test_the_gate_is_reachable_without_ci(self) -> None:

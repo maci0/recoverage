@@ -527,8 +527,11 @@ def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
 #:re-hashed) on every op.  The memo is the throughput half of
 #:_resolve_target: the backend resolves a target by sha256 per call, so
 #:without it each call re-reads every target binary in the project
-#:before reaching the match (measured: 3 x 8 MiB binaries, ~15 ms per
-#:call, ~1.2 ms on a stat).  Bounded like server's DLL_DATA memo: entries
+#:before reaching the match (3 x 8 MiB binaries re-read and re-hashed
+#:per call; the memo turns that into one stat per binary -- a work
+#:count, not a wall-clock gain: no interleaved A/A samples are kept,
+#:so no millisecond figure is claimed).  Bounded like server's
+#:DLL_DATA memo: entries
 #:past _FILE_HASH_MAX are dropped whole rather than evicted one by one,
 #:so the map an attacker names through project_dir cannot grow without
 #:bound; the stat is re-taken on every lookup, so a stale entry is

@@ -144,7 +144,9 @@ def _toml_value(value: Any) -> str:
         # A list comprehension, not a generator expression, into the join: the
         # join consumes every spelling either way, and a list comp skips the
         # per-item generator frame on the row dicts a 40k-cell document repeats
-        # once per cell (measured ~15% on a 40k-cell render).
+        # once per cell.  No percentage is claimed: no interleaved A/A samples
+        # are kept for this fixture writer, so the saving is structural (one
+        # frame per row fewer), not a measured render gain.
         inner = ", ".join([f"{_toml_key(k)} = {_toml_value(v)}" for k, v in value.items()])
         return "{" + inner + "}"
     if kind is list or kind is tuple:
