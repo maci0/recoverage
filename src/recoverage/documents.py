@@ -547,10 +547,22 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
         # sorted intervals either way, so a pre-sorted scan reaches the
         # same errors in the same order.
         cells = section.cells
-        if any(
-            (cells[i].start, cells[i].end) < (cells[i - 1].start, cells[i - 1].end)
-            for i in range(1, len(cells))
-        ):
+        # The tuple comparison spelled as its two arms rather than
+        # ``(start, end) < (prev.start, prev.end)``: same verdict (a
+        # lexicographic pair is less iff the first arm is, or the firsts
+        # tie and the second is), without two tuples allocated per cell
+        # on the common already-sorted path over the largest section.
+        unsorted = False
+        previous_cell = None
+        for cell in cells:
+            if previous_cell is not None and (
+                cell.start < previous_cell.start
+                or (cell.start == previous_cell.start and cell.end < previous_cell.end)
+            ):
+                unsorted = True
+                break
+            previous_cell = cell
+        if unsorted:
             cells = sorted(cells, key=lambda c: (c.start, c.end))
         for cell in cells:
             if cell.start < 0 or cell.end < cell.start:
