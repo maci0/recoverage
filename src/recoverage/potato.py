@@ -421,11 +421,13 @@ def _make_pill_mid_tile(height: int, fill_hex: str, border_hex: str) -> str:
     """Generate a 1px-wide tile SVG with top/bottom border and fill.
     Used as background for the middle cell of a pill."""
     h1 = height - 1
-    svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="{height}" viewBox="0 0 1 {height}">'
-    svg += f'<rect x="0" y="0" width="1" height="{height}" fill="{fill_hex}"/>'
-    svg += f'<rect x="0" y="0" width="1" height="1" fill="{border_hex}"/>'
-    svg += f'<rect x="0" y="{h1}" width="1" height="1" fill="{border_hex}"/>'
-    svg += "</svg>"
+    svg = (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="{height}" viewBox="0 0 1 {height}">'
+        f'<rect x="0" y="0" width="1" height="{height}" fill="{fill_hex}"/>'
+        f'<rect x="0" y="0" width="1" height="1" fill="{border_hex}"/>'
+        f'<rect x="0" y="{h1}" width="1" height="1" fill="{border_hex}"/>'
+        "</svg>"
+    )
     return _svg_uri(svg)
 
 
@@ -592,16 +594,28 @@ def _detail_rows(
 
 
 def _highlight_tokens(tokens: Iterable[tuple[Any, str]], color_map: dict[Any, str]) -> str:
+    """Convert Pygments (token_type, value) pairs to <font color> HTML.
+
+    A pane carries thousands of tokens over a handful of token types, so the
+    ancestor walk that resolves a type to its colour is memoized here for
+    the one call: the walk itself is the same answer on every repeat, and
+    repeating it per token re-walked the same parent chain per token.
+    """
     parts: list[str] = []
+    resolved: dict[Any, str | None] = {}
     for ttype, value in tokens:
         escaped = _esc(value)
-        tt = ttype
-        color = None
-        while tt:
-            if tt in color_map:
-                color = color_map[tt]
-                break
-            tt = getattr(tt, "parent", None)
+        try:
+            color = resolved[ttype]
+        except KeyError:
+            color = None
+            tt = ttype
+            while tt:
+                if tt in color_map:
+                    color = color_map[tt]
+                    break
+                tt = getattr(tt, "parent", None)
+            resolved[ttype] = color
         if color:
             parts.append(f'<font color="{color}">{escaped}</font>')
         else:
@@ -786,16 +800,21 @@ def _highlight_asm(text: str, target: str) -> str:
     Addresses and bare hex references become search links into *target*'s grid.
     """
 
+    # The target is the same string on every line of this pane, so it is
+    # quoted once here rather than per address (a several-hundred-line
+    # disassembly quoted it several hundred times over identical input).
+    quoted_target = fs_url_quote(target)
+
     def _addr_link(addr: str) -> str:
         return (
-            f'<a href="?target={fs_url_quote(target)}&search={fs_url_quote(addr.strip())}">'
+            f'<a href="?target={quoted_target}&search={fs_url_quote(addr.strip())}">'
             f'<font color="{MUTED_COLOR}">{_esc(addr)}</font></a>'
         )
 
     def _link_hex_refs(html: str) -> str:
         return _HEX_ADDR_RE.sub(
             lambda m: (
-                f'<a href="?target={fs_url_quote(target)}&search={fs_url_quote(m.group(0))}">'
+                f'<a href="?target={quoted_target}&search={fs_url_quote(m.group(0))}">'
                 f"{m.group(0)}</a>"
             ),
             html,
@@ -852,8 +871,13 @@ def _highlight_hex(text: str) -> str:
             for ch in inner:
                 if ch == ".":
                     ascii_pieces.append(f'<font color="{MUTED_COLOR}">.</font>')
+                elif ch in "&<>\"'":
+                    ascii_pieces.append(f'<font color="{HLJS_NAME}">{_html_escape(ch)}</font>')
                 else:
-                    ascii_pieces.append(f'<font color="{HLJS_NAME}">{_esc(ch)}</font>')
+                    # The common gutter character carries none of html.escape's
+                    # five specials, so it escapes to itself: spelling it
+                    # directly saves one escape call per byte of every dump.
+                    ascii_pieces.append(f'<font color="{HLJS_NAME}">{ch}</font>')
             out += "".join(ascii_pieces)
             out += f'<font color="{MUTED_COLOR}">|</font>'
             result_lines.append(out)

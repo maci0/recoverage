@@ -839,3 +839,49 @@ def test_potato_grid_titles_skip_hex_and_escape_calls_on_the_common_cell():
     assert built.pieces[0].escaped_title.startswith("0x1000..0x1010 | UNDOCUMENTED"), built.pieces[
         0
     ].escaped_title
+
+
+def test_potato_pane_highlight_quotes_the_target_once_per_pane():
+    """A pane must quote its target once, not once per address it links.
+
+    ``_highlight_asm`` links every ``0x`` address in the pane to the grid, and
+    each link spelled ``fs_url_quote(target)`` afresh.  ``_highlight_hex``
+    likewise escaped every gutter byte through ``_html_escape`` where the
+    byte carries none of the five specials and so escapes to itself.  Both
+    arms are exact spellings of the calls they replace; the hostile arm
+    proves the collapse did not drop the escape.
+
+    A WORK COUNTER, not a clock: the common pane records one target quote
+    and one per-byte escape (the ``&``), and the output spells it escaped.
+    """
+    quote_calls: list[str] = []
+    escape_calls: list[str] = []
+    real_quote = _potato.fs_url_quote
+    real_escape = _potato._html_escape
+
+    def counting_quote(text: str) -> str:
+        quote_calls.append(text)
+        return real_quote(text)
+
+    def counting_escape(text: str) -> str:
+        escape_calls.append(text)
+        return real_escape(text)
+
+    asm = "\n".join(f"0x1000{i:04x}  mov eax, 0x{i:08x}" for i in range(32))
+    _potato.fs_url_quote = counting_quote  # type: ignore[method-assign]
+    try:
+        _potato._highlight_asm(asm, "FAKEDLL")
+        assert quote_calls.count("FAKEDLL") == 1, (
+            f"target quoted {quote_calls.count('FAKEDLL')}x for one pane, not once"
+        )
+    finally:
+        _potato.fs_url_quote = real_quote  # type: ignore[method-assign]
+
+    _potato._html_escape = counting_escape  # type: ignore[method-assign]
+    try:
+        out = _potato._highlight_hex("00000000  41 26  |A&|")
+        single = [c for c in escape_calls if len(c) == 1]
+        assert single == ["&"], f"gutter escapes were {single!r}, not the one special byte"
+        assert "&amp;" in out, out
+    finally:
+        _potato._html_escape = real_escape  # type: ignore[method-assign]
