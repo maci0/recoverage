@@ -1634,16 +1634,33 @@ def _stop_on_sigterm() -> Callable[[], None]:
     def raise_interrupt(signum: int, frame: object) -> NoReturn:
         raise KeyboardInterrupt
 
-    # One mutable cell per install, shared between this install's restore
-    # and the handler of the NEXT install on the same signum: the next
-    # install reads the cell to learn the disposition it displaced, so a
-    # splice by an outer restore is visible to it without any registry.
-    displaced: list[Any] = [None]
+    # One handler and one mutable cell PER SIGNUM. A cell shared across
+    # signums is overwritten by the second install arm (SIGBREAK's getsig-
+    # nal replaces SIGTERM's displaced value), so restoring SIGTERM then
+    # reinstalls the SIGBREAK disposition this install displaced -- on a
+    # platform with both signals, one install/restore left SIGTERM pointing
+    # at the other signal's handler. Each cell is shared only between this
+    # install's restore and the handler of the NEXT install on the SAME
+    # signum: the next install reads the cell to learn the disposition it
+    # displaced, so a splice by an outer restore is visible to it without
+    # any registry.
+    arms: dict[int, tuple[Any, list[Any]]] = {}
+
+    for signum in signums:
+        cell: list[Any] = [signal.getsignal(signum)]
+
+        def arm(signum: int, frame: object) -> NoReturn:
+            raise KeyboardInterrupt
+
+        arm_handler: Any = arm
+        arm_handler._recovery_displaced = cell
+        arms[signum] = (arm_handler, cell)
+        signal.signal(signum, arm_handler)
 
     def restore() -> None:
         # signal.signal returns the handler it displaced; the callable handed
         # back says nothing, and serve's finally only calls it.
-        for signum in signums:
+        for signum, (raise_interrupt, displaced) in arms.items():
             live = signal.getsignal(signum)
             if live is raise_interrupt:
                 signal.signal(signum, displaced[0])
@@ -1663,11 +1680,6 @@ def _stop_on_sigterm() -> Callable[[], None]:
                     break
                 node = link[0]
 
-    for signum in signums:
-        displaced[0] = signal.getsignal(signum)
-        arm: Any = raise_interrupt
-        arm._recovery_displaced = displaced
-        signal.signal(signum, raise_interrupt)
     return restore
 
 
