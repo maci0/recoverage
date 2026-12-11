@@ -2942,9 +2942,12 @@ class TestSseEvents:
         try:
             for t in threads:
                 t.start()
+            # A timed join returning is not completion: assert each worker
+            # finished before reading the errors it would have appended, or a
+            # worker parked past the join passes with an empty list.
             for t in threads:
                 t.join(timeout=30)
-            assert all(not t.is_alive() for t in threads), "churn workers hung"
+                assert not t.is_alive(), "churn worker hung"
             assert not errors, f"errors during ensure/stop churn: {errors!r}"
         finally:
             api._stop_db_watcher()
@@ -3067,8 +3070,12 @@ class TestSseEvents:
             disconnected.close()
             connected.close()
             api._SSE_CLIENTS.pop(connected_q, None)
+            # The joins above are timing bounds, not completion: assert each
+            # pull thread ended before the verdicts read from its lists, or a
+            # thread still parked in queue.get passes a run it never finished.
             for worker in workers:
                 worker.join(timeout=2)
+                assert not worker.is_alive(), "stream pull worker hung"
             api._stop_db_watcher()
 
 

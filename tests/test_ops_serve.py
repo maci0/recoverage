@@ -79,7 +79,13 @@ def _start(
             break
         if not reader.is_alive():
             break
-    line = lines[0] if lines else ""
+    # A reader still blocked past the deadline has delivered no verdict: its
+    # empty list would fall through to the kill below and report a slow start
+    # as "did not start". Refuse it instead, naming the timeout, so the two
+    # failures stay distinguishable in the failure line.
+    if not lines:
+        raise AssertionError(f"ops serve banner not read within {START_TIMEOUT}s")
+    line = lines[0]
     if "serving recoverage ops on" in line:
         return proc, int(line.rsplit(":", 1)[1])
     # Reaped and closed here, as every caller does on its own exit: left open, the
