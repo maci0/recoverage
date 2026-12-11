@@ -149,14 +149,22 @@ export function highlightCode(
 }
 
 function escapeHtml(text: string): string {
-  // Exact zero-skip: with none of the three escaped characters present every
-  // replaceAll below is an identity scan, so return the input itself. The
-  // three includes tests are the same guards the replaces would each make.
-  if (!text.includes("&") && !text.includes("<") && !text.includes(">")) {
-    return text;
+  // Exact zero-skip per character: a replaceAll whose needle is absent is an
+  // identity scan, so each present-character test guards only its own replace.
+  // `&` must be tested on the input, but after it the < / > replaces run on
+  // the output of the & step; the inserted "&amp;" contains none of < or >, so
+  // testing < / > on the input (or on the intermediate) preserves the order.
+  // The common case (disassembly / hex text has no &, and rarely <) skips
+  // scans that cannot change the string, byte for byte.
+  let out = text;
+  if (out.includes("&")) {
+    out = out.replaceAll("&", "&amp;");
   }
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
+  if (text.includes("<")) {
+    out = out.replaceAll("<", "&lt;");
+  }
+  if (text.includes(">")) {
+    out = out.replaceAll(">", "&gt;");
+  }
+  return out;
 }
