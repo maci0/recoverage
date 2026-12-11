@@ -244,10 +244,17 @@ export function count(amount: number): string {
  * `1234567,5` is. The separator is the locale's and the digits are the
  * value's.
  *
- * `maximumFractionDigits: 20` is as many as a double carries, so the reading
- * is the one stored rather than a rounded one. `toPrecision` rounded, and
- * rounded a value a reader can check: a `float64` of `1234567.5` printed as
- * `1234568` beside a hex dump that says otherwise.
+ * The fraction cap is 100 digits rather than 20: a double carries at most
+ * 17 significant decimal digits, but its smallest nonzero magnitude is
+ * 5e-324, 324 places right of the point, so a 20-digit cap flushed every
+ * value below 1e-20 (a stored `float32` of 1.4e-45 included) to `0` beside
+ * a hex dump saying otherwise — the same false-zero class `toPrecision`
+ * had. At 100 digits `Intl` still cannot round-trip the few smallest
+ * doubles (their shortest spelling has more places), so those fall back
+ * to `String`, whose shortest round-trip spelling is exact for every
+ * finite double. `toPrecision` rounded, and rounded a value a reader can
+ * check: a `float64` of `1234567.5` printed as `1234568` beside the same
+ * hex dump.
  *
  * Both formatters are built once rather than per call. A cached formatter
  * is constructed with the same arguments a fresh `Intl.NumberFormat` would
@@ -264,9 +271,10 @@ export function count(amount: number): string {
  * The bound is 32, far above the handful a real switcher names and far below
  * anything that pressures the heap.
  */
+const READING_MAX_FRACTION_DIGITS = 100;
 const READING_FORMAT = new Intl.NumberFormat(undefined, {
   useGrouping: false,
-  maximumFractionDigits: 20,
+  maximumFractionDigits: READING_MAX_FRACTION_DIGITS,
 });
 const _FORMAT_CACHE_MAX = 32;
 const READING_FORMATS = new Map<string, Intl.NumberFormat>();
@@ -294,9 +302,52 @@ function _cacheGet<K, V>(cache: Map<K, V>, key: K): V | undefined {
   return entry;
 }
 
+/**
+ * The locale rendering of one reading, with the subnormal escape.
+ *
+ * `Intl` rounds to its fraction cap, so a double whose shortest spelling
+ * needs more places than the cap (the smallest subnormals, 5e-324 first)
+ * formats to a bare `0` — indistinguishable from a stored zero beside the
+ * hex dump, which is the false zero the cap exists not to print. The
+ * escape keys on the VALUE, never on the rendered text: re-parsing the
+ * rendering would have to undo the locale's digits and decimal separator
+ * first (a German reader's `0,000…014` reads back as 14), so a nonzero
+ * finite measurement whose rendering is the text a stored `0` gives
+ * takes the exact `String` spelling instead — Latin digits for that one
+ * cell, a real number rather than a zero the bytes do not hold.
+ * Comparing renderings to renderings keeps every locale's own digits:
+ * the text of `0` in Arabic-Indic digits is not the text of `0` in
+ * Latin ones, and a numeric comparison between them is `NaN` there.
+ * Negative zero is a stored zero: `measurement !== 0` is false for it,
+ * so it keeps `-0` through `Intl` as it did. Non-finite values render
+ * through `Intl` unchanged (`∞`, `NaN`), as they did.
+ *
+ * The same escape covers the values the cap ROUNDS rather than zeroes.
+ * A double's shortest spelling has at most 17 significant digits, so
+ * its last digit sits at most 100 places right of the point exactly
+ * when the value is at least 1e-83; below that, the cap can round in
+ * the last place (9.9e-100 became 1e-99 beside the same hex dump) or
+ * flush to the zero above. Those magnitudes take the exact `String`
+ * spelling; at and above `1e-83` the decimal rendering is exact at
+ * the cap, as every normal-sized reading always was.
+ */
+function _formatReading(format: Intl.NumberFormat, measurement: number): string {
+  const rendered = format.format(measurement);
+  if (!Number.isFinite(measurement) || measurement === 0) {
+    return rendered;
+  }
+  if (rendered === format.format(0) || rendered === format.format(-0)) {
+    return String(measurement);
+  }
+  if (Math.abs(measurement) < 1e-83) {
+    return String(measurement);
+  }
+  return rendered;
+}
+
 export function reading(measurement: number, locale?: string | ReadonlyArray<string>): string {
   if (locale === undefined) {
-    return READING_FORMAT.format(measurement);
+    return _formatReading(READING_FORMAT, measurement);
   }
   // `_localeList` is the one narrowing of a locale argument: a single string
   // becomes a one-element list, and `Intl.NumberFormat` given that list
@@ -310,11 +361,11 @@ export function reading(measurement: number, locale?: string | ReadonlyArray<str
   if (format === undefined) {
     format = new Intl.NumberFormat(locales, {
       useGrouping: false,
-      maximumFractionDigits: 20,
+      maximumFractionDigits: READING_MAX_FRACTION_DIGITS,
     });
     _cachePut(READING_FORMATS, key, format);
   }
-  return format.format(measurement);
+  return _formatReading(format, measurement);
 }
 
 /** A count and the noun that agrees with it, in the reader's locale.
