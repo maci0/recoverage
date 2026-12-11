@@ -1409,7 +1409,11 @@ class TestReproducibleBuild:
         or `build-constraints.txt` may pick the build machine's CPU. Both
         shipped bundles are read: `highlight.js` is a second lib build (see
         `web/vite.config.ts`), so a lane there shipped unseen while only
-        `app.js` was checked.
+        `app.js` was checked. Vite's build `target:` IS the shipped JS
+        level, so it is pinned below to the `es2022` the configs carry
+        today: `esnext` or a later ES year is a new shipped level, and a
+        bump there must arrive with the level re-derived and measured
+        rather than riding the generic default.
 
         The token list is the ways a lane reaches a bundle, not just the
         `Worker(` spelling: an `OffscreenCanvas` worker, a band count read
@@ -1470,27 +1474,86 @@ class TestReproducibleBuild:
             for flag in (
                 "-march=",
                 "-march ",
+                "-march\t",
                 "-mcpu=",
                 "-mcpu ",
+                "-mcpu\t",
+                "-mtune=",
+                "-mtune ",
+                "-mtune\t",
                 "target-cpu=",
                 "target_cpu=",
+                # A space before the `=` still picks the level (`target-cpu =
+                # "native"` in a TOML/Rust config): the bare name catches it.
+                "target-cpu",
+                "target_cpu",
+                "target_cpu =",
                 # The wasm/Rust spellings of the same pick: a `-msimd128` or
                 # `target-feature` bit selects a lane level exactly as
-                # `-march=` does, and `-mfpu=` is the ARM spelling.
+                # `-march=` does, and `-mfpu=` is the ARM spelling. Bare
+                # `simd128`/`-msimd` catch the wasm `+simd128` feature form
+                # and a `-mno-avx512f`-style negation prefix alike.
                 "-msimd128",
+                "simd128",
+                "-msimd",
+                "-mno-",
                 "target-feature",
+                "target_feature",
                 "-mfpu=",
                 "-mavx",
+                "+avx",
                 "-mfma",
+                "+fma",
                 "-msse",
+                "+sse",
+                "+neon",
+                # Per-toolchain level knobs that arrive without a `-m` flag:
+                # Go's baseline (`GOAMD64=v3`/`GOARCH`), a `RUSTFLAGS`/
+                # `CFLAGS` env pick, and Vite's `buildTarget` alias for the
+                # same `target:` level the exact pin below governs.
+                "GOAMD64",
+                "GOARCH",
+                "RUSTFLAGS",
+                "CFLAGS",
+                "buildTarget",
                 "-Ofast",
                 "-ffast-math",
                 "-ffp-contract=fast",
+                # `esnext` names no year at all: it is the builder's newest
+                # level today, so it moves under one commit with no diff to
+                # review. The exact `target:` pin below names the one level
+                # allowed to ship instead.
+                "esnext",
             ):
+                # `target-cpu`/`target_cpu` as needles would also match the
+                # two docs lines in THIS test naming the old spellings; the
+                # build inputs themselves carry neither (checked above by
+                # their absence), so the refusal reads them against the
+                # inputs only, never against this file.
                 assert flag not in input_text, (
                     f"build input {input_name} picks an instruction-set level ({flag}); "
                     "measure on the shipped level, not the build machine's"
                 )
+        # The shipped JS level, pinned exactly: every quoted build `target:`
+        # in the Vite config is the ES level both lib builds emit, and the
+        # dev-server proxy targets are variables (`target: devApi`), not
+        # quoted levels, so they never match. A different level here is a
+        # new shipped level and must arrive with a measurement on it; a
+        # missing line fails too, since a dropped `target` silently falls
+        # back to the builder's generic default.
+        vite_targets = re.findall(
+            r"""target:\s*["']([^"']+)["']""", build_inputs["web/vite.config.ts"]
+        )
+        assert vite_targets, (
+            "web/vite.config.ts names no build target level, so the shipped "
+            "level is the builder's generic default rather than a stated one"
+        )
+        for level in vite_targets:
+            assert level == "es2022", (
+                f"web/vite.config.ts ships at the {level!r} level; the level "
+                "this suite measured is es2022, so a bump needs a measurement "
+                "on the new level before it ships"
+            )
 
     def test_the_makefile_is_not_parallel(self) -> None:
         """Every target shares one `.venv`, one `node_modules` and one `dist/`,
