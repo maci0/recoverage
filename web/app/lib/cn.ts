@@ -55,7 +55,11 @@ export function cn(...inputs: Array<ClassValue>): string {
     inputs.length === 1 &&
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- as above: a shape check on the declared input contract, falling through to clsx for anything else
     typeof only === "string" &&
-    only !== "" &&
+    // No `only !== ""` arm: `""` is the identity through both halves
+    // (`clsx("")` and `twMerge("")` are both `""`), and `!WHITESPACE.test`
+    // below is already true for it, so excluding it sent the one spelling
+    // every conditional recipe produces for an absent class through the
+    // slow path for no output difference.
     // `twMerge` splits on /\s+/, not on the three characters named here:
     // a lone token carrying \r, \f, \v, U+00A0 or any other \s spelling
     // came back split ("a\rb" -> "a b"). One test against the splitter's

@@ -103,18 +103,24 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   // properties together, not sorted starts alone.
   let sorted = sortedCells.has(cells);
   if (!sorted) {
+    // One read per cell: the pair test below reads `curr` twice (start
+    // sorted, start past predecessor's end) and `prev` once, so holding the
+    // previous cell in a local instead of re-indexing `cells` on the next
+    // iteration keeps the scan at one property read per boundary. The two
+    // `>=` reads stay verbatim — `!(a >= b)` is the NaN refusal above, where
+    // `a < b` would read a NaN start as sorted.
     sorted = true;
-    for (let index = 1; index < cells.length; index += 1) {
-      const prev = cells[index - 1];
-      const curr = cells[index];
-      if (
-        prev === undefined ||
-        curr === undefined ||
-        !(curr.start >= prev.start) ||
-        !(curr.start >= prev.end)
-      ) {
-        sorted = false;
-        break;
+    let [prev] = cells;
+    if (prev === undefined) {
+      sorted = true;
+    } else {
+      for (let index = 1; index < cells.length; index += 1) {
+        const curr = cells[index];
+        if (curr === undefined || !(curr.start >= prev.start) || !(curr.start >= prev.end)) {
+          sorted = false;
+          break;
+        }
+        prev = curr;
       }
     }
     if (sorted) {
