@@ -117,6 +117,24 @@ def _count(value: str | None) -> int:
         return -1
 
 
+def _has_stray_result(case: ET.Element) -> bool:
+    """A result element below *case* that is not its direct child.
+
+    Direct children are the counted shape; anything deeper belongs to
+    no case the verdict counts. Nested testcases own their subtree, so
+    the walk does not descend into one.
+    """
+    stack = [(child, 1) for child in case]
+    while stack:
+        node, depth = stack.pop()
+        if node.tag == "testcase":
+            continue
+        if depth > 1 and node.tag in ("failure", "error", "skipped"):
+            return True
+        stack.extend((child, depth + 1) for child in node)
+    return False
+
+
 def _refusal(path: Path, why: str) -> list[str]:
     return [f"pytest junit: {path} refused ({why}); no summary"]
 
@@ -213,6 +231,13 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     # would compare by their binary approximations, not their values.
     cases: list[tuple[int, str]] = []
     case_count = 0
+    # A case whose result elements disagree with its own time decides
+    # nothing: a passed case carries none, a case carrying failure/error
+    # is not a pass. Without this a report could move a failure onto a
+    # case by nesting it (counted for nothing, below) or by pairing two
+    # result elements with one case while the declared totals still
+    # reconciled across the suite, and read clean on a run that failed.
+    result_mismatch = False
     for suite in suites:
         for case in suite.iter("testcase"):
             case_count += 1
@@ -235,19 +260,38 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
             # counting them in one direct-children pass replaces three
             # full-subtree ``iter()`` walks per case, each re-traversing
             # every descendant the other two already visited.
+            case_results = 0
             for node in case:
                 if node.tag == "failure":
                     failures_elems += 1
+                    case_results += 1
                 elif node.tag == "error":
                     errors_elems += 1
+                    case_results += 1
                 elif node.tag == "skipped":
                     skipped_elems += 1
+                    case_results += 1
                     raw_message = node.get("message")
                     reason = (raw_message or "(no reason)").strip()
                     skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
                     skipped_lines.append(
                         f"  skipped: {display}: {raw_message or '(no reason recorded)'}"
                     )
+            # pytest writes at most one result element per case (a case
+            # fails, errors, or is skipped, never two of those). More
+            # than one means the declared totals reconcile while no
+            # case carries the outcome the totals claim.
+            if case_results > 1:
+                result_mismatch = True
+            # A result element below the case but not as its direct
+            # child is outside pytest's spelling: the pass above never
+            # counts it, so a failure nested in e.g. <system-out>
+            # vanished while the case read as passed. Walk this case's
+            # subtree without descending into a nested testcase (its
+            # results belong to that case's own iteration) and flag any
+            # failure/error/skipped found deeper than a direct child.
+            if _has_stray_result(case):
+                result_mismatch = True
     if in_suites is not None:
         stray = sum(1 for case in root.iter("testcase") if id(case) not in in_suites)
     else:
@@ -263,6 +307,12 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
             path,
             f"{duplicates} duplicate testcase(s); "
             "a case reported twice cannot stand in for the case it displaced",
+        ), True
+    if result_mismatch:
+        return _refusal(
+            path,
+            "a testcase carries more than one result element or a result "
+            "element outside its direct children; its outcome decides nothing",
         ), True
     if malformed:
         return _refusal(path, "malformed or non-finite numeric field"), True

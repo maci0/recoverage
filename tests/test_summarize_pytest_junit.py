@@ -71,6 +71,35 @@ class TestDeclaredCountsAreReconciled:
         assert result.returncode == 2
         assert "failures=1" in result.stdout
 
+    def test_a_failure_nested_below_its_case_is_refused(self, tmp_path: Path) -> None:
+        # A failure nested in <system-out> is not a direct child, so the
+        # direct-child count never sees it and the case reads passed
+        # while the declared totals stay 0/0: fewer results than cases.
+        path = _write(
+            tmp_path,
+            '<testsuite tests="1" failures="0" errors="0" skipped="0" time="1.0">'
+            '<testcase classname="a" name="t1" time="0.5">'
+            "<system-out><failure/></system-out></testcase></testsuite>",
+        )
+        result = _run(path)
+        assert result.returncode == 2, result.stdout
+        assert "refused" in result.stdout
+        assert "pytest: 1 tests" not in result.stdout
+
+    def test_a_case_with_two_result_elements_is_refused(self, tmp_path: Path) -> None:
+        # Declared totals reconcile (1 failure + 1 error) but no case
+        # carries a single outcome: pytest writes at most one result
+        # element per case, so the pairing decides nothing.
+        path = _write(
+            tmp_path,
+            '<testsuite tests="1" failures="1" errors="1" skipped="0" time="1.0">'
+            '<testcase classname="a" name="t1" time="0.5"><failure/><error/>'
+            "</testcase></testsuite>",
+        )
+        result = _run(path)
+        assert result.returncode == 2, result.stdout
+        assert "refused" in result.stdout
+
     def test_matching_counts_summarize(self, tmp_path: Path) -> None:
         path = _write(
             tmp_path,
