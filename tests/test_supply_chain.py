@@ -2232,7 +2232,7 @@ def _python_sources() -> list[Path]:
     """Every first-party Python file: the package, the tests, the tools."""
     # Memoized on the cached walk below: three gates ask for this list and
     # each re-walked three trees to answer one question about a tree nothing
-    # in the run rewrites (~0.6 ms per walk, paid per gate).
+    # in the run rewrites.
     return list(_python_sources_cached())
 
 
@@ -2268,8 +2268,10 @@ def _imported_modules_from(tree: ast.AST) -> set[str]:
     One walk carries a guarded flag instead of first collecting every node
     under a guard into a set and then walking again to test membership:
     the two-pass spelling paid a second full ``ast.walk`` plus a set of
-    every guarded subtree node per file (~510 ms over the tree against
-    ~235 ms for the one pass, same sets).  The flag rule is the old set's:
+    every guarded subtree node per file, for the same sets.  No wall-clock
+    figure is claimed: no interleaved A/A samples are kept, so the
+    justification is the work count (one walk, no guarded-subtree set),
+    not a millisecond gain.  The flag rule is the old set's:
     a ``TYPE_CHECKING`` guard's body is typing-only, its ``else`` branch
     is runtime code inheriting the surrounding flag, and a guard nested
     inside a guard keeps everything under it guarded.
@@ -2321,9 +2323,10 @@ def _imported_modules() -> set[str]:
     dependency on a name that only the type checker ever resolves (`_typeshed`
     ships with mypy, not with CPython).
 
-    Memoized for the same reason as ``_jobs``: parsing the tree's 4 MB of
-    Python is ~0.7 s, and two gates (declared-reachable, third-party-declared)
-    each paid it in full. The tree does not change between tests in one run.
+    Memoized for the same reason as ``_jobs``: two gates
+    (declared-reachable, third-party-declared) each used to re-parse the
+    whole tree in full for the same sets. The tree does not change
+    between tests in one run, so the second parse decides nothing new.
     """
     return set(_imported_modules_cached())
 
@@ -2385,8 +2388,8 @@ def _declared_distributions() -> dict[str, str]:
     reached is the same unused dependency with a narrower blast radius.
     """
     # Memoized on the cached parse below: the reachable and declared gates ask
-    # four times per run and each re-read and re-parsed pyproject.toml
-    # (~1.7 ms per call) for a file nothing in the run rewrites.
+    # four times per run and each used to re-read and re-parse
+    # pyproject.toml for a file nothing in the run rewrites.
     return dict(_declared_distributions_cached())
 
 

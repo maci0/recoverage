@@ -192,7 +192,6 @@ def test_a_changed_coverage_document_rebuilds_the_map_once(
         _potato.clear_cells_cache()
 
 
-@_needs_db
 def test_warmup_job_runs_exactly_once_and_matches_cold_build() -> None:
     """The ``serve`` warmup helper runs its job once per cold start.
 
@@ -577,7 +576,6 @@ def test_warmup_thread_matches_inline_cold_build_byte_for_byte() -> None:
         ui.CACHED_INDEX_COMPRESSED = original_compressed
 
 
-@_needs_db
 def test_serve_joins_the_warmup_before_it_returns(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -704,7 +702,6 @@ def test_serve_joins_the_warmup_before_it_returns(
         assert len(calls) == 2, "the inline control did not run the job exactly once"
 
 
-@_needs_db
 def test_shared_counters_balance_under_a_concurrent_herd() -> None:
     """Every shared counter lands exactly once under a barrier herd.
 
