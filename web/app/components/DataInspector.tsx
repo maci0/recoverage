@@ -25,11 +25,7 @@ export function DataInspector({
   return (
     <dl className={META_GRID}>
       {items.map((item) => (
-        <MetaItem
-          key={item.label}
-          label={item.label}
-          {...(item.fullWidth === true ? { fullWidth: true } : {})}
-        >
+        <MetaItem key={item.label} label={item.label} fullWidth={item.fullWidth === true}>
           {item.value}
         </MetaItem>
       ))}

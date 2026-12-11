@@ -154,6 +154,10 @@ export function highlightCode(
   );
 }
 
+const AMP_RE = /&/gu;
+const LT_RE = /</gu;
+const GT_RE = />/gu;
+
 function escapeHtml(text: string): string {
   // Exact zero-skip per character: a replaceAll whose needle is absent is an
   // identity scan, so each present-character test guards only its own replace.
@@ -161,16 +165,19 @@ function escapeHtml(text: string): string {
   // the output of the & step; the inserted "&amp;" contains none of < or >, so
   // testing < / > on the input (or on the intermediate) preserves the order.
   // The common case (disassembly / hex text has no &, and rarely <) skips
-  // scans that cannot change the string, byte for byte.
+  // scans that cannot change the string, byte for byte. Needles are
+  // module-scope literals: `replaceAll` resets `lastIndex` on a global
+  // RegExp, so sharing one across panes compiles it once per pane render
+  // instead of once per call, with the same replacements.
   let out = text;
   if (out.includes("&")) {
-    out = out.replaceAll("&", "&amp;");
+    out = out.replaceAll(AMP_RE, "&amp;");
   }
   if (text.includes("<")) {
-    out = out.replaceAll("<", "&lt;");
+    out = out.replaceAll(LT_RE, "&lt;");
   }
   if (text.includes(">")) {
-    out = out.replaceAll(">", "&gt;");
+    out = out.replaceAll(GT_RE, "&gt;");
   }
   return out;
 }

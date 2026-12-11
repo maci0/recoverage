@@ -1054,8 +1054,11 @@ class TestReproducibleBuild:
         )
         assert 'mkdir -p -- "$first" "$work"' in step, "the cleared trees are not recreated"
         assert "ln -s" not in step, "the rebuild still substitutes a sibling source checkout"
-        assert 'export SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"' in step, (
+        assert 'stamp="$(git log -1 --format=%ct' in step, (
             "CI and the local release must build with the same commit timestamp"
+        )
+        assert 'export SOURCE_DATE_EPOCH="$stamp"' in step, (
+            "the validated commit stamp is not exported to the build"
         )
 
     def test_the_build_recipe_refuses_an_asset_it_did_not_declare(self) -> None:
