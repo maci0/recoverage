@@ -8466,6 +8466,19 @@ class TestConfigDerivedMemosFollowTheConfigStat:
         assert [t["id"] for t in srv.resolve_targets()] == ["FROMDB"]
         assert srv._RESOLVED_TARGETS_CACHE is not None
         reads = len(calls)
+        # Cold arm by name: the first call must have taken the token for
+        # its key AND re-checked it at publish (two reads). Without this
+        # the warm verdict below compares against an unproven baseline:
+        # a token never read cold (``reads == 0``) makes ``reads + 1``
+        # a count of nothing, and a cold path that stopped re-checking
+        # at publish reads once cold and once warm, passing ``+1``
+        # while merging twice -- the superseded-publish regression the
+        # sibling test above pins by token sequence, here by count.
+        assert reads == 2, (
+            f"cold resolve read the snapshot token {reads}x, want 2 (key "
+            "plus publish re-check); the warm-arm verdict below decides "
+            "nothing against a baseline that never read it cold"
+        )
         assert [t["id"] for t in srv.resolve_targets()] == ["FROMDB"]
         # One more read, for the key: the second call is served from the entry
         # the first published, it does not merge the list again.
@@ -10316,6 +10329,21 @@ class TestPruneKeepsExactlyTheFullSortSurvivors:
     comparing on mtime alone (``candidate[0] > kept[0][0]``) keeps the
     first-seen name of a tied tick and drops the stronger name the
     reference keeps, failing the tie cases here.
+
+    The seeded trials above judge survivors against the stamps on disk,
+    but ``scandir`` order is the filesystem's, not the stream's: an
+    mtime-only comparison drops a stronger tied name only when the
+    weaker name is scanned first, so on a listing that happens to scan
+    strongest-first every seeded trial can agree with the reference
+    while the fault stands (11 of 80 orderings catch it in simulation).
+    The decisive lane below removes that coin flip by construction:
+    it observes the actual ``scandir`` order first and requires the
+    first-scanned tied name to differ from the strongest, so the
+    candidate the contract keeps arrives AFTER the cap is already
+    filled by a weaker tied name -- the exact arrival the mtime-only
+    fault refuses. A filesystem scanning strongest-first for every
+    candidate name set refuses the lane by name rather than passing
+    it, so the verdict never rests on an unchecked listing order.
     """
 
     def test_prune_keeps_the_newest_slots_by_mtime_then_name(
@@ -10357,6 +10385,63 @@ class TestPruneKeepsExactlyTheFullSortSurvivors:
                 f"trial {trial} (cap={cap}): prune survivors differ from the "
                 f"full-sort reference: kept={sorted(got)}, want={sorted(want)}"
             )
+
+    def test_prune_displaces_a_weaker_tied_name_seen_first(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Decisive tie lane: cap 1, one tick, strongest arrives late.
+
+        Every slot shares one mtime tick, so the survivor under the
+        ``(mtime_ns, name)`` contract is the strongest name alone.
+        ``scandir`` order is the filesystem's (hash order on ext4,
+        creation order elsewhere), so creation order cannot be assumed:
+        the lane observes the real scan order and searches name sets
+        until the first-scanned name is NOT the strongest. Then the
+        cap is already filled by a weaker tied name when the strongest
+        arrives, and an mtime-only comparison
+        (``candidate[0] > kept[0][0]``) never displaces it -- it keeps
+        the first-scanned name and fails here. No decisive name set in
+        bounded tries refuses by name instead of passing, so the
+        verdict never rests on an unchecked listing order.
+        """
+        from recoverage import documents
+
+        suffix = documents._SLOT_SUFFIX
+        hexchars = documents._SLOT_HEX_CHARS
+        stamp_ns = 1_700_000_000_000_000_000
+        decisive: tuple[Path, list[str], str] | None = None
+        for attempt in range(50):
+            root = tmp_path / f"prune-tie-decisive-{attempt}"
+            root.mkdir()
+            names = [f"{attempt * 10 + i:0{hexchars}x}{suffix}" for i in range(6)]
+            for name in names:
+                slot = root / name
+                slot.write_text("{}")
+                os.utime(slot, ns=(stamp_ns, stamp_ns))
+            scanned = [entry.name for entry in os.scandir(root)]
+            if scanned and scanned[0] != max(names):
+                decisive = (root, names, scanned[0])
+                break
+        assert decisive is not None, (
+            "no candidate name set scanned weakest-first in 50 tries, so "
+            "the decisive tie arrival was never presented to the heap; "
+            "refusing the verdict rather than passing it"
+        )
+        root, names, first_seen = decisive
+        strongest = max(names)
+        # The names really are tied on disk, or the name tie-break
+        # decides nothing and the lane is vacuous.
+        stamps = {slot.stat().st_mtime_ns for slot in root.iterdir()}
+        assert len(stamps) == 1, f"the tied lane was not tied on disk: {stamps}"
+        monkeypatch.setattr(documents, "_CACHE_MAX_SLOTS", 1)
+        documents._prune(root)
+        got = {slot.name for slot in root.iterdir()}
+        assert got == {strongest}, (
+            f"cap-1 prune on one tick kept {sorted(got)}, want the strongest "
+            f"name {strongest} (first scanned was the weaker {first_seen}): "
+            "a weaker tied name seen first was never displaced, which is "
+            "the mtime-only comparison failing its lane"
+        )
 
 
 class TestPruneToleratesAClockNoFloatCanHold:
