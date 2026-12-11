@@ -125,8 +125,11 @@ def _toml_value(value: Any) -> str:
     the `isinstance` ladder below re-asked the question it had already
     answered for each of the seven fields of every cell. The `isinstance`
     fallback keeps a subclass (an `IntEnum` size, a `str` spelling) rendering
-    exactly as it did — `repr` of the subclass, the inherited spelling —
-    rather than refusing a value the ladder accepted.
+    in the inherited spelling rather than refusing a value the ladder
+    accepted. The inherited spelling is read with `int()`/`float()`, not
+    `repr`: an `IntEnum`/`IntFlag` member's `repr` is `<Size.SMALL: 4>`,
+    which no TOML reader parses, so `repr` on the fallback arm wrote a
+    document the reader rejects while claiming the inherited spelling.
     """
     if value is None:
         return '""'
@@ -144,8 +147,10 @@ def _toml_value(value: Any) -> str:
         return "[" + ", ".join(_toml_value(item) for item in value) + "]"
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, int | float):
-        return repr(value)
+    if isinstance(value, int):
+        return repr(int(value))
+    if isinstance(value, float):
+        return repr(float(value))
     if isinstance(value, str):
         return _toml_string(value)
     if isinstance(value, dict):

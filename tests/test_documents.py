@@ -429,6 +429,17 @@ def test_cell_index_for_va_matches_the_linear_reference_on_every_lane() -> None:
         "    console.error('FAIL', JSON.stringify(section), va, got, want);\n"
         "    failures += 1;\n"
         "  }\n"
+        "  // Second call on the same array: the first call may have filed it\n"
+        "  // in the sortedCells memo (sorted) or left it unfiled (unsorted),\n"
+        "  // so the repeat must agree with the reference on both arms -- a\n"
+        "  // memo that filed an unsorted array, or a search that read the\n"
+        "  // memoised premise instead of the array, passes call one and\n"
+        "  // fails here.\n"
+        "  const again = cellIndexForVa(section, va);\n"
+        "  if (again !== want) {\n"
+        "    console.error('FAIL-REPEAT', JSON.stringify(section), va, again, want);\n"
+        "    failures += 1;\n"
+        "  }\n"
         "}\n"
         "if (failures > 0) process.exit(1);\n"
         "console.log('cases=' + cases.length);\n"
@@ -533,6 +544,58 @@ def test_cn_fast_path_matches_its_slow_path_on_every_lane() -> None:
     assert proc.stdout.strip() == "cases=37", (
         f"cn driver compared the wrong number of cases: {proc.stdout.strip()!r}"
     )
+
+
+def test_toml_value_renders_every_lane_the_fixture_dispatch_accepts() -> None:
+    """`_toml_value`'s exact-type fast path and its `isinstance` fallback are
+    two implementations of one rendering, and the fallback's contract is the
+    docstring's: a subclass keeps the inherited spelling. Every lane it
+    accepts must render TOML the reader parses back to the same value --
+    a subclass whose `repr` is not its inherited spelling (an `IntEnum`
+    size renders `<Color.RED: 1>` under `repr`) must not reach the document
+    in that spelling, or the fixture writes a document no reader accepts
+    while every comment still claims the fallback renders exactly as the
+    ladder did. Exact output here: the rendered text parses back lane by
+    lane, including the bool-before-int arm and the `None` spelling."""
+    import enum
+
+    from coverage_fixture import _toml_value
+
+    class _IntSize(enum.IntEnum):
+        SMALL = 4
+
+    class _Flags(enum.IntFlag):
+        ON = 1
+
+    class _Int(int):
+        pass
+
+    class _Float(float):
+        pass
+
+    class _Str(str):
+        pass
+
+    lanes: list[tuple[Any, str]] = [
+        ("exact", '"exact"'),
+        (_Str("sub"), '"sub"'),
+        (16, "16"),
+        (_Int(16), "16"),
+        (_IntSize.SMALL, "4"),
+        (_Flags.ON, "1"),
+        (1.5, "1.5"),
+        (_Float(1.5), "1.5"),
+        (True, "true"),
+        (False, "false"),
+        (None, '""'),
+        ([_Int(1), True], "[1, true]"),
+        ({"k": _IntSize.SMALL}, "{k = 4}"),
+    ]
+    for value, expected in lanes:
+        rendered = _toml_value(value)
+        assert rendered == expected, f"{value!r}: {rendered!r} != {expected!r}"
+        parsed = tomllib.loads(f"x = {rendered}")["x"]
+        assert parsed == ("" if value is None else value), f"{value!r} round-tripped to {parsed!r}"
 
 
 @pytest.mark.parametrize("enabled", [True, False])
