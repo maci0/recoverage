@@ -1232,26 +1232,49 @@ class TestReproducibleBuild:
         A future SIMD lane (`WebAssembly.simd`, `SharedArrayBuffer` workers)
         would need a bit-for-bit lane test against the scalar packer and a
         shipped-level build first; this guard fails until that test exists,
-        rather than letting a lane ship unmeasured. The Makefile half is the
-        same rule for the Python build: `.NOTPARALLEL` forbids a banded
-        `make -j` build over the shared venv/dist, and no native ISA flag
-        may pick the build machine's CPU.
+        rather than letting a lane ship unmeasured. The build-input half is
+        the same rule for the Python build: `.NOTPARALLEL` forbids a banded
+        `make -j` build over the shared venv/dist, and no native ISA flag in
+        the Makefile, `pyproject.toml`, the CI workflow, `package.json`, the
+        Vite config or `build-constraints.txt` may pick the build machine's
+        CPU. Both shipped bundles are read: `highlight.js` is a second lib
+        build (see `web/vite.config.ts`), so a lane there shipped unseen
+        while only `app.js` was checked.
         """
-        app_js = (_ASSETS / "app.js").read_text(encoding="utf-8")
-        for forbidden in ("WebAssembly", "SharedArrayBuffer"):
-            assert forbidden not in app_js, (
-                f"shipped bundle carries a {forbidden} lane with no scalar "
-                "bit-for-bit reference test in this suite"
+        bundles = {
+            name: (_ASSETS / name).read_text(encoding="utf-8")
+            for name in ("app.js", "highlight.js")
+        }
+        for bundle_name, bundle in bundles.items():
+            assert bundle, (
+                f"shipped bundle {bundle_name} is empty, so this lane check checked nothing"
             )
-        assert "Float64Array" in app_js, (
+            for forbidden in ("WebAssembly", "SharedArrayBuffer", "Atomics", "Worker("):
+                assert forbidden not in bundle, (
+                    f"shipped bundle {bundle_name} carries a {forbidden} lane with no "
+                    "scalar bit-for-bit reference test in this suite"
+                )
+        assert "Float64Array" in bundles["app.js"], (
             "bundle lost the Float64Array offset columns: a Uint32Array there "
             "wraps a document offset past 2^32 to a different section"
         )
-        for flag in ("-march=", "-mcpu=", "target-cpu=", "-mavx", "-Ofast", "-ffast-math"):
-            assert flag not in _MAKEFILE, (
-                f"build recipe picks an instruction-set level ({flag}); "
-                "measure on the shipped level, not the build machine's"
+        build_inputs = {
+            "Makefile": _MAKEFILE,
+            "pyproject.toml": (_ROOT / "pyproject.toml").read_text(encoding="utf-8"),
+            ".github/workflows/ci.yml": _CI_YML,
+            "package.json": (_ROOT / "package.json").read_text(encoding="utf-8"),
+            "web/vite.config.ts": (_ROOT / "web/vite.config.ts").read_text(encoding="utf-8"),
+            "build-constraints.txt": _BUILD_CONSTRAINTS.read_text(encoding="utf-8"),
+        }
+        for input_name, input_text in build_inputs.items():
+            assert input_text.strip(), (
+                f"build input {input_name} is empty, so this ISA check checked nothing"
             )
+            for flag in ("-march=", "-mcpu=", "target-cpu=", "-mavx", "-Ofast", "-ffast-math"):
+                assert flag not in input_text, (
+                    f"build input {input_name} picks an instruction-set level ({flag}); "
+                    "measure on the shipped level, not the build machine's"
+                )
 
     def test_the_makefile_is_not_parallel(self) -> None:
         """Every target shares one `.venv`, one `node_modules` and one `dist/`,
