@@ -8516,3 +8516,57 @@ class TestNumericInputBoundaries:
                 [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
             )
         assert proc.returncode == 0, f"percent harness failed: {proc.stdout} {proc.stderr}"
+
+
+class TestOpsConcurrentSchemaCache:
+    """Concurrent cold ``parse_request`` calls build the schema once.
+
+    ``ops serve`` dispatches on rebrew worker threads, so two cold calls
+    for a request class both missed ``_REQUEST_FIELDS`` and both ran
+    ``get_type_hints`` before either stored (check-then-act over shared
+    state). Release N threads through one barrier onto a cleared cache
+    entry and the build count must stay 1; the unlocked read-then-build
+    counts N.
+    """
+
+    def test_cold_schema_is_built_once_under_concurrency(self) -> None:
+        from recoverage import ops
+
+        cls = ops.GateRequest
+        raw = {"project_dir": "/p", "sha256": "a" * 64, "min_coverage": 50}
+        original_hints = ops.typing.get_type_hints
+        builds = 0
+        guard = threading.Lock()
+
+        def counting_hints(hint_cls: Any) -> Any:
+            nonlocal builds
+            with guard:
+                builds += 1
+            return original_hints(hint_cls)
+
+        saved = ops._REQUEST_FIELDS.pop(cls, None)
+        ops.typing.get_type_hints = counting_hints  # type: ignore[attr-defined]
+        failures: list[BaseException] = []
+        start = threading.Barrier(8, timeout=5)
+
+        def build_one() -> None:
+            try:
+                start.wait()
+                ops.parse_request(cls, raw)
+            except BaseException as exc:  # pragma: no cover - reported below
+                failures.append(exc)
+
+        workers = [threading.Thread(target=build_one) for _ in range(8)]
+        try:
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(timeout=30)
+                assert not worker.is_alive()
+        finally:
+            ops.typing.get_type_hints = original_hints
+            if saved is not None:
+                ops._REQUEST_FIELDS[cls] = saved
+
+        assert failures == []
+        assert builds == 1

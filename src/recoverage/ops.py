@@ -405,6 +405,16 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 _REQUEST_FIELDS: dict[type[Any], tuple[dict[str, Any], dict[str, Any]]] = {}
 
+#: Serializes the ``_REQUEST_FIELDS`` build. ``ops serve`` answers each
+#: dispatch on its own rebrew worker thread, so a cold cache is raced:
+#: two threads both miss, both call ``get_type_hints`` (which resolves and
+#: lazily initializes the classes while other threads read the same
+#: module), and both store — benign only because the GIL makes each store
+#: atomic and the two schemas are identical. The lock makes the build
+#: happen once, off the per-request path after warm-up: the read fast path
+#: needs no lock, and a build is confined at startup.
+_REQUEST_FIELDS_LOCK = threading.Lock()
+
 
 def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
     """Build *cls* from a decoded JSON object, refusing unknown and missing fields."""
@@ -412,15 +422,22 @@ def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
         raise _invalid(f"{where} must be a JSON object")
     # ``get_type_hints`` resolves the whole annotation graph on every call;
     # the request models are fixed classes, so cache the resolved schema.
+    # Concurrent cold calls build it once under the lock (see its definition);
+    # the unsynchronized ``get`` is safe because a dict read and a whole-tuple
+    # store are each atomic under the GIL, so a reader sees either no schema
+    # (and takes the lock) or the finished one, never a partial entry.
     schema = _REQUEST_FIELDS.get(cls)
     if schema is None:
-        if not is_dataclass(cls):
-            raise TypeError("request model must be a dataclass")
-        schema = (
-            typing.get_type_hints(cls),
-            {spec.name: spec for spec in fields(cls)},
-        )
-        _REQUEST_FIELDS[cls] = schema
+        with _REQUEST_FIELDS_LOCK:
+            schema = _REQUEST_FIELDS.get(cls)
+            if schema is None:
+                if not is_dataclass(cls):
+                    raise TypeError("request model must be a dataclass")
+                schema = (
+                    typing.get_type_hints(cls),
+                    {spec.name: spec for spec in fields(cls)},
+                )
+                _REQUEST_FIELDS[cls] = schema
     hints, known = schema
     unknown = sorted(set(typing.cast("dict[str, Any]", raw)) - set(known))
     if unknown:
