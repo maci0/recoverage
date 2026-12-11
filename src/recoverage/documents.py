@@ -164,6 +164,16 @@ _State = tuple[
 ]
 _STATE: _State | None = None
 
+#: Live snapshots already integrity-checked by ``snapshot_set``, keyed by
+#: ``id()``.  The snapshot objects are frozen and a live view is rebuilt
+#: only when an input changes, so an id valid while its object lives in
+#: the current view cannot be recycled for a different snapshot: entries
+#: whose object the view has dropped are pruned on the next live call,
+#: which every live request makes.  The value is the refusal reason, or
+#: ``None`` for a clean snapshot.  One slot's worth of entries in practice
+#: (the current view's targets), never a walk of history.
+_LIVE_CHECKED: dict[int, str | None] = {}
+
 #: ``relative_text`` spellings + compiled patterns per project root, keyed
 #: on the root's own stat (``st_ino``, ``st_mtime_ns``, ``st_ctime_ns``) so a
 #: replaced directory (a fresh drill dir, a repointed symlink) re-resolves
@@ -1043,18 +1053,71 @@ def snapshot_set(
     """
     project = _project_view(db_dir)
     if project is not None:
+        # The live view is held to the same integrity rules the portable
+        # reader enforces in ``_load``: overlapping or out-of-section cells
+        # would double-count covered bytes, and two rows sharing a VA would
+        # silently collapse in ``functions_by_va`` (last row wins).  Rebrew
+        # derives the live snapshot from canonical inputs and can carry
+        # neither only while its derivation stays sound, so a snapshot
+        # failing either check is filed as that target's failure, never
+        # served.  Validation is memoized per snapshot object: snapshots
+        # are frozen and ``load_project_coverage`` returns the same view
+        # (hence the same snapshot objects) until an input changes, so a
+        # clean snapshot validates once per build rather than once per
+        # request -- the cell walk is ~7 ms over a 40k-cell section, which
+        # no route should pay per call.  A refused snapshot files its
+        # reason once and is re-checked only if a new object arrives under
+        # the same target.
+        snapshots: dict[str, CoverageSnapshot] = {}
+        failures: dict[str, str] = dict(project.failures)
+        live_ids = {id(snap) for snap in project.snapshots.values()}
+        for stale in [key for key in _LIVE_CHECKED if key not in live_ids]:
+            del _LIVE_CHECKED[stale]
+        for target, snap in project.snapshots.items():
+            path = db_dir / f"{_PREFIX}{target}{_SUFFIX}"
+            if id(snap) not in _LIVE_CHECKED:
+                refused_reason = None
+                try:
+                    _check_unique_vas(path, _check_cells(path, snap))
+                except CoverageTomlError as exc:
+                    refused_reason = _reason(path, exc)
+                except ArithmeticError as exc:
+                    # The portable arm files the same fault unreadable:
+                    # an integer wider than a float overflows the
+                    # percentage fold while a snapshot is built, and
+                    # escaping here it would 500 every route instead of
+                    # refusing one target.
+                    refused_reason = str(exc)
+                _LIVE_CHECKED[id(snap)] = refused_reason
+                if refused_reason is not None:
+                    _log.warning(
+                        "skipping unreadable live coverage target %r: %r",
+                        target,
+                        refused_reason,
+                        extra=metrics.log_fields(
+                            event="document_unreadable",
+                            path=str(path),
+                            document=path.name,
+                            target=target,
+                            reason=refused_reason,
+                        ),
+                    )
+            if (refused_reason := _LIVE_CHECKED[id(snap)]) is not None:
+                failures[target] = refused_reason
+                continue
+            snapshots[target] = snap
         return (
             # rebrew's view is frozen, but its ``snapshots`` mapping need not
             # be: the same shared-mutable-memo hazard as the portable slot
-            # above, one dependency away.  Wrap it here so neither branch
-            # hands a caller a mapping it could mutate for every other
-            # thread.  ``MappingProxyType`` over a mapping that is already
-            # one stays a no-copy view, so an unchanged directory still
-            # returns the same object.
-            MappingProxyType(project.snapshots),
+            # above, one dependency away.  Wrap the filtered copy here so
+            # neither branch hands a caller a mapping it could mutate for
+            # every other thread.  A clean view's copy is one dict over the
+            # same snapshot objects, built per call like the portable
+            # branch's rows below.
+            MappingProxyType(snapshots),
             tuple(
                 ("rebrew-project.toml", target, relative_text(reason, db_dir))
-                for target, reason in sorted(project.failures.items())
+                for target, reason in sorted(failures.items())
             ),
             project.versions,
         )

@@ -1019,3 +1019,61 @@ def test_a_live_target_that_fails_names_no_absolute_path(tmp_path: Path) -> None
     [row] = json.loads(decode_body(body, headers))["unreadable"]
     assert row["target"] == "FAKEDLL"
     assert row["error"] == "FAKEDLL: target binary missing: FAKEDLL.dll"
+
+
+def test_a_live_snapshot_failing_the_integrity_checks_is_unreadable(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Live mode holds its snapshots to the portable reader's rules.
+
+    ``_load`` refuses overlapping cells and two rows sharing a VA before a
+    snapshot is served, and each refusal there is why the same rows must
+    not serve live either: the bucket fold would double-count the overlap,
+    and ``functions_by_va`` would silently collapse the duplicate onto
+    whichever row came last. ``load_project_coverage`` derives the live
+    snapshot itself, so this drives the check through a stubbed view
+    carrying the corrupt rows a derivation bug would hand back: the corrupt
+    target is filed unreadable (never served, never a 500), a clean sibling
+    still serves, and the verdict is memoized per snapshot object -- a
+    second read of the same view does not re-walk its cells.
+    """
+    from rebrew.coverage.project import ProjectCoverageView
+    from rebrew.coverage.toml import load_coverage_from
+
+    write_coverage(
+        db,
+        "BAD",
+        {".text": {"va": 0x1000, "size": 64, "cells": [cell(0, 16, "none"), cell(8, 24, "exact")]}},
+        functions=[{"va": 0x2000, "name": "a"}, {"va": 0x2000, "name": "b"}],
+    )
+    write_coverage(
+        db,
+        "GOOD",
+        {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, "exact")]}},
+    )
+    view = ProjectCoverageView(
+        snapshots={
+            "BAD": load_coverage_from(db, "BAD"),
+            "GOOD": load_coverage_from(db, "GOOD"),
+        },
+        failures={},
+        refused=frozenset(),
+        versions=(),
+    )
+    root = db.parent
+    (root / "rebrew-project.toml").write_text("[project]\nname = 'x'\n")
+    monkeypatch.setattr(documents, "load_project_coverage", lambda _source: view)
+    monkeypatch.setattr(documents, "_LIVE_CHECKED", {})
+
+    snapshots, unreadable, _versions = documents.snapshot_set(root)
+    assert sorted(snapshots) == ["GOOD"]
+    [(name, target, why)] = unreadable
+    assert (name, target, why) == (
+        "rebrew-project.toml",
+        "BAD",
+        "cell 8..24 in section '.text' overlaps a cell ending at 16",
+    )
+    snapshots2, unreadable2, _versions2 = documents.snapshot_set(root)
+    assert sorted(snapshots2) == ["GOOD"]
+    assert unreadable2 == unreadable
+    assert len(documents._LIVE_CHECKED) == 2
