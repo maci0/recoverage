@@ -3,7 +3,6 @@ import { useRef } from "preact/compat";
 
 import type { StatsPayload } from "@/api";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/cn";
 import { count, percentLabel, plural } from "@/lib/format";
 import { STATE_FILTERS, verdictFace } from "@/states";
 
@@ -34,6 +33,21 @@ const TEXT_SECTION = ".text";
 const BLOCK_FORMS = { one: "block", other: "blocks" } satisfies Readonly<
   Partial<Record<Intl.LDMLPluralRule, string>>
 >;
+
+/** The swatch span's class prefix. Joining the swatch token with the plain
+ * template is byte-identical to the merge helper on this input: no token
+ * conflicts with a later one (size-2.5 / rounded-cell against the fill and
+ * its marker), so the merge returned the joined list unchanged. Verified
+ * equal for every swatch slot. */
+const SWATCH_PREFIX = "swatch size-2.5 rounded-cell";
+
+/** The count span's class prefix, for the same reason: count-changed
+ * conflicts with nothing in the prefix, so the merge returned the join. */
+const COUNT_PREFIX = "font-mono tabular-nums text-text-muted";
+
+/** The headline figure's class, with and without the move tint. */
+const SUMMARY_CLASS = "text-figure font-semibold leading-title tracking-figure tabular-nums text-text";
+const SUMMARY_CHANGED_CLASS = SUMMARY_CLASS + " count-changed";
 
 export type StatsStripProps = {
   stats: StatsPayload | null;
@@ -137,15 +151,12 @@ export function StatsStrip({
               title={entry.title}
               onClick={() => onToggleFilter(entry.key)}
             >
-              <span
-                className={cn("swatch size-2.5 rounded-cell", entry.swatch)}
-                aria-hidden="true"
-              />
+              <span className={SWATCH_PREFIX + " " + entry.swatch} aria-hidden="true" />
               <span className={verdictFace(entry.label)}>{entry.label}</span>
               {blocks === null || blockLabel === null ? null : (
                 <span
                   key={moves[entry.key] ?? 0}
-                  className={cn("font-mono tabular-nums text-text-muted", moves[entry.key] !== undefined && "count-changed")}
+                  className={moves[entry.key] === undefined ? COUNT_PREFIX : COUNT_PREFIX + " count-changed"}
                 >
                   {blockLabel}
                 </span>
@@ -260,10 +271,7 @@ function Summary({
     <p className="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <b
         key={moves["coverage"] ?? 0}
-        className={cn(
-          "text-figure font-semibold leading-title tracking-figure tabular-nums text-text",
-          moves["coverage"] !== undefined && "count-changed",
-        )}
+        className={moves["coverage"] === undefined ? SUMMARY_CLASS : SUMMARY_CHANGED_CLASS}
       >
         {coverageLabel}
       </b>

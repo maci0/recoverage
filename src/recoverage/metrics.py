@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 lazy import math
 lazy import threading
 lazy from heapq import nsmallest
-lazy from typing import Any, Final, Literal
+lazy from typing import Any, Final
 
 lazy from recoverage import clock
 
@@ -697,28 +697,27 @@ class CacheStats:
         self._by_cache: dict[str, _CacheRow] = {}
 
     def hit(self, name: str) -> None:
-        self._count(name, "hit")
-
-    def miss(self, name: str) -> None:
-        self._count(name, "miss")
-
-    def _count(self, name: str, outcome: Literal["hit", "miss"]) -> None:
+        # Inlined ``_count``: this runs on every cache read on the request
+        # path, so the extra call and the outcome branch came off the hot
+        # path.  The unregistered-name warning below is unchanged.
         if name not in CACHE_NAMES:
-            # Never admitted: an unregistered name would grow ``_by_cache``
-            # for the life of the process, which is the growth the closed
-            # vocabulary above exists to stop.  But a dropped counter must
-            # announce itself: a typo'd name otherwise vanishes and the
-            # health block reads as a memo that never missed.
             _log.warning("unregistered cache counter %r dropped (not in CACHE_NAMES)", name)
             return
         with self._lock:
             row = self._by_cache.get(name)
             if row is None:
                 row = self._by_cache[name] = _CacheRow()
-            if outcome == "hit":
-                row.hits += 1
-            else:
-                row.misses += 1
+            row.hits += 1
+
+    def miss(self, name: str) -> None:
+        if name not in CACHE_NAMES:
+            _log.warning("unregistered cache counter %r dropped (not in CACHE_NAMES)", name)
+            return
+        with self._lock:
+            row = self._by_cache.get(name)
+            if row is None:
+                row = self._by_cache[name] = _CacheRow()
+            row.misses += 1
 
     def snapshot(self) -> dict[str, dict[str, int]]:
         """A JSON-ready copy, one row per cache that has been read from."""
@@ -881,5 +880,13 @@ def route_label(path: str, rule: str | None) -> str:
     """A bounded label for *path*: its route *rule*, else its first segment."""
     if rule:
         return rule
-    head = path.lstrip("/").split("/", 1)[0]
+    # Leading slashes are stripped in a loop, not with lstrip: a single
+    # leading slash is the common case, and the loop ends after one check.
+    # ``lstrip`` scanned the whole run of slashes (and, for an all-slashes
+    # path, the whole string) before ``split`` scanned it again.
+    start = 0
+    while start < len(path) and path[start] == "/":
+        start += 1
+    end = path.find("/", start)
+    head = path[start:] if end < 0 else path[start:end]
     return f"/{head}" if head else "/"
