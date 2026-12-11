@@ -76,20 +76,28 @@ def _refusal(path: Path, why: str) -> list[str]:
 
 
 def summarize(path: Path, *, markdown: bool = False) -> list[str]:
+    lines, _refused = _summarize(path, markdown=markdown)
+    return lines
+
+
+def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
+    """(rendered lines, refused?) — the verdict carries the outcome the
+    lines merely describe, so ``main`` never has to guess it back from
+    substrings of test names or skip reasons."""
     if not path.is_file():
         return [
             (f"pytest junit: no report at {path} (run cancelled or failed before tests wrote one)")
-        ]
+        ], True
     try:
         # pytest's own report, written by this tree's gate: no
         # attacker-controlled entities, and no defusedxml dependency
         # for a stdlib-only summarizer CI also runs bare.
         root = ET.parse(path).getroot()  # noqa: S314
     except ET.ParseError as exc:
-        return [f"pytest junit: {path} unreadable ({exc}); no summary"]
+        return [f"pytest junit: {path} unreadable ({exc}); no summary"], True
     suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
     if not suites:
-        return _refusal(path, "no testsuite element; fewer results than cases claimed")
+        return _refusal(path, "no testsuite element; fewer results than cases claimed"), True
     raw_cases = [case for suite in suites for case in suite.iter("testcase")]
     total = sum(_num(suite.get("time")) for suite in suites)
     tests = sum(_count(suite.get("tests")) for suite in suites)
@@ -102,13 +110,13 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
     # truncated report rather than summing a shorter, duplicated suite.
     identities = [(case.get("classname"), case.get("name")) for case in raw_cases]
     if any(not classname or not name for classname, name in identities):
-        return _refusal(path, "a testcase carries no classname or name")
+        return _refusal(path, "a testcase carries no classname or name"), True
     if len(set(identities)) != len(identities):
         return _refusal(
             path,
             f"{len(identities) - len(set(identities))} duplicate testcase(s); "
             "a case reported twice cannot stand in for the case it displaced",
-        )
+        ), True
     # A malformed count contributes one -1; checking the sums for a
     # negative total let a second suite's count cancel it back to the
     # declared total (``tests="x"`` beside ``tests="3"`` read as 2).
@@ -128,12 +136,12 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
             for case_time in (_num(case.get("time")) for case in raw_cases)
         )
     ):
-        return _refusal(path, "malformed or non-finite numeric field")
+        return _refusal(path, "malformed or non-finite numeric field"), True
     if tests != len(raw_cases):
         return _refusal(
             path,
             f"{tests} tests declared but {len(raw_cases)} testcase elements present",
-        )
+        ), True
     # The declared failure/error/skip counts must also match the result
     # elements, or a report claiming e.g. 5 skipped with 1 <skipped/>
     # element summarizes a skip count no testcase carries. Reconcile
@@ -149,11 +157,11 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
             f"declared failures={failures} errors={errors} skipped={skipped} but "
             f"{failures_elems} failure, {errors_elems} error, {skipped_elems} "
             "skipped elements present",
-        )
+        ), True
     if tests == 0:
         # Count reconciliation above passed trivially (0 == 0); an empty
         # report decides nothing and must not read as a clean suite.
-        return _refusal(path, "declares 0 tests; an empty report is not a passing suite")
+        return _refusal(path, "declares 0 tests; an empty report is not a passing suite"), True
     cases = [
         (
             _num(case.get("time")),
@@ -184,7 +192,7 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
             )
         else:
             lines.append("- skips: none")
-        return lines
+        return lines, False
     lines = [f"pytest: {tests} tests, {skipped} skipped, suite {total:.1f}s"]
     lines.extend(f"  {seconds:6.2f}s  {name}" for seconds, name in cases[:10])
     for suite in suites:
@@ -194,7 +202,7 @@ def summarize(path: Path, *, markdown: bool = False) -> list[str]:
                 lines.append(
                     f"  skipped: {case.get('classname', '')}.{case.get('name', '')}: {message}"
                 )
-    return lines
+    return lines, False
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -202,18 +210,17 @@ def main(argv: list[str] | None = None) -> int:
     markdown = "--markdown" in args
     paths = [arg for arg in args if arg != "--markdown"]
     path = Path(paths[0]) if paths else Path("test-results/pytest.xml")
-    lines = summarize(path, markdown=markdown)
+    lines, refused = _summarize(path, markdown=markdown)
     for line in lines:
         print(line)
     # A missing/unreadable/refused/truncated report decides nothing: exit
     # nonzero so CI and `make test` cannot read it as a clean suite time.
-    # The plain "no report" line and every "refused"/"unreadable" line are
-    # the categorical refusals; a summarized run exits 0 only when its
-    # declared counts matched its testcase elements.
-    joined = "\n".join(lines)
-    if "no report at" in joined or "unreadable" in joined or "refused" in joined:
-        return 2
-    return 0
+    # The verdict is the parse outcome, never a substring search over the
+    # rendered lines: a passing test named e.g. TestUnreadableDocument, or
+    # a skip reason containing "refused", rendered those words and failed
+    # an unchanged build, while a refusal whose wording changed would
+    # have passed as a clean suite.
+    return 2 if refused else 0
 
 
 if __name__ == "__main__":

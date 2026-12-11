@@ -129,6 +129,23 @@ def test_summarizer_refuses_truncated_report(tmp_path: Path) -> None:
     assert "3 tests declared but 1 testcase" in result.stdout
 
 
+def test_a_passing_test_named_unreadable_does_not_fail_the_summary(tmp_path: Path) -> None:
+    # The verdict must come from the parse outcome, not from searching the
+    # rendered lines: TestUnreadableDocumentIsNotAnEmptyTarget is a passing
+    # test in this suite, and its name alone used to make main() exit 2 on
+    # an unchanged build. The same for a skip reason carrying "refused".
+    body = (
+        '<testsuite tests="2" failures="0" errors="0" skipped="1" time="2.0">'
+        '<testcase classname="tests.test_server.TestUnreadableDocumentIsNotAnEmptyTarget" '
+        'name="test_unreadable_document_is_not_empty" time="1.5"/>'
+        '<testcase classname="a" name="t2" time="0.5">'
+        '<skipped message="refused: no bun on PATH"/></testcase></testsuite>'
+    )
+    for markdown in (False, True):
+        result = _run(_write(tmp_path, body), *(["--markdown"] if markdown else []))
+        assert result.returncode == 0, result.stdout
+
+
 @pytest.mark.parametrize("markdown", [False, True])
 def test_summarize_entrypoint(tmp_path: Path, markdown: bool) -> None:
     _ = _load()

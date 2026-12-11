@@ -124,8 +124,16 @@ SERVED_CANARY = (
 )
 
 
+#: vnu's exit status for "the documents have errors". The checker also
+#: returns other non-zero statuses of its own (2 for a usage/IO error), which
+#: validate nothing: a canary that comes back 2 was not rejected for its
+#: planted error, it was never checked, and counting it as a rejection let
+#: the gate pass on a checker that validated nothing.
+VNU_FINDINGS = 1
+
+
 def run_vnu(args: list[str], paths: list[str | Path]) -> int:
-    """Run vnu over *paths*; return its exit status (non-zero = findings).
+    """Run vnu over *paths*; return its exit status (1 = findings).
 
     Bounded by :data:`VNU_TIMEOUT_SECONDS`.  A pass that outlives it validated
     nothing, which is :data:`RUNNER_UNAVAILABLE` and not a finding: the
@@ -166,8 +174,11 @@ def lint_static_assets(scratch: Path) -> int:
         # document finding. Collapsing it to 1 reads a missing JRE as a
         # stylesheet vnu rejected.
         return RUNNER_UNAVAILABLE
-    if canary_rc == 0:
-        print("vnu accepted a stylesheet with a planted error, so it validated nothing")
+    if canary_rc != VNU_FINDINGS:
+        print(
+            f"vnu returned {canary_rc} on a stylesheet with a planted error, "
+            "so it validated nothing"
+        )
         return 1
     html_canary = scratch / "index-canary.html"
     html_canary.write_text(
@@ -178,8 +189,11 @@ def lint_static_assets(scratch: Path) -> int:
     html_canary_rc = run_vnu([], [html_canary])
     if html_canary_rc == RUNNER_UNAVAILABLE:
         return RUNNER_UNAVAILABLE
-    if html_canary_rc == 0:
-        print("vnu accepted an HTML shell with a planted error, so it validated nothing")
+    if html_canary_rc != VNU_FINDINGS:
+        print(
+            f"vnu returned {html_canary_rc} on an HTML shell with a planted "
+            "error, so it validated nothing"
+        )
         return 1
     rc = run_vnu([], [ASSETS_DIR / f for f in HTML_FILES])
     if rc != 0:
@@ -210,8 +224,11 @@ def lint_served_canary(scratch: Path) -> int:
         rc = run_vnu(args, [canary])
         if rc == RUNNER_UNAVAILABLE:
             return RUNNER_UNAVAILABLE
-        if rc == 0:
-            print("vnu accepted a served document with planted errors, so it validated nothing")
+        if rc != VNU_FINDINGS:
+            print(
+                f"vnu returned {rc} on a served document with planted "
+                "errors, so it validated nothing"
+            )
             return 1
     return 0
 
