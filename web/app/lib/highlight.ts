@@ -157,18 +157,24 @@ export function highlightCode(
 const AMP_RE = /&/gu;
 const LT_RE = /</gu;
 const GT_RE = />/gu;
+/** One scan for any escapable character. The three per-character
+ * `includes` below each scanned the whole pane; this gate finds the first
+ * special (or none) in one pass, and only then do the per-character tests
+ * run -- and only for the characters that are actually present. */
+const ANY_ESCAPABLE_RE = /[&<>]/u;
 
 function escapeHtml(text: string): string {
-  // Exact zero-skip per character: a replaceAll whose needle is absent is an
-  // identity scan, so each present-character test guards only its own replace.
-  // `&` must be tested on the input, but after it the < / > replaces run on
-  // the output of the & step; the inserted "&amp;" contains none of < or >, so
-  // testing < / > on the input (or on the intermediate) preserves the order.
-  // The common case (disassembly / hex text has no &, and rarely <) skips
-  // scans that cannot change the string, byte for byte. Needles are
-  // module-scope literals: `replaceAll` resets `lastIndex` on a global
-  // RegExp, so sharing one across panes compiles it once per pane render
-  // instead of once per call, with the same replacements.
+  // Exact zero-skip: with no &, < or > anywhere every replace below is an
+  // identity scan, so the gate returns the input unchanged, byte for byte.
+  // With a special present the spelling is the previous one verbatim:
+  // `&` first (tested on the input), then < / >; the inserted "&amp;"
+  // contains none of < or >, so testing < / > on the input preserves the
+  // order. Needles are module-scope literals: `replaceAll` resets
+  // `lastIndex` on a global RegExp, so sharing one across panes compiles
+  // it once instead of once per call, with the same replacements.
+  if (!ANY_ESCAPABLE_RE.test(text)) {
+    return text;
+  }
   let out = text;
   if (text.includes("&")) {
     out = out.replaceAll(AMP_RE, "&amp;");
