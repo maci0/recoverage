@@ -143,6 +143,16 @@ def coverage_source() -> Path:
         if cached_override is not None and cached_override[0] == raw_override:
             return cached_override[2]
         expanded = config.snapshot_override()
+        # What ``snapshot_override`` actually resolved, read back from the
+        # environ it reads: not always ``raw_override``.  A thread paused
+        # between the raw read above and this re-read while the environ
+        # flips resolves the NEW value, and publishing it under the OLD
+        # raw key would hand every later caller the wrong directory
+        # forever -- the hit arm above trusts the key alone and never
+        # re-derives it.  Keying on the resolved spelling makes that
+        # interleaving a correct publish (this call resolved it) rather
+        # than a poisoned entry.
+        resolved_raw = os.environ.get("RECOVERAGE_SNAPSHOTS")
         if expanded is None:  # raw read raced an environ mutation
             with _CACHED_LOCK:
                 # Evict only the entry this caller read: an unconditional
@@ -162,8 +172,8 @@ def coverage_source() -> Path:
                 # read; the next caller re-resolves the current value.
                 if (
                     _CACHED_OVERRIDE is cached_override or _CACHED_OVERRIDE is None
-                ) and os.environ.get("RECOVERAGE_SNAPSHOTS") == raw_override:
-                    _CACHED_OVERRIDE = (raw_override, expanded, resolved)
+                ) and os.environ.get("RECOVERAGE_SNAPSHOTS") == resolved_raw:
+                    _CACHED_OVERRIDE = (resolved_raw, expanded, resolved)
             return resolved
     # ``os.getcwd()``, not ``str(Path.cwd())``: the same string (the cwd the
     # ``find_root`` walk below starts from), at ~0.25 µs against ~0.75 µs

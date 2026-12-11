@@ -29,6 +29,7 @@ is described to nobody but this project.
 
 from __future__ import annotations
 
+import copy
 import hashlib
 import re
 import threading
@@ -189,7 +190,16 @@ def _cache_json(key: tuple[Path, str], parsed: dict[str, Any]) -> dict[str, Any]
         for stale in [cached for cached in _JSON_CACHE if cached[0] == key[0]]:
             del _JSON_CACHE[stale]
         _JSON_CACHE[key] = parsed
-    return parsed
+        # Hand out a copy, not the cached object: ``resolve`` and every
+        # test reader share this parse across threads, and a caller that
+        # mutates the dict it was handed (``pop``, ``setdefault``, an
+        # assignment into a nested ``packages`` entry) would otherwise
+        # rewrite the parse every later caller reads -- a second
+        # ``resolve()`` then answers from the first caller's edits
+        # rather than from bun.lock, and two concurrent readers race
+        # one of them mid-mutation.  The copy is made inside the lock
+        # so the snapshot cannot straddle another thread's insert.
+        return copy.deepcopy(parsed)
 
 
 def _json_key(path: Path, raw: bytes) -> tuple[Path, str]:
@@ -201,9 +211,14 @@ def _read_json(path: Path) -> dict[str, Any]:
         raise InventoryError(f"{path} is missing")
     raw = path.read_bytes()
     key = _json_key(path, raw)
-    cached = _JSON_CACHE.get(key)
-    if cached is not None:
-        return cached
+    with _JSON_CACHE_LOCK:
+        cached = _JSON_CACHE.get(key)
+        if cached is not None:
+            # Copy under the lock, for the reason ``_cache_json`` states:
+            # the cached parse is shared mutable state, and the object
+            # a caller holds must not be the object the next caller
+            # reads.
+            return copy.deepcopy(cached)
     return _cache_json(key, _as_object(json.loads(raw.decode("utf-8")), path))
 
 
@@ -216,9 +231,10 @@ def _bun_lock() -> dict[str, Any]:
     """
     raw = BUN_LOCK.read_bytes()
     key = _json_key(BUN_LOCK, raw)
-    cached = _JSON_CACHE.get(key)
-    if cached is not None:
-        return cached
+    with _JSON_CACHE_LOCK:
+        cached = _JSON_CACHE.get(key)
+        if cached is not None:
+            return copy.deepcopy(cached)
     text = raw.decode("utf-8")
     text = _COMMENT_LINE.sub("", text)
     text = _TRAILING_COMMA.sub(r"\1", text)
