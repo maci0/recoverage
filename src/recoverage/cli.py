@@ -2383,51 +2383,66 @@ def export(
 
 
 def _decimal_parts_to_float(whole: str, frac: str) -> float:
-    """The float the decimal *whole*``.``*frac* spells, built digit-wise.
+    """The correctly rounded float *whole*``.``*frac* spells, built digit-wise.
 
     Neither run is materialized as one int: ``int(frac)`` on a run past
     ``sys.get_int_max_str_digits()`` (4300) raises ``ValueError``, so a
     fraction of 5000 digits read as "not a number" rather than the value
     it spells, and ``10 ** len(frac)`` builds a multi-kilobit int only to
-    divide it back down.  The fraction is built from its first 17
-    *significant* digits instead, scaled by the place they sit at:
-    leading zeros carry no value, so ``0.000...0001`` is ``1e-(zeros+1)``
-    and parses by exponent, not by a 17-digit head that is all zeros.
-    Digits past the 17 significant ones are dropped with a sticky bit:
-    they move the exact value by less than one ULP of the result (the
-    18th significant digit sits below the ~1e-16 relative resolution a
-    double holds), and a nonzero digit anywhere past the cut steps the
-    truncated value up one ULP, which is the correctly rounded
-    direction unless the truncation already sits at the top of its
-    binade, where the step is absorbed and the head is the nearest
-    float either way.  Callers range-check on the digit runs themselves,
-    so this helper only has to spell the float, never decide admission.
+    divide it back down.  And ``float(parse_ascii_int(whole)) + head / 10**n``
+    double-rounds: ``3.62436`` came back ``3.6243600000000002`` beside the
+    correctly rounded ``float("3.62436")``, and a tail past the 17
+    significant digits was neither validated nor correctly rounded (its
+    sticky step was one ULP of the fraction alone, far below the ULP of
+    the sum).  So the digits are handed to ``float()`` as a string --
+    CPython's parser is correctly rounded at any length -- but bounded:
+    only the significant digits that can move the result are kept (the
+    leading 800, far past the ~767 digits that decide a double's
+    rounding, plus a sticky marker so a dropped nonzero tail still
+    rounds up), the whole part is capped the same way, and a long run of
+    leading fraction zeros becomes an exponent instead of 800 literal
+    zeros.  Callers range-check on the digit runs themselves, so this
+    helper only has to spell the float, never decide admission.
     """
-    whole_value = float(parse_ascii_int(whole))
+    # Validate every digit: a caller that partitioned on "." accepted any
+    # tail, and digits past the kept head were never read at all, so
+    # "0.12345678901234567x" parsed as a number.  ``parse_ascii_int`` on the
+    # whole run would materialize the int this helper avoids, so the
+    # alphabet is checked directly (the callers' oracle requires it).
+    if not whole.isascii() or not whole.isdigit():
+        raise ValueError(f"not an ASCII base-10 integer: {whole!r}")
+    if frac and (not frac.isascii() or not frac.isdigit()):
+        raise ValueError(f"not an ASCII base-10 integer: {frac!r}")
+    stripped_whole = whole.lstrip("0") or "0"
+    # A whole part far past the float range overflows ``float()`` here; the
+    # callers catch that as the usage error it is.  Capping the kept digits
+    # keeps a 5000-digit run from handing ``float()`` a string it must scan
+    # in full only to overflow.
+    if len(stripped_whole) > 400:
+        raise OverflowError("integer too large to convert to float")
     if not frac:
-        return whole_value
+        return float(stripped_whole)
     stripped = frac.lstrip("0")
     if not stripped:
-        return whole_value
+        return float(stripped_whole)
     leading_zeros = len(frac) - len(stripped)
-    head = stripped[:17]
-    # Divide by the scale in two steps so a run of thousands of leading
-    # zeros underflows through the subnormals to 0.0 -- the nearest
-    # float to a value below 1e-323 either way -- instead of raising
-    # OverflowError converting the scale itself.
-    frac_value = parse_ascii_int(head) / 10 ** len(head)
-    for _ in range(leading_zeros // 308 + 1):
-        frac_value /= 10 ** min(leading_zeros, 308)
-        leading_zeros -= min(leading_zeros, 308)
-        if not leading_zeros or not frac_value:
-            break
-    if any(digit != "0" for digit in stripped[17:]):
-        # Sticky: the exact value is above the truncated head.  Stepping
-        # the head up one ULP is the correctly rounded direction unless
-        # the head already sits at the top of its binade, where the step
-        # is absorbed and the nearest float is the head's either way.
-        frac_value = math.nextafter(frac_value, math.inf)
-    return whole_value + frac_value
+    head = stripped[:800]
+    sticky = any(digit != "0" for digit in stripped[800:])
+    # ``float`` of the joined spelling rounds once, correctly.  The kept
+    # head carries enough digits that the dropped tail can only move the
+    # exact value by far less than half a ULP of the head's rounding, so
+    # appending a trailing "1" (the sticky bit, one unit in the last kept
+    # place) reproduces the correctly rounded result without materializing
+    # either recombined int.
+    tail = "1" if sticky else ""
+    # Spelled as a plain decimal: the whole part, a point, the dropped
+    # leading zeros, then the kept significant digits.  ``float()`` rounds
+    # that spelling once, correctly, where the old digit-wise sum rounded
+    # twice.  The dropped zeros are capped at 400 -- past that the value
+    # is below 1e-400, underflows to 0.0, and the nearest float is 0.0
+    # either way -- so a 5000-zero run never reaches the parser whole.
+    zeros = "0" * min(leading_zeros, 400)
+    return float(f"{stripped_whole}.{zeros}{head}{tail}")
 
 
 def _fraction_is_nonzero(frac: str) -> bool:

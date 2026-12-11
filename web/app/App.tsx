@@ -69,7 +69,7 @@ function sectionNames(sections: Record<string, { va: number | null }>): Array<st
   // object (and re-reading the row) on every comparison.
   const ranked = Object.keys(sections).map((name): { name: string; missing: boolean; va: number } => {
     const va = sections[name]?.va;
-    return va === undefined || va === null || Number.isNaN(va)
+    return va === undefined || va === null || !Number.isFinite(va)
       ? { name, missing: true, va: 0 }
       : { name, missing: false, va };
   });
@@ -91,12 +91,20 @@ function sectionNames(sections: Record<string, { va: number | null }>): Array<st
 
 /** One navigation key of the section tab row, mapped to the index it moves
  * to. A key the row does not own is absent, which is how the handler tells a
- * navigation key from a key it should leave alone. */
+ * navigation key from a key it should leave alone. Steps wrap through
+ * ``((at % n) + n) % n`` rather than a bare ``%``: JS ``%`` keeps the
+ * dividend's sign, so a negative ``at`` (``indexOf`` miss, -1) indexed from
+ * the end instead of to the start. */
 type SectionTabStep = (at: number, last: number) => number;
 
+function wrapTabIndex(at: number, last: number): number {
+  const tabs = last + 1;
+  return ((at % tabs) + tabs) % tabs;
+}
+
 const SECTION_TAB_STEP = new Map<string, SectionTabStep>([
-  ["ArrowRight", (at, last) => (at + 1) % (last + 1)],
-  ["ArrowLeft", (at, last) => (at + last) % (last + 1)],
+  ["ArrowRight", (at, last) => wrapTabIndex(at + 1, last)],
+  ["ArrowLeft", (at, last) => wrapTabIndex(at - 1, last)],
   ["Home", () => 0],
   ["End", (_at, last) => last],
 ]);
@@ -656,11 +664,11 @@ export function App() {
         // section holding it was skipped once its span rounded past
         // ``2^53`` in the addition.  The containment test is on the
         // offset -- ``address - base < size`` -- which needs no sum
-        // that can overflow a double, and a NaN on either side (an
+        // that can overflow a double, and a non-finite value on either side (an
         // address ``toVa`` refused, or a blanked wire value) holds no
         // section rather than every comparison reading false and the
         // first row winning.
-        if (row.va === null || row.va === undefined || Number.isNaN(row.va) || Number.isNaN(address)) {
+        if (row.va === null || row.va === undefined || !Number.isFinite(row.va) || !Number.isFinite(address)) {
           continue;
         }
         const offset = address - row.va;
@@ -723,8 +731,8 @@ export function App() {
         row.cells !== undefined &&
         row.va !== null &&
         row.va !== undefined &&
-        !Number.isNaN(row.va) &&
-        !Number.isNaN(address) &&
+        Number.isFinite(row.va) &&
+        Number.isFinite(address) &&
         address - row.va >= 0 &&
         address - row.va < (row.size ?? 0),
     );
@@ -815,7 +823,7 @@ export function App() {
         // it was skipped once ``base + size`` rounded in a double. The
         // offset test needs no sum that can overflow a double, and NaN on
         // either side claims nothing rather than falling through.
-        if (row.va === null || row.va === undefined || Number.isNaN(row.va) || Number.isNaN(va)) {
+        if (row.va === null || row.va === undefined || !Number.isFinite(row.va) || !Number.isFinite(va)) {
           continue;
         }
         const offset = va - row.va;
@@ -948,7 +956,7 @@ export function App() {
         return null;
       }
       const va = toVa(entry.va);
-      return Number.isNaN(va) ? null : va;
+      return Number.isFinite(va) ? va : null;
     };
     const [first] = [...matchedNames].toSorted((left, right) => {
       const a = vaOf(left);
