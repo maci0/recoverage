@@ -535,6 +535,36 @@ def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
         # report still gets a file it can read.
         proc.stderr_tail = Path(log.name)
         port = _banner_port(proc, log)
+
+        # Yield only once this child has answered a complete health
+        # body (200, parsed JSON object naming a status): a run whose
+        # server never got that far did no work, and every verdict
+        # after it -- a status-only probe passes the banner's own
+        # listener before routes serve -- would judge a boot that
+        # never happened.  ``degraded`` answers here too: smoke's
+        # ``--expect-failure`` arm waits for that verdict inside the
+        # block, so healthy-vs-degraded stays the caller's ruling
+        # (``wait_for_health`` is the healthy bar for callers that
+        # want it); this gate refuses only never-answered.
+        def _answered() -> bool:
+            status, body = get(port, "/api/health")
+            if status != 200 or not body:
+                return False
+            try:
+                parsed = json.loads(body)
+            except UnicodeDecodeError, json.JSONDecodeError:
+                return False
+            return isinstance(parsed, dict) and isinstance(parsed.get("status"), str)
+
+        if not wait_for(_answered, timeout=30.0):
+            proc.kill()
+            proc.wait(timeout=10)
+            if proc.stdout is not None:
+                proc.stdout.close()
+            tail = server_stderr(proc)
+            raise RuntimeError(
+                "server never answered /api/health" + (f"; server stderr: {tail}" if tail else "")
+            )
     except BaseException:
         log.close()
         Path(log.name).unlink(missing_ok=True)

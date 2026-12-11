@@ -1982,13 +1982,22 @@ class TestTimerHelperThreadEqualsInline:
     def test_a_callback_raising_off_thread_still_finishes(self) -> None:
         from recoverage import clock
 
+        calls: list[str] = []
+
         def boom() -> None:
+            calls.append("called")
             raise ValueError("inline boom")
 
         timer = clock.Timer(0.0, boom)
         timer.start()
         timer.join(5)
         assert not timer.is_alive(), "timer thread died or parked after a callback raise"
+        # The verdict is that the callback RAN and its raise was the
+        # contained ``except Exception`` in ``Timer.run``: a thread
+        # that died before invoking it (or parked) also reads
+        # ``not is_alive()`` after the join, so the finished check
+        # alone passed a run that never reached the compared work.
+        assert calls == ["called"], "raising callback never ran; finish proves nothing"
 
     def test_cancel_before_start_never_fires_and_the_join_finishes(self) -> None:
         from recoverage import clock
