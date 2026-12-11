@@ -483,6 +483,41 @@ def test_a_deeply_nested_document_is_reported_unreadable_not_a_crash(db: Path) -
     assert str(db) not in reason
 
 
+def test_a_document_that_cannot_be_stat_is_unreadable_never_absent(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stat failure is the unreadable case, not an empty target.
+
+    ``_stat_key`` used to drop a file whose stat raised, so the directory
+    read as if that document were absent: no snapshot, no ``unreadable``
+    row, and a gate over the missing target passed vacuously -- the same
+    silent-empty verdict ``AGENTS.md`` forbids for an unparseable document.
+    The sentinel keeps the file in the key (so recovering the stat moves
+    it and rebuilds) while readable siblings keep serving.
+    """
+    real_stat = Path.stat
+
+    def refuse(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self.name == "coverage-GAME.toml":
+            raise PermissionError(13, "Permission denied")
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", refuse)
+    assert sorted(documents.load_all(db)) == ["TOOL"]
+    assert documents.unreadable(db) == (
+        ("coverage-GAME.toml", "GAME", "cannot stat (Permission denied)"),
+    )
+    assert any(
+        name == "coverage-GAME.toml" and version == "stat:-1:-1:-1:-1"
+        for name, version, _size in documents.versions(db)
+    )
+    # Recovering the stat moves the key and the document serves again.
+    monkeypatch.undo()
+    monkeypatch.setattr(documents, "_STATE", None)
+    assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
+    assert documents.unreadable(db) == ()
+
+
 # Rebrew warns about the binary this test removes on purpose; only that warning is expected.
 @pytest.mark.filterwarnings("ignore:target binary not found:rebrew.config.ConfigWarning")
 def test_a_live_target_that_fails_names_no_absolute_path(tmp_path: Path) -> None:

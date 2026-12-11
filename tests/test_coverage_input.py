@@ -8,7 +8,8 @@ import pytest
 from test_ops_retained import retained_unsupported_on_windows
 
 contract = pytest.importorskip(
-    "rebrew.coverage.input_contract", reason="requires Rebrew 6.23.1 with coverage_input_contract"
+    "rebrew.coverage.input_contract",
+    reason="requires Rebrew 6.23.1 with coverage_input_contract; install with 'make setup'",
 )
 CoverageInputError = contract.CoverageInputError
 canonical_coverage_input = contract.canonical_coverage_input

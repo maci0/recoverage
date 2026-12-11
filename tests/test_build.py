@@ -11,6 +11,7 @@ asset that ships, and a rebuild of one commit normalizes to the same bytes.
 from __future__ import annotations
 
 import fnmatch
+import gzip
 import importlib.util
 import io
 import os
@@ -1298,7 +1299,7 @@ class TestReproducibleBuild:
             bad = Path(td) / "bad.tar.gz"
             _build_sdist(good, 1_600_000_000, 1000)
             before = good.read_bytes()
-            bad.write_bytes(b"not a gzip stream at all")
+            bad.write_bytes(gzip.compress(b"x" * 5000)[:80])  # truncated deflate
             with pytest.MonkeyPatch.context() as mp:
                 mp.setenv("SOURCE_DATE_EPOCH", str(EPOCH))
                 assert normalize.main(["normalize_sdist.py", td]) == 1

@@ -30,6 +30,7 @@ lazy import gzip
 lazy import os
 lazy import tarfile
 lazy import tempfile
+lazy import zlib
 lazy from pathlib import Path
 
 #: Modes a normalized member is recorded with, by path alone. Reading the
@@ -164,7 +165,12 @@ def main(argv: list[str]) -> int:
     for target in targets:
         try:
             normalize_archive(target, epoch)
-        except OSError as exc:
+        except (OSError, tarfile.TarError, EOFError, zlib.error) as exc:
+            # A truncated or corrupt deflate stream raises tarfile.ReadError /
+            # EOFError / zlib.error out of tarfile.open, not OSError: catching
+            # only OSError let it escape main as a bare traceback naming
+            # neither archive, while every OSError failure here reports its
+            # file and the loop continues. Same refusal, same exit -- spelled.
             # Per archive, and the run continues: one corrupt tar or an
             # unwritable dist/ ended the loop with a traceback naming neither
             # the archive nor the errno, after the sdists already normalized

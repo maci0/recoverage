@@ -1206,6 +1206,12 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "test_server.py or test_potato.py), so -rs prints a bare 'not on PATH' "
                 "and the SPA fold checks run nowhere while reading as covered"
             )
+        for reason in ("node not on PATH; install Node.js and re-run",):
+            assert reason in server_tests, (
+                f"the node skip reason no longer names its fix ({reason!r} missing from "
+                "test_server.py), so -rs prints a bare 'not on PATH' and the SPA "
+                "harnesses gated on node run nowhere while reading as covered"
+            )
 
 
 class TestToolchainPins:

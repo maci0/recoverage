@@ -186,19 +186,29 @@ def _paused_gc() -> Generator[None]:
 
 
 def _stat_key(db_dir: Path) -> tuple[_StatKey, ...]:
-    """Every document's stat, name-sorted; a file that vanished is skipped."""
+    """Every document's stat, name-sorted; a file that vanished is skipped.
+
+    A stat failure other than a vanished file is carried in the key as a
+    sentinel entry (``size == -1``, a value ``st_size`` never takes), never
+    dropped: dropping it made the directory read as if that document were
+    absent -- ``load_all`` returned no snapshot and ``unreadable`` no row --
+    so a document that exists but cannot be stat'ed (a permission loss,
+    exactly the unreadable-document case the 503 contract exists for) read
+    as an empty target and passed gates that should have refused it.  The
+    sentinel keeps the file in the change token, so its appearing,
+    vanishing or becoming stat-able again still moves the key, and
+    :func:`_rebuild` files it as an unreadable row beside its readable
+    siblings, which keep serving.  The sentinel carries no errno text: the
+    key is computed per request, and the reason is re-read once, at rebuild.
+    """
     entries: list[_StatKey] = []
     for path in db_dir.glob(COVERAGE_GLOB):
         try:
             st = path.stat()
         except FileNotFoundError:
             continue
-        except OSError as exc:
-            _log.warning(
-                "coverage cache: cannot stat %s to build the change token: %s",
-                str(path),
-                exc.strerror or exc,
-            )
+        except OSError:
+            entries.append((path.name, -1, -1, -1, -1))
             continue
         entries.append((path.name, st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns))
     entries.sort()
@@ -810,6 +820,43 @@ def _rebuild(db_dir: Path, key: tuple[_StatKey, ...]) -> _State:
                     document=name,
                     target=target,
                     reason=reason,
+                ),
+            )
+            continue
+        if stat[2] == -1:
+            # The sentinel _stat_key files for a document it globbed but
+            # could not stat: an unreadable row naming the file, never an
+            # absent target.  The errno is read once, here at rebuild --
+            # the per-request key carries only the sentinel.
+            try:
+                path.stat()
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                stat_reason = f"cannot stat ({exc.strerror or exc})"
+            else:
+                # Stat-able again by rebuild time: load it; the next key
+                # carries its real stat, so this state is rebuilt once.
+                stat_reason = "cannot stat (stat recovered during load)"
+                try:
+                    doc = _load(path, target, stat, previous.get(name))
+                except CoverageTomlError as exc:
+                    stat_reason = _reason(path, exc)
+                else:
+                    docs[name] = doc
+                    snapshots[target] = doc.snapshot
+                    continue
+            failures[name] = stat_reason
+            _log.warning(
+                "skipping unreadable coverage document %r: %r",
+                str(path),
+                stat_reason,
+                extra=metrics.log_fields(
+                    event="document_unreadable",
+                    path=str(path),
+                    document=name,
+                    target=target,
+                    reason=stat_reason,
                 ),
             )
             continue
