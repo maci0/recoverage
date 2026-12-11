@@ -154,15 +154,16 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     except OverflowError, TypeError, ValueError, ArithmeticError:
         quantum = float("nan")
     try:
-        remaining = float(deadline) - float(monotonic())
+        deadline_f = float(deadline)
+        remaining = deadline_f - float(monotonic())
     except OverflowError, TypeError, ValueError, ArithmeticError:
         return event.is_set()
     if not remaining > 0:
         return event.is_set()
-    try:
-        have_deadline = math.isfinite(float(deadline))
-    except TypeError, ValueError, OverflowError, ArithmeticError:
-        have_deadline = False
+    # Hoisted verbatim from the float already converted above: converting
+    # again re-ran ``float(deadline)`` (and its failure arms) on every
+    # wait, once before the park loop even starts.
+    have_deadline = math.isfinite(deadline_f)
     # No governing slice: one park rather than polling in zero-length
     # slices.  A finite deadline bounds that park by the remaining time,
     # so the wait still ends at its bound (a bad quantum must not park
@@ -175,21 +176,14 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
             if event.wait():
                 return True
             return event.is_set()
-        try:
-            timeout = float(remaining)
-        except TypeError, ValueError, OverflowError, ArithmeticError:
-            timeout = None
-        if timeout is None:
-            if event.wait():
-                return True
-        elif event.wait(timeout=timeout):
+        if event.wait(timeout=remaining):
             return True
         return event.is_set()
     if not have_deadline:
         return event.is_set()
     while True:
         try:
-            remaining = float(deadline) - float(monotonic())
+            remaining = deadline_f - float(monotonic())
         except OverflowError, TypeError, ValueError, ArithmeticError:
             return event.is_set()
         if not remaining > 0:

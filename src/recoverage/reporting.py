@@ -223,7 +223,27 @@ def _floored_pct(value: Any, decimals: int) -> float:
         if type(value) is float:
             if not math.isfinite(value) or value <= 0:
                 return 0.0
-            exact = Fraction(repr(value))
+            # Exact integer fold of the repr spelling (the common case):
+            # ``repr`` of a finite positive float without an exponent is
+            # ``<digits>.<digits>``, so the rational it names is
+            # ``int(whole+frac) / 10**len(frac)`` and the floored units
+            # are one integer division, no Fraction built per call.
+            # The floor is the same: with ``den = 10**k``,
+            # ``floor(exact*scale + 1/10**9)`` is
+            # ``(num*scale*10**9 + den) // (den*10**9)``.  An exponent
+            # spelling (very small/large magnitudes) keeps the Fraction
+            # arm below, whose answer this is proved equal to.
+            spelling = repr(value)
+            if "e" not in spelling and "E" not in spelling:
+                whole, dot, frac = spelling.partition(".")
+                scale = 10**decimals
+                den = 10 ** len(frac) if dot else 1
+                units = (int(whole + frac) * scale * 10**9 + den) // (den * 10**9)
+                try:
+                    return float(units) / scale
+                except OverflowError:
+                    return float(10**6)
+            exact = Fraction(spelling)
         elif isinstance(value, Decimal):
             if not value.is_finite() or value <= 0:
                 return 0.0
