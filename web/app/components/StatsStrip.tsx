@@ -65,10 +65,19 @@ export function StatsStrip({
   // map below reads the same figures by the same index, so the record
   // ``useMoves`` consumed is built once instead of being spelled twice
   // (a ``map`` + ``fromEntries`` allocation and a string-keyed lookup per pill).
-  const blockValues = STATE_FILTERS.map((entry) => blockCount(row?.[BUCKET_KEY[entry.key]] ?? null));
+  // One pass builds both arrays the strip reads: `blockValues` by pill
+  // position and the `[key, value]` pairs `useMoves` walks, in the same
+  // order from the same `blockCount` read, so the pairs cannot disagree
+  // with the figures the pills print.
+  const moveValues: Array<readonly [string, number | null]> = [];
+  const blockValues = STATE_FILTERS.map((entry) => {
+    const blocks = blockCount(row?.[BUCKET_KEY[entry.key]] ?? null);
+    moveValues.push([entry.key, blocks] as const);
+    return blocks;
+  });
   const moves = useMoves(
     stats === null || row === undefined ? null : `${stats.target}\n${section}`,
-    STATE_FILTERS.map((entry, index) => [entry.key, blockValues[index] ?? null] as const),
+    moveValues,
   );
   return (
     <div className="stats mb-3 flex flex-col gap-3">

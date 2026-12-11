@@ -74,8 +74,19 @@ export const STATE_LABEL = [
  * print it in. All status labels use uppercase code tokens, including the
  * aggregate labels. One rule for the pills and the legend, so
  * the two keys to one map cannot set one word two ways. */
+const VERDICT_FACE = "font-mono tracking-chip";
+
+/** Faces precomputed for the legend words in `STATE_LABEL` above — every
+ * pill word in `STATE_FILTERS` below is one of them — so `verdictFace`
+ * answers without allocating an uppercased copy of the label per pill per
+ * render. A label outside the table takes the comparison itself, so the
+ * helper keeps its contract for any caller. */
+const VERDICT_FACES: ReadonlyMap<string, string> = new Map<string, string>(
+  STATE_LABEL.map((label) => [label, label === label.toUpperCase() ? VERDICT_FACE : ""]),
+);
+
 export function verdictFace(label: string): string {
-  return label === label.toUpperCase() ? "font-mono tracking-chip" : "";
+  return VERDICT_FACES.get(label) ?? (label === label.toUpperCase() ? VERDICT_FACE : "");
 }
 
 /** The verdict fill tokens, in slot order. The canvas resolves them on the map

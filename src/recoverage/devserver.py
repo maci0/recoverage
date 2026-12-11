@@ -789,10 +789,23 @@ class _KeepAliveRequestHandler(_QuietTimeoutRequestHandler):
             self.raw_requestline = self.rfile.readline(_MAX_REQUEST_LINE + 1)
 
     def _run_wsgi(self) -> None:
-        # One scan per framing header, shared by both guards below. ``get_all``
-        # linear-scans every header line, and ``_run_wsgi`` runs once per request.
-        transfer_encodings = self.headers.get_all("Transfer-Encoding")
-        content_lengths = self.headers.get_all("Content-Length", ["0"])
+        # One scan over every header line, shared by both guards below:
+        # ``_run_wsgi`` runs once per request, and two ``get_all`` scans paid
+        # the full header walk twice for the two framing headers alone.
+        # ``items()`` yields the same (name, value) pairs ``get_all`` reads,
+        # in the same order and case; both lists keep that order, and an
+        # absent Transfer-Encoding still reads as absent below, as ``get_all``
+        # answered None: both guards test truthiness and equality only.
+        transfer_encodings: list[str] = []
+        content_lengths: list[str] = []
+        for name, value in self.headers.items():
+            lowered = name.lower()
+            if lowered == "transfer-encoding":
+                transfer_encodings.append(value)
+            elif lowered == "content-length":
+                content_lengths.append(value)
+        if not content_lengths:
+            content_lengths = ["0"]
         # Routes and early refusals may leave a body unread; never parse it as another request.
         if transfer_encodings or content_lengths != ["0"]:
             self.close_connection = True
