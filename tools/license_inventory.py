@@ -178,6 +178,12 @@ def _marker_after_requirement(requirement: str) -> str:
     return tail if separator else ""
 
 
+#: Tokenizes a marker tail into its name tokens, compiled once: this runs
+#: per requirement on the tree walk, and ``re.split`` with a string pattern
+#: re-compiles (cache lookup aside) on every call.
+_MARKER_TOKEN_SPLIT = re.compile(r"[^A-Za-z0-9_]+")
+
+
 def _is_extra_guarded(requirement: str) -> bool:
     """Whether *requirement*'s marker guards it on an extra.
 
@@ -191,9 +197,14 @@ def _is_extra_guarded(requirement: str) -> bool:
     comparison operators and quotes too, so a quoted `"extra"` value reads
     guarded -- the refusing side: it narrows nothing the gate must judge,
     because an extra value is only reachable by asking for that extra.
+    Most requirements carry no marker mention at all, so the token split
+    runs only when the tail even spells ``extra``: the substring test is a
+    necessary condition for the token, never a sufficient one.
     """
-    tokens = re.split(r"[^A-Za-z0-9_]+", _marker_after_requirement(requirement))
-    return _EXTRA_MARKER in tokens
+    tail = _marker_after_requirement(requirement)
+    if _EXTRA_MARKER not in tail:
+        return False
+    return _EXTRA_MARKER in _MARKER_TOKEN_SPLIT.split(tail)
 
 
 def _dependencies(dist: Distribution) -> list[str]:
