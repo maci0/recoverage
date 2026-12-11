@@ -14,6 +14,9 @@ type ParameterOwner =
 	| ESTree.TSFunctionType
 	| ESTree.TSMethodSignature;
 
+/** Trailing `: object` annotation, stripped per reported parameter; hoisted so it compiles once. */
+const OBJECT_ANNOTATION_RE = /\s*:\s*object\s*$/u;
+
 function parameterAnnotation(parameter: Parameter): ESTree.TSTypeAnnotation | null | undefined {
 	if (parameter.type === "TSParameterProperty") {
 		return parameterAnnotation(parameter.parameter);
@@ -30,7 +33,7 @@ function parameterAnnotation(parameter: Parameter): ESTree.TSTypeAnnotation | nu
 function parameterName(parameter: Parameter, sourceCode: SourceCode): string {
 	return parameter.type === "Identifier"
 		? parameter.name
-		: sourceCode.getText(parameter).replace(/\s*:\s*object\s*$/u, "");
+		: sourceCode.getText(parameter).replace(OBJECT_ANNOTATION_RE, "");
 }
 
 /** Ban the broad object type on function inputs, including local aliases to object. */

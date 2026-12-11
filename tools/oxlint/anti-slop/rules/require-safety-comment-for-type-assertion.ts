@@ -4,6 +4,9 @@ import type { ESTree, SourceCode } from "@oxlint/plugins";
 
 type TypeAssertion = ESTree.TSAsExpression | ESTree.TSTypeAssertion;
 
+/** Tested per comment per assertion; hoisted so it compiles once. */
+const SAFETY_RE = /\bSAFETY\s*:/u;
+
 const commentOwnerKinds = new Set([
   "ExpressionStatement",
   "PropertyDefinition",
@@ -26,7 +29,7 @@ function hasSafetyComment(sourceCode: SourceCode, node: TypeAssertion): boolean 
     if (
       sourceCode
         .getCommentsBefore(current)
-        .some((comment) => comment.end <= node.start && /\bSAFETY\s*:/u.test(comment.value))
+        .some((comment) => comment.end <= node.start && SAFETY_RE.test(comment.value))
     ) {
       return true;
     }

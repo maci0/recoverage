@@ -213,9 +213,10 @@ def _floored_pct(value: Any, decimals: int) -> float:
         else:
             return floor_pct(value, 100, decimals)
         scale = 10**decimals
-        units = (exact * scale + Fraction(1, 10**9)).numerator // (
-            exact * scale + Fraction(1, 10**9)
-        ).denominator
+        # One scaled value: ``exact * scale`` and the slack Fraction were
+        # each built twice (numerator and denominator arms) per call.
+        scaled = exact * scale + Fraction(1, 10**9)
+        units = scaled.numerator // scaled.denominator
         try:
             return float(units) / scale
         except OverflowError:
@@ -601,6 +602,7 @@ def section_verdict(
     _threshold: Fraction | None = None,
     _threshold_ready: bool = False,
     _threshold_spelling: str | None = None,
+    _threshold_places: int | None = None,
 ) -> Verdict:
     """Classify one section against the gate.
 
@@ -671,7 +673,14 @@ def section_verdict(
     if _threshold_spelling is not None:
         threshold_text = _threshold_spelling
         if threshold is not None:
-            _, places = _threshold_text(threshold)
+            # ``gate`` hoists both spellings for the whole run; recomputing
+            # ``_threshold_text`` here re-spelled the same threshold once
+            # per section (its ``places`` only widens the shown figure).
+            places = (
+                _threshold_places
+                if _threshold_places is not None
+                else _threshold_text(threshold)[1]
+            )
             shown_text = (
                 _floored_at(covered, total, places)
                 if places is not None and places > 2
@@ -730,7 +739,10 @@ def gate(
     # spelling is hoisted with it for the same reason: the exact-decimal
     # spelling per section answered the same text every time.
     threshold = _threshold_rational(min_coverage)
-    threshold_text = _threshold_text(threshold)[0] if threshold is not None else str(min_coverage)
+    if threshold is not None:
+        threshold_text, threshold_places = _threshold_text(threshold)
+    else:
+        threshold_text, threshold_places = str(min_coverage), None
     for target, data in stats:
         sections = data["sections"]
         if section:
@@ -794,6 +806,7 @@ def gate(
                 _threshold=threshold,
                 _threshold_ready=True,
                 _threshold_spelling=threshold_text,
+                _threshold_places=threshold_places,
             )
             if verdict.status == "FAIL":
                 failed = True

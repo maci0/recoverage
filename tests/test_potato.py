@@ -4553,6 +4553,10 @@ class TestFilterKeysCoverTheLegend:
         assert "exact" not in pills["reloc"]
 
 
+# Cached: the token file is read and searched once per token name, not once
+# per call (the parametrised colour classes ask for ~30 lookups, several
+# repeated), so the file's 11 KB is not re-read from disk per assertion.
+@functools.cache
 def _dark_token(name: str) -> str:
     """The dark half of ``--color-<name>`` in the relumea token file.
 

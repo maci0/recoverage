@@ -43,6 +43,14 @@ export type HighlightedCodeProps = {
 
 type Highlighter = Awaited<ReturnType<typeof loadHighlighter>>;
 
+/** Escape needles, hoisted to module scope as in `lib/highlight.ts`: a
+ * literal compiled per pane render is wasted work on every render, and
+ * `replaceAll` resets `lastIndex` on a global RegExp, so sharing one
+ * across renders is safe. */
+const AMP_RE = /&/gu;
+const LT_RE = /</gu;
+const GT_RE = />/gu;
+
 export function HighlightedCode({
   text,
   language,
@@ -171,13 +179,13 @@ function escapeHtml(text: string): string {
   // intermediate would give the same answers.
   let out = text;
   if (out.includes("&")) {
-    out = out.replaceAll("&", "&amp;");
+    out = out.replaceAll(AMP_RE, "&amp;");
   }
   if (text.includes("<")) {
-    out = out.replaceAll("<", "&lt;");
+    out = out.replaceAll(LT_RE, "&lt;");
   }
   if (text.includes(">")) {
-    out = out.replaceAll(">", "&gt;");
+    out = out.replaceAll(GT_RE, "&gt;");
   }
   return out;
 }
