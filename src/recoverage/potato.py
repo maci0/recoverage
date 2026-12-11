@@ -2563,11 +2563,17 @@ def _build_progress(
         # ``100 - seg`` NaN and the segments sum to NaN, and a negative
         # byte count painted a negative-width segment. The funnel the
         # span reader and _cell_file_offset take: only a plain int is a
-        # count. A huge int stays: int/int division is exact, and
-        # coverage_pct saturates past float range instead of raising.
+        # count.
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
             return 0
-        return value
+        # Saturate at 2**64 - 1, the widest count/size a 64-bit image or
+        # a PE section can spell: an int past the 4300-digit str limit
+        # (10**5000 here) raised ValueError out of the header's
+        # ``{:,}`` formatting (a caught 500, but a page lost to one
+        # hostile count), and a ratio against a 1-wide denominator
+        # overflowed float conversion in _share_pct before it could
+        # saturate.  Every legitimate count fits far below this.
+        return min(value, 2**64 - 1)
 
     summary = data.get("summary", {})
     if not isinstance(summary, dict):
@@ -2606,18 +2612,34 @@ def _build_progress(
     # it belongs only to the byte-denominated bar; on .text those bytes are
     # already inside the "none" remainder.
     padding_bytes = _count(sec_summ.get("paddingBytes"))
+
+    def _share_pct(part: int, whole: int) -> float:
+        # ``part / whole`` converts the ratio to float, so a part wider
+        # than a float (10**400 of 1) raised OverflowError where a
+        # percentage past 100 is the answer _progress_svg already clamps
+        # to the track.  Test the ratio in ints first, as
+        # reporting.coverage_pct does: ``part >= whole`` is >=100% with
+        # no conversion, and below it the floored-to-2dp units are one
+        # integer division whose result fits a float whenever the
+        # denominator is positive (units <= 10000).
+        if part >= whole:
+            return 100.0
+        if part <= 0:
+            return 0.0
+        return (part * 10_000 // whole) / 100.0
+
     if section == ".text" and total_fn > 0:
-        seg_exact = exact_matches / total_fn * 100
-        seg_reloc = reloc_matches / total_fn * 100
-        seg_near_match = near_match_matches / total_fn * 100
-        seg_stub = stub_matches / total_fn * 100
+        seg_exact = _share_pct(exact_matches, total_fn)
+        seg_reloc = _share_pct(reloc_matches, total_fn)
+        seg_near_match = _share_pct(near_match_matches, total_fn)
+        seg_stub = _share_pct(stub_matches, total_fn)
         seg_padding = 0.0
     elif sec_size > 0:
-        seg_exact = _count(sec_summ.get("exactBytes")) / sec_size * 100
-        seg_reloc = _count(sec_summ.get("relocBytes")) / sec_size * 100
-        seg_near_match = _count(sec_summ.get("nearMatchBytes")) / sec_size * 100
-        seg_stub = _count(sec_summ.get("stubBytes")) / sec_size * 100
-        seg_padding = padding_bytes / sec_size * 100
+        seg_exact = _share_pct(_count(sec_summ.get("exactBytes")), sec_size)
+        seg_reloc = _share_pct(_count(sec_summ.get("relocBytes")), sec_size)
+        seg_near_match = _share_pct(_count(sec_summ.get("nearMatchBytes")), sec_size)
+        seg_stub = _share_pct(_count(sec_summ.get("stubBytes")), sec_size)
+        seg_padding = _share_pct(padding_bytes, sec_size)
     else:
         seg_exact = seg_reloc = seg_near_match = seg_stub = seg_padding = 0.0
 
