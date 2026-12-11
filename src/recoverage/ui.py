@@ -15,7 +15,7 @@ import re
 import threading
 from typing import Any, NamedTuple
 lazy import hashlib
-lazy from pathlib import Path, PurePath, PurePosixPath
+lazy from pathlib import Path, PurePath
 
 lazy import rcssmin
 lazy from bottle import static_file
@@ -828,6 +828,18 @@ _STATIC_TYPES = {
     ".woff2": "font/woff2",
 }
 
+#: The same types keyed by the route's closed filename set, so a hit pays
+#: one dict lookup rather than a PurePosixPath parse plus a suffix lookup.
+_STATIC_TYPE_BY_NAME = {
+    "app.js": _STATIC_TYPES[".js"],
+    "style.css": _STATIC_TYPES[".css"],
+    "print.css": _STATIC_TYPES[".css"],
+    "favicon.svg": _STATIC_TYPES[".svg"],
+    "highlight.js": _STATIC_TYPES[".js"],
+    "archivo.woff2": _STATIC_TYPES[".woff2"],
+    "jetbrains-mono.woff2": _STATIC_TYPES[".woff2"],
+}
+
 
 def _asset_etag(filename: str, encoding: str, raw: bytes) -> str:
     """Strong validator for a static asset, from its bytes and its encoding.
@@ -906,14 +918,18 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
             identity_bytes: bytes | None = None
             for _attempt in range(3):
                 try:
-                    before = path.stat()
+                    # ``before`` is the stat above: this comes first call,
+                    # or ``after`` of the attempt that just failed the
+                    # equality check.  A second stat of the same instant
+                    # named the same fields the first read returned.
                     identity_bytes = path.read_bytes()
                     after = path.stat()
                 except OSError as exc:
                     return _unreadable_asset(filename, exc)
-                if (before.st_mtime_ns, before.st_size) == (after.st_mtime_ns, after.st_size):
+                if (stamp.st_mtime_ns, stamp.st_size) == (after.st_mtime_ns, after.st_size):
                     stamp = after
                     break
+                stamp = after
                 identity_bytes = None
             if identity_bytes is None:
                 return _unreadable_asset(
@@ -956,7 +972,10 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
             raw = path.read_bytes()
         except OSError as exc:
             return _unreadable_asset(filename, exc)
-        body, encoding = compress_static_variants(raw, accept_encoding)
+        # The variant key IS the accepted set, spelled in SUPPORTED_ENCODINGS
+        # order (server.static_variant_key): feeding it back as the header
+        # selects the same bodies without re-parsing the client's header.
+        body, encoding = compress_static_variants(raw, variant_key)
         # A racing thread may already have filled this key; keep whichever
         # landed first so every client sees one body under one ETag.
         with _STATIC_LOCK:
@@ -968,8 +987,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
     if _if_none_match_matches(_header("If-None-Match", ""), etag):
         return _not_modified(etag, CACHE_SHORT_LIVED)
 
-    suffix = PurePosixPath(filename).suffix.lower()
-    content_type = _STATIC_TYPES.get(suffix, "application/octet-stream")
+    content_type = _STATIC_TYPE_BY_NAME[filename]
     return _finalized(
         response, body, content_type, encoding, ETag=etag, Cache_Control=CACHE_SHORT_LIVED
     )
