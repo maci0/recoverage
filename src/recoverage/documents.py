@@ -731,7 +731,9 @@ def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
                 f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
                 f"a cell ending at {previous_end}"
             )
-        previous_end = cell.end if previous_end is None else max(previous_end, cell.end)
+        # end >= previous_end here: reaching this line means the cell did
+        # not overlap the running maximum, so it starts at or after it.
+        previous_end = cell.end
     return False
 
 
@@ -770,7 +772,9 @@ def _check_sorted_cells(path: Path, cells: Any, name: str, size: int) -> None:
                 f"{path}: cell {cell.start}..{cell.end} in section {name!r} overlaps "
                 f"a cell ending at {previous_end}"
             )
-        previous_end = cell.end if previous_end is None else max(previous_end, cell.end)
+        # end >= previous_end here: reaching this line means the cell did
+        # not overlap the running maximum, so it starts at or after it.
+        previous_end = cell.end
 
 
 def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:

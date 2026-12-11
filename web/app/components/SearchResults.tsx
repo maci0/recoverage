@@ -263,8 +263,8 @@ export function searchResultRows(
     if (!Number.isFinite(va)) {
       continue;
     }
-    // SAFETY: length is `limit` (>= 1 here), so `.at(-1)` is defined.
-    const worst = shown.at(-1);
+    // oxlint-disable-next-line unicorn/prefer-at -- direct index of the last kept row, read once per hit
+    const worst = shown[shown.length - 1];
     if (worst !== undefined && shown.length === cap) {
       // Compare the candidate's ordering keys directly, without allocating
       // the row this arm discards: `compare` reads only `va`, then `name`,
