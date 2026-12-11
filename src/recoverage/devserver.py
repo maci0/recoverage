@@ -762,15 +762,15 @@ class _KeepAliveRequestHandler(_QuietTimeoutRequestHandler):
             self.raw_requestline = self.rfile.readline(_MAX_REQUEST_LINE + 1)
 
     def _run_wsgi(self) -> None:
+        # One scan per framing header, shared by both guards below. ``get_all``
+        # linear-scans every header line, and ``_run_wsgi`` runs once per request.
+        transfer_encodings = self.headers.get_all("Transfer-Encoding")
+        content_lengths = self.headers.get_all("Content-Length", ["0"])
         # Routes and early refusals may leave a body unread; never parse it as another request.
-        if self.headers.get_all("Transfer-Encoding") or self.headers.get_all(
-            "Content-Length", ["0"]
-        ) != ["0"]:
+        if transfer_encodings or content_lengths != ["0"]:
             self.close_connection = True
         environ = self.get_environ()
-        if not self.headers.get_all("Content-Length") and not self.headers.get_all(
-            "Transfer-Encoding"
-        ):
+        if content_lengths == ["0"] and not transfer_encodings:
             # An unframed HTTP request has no body; socket EOF belongs to the
             # connection and would block a reader waiting for this request.
             environ["CONTENT_LENGTH"] = "0"

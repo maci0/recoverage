@@ -61,9 +61,14 @@ export function StatsStrip({
   onToggleFilter,
 }: StatsStripProps): ComponentChildren {
   const row = stats === null || section === null ? undefined : stats.sections[section];
+  // One values array per render, indexed by STATE_FILTERS position: the pill
+  // map below reads the same figures by the same index, so the record
+  // ``useMoves`` consumed is built once instead of being spelled twice
+  // (a ``map`` + ``fromEntries`` allocation and a string-keyed lookup per pill).
+  const blockValues = STATE_FILTERS.map((entry) => row?.[BUCKET_KEY[entry.key]] ?? null);
   const moves = useMoves(
     stats === null || row === undefined ? null : `${stats.target}\n${section}`,
-    Object.fromEntries(STATE_FILTERS.map((entry) => [entry.key, row?.[BUCKET_KEY[entry.key]] ?? null])),
+    STATE_FILTERS.map((entry, index) => [entry.key, blockValues[index] ?? null] as const),
   );
   return (
     <div className="stats mb-3 flex flex-col gap-3">
@@ -90,9 +95,8 @@ export function StatsStrip({
         >
           All states
         </Button>
-        {STATE_FILTERS.map((entry) => {
-          const bucket = BUCKET_KEY[entry.key];
-          const blocks = row === undefined ? null : (row[bucket] ?? null);
+        {STATE_FILTERS.map((entry, index) => {
+          const blocks = blockValues[index] ?? null;
           const on = filters.has(entry.key);
           return (
             <Button
@@ -139,7 +143,10 @@ export function StatsStrip({
  * are not moves. Kept in a ref and updated during render, so a re-render with
  * the same figures counts nothing twice. A changed count remounts the figure
  * (its key), which replays the one-shot tint even inside a running one. */
-function useMoves(scope: string | null, values: Record<string, number | null>): Record<string, number> {
+function useMoves(
+  scope: string | null,
+  values: ReadonlyArray<readonly [string, number | null]>,
+): Record<string, number> {
   const memory = useRef<{ scope: string | null; values: Record<string, number>; moves: Record<string, number> }>({
     scope: null,
     values: {},
@@ -150,7 +157,7 @@ function useMoves(scope: string | null, values: Record<string, number | null>): 
       memory.current = { scope, values: {}, moves: {} };
     }
     const now = memory.current;
-    for (const [key, value] of Object.entries(values)) {
+    for (const [key, value] of values) {
       if (value === null) continue;
       const previous = now.values[key];
       if (previous !== undefined && previous !== value) now.moves[key] = (now.moves[key] ?? 0) + 1;
@@ -186,7 +193,7 @@ function Summary({
   section: string | null;
   sectionPct: number | null;
 }): ComponentChildren {
-  const moves = useMoves(stats?.target ?? null, { coverage: stats?.summary.coveragePercent ?? null });
+  const moves = useMoves(stats?.target ?? null, [["coverage", stats?.summary.coveragePercent ?? null]] as const);
   if (stats === null) {
     if (error !== null) {
       // The failure line names the reason and carries the way back: the
