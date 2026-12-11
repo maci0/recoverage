@@ -611,6 +611,20 @@ def _disassemble_slice(
     append = asm_lines.append
     # Frame invariant, hoisted verbatim above the per-instruction loop.
     address_limit = 1 << 64
+    # ``disasm_lite`` yields (address, size, mnemonic, op_str) tuples straight
+    # from the C call, skipping the per-instruction ctypes struct copy the
+    # object form pays (measured ~2.5x on a 4096-byte slice); a handle
+    # without it -- a test fake -- keeps the object loop below.
+    disasm_lite = getattr(md, "disasm_lite", None)
+    if disasm_lite is not None:
+        for address, _size, mnemonic, op_str in disasm_lite(code_bytes, va):
+            spelled = (
+                f"0x{address:08x}"
+                if type(address) is int and 0 <= address < address_limit
+                else hex_addr(address)
+            )
+            append(f"{spelled}  {mnemonic:8s} {op_str}")
+        return "\n".join(asm_lines) if asm_lines else "  (no instructions)"
     for insn in md.disasm(code_bytes, va):
         address = insn.address
         # ``type(address) is int`` guards the fast arm: ``0 <= nan`` is False
