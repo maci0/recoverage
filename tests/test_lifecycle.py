@@ -146,6 +146,16 @@ def _own_zombie_pids() -> set[int]:
             fields = stat[stat.rindex(")") + 1 :].split()
             state, ppid = fields[0], int(fields[1])
         except OSError, ValueError, IndexError:
+            # A pid whose stat vanishes or does not split cannot be judged
+            # not-a-zombie: ppid is unknowable after the refusal, so the
+            # scan's empty result would pass a leaked child it never
+            # counted. Name the refusal (review section 1) instead of
+            # folding it into the passes-next-to-it answer. Print, not
+            # warn: a transient /proc race (a pid that exits between the
+            # iterdir and the read) is routine on a busy system, and
+            # filterwarnings=error would fail the gate on a refusal
+            # that has nothing to do with this process's child.
+            print(f"cannot read {entry}/stat; zombie scan cannot judge pid {entry.name}")  # noqa: T201 -- a refused stat must name the unjudged pid
             continue
         if ppid == me and state == "Z":
             zombies.add(int(entry.name))

@@ -147,10 +147,19 @@ def _shared_snapshot() -> CoverageSnapshot:
 
 @functools.cache
 def _have_html5_tidy() -> bool:
-    """HTML Tidy 5 understands <main>; Apple's 2006 tidy does not."""
+    """HTML Tidy 5 understands <main>; Apple's 2006 tidy does not.
+
+    A missing or non-5 tidy decides nothing, and the probe must say so
+    rather than let the caller read the skip as a pass: it prints the
+    refusal once here (cached), so a bare probe names the undecided
+    check in its output instead of passing silently.  It does not raise
+    or warn-error: tidy is an extra over the vnu gate, and a machine
+    without it is a probe, not a gate failure.
+    """
     try:
         proc = subprocess.run(["tidy", "-version"], capture_output=True, timeout=5, check=False)
     except FileNotFoundError:
+        print("html5 tidy not available; the tidy check decides nothing")  # noqa: T201 -- a refused probe must name the undecided verdict, not pass silently
         return False
     except subprocess.TimeoutExpired:
         # A hang is not "tidy absent": folding it into the missing-tool
@@ -162,7 +171,10 @@ def _have_html5_tidy() -> bool:
             "HTML tidy did not answer `tidy -version` within 5s; refusing to skip"
         ) from None
     text = b"".join((proc.stdout, proc.stderr)).decode("utf-8", "replace").lower()
-    return "version 5" in text
+    if "version 5" not in text:
+        print("html5 tidy not available (tidy is not version 5); the tidy check decides nothing")  # noqa: T201 -- same refusal, named for the reader
+        return False
+    return True
 
 
 def _test_tidy(html: str) -> tuple[bool | None, str]:
@@ -179,6 +191,10 @@ def _test_tidy(html: str) -> tuple[bool | None, str]:
             check=False,
         )
     except FileNotFoundError:
+        # A binary that vanished between the version probe and this run
+        # is the same refusal as an absent one: say it decides nothing
+        # instead of returning a skip the caller reads as a pass.
+        print("tidy not installed; the tidy check decides nothing")  # noqa: T201 -- same refusal, named for the reader
         return None, "tidy not installed"
     except subprocess.TimeoutExpired:
         # Keep the failure arm distinct from both the pass and the skip:
