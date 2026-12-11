@@ -81,6 +81,107 @@ def test_two_selections_of_one_file_build_the_coverage_map_once() -> None:
 
 
 @pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
+def test_a_changed_coverage_document_rebuilds_the_map_once(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A rebuild that changes the document rebuilds the map, unprompted.
+
+    The counting test above proves the map is built once for one
+    unchanged document.  Read alone it also passes a memo keyed without
+    the snapshot token: every repeated unit reuses the first build, the
+    count stays 1, and the bytes stay the first build's -- a verdict
+    judging reuse on stale work.  This leg rewrites the document under
+    the same target/section/selection and requires exactly one rebuild
+    with new bytes, with no manual cache clear in between: the content
+    digest in the snapshot token is the invalidation, so dropping it
+    from the map key fails here while the counting test stays green.
+    """
+    from pathlib import Path
+
+    from coverage_fixture import cell, coverage_dir, write_coverage
+
+    directory = coverage_dir(Path(tmp_path))
+    directory.mkdir(parents=True)
+    write_coverage(
+        directory,
+        "FAKEDLL",
+        {
+            ".text": {
+                "size": 100,
+                "unitBytes": 16,
+                "columns": 8,
+                "cells": [cell(0, 50, "exact"), cell(50, 100, "none")],
+            }
+        },
+    )
+    monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+
+    _potato.clear_cells_cache()
+    calls = 0
+    orig = _potato._coverage_map
+
+    def counting(
+        merged_cells: list[dict[str, Any]],
+        sec_data: dict[str, Any],
+        grid_columns: int,
+        active_filters: set[str],
+        search_query: str,
+        search_matched_fns: set[str],
+        target: str,
+        section: str,
+        page_offset: int,
+    ) -> _potato._CoverageMap:
+        nonlocal calls
+        calls += 1
+        return orig(
+            merged_cells,
+            sec_data,
+            grid_columns,
+            active_filters,
+            search_query,
+            search_matched_fns,
+            target,
+            section,
+            page_offset,
+        )
+
+    _potato._coverage_map = counting  # ty: ignore[invalid-assignment]
+    try:
+        status, headers, body = wsgi_get("/potato?target=FAKEDLL&section=.text&idx=0")
+        assert status.startswith("200"), status
+        assert calls == 1, f"the probe never saw a cold build ({calls} calls)"
+        first = decode_body(body, headers)
+
+        # Same target, section and selection; only the document moved.
+        write_coverage(
+            directory,
+            "FAKEDLL",
+            {
+                ".text": {
+                    "size": 100,
+                    "unitBytes": 16,
+                    "columns": 8,
+                    "cells": [cell(0, 100, "exact")],
+                }
+            },
+        )
+        status, headers, body = wsgi_get("/potato?target=FAKEDLL&section=.text&idx=0")
+        assert status.startswith("200"), status
+        assert calls == 2, f"a changed document reused the stale map ({calls} builds)"
+        rebuilt = decode_body(body, headers)
+        assert rebuilt != first, "a changed document rendered the previous build's page"
+
+        # The rebuilt map is itself memoized: one more selection on the
+        # unchanged new document must not build a third time.
+        status, headers, body = wsgi_get("/potato?target=FAKEDLL&section=.text&idx=1")
+        assert status.startswith("200"), status
+        assert calls == 2, f"the rebuilt map was not reused ({calls} builds)"
+    finally:
+        _potato._coverage_map = orig
+        _potato.clear_cells_cache()
+
+
+@pytest.mark.skipif(not HAS_DB, reason="needs the synthetic coverage documents")
 def test_warmup_job_runs_exactly_once_and_matches_cold_build() -> None:
     """The ``serve`` warmup helper runs its job once per cold start.
 

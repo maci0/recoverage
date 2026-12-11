@@ -2708,6 +2708,11 @@ def check(
         # while the verdict above was compared without the rounding.
         document = outcome.document()
         document["min_coverage"] = float(document["min_coverage"])
+        # A target without the requested section is skipped above on
+        # stderr; the JSON document is the machine channel, so the skip
+        # belongs in it too -- otherwise a pass with one target never
+        # gated reads identically to a pass over every target.
+        document["skipped_targets"] = list(outcome.skipped_targets)
         typer.echo(_dumps(document))
     if outcome.reason is not None:
         _fail(
