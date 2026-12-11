@@ -1222,8 +1222,13 @@ def test_grid_structure():
 
         # The document's own columns field, defaulting to the 64 the renderer
         # falls back to for a section that states none, capped at the widest
-        # lattice the page draws.
-        grid_columns = min(int(snap.sections[sec].columns) or 64, _MAX_RENDERED_COLUMNS)
+        # lattice the page draws. The fallback is `<= 0`, not falsey: a
+        # negative columns (the reader's `_int` keeps one) is truthy, so
+        # `or 64` spelled -5 here while the renderer drew the 64-then-capped
+        # width, and the sizing-row assert compared against a width no page
+        # renders.
+        stated_columns = int(snap.sections[sec].columns)
+        grid_columns = min(stated_columns if stated_columns > 0 else 64, _MAX_RENDERED_COLUMNS)
 
         assert len(first_row_tds) == grid_columns, f"grid {sec}: sizing row"
 
