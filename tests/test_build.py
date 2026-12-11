@@ -281,6 +281,23 @@ class TestShippedAssetsReachTheWheel:
             assert "app.js" in reasons[0]
             assert "more than once" in reasons[0]
 
+    def test_an_unreadable_wheel_is_a_reason_not_an_exception(self) -> None:
+        """``check`` answers in reasons; a corrupt or vanished wheel is one
+        of them.  Letting ``BadZipFile`` escape turned a verdict about the
+        artifact into a traceback about the checker, and a caller reading
+        the reason list got neither."""
+        module = _wheel_assets_checker()
+        declared = _declared_assets()
+        with _scratch_dir() as td:
+            wheel = Path(td) / "recoverage-0.0.0-py3-none-any.whl"
+            wheel.write_bytes(b"not a zip")
+            reasons = module.check(wheel, declared)
+            assert len(reasons) == 1
+            assert "cannot be read as a wheel" in reasons[0]
+            missing = module.check(Path(td) / "gone.whl", declared)
+            assert len(missing) == 1
+            assert "cannot be read as a wheel" in missing[0]
+
     def test_the_build_recipe_checks_the_wheel_it_just_built(self) -> None:
         """The check is a package directory listing until the recipe runs it
         against `dist/`, after `uv build` and before the sdist is normalized:

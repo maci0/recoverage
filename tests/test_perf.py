@@ -875,12 +875,20 @@ def test_potato_pane_highlight_quotes_the_target_once_per_pane():
     asm = "\n".join(f"0x1000{i:04x}  mov eax, 0x{i:08x}" for i in range(32))
     _potato.fs_url_quote = counting_quote  # type: ignore[method-assign]
     try:
-        _potato._highlight_asm(asm, "FAKEDLL")
+        linked = _potato._highlight_asm(asm, "FAKEDLL")
         assert quote_calls.count("FAKEDLL") == 1, (
             f"target quoted {quote_calls.count('FAKEDLL')}x for one pane, not once"
         )
     finally:
         _potato.fs_url_quote = real_quote  # type: ignore[method-assign]
+    # The quote count alone would also pass a pane that quoted the target
+    # once into a variable it never linked with -- the count is the proof of
+    # the saving, the output is the proof the links still carry it.  Every
+    # line links its address half and its operand, so 32 lines spell the
+    # quoted target twice each.
+    assert linked.count('<a href="?target=FAKEDLL') == 64, (
+        "the pane no longer links its addresses to the quoted target"
+    )
 
     _potato._html_escape = counting_escape  # type: ignore[method-assign]
     try:

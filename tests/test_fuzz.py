@@ -363,9 +363,13 @@ def _fuzz(
     stream, and a named one is what the failure message quotes, so a reader can
     replay this campaign alone.
 
-    A failing round re-runs the check on every intermediate input of that
-    round's mutation chain, so the assertion message names the smallest
-    corrupt input rather than the mutated blob it grew from.
+    A failing round shrinks the failing input itself -- dropping bytes
+    while the check still fails -- so the assertion message names the
+    smallest corrupt input derived from the blob that failed, rather than
+    an unrelated fresh mutation mislabelled as its shrink.  The replay
+    handle is the seed and round below, and the shrunk bytes are a prefix
+    of work the campaign itself produced, so re-running the campaign
+    reproduces the original blob first.
 
     The message also names the seed and the round, because the shrinking walk
     consumes the same stream: without them a failure is reproducible only by
@@ -391,27 +395,31 @@ def _fuzz(
         try:
             check(data)
         except AssertionError as failure:
-            chain = [data]
-            for _ in range(6):
-                smaller = _mutate(
-                    rng.choice(seeds),
-                    rng,
-                    seeds,
-                    struct_tokens=struct_tokens,
-                    num_tokens=num_tokens,
-                )
-                try:
-                    check(smaller)
-                except AssertionError:
-                    chain.append(smaller)
+            # Shrink ``data`` itself, greedily: try dropping each half, then
+            # each byte, keeping a drop only while the check still fails.
+            # The previous walk mutated fresh seeds and reported the
+            # shortest of those unrelated inputs as the shrink of ``data``,
+            # which names a replay handle that never produced it.  A check
+            # that passes on re-run (a stateful surface) keeps the original
+            # failure below, so the campaign still fails loudly.
+            smallest = data
+            chunk = max(1, len(data) // 2)
+            while chunk >= 1:
+                index = 0
+                while index < len(smallest):
+                    candidate = smallest[:index] + smallest[index + chunk :]
+                    if not candidate:
+                        break
+                    try:
+                        check(candidate)
+                    except AssertionError:
+                        smallest = candidate
+                    else:
+                        index += chunk
+                chunk //= 2
             where = f"campaign={label} seed={seed} round={round_index} of {iterations}"
-            smallest = min(chain, key=len)
-            try:
-                check(smallest)
-            except AssertionError as shrunk:
-                raise AssertionError(
-                    f"{where}: {smallest!r} after shrinking {data!r}\n{shrunk}"
-                ) from shrunk
+            if smallest != data:
+                raise AssertionError(f"{where}: {smallest!r} after shrinking {data!r}") from failure
             raise AssertionError(f"{where}: {data!r}") from failure
 
 

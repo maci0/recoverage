@@ -57,11 +57,17 @@ def wheel_assets(path: Path) -> set[str]:
 
 
 def check(wheel: Path, declared: set[str]) -> list[str]:
-    """Return the reasons *wheel* fails its asset contract, empty when it holds."""
+    """Return the reasons *wheel* fails its asset contract, empty when it holds.
+
+    An unreadable wheel -- not a zip, or gone between the ``*.whl`` glob and
+    the open -- is a reason like any other, not an exception escaping
+    ``check``: the caller asked for reasons, and a ``BadZipFile`` traceback
+    decides nothing about the asset contract while reading as a checker bug.
+    """
     try:
         carried = wheel_assets(wheel)
-    except ValueError as exc:
-        return [str(exc)]
+    except (ValueError, OSError, zipfile.BadZipFile) as exc:
+        return [f"{wheel}: cannot be read as a wheel ({exc})"]
     reasons = []
     if carried - declared:
         reasons.append(f"{wheel}: ships {sorted(carried - declared)} which nothing declares")
