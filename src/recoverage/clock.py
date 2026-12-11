@@ -77,8 +77,13 @@ def sleep(seconds: float) -> None:
     ``Exception in thread`` and a callback that never fired in a ``Timer`` —
     a wait whose whole contract is bounding one answering by crashing, the
     same class :func:`wait_event` already collapses a bad *quantum* for.
+    A count wider than a float raises converting it for the comparison
+    itself, and reads the same way.
     """
-    if not seconds > 0.0 or not math.isfinite(seconds):
+    try:
+        if not seconds > 0.0 or not math.isfinite(seconds):
+            return
+    except OverflowError, TypeError, ValueError:
         return
     time.sleep(seconds)
 
@@ -104,21 +109,42 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     on ``min(NaN, quantum)``, which ``Event.wait`` refuses with
     ``ValueError`` — so it answers ``event.is_set()`` at once instead of
     raising out of a wait whose whole contract is bounding one.  A
-    non-finite or negative *quantum* likewise collapses to the default
-    50 ms slice: ``max(NaN, 0)`` is NaN on the same comparison, and an
-    infinite quantum read back the remaining time as its own slice, which
-    is no longer bounded by the quantum the caller named.  Collapsing to
-    0.0 instead busy-spins -- ``Event.wait(0)`` returns at once every
-    iteration, so a wait with a bad quantum re-read the clock ~1.5M times
-    a second for its whole duration (293k reads in a measured 0.2 s)
-    instead of parking, the wakeups the slice exists to bound, unbounded.
-    The default slice keeps a patched-clock reclaim reachable on the same
-    cadence a valid quantum gives, which is all the collapse must preserve.
+    non-finite or negative *quantum* likewise has no finite slice to
+    park in — ``max(NaN, 0)`` is NaN on the same comparison, and an
+    infinite quantum read back the remaining time as its own slice,
+    which is no longer bounded by the quantum the caller named — so
+    the wait parks on the event's own wake, with no timeout at all,
+    and reads the clock only when it comes back.  Subtracting the
+    deadline first would not bound that park either: it would
+    already have expired, or — with a clock a test patches frozen —
+    never expire, which is the caveat above.  Collapsing to 0.0
+    instead would busy-spin on ``Event.wait(0)``: a poll, not a park,
+    burning a core re-reading ``monotonic`` until the deadline — the
+    opposite of the one-wait parking :class:`Timer` exists for.  A
+    wait collapsed that way re-read the clock ~1.5M times a second
+    for its whole duration (293k reads in a measured 0.2 s) instead
+    of parking, the wakeups the slice exists to bound, unbounded.
+    The same bound applies to a ``quantum`` of exactly 0.0 the caller
+    spelled.
+
+    A deadline past the float range (an int of ``10**400``) is no date
+    the clock can name either: ``deadline - monotonic()`` raised
+    ``OverflowError`` out of the wait.  It reads as already expired,
+    the same answer a NaN deadline gets.
     """
-    if not math.isfinite(quantum) or quantum < 0:
-        quantum = 0.05
+    if not math.isfinite(quantum) or quantum <= 0:
+        # No governing slice: wait on the event itself, parking with
+        # no timeout rather than polling in zero-length slices.  The
+        # deadline bounds this only as far as any clock-bounded loop
+        # can: a clock that never advances never ends it either.
+        if event.wait():
+            return True
+        return event.is_set()
     while True:
-        remaining = deadline - monotonic()
+        try:
+            remaining = deadline - monotonic()
+        except OverflowError:
+            return event.is_set()
         if not remaining > 0:
             return event.is_set()
         if event.wait(timeout=min(remaining, quantum)):
@@ -172,10 +198,13 @@ class Timer(threading.Thread):
         # raised the same way adding it to the float deadline, and NaN
         # already read as an immediate fire through ``remaining > 0``
         # being false.  One rule for all three: no finite positive
-        # interval, no park.
+        # interval, no park.  A non-numeric interval (``float`` raising
+        # ``TypeError``/``ValueError``) reads the same way: an uncaught
+        # conversion error killed this thread with the callback lost,
+        # which no caller of a deferred open can observe or recover.
         try:
             interval = float(self._interval)
-        except OverflowError:
+        except OverflowError, TypeError, ValueError:
             interval = 0.0
         if not math.isfinite(interval) or interval < 0:
             interval = 0.0

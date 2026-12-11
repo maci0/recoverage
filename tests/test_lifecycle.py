@@ -150,7 +150,12 @@ class TestWaitEventFiniteBounds:
     comparison false, and the slice passed to ``Event.wait`` NaN — which
     it refuses with ``ValueError`` — so a wait whose contract is bounding
     one raised instead of answering whether the event was set.  A NaN or
-    infinite quantum reached the same ``min``/``max`` comparisons.
+    infinite quantum reached the same ``min``/``max`` comparisons, and
+    collapsed to a 0.0 slice: not a park but a busy-spin on
+    ``Event.wait(0)``, re-reading ``monotonic`` hundreds of thousands of
+    times per wait.  A bad quantum now parks on the event itself, so an
+    unset event never ends such a wait — the caveat every clock-bounded
+    loop already carries for a patched clock that never advances.
     """
 
     def test_a_nan_deadline_is_already_expired(self) -> None:
@@ -161,15 +166,44 @@ class TestWaitEventFiniteBounds:
         unset.set()
         assert clock.wait_event(unset, float("nan"), quantum=0.01) is True
 
-    @pytest.mark.parametrize("quantum", [float("nan"), float("inf"), -1.0])
-    def test_a_non_finite_or_negative_quantum_still_ends(self, quantum: float) -> None:
+    @pytest.mark.parametrize("quantum", [float("nan"), float("inf"), -1.0, 0.0])
+    def test_a_bad_quantum_parks_instead_of_spinning(
+        self, quantum: float, monkeypatch: Any
+    ) -> None:
+        """No finite slice parks on the event; it must not poll.
+
+        A work counter, not wall time: the clock reads are counted over a
+        real 0.3 s window an unset event is waited for.  Polling in
+        zero-length slices read ``monotonic`` ~200,000 times in that
+        window; parking reads it never, and wakes only when the event
+        is set — measured here by joining the waiting thread and
+        showing it was still parked, then released by the set.
+        """
         import threading
 
-        unset = threading.Event()
-        deadline = clock.monotonic() + 0.05
-        started = time.monotonic()
-        assert clock.wait_event(unset, deadline, quantum=quantum) is False
-        assert time.monotonic() - started < 5.0
+        reads = [0]
+        real_monotonic = clock.monotonic
+
+        def counting() -> float:
+            reads[0] += 1
+            return real_monotonic()
+
+        monkeypatch.setattr(clock, "monotonic", counting)
+        event = threading.Event()
+        answer: list[bool] = []
+        waiter = threading.Thread(
+            target=lambda: answer.append(
+                clock.wait_event(event, real_monotonic() + 30.0, quantum=quantum)
+            ),
+            daemon=True,
+        )
+        waiter.start()
+        waiter.join(0.3)
+        assert waiter.is_alive(), "a bad-quantum wait ended without the event or the deadline"
+        assert reads[0] == 0, f"the wait polled the clock {reads[0]} times instead of parking"
+        event.set()
+        waiter.join(5)
+        assert answer == [True], answer
 
     def test_a_set_event_still_wakes_a_nan_quantum_wait(self) -> None:
         import threading
@@ -177,6 +211,20 @@ class TestWaitEventFiniteBounds:
         event = threading.Event()
         threading.Timer(0.05, event.set).start()
         assert clock.wait_event(event, clock.monotonic() + 30.0, quantum=float("nan")) is True
+
+    def test_a_deadline_past_the_float_range_is_already_expired(self) -> None:
+        """``10**400 - monotonic()`` raised ``OverflowError`` out of the wait.
+
+        A count wider than a float is a date no clock can name; the wait
+        answers the event's own state, exactly as a NaN deadline does,
+        instead of raising out of a bounded wait's reclaim path.
+        """
+        import threading
+
+        assert clock.wait_event(threading.Event(), 10**400, quantum=0.01) is False  # type: ignore[arg-type]
+        preset = threading.Event()
+        preset.set()
+        assert clock.wait_event(preset, 10**400, quantum=0.01) is True  # type: ignore[arg-type]
 
 
 class TestSleepAndTimerFiniteBounds:
@@ -191,10 +239,10 @@ class TestSleepAndTimerFiniteBounds:
     ``wait_event`` already gives, and a finite park passes through.
     """
 
-    @pytest.mark.parametrize("seconds", [-1.0, float("nan"), float("inf")])
-    def test_sleep_refuses_no_park(self, seconds: float) -> None:
+    @pytest.mark.parametrize("seconds", [-1.0, float("nan"), float("inf"), 10**400, "soon", None])
+    def test_sleep_refuses_no_park(self, seconds: Any) -> None:
         started = time.monotonic()
-        clock.sleep(seconds)
+        clock.sleep(seconds)  # type: ignore[arg-type]
         assert time.monotonic() - started < 5.0
 
     def test_sleep_parks_for_a_finite_interval(self) -> None:
@@ -204,6 +252,24 @@ class TestSleepAndTimerFiniteBounds:
 
     @pytest.mark.parametrize("interval", [-1.0, float("nan"), float("inf")])
     def test_a_non_finite_interval_fires_at_once(self, interval: float) -> None:
+        fired: list[str] = []
+        timer = clock.Timer(interval, lambda: fired.append("fired"))
+        timer.start()
+        timer.join(5)
+        assert not timer.is_alive(), "timer did not finish after its wait"
+        assert fired == ["fired"]
+
+    @pytest.mark.parametrize("interval", ["soon", None, object()])
+    def test_a_non_numeric_interval_fires_instead_of_killing_the_thread(
+        self, interval: Any
+    ) -> None:
+        """``float(interval)`` raised ``TypeError``/``ValueError`` out of ``run``.
+
+        Only ``OverflowError`` was collapsed, so a non-numeric interval
+        died with an uncaught ``Exception in thread`` and the callback
+        never fired — the same lost-callback fault the non-finite arms
+        above fixed, through the arm they missed.
+        """
         fired: list[str] = []
         timer = clock.Timer(interval, lambda: fired.append("fired"))
         timer.start()
