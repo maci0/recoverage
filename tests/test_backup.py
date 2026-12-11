@@ -398,7 +398,10 @@ class TestWriteBackup:
         results: list[Path] = []
 
         def run() -> None:
-            barrier.wait()
+            # Bounded for the same reason as the waiter gate below: a
+            # thread parked on an unbounded barrier at interpreter exit
+            # (the other party died first) hangs the whole process.
+            barrier.wait(timeout=30)
             results.append(write_backup(db, out).path)
 
         threads = [threading.Thread(target=run) for _ in range(2)]
@@ -443,7 +446,10 @@ class TestWriteBackup:
         def members(directory: Path) -> list[tuple[str, bytes]]:
             entered, release = gates[threading.current_thread().name]
             entered.set()
-            release.wait()
+            # Bounded: an assert above failing before ``release.set()``
+            # must strand a worker that finishes on its own, not a
+            # non-daemon thread parked forever at interpreter exit.
+            release.wait(timeout=30)
             return real_members(directory)
 
         monkeypatch.setattr(backup, "_members", members)
