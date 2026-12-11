@@ -882,11 +882,14 @@ def _open_targets(
 
     if target is not None:
         target = unicodedata.normalize("NFC", target)
+    # The requested target's comparison key once, not once per unreadable
+    # row: `target_key` folds the string, and the fold is the same value on
+    # every iteration.
+    wanted = target_key(target) if target is not None else None
     failed = [
         row
         for row in _unreadable_rows(unreadable_rows)
-        if target is None
-        or (target not in snapshots and target_key(row["target"]) == target_key(target))
+        if target is None or (target not in snapshots and target_key(row["target"]) == wanted)
     ]
     if failed:
         details = "; ".join(f"{row['target']}: {row['error']}" for row in failed)

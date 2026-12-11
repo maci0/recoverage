@@ -65,8 +65,9 @@ export function packSection(section: Section): Packed {
     // (and an infinite sum) as `0x00000000`, so the map announced address 0
     // for a cell whose document offset was unreadable. A finite offset,
     // however large, is stored exactly as before.
-    starts[i] = Number.isFinite(cell.start) ? cell.start : 0;
-    ends[i] = Number.isFinite(cell.end) ? cell.end : 0;
+    const { start, end } = cell;
+    starts[i] = Number.isFinite(start) ? start : 0;
+    ends[i] = Number.isFinite(end) ? end : 0;
     // `spans` is a Uint16Array and `span` comes off the document as a plain int
     // (rebrew.coverage_toml._cell reads it with no ceiling, and a document may
     // spell it negative or fractional), so storing a span past 65535 wrapped it
@@ -88,8 +89,9 @@ export function packSection(section: Section): Packed {
     spans[i] = Number.isNaN(rawSpan) || Number.isNaN(flooredSpan)
       ? 1
       : Math.min(Math.max(flooredSpan, 1), MAX_SPAN);
-    states[i] = stateSlot(cell.state);
-    ground[i] = cell.state === "none" ? 1 : 0;
+    const { state } = cell;
+    states[i] = stateSlot(state);
+    ground[i] = state === "none" ? 1 : 0;
     fns[i] = cell.functions?.[0] ?? "";
   }
   return { n, starts, ends, spans, states, ground, fns };
