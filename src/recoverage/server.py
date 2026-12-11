@@ -4012,7 +4012,12 @@ def lookup_global(snap: CoverageSnapshot, value: str) -> Global | None:
 #: field-derived hash cannot be computed; holding the object is the only sound
 #: alternative, which is what makes the bound a memory bound as well as a
 #: cache bound.
-_SNAPSHOT_INDEX_LOCK = threading.Lock()
+# RLock, not Lock: the same-kind re-entry in _snapshot_index builds inline
+# while this lock is held, and that build may itself read another kind's
+# index (status_rows builds over function_rows). A plain Lock self-deadlocks
+# there; re-entrancy only widens same-thread acquisition, so the
+# cross-thread single-flight below is unchanged.
+_SNAPSHOT_INDEX_LOCK = threading.RLock()
 #: The derived value of any kind, so one bounded store holds the by-VA
 #: mappings and the name indices alike; :func:`_snapshot_index` casts it back
 #: to the type its builder produced.
