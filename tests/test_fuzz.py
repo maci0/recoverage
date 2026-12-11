@@ -7107,6 +7107,39 @@ class TestReportExportAndGate:
         )
 
 
+class TestReportNumericEdges:
+    """Two past-float-range spellings the percent helpers must agree on.
+
+    A ``Decimal`` past float range folds to 0.0 in rebrew's ``floor_pct``
+    where the int/float/Fraction folds saturate at ``10**6``, so
+    ``coverage_pct`` has to ask past-range from the inputs before its
+    ``pct <= 100`` shortcut.  And the >20-place fallback in
+    ``_threshold_text`` truncated toward zero for a positive threshold
+    but floored a negative one, spelling -5e-324 as -0.01 beside
+    +5e-324 at 0.00.
+    """
+
+    def test_a_decimal_past_float_range_keeps_the_sentinel(self) -> None:
+        from decimal import Decimal
+
+        assert reporting.coverage_pct(Decimal("1E+308"), 1) == 1000000.0
+        assert reporting.coverage_pct(Decimal("1E+309"), 1) == 1000000.0
+        assert reporting.coverage_pct(Decimal("1E+400"), 1) == 1000000.0
+        assert reporting.coverage_pct(Decimal("-1E+309"), 1) == 0.0
+        assert reporting.coverage_pct(10**400, 1) == 1000000.0
+        assert reporting.coverage_pct(Decimal(150), 100) == 100.0
+
+    def test_a_tiny_negative_threshold_spells_zero_at_2dp(self) -> None:
+        for tiny in (1e-25, -1e-25, 5e-324, -5e-324):
+            threshold = reporting._threshold_rational(tiny)
+            assert threshold is not None
+            assert reporting._threshold_text(threshold) == ("0.00", 2), tiny
+        verdict = reporting.section_verdict(
+            False, False, -5e-324, target="T", section=".text", covered=50, total=100
+        )
+        assert verdict.human == "coverage 50.00% >= 0.00%"
+
+
 class TestLeftOutPathsParse:
     """`backup._left_out` — a document that does not parse is a refusal."""
 

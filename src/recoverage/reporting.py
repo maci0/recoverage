@@ -236,11 +236,15 @@ def coverage_pct(covered: int, total: int) -> float:
         # ``1``, floored to ``1000100.0``, correctly capped at 100 beside
         # it).  Re-derive past-range from the inputs: a percent past
         # ``_MAX_FINITE_PCT`` cannot be represented, while ``10000`` of
-        # ``1`` is far inside it and caps.
-        if pct <= 100.0:
-            return pct
+        # ``1`` is far inside it and caps.  Past-range is asked first: a
+        # ``Decimal`` past float range folds to 0.0 in ``floor_pct`` (its
+        # ``float()`` conversion overflows where a float/Fraction fold
+        # saturates), so ``pct <= 100`` alone read ``Decimal('1E+309')``
+        # of 1 as no coverage beside ``1E+308`` at the sentinel.
         if _past_float_pct_range(covered, total):
             return float(10**6)
+        if pct <= 100.0:
+            return pct
         return 100.0
     if covered <= 0 or total <= 0:
         return 0.0
@@ -700,9 +704,11 @@ def _threshold_text(threshold: Fraction) -> tuple[str, int | None]:
             # decimal runs to 324 places): the 2dp spelling is the honest
             # precision left, and a verdict at that distance decides on
             # figures indistinguishable at the precision anyone quotes.
-            cents = scaled.numerator // scaled.denominator
-            sign = "-" if cents < 0 else ""
-            cents = abs(cents)
+            # Truncate toward zero, as the positive arm's floor does: a
+            # floor here spelled -5e-324 as -0.01 beside +5e-324 at 0.00,
+            # a hundredth of a point the threshold never carried.
+            cents = abs(scaled.numerator) // scaled.denominator
+            sign = "-" if threshold < 0 and cents else ""
             return f"{sign}{cents // 100}.{cents % 100:02d}", 2
         power *= 10
     digits = str(numerator * (power // denominator)).rjust(places + 1, "0")
