@@ -839,6 +839,31 @@ class TestPayloadBudgetRefusesADegradedShell:
         assert tool.main() == 1
         assert "REFUSED (app.js)" in capsys.readouterr().err
 
+    def test_a_css_that_minifies_to_empty_is_refused_not_passed(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        import importlib.util
+
+        from recoverage import ui
+
+        tool_path = _MANIFEST.parent / "tools" / "payload_budget.py"
+        spec = importlib.util.spec_from_file_location("payload_budget_tool_css", tool_path)
+        assert spec is not None and spec.loader is not None
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+
+        assets = tmp_path / "assets"
+        assets.mkdir()
+        (assets / "index.html").write_text(
+            "<html><!-- INJECT_CSS --><!-- INJECT_JS --></html>", encoding="utf-8"
+        )
+        (assets / "style.css").write_text("/* only a comment */", encoding="utf-8")
+        (assets / "app.js").write_text("var x=1;" * 5000, encoding="utf-8")
+        monkeypatch.setattr(ui, "_assets_dir", lambda: assets)
+
+        assert tool.main() == 1
+        assert "style.css" in capsys.readouterr().err
+
     def test_the_intact_shell_still_measures(self, capsys: pytest.CaptureFixture[str]) -> None:
         """The refusal is for the degraded run only; the real shell passes."""
         import importlib.util

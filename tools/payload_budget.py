@@ -34,6 +34,8 @@ from __future__ import annotations
 
 lazy import sys
 
+lazy import rcssmin
+
 lazy from recoverage import server, ui
 
 
@@ -96,8 +98,13 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
-    if not js_text.strip() or not css_text.strip():
-        blank = "app.js" if not js_text.strip() else "style.css"
+    # A BOM is not content: ``str.strip`` leaves U+FEFF, so a bundle holding
+    # only a byte-order mark would pass the whitespace test while inlining
+    # nothing a browser can run or style with.
+    js_blank = not js_text.replace("\ufeff", "").strip()
+    css_blank = not css_text.replace("\ufeff", "").strip()
+    if js_blank or css_blank:
+        blank = "app.js" if js_blank else "style.css"
         print(
             f"REFUSED ({blank}): whitespace-only at {assets / blank}; "
             "the inlined shell was not measured",
@@ -112,6 +119,33 @@ def main() -> int:
     if js_text.strip().encode("utf-8") not in payload:
         print(
             "REFUSED: built shell does not carry app.js; the inlined shell was not measured",
+            file=sys.stderr,
+        )
+        return 1
+    # The CSS sink, the same level down: minified, ``css`` enters the payload
+    # as ``rcssmin.cssmin(css_text)`` inside ``<style>…</style>``.  A
+    # comment-only (or otherwise minifies-to-empty) stylesheet passes the
+    # whitespace check above yet inlines nothing, so the measured shell
+    # would carry no CSS at all and read under budget for that reason alone.
+    # Refuse both the empty minification and a payload that does not carry
+    # the minified bytes.
+    minified_css = rcssmin.cssmin(css_text)
+    if not minified_css.strip() or minified_css.encode("utf-8") not in payload:
+        print(
+            "REFUSED: built shell does not carry style.css (minified); "
+            "the inlined shell was not measured",
+            file=sys.stderr,
+        )
+        return 1
+    # A placeholder surviving into the payload means the splice did not run
+    # on this build (template changed between the read above and the build);
+    # a measured shell that inlines by a different route is not the shipped
+    # shell.  The shipped bundles carry neither marker, so this cannot fire
+    # on an intact shell.
+    if b"<!-- INJECT_CSS -->" in payload or b"<!-- INJECT_JS -->" in payload:
+        print(
+            "REFUSED: built shell still carries an INJECT placeholder; "
+            "the inlined shell was not measured",
             file=sys.stderr,
         )
         return 1
