@@ -1197,13 +1197,26 @@ def _encode_wire_value(value: Any) -> str:
             # must keep that spelling rather than become a refusal.
             if type(key) is str:
                 spelled_key = json.dumps(key)
-            elif type(key) in (int, float, bool) or key is None:
-                spelled_key = json.dumps(str(key) if type(key) is not float else key)
+            elif key is True:
+                spelled_key = '"true"'
+            elif key is False:
+                spelled_key = '"false"'
+            elif key is None:
+                spelled_key = '"null"'
+            elif type(key) is int:
+                spelled_key = json.dumps(str(key))
+            elif type(key) is float:
+                # stdlib quotes float keys (``2.5`` -> ``"2.5"``); the bare
+                # number is not JSON and no peer parser reads it. ``bool``
+                # is checked first because ``bool`` subclasses ``int``.
+                spelled_key = json.dumps(str(key), allow_nan=False)
             else:
                 raise TypeError(f"keys must be str, not {type(key).__name__}")
             parts.append(spelled_key + ": " + _encode_wire_value(item))
         return "{" + ", ".join(parts) + "}"
-    if type(value) is list:
+    if type(value) is list or type(value) is tuple:
+        # ``tuple`` spells as a JSON array in stdlib; spelled bare it erased
+        # the whole value, spelled here it keeps the Decimal digits.
         return "[" + ", ".join(_encode_wire_value(item) for item in value) + "]"
     return json.dumps(value, allow_nan=False)
 

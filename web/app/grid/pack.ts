@@ -51,8 +51,10 @@ export function packSection(section: Section): Packed {
   const ground = new Uint8Array(n);
   // One fill, not a callback per cell: the loop below overwrites every
   // defined cell, so the only slots the fill survives on are the holes it
-  // skips — which is exactly the "" default they need.  Measured at
-  // n=40k: ~7x below Array.from's per-element callback in bun.
+  // skips — which is exactly the "" default they need.  No speedup
+  // figure is claimed: no interleaved A/A samples are kept for this
+  // lane, so the saving is structural (one fill, no per-cell callback),
+  // not a measured render gain.
   // oxlint-disable-next-line unicorn/no-new-array -- the argument IS the length: every slot is filled below, so the ambiguity the rule guards against cannot arise, and the two spellings each refuse the other (no-new-array vs new-for-builtins)
   const fns: Array<string | number> = new Array<string | number>(n).fill("");
   for (let i = 0; i < n; i += 1) {

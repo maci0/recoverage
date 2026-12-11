@@ -747,6 +747,19 @@ def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
         b'{"min_coverage": 57.500000000000000001}'
     )
     assert ops._request_wire_bytes({1: Decimal(2)}) == b'{"1": 2}'
+    # Every non-string key lane the C pass coerces must spell as stdlib
+    # spells it, and the bytes must parse back: a bare ``2.5`` or
+    # ``"True"`` key is not JSON a peer can read, however exact the digits.
+    for request, spelled in [
+        ({2.5: Decimal(3)}, b'{"2.5": 3}'),
+        ({True: Decimal(4)}, b'{"true": 4}'),
+        ({False: Decimal(4)}, b'{"false": 4}'),
+        ({None: Decimal(5)}, b'{"null": 5}'),
+        ({"v": (Decimal(1), Decimal(2))}, b'{"v": [1, 2]}'),
+    ]:
+        wire = ops._request_wire_bytes(request)
+        assert wire == spelled, f"{request!r} spelled {wire!r}, want {spelled!r}"
+        assert json.loads(wire, parse_float=Decimal), wire
 
 
 def test_verified_bytes_are_clipped_to_authenticated_extents():
