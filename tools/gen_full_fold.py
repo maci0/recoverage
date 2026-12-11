@@ -189,11 +189,18 @@ def main(argv: list[str] | None = None) -> int:
         # or the whole new one.  The temp file sits in the same directory
         # so the rename never crosses filesystems.
         #
-        # Re-read before writing: ``source`` was read above, and a concurrent
-        # edit landing between that read and this rename would be silently
-        # overwritten by a payload built from the older text -- the tool
-        # would then report a rewrite of a file whose newest lines it never
-        # saw.  Refuse instead, so the edit is re-read and regenerated whole.
+        # Fingerprint the file the payload will be built from BEFORE the
+        # re-read that validates it, not after: a stamp taken after the
+        # re-read captures an edit that landed between the two as the
+        # expected state, and the pre-rename check below then waves the
+        # overwrite through -- the payload still comes from the older text,
+        # so the edit is lost while the tool reports a rewrite of a file
+        # whose newest lines it never saw.  Stamp-then-read cannot do that:
+        # an edit between the stat and the read fails the comparison, and an
+        # edit after the read fails the pre-rename stamp check.  Refuse
+        # either way, so the edit is re-read and regenerated whole.
+        source_stat = _FORMAT_TS.stat()
+        source_stamp = (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ino)
         if _FORMAT_TS.read_text(encoding="utf-8") != source:
             print(
                 f"{_FORMAT_TS.relative_to(_ROOT)} changed since it was read; "
@@ -201,20 +208,12 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             return 1
-        # The re-read above narrows the window but does not close it: a
-        # concurrent edit (or a second --write) landing between that read and
-        # the rename below is still silently overwritten by a payload built
-        # from the older text.  Fingerprint the file the payload was built
-        # from and re-check it immediately before the rename, so the edit
-        # that lands in the remaining window is refused rather than lost.
         # The check and the rename are two syscalls and no lock is held
         # across them, so an edit landing after the final check can still
         # race the rename itself; that residual window is the same one any
         # lock-free rewrite leaves, and the fingerprint at least makes the
         # check the last read before publishing, not a read followed by the
         # whole temp-file write.
-        source_stat = _FORMAT_TS.stat()
-        source_stamp = (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ino)
         payload = source[:start] + block + source[end:]
         handle, tmp_name = tempfile.mkstemp(dir=_FORMAT_TS.parent, prefix=".format.", suffix=".tmp")
         try:

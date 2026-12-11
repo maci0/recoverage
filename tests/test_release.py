@@ -1161,3 +1161,73 @@ class TestCellIndexMemoSurvivesInPlaceMutation:
             f"cellIndexForVa mutation harness failed: {proc.stdout} {proc.stderr}"
         )
         assert proc.stdout.strip() == "cases=6"
+
+
+class TestGenFullFoldWriteRefusesAConcurrentEdit:
+    """`gen_full_fold --write` must not publish over an edit it never saw.
+
+    The payload is built from the text read at the top of `main`; two checks
+    guard the publish -- a re-read must still equal that text, and the file's
+    stat fingerprint must still equal the one taken from it. The fingerprint
+    was statted AFTER the re-read, so an edit landing between the re-read and
+    the stat was captured AS the expected stamp: both checks passed on the
+    newer file, the payload still carried the older text, and the rename
+    silently deleted the edit while reporting a rewrite. Statting before the
+    re-read closes that ordering: an edit between stat and read fails the
+    comparison, an edit after the read fails the stamp check.
+
+    Driven as a subprocess with a stubbed fold table (the real `casefold`
+    scan is 1.1M code points) and a `pathlib.Path.read_text` wrapper that
+    lands the edit deterministically after the validating re-read -- the
+    interleaving under test, with no sleeps. Planted fault: stamping after
+    the re-read exits 0 and the edit is gone.
+    """
+
+    def test_an_edit_landing_after_the_reread_is_refused_not_overwritten(
+        self, tmp_path: Path
+    ) -> None:
+        gen = _MANIFEST.parent / "tools" / "gen_full_fold.py"
+        # A staleness-inducing stub table: --write must want to rewrite, and
+        # the payload it builds is irrelevant to the refusal under test.
+        driver = "\n".join(
+            [
+                "import importlib.util, pathlib, sys",
+                f"spec = importlib.util.spec_from_file_location('gff', {str(gen)!r})",
+                "mod = importlib.util.module_from_spec(spec)",
+                "spec.loader.exec_module(mod)",
+                f"target = pathlib.Path({str(tmp_path / 'format.ts')!r})",
+                "target.write_text(mod._FORMAT_TS.read_text(encoding='utf-8'), encoding='utf-8')",
+                "mod._FORMAT_TS = target",
+                "mod._ROOT = target.parent",
+                "mod.full_fold_table = lambda: {'x': 'x'}",
+                "real_read = pathlib.Path.read_text",
+                "reads = {'n': 0}",
+                "def patched(self, *a, **k):",
+                "    text = real_read(self, *a, **k)",
+                "    if self == target:",
+                "        reads['n'] += 1",
+                "        if reads['n'] == 2:",
+                "            target.write_text(",
+                "                text + '\\n// concurrent edit\\n', encoding='utf-8',",
+                "            )",
+                "    return text",
+                "pathlib.Path.read_text = patched",
+                "sys.exit(mod.main(['--write']))",
+                "",
+            ]
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "concurrent_edit.py"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(script)],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        assert proc.returncode == 1, (
+            f"gen_full_fold --write should refuse a concurrent edit: {proc.stdout} {proc.stderr}"
+        )
+        assert "changed since it was read" in proc.stderr
+        assert "// concurrent edit" in (tmp_path / "format.ts").read_text(encoding="utf-8")
