@@ -194,7 +194,7 @@ _REGEN_LOCK = threading.Lock()  # serializes regen (check + run, TOCTOU)
 # from the ledger instead of running catalog-and-coverage a second time: a client
 # retry (proxy replay, a lost response, a double-clicked Reload) re-sends the
 # request it never saw answered, and re-running it is minutes of duplicated
-# work plus a second write of the coverage documents for an identical result.
+# work for an identical result.
 #
 # Key -> monotonic completion time.  Only completed runs are recorded, so a
 # run that failed retries for real, and only the outcome is stored: the

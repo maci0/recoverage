@@ -2981,10 +2981,10 @@ def compress_static_variants(body: bytes, accept_encoding: str) -> tuple[bytes, 
     Measured on the committed bundle, with the shipped levels
     (``tools/payload_budget.py`` re-derives these; do not hand-copy them
     here, where they go stale on the next bundle): the inlined shell is
-    161,576 B raw, and brotli q11 gives 45,660 B against zstd's 48,959 B at
-    level 19 and gzip's 53,019 B at level 9.  zstd wins on throughput, not
+    162,765 B raw, and brotli q11 gives 45,898 B against zstd's 49,260 B at
+    level 19 and gzip's 53,396 B at level 9.  zstd wins on throughput, not
     on this payload, so choosing by size hands every client the brotli body
-    and hands a zstd-first client 3,299 B more than necessary.  The
+    and hands a zstd-first client 3,362 B more than necessary.  The
     smallest body no longer fits one initial congestion window (14,600 B);
     ``ui._TCP_CWND_BUDGET`` is the checked ceiling the bundle is held under,
     against every served encoding (``ui._check_payload_budget``), not only

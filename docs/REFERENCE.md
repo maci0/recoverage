@@ -200,8 +200,11 @@ With `--json` (or `-o json`), a failure is one JSON line on stderr,
 `{"error": {"kind": "...", "message": "...", "hint": "..."}}`, and stdout stays
 empty. `check --json` and `export --format json` report the same envelope.
 
-Exit codes: 0 = the table (or JSON) was printed, 1 = no readable coverage or an
-unavailable selected target, 2 = an invalid flag or `RECOVERAGE_*` value.
+Exit codes: 0 = the table (or JSON) was printed, 1 = no coverage present (no
+documents in the source, or a `--target` no build has written) or an unknown
+target, 2 = an invalid flag or `RECOVERAGE_*` value, or coverage that is present
+but unreadable (a document that does not parse, or the selected target's inputs
+cannot be read).
 
 ### `recoverage export`
 
@@ -215,8 +218,10 @@ recoverage export --format md       # Markdown table
 ```
 
 The rows are the only thing on stdout, so `> coverage.csv` and a pipe get clean
-data. Exit codes: 0 = the rows were written, 1 = no readable coverage or an
-unavailable selected target, 2 = an invalid flag or `RECOVERAGE_*` value. Under
+data. Exit codes: 0 = the rows were written, 1 = no coverage present (no
+documents in the source, or a `--target` no build has written) or an unknown
+target, 2 = an invalid flag or `RECOVERAGE_*` value, or coverage that is present
+but unreadable. Under
 `--format json` a failure is the stderr envelope `stats --json` writes. `--json`
 with a `--format` that is not `json` is a usage error (exit 2), not a silent
 winner.

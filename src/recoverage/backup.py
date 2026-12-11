@@ -42,6 +42,7 @@ Where the archive goes is ``RECOVERAGE_BACKUP_DIR``, or the ``--to`` flag, or
 :func:`default_backup_dir` — a ``backups/`` beside the coverage directory, never
 inside it, because the glob a restore reads would then grow a member that is not
 a coverage document and a later backup would carry the earlier one.
+
 * **Re-running backup is safe.**  A repeat at an explicit ``--to`` file
   holding identical bytes verifies and returns that archive; one holding
   different bytes is refused, never overwritten.  A default (stamped)

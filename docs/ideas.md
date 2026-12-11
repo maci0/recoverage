@@ -24,7 +24,7 @@ Write annotations back from the dashboard. Accept a JSON body with annotation ke
 The cross-call rebuild broadcast already ships: `/api/events` streams `db-updated` when the coverage documents change (see [REFERENCE.md](REFERENCE.md)), and clients connect with `EventSource`.
 
 ### Regen Progress
-Stream `/api/regen` progress as SSE events instead of blocking the request until completion (a long regen keeps the connection open for its whole run). Only the completion path exists today: a finished regen writes new documents, which fires the `db-updated` broadcast on `/api/events`; intermediate progress events do not exist yet.
+Stream `/api/regen` progress as SSE events instead of blocking the request until completion (a long regen keeps the connection open for its whole run). Regen writes no coverage files: it refreshes the live view in memory and clears the server's derived caches itself, so no `db-updated` broadcast fires on completion; intermediate progress events do not exist yet, and a browser that needs the refreshed figures polls or reloads.
 
 ---
 

@@ -126,8 +126,12 @@ ENV_PREFIX: Final = "RECOVERAGE_"
 #:   the frontend dev loop (``make web-dev``; CONTRIBUTING.md documents it
 #:   beside the loop);
 #: * ``RECOVERAGE_BACKUP_DIR``, read by ``recoverage.backup.backup_dir_from_env``
-#:   and by nothing else (``recoverage backup`` is a TOOL command, not a
-#:   server setting).
+#:   and by nothing else (``recoverage backup`` is a tool command, not a
+#:   server setting);
+#: * the ``RECOVERAGE_OPS_*`` names ``recoverage ops serve`` reads (token,
+#:   host, port, workspace, allowed hosts, concurrency, filestore) and
+#:   ``RECOVERAGE_OTLP_ENDPOINT``, read by the same command for its OTLP
+#:   telemetry sink. None is read by ``serve``.
 #:
 #: None of them is read by anything ``serve`` resolves; they change nothing it
 #: does, so a reader of this set must not take membership for one of them being
