@@ -1173,6 +1173,38 @@ class TestReproducibleBuild:
             f"only on disk {sorted(present - declared)}, only declared {sorted(declared - present)}"
         )
 
+    def test_the_shipped_bundle_carries_no_native_vector_lane(self) -> None:
+        """The shipped JS has no SIMD/Wasm lane to keep bit-identical to a
+        scalar reference, and no `-march`/native level to measure on.
+
+        Auto-vectorisation is the JS engine's job, not a shipped form here:
+        `web/app/grid/pack.ts` stores offsets in `Float64Array` and saturates
+        `span` into a `Uint16Array` (so a document offset past 2^32 cannot
+        wrap), and the compiled bundle must still carry those typed arrays.
+        A future SIMD lane (`WebAssembly.simd`, `SharedArrayBuffer` workers)
+        would need a bit-for-bit lane test against the scalar packer and a
+        shipped-level build first; this guard fails until that test exists,
+        rather than letting a lane ship unmeasured. The Makefile half is the
+        same rule for the Python build: `.NOTPARALLEL` forbids a banded
+        `make -j` build over the shared venv/dist, and no native ISA flag
+        may pick the build machine's CPU.
+        """
+        app_js = (_ASSETS / "app.js").read_text(encoding="utf-8")
+        for forbidden in ("WebAssembly", "SharedArrayBuffer"):
+            assert forbidden not in app_js, (
+                f"shipped bundle carries a {forbidden} lane with no scalar "
+                "bit-for-bit reference test in this suite"
+            )
+        assert "Float64Array" in app_js, (
+            "bundle lost the Float64Array offset columns: a Uint32Array there "
+            "wraps a document offset past 2^32 to a different section"
+        )
+        for flag in ("-march=", "-mcpu=", "target-cpu=", "-mavx", "-Ofast", "-ffast-math"):
+            assert flag not in _MAKEFILE, (
+                f"build recipe picks an instruction-set level ({flag}); "
+                "measure on the shipped level, not the build machine's"
+            )
+
     def test_the_makefile_is_not_parallel(self) -> None:
         """Every target shares one `.venv`, one `node_modules` and one `dist/`,
         and `all` chains work that writes to all three in the order it declares
