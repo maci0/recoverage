@@ -2508,6 +2508,92 @@ class TestEscFastPathMatchesHtmlEscape:
         assert clean_seen and escaped_seen, "a lane class never ran, so the fast arm is unproven"
 
 
+class TestInlineEscapeAndDimLanesMatchTheirHelpers:
+    """Inline fast lanes in ``potato`` must equal the helpers they inline.
+
+    Three per-cell/per-token lanes spell a helper's test inline instead of
+    calling it, each under a comment claiming the two answers cannot drift:
+    ``_highlight_tokens``' five-way clean test (``_esc``'s own),
+    ``_highlight_hex``'s gutter special set, and ``_coverage_map``'s
+    ``dimmed`` expression (``_state_survives_lit_states`` plus the search
+    arm).  ``TestEscFastPathMatchesHtmlEscape`` above proves the
+    ``_esc``/``_esc_clean`` spelling those lanes copy, not the copies: a
+    special dropped from an inline copy serves that character raw, and a
+    dropped ``state != "none"`` dims every gap cell under an active
+    filter, while every existing gate stayed green over both (planted and
+    checked).  Each lane is therefore pinned here against the helper it
+    inlines, with every arm forced: each of the five specials alone,
+    clean text, a lit/unlit/``none`` state under no filter, a matching
+    filter and a problem filter, and a search with no functions, a
+    matched function and an unmatched one.
+    """
+
+    def test_highlight_tokens_matches_esc_on_every_special(self) -> None:
+        from recoverage import potato as _potato
+
+        hostile_seen = False
+        for value in ["plain 123", "a&b", "a<b", "a>b", 'a"b', "a'b", "&<>\"'"]:
+            rendered = _potato._highlight_tokens([(object(), value)], {})
+            assert rendered == _potato._esc(value), (value, rendered)
+            hostile_seen = hostile_seen or rendered != value
+        assert hostile_seen, "no special ran, so the escape arm is unproven"
+
+    def test_highlight_hex_gutter_escapes_every_special(self) -> None:
+        from recoverage import potato as _potato
+
+        for ch in ["&", "<", ">", '"', "'"]:
+            rendered = _potato._highlight_hex(f"00000000  41  |{ch}|")
+            assert f">{_potato._esc(ch)}</font>" in rendered, (ch, rendered)
+            # The raw character must not reach the page as markup.
+            assert f">{ch}</font>" not in rendered or _potato._esc(ch) == ch, (ch, rendered)
+
+    def test_coverage_map_dimmed_matches_state_survives(self) -> None:
+        from recoverage import potato as _potato
+
+        dimmed_seen = lit_seen = False
+        for filters, state in [
+            (set(), "exact"),
+            ({"exact"}, "exact"),
+            ({"exact"}, "reloc"),
+            ({"exact"}, "none"),
+            ({"problem"}, "unchecked"),
+            ({"problem"}, "exact"),
+        ]:
+            cells = [{"start": 0, "end": 16, "span": 1, "state": state}]
+            built = _potato._coverage_map(
+                cells, {"va": 0x1000}, 40, filters, "", set(), "F", ".text", 0
+            )
+            rendered_dimmed = _potato.BG_COLOR in built.plain_body
+            oracle_dimmed = not _potato._state_survives_lit_states(
+                state, _potato._lit_states(filters)
+            )
+            assert rendered_dimmed == oracle_dimmed, (filters, state, built.plain_body)
+            dimmed_seen = dimmed_seen or rendered_dimmed
+            lit_seen = lit_seen or not rendered_dimmed
+        assert dimmed_seen and lit_seen, "a dimming arm never ran"
+
+    def test_coverage_map_search_arm_dims_unmatched_cells(self) -> None:
+        from recoverage import potato as _potato
+
+        for funcs, matched, query, want_dimmed in [
+            ([], set(), "q", True),
+            (["a"], {"a"}, "q", False),
+            (["a"], set(), "q", True),
+            (["a"], set(), "", False),
+            ([], set(), "", False),
+        ]:
+            cells = [{"start": 0, "end": 16, "span": 1, "state": "exact", "functions": funcs}]
+            built = _potato._coverage_map(
+                cells, {"va": 0x1000}, 40, set(), query, matched, "F", ".text", 0
+            )
+            assert (_potato.BG_COLOR in built.plain_body) == want_dimmed, (
+                funcs,
+                matched,
+                query,
+                built.plain_body,
+            )
+
+
 class TestClispecCopyMatchesDeepcopy:
     """``clispec._copy_items`` must equal a deepcopy, not merely resemble one.
 
