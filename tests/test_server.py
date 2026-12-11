@@ -10180,7 +10180,9 @@ class TestPruneToleratesAClockNoFloatCanHold:
         stale_tmp.write_text("x", encoding="utf-8")
         stale = time.time() - 10_000_000
         os.utime(stale_tmp, (stale, stale))
-        for bad in (10**400, "now", None, float("nan"), float("inf")):
+        from decimal import Decimal
+
+        for bad in (10**400, "now", None, float("nan"), float("inf"), Decimal("1700000000.5")):
             monkeypatch.setattr(documents.clock, "wall_time", lambda bad=bad: bad)
             documents._prune(root)  # must not raise
             assert stale_tmp.exists(), f"prune with clock {bad!r} deleted past its guard"

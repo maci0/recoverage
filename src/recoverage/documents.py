@@ -486,8 +486,15 @@ def _prune(root: Path) -> None:
         # abort it (and the write that triggered it).
         _log.debug("coverage cache: cannot prune %s from a non-finite wall clock", root)
         return
-    seconds, remainder = divmod(now, 1.0)
-    now_ns = int(seconds) * 1_000_000_000 + int(remainder * 1_000_000_000)
+    try:
+        seconds, remainder = divmod(now, 1.0)
+        now_ns = int(seconds) * 1_000_000_000 + int(remainder * 1_000_000_000)
+    except OverflowError, TypeError, ValueError:
+        # ``math.isfinite`` accepts a ``Decimal`` clock, but ``divmod``
+        # against a float raises TypeError on one: the finite check above
+        # is necessary, not sufficient, for the conversion below.
+        _log.debug("coverage cache: cannot prune %s from a wall clock it cannot convert", root)
+        return
     # ``scandir`` rather than ``iterdir`` + ``Path.stat``: the latter builds
     # a ``Path`` and re-joins the name per entry, and this sweep runs on
     # every cache write.  The suffix tests are ``endswith`` because a slot
