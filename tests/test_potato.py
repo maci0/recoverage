@@ -397,6 +397,63 @@ def test_progress_svg_segments_stay_inside_the_track():
     assert max(x + w for x, w in rects) <= TRACK_UNITS
 
 
+def test_progress_none_remainder_is_exact_hundredths():
+    """Three thirds leave a remainder of exactly one hundredth, not float residue.
+
+    Each share floors to 2dp (33.33), so the remainder is 0.01 by the
+    remainder's own definition.  Computing it as ``100 - 33.33 - 33.33 -
+    33.33`` in binary floating point gave ``0.010000000000005116``: a
+    different served value for the same counts, and a segment sum that
+    was never exactly 100.  The remainder is integer hundredths now.
+    """
+    sec = {"name": ".text", "va": 4096, "size": 3000}
+    data = {
+        "summary": {
+            "totalFunctions": 3,
+            "exactMatches": 1,
+            "relocMatches": 1,
+            "nearMatchCount": 1,
+            "stubCount": 0,
+        }
+    }
+    segments = dict(_build_progress(".text", sec, data, {".text": sec})["segments"])
+    assert segments["none"] == 0.01
+
+
+def test_negative_va_map_title_reads_at_panel_width(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A negative section VA titles its cells at the panel's width, not one nibble.
+
+    ``hex_addr(v, 1)`` masks a negative at width 1, so va=-1 titled
+    ``0xf..0xf`` and [-16, 0) titled ``0x0..0x0`` -- ranges that read as
+    addresses they are not, beside a panel range spelling the same cells
+    at width 8.  Both arms now read a negative through ``hex_addr`` at
+    the default width.  The fixture's two adjacent exact cells merge
+    into one [-16, 16) run, which is the range the title must carry.
+    """
+    _write_doc(
+        tmp_path,
+        monkeypatch,
+        "NEGVA_POTATO",
+        {
+            ".text": {
+                "va": -16,
+                "size": 32,
+                "fileOffset": 0,
+                "unitBytes": 16,
+                "columns": 8,
+                "cells": [cell(0, 16, "exact"), cell(16, 32, "exact")],
+            }
+        },
+    )
+    html = render_potato_url("/potato?target=NEGVA_POTATO&section=.text")
+    # The two adjacent exact cells merge into one [-16, 16) run.
+    assert "0xfffffff0..0x10 | EXACT" in html
+    assert "0x0..0x10 | EXACT" not in html, "merged run titled from its end alone"
+    assert "0x0..0x0 | EXACT" not in html
+
+
 def test_null_va_section_renders_grid_and_panel(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

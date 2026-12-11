@@ -2623,40 +2623,59 @@ def _build_progress(
     # already inside the "none" remainder.
     padding_bytes = _count(sec_summ.get("paddingBytes"))
 
-    def _share_pct(part: int, whole: int) -> float:
+    def _share_units(part: int, whole: int) -> int:
         # ``part / whole`` converts the ratio to float, so a part wider
         # than a float (10**400 of 1) raised OverflowError where a
         # percentage past 100 is the answer _progress_svg already clamps
         # to the track.  Test the ratio in ints first, as
         # reporting.coverage_pct does: ``part >= whole`` is >=100% with
         # no conversion, and below it the floored-to-2dp units are one
-        # integer division whose result fits a float whenever the
-        # denominator is positive (units <= 10000).
+        # integer division (units <= 10000 whenever the denominator is
+        # positive).  Units are hundredths of a percent, the smallest
+        # unit any segment is floored to, so the remainder below is an
+        # integer subtraction rather than a float one: ``100 - 33.33 -
+        # 33.33 - 33.33`` is ``0.010000000000005116`` in binary floating
+        # point, while the units remainder for the same counts (three
+        # thirds, each floored to 3333 units) is exactly the one-hundredth
+        # flooring gap, ``10000 - 3 * 3333 == 1``.
         if part >= whole:
-            return 100.0
+            return 10_000
         if part <= 0:
-            return 0.0
-        return (part * 10_000 // whole) / 100.0
+            return 0
+        return part * 10_000 // whole
 
     if section == ".text" and total_fn > 0:
-        seg_exact = _share_pct(exact_matches, total_fn)
-        seg_reloc = _share_pct(reloc_matches, total_fn)
-        seg_near_match = _share_pct(near_match_matches, total_fn)
-        seg_stub = _share_pct(stub_matches, total_fn)
-        seg_padding = 0.0
+        units_exact = _share_units(exact_matches, total_fn)
+        units_reloc = _share_units(reloc_matches, total_fn)
+        units_near_match = _share_units(near_match_matches, total_fn)
+        units_stub = _share_units(stub_matches, total_fn)
+        units_padding = 0
     elif sec_size > 0:
-        seg_exact = _share_pct(_count(sec_summ.get("exactBytes")), sec_size)
-        seg_reloc = _share_pct(_count(sec_summ.get("relocBytes")), sec_size)
-        seg_near_match = _share_pct(_count(sec_summ.get("nearMatchBytes")), sec_size)
-        seg_stub = _share_pct(_count(sec_summ.get("stubBytes")), sec_size)
-        seg_padding = _share_pct(padding_bytes, sec_size)
+        units_exact = _share_units(_count(sec_summ.get("exactBytes")), sec_size)
+        units_reloc = _share_units(_count(sec_summ.get("relocBytes")), sec_size)
+        units_near_match = _share_units(_count(sec_summ.get("nearMatchBytes")), sec_size)
+        units_stub = _share_units(_count(sec_summ.get("stubBytes")), sec_size)
+        units_padding = _share_units(padding_bytes, sec_size)
     else:
-        seg_exact = seg_reloc = seg_near_match = seg_stub = seg_padding = 0.0
+        units_exact = units_reloc = units_near_match = units_stub = units_padding = 0
+
+    seg_exact = units_exact / 100.0
+    seg_reloc = units_reloc / 100.0
+    seg_near_match = units_near_match / 100.0
+    seg_stub = units_stub / 100.0
+    seg_padding = units_padding / 100.0
 
     # max(0, ...) still guards a summary whose state counts exceed its own
     # total (a foreign or hand-edited DB); it is not what keeps a mixed
-    # denominator inside the track.
-    seg_none = max(0, 100 - seg_exact - seg_reloc - seg_near_match - seg_stub - seg_padding)
+    # denominator inside the track.  In units, so the remainder carries
+    # no float residue past the flooring gap itself.
+    seg_none = (
+        max(
+            0,
+            10_000 - units_exact - units_reloc - units_near_match - units_stub - units_padding,
+        )
+        / 100.0
+    )
     section_pct = coverage_pct(covered_bytes, sec_size) if sec_size > 0 else 0
     return {
         "sec_size": sec_size,
@@ -3130,10 +3149,16 @@ def _coverage_map(
             _state_words[state] = st_word
         # hex_addr(v, 1) for a non-negative v is f"0x{v:x}" verbatim (width 1
         # is a floor the magnitude already clears), so the common cell needs
-        # no call; a negative address still takes hex_addr, which masks it at
-        # the caller's width -- the one arm the f-string cannot spell.  The
-        # alt text IS the link's accessible name here, so it carries the same
-        # address range the title does; with state alone, thousands of links
+        # no call; a negative address still takes hex_addr -- the one arm the
+        # f-string cannot spell.  It must NOT take width 1 there: hex_addr
+        # reads a negative at the caller's width, so width 1 masked the VA
+        # to one nibble (va=-1 titled "0xf..0xf", [-16, 0) titled "0x0..0x0",
+        # two different ranges announced as one) beside the panel range,
+        # which reads the same addresses at the default width 8.  Width 8 is
+        # also a floor for non-negatives, so the shortest-spelling intent
+        # survives on every address that is not negative.  The alt text IS
+        # the link's accessible name here, so it carries the same address
+        # range the title does; with state alone, thousands of links
         # announced as "none" with no way to tell them apart (WCAG 2.4.4).
         _va0 = sec_va + (_get(cell, "start") or 0)
         _va1 = sec_va + (_get(cell, "end") or 0)
@@ -3161,11 +3186,11 @@ def _coverage_map(
             suffix = f" | {_fn0}"
         # hex_addr(v, 1) for a non-negative v is f"0x{v:x}" verbatim (width 1
         # is a floor the magnitude already clears), so the common cell needs
-        # no call; a negative address still takes hex_addr, which masks it at
-        # the caller's width -- the one arm the f-string cannot spell.
+        # no call; a negative address still takes hex_addr at the default
+        # width -- the one arm the f-string cannot spell.
         title = (
-            f"{f'0x{_va0:x}' if _va0 >= 0 else hex_addr(_va0, 1)}.."
-            f"{f'0x{_va1:x}' if _va1 >= 0 else hex_addr(_va1, 1)} | {st_word}{suffix}"
+            f"{f'0x{_va0:x}' if _va0 >= 0 else hex_addr(_va0)}.."
+            f"{f'0x{_va1:x}' if _va1 >= 0 else hex_addr(_va1)} | {st_word}{suffix}"
         )
         escaped_title = title if word_clean else _esc(title)
 
