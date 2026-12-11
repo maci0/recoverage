@@ -1420,6 +1420,83 @@ class TestListenFamilySingleFlight:
             devserver._LISTEN_FAMILY_IN_FLIGHT.clear()
 
 
+def _pe_image(machine: int, payload: bytes) -> bytes:
+    """A minimal PE whose header ``binary_width_bits`` reads, plus *payload*."""
+    head = bytearray(0x200)
+    head[:2] = b"MZ"
+    head[0x3C:0x40] = (0x80).to_bytes(4, "little", signed=True)
+    head[0x80:0x84] = b"PE\x00\x00"
+    head[0x84:0x86] = machine.to_bytes(2, "little")
+    return bytes(head) + payload
+
+
+class TestDisassemblyBandsAreOneThread:
+    """Disassembly is banded across request threads; bands must equal one thread.
+
+    ``get_capstone_md`` holds one ``Cs`` per thread per image width because
+    libcapstone is not thread-safe, and the threaded server fans ``/asm``
+    and Potato panels across those threads.  The output contract is exact
+    text: no tolerance is stated anywhere, and a band decoding at the other
+    width (or on another thread's shared ``Cs``) renders garbage over the
+    selected bytes.  No existing test drove real capstone decoding from
+    several threads at both widths, so a regression sharing one handle or
+    filing a width under the wrong key passed while every single-threaded
+    decode stayed correct.
+
+    Each band decodes its own slice through the uncached body
+    (``_disassemble_slice``) on its own thread, against a one-thread
+    reference computed on the test thread over the same bytes.  The
+    destination is pre-filled with noise and every worker asserts it ran
+    on a distinct thread, so an unwritten or silently single-threaded
+    band shows instead of comparing the one-thread code with itself.
+    Odd sizes and fewer rows than bands are included: a 64-bit slice, a
+    32-bit slice, a short slice, and a one-byte slice (fewer bytes than
+    bands).
+    """
+
+    def test_banded_disassembly_equals_the_one_thread_decode(self) -> None:
+        import recoverage.disasm as disasm
+
+        if disasm.capstone_unavailable_reason() is not None:
+            pytest.skip(f"capstone unusable: {disasm.capstone_unavailable_reason()}")
+        disasm.clear_disassembly_cache()
+        disasm.clear_width_cache()
+
+        code64 = bytes.fromhex("4889e55dc3") + b"\x90" * 11 + bytes.fromhex("55")
+        code32 = bytes.fromhex("89e55dc3") + b"\x90" * 5
+        cases: list[tuple[str, bytes, int, int]] = [
+            ("64-bit", _pe_image(0x8664, code64), 0x200, len(code64)),
+            ("32-bit", _pe_image(0x014C, code32), 0x200, len(code32)),
+            ("short-64", _pe_image(0x8664, code64), 0x200, 3),
+            ("one-byte", _pe_image(0x8664, code64), 0x200, 1),
+        ]
+        for label, data, offset, size in cases:
+            # One-thread reference: the same uncached body on this thread.
+            expected = disasm._disassemble_slice(0x1000, size, offset, data)
+            assert expected, (label, "reference decoded nothing; test would compare empties")
+
+            results: list[str | None] = ["<noise: unwritten band>"] * WORKERS
+            band_threads: list[int | None] = [None] * WORKERS
+
+            def worker(
+                index: int,
+                _data: bytes = data,
+                _offset: int = offset,
+                _size: int = size,
+                _results: list[str | None] = results,
+                _threads: list[int | None] = band_threads,
+            ) -> None:
+                _threads[index] = threading.get_native_id()
+                _results[index] = disasm._disassemble_slice(0x1000, _size, _offset, _data)
+
+            _in_parallel(worker)
+            assert len({t for t in band_threads if t is not None}) == WORKERS, (
+                label,
+                "bands did not run on distinct threads; comparison is one-thread vs itself",
+            )
+            assert results == [expected] * WORKERS, (label, results)
+
+
 class TestRefusalWriteIsBounded:
     """The admission refusal cannot park the accept loop on a stalled peer.
 
