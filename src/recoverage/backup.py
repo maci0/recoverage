@@ -1690,8 +1690,8 @@ def _archive_stamp_instant(name: str) -> datetime | None:
     try:
         # The fields are already known ASCII digits at known offsets, so the
         # constructor reads them directly: ``strptime`` re-parses the format
-        # string per call (~4x the constructor measured here) on a listing
-        # that runs per backup/freshness probe.  The constructor validates
+        # string per call on a listing that runs per backup/freshness
+        # probe.  The constructor validates
         # the same ranges (including day-of-month and leap years), so a
         # calendar-impossible stamp refuses exactly as before.
         return datetime(
@@ -1915,11 +1915,42 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
     # The check that makes a backup a backup is reading it back.
     if newest is not None:
         try:
-            _verify_backup_unlocked(newest)
+            info = _verify_backup_unlocked(newest)
         except BackupError as exc:
             raise BackupError(
                 f"newest backup in {directory} does not verify and cannot be restored: {exc}"
             ) from exc
+        # The filename stamp is the age index above, but it is only a name:
+        # a restored or renamed archive whose bytes are weeks old under a
+        # fresh-looking stamp passed this monitor as a just-taken backup
+        # while the schedule had stopped.  The manifest's own ``created``
+        # (written from the same instant as the stamp) is the second
+        # reading of the same fact, so a created age past the bound
+        # refuses even when the name reads fresh.  Only the stale
+        # direction refuses: an explicit destination may legitimately be
+        # named otherwise, and a created ahead of the patched/real clock
+        # is the future-stamp arm's business, not this one's.
+        created_text = info.created[:-1] + "+00:00" if info.created.endswith("Z") else info.created
+        created_dt: datetime | None = None
+        for _fmt in ("%Y-%m-%dT%H:%M:%S.%f+00:00", "%Y-%m-%dT%H:%M:%S+00:00"):
+            try:
+                created_dt = datetime.strptime(created_text, _fmt).replace(tzinfo=UTC)
+                break
+            except ValueError:
+                continue
+        if created_dt is None:
+            raise BackupError(
+                f"newest backup in {directory} does not verify and cannot be restored: "
+                f"manifest created {info.created!r} is not an ISO-8601 UTC instant"
+            )
+        created_age = (clamped - created_dt).total_seconds() / 3600.0
+        if created_age > max_age_hours:
+            raise BackupError(
+                f"newest backup in {directory} was taken {created_age:.1f}h ago "
+                f"(manifest created {info.created}), past the {max_age_hours}h overdue "
+                "bound, though its filename reads fresh; the backup schedule may "
+                "have stopped"
+            )
 
 
 def verify_all_backups(directory: Path) -> list[Path]:

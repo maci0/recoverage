@@ -144,14 +144,18 @@ def _refusal(path: Path, why: str) -> list[str]:
 
 
 def summarize(path: Path, *, markdown: bool = False) -> list[str]:
-    """Rendered lines only; a refusal still renders its line here.
+    """Rendered lines of a report that was not refused.
 
-    Callers that decide on the outcome must use :func:`_summarize` (or
-    ``main``, which exits 2 on a refusal): this spelling drops the refused
-    flag, so reading its lines' length or text as a verdict would pass a
-    refused report as a clean suite time.
+    A refused report raises :class:`ValueError` naming the refusal line
+    instead of returning it as if it were a summary: returning the lines
+    (the spelling this had) let a caller that reads only the returned
+    text pass a refused report as a clean suite time, with no flag left
+    to check.  Callers that must render even a refusal use
+    :func:`_summarize` (or ``main``, which exits 2 on a refusal).
     """
-    lines, _refused = _summarize(path, markdown=markdown)
+    lines, refused = _summarize(path, markdown=markdown)
+    if refused:
+        raise ValueError(lines[0] if lines else f"pytest junit: {path} refused; no summary")
     return lines
 
 

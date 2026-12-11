@@ -120,7 +120,13 @@ class TestDeclaredCountsAreReconciled:
             '<testsuite tests="0" failures="0" errors="0" skipped="0" time="0"></testsuite>',
         )
         for markdown in (False, True):
-            lines = module.summarize(path, markdown=markdown)
+            # summarize() must not hand a refused report back as summary
+            # lines a caller can read as a clean verdict: it raises,
+            # naming the refusal, and only _summarize/main render it.
+            with pytest.raises(ValueError, match="refused"):
+                module.summarize(path, markdown=markdown)
+            lines, refused = module._summarize(path, markdown=markdown)
+            assert refused
             assert any("refused" in line for line in lines), lines
         assert _run(path).returncode == 2
         assert _run(path, "--markdown").returncode == 2

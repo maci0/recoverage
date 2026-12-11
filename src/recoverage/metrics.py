@@ -229,9 +229,9 @@ def _quantiles(samples: deque[float]) -> tuple[float, float]:
 
     ``snapshot`` asks for both quantiles of every route row (up to
     ``ROUTE_LABEL_MAX`` of them) plus the process-wide pair, all under
-    ``_lock``.  Two ``nsmallest`` passes per window are O(n*k) each --
-    ~15 ms for a full 64-route x 512-sample snapshot measured here --
-    while one ``sorted`` per window makes both reads O(1): ~2.8 ms.
+    ``_lock``.  Two ``nsmallest`` passes per window are O(n*k) each,
+    while one ``sorted`` per window makes both reads O(1) once the
+    window is ordered.
     The values are the same ``_quantile`` defines (same clamped index
     into the sorted order); a non-finite share cannot occur because
     :data:`P50`/:data:`P95` are the only fractions ever passed.
@@ -465,7 +465,12 @@ class RequestStats:
         cannot tell "one slow request" from "every request got slower",
         which is the distinction a p95 carries.  ``latency_window`` says how
         many samples the two quantiles were taken from, so a figure read off
-        a quiet server is not read as a verdict on a busy one.
+        a quiet server is not read as a verdict on a busy one.  The
+        process-wide pair pools every route's samples, so it pools cost
+        classes too: near a 5% heavy share its p95 rank flips between the
+        ordinary and heavy classes run to run, and added ordinary traffic
+        slides it without any route changing.  Judge a route's latency on
+        its ``by_route`` row, whose window holds one class's samples.
         ``in_flight`` counts requests currently inside a
         handler, so a snapshot taken from ``/api/health`` includes the
         request asking.  No timed sample reports ``p50_ms``/``p95_ms``,
@@ -475,8 +480,7 @@ class RequestStats:
         does the same when its window is empty.
         """
         # Copy every figure under the lock, then sort and take quantiles
-        # outside it: a full 64-route x 512-sample snapshot spends ~0.5 ms
-        # sorting windows, and holding ``_lock`` across it stalls every
+        # outside it: holding ``_lock`` across the sort stalls every
         # request's ``finish`` behind a health poll that only reads.
         with self._lock:
             total, errors, slow = self._total, self._errors, self._slow
