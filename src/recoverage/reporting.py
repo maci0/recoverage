@@ -415,8 +415,14 @@ def section_row(sec: Mapping[str, Any]) -> list[Any]:
     every key, and the direct reads measured ~2x the per-key lookup loop
     over a full row, paid once per section in every export and stats table.
     A missing key is the hostile/partial spelling, and it takes the same
-    fallback it always did.
+    fallback it always did. The fast arm is taken only when ``get`` is
+    the standard ``dict.get``: a mapping subclass whose ``.get`` answers
+    differently from ``__getitem__`` must take the ``.get`` fallback even
+    when every key is present, or the two arms would disagree on the
+    same input.
     """
+    if type(sec).get is not dict.get:
+        return [sec.get(field, 0) for field in SECTION_COLUMNS]
     try:
         return [
             sec["size_bytes"],

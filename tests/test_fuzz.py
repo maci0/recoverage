@@ -7157,6 +7157,49 @@ class TestReportNumericEdges:
         assert verdict.human == "coverage 0.00% < 5e-324%", verdict.human
 
 
+class TestSectionRowArmsAgree:
+    """`reporting.section_row` fast arm must agree with its `.get` fallback.
+
+    The direct-read arm is a speed optimization over the `.get(..., 0)`
+    loop; a mapping whose `.get` answers differently from `__getitem__`
+    must not be read through the fast arm when every key is present, or
+    the same input yields different rows depending on which arm runs.
+    """
+
+    _FULL: ClassVar[dict[str, Any]] = {
+        "size_bytes": 1,
+        "total_cells": 2,
+        "exact": 3,
+        "reloc": 4,
+        "near_match": 5,
+        "stub": 6,
+        "coverage_pct": 7.5,
+    }
+
+    def test_every_arm_reads_a_plain_mapping_the_same_way(self) -> None:
+        assert reporting.section_row(dict(self._FULL)) == [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6,
+            7.5,
+        ]
+        assert reporting.section_row({"size_bytes": 1}) == [1, 0, 0, 0, 0, 0, 0]
+
+    def test_a_mapping_with_an_overridden_get_takes_the_get_arm(self) -> None:
+        class GetOverride(dict[str, Any]):
+            def get(self, key: str, default: Any = 0) -> Any:
+                return ("GET", key)
+
+        row = reporting.section_row(GetOverride(self._FULL))
+        assert row == [("GET", f) for f in reporting.SECTION_COLUMNS], (
+            "section_row used the direct-read arm for a mapping whose "
+            f".get differs from __getitem__: {row!r}"
+        )
+
+
 class TestLeftOutPathsParse:
     """`backup._left_out` — a document that does not parse is a refusal."""
 
