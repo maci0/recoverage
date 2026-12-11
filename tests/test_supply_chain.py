@@ -1802,6 +1802,19 @@ class TestPythonAnalysisIsEnforced:
         assert "make payload-budget" in _jobs()["smoke"], (
             "the smoke job does not run `make payload-budget`"
         )
+        # The budget itself is pinned, not only the wiring: every other check
+        # reads `ui._TCP_CWND_BUDGET`, so widening it to stop a red gate would
+        # pass this test, `make payload-budget` and tests/test_api.py alike
+        # while the shell grew under a ceiling nobody chose. Raising it is a
+        # decision: change the number here in the same commit, with the
+        # re-derived shell size in DESIGN.md.
+        ui_text = (_ROOT / "src/recoverage/ui.py").read_text(encoding="utf-8")
+        budget = re.search(r"^_TCP_CWND_BUDGET = (\d[\d_]*)\s*$", ui_text, re.MULTILINE)
+        assert budget, "ui.py no longer defines _TCP_CWND_BUDGET; the budget gate judges nothing"
+        assert int(budget.group(1).replace("_", "")) == 90_000, (
+            f"_TCP_CWND_BUDGET is {budget.group(1)}; the 90,000 B ceiling in "
+            "docs/DESIGN.md moved without this pin moving with it"
+        )
 
     def test_each_shell_lint_target_preflights_only_its_own_tool(self) -> None:
         """`make shell-lint` needs shellcheck, `make yaml-lint` needs yamllint,

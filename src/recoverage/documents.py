@@ -452,7 +452,6 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
 
 def _parse_toml(path: Path, data: bytes, digest: str) -> dict[str, Any]:
     """*data* parsed as TOML, the parse written to the cache."""
-    metrics.CACHES.miss(metrics.DOCUMENT_CACHE)
     try:
         # A text wrapper rather than bytes.decode: the universal-newline read
         # rebrew's own reader (Path.read_text) does, so both see one string.
@@ -470,6 +469,11 @@ def _parse_toml(path: Path, data: bytes, digest: str) -> dict[str, Any]:
         # handler and 500s every snapshot-keyed route instead of 503 for one
         # bad file.  Same guard backup.py holds on its own ``tomllib.loads``.
         raise CoverageTomlError(f"{path}: malformed TOML ({exc})") from exc
+    # Counted once the parse the cache missed on has actually happened: a
+    # malformed document never reaches here, so a directory holding one bad
+    # file cannot inflate misses on every reload and read as a cache that
+    # stopped being consulted (the hit arm counts only a snapshot built).
+    metrics.CACHES.miss(metrics.DOCUMENT_CACHE)
     _write_cached(path, digest, doc)
     return doc
 
