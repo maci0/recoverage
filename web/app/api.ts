@@ -7,7 +7,7 @@
  * lazy-load signal, not an empty grid), and `?index=0` omits `search_index` the
  * same way, for the caller that already holds it. */
 
-import { MSG, encodeUrlValue } from "@/lib/format";
+import { MSG, encodeUrlValue, hex } from "@/lib/format";
 
 /** One coverage cell, in spatial order. Optional keys are omitted by the
  * server rather than sent as null (`server._cell_json`). */
@@ -352,8 +352,17 @@ export async function fetchFunction(
   // `priority: "high"` for the same reason `fetchTextSafe` asks it: this
   // fetch fires because the reader selected a cell, the pane is waiting on
   // it, and the source disassembly below cannot start until it lands.
+  // A numeric VA is spelled in hex, not `String(va)`: past 2**53 the
+  // decimal spelling has already rounded (`String(9223372036854775807)`
+  // is "9223372036854776000", past VA_MAX, which the server's
+  // `parse_va_candidates` refuses outright), and past 1e21
+  // `String(1e21)` is "1e+21", not a digit string at all. `hex(va, 1)`
+  // names the double the page holds in the server's other accepted VA
+  // form; a string VA is already spelled for the wire.
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the VA parameter is exactly "hex string | number" from the document; decode here so no call site re-spells it
+  const vaText = typeof va === "string" ? va : hex(va, 1).slice(2);
   const res = await fetch(
-    `/api/targets/${encodeUrlValue(target)}/functions/${encodeUrlValue(String(va))}`,
+    `/api/targets/${encodeUrlValue(target)}/functions/${encodeUrlValue(vaText)}`,
     { ...init(signal), priority: "high" },
   );
   if (!res.ok) {
@@ -383,10 +392,20 @@ export async function fetchAsm(
   // future caller cannot spell a size the endpoint never documented. A
   // refused size answers the no-disassembly message rather than a trip whose
   // only possible reply is the server's own refusal text.
-  if (!Number.isInteger(size) || size <= 0) {
+  // `Number.isSafeInteger`, not `isInteger`: past 2**53 the interpolated
+  // `${size}` is a rounded double's spelling (and past 1e21 it is "1e+21",
+  // which `parse_ascii_int` refuses), so a size the caller computed past
+  // the safe bound asked for a window nobody chose. The server clamps to
+  // `_MAX_SLICE_SIZE` (4096) either way; this guard keeps the spelling a
+  // digit string the endpoint accepts. The address gets the same hex
+  // spelling as `fetchFunction`: `String(va)` on a VA past 2**53 rounds
+  // it to a different address than the one selected.
+  if (!Number.isSafeInteger(size) || size <= 0) {
     return MSG.ASM_PLACEHOLDER;
   }
-  const query = `?va=${encodeUrlValue(String(address))}&size=${size}&section=${encodeUrlValue(section)}`;
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the address parameter is exactly "hex string | number" from the document; decode here so no call site re-spells it
+  const addressText = typeof address === "string" ? address : hex(address, 1).slice(2);
+  const query = `?va=${encodeUrlValue(addressText)}&size=${size}&section=${encodeUrlValue(section)}`;
   // `priority: "high"`: like `fetchFunction` above, this fires on selection
   // and the assembly pane is waiting on nothing else.
   const res = await fetch(`/api/targets/${encodeUrlValue(target)}/asm${query}`, {
