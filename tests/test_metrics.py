@@ -197,7 +197,7 @@ class TestRequestId:
         """
         from rebrew.coverage.toml import CoverageTomlError
 
-        def _raise() -> None:
+        def _raise(_snap: object = None) -> None:
             raise CoverageTomlError("no readable coverage document")
 
         monkeypatch.setattr(_api, "resolve_targets", _raise)
@@ -286,7 +286,7 @@ class TestRedCounters:
     def test_db_failure_is_counted_as_503(self, monkeypatch: pytest.MonkeyPatch) -> None:
         from rebrew.coverage.toml import CoverageTomlError
 
-        def _raise() -> None:
+        def _raise(_snap: object = None) -> None:
             raise CoverageTomlError("no readable coverage document")
 
         # The coverage read is what a target-scoped handler runs first, so
