@@ -38,13 +38,14 @@ try:
     from playwright.sync_api import expect, sync_playwright
 except ModuleNotFoundError:
     _skip_or_fail(
-        "playwright is not installed — run 'uv sync --extra playwright'"
-        " (or 'make test-browser', which also installs chromium)"
+        "playwright is not installed — run 'make test-browser'"
+        " (syncs the playwright extra and installs the tree-pinned chromium)"
     )
 
 # Skip cleanly (not error) when the pinned playwright browser is not
-# installed — e.g. CI without `uv run playwright install chromium`, or a
-# version mismatch between the cache and the installed playwright package.
+# installed by `make test-browser` (which pins PLAYWRIGHT_BROWSERS_PATH to
+# the tree), or a version mismatch between that tree and the installed
+# playwright package.
 try:
     with sync_playwright() as _p:
         _p.chromium.launch(headless=True)
@@ -52,7 +53,10 @@ try:
 except Exception:
     _HAS_BROWSER = False
 if not _HAS_BROWSER:
-    _skip_or_fail("playwright browser not installed — run 'uv run playwright install chromium'")
+    _skip_or_fail(
+        "playwright browser not installed — run 'make test-browser'"
+        " (installs chromium under .playwright-browsers/, not $HOME)"
+    )
 
 # The tests also need a live server at BASE_URL; skip (not fail) when it
 # is not running — e.g. CI that builds but does not launch the dashboard.

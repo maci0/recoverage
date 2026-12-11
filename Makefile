@@ -595,5 +595,5 @@ all: setup format-check lint type-check shell-lint yaml-lint test web-lint typec
 
 clean:
 	rm -rf .pytest_cache .pytest-tmp test-results .pyre_configuration .ruff_cache .mypy_cache .scratch \
-		.bun-cache .bun-tmp .uv-cache .playwright-browsers build dist src/recoverage.egg-info
+		.bun-cache .bun-tmp .uv-cache .playwright-browsers node_modules build dist src/recoverage.egg-info
 	find src tests tools -type d -name __pycache__ -prune -exec rm -rf {} +

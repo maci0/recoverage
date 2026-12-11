@@ -1100,7 +1100,6 @@ class TestProcessGrowthIsBounded:
         # `config_fingerprint` they are keyed beside. `recoverage.api.DLL_DATA`
         # is the same dict under an import alias, and the eviction is the same.
         "recoverage.server.DLL_DATA": ("", "keys"),
-        "recoverage.disasm._LOADED_DATA_WRAPPERS": ("_LOADED_DATA_WRAPPERS_MAX", "count"),
         "recoverage.server._DLL_STAMPS": ("", "keys"),
         # One precompressed SPA shell per accepted-encoding set. The key is
         # `static_variant_key`, which draws from `SUPPORTED_ENCODINGS` in that

@@ -1177,6 +1177,7 @@ class TestReproducibleBuild:
         assert recipe.count("playwright install chromium") == 1
         clean = _MAKEFILE.split("\nclean:", 1)[1].split("\n\n", 1)[0]
         assert ".playwright-browsers" in clean, "make clean leaves the pinned browsers behind"
+        assert "node_modules" in clean, "make clean leaves the bun-installed tree behind"
         assert ".playwright-browsers/" in (_ROOT / ".gitignore").read_text(encoding="utf-8")
 
     def test_the_two_build_step_clears_what_it_extracts_into(self) -> None:

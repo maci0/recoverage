@@ -132,8 +132,13 @@ uv run --frozen --extra dev recoverage serve --port 8787 --no-open   # in anothe
 make test-browser
 ```
 
-Without either, the module skips with the command it wants rather than
-failing.
+Running the module directly (`make test-one T=tests/test_playwright.py`)
+without that setup fails at collection naming `make test-browser`, because
+that is the run whose exit code gates merges; a whole-suite run keeps the
+skip. `make test-browser` is the only documented install path: it pins
+chromium to `.playwright-browsers/` in the tree (removed by `make clean`),
+so a bare `uv run playwright install chromium` into `$HOME` can leave the
+tests launching a browser this tree did not install.
 
 ### The frontend loop
 
