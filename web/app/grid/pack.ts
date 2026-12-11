@@ -99,6 +99,9 @@ export function packSection(section: Section): Packed {
 type Lattice = {
   parts: number;
   rows: number;
+  /** Total dots laid out, written contiguously from dot 0 by the filling
+   * walk: the hit map's `-1` prefill need only cover the tail past this. */
+  dots: number;
 };
 
 /** The lattice count pass. A block lays out like a line of text: it fills
@@ -140,7 +143,7 @@ function latticeCount(pack: Packed, cols: number): Lattice {
       col = rest % cols;
     }
   }
-  return { parts, rows: parts === 0 ? 0 : Math.ceil(dots / cols) };
+  return { parts, rows: parts === 0 ? 0 : Math.ceil(dots / cols), dots };
 }
 
 export type Geometry = {
@@ -245,9 +248,14 @@ export function layoutSection(
   );
   const cols = Math.max(1, declared, widthCols);
   const cell = Math.max(min, (usableWidth - GAP * (cols - 1)) / cols);
-  const { parts, rows } = latticeCount(pack, cols);
+  const { parts, rows, dots } = latticeCount(pack, cols);
   const map = new Int32Array(Math.max(1, rows) * cols);
-  map.fill(-1);
+  // Dots are laid out consecutively from 0 and the filling walk writes
+  // every one of them, so a whole-map `-1` prefill only rewrites the
+  // `[0, dots)` range the placement fills overwrite immediately after.
+  // Prefill just the unwritten tail: the partial last row's spare dots
+  // (and, for an empty section, the one allocated zero-length row).
+  map.fill(-1, dots);
   // No `-1` fill for `cellFirst`: every cell occupies at least one dot, so
   // the filling walk below writes `cellFirst[i]` on its first placement, and
   // the zero-filled array no reader can observe otherwise never holds -1.
