@@ -1393,8 +1393,18 @@ def serve_command(
     # deliver would leave the graceful drain unreachable there.
     _names = [name for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)]
     _previous = {getattr(signal, name): signal.getsignal(getattr(signal, name)) for name in _names}
-    for _signum in _previous:
-        signal.signal(_signum, stop)
+    try:
+        for _signum in _previous:
+            signal.signal(_signum, stop)
+    except BaseException:
+        # serve_forever's finally below restores only once it runs; an
+        # install that refuses partway (the second signum) left the first
+        # pointing at stop with no thread to drain it. Roll back every
+        # signum this install already displaced.
+        for _signum, _handler in _previous.items():
+            if signal.getsignal(_signum) is stop:
+                signal.signal(_signum, _handler)
+        raise
     try:
         server.serve_forever()
     finally:

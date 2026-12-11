@@ -1683,7 +1683,21 @@ def _stop_on_sigterm() -> Callable[[], None]:
         arm_handler: Any = arm
         arm_handler._recovery_displaced = cell
         arms[signum] = (arm_handler, cell)
-        signal.signal(signum, arm_handler)
+        try:
+            signal.signal(signum, arm_handler)
+        except BaseException:
+            # A later arm refusing (off the main thread, Windows refusing
+            # SIGBREAK) must not strand the arms already spliced in: their
+            # restore is unreachable (no callable is returned), so the
+            # first signum keeps raising KeyboardInterrupt into whatever
+            # runs next in this process. Roll them back through the same
+            # splice restore, then re-raise.
+            for _signum, (_handler, _cell) in arms.items():
+                if _signum == signum:
+                    continue
+                if signal.getsignal(_signum) is _handler:
+                    signal.signal(_signum, _cell[0])
+            raise
 
     def restore() -> None:
         # signal.signal returns the handler it displaced; the callable handed
