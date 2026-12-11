@@ -1110,6 +1110,10 @@ class TestProcessGrowthIsBounded:
         # will hold, of which there are _SNAPSHOT_INDEX_MAX.
         "recoverage.server._SNAPSHOT_INDEX_BUILDING": ("_SNAPSHOT_INDEX_MAX", "count"),
         "recoverage.server._OPENED_FILE_ETAGS": ("_OPENED_FILE_ETAG_MAX", "count"),
+        # Filesystem spelling probes keyed on (directory, supplied name);
+        # the oldest entry is evicted past the cap under its own lock, and
+        # the whole map is dropped by clear_target_cache on a rebuild.
+        "recoverage.server._EXISTING_SPELLINGS": ("_EXISTING_SPELLING_MAX", "count"),
         # The resolved `rebrew-functions.toml` directory per (project,
         # config stat, target), capped by eviction.
         "recoverage.server._FUNCTION_STORE_CACHE": ("_FUNCTION_STORE_CACHE_MAX", "count"),
