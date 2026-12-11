@@ -7280,6 +7280,13 @@ class TestIndexWarmup:
 
         ui.warm_index_cache()
 
+        # The comparison is only a verdict on the shipped shell: a degraded
+        # payload (app.js unreadable, inlined as empty) compresses to a few
+        # dozen bytes under every encoding and the smallest-body equality
+        # below holds vacuously over work that was never done.
+        bundle = (ui._assets_dir() / "app.js").read_text(encoding="utf-8")
+        assert bundle.strip().encode("utf-8") in ui.CACHED_INDEX_PAYLOAD
+
         all_three = ui.CACHED_INDEX_COMPRESSED["zstd, br, gzip"]
         br_only = ui.CACHED_INDEX_COMPRESSED["br"]
         assert all_three[1] == br_only[1]
@@ -7314,12 +7321,33 @@ class TestIndexWarmup:
 
         ui.warm_index_cache()
 
+        # Refuse a degraded shell before judging its size: _build_index_payload
+        # inlines an unreadable app.js (and style.css) as empty, so a pruned
+        # or unreadable bundle compresses to a few dozen bytes and passes any
+        # ceiling -- the budget lane would green over a dashboard that never
+        # loads.  The payload must carry the shipped bundle byte for byte;
+        # that is what makes the budget a measurement of the shipped shell
+        # rather than of whatever fallback was substituted for it.
+        bundle = (ui._assets_dir() / "app.js").read_text(encoding="utf-8")
+        assert bundle.strip().encode("utf-8") in ui.CACHED_INDEX_PAYLOAD, (
+            "cached shell does not carry the shipped app.js; the payload "
+            "budget would be judged on a degraded shell"
+        )
+
         compressed = {
             key: len(body)
             for key, (body, _encoding, _etag) in ui.CACHED_INDEX_COMPRESSED.items()
             if key
         }
         assert compressed, "no compressed shell variant is cached"
+        # A compressed variant that does not shorten the payload it stands
+        # for is not a compressed measurement of this shell (an empty or
+        # degraded payload round-trips at its own length).  Refuse it
+        # rather than passing it under any ceiling.
+        assert all(size < len(ui.CACHED_INDEX_PAYLOAD) for size in compressed.values()), (
+            f"compressed shell variants do not shorten the payload: {compressed!r} "
+            f"vs {len(ui.CACHED_INDEX_PAYLOAD)} B raw"
+        )
         over = {key: size for key, size in compressed.items() if size > ui._TCP_CWND_BUDGET}
         assert not over, (
             f"served shell variants over the {ui._TCP_CWND_BUDGET} B budget: {over!r}; "
