@@ -2240,20 +2240,38 @@ def _imported_modules_from(tree: ast.AST) -> set[str]:
     """
     names: set[str] = set()
     stack: list[tuple[ast.AST, bool]] = [(tree, False)]
+    push = stack.append
+    pop = stack.pop
     while stack:
-        node, guarded = stack.pop()
-        if isinstance(node, ast.If) and _is_type_checking(node.test):
-            stack.append((node.test, guarded))
-            stack.extend((statement, guarded) for statement in node.orelse)
-            stack.extend((statement, True) for statement in node.body)
+        node, guarded = pop()
+        if type(node) is ast.If and _is_type_checking(node.test):
+            push((node.test, guarded))
+            for statement in node.orelse:
+                push((statement, guarded))
+            for statement in node.body:
+                push((statement, True))
             continue
         if not guarded:
-            if isinstance(node, ast.Import):
-                names.update(alias.name.split(".")[0] for alias in node.names)
-            elif isinstance(node, ast.ImportFrom) and not node.level:
+            if type(node) is ast.Import:
+                for alias in node.names:
+                    names.add(alias.name.partition(".")[0])
+            elif type(node) is ast.ImportFrom and not node.level:
                 assert node.module, "relative or empty from-import"
-                names.add(node.module.split(".")[0])
-        stack.extend((child, guarded) for child in ast.iter_child_nodes(node))
+                names.add(node.module.partition(".")[0])
+        # Children via ``_fields``: ``ast.iter_child_nodes`` is a generator
+        # (``iter_fields`` + a type check) per node, and the tree is
+        # ~407k nodes, so feeding the stack through three generator
+        # expressions cost more than the walk itself.  ``_fields`` is the
+        # same field list ``iter_child_nodes`` reads, spelled without the
+        # generator frame per node.
+        for field in node._fields:
+            value = getattr(node, field, None)
+            if type(value) is list:
+                for child in value:
+                    if isinstance(child, ast.AST):
+                        push((child, guarded))
+            elif isinstance(value, ast.AST):
+                push((value, guarded))
     return names
 
 
@@ -2312,12 +2330,15 @@ def _probed_modules() -> set[str]:
 
 @functools.lru_cache(maxsize=1)
 def _probed_modules_cached() -> frozenset[str]:
+    # Per file rather than over a joined copy: the joined text is a fresh
+    # ~4 MB string the regex then scans whole, and nothing in the pattern
+    # can match across the ``\n`` join (a ``find_spec(`` call cannot span
+    # it), so scanning each already-read text gives the same names without
+    # the copy.
     return frozenset(
         name.split(".")[0]
-        for name in re.findall(
-            r'find_spec\(\s*"(?P<name>[A-Za-z0-9_.]+)"',
-            "\n".join(text for _path, text in _python_source_texts()),
-        )
+        for _path, text in _python_source_texts()
+        for name in re.findall(r'find_spec\(\s*"(?P<name>[A-Za-z0-9_.]+)"', text)
     )
 
 
