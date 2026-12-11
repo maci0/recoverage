@@ -316,7 +316,7 @@ class TestTargetResolution:
         assert body["detail"] == "recoverage.coverage_gate failed; the worker log has the cause"
         (record,) = [r for r in caplog.records if r.name == "recoverage"]
         assert record.getMessage() == "recoverage.coverage_gate failed"
-        assert record.exc_info is not None and record.exc_info[0] is RuntimeError
+        assert record.exc_info and record.exc_info[0] is RuntimeError
 
     def test_an_engine_failure_is_logged_once_beside_a_polling_watcher(
         self, project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -686,7 +686,9 @@ def _schema_errors(value: Any, schema: Mapping[str, Any], where: str = "$") -> l
 
 
 def _required(cls: type) -> set[str]:
-    from dataclasses import MISSING, fields
+    from dataclasses import MISSING, fields, is_dataclass
+
+    assert is_dataclass(cls)
 
     return {
         spec.name
@@ -705,12 +707,14 @@ class TestDispatchContract:
 
     @pytest.mark.parametrize("name", sorted(json.loads(CONTRACT_PATH.read_text())["ops"]))
     def test_request_fields_follow_the_contract(self, name: str) -> None:
-        from dataclasses import fields
+        from dataclasses import fields, is_dataclass
 
         from recoverage import ops
 
         request = _contract()["ops"][name]["request"]
-        accepted = {spec.name for spec in fields(ops.OPS[name].request)}
+        request_model = ops.OPS[name].request
+        assert is_dataclass(request_model)
+        accepted = {spec.name for spec in fields(request_model)}
         assert set(request["properties"]) == accepted
         assert _required(ops.OPS[name].request) == set(request["required"])
         if "files" in request["properties"]:

@@ -18,7 +18,7 @@ import sys
 import threading
 import unicodedata
 import webbrowser
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Generator, Mapping
 from pathlib import Path
 from typing import IO, Any, NamedTuple, NoReturn
 from urllib.parse import urlsplit
@@ -286,7 +286,7 @@ def _install_click_error_hook() -> None:
                 return
             _orig(self, file=file)
 
-        show._recoverage_hook = True  # type: ignore[attr-defined]
+        show._recoverage_hook = True  # ty: ignore[missing-attribute]
         cls.show = show  # type: ignore[method-assign]
 
     # Typer routes ClickException through rich_utils.rich_format_error when
@@ -304,8 +304,8 @@ def _install_click_error_hook() -> None:
                 return
             original_rich(self)
 
-        rich_format_error._recoverage_hook = True  # type: ignore[attr-defined]
-        rich_utils.rich_format_error = rich_format_error
+        rich_format_error._recoverage_hook = True  # ty: ignore[missing-attribute]
+        rich_utils.rich_format_error = rich_format_error  # ty: ignore[invalid-assignment]
 
 
 _install_click_error_hook()
@@ -863,7 +863,7 @@ def _select_targets(target: str | None, known: list[str], *, json_output: bool) 
 @contextlib.contextmanager
 def _open_targets(
     target: str | None, *, missing_exit_code: int = 1, json_output: bool = False
-) -> Iterator[tuple[Mapping[str, CoverageSnapshot], list[str]]]:
+) -> Generator[tuple[Mapping[str, CoverageSnapshot], list[str]]]:
     """Yield the loaded documents and the targets the command operates on.
 
     Load, ``--target`` validation and the empty-coverage exit are one contract

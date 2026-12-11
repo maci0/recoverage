@@ -2307,6 +2307,8 @@ class TestPygmentsLoadFailure:
         # distribution present on the path but unloadable raises.
         monkeypatch.setitem(sys.modules, "pygments.lexers", None)
         monkeypatch.setitem(sys.modules, "pygments.lexers.lexers", None)
+        monkeypatch.setitem(sys.modules, "pygments.lexers.asm", None)
+        monkeypatch.setitem(sys.modules, "pygments.lexers.c_cpp", None)
         potato._pygments.cache_clear()
         yield
         potato._pygments.cache_clear()

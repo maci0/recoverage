@@ -29,7 +29,7 @@ lazy from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 lazy from types import MappingProxyType
 lazy from urllib.parse import quote, unquote, urlsplit
 
-from bottle import Bottle, HTTPResponse, request, response
+from bottle import BaseResponse, Bottle, HTTPResponse, request, response
 from rebrew.coverage.db import KNOWN_CELL_STATES
 from rebrew.coverage.toml import (
     BUCKET_OF_STATE,
@@ -3891,7 +3891,7 @@ CACHE_REVALIDATE = "no-cache, must-revalidate"
 
 
 def _finalized(
-    resp: HTTPResponse, body: bytes, content_type: str, encoding: str, **headers: str
+    resp: BaseResponse, body: bytes, content_type: str, encoding: str, **headers: str
 ) -> bytes:
     """Set payload headers on *resp* for an already-final *body* and return it."""
     resp.content_type = content_type

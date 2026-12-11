@@ -16,7 +16,7 @@ lazy import socket
 lazy import subprocess
 lazy import sys
 lazy import tempfile
-lazy from collections.abc import Callable, Iterator
+lazy from collections.abc import Callable, Generator
 lazy from typing import Any, cast
 
 lazy from recoverage import clock
@@ -29,7 +29,7 @@ WAIT_FOR_INTERVAL_SECONDS = 0.3
 
 
 @contextlib.contextmanager
-def scratch_project_dir() -> Iterator[Path]:
+def scratch_project_dir() -> Generator[Path]:
     """Yield an empty throwaway project dir, removed on exit.
 
     Under the repo's gitignored ``.scratch/``, not the system temp dir: the
@@ -68,7 +68,7 @@ def build_sample_db(project_dir: Path) -> Path:
     # The local import is what keeps this module importable without the
     # suite's conftest; mypy reads it as Any because coverage_fixture is on
     # no module search path, so the return is narrowed by cast.
-    return cast(Path, build_synthetic_coverage(project_dir / "db"))
+    return build_synthetic_coverage(project_dir / "db")
 
 
 def free_port() -> int:
@@ -163,7 +163,7 @@ def report_server_exit(proc: subprocess.Popen[bytes], stream: Any = None) -> Non
 
 
 @contextlib.contextmanager
-def running_server(project_dir: Path) -> Iterator[tuple[int, subprocess.Popen[bytes]]]:
+def running_server(project_dir: Path) -> Generator[tuple[int, subprocess.Popen[bytes]]]:
     """Run ``recoverage serve`` in *project_dir*; yield ``(port, process)``, stop it.
 
     stderr goes to a file under the system temp dir rather than to
@@ -194,7 +194,7 @@ def running_server(project_dir: Path) -> Iterator[tuple[int, subprocess.Popen[by
         # Carried on the handle rather than yielded as a third element, so
         # every existing caller keeps its two and a call site that forgets to
         # report still gets a file it can read.
-        proc.stderr_tail = Path(log.name)  # type: ignore[attr-defined]
+        proc.stderr_tail = Path(log.name)  # ty: ignore[missing-attribute]
     except BaseException:
         log.close()
         Path(log.name).unlink(missing_ok=True)

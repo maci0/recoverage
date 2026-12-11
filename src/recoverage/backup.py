@@ -68,7 +68,7 @@ lazy import os
 lazy import shutil
 lazy import stat
 lazy import tempfile
-lazy from collections.abc import Iterator
+lazy from collections.abc import Generator
 lazy from typing import Any, Final
 
 from recoverage.config import RecoError, json_depth_exceeds
@@ -130,7 +130,7 @@ _BACKUP_LOCK_NAME: Final = ".recoverage-backup.lock"
 
 
 @contextlib.contextmanager
-def _backup_file_lock(db_dir: Path) -> Iterator[None]:
+def _backup_file_lock(db_dir: Path) -> Generator[None]:
     """Hold the cross-process advisory lock for *db_dir* (blocking).
 
     Blocking (unlike the regen lock, which refuses): a backup/restore retry
@@ -248,7 +248,7 @@ class _BoundedTarInfo(tarfile.TarInfo):
                 f"archive extension {self.name!r} declares {self.size} bytes, "
                 f"over the {_MAX_MEMBER_BYTES}-byte limit one member may hold"
             )
-        return super()._proc_member(archive)  # type: ignore[misc,no-any-return]  # stdlib per-header hook absent from typeshed
+        return super()._proc_member(archive)  # ty: ignore[missing-attribute]  # stdlib per-header hook absent from typeshed
 
 
 @dataclass(frozen=True)

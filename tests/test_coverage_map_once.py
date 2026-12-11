@@ -49,7 +49,7 @@ def test_two_selections_of_one_file_build_the_coverage_map_once() -> None:
             page_offset,
         )
 
-    _potato._coverage_map = counting
+    _potato._coverage_map = counting  # ty: ignore[invalid-assignment]
     second = b""
     try:
         status, headers, body = wsgi_get("/potato?target=FAKEDLL&section=.text&idx=0")

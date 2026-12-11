@@ -533,7 +533,7 @@ class _KeepAliveRequestHandler(_QuietTimeoutRequestHandler):
     #: ``cli.serve`` always builds the listener through
     #: ``server_class=_server_class_for(bind)``, which returns a subclass of
     #: this one, so the WSGI app is reachable without narrowing.
-    server: _ThreadingWSGIServer
+    server: _ThreadingWSGIServer  # ty: ignore[incompatible-mutable-override]
 
     def handle(self) -> None:
         """Serve every request on the connection, then return on the deadline.

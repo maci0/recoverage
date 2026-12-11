@@ -17,7 +17,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 lazy from pathlib import Path
 
@@ -58,7 +58,7 @@ _LOCK_BYTE = b"\x00"
 
 
 @contextmanager
-def _project_lock(root: Path) -> Iterator[None]:
+def _project_lock(root: Path) -> Generator[None]:
     """Hold an exclusive, non-blocking lock for *root* across processes.
 
     ``POST /api/regen`` is serialized in-process by ``_REGEN_LOCK``; that lock

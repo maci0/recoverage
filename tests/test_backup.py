@@ -30,7 +30,7 @@ import tarfile
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 import pytest
 from coverage_fixture import build_synthetic_coverage, rebrew_export, write_coverage
@@ -56,6 +56,13 @@ from recoverage.cli import app
 runner = CliRunner()
 
 
+def _read_member(archive: tarfile.TarFile, member: str | tarfile.TarInfo) -> bytes:
+    handle = archive.extractfile(member)
+    assert handle is not None
+    with handle:
+        return handle.read()
+
+
 @pytest.fixture
 def db(tmp_path: Path) -> Path:
     """The coverage DIRECTORY holding the shared synthetic document.
@@ -64,7 +71,7 @@ def db(tmp_path: Path) -> Path:
     what this module backs up, and the tests below say ``db`` when they mean
     the directory so a reader is not counting on the fixture's return value.
     """
-    return cast(Path, build_synthetic_coverage(tmp_path / "db")).parent
+    return build_synthetic_coverage(tmp_path / "db").parent
 
 
 @pytest.fixture
@@ -281,7 +288,7 @@ class TestWriteBackup:
             for member in a.getnames():
                 if member == MANIFEST_NAME:
                     continue
-                assert a.extractfile(member).read() == b.extractfile(member).read()  # type: ignore[union-attr]
+                assert _read_member(a, member) == _read_member(b, member)
 
     def test_no_temp_file_survives_a_successful_write(self, db: Path, tmp_path: Path) -> None:
         write_backup(db, tmp_path / "snap.tar")
@@ -431,7 +438,7 @@ class TestVerifyBackup:
         tampered = tmp_path / "tampered.tar"
         with tarfile.open(archive) as source, tarfile.open(tampered, "w") as sink:
             for member in source.getmembers():
-                data = source.extractfile(member).read()  # type: ignore[union-attr]
+                data = _read_member(source, member)
                 if member.name.endswith(".toml"):
                     data = data.replace(b"FAKEDLL", b"TAMPERD")
                 info = tarfile.TarInfo(member.name)
@@ -450,7 +457,7 @@ class TestVerifyBackup:
         truncated = tmp_path / "truncated.tar"
         with tarfile.open(archive) as source, tarfile.open(truncated, "w") as sink:
             for member in source.getmembers():
-                data = source.extractfile(member).read()  # type: ignore[union-attr]
+                data = _read_member(source, member)
                 if member.name.endswith(".toml"):
                     data = data[: len(data) // 2]
                 info = tarfile.TarInfo(member.name)
@@ -475,7 +482,7 @@ class TestVerifyBackup:
         other = tmp_path / "v2.tar"
         with tarfile.open(archive) as source, tarfile.open(other, "w") as sink:
             for member in source.getmembers():
-                data = source.extractfile(member).read()  # type: ignore[union-attr]
+                data = _read_member(source, member)
                 if member.name == MANIFEST_NAME:
                     manifest = json.loads(data)
                     manifest["format"] = FORMAT_VERSION + 1
@@ -700,7 +707,7 @@ class TestArchiveSizeBounds:
         )
         tie.write_bytes(b"x")
         orig_verify = backup.verify_backup
-        backup.verify_backup = lambda path: BackupInfo(path, "", (), 0)
+        backup.verify_backup = lambda path: BackupInfo(path, "", (), 0)  # ty: ignore[invalid-assignment]
         try:
             backup._prune_old_archives(backup_dir)
         finally:
@@ -749,7 +756,7 @@ class TestArchiveSizeBounds:
         # The survivor the prune checks is the newest (stamped[-1]); that
         # one verifies, the older ones are junk the verify only sampled.
         orig_verify = backup.verify_backup
-        backup.verify_backup = lambda path: BackupInfo(path, "", (), 0)
+        backup.verify_backup = lambda path: BackupInfo(path, "", (), 0)  # ty: ignore[invalid-assignment]
         try:
             backup._prune_old_archives(backup_dir)
         finally:
@@ -1039,7 +1046,7 @@ class TestRestoreBackup:
         tampered = tmp_path / "tampered.tar"
         with tarfile.open(archive) as source, tarfile.open(tampered, "w") as sink:
             for member in source.getmembers():
-                data = source.extractfile(member).read()  # type: ignore[union-attr]
+                data = _read_member(source, member)
                 if member.name.endswith(".toml"):
                     data = data.replace(b"FAKEDLL", b"TAMPERD")
                 info = tarfile.TarInfo(member.name)
@@ -1056,7 +1063,7 @@ class TestRestoreBackup:
         evil = tmp_path / "evil.tar"
         with tarfile.open(archive) as source, tarfile.open(evil, "w") as sink:
             for member in source.getmembers():
-                data = source.extractfile(member).read()  # type: ignore[union-attr]
+                data = _read_member(source, member)
                 if member.name == MANIFEST_NAME:
                     manifest = json.loads(data)
                     manifest["members"].append(
@@ -1082,7 +1089,7 @@ class TestRestoreBackup:
         payload = b"notes payload"
         with tarfile.open(archive) as source, tarfile.open(other, "w") as sink:
             for member in source.getmembers():
-                data = source.extractfile(member).read()  # type: ignore[union-attr]
+                data = _read_member(source, member)
                 if member.name == MANIFEST_NAME:
                     manifest = json.loads(data)
                     manifest["members"].append(
@@ -1609,7 +1616,7 @@ class TestBackupCli:
         malformed = tmp_path / "malformed-name.tar"
         with tarfile.open(archive) as source, tarfile.open(malformed, "w") as sink:
             for member in source.getmembers():
-                data = source.extractfile(member).read()  # type: ignore[union-attr]
+                data = _read_member(source, member)
                 if member.name == MANIFEST_NAME:
                     manifest = json.loads(data)
                     manifest["members"].append({"name": bad_name, "size": 0, "sha256": ""})
@@ -1636,7 +1643,7 @@ class TestBackupCli:
         tampered = tmp_path / "tampered.tar"
         with tarfile.open(archive) as source, tarfile.open(tampered, "w") as sink:
             for member in source.getmembers():
-                data = source.extractfile(member).read()  # type: ignore[union-attr]
+                data = _read_member(source, member)
                 if member.name.endswith(".toml"):
                     data = data[: len(data) // 2]
                 info = tarfile.TarInfo(member.name)

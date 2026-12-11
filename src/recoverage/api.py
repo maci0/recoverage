@@ -1006,19 +1006,20 @@ def _broadcast_db_updated(snapshot: tuple[int, int] | None) -> None:
     the original binary, not just the in-app /api/regen path.
     """
     _clear_derived_caches_logged("during db-updated broadcast")
+    db: dict[str, str | int] = {"path": coverage_source().name}
     payload: dict[str, Any] = {
         "event": "db-updated",
         # Basename only — the absolute path leaks the user's home-directory
         # layout to any LAN/browser client (docs/THREAT_MODEL.md).
-        "db": {"path": coverage_source().name},
+        "db": db,
         "timestamp": clock.wall_time(),
     }
     if snapshot is not None:
         # Opaque change token over the coverage documents (see
         # _snapshot_db_mtime), NOT an mtime; named so clients cannot misread
         # it as wall-clock data.
-        payload["db"]["fingerprint"] = snapshot[0]
-        payload["db"]["size_bytes"] = snapshot[1]
+        db["fingerprint"] = snapshot[0]
+        db["size_bytes"] = snapshot[1]
     # The payload carries ``coverage_source().name``, a filename read with
     # os.fsdecode, so a coverage directory whose name holds a byte that is not
     # valid UTF-8 (legal on ext4, and what a checkout, an archive or a copy

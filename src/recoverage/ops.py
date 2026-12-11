@@ -41,7 +41,7 @@ import logging
 import re
 import sys
 import typing
-from dataclasses import MISSING, dataclass, field, fields, replace
+from dataclasses import MISSING, dataclass, field, fields, is_dataclass, replace
 from pathlib import Path
 from typing import Any
 lazy from collections.abc import Callable, Mapping
@@ -389,8 +389,10 @@ def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
     if type(raw) is not dict:
         raise _invalid(f"{where} must be a JSON object")
     hints = typing.get_type_hints(cls)
-    known = {spec.name: spec for spec in fields(cls)}  # type: ignore[arg-type]
-    unknown = sorted(set(raw) - set(known))
+    if not is_dataclass(cls):
+        raise TypeError("request model must be a dataclass")
+    known = {spec.name: spec for spec in fields(cls)}
+    unknown = sorted(set(typing.cast("dict[str, Any]", raw)) - set(known))
     if unknown:
         raise _invalid(f"{where} has unknown fields: {', '.join(unknown)}")
     values: dict[str, Any] = {}
