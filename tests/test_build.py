@@ -761,6 +761,37 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
             with pytest.raises(UnreadablePngError):
                 _png_ground(path)
 
+    def test_a_huge_width_header_refuses_before_allocating_its_stride(self) -> None:
+        """Width 0xFFFFFFFF RGB8 spells a ~12 GB stride a one-row stream
+        cannot fill: allocating the filter row before the bounds check
+        spends gigabytes (11 GB RSS measured) to refuse a verdict the
+        row count alone already decides, and can OOM-kill the runner
+        instead of failing this gate.
+        """
+        import struct
+        import zlib
+
+        def chunk(kind: bytes, body: bytes) -> bytes:
+            return (
+                struct.pack(">I", len(body))
+                + kind
+                + body
+                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+            )
+
+        ihdr = struct.pack(">IIBBBBB", 0xFFFFFFFF, 1, 8, 2, 0, 0, 0)
+        blob = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", ihdr)
+            + chunk(b"IDAT", zlib.compress(b"\x00" + b"\x80" * 12))
+            + chunk(b"IEND", b"")
+        )
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as fh:
+            fh.write(blob)
+            path = Path(fh.name)
+        with pytest.raises(UnreadablePngError):
+            _png_ground_uncached(path)
+
     def test_a_light_shot_is_not_captioned_as_the_default(self) -> None:
         """The theme default is the OS preference, not whichever file is
         first, so a heading that calls a capture the default is asserting
@@ -968,6 +999,16 @@ def _png_ground_uncached(path: Path) -> int:
         if pass_width == 0 or pass_height == 0:
             continue
         stride = (pass_width * bits_per_pixel + 7) // 8
+        # Refuse before allocating `previous`: a header claiming a huge
+        # width spells a stride of gigabytes that a one-row stream
+        # cannot fill, and bytearray(stride) would allocate it (11 GB
+        # RSS measured for width 0xFFFFFFFF RGB8) before the per-row
+        # bounds check below could refuse the verdict. The whole pass
+        # needs pass_height rows of stride+1 bytes in `raw` from `pos`;
+        # a shorter stream is the unreadable case that check already
+        # refuses, one row at a time.
+        if stride + 1 > len(raw) - pos:
+            raise UnreadablePngError(f"unreadable PNG {path}: verdict refused, not ground 0")
         previous = bytearray(stride)
         for row in range(pass_height):
             # Rows past the 64px block are decoded only to advance `pos`

@@ -680,16 +680,23 @@ def _session_window_cls(shifts: list[list[float]]) -> float:
             return math.inf
         if not finite:
             return math.inf
+        # Normalise to float: integral JS numbers arrive as ints, and
+        # int sums stay unbounded (two 10**308 shifts summed to an exact
+        # 309-digit int) where the float arm overflowed to inf, so the
+        # same overflow read two ways depending on spelling. float()
+        # cannot raise here: isfinite above already converted both.
+        start_f = float(start)
+        value_f = float(value)
         if (
             window_start is None
-            or start - window_start >= 5000
-            or (previous is not None and start - previous >= 1000)
+            or start_f - window_start >= 5000
+            or (previous is not None and start_f - previous >= 1000)
         ):
-            current = value
-            window_start = start
+            current = value_f
+            window_start = start_f
         else:
-            current += value
-        previous = start
+            current += value_f
+        previous = start_f
         best = max(best, current)
     return best
 
@@ -728,6 +735,10 @@ def test_the_session_window_cls_follows_the_web_vitals_rule() -> None:
     assert _session_window_cls([[0, "x"], [0, 0.1]]) == math.inf
     assert _session_window_cls([[0, 0.1, 0.2]]) == math.inf
     assert _session_window_cls([[0]]) == math.inf
+    # Two integral shifts past float sum range overflow to inf like
+    # their float spellings, not to an exact unbounded int sum: the
+    # verdict is one number in one type whatever the probe spelled.
+    assert _session_window_cls([[0, 10**308], [1, 10**308]]) == math.inf
 
 
 def test_phone_load_holds_its_layout(page: Any):
