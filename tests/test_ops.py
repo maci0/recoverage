@@ -1028,6 +1028,57 @@ class TestVerifyBackupLocking:
         assert "not a readable backup" in str(outcome[0])
 
 
+class TestNewestArchiveAgeLocking:
+    """``newest_archive_age_hours`` cannot list under a concurrent prune.
+
+    The age probe used to list unlocked while ``check_backup_freshness``
+    and ``verify_all_backups`` held the archive-directory lock for their
+    listings, so a prune unlinking the newest archive between the listing
+    and the age read made a healthy directory read torn.  The probe now
+    queues behind the lock holder, as the verify above does.
+    """
+
+    def test_newest_age_waits_for_the_archive_lock(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+
+        from recoverage import backup
+
+        db = build_synthetic_coverage(tmp_path / "db").parent
+        arch_dir = tmp_path / "arch"
+        arch_dir.mkdir()
+        archive = backup.write_backup(db, arch_dir).path
+
+        entered = threading.Event()
+        real_newest = backup._newest_stamped_archive
+
+        def observing(directory: Path) -> Path | None:
+            entered.set()
+            return real_newest(directory)
+
+        monkeypatch.setattr(backup, "_newest_stamped_archive", observing)
+        outcome: list[object] = []
+
+        def age() -> None:
+            try:
+                outcome.append(backup.newest_archive_age_hours(arch_dir))
+            except BaseException as exc:  # asserted below, in this thread
+                outcome.append(exc)
+
+        with backup._archive_dir_lock(arch_dir):
+            thread = threading.Thread(target=age)
+            thread.start()
+            # Bounded negative: the probe must still be queued on the
+            # flock, not inside the listing, while the lock is held.
+            assert not entered.wait(timeout=2), "age probe listed under a prune's lock"
+            archive.unlink()
+        thread.join(timeout=10)
+        assert not thread.is_alive()
+        assert entered.is_set(), "age probe never ran after the lock released"
+        assert outcome == [None]
+
+
 class TestTwoDirectoryLockOrder:
     """Backup and restore take both directories' flocks in one order.
 

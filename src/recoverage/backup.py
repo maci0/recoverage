@@ -1805,7 +1805,23 @@ def newest_archive_age_hours(directory: Path) -> float | None:
     Only names this module writes are considered, so an operator's other
     files never count as a backup. Read through the clock seam so a test
     drives the overdue crossing from a patched clock.
+
+    The listing runs under the archive-directory lock when the directory
+    exists -- the same lock ``check_backup_freshness`` and
+    ``verify_all_backups`` hold for theirs -- so a concurrent
+    ``write_backup`` prune cannot unlink the newest archive between the
+    listing and the age read below and make a healthy directory read as
+    having no backup (or a torn age basis).  A missing directory keeps
+    the unlocked read, which refuses as unreadable exactly as before.
     """
+    if directory.is_dir():
+        with _archive_dir_lock(directory):
+            return _newest_archive_age_hours_locked(directory)
+    return _newest_archive_age_hours_locked(directory)
+
+
+def _newest_archive_age_hours_locked(directory: Path) -> float | None:
+    """``newest_archive_age_hours`` under (or without) the archive-directory lock."""
     newest = _newest_stamped_archive(directory)
     if newest is None:
         return None
