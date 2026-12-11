@@ -69,7 +69,33 @@ def _build_method_probe(routes: list[bottle.Route]) -> bottle.Router:
     return probe
 
 
-_METHOD_PROBE: bottle.Router = _build_method_probe(app.routes)
+# Built lazily on first use rather than at import: a snapshot taken here
+# froze the route list at composition time, so any route registered after
+# this module imported (a WSGI host mounting additional routes on the
+# shared app, a test registering a fixture route) was invisible to the
+# probe and answered 404 where the real router serves it, or dropped its
+# verbs from a 405's Allow.  ``_METHOD_PROBE_ROUTE_COUNT`` is the route count the
+# built probe was taken from; a mismatch rebuilds it, so the probe tracks
+# registrations whenever they happen.  The rebuild swaps the whole
+# router object, which is atomic under the GIL like the documents memos'
+# tuple swaps, so a concurrent reader holds one whole probe or the next,
+# never a half-built one (the build itself runs to completion before the
+# swap).  ``app.routes`` is only ever appended to by ``route``/``add_hook``
+# registration, never mutated in place, so its length is a sufficient
+# version for "the set changed".
+_METHOD_PROBE: bottle.Router | None = None
+_METHOD_PROBE_ROUTE_COUNT = -1
+
+
+def _method_probe() -> bottle.Router:
+    global _METHOD_PROBE, _METHOD_PROBE_ROUTE_COUNT
+    probe = _METHOD_PROBE
+    if probe is not None and len(app.routes) == _METHOD_PROBE_ROUTE_COUNT:
+        return probe
+    built = _build_method_probe(app.routes)
+    _METHOD_PROBE = built
+    _METHOD_PROBE_ROUTE_COUNT = len(app.routes)
+    return built
 
 
 def _allowed_methods(path: str) -> list[str]:
@@ -81,7 +107,7 @@ def _allowed_methods(path: str) -> list[str]:
     while bottle's own router reports only the verbs a rule declares.
     """
     try:
-        _METHOD_PROBE.match({"REQUEST_METHOD": request.method, "PATH_INFO": path})
+        _method_probe().match({"REQUEST_METHOD": request.method, "PATH_INFO": path})
     except bottle.HTTPError as exc:
         if exc.status_code != 405:
             return []

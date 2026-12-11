@@ -380,6 +380,36 @@ def _unlink_quiet(path: Path, what: str) -> None:
         _log.debug("coverage cache: cannot remove %s %s: %s", what, path, exc.strerror or exc)
 
 
+def _unlink_if_unchanged(path: Path, what: str, *, ino: int, mtime_ns: int, size: int) -> bool:
+    """Unlink *path* only if it is still the file the prune scan statted.
+
+    ``_prune`` judges a slot by the stat it took during its scan, but the
+    cache directory is shared across processes (``serve``, ``recoverage``
+    CLI and the ops worker under one account), and a sibling process can
+    rewrite that slot -- ``Path.replace`` of a fresh temp over the same
+    deterministic slot name -- between the scan's stat and the unlink the
+    verdict calls for.  Unconditional unlink then deletes the fresh slot
+    the sibling just wrote: the next start re-parses, and a prune that
+    races a refresh on every write keeps the directory permanently colder
+    than the cap intends.  Re-statting and comparing the identity the
+    scan judged (inode, mtime, size) closes that window to the stat-to-
+    unlink gap, the same check-then-act the scan already accepts for a
+    concurrent prune's own unlink (``missing_ok``).  Returns whether the
+    unlink ran; a changed file is left for the next sweep, which re-judges
+    it on its new stat.  The temp and foreign arms pass the stat they
+    judged the same way, so a temp a sibling has only just finished
+    writing under its final name is never the file a stale verdict took.
+    """
+    try:
+        current = path.stat()
+    except OSError:
+        return False
+    if (current.st_ino, current.st_mtime_ns, current.st_size) != (ino, mtime_ns, size):
+        return False
+    _unlink_quiet(path, what)
+    return True
+
+
 def _fsync_dir(path: Path) -> None:
     """fsync a directory so a rename inside it survives a power loss."""
     if os.name == "nt":
@@ -446,7 +476,7 @@ def _prune(root: Path) -> None:
     # Temp reaping and foreign-slot dropping ride the same scan.
     stale_cutoff_ns = _STALE_TMP_SECONDS * 1_000_000_000
     slot_len = _SLOT_HEX_CHARS + len(_SLOT_SUFFIX)
-    kept: list[tuple[int, str, str]] = []
+    kept: list[tuple[int, str, str, int, int]] = []
     try:
         scan = os.scandir(root)
     except OSError as exc:
@@ -472,28 +502,56 @@ def _prune(root: Path) -> None:
                 continue
             if is_tmp:
                 if now_ns - st.st_mtime_ns > stale_cutoff_ns:
-                    _unlink_quiet(Path(entry.path), "stale temp")
+                    _unlink_if_unchanged(
+                        Path(entry.path),
+                        "stale temp",
+                        ino=st.st_ino,
+                        mtime_ns=st.st_mtime_ns,
+                        size=st.st_size,
+                    )
             elif len(name) != slot_len:
                 # Not a slot this build names (a legacy truncated name, or a
                 # planted file): no reader here will ever open it, and
                 # keeping it counts against the cap below while leaving the
                 # directory holding bytes nothing served.  Drop it in the
                 # same sweep so the directory converges on this shape.
-                _unlink_quiet(Path(entry.path), "foreign slot")
+                _unlink_if_unchanged(
+                    Path(entry.path),
+                    "foreign slot",
+                    ino=st.st_ino,
+                    mtime_ns=st.st_mtime_ns,
+                    size=st.st_size,
+                )
             else:
                 # Name as the tie-breaker: two slots written in one mtime tick
                 # order by the directory listing otherwise, and which slot a prune
                 # keeps is part of what a replay observes.  The heap order is
                 # (mtime_ns, name), strongest last, so its root is the weakest
-                # kept slot; a candidate must beat it to displace it.
-                candidate = (st.st_mtime_ns, name, entry.path)
+                # kept slot; a candidate must beat it to displace it.  The
+                # identity rides beside the heap key because the unlink below
+                # re-stats against it (see :func:`_unlink_if_unchanged`): a
+                # slot refreshed by a sibling process after this scan statted
+                # it old must survive this sweep's stale verdict.
+                candidate = (st.st_mtime_ns, name, entry.path, st.st_ino, st.st_size)
                 if len(kept) < _CACHE_MAX_SLOTS:
                     heapq.heappush(kept, candidate)
                 elif candidate[:2] > kept[0][:2]:
                     evicted = heapq.heapreplace(kept, candidate)
-                    _unlink_quiet(Path(evicted[2]), "stale slot")
+                    _unlink_if_unchanged(
+                        Path(evicted[2]),
+                        "stale slot",
+                        ino=evicted[3],
+                        mtime_ns=evicted[0],
+                        size=evicted[4],
+                    )
                 else:
-                    _unlink_quiet(Path(entry.path), "stale slot")
+                    _unlink_if_unchanged(
+                        Path(entry.path),
+                        "stale slot",
+                        ino=st.st_ino,
+                        mtime_ns=st.st_mtime_ns,
+                        size=st.st_size,
+                    )
 
 
 def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:

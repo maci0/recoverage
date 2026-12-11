@@ -9958,3 +9958,93 @@ class TestPausedGcGateReachesTheWork:
         finally:
             if was and not gc.isenabled():
                 gc.enable()
+
+
+class TestPruneDoesNotDeleteARefreshedSlot:
+    """A prune verdict taken from a scan stat must not delete a refreshed slot.
+
+    The parse cache directory is shared across processes (``serve``, the
+    CLI, the ops worker under one account). A sibling process can rewrite
+    a slot -- ``Path.replace`` of a fresh temp over the same deterministic
+    slot name -- between this process's prune scan stat and the unlink the
+    stale verdict calls for. Unconditional unlink deleted the fresh slot.
+    The unlink now re-stats against the identity the scan judged (inode,
+    mtime, size) and leaves a changed file for the next sweep.
+    """
+
+    def test_a_slot_refreshed_after_the_scan_survives_the_sweep(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import time
+
+        from recoverage import documents
+
+        root = tmp_path / "cache"
+        root.mkdir()
+        slot_a = root / ("a" * 64 + ".json")
+        slot_b = root / ("b" * 64 + ".json")
+        slot_a.write_text("{}")
+        slot_b.write_text("{}")
+        now = time.time()
+        os.utime(slot_a, (now - 100, now - 100))
+        os.utime(slot_b, (now, now))
+        monkeypatch.setattr(documents, "_CACHE_MAX_SLOTS", 1)
+
+        real_unlink = documents._unlink_if_unchanged
+
+        def refreshing_unlink(path, what, *, ino, mtime_ns, size):  # type: ignore[no-untyped-def]
+            if Path(path) == slot_a:
+                fresh = root / "refresh.tmp"
+                fresh.write_text('{"fresh":1,"pad":"xxxxxxxxxx"}')
+                fresh.replace(slot_a)
+            return real_unlink(path, what, ino=ino, mtime_ns=mtime_ns, size=size)
+
+        monkeypatch.setattr(documents, "_unlink_if_unchanged", refreshing_unlink)
+        documents._prune(root)
+
+        assert slot_a.exists(), "prune deleted the slot a sibling had just refreshed"
+        assert "fresh" in slot_a.read_text()
+        assert slot_b.exists()
+
+
+class TestMethodProbeTracksLateRoutes:
+    """The 405 probe must see routes registered after webapp imported.
+
+    The probe was a snapshot built once at import, so a route registered
+    later -- a WSGI host mounting on the shared app, a test fixture
+    route -- was invisible to it: ``_allowed_methods`` answered from a
+    stale table and a miss on the late route read as 404 where the real
+    router serves it. The probe now rebuilds when the route count moves,
+    swapping the whole router atomically.
+    """
+
+    def test_a_route_registered_after_import_joins_the_probe(self) -> None:
+
+        import recoverage.webapp as webapp
+        from recoverage.server import app
+
+        before = webapp._method_probe()
+        before_count = webapp._METHOD_PROBE_ROUTE_COUNT
+
+        @app.route("/late-probe-fixture", method="GET")
+        def _late():
+            return "ok"
+
+        try:
+            after = webapp._method_probe()
+            assert after is not before, "probe did not rebuild after a late registration"
+            assert len(app.routes) == webapp._METHOD_PROBE_ROUTE_COUNT
+            # The late route is in the rebuilt probe: its GET matches the
+            # fixture handler itself. (A POST matches the catch-all that
+            # _allowed_methods then interrogates for the verb list, so the
+            # 405 verdict is _allowed_methods' output, not the matcher's.)
+            target, _args = after.match(
+                {"REQUEST_METHOD": "GET", "PATH_INFO": "/late-probe-fixture"}
+            )
+            assert target is _late
+        finally:
+            app.routes.remove(app.routes[-1])
+            # Rebuild the probe back to the pre-fixture table so later
+            # tests in this process see the production route set.
+            webapp._method_probe()
+            assert before_count == webapp._METHOD_PROBE_ROUTE_COUNT
