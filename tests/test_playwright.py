@@ -3,7 +3,6 @@ import math
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -14,18 +13,22 @@ BASE_URL = os.environ.get("BASE_URL", "http://localhost:8787")
 
 
 def _skip_or_fail(message: str) -> None:
-    """Skip in a probe, fail in a verdict.
+    """Fail where this file is the verdict, skip where it is a probe.
 
-    Naming this file (`make test-browser`, `pytest tests/test_playwright.py`)
-    is the run whose exit code gates merges: a module-level skip there
-    reports exit 0 ("1 skipped") when the browser or the server it was
-    pointed at never ran, so a missing setup passes the gate that exists to
-    catch it. A whole-suite collection keeps the skip, which is what lets a
-    clean clone collect without the playwright extra.
+    `make test-browser` sets ``RECOVERAGE_REQUIRE_PLAYWRIGHT=1``: that target
+    syncs the playwright extra and installs chromium itself, so a missing
+    browser there is a broken gate and must fail, not skip green. A bare
+    collection (``pytest tests/``) keeps the skip, which is what lets a clean
+    clone collect without the extra or a server running.
+
+    Naming the file on the command line must NOT decide this: pytest's
+    ``addopts`` carries ``--ignore=tests/test_playwright.py``, and an ignored
+    but explicitly named file fails collection with an error instead of
+    collecting-or-skipping, so every direct ``pytest tests/test_playwright.py``
+    errored before a single test ran. The verdict is now the env var the
+    gate target sets, not argv spelling.
     """
-    if os.environ.get("RECOVERAGE_REQUIRE_PLAYWRIGHT") == "1" or any(
-        "test_playwright" in arg for arg in sys.argv[1:]
-    ):
+    if os.environ.get("RECOVERAGE_REQUIRE_PLAYWRIGHT") == "1":
         raise RuntimeError(message)
     pytest.skip(message, allow_module_level=True)
 

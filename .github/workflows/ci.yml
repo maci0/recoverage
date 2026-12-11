@@ -258,45 +258,11 @@ jobs:
       - name: Summarise suite time and skips
         if: always()
         shell: bash
-        run: |
-          if [ ! -f test-results/pytest.xml ]; then
-            echo "suite summary: no JUnit report" \
-              "(run cancelled or failed before tests wrote one)" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          python3 - <<'PYEOF' >> "$GITHUB_STEP_SUMMARY"
-          import xml.etree.ElementTree as ET
-          root = ET.parse("test-results/pytest.xml").getroot()
-          suites = [root] if root.tag == "testsuite" else list(root.iter("testsuite"))
-          total = sum(float(s.get("time", "0") or 0) for s in suites)
-          tests = failures = errors = skipped = 0
-          slowest = []
-          skip_reasons = {}
-          for suite in suites:
-              tests += int(suite.get("tests", "0") or 0)
-              failures += int(suite.get("failures", "0") or 0)
-              errors += int(suite.get("errors", "0") or 0)
-              skipped += int(suite.get("skipped", "0") or 0)
-              for case in suite.iter("testcase"):
-                  t = float(case.get("time", "0") or 0)
-                  slowest.append((t, f"{case.get('classname','')}.{case.get('name','')}"))
-                  for sk in case.iter("skipped"):
-                      reason = (sk.get("message") or "(no reason)").strip()
-                      skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
-          slowest.sort(reverse=True)
-          print("### Suite time and skips")
-          print(f"- wall (sum of test phases): {total:.1f}s")
-          print(f"- tests: {tests}  failures: {failures}  errors: {errors}  skipped: {skipped}")
-          print("- slowest tests:")
-          for t, name in slowest[:5]:
-              print(f"  - {t:.2f}s {name}")
-          if skip_reasons:
-              print("- skips by reason:")
-              for reason, n in sorted(skip_reasons.items(), key=lambda kv: (-kv[1], kv[0])):
-                  print(f"  - {n}x {reason}")
-          else:
-              print("- skips: none")
-          PYEOF
+        # The summarizer is tools/summarize_pytest_junit.py, the same one
+        # `make test` runs locally: two copies of the reduction (this heredoc
+        # and a local one) would drift apart and describe different halves
+        # of the gate. Stdlib-only, so a plain python3 needs no synced env.
+        run: python3 tools/summarize_pytest_junit.py --markdown >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

@@ -1269,6 +1269,16 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "CI keeps its per-test times but `make test` discards them, so a "
             "local run and a CI run report different halves of the gate"
         )
+        assert "tools/summarize_pytest_junit.py" in makefile, (
+            "`make test` writes its JUnit report but never summarises it, so a "
+            "local run keeps the times in a file nobody prints while CI's "
+            "step summary names the slow check and every skip"
+        )
+        assert "tools/summarize_pytest_junit.py" in test_job, (
+            "CI summarises its JUnit report with a second copy of the "
+            "reduction instead of tools/summarize_pytest_junit.py, so the "
+            "local and CI summaries can drift apart"
+        )
 
     def test_the_test_job_summarises_its_own_time(self) -> None:
         """The run page states the suite's time and skips without a download.
@@ -1293,6 +1303,12 @@ class TestSuiteReportsItsOwnTimeAndSkips:
         assert "GITHUB_STEP_SUMMARY" in test_job, (
             "the test job writes no step summary, so its times survive only "
             "inside a downloaded artifact"
+        )
+        tool = (_ROOT / "tools" / "summarize_pytest_junit.py").read_text(encoding="utf-8")
+        assert "def summarize(" in tool and "skipped" in tool, (
+            "tools/summarize_pytest_junit.py no longer summarises plans, "
+            "times, or skips, so CI and `make test` print a verdict without "
+            "the gate's own time or the reason a test ran nowhere"
         )
 
     def test_every_node_modules_cache_prints_its_verdict(self) -> None:

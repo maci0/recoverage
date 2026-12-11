@@ -323,7 +323,10 @@ web-dev: ensure-bun
 # the contributor's PATH, testing the tree against an unpinned global. The
 # module form runs the locked interpreter or fails loudly.
 test: ensure-rebrew
-	$(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml
+	$(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
+	status=$$?; \
+	$(UV_RUN) python tools/summarize_pytest_junit.py; \
+	exit $$status
 
 # -rs prints each skip's reason. tests/test_playwright.py skips at module
 # level when playwright, the pinned chromium or a live server at BASE_URL is
@@ -349,7 +352,7 @@ test-one: ensure-rebrew
 test-browser: ensure-rebrew
 	$(UV_SYNC) --locked --extra dev --extra playwright
 	PLAYWRIGHT_BROWSERS_PATH="$(CURDIR)/.playwright-browsers" $(UV_RUN) playwright install chromium
-	PLAYWRIGHT_BROWSERS_PATH="$(CURDIR)/.playwright-browsers" $(UV_RUN) python -m pytest tests/test_playwright.py -v -rs --tb=short
+	PLAYWRIGHT_BROWSERS_PATH="$(CURDIR)/.playwright-browsers" RECOVERAGE_REQUIRE_PLAYWRIGHT=1 $(UV_RUN) python -m pytest tests/test_playwright.py -v -rs --tb=short
 
 # A campaign over the same seeded harnesses `make test` already runs.  With no
 # SEED or ITERATIONS given, neither variable is exported, so the corpus is the
