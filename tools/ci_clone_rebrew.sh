@@ -42,8 +42,16 @@ HOOKS_EMPTY="$(mktemp -d)"
 # The clone lock directory, set once acquired below; empty until then, so the
 # trap removes it only for the process that holds it.
 LOCK_DIR=""
+# The steal mutex, set only while this process holds it (see the acquire loop
+# below); empty at every other time, so the trap removes it only for its
+# holder. A killed holder leaves it behind like the clone lock, and the
+# acquire loop steals a dead holder's mutex the same way.
+STEAL_LOCK_DIR=""
 cleanup() {
   rm -rf -- "$HOOKS_EMPTY"
+  if [ -n "${STEAL_LOCK_DIR}" ] && [ "$(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || true)" = "$$" ]; then
+    rm -rf -- "${STEAL_LOCK_DIR}"
+  fi
   if [ -n "${LOCK_DIR}" ] && [ "$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)" = "$$" ]; then
     rm -rf -- "${LOCK_DIR}"
   fi
@@ -80,7 +88,58 @@ git_safe=(
 dest_dir="$(dirname -- "${dest}")"
 mkdir -p -- "${dest_dir}"
 LOCK_DIR="${dest_dir}/.rebrew-clone-$(basename -- "${dest}").lock"
-while ! mkdir -- "${LOCK_DIR}" 2>/dev/null; do
+STEAL_LOCK_DIR="${LOCK_DIR}.steal"
+# Serialize the steal under a second mkdir mutex, held across the whole
+# read-pid / rename-aside / verify / remove-or-restore sequence AND across
+# every `mkdir LOCK_DIR` attempt. The rename-aside claim alone was not
+# enough: a waiter that read a dead pid, then lost the race to steal+reacquire,
+# renamed the LIVE replacement lock aside; during the window before it
+# renamed it back, LOCK_DIR was absent, so a third waiter mkdir'd it and
+# proceeded alongside the live holder -- two runs in the clone below, the
+# interleaving the lock exists to prevent. Restoring afterwards could not
+# undo the third waiter's entry, and `mv` back onto a recreated LOCK_DIR
+# silently nests the claimed directory inside the live lock instead of
+# restoring it. Under the steal mutex no other waiter can mkdir LOCK_DIR
+# while a claim is in flight, so the directory renamed aside is still the
+# one whose pid was read: the verify either confirms a dead holder (remove
+# the claim, then loop to mkdir) or finds LOCK_DIR already gone or holding
+# a live pid (nothing was moved that anyone else can observe; put a moved
+# claim back only while LOCK_DIR is still absent, and drop it if a holder
+# that never needed the mutex -- the trap release -- recreated it, which
+# the pid check in cleanup already prevents from being deleted by us).
+# The mutex itself is a directory whose holder's pid is written immediately
+# after mkdir; a waiter steals a mutex whose recorded pid is dead by the
+# same rename-aside claim, and a mutex with no pid yet is a live acquirer
+# mid-flight, never stolen. A killed mutex holder therefore cannot wedge
+# every later run. The trap release of LOCK_DIR does not take the mutex:
+# it removes the lock only while its pid file still names this process, and
+# a stealer holding the mutex re-reads the claimed pid before deleting, so
+# a release racing a steal removes only the still-owned directory.
+while :; do
+  # Take the steal mutex (stealing it from a dead holder the same way).
+  while ! mkdir -- "${STEAL_LOCK_DIR}" 2>/dev/null; do
+    steal_pid="$(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || true)"
+    if [ -n "${steal_pid}" ] && ! kill -0 "${steal_pid}" 2>/dev/null; then
+      steal_claim="${STEAL_LOCK_DIR}.dead.$$"
+      if mv -- "${STEAL_LOCK_DIR}" "${steal_claim}" 2>/dev/null; then
+        if [ "$(cat -- "${steal_claim}/pid" 2>/dev/null || true)" = "${steal_pid}" ]; then
+          rm -rf -- "${steal_claim}"
+        elif [ ! -e "${STEAL_LOCK_DIR}" ]; then
+          mv -- "${steal_claim}" "${STEAL_LOCK_DIR}" 2>/dev/null || rm -rf -- "${steal_claim}"
+        else
+          rm -rf -- "${steal_claim}"
+        fi
+      fi
+      continue
+    fi
+    sleep 1
+  done
+  printf '%s\n' "$$" >"${STEAL_LOCK_DIR}/pid"
+  if mkdir -- "${LOCK_DIR}" 2>/dev/null; then
+    printf '%s\n' "$$" >"${LOCK_DIR}/pid"
+    rm -rf -- "${STEAL_LOCK_DIR}"
+    break
+  fi
   lock_pid="$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)"
   if [ -n "${lock_pid}" ] && ! kill -0 "${lock_pid}" 2>/dev/null; then
     # Dead holder: claim its lock by renaming it aside, never by
@@ -91,20 +150,26 @@ while ! mkdir -- "${LOCK_DIR}" 2>/dev/null; do
     # A rename is atomic: exactly one waiter claims the directory, and it
     # re-checks the pid inside the claimed copy before deleting anything.
     # A mismatch means the directory was already replaced under us -- put
-    # it back where it was rather than deleting a live holder's lock.
+    # it back only while the lock path is still absent (a recreated path
+    # is a live holder's, and `mv` onto it would nest rather than restore);
+    # otherwise drop the claim, which deletes only the directory this
+    # waiter renamed aside, never the live holder's.
     dead_claim="${LOCK_DIR}.dead.$$"
     if mv -- "${LOCK_DIR}" "${dead_claim}" 2>/dev/null; then
       if [ "$(cat -- "${dead_claim}/pid" 2>/dev/null || true)" = "${lock_pid}" ]; then
         rm -rf -- "${dead_claim}"
-      else
+      elif [ ! -e "${LOCK_DIR}" ]; then
         mv -- "${dead_claim}" "${LOCK_DIR}" 2>/dev/null || rm -rf -- "${dead_claim}"
+      else
+        rm -rf -- "${dead_claim}"
       fi
     fi
+    rm -rf -- "${STEAL_LOCK_DIR}"
     continue
   fi
+  rm -rf -- "${STEAL_LOCK_DIR}"
   sleep 1
 done
-printf '%s\n' "$$" >"${LOCK_DIR}/pid"
 
 # A destination already holding the pinned commit is left as it is.  Every
 # installing CI job restores it from a cache keyed on this file, and re-running
