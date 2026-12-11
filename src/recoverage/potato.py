@@ -3393,13 +3393,17 @@ def _coverage_map(
     # rather than per cell: the grid asks the same question of each of the
     # ~2k cells, and _state_survives_filter is the per-cell form of it.
     lit_states = _lit_states(active_filters)
-    _state_words: dict[str, str] = {}
-    _state_word_clean: dict[str, bool] = {}
+    # One entry per distinct state: (verdict word, whether it needs escaping).
+    # Both are pure functions of the state string, fixed for the page.
+    _state_words: dict[str, tuple[str, bool]] = {}
     _fn_clean: dict[Any, bool] = {}
     # Hoisted out of the per-cell loop: COLORS.get's default is evaluated on
     # every call even when the state is present, so the unlisted-state colour
     # is one subscript per page instead of ~2k.
     _none_color = COLORS["none"]
+    # Fixed for the page: bool(search_query) inside the per-cell dim test
+    # was re-derived from the same string on every cell of the page.
+    _has_search = bool(search_query)
 
     pieces: list[_MapPiece] = []
     # orig_idx -> pieces position for each block's first fragment, filed as
@@ -3445,7 +3449,7 @@ def _coverage_map(
         # any() over no functions is False, so the empty list -- the common
         # cell -- takes no generator at all.
         dimmed = (lit_states is not None and state != "none" and state not in lit_states) or (
-            bool(search_query) and (not funcs or not any(fn in search_matched_fns for fn in funcs))
+            _has_search and (not funcs or not any(fn in search_matched_fns for fn in funcs))
         )
         bgcolor = BG_COLOR if dimmed else COLORS.get(state, _none_color)
         link = f"{link_prefix}&idx={orig_idx}{link_suffix}"
@@ -3455,11 +3459,15 @@ def _coverage_map(
         # handful of states over ~2k cells, so it is resolved once per distinct
         # state beside the cell it came from: the miss arm below is the old
         # expression verbatim (lower, then upper), so an unlisted
-        # state still spells upper-cased exactly as before.
-        st_word = _state_words.get(state)
-        if st_word is None:
-            st_word = _STATE_WORD.get(state.lower(), state.upper())
-            _state_words[state] = st_word
+        # state still spells upper-cased exactly as before. Its clean test
+        # is filed in the same entry, so the common cell pays one lookup
+        # for both instead of one per dictionary.
+        _st_entry = _state_words.get(state)
+        if _st_entry is None:
+            _word = _STATE_WORD.get(state.lower(), state.upper())
+            _st_entry = (_word, _esc_clean(_word))
+            _state_words[state] = _st_entry
+        st_word, word_clean = _st_entry
         # hex_addr(v, 1) for a non-negative v is f"0x{v:x}" verbatim (width 1
         # is a floor the magnitude already clears), so the common cell needs
         # no call; a negative address still takes hex_addr -- the one arm the
@@ -3485,10 +3493,7 @@ def _coverage_map(
         # a title whose word and name are both clean escapes to itself
         # exactly as the whole-title search answered.  Any special still
         # takes _esc on the whole title, so the spelling cannot drift.
-        word_clean = _state_word_clean.get(state)
-        if word_clean is None:
-            word_clean = _esc_clean(st_word)
-            _state_word_clean[state] = word_clean
+        # ``word_clean`` arrived with the word from the memo above.
         suffix = ""
         if funcs:
             _fn0 = funcs[0]
@@ -3771,15 +3776,18 @@ def _render_function_list(
         match_decimal = fold_can_match_decimal(needle)
         folded = folded_row_columns(coverage, coverage.functions)
         folded_vas = folded_va_columns(coverage, coverage.functions) if match_hex else None
-        rows = [
-            fn
-            for fn in rows
-            if folded_columns_match(folded[id(fn)], needle)
-            or (match_decimal and folded_decimal_match(folded[id(fn)], needle))
-            or _va_matches_folded(
-                folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+
+        def _row_matches(fn: Any) -> bool:
+            cols = folded[id(fn)]
+            return (
+                folded_columns_match(cols, needle)
+                or (match_decimal and folded_decimal_match(cols, needle))
+                or _va_matches_folded(
+                    folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+                )
             )
-        ]
+
+        rows = [fn for fn in rows if _row_matches(fn)]
     # The rendered list is capped (same bound as the search above) so a large
     # project's ?view=functions page doesn't build a multi-MB HTML document on
     # every request.  The secondary `va` key keeps the cap deterministic.  The

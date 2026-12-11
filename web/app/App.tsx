@@ -717,6 +717,14 @@ export function App() {
     [coverage.searchIndex],
   );
 
+  // Whether any section row carries a finite VA: the per-row guards in
+  // jumpToAddress and sectionOfAddress below test the same fixed rows
+  // on every call, so the existence question is answered once per
+  // sections object rather than re-asked per row per jump.
+  const hasFiniteVaSection = useMemo(
+    () => Object.values(coverage.sections).some((row) => Number.isFinite(row.va)),
+    [coverage.sections],
+  );
   const jumpToAddress = useCallback(
     (address: number) => {
       // Every section is a candidate: an asm operand, a parent-function link or
@@ -735,8 +743,14 @@ export function App() {
         // that can overflow a double, and a non-finite value on either side (an
         // address ``toVa`` refused, or a blanked wire value) holds no
         // section rather than every comparison reading false and the
-        // first row winning.
-        if (row.va === null || row.va === undefined || !Number.isFinite(row.va) || !Number.isFinite(address)) {
+        // first row winning. ``address`` is fixed for the whole walk, so its
+        // finite test is taken once before the loop (the rows' own answers are
+        // fixed for the same walk); a non-finite address holds no section.
+        if (!Number.isFinite(address) || !hasFiniteVaSection) {
+          flash(MSG.JUMP_NO_BLOCK(hex(address, 8)));
+          return;
+        }
+        if (row.va === null || row.va === undefined || !Number.isFinite(row.va)) {
           continue;
         }
         const offset = address - row.va;
@@ -774,7 +788,7 @@ export function App() {
       deferredJump.current = null;
       flash(MSG.JUMP_NO_BLOCK(hex(address, 8)));
     },
-    [coverage, flash],
+    [coverage, flash, hasFiniteVaSection],
   );
 
   // A deferred jump is a bare address, so it only means anything for the target
@@ -888,6 +902,12 @@ export function App() {
    * hidden, because a hit the map cannot select is still a hit. */
   const sectionOfAddress = useCallback(
     (va: number): string | null => {
+      // ``va`` is fixed for the whole walk (see jumpToAddress); a
+      // non-finite one is held by no section, and with no finite-VA row
+      // every row is skipped by its own guard, so both answer null here.
+      if (!Number.isFinite(va) || !hasFiniteVaSection) {
+        return null;
+      }
       for (const [name, row] of Object.entries(coverage.sections)) {
         // Same rule ``jumpToAddress`` holds: a VA-less (or NaN-VA) section
         // holds no address -- ``?? 0`` filed it at VA 0, so a hit at a small
@@ -895,7 +915,7 @@ export function App() {
         // it was skipped once ``base + size`` rounded in a double. The
         // offset test needs no sum that can overflow a double, and NaN on
         // either side claims nothing rather than falling through.
-        if (row.va === null || row.va === undefined || !Number.isFinite(row.va) || !Number.isFinite(va)) {
+        if (row.va === null || row.va === undefined || !Number.isFinite(row.va)) {
           continue;
         }
         const offset = va - row.va;
@@ -905,7 +925,7 @@ export function App() {
       }
       return null;
     },
-    [coverage.sections],
+    [coverage.sections, hasFiniteVaSection],
   );
 
   const searchResults = useMemo(
