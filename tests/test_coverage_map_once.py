@@ -406,7 +406,6 @@ def test_serve_launches_the_warmup_helper_thread_and_joins_it(
     against, so threaded and inline are the same job either way.
     """
     import sys
-    import time
 
     import recoverage.cli as cli
     import recoverage.ui as ui
@@ -414,14 +413,23 @@ def test_serve_launches_the_warmup_helper_thread_and_joins_it(
     builds: list[tuple[str, bool]] = []
     builds_lock = threading.Lock()
     main_ident = threading.get_ident()
+    # Event-gated, not timed: the builder parks until the releaser opens
+    # the gate once the warmup has started. A serve() that dropped its
+    # join returns while the builder is still parked, so the liveness
+    # assertion below sees the helper alive -- on any runner, however
+    # loaded. A sleep would grade the join on the wall clock: a slow
+    # runner lets a join-less serve pass once the sleep lapses
+    # mid-flight, and a fast one pays a second for nothing.
+    build_started = threading.Event()
+    build_release = threading.Event()
+    listener_recorded = threading.Event()
+    listener_returned: dict[str, bool] = {}
 
     def counting_build() -> bytes:
         with builds_lock:
             builds.append((threading.current_thread().name, threading.get_ident() != main_ident))
-        # Slow enough that a serve() which dropped its join returns while
-        # this job is still running, so the liveness assertion below can
-        # see it; with the join, serve() waits the second out.
-        time.sleep(1.0)
+        build_started.set()
+        build_release.wait(timeout=30)
         return b"<html>shell</html>"
 
     class _StubApp:
@@ -429,9 +437,25 @@ def test_serve_launches_the_warmup_helper_thread_and_joins_it(
         def run(**kwargs: Any) -> None:
             # Bind the class serve passed on a free port, close, stop:
             # the shape the lifecycle tests use, so no real listener.
+            # Record the gate state here: the listener returning while
+            # the build is still parked is the state a dropped join
+            # would leak past serve()'s return.
+            listener_returned["build_still_gated"] = build_started.is_set() and (
+                not build_release.is_set()
+            )
+            listener_recorded.set()
             server = kwargs["server_class"]((kwargs["host"], 0), kwargs["handler_class"])
             server.server_close()
             raise KeyboardInterrupt
+
+    def _release_after_listener() -> None:
+        # Anchor the release to the listener's recorded return, not to a
+        # timer started before invoke, so a stall before the fork cannot
+        # open the gate before the state was recorded (the sibling join
+        # test's rule): the stub records, serve()'s finally joins, and
+        # only the recorded observation opens the gate the join waits on.
+        listener_recorded.wait(timeout=30)
+        build_release.set()
 
     original_build = ui._build_index_payload
     original_payload = ui.CACHED_INDEX_PAYLOAD
@@ -444,9 +468,23 @@ def test_serve_launches_the_warmup_helper_thread_and_joins_it(
         monkeypatch.setattr(sys, "argv", ["recoverage", "serve", "--no-open"])
         ui.CACHED_INDEX_PAYLOAD = None
         ui.CACHED_INDEX_COMPRESSED = {}
-        with pytest.raises(SystemExit) as exc:
-            cli.main()
+        releaser = threading.Thread(
+            target=_release_after_listener, name="recoverage-build-releaser"
+        )
+        releaser.start()
+        try:
+            with pytest.raises(SystemExit) as exc:
+                cli.main()
+        finally:
+            listener_recorded.set()
+            build_release.set()
+            releaser.join(timeout=30)
+        assert not releaser.is_alive(), "the build releaser never finished"
         assert exc.value.code == 0
+        assert listener_returned.get("build_still_gated") is True, (
+            "the listener returned before the warmup build started or after "
+            "the gate opened; the join verdict would judge the wrong state"
+        )
         assert len(builds) == 1, f"serve ran the warmup job {len(builds)} times"
         name, off_main = builds[0]
         assert name == "recoverage-index-warmup", f"serve ran the job on {name!r}"
@@ -618,6 +656,7 @@ def test_serve_joins_the_warmup_before_it_returns(
         observed_recorded.set()
         release.set()
         releaser.join(timeout=30)
+    assert not releaser.is_alive(), "the gate releaser never finished"
     assert result.exit_code == 0, result.output
     assert observed.get("started") is True, "serve never started the warmup helper"
     assert observed.get("threads") == ["recoverage-index-warmup"], observed
@@ -647,6 +686,7 @@ def test_serve_joins_the_warmup_before_it_returns(
     finally:
         release.set()
         inline_thread.join(timeout=60)
+    assert not inline_thread.is_alive(), "the inline control never finished after release"
     assert inline_done.is_set(), "the inline control never finished after release"
     with calls_lock:
         assert len(calls) == 2, "the inline control did not run the job exactly once"
@@ -752,11 +792,17 @@ def _herd_counts(workers: int, per_worker: int) -> None:
     limit = 3
     barrier = threading.Barrier(workers)
     admitted: list[bool] = []
+    attempt_errors: list[BaseException] = []
     admitted_lock = threading.Lock()
 
     def attempt() -> None:
-        barrier.wait(timeout=30)
-        ok = connections.admit(limit)
+        try:
+            barrier.wait(timeout=30)
+            ok = connections.admit(limit)
+        except BaseException as exc:  # recorded here, refused as a short herd below
+            with admitted_lock:
+                attempt_errors.append(exc)
+            return
         with admitted_lock:
             admitted.append(ok)
 
@@ -766,6 +812,15 @@ def _herd_counts(workers: int, per_worker: int) -> None:
     for thread in threads:
         thread.join(timeout=60)
         assert not thread.is_alive(), "an admission worker never finished"
+    # Refuse a short herd whole: a worker that timed out at the barrier
+    # (or raised anywhere before admitting) appends no outcome, and the
+    # exact-count assertions below would grade the survivors -- admitted
+    # counts over fewer results than cases, judged as the herd's verdict.
+    assert not attempt_errors, attempt_errors
+    assert len(admitted) == workers, (
+        f"the admission herd recorded {len(admitted)} of {workers} outcomes; "
+        "refusing to judge a partial herd whole"
+    )
     assert admitted.count(True) == limit, admitted
     assert admitted.count(False) == workers - limit, admitted
     snap = connections.snapshot()
