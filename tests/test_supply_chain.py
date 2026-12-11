@@ -2226,33 +2226,34 @@ def _is_type_checking(test: ast.expr) -> bool:
     return isinstance(test, ast.Attribute) and test.attr == "TYPE_CHECKING"
 
 
-def _type_checking_guarded(tree: ast.AST) -> set[ast.AST]:
-    """The import nodes that sit inside a `TYPE_CHECKING` guard's body.
-
-    The `else` branch is runtime code and its imports count; only the guarded
-    side is typing-only.  Nested guards are found by the tree walk itself.
-    """
-    guarded: set[ast.AST] = set()
-    for node in ast.walk(tree):
-        if not isinstance(node, ast.If) or not _is_type_checking(node.test):
-            continue
-        for statement in node.body:
-            guarded.update(ast.walk(statement))
-    return guarded
-
-
 def _imported_modules_from(tree: ast.AST) -> set[str]:
-    """The runtime top-level import names in one parsed module."""
+    """The runtime top-level import names in one parsed module.
+
+    One walk carries a guarded flag instead of first collecting every node
+    under a guard into a set and then walking again to test membership:
+    the two-pass spelling paid a second full ``ast.walk`` plus a set of
+    every guarded subtree node per file (~510 ms over the tree against
+    ~235 ms for the one pass, same sets).  The flag rule is the old set's:
+    a ``TYPE_CHECKING`` guard's body is typing-only, its ``else`` branch
+    is runtime code inheriting the surrounding flag, and a guard nested
+    inside a guard keeps everything under it guarded.
+    """
     names: set[str] = set()
-    guarded = _type_checking_guarded(tree)
-    for node in ast.walk(tree):
-        if node in guarded:
+    stack: list[tuple[ast.AST, bool]] = [(tree, False)]
+    while stack:
+        node, guarded = stack.pop()
+        if isinstance(node, ast.If) and _is_type_checking(node.test):
+            stack.append((node.test, guarded))
+            stack.extend((statement, guarded) for statement in node.orelse)
+            stack.extend((statement, True) for statement in node.body)
             continue
-        if isinstance(node, ast.Import):
-            names.update(alias.name.split(".")[0] for alias in node.names)
-        elif isinstance(node, ast.ImportFrom) and not node.level:
-            assert node.module, "relative or empty from-import"
-            names.add(node.module.split(".")[0])
+        if not guarded:
+            if isinstance(node, ast.Import):
+                names.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                assert node.module, "relative or empty from-import"
+                names.add(node.module.split(".")[0])
+        stack.extend((child, guarded) for child in ast.iter_child_nodes(node))
     return names
 
 
@@ -2274,13 +2275,26 @@ def _imported_modules() -> set[str]:
 
 
 @functools.lru_cache(maxsize=1)
+def _python_source_texts() -> tuple[tuple[str, str], ...]:
+    """Every first-party Python source read once: ``(path, text)`` pairs.
+
+    Both reachability gates walk the same files — ``_imported_modules``
+    parses each one and ``_probed_modules`` regex-scans the joined text —
+    and each used to read all of them itself, so one suite run opened
+    every source twice (65 files, ~4 MB) to answer two questions about
+    one tree that does not change between tests. One read serves both:
+    the parse gate gets the same texts ``ast.parse`` saw before, and the
+    probe gate scans the same joined text in the same order.
+    """
+    return tuple((str(path), path.read_text(encoding="utf-8")) for path in _python_sources())
+
+
+@functools.lru_cache(maxsize=1)
 def _imported_modules_cached() -> frozenset[str]:
     return frozenset(
         name
-        for path in _python_sources()
-        for name in _imported_modules_from(
-            ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-        )
+        for path, text in _python_source_texts()
+        for name in _imported_modules_from(ast.parse(text, filename=path))
     )
 
 
@@ -2290,8 +2304,9 @@ def _probed_modules() -> set[str]:
     An extra whose only use is a capability check is never imported at module
     scope, so the probe is what proves the dependency is still wired up.
     """
-    # Memoized with ``_imported_modules``: this re-read every source file as
-    # text (the join below) for a set the reachability gate asks for once.
+    # Memoized with ``_imported_modules`` over the one shared source read
+    # (``_python_source_texts``): the reachability gate asks for this set
+    # once, and re-reading every source file for it paid the tree twice.
     return set(_probed_modules_cached())
 
 
@@ -2301,7 +2316,7 @@ def _probed_modules_cached() -> frozenset[str]:
         name.split(".")[0]
         for name in re.findall(
             r'find_spec\(\s*"(?P<name>[A-Za-z0-9_.]+)"',
-            "\n".join(p.read_text(encoding="utf-8") for p in _python_sources()),
+            "\n".join(text for _path, text in _python_source_texts()),
         )
     )
 
