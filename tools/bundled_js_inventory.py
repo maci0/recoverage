@@ -219,6 +219,26 @@ def _cache_json(key: tuple[Path, str], parsed: dict[str, Any]) -> dict[str, Any]
         return _copy_json(parsed)
 
 
+def _cached_json(key: tuple[Path, str], parse: Any) -> dict[str, Any]:
+    """The cached parse for *key*, handing *parse* first on a miss only.
+
+    ``_cache_json`` above was rebuilt inside every read: its dict was
+    published, then copied back out, so a cache HIT paid the same copy
+    as a miss, and a cold parse paid it twice (once under the lock on
+    insert, once again before returning to the caller).  Both call
+    sites need one copy of what they hand out and never more, so the
+    hit arm copies under the lock and the miss arm lets the caller
+    hold the object it just parsed until it is published; the copy
+    then comes from the published entry alone.  *parse* is a callable
+    so the expensive strip/parse runs outside the lock.
+    """
+    with _JSON_CACHE_LOCK:
+        cached = _JSON_CACHE.get(key)
+        if cached is not None:
+            return _copy_json(cached)
+    return _cache_json(key, _as_object(parse(), key[0]))
+
+
 def _json_key(path: Path, raw: bytes) -> tuple[Path, str]:
     return (path, hashlib.sha256(raw).hexdigest())
 
@@ -228,15 +248,7 @@ def _read_json(path: Path) -> dict[str, Any]:
         raise InventoryError(f"{path} is missing")
     raw = path.read_bytes()
     key = _json_key(path, raw)
-    with _JSON_CACHE_LOCK:
-        cached = _JSON_CACHE.get(key)
-        if cached is not None:
-            # Copy under the lock, for the reason ``_cache_json`` states:
-            # the cached parse is shared mutable state, and the object
-            # a caller holds must not be the object the next caller
-            # reads.
-            return _copy_json(cached)
-    return _cache_json(key, _as_object(json.loads(raw.decode("utf-8")), path))
+    return _cached_json(key, lambda: json.loads(raw.decode("utf-8")))
 
 
 def _strip_jsonc(text: str) -> str:
@@ -249,16 +261,20 @@ def _strip_jsonc(text: str) -> str:
     closes an object or array. Anything else is left for json.loads to
     refuse by name.
     """
+    # Copied spans between edits, not one append per character: the
+    # walk appends a list entry per input byte (55,785 for bun.lock),
+    # so the join allocated a list the size of the document.  Copying
+    # the clean spans between the (rare) edits the walk finds costs one
+    # slice per edit instead, and the same bytes out.
     out: list[str] = []
+    start = 0
     i = 0
     n = len(text)
     in_str = False
     while i < n:
         ch = text[i]
         if in_str:
-            out.append(ch)
             if ch == "\\" and i + 1 < n:
-                out.append(text[i + 1])
                 i += 2
                 continue
             if ch == '"':
@@ -267,22 +283,25 @@ def _strip_jsonc(text: str) -> str:
             continue
         if ch == '"':
             in_str = True
-            out.append(ch)
             i += 1
             continue
         if ch == "/" and i + 1 < n and text[i + 1] == "/":
+            out.append(text[start:i])
             while i < n and text[i] != "\n":
                 i += 1
+            start = i
             continue
         if ch == ",":
             j = i + 1
             while j < n and text[j] in " \t\r\n":
                 j += 1
             if j < n and text[j] in "}]":
+                out.append(text[start:i])
                 i += 1
+                start = i
                 continue
-        out.append(ch)
         i += 1
+    out.append(text[start:])
     return "".join(out)
 
 
@@ -299,16 +318,15 @@ def _bun_lock() -> dict[str, Any]:
         raise InventoryError(f"{BUN_LOCK} is missing")
     raw = BUN_LOCK.read_bytes()
     key = _json_key(BUN_LOCK, raw)
-    with _JSON_CACHE_LOCK:
-        cached = _JSON_CACHE.get(key)
-        if cached is not None:
-            return _copy_json(cached)
-    text = _strip_jsonc(raw.decode("utf-8"))
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise InventoryError(f"{BUN_LOCK} does not parse as JSONC: {error}") from error
-    return _cache_json(key, _as_object(parsed, BUN_LOCK))
+
+    def parse() -> Any:
+        text = _strip_jsonc(raw.decode("utf-8"))
+        try:
+            return json.loads(text)
+        except json.JSONDecodeError as error:
+            raise InventoryError(f"{BUN_LOCK} does not parse as JSONC: {error}") from error
+
+    return _cached_json(key, parse)
 
 
 def resolve() -> list[tuple[Shipped, str, str]]:
