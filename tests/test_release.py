@@ -560,6 +560,7 @@ class TestUpgradeGuideCoversEveryMajor:
         """
         guide = "## Before upgrading\n\n## [2.0.0]\n\n- one\n\n## [3.0.0]\n\n- two\n"
         monkeypatch.setattr(sys.modules[__name__], "_upgrade_guide", lambda: guide)
+        _upgrade_guide_sections.cache_clear()
         headings = set(_upgrade_guide_sections())
         # The prose heading names no release, so it is not one of these.
         assert headings == {"2.0.0", "3.0.0"}
@@ -581,6 +582,7 @@ class TestUpgradeGuideCoversEveryMajor:
         )
 
 
+@functools.cache
 def _upgrade_guide_sections() -> tuple[str, ...]:
     """The release headings the upgrade guide carries, in document order.
 
@@ -589,6 +591,11 @@ def _upgrade_guide_sections() -> tuple[str, ...]:
     section by version. The guide's own prose headings (`## Before
     upgrading`) are not bracketed and so are not one: matching them here would
     let a heading that names no release satisfy the gate.
+
+    Cached like `_upgrade_guide` itself: the gates above call it three
+    times, and each call re-scanned the 23 KB guide for the same 13
+    headings (~115 us measured). A test that monkeypatches `_upgrade_guide`
+    must clear this cache, or it reads the real guide's headings.
     """
     return tuple(_UPGRADE_HEADING_RE.findall(_upgrade_guide()))
 
