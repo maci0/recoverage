@@ -11,6 +11,7 @@ import copy
 import logging
 import re
 import threading
+from types import MappingProxyType
 from typing import Any, NamedTuple, cast, override
 lazy import base64
 lazy import importlib.util
@@ -2206,12 +2207,12 @@ def _load_grid_cells(
 #: that opens a panel on a cell with a parent (measured 16 ms against a ~4 ms
 #: render on a 40k-cell .text).  Built on first use, not with the grid: a
 #: page with no parent link never pays for it.
-_PARENT_INDEX: dict[_GridKey, dict[str, int]] = {}
+_PARENT_INDEX: dict[_GridKey, Mapping[str, int]] = {}
 _PARENT_INDEX_LOCK = threading.Lock()
 _PARENT_INDEX_MAX = 4
 
 
-def _parent_index(key: _GridKey | None, cells: list[dict[str, Any]]) -> dict[str, int]:
+def _parent_index(key: _GridKey | None, cells: list[dict[str, Any]]) -> Mapping[str, int]:
     """``function name -> first cell index`` for *cells*, memoized per grid key.
 
     FIRST occurrence, matching the linear walk this replaced: a name listed by
@@ -2223,6 +2224,11 @@ def _parent_index(key: _GridKey | None, cells: list[dict[str, Any]]) -> dict[str
             if cached is not None:
                 _touch(_PARENT_INDEX, key)
         if cached is not None:
+            # The filed object itself: a read-only MappingProxyType over
+            # the built dict. The memo is shared across request threads,
+            # so handing out a mutable dict would let one render's write
+            # race every concurrent reader and corrupt later ones; the
+            # proxy refuses the write. Values never change after filing.
             return cached
     index: dict[str, int] = {}
     for i, cell in enumerate(cells):
@@ -2245,10 +2251,12 @@ def _parent_index(key: _GridKey | None, cells: list[dict[str, Any]]) -> dict[str
         and _snapshot_db_mtime() != snap_key
     ):
         return index
+    filed: Mapping[str, int] = MappingProxyType(index)
     with _PARENT_INDEX_LOCK:
         _evict_oldest(_PARENT_INDEX, _PARENT_INDEX_MAX)
-        _PARENT_INDEX[key] = index
-    return index
+        _PARENT_INDEX[key] = filed
+    # Published: hand out the filed read-only view itself (see hit arm).
+    return filed
 
 
 # Per-section bucket stats for the map header (see _section_stats_cached).
@@ -2291,7 +2299,11 @@ def _section_stats_cached(
             _evict_oldest(_POTATO_STATS_CACHE, _POTATO_STATS_CACHE_MAX)
             _POTATO_STATS_CACHE[key] = stats
         return {name: dict(row) for name, row in stats.items()}
-    return stats
+    # Uncached arm (no snapshot token, or a rebuild moved it mid-build):
+    # nothing was filed, so the built dict has no other owner — but the
+    # caller still gets its own rows, matching the hit arm's contract that
+    # no returned row aliases shared state.
+    return {name: dict(row) for name, row in stats.items()}
 
 
 def _compute_section_stats(
@@ -4555,7 +4567,7 @@ def _parent_url(
     section: str,
     active_filters: set[str] | None,
     search_query: str,
-    index: dict[str, int] | None = None,
+    index: Mapping[str, int] | None = None,
 ) -> str:
     """Where the panel's Parent link goes: the parent's own block, selected.
 
