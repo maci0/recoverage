@@ -80,7 +80,10 @@ export PYTHONHASHSEED := $(PYTHON_HASH_SEED)
 # cache layout a different uv wrote differently, so the bytes it installs
 # are not the ones CI installed from the same lock. Same refusal shape as
 # ensure-bun. Override only to reproduce a known-good checkout:
-# `make setup UV_VERSION=<installed>`.
+# `make setup UV_VERSION=<installed>`. `build` carries the same gate, for
+# the same reason `ensure-bun` does: it ships the artifact, so a floating
+# uv there resolves the PEP 517 backend and writes the archives, and a
+# refusal only at `setup` leaves the one target that publishes unguarded.
 UV_VERSION ?= 0.13.10
 
 # The interpreter pin, read from the file that owns it rather than restated
@@ -224,10 +227,11 @@ setup: ensure-rebrew warn-uv-version
 # between that directory and the shipped members (the `assets/*` package-data
 # glob, the sdist file list, MANIFEST.in), so an asset that stops being packaged
 # passes every other gate here and is found by whoever installs the wheel.
-build: ensure-rebrew ensure-uv web-build
+build: ensure-rebrew ensure-uv warn-uv-version web-build
 	@$(SET_STRICT) \
 	umask 022; \
-	export SOURCE_DATE_EPOCH="$(SOURCE_DATE_EPOCH)" LC_ALL=C TZ=UTC; \
+	export SOURCE_DATE_EPOCH="$(SOURCE_DATE_EPOCH)" LC_ALL=C TZ=UTC UV_CACHE_DIR="$(CURDIR)/.uv-cache"; \
+	mkdir -p "$(CURDIR)/.uv-cache"; \
 	for f in $(BUNDLE_ASSETS); do \
 	  if [ ! -f "$(BUNDLE_DIR)/$$f" ]; then \
 	    echo "ERROR: $(BUNDLE_DIR)/$$f is missing from the asset directory."; \

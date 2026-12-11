@@ -1226,6 +1226,48 @@ class TestReproducibleBuild:
         )
         assert "exit 1" in recipe, "an unpinned uv warns and syncs anyway"
 
+    def test_the_build_recipe_refuses_an_unpinned_uv(self) -> None:
+        """`build` runs the pinned-uv gate, not just `setup`.
+
+        `warn-uv-version` refused a floating uv at `make setup`, but the
+        shipped artifact is written by `make build`, which reached `uv build`
+        and the trailing `uv run`s through `ensure-rebrew`/`ensure-uv` --
+        presence checks that accept any uv. A second uv resolves the PEP 517
+        backend in its own isolated environment and stamps the archives, so
+        the refusal at bootstrap left the one target that publishes
+        unguarded: the gate is a prerequisite of `build` itself, the same
+        shape `ensure-bun` already has there through `web-build`.
+        """
+        rule = re.search(r"^build:[^\n]*$", _MAKEFILE, re.MULTILINE)
+        assert rule, "the build target is gone"
+        assert "warn-uv-version" in rule.group(0), (
+            "make build does not refuse an unpinned uv; only `make setup` does, "
+            "so the artifact is written by whichever uv is on PATH"
+        )
+
+    def test_the_build_recipe_pins_its_uv_cache_to_the_tree(self) -> None:
+        """`uv build` reads the per-user cache unless the recipe pins it.
+
+        `web-build` already exports the tree-local `.uv-cache` (and
+        `make clean` removes it), but it is a prerequisite running in its
+        own shell: its exports do not reach the `build` recipe's own
+        `uv build` or the `uv run` steps after it, which read `$HOME`'s
+        cache -- a local file outside the tree, shared with every other
+        project, whose contents no lockfile describes. The recipe pins the
+        same directory `web-build` creates, so both shells read one cache
+        and `make clean` still removes the whole of it.
+        """
+        recipe = _MAKEFILE.split("\nbuild:", 1)[1].split("\n\n", 1)[0]
+        assert 'UV_CACHE_DIR="$(CURDIR)/.uv-cache"' in recipe, (
+            "the build recipe does not pin UV_CACHE_DIR, so `uv build` reads "
+            "the per-user cache under $HOME instead of the tree-local one "
+            "web-build pins"
+        )
+        assert 'mkdir -p "$(CURDIR)/.uv-cache"' in recipe, (
+            "the build recipe pins UV_CACHE_DIR but never creates it, so a "
+            "clean checkout fails where web-build's mkdir used to cover it"
+        )
+
     def test_the_bundle_recipe_pins_locale_and_timezone(self) -> None:
         """`web-build` is a prerequisite of `build`, so it runs in its own
         shell and the recipe's exports do not reach it. The two files it writes
