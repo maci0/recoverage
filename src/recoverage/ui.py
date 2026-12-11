@@ -93,7 +93,7 @@ def _index_etag(payload: bytes, encoding: str) -> str:
     return _safe_etag("index", encoding, hashlib.sha256(payload).hexdigest())
 
 
-def _build_index_payload() -> bytes:
+def _read_index_payload() -> bytes:
     """Read the SPA shell, inline its stylesheet and its bundle, return it.
 
     The bundle is a single IIFE built by Vite from `web/` (`make web-build`), so
@@ -160,9 +160,31 @@ def _build_index_payload() -> bytes:
         js = ""
     html = html.replace("<!-- INJECT_CSS -->", f"<style>{rcssmin.cssmin(css)}</style>")
     html = html.replace("<!-- INJECT_JS -->", f"<script>{js.strip()}</script>")
-    payload = html.encode("utf-8")
-    _check_payload_budget(payload)
-    return payload
+    return html.encode("utf-8")
+
+
+def _build_index_payload() -> bytes:
+    """The shell payload, judged against the payload budget.
+
+    The budget check compresses the payload in all three supported encodings
+    at static effort — brotli at quality 11 alone is ~250 ms on the shipped
+    shell — and warm-up then compressed it again to serve it.  Routing both
+    through :func:`_build_index_payload_with_bodies` runs that compression
+    once; this wrapper keeps the plain-bytes entry the other callers use.
+    """
+    return _build_index_payload_with_bodies(_read_index_payload())[0]
+
+
+def _build_index_payload_with_bodies(
+    payload: bytes,
+) -> tuple[bytes, dict[str, bytes]]:
+    """Judge *payload* against the budget, returning the bodies judged."""
+    bodies = compress_static_bodies(payload)
+    _check_payload_budget(payload, bodies)
+    return payload, bodies
+
+
+_real_build_index_payload = _build_index_payload
 
 
 #: The shell's own size budget.  It was 10 x 1460 bytes (RFC 6928's initial
@@ -179,7 +201,7 @@ _TCP_CWND_BUDGET = 90_000
 _log = logging.getLogger("recoverage")
 
 
-def _check_payload_budget(payload: bytes) -> None:
+def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None) -> None:
     """Warn if the inlined index payload exceeds the TCP cwnd budget.
 
     Measured on the body a modern browser actually receives: the server sends
@@ -201,8 +223,10 @@ def _check_payload_budget(payload: bytes) -> None:
     which fail on any over-budget encoding.
     """
     # The same bodies the shell is served from, at the same effort, so the
-    # measured figure is the one a client receives.
-    bodies = compress_static_bodies(payload)
+    # measured figure is the one a client receives.  A caller that already
+    # holds them passes them in rather than paying a second compression.
+    if bodies is None:
+        bodies = compress_static_bodies(payload)
     overs = [
         (name, len(bodies[name]) - _TCP_CWND_BUDGET)
         for name in SUPPORTED_ENCODINGS
@@ -241,7 +265,15 @@ def warm_index_cache() -> None:
                 1 << len(SUPPORTED_ENCODINGS)
             ):
                 return
-            payload = _build_index_payload()
+            # The payload build and its budget check compress the shell in
+            # every supported encoding; that single compression is also the
+            # one the variants below are selected from, so brotli at
+            # BROTLI_STATIC_QUALITY runs once per build rather than twice.
+            if _build_index_payload is _real_build_index_payload:
+                payload, bodies = _build_index_payload_with_bodies(_read_index_payload())
+            else:
+                payload = _build_index_payload()
+                bodies = compress_static_bodies(payload)
             # One key per non-empty subset of the supported encodings, plus "" for
             # the identity response, so a cold first hit from any client is a
             # lookup rather than three full compressions.
@@ -254,7 +286,6 @@ def warm_index_cache() -> None:
             # brotli at BROTLI_STATIC_QUALITY — the most expensive compression in
             # the package, and the one every warm-up used to run four times over —
             # runs once.
-            bodies = compress_static_bodies(payload)
             variants: dict[str, _Variant] = {}
             for key in keys:
                 body, encoding = select_static_variant(bodies, key, payload)
@@ -299,12 +330,24 @@ def handle_index() -> bytes:
         if CACHED_INDEX_PAYLOAD is not None and cached is not None:
             return _finalized_shell(cached)
         # Build the payload only on a true cold miss; otherwise compress the
-        # cached payload for this (previously unseen) key.
+        # cached payload for this (previously unseen) key.  The build's
+        # budget check already compressed it in every supported encoding, so
+        # the cold path selects this request's body from those same bodies
+        # instead of compressing a second time.
         payload_local = CACHED_INDEX_PAYLOAD
+        bodies_local: dict[str, bytes] | None = None
         if payload_local is None:
-            payload_local = _build_index_payload()
+            if _build_index_payload is _real_build_index_payload:
+                payload_local, bodies_local = _build_index_payload_with_bodies(
+                    _read_index_payload()
+                )
+            else:
+                payload_local = _build_index_payload()
             CACHED_INDEX_PAYLOAD = payload_local
-        body, encoding = compress_static_variants(payload_local, accept_encoding)
+        if bodies_local is not None:
+            body, encoding = select_static_variant(bodies_local, accept_encoding, payload_local)
+        else:
+            body, encoding = compress_static_variants(payload_local, accept_encoding)
         etag = _index_etag(payload_local, encoding)
         CACHED_INDEX_COMPRESSED.setdefault(key, _Variant(body, encoding, etag))
         variant = CACHED_INDEX_COMPRESSED[key]

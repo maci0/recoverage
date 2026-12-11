@@ -755,9 +755,15 @@ def _filtered_functions(
     memoized padded and bare hexadecimal VA columns when the term can match
     an address, as Potato Mode does.
     """
-    rows = list(functions)
-    if status_filter is not None:
-        rows = [fn for fn in rows if canonical_fn_status(fn) == status_filter]
+    # One pass when a status filter applies; the unfiltered arm still copies,
+    # because the caller paginates and sorts the result and must not reorder
+    # the snapshot's own array.  Copying first and then filtering copied the
+    # whole list twice for every keystroke.
+    rows: list[Function] = (
+        [fn for fn in functions if canonical_fn_status(fn) == status_filter]
+        if status_filter is not None
+        else list(functions)
+    )
     if search:
         needle = _server.fold_needle(search)
         # `str(va)` is built and folded per row, so a term holding a character
