@@ -1437,15 +1437,60 @@ class TestDisassemblyBandsAreOneThread:
     decode stayed correct.
 
     Each band decodes its own slice through the uncached body
-    (``_disassemble_slice``) on its own thread, against a one-thread
-    reference computed on the test thread over the same bytes.  The
-    destination is pre-filled with noise and every worker asserts it ran
-    on a distinct thread, so an unwritten or silently single-threaded
-    band shows instead of comparing the one-thread code with itself.
-    Odd sizes and fewer rows than bands are included: a 64-bit slice, a
-    32-bit slice, a short slice, and a one-byte slice (fewer bytes than
-    bands).
+    (``_disassemble_slice``) on its own thread, against a literal
+    one-thread oracle (below), not against a decode computed through
+    the same handle cache: a reference computed that way swaps together
+    with a misfiled width key and compares equal to the wrong bands.
+    The destination is pre-filled with noise and every worker asserts
+    it ran on a distinct thread, so an unwritten or silently
+    single-threaded band shows instead of comparing the one-thread
+    code with itself.  Odd sizes and fewer rows than bands are
+    included: a 64-bit slice, a 32-bit slice, a short slice at each
+    width, and a one-byte slice at each width (fewer bytes than bands).
+
+    The literals are the width guard: each is the text capstone renders
+    at the image's own width (`mov rbp, rsp` at 64 bits, `mov ebp, esp`
+    at 32), so a case that decoded the same at both widths -- or a
+    one-byte slice that decodes to nothing -- cannot pass here for the
+    wrong-width reason.  The one-byte cases pin the short-batch arm
+    (below bands) only; no one-byte x86 slice carries a
+    width-dependent instruction, so they are exempt from width
+    discrimination by construction and say so in their table row.
     """
+
+    # Width-sensitive payloads: the same bytes decode differently at
+    # 32 and 64 bits (`mov rbp, rsp` vs `dec eax; mov ebp, esp`, and
+    # `pop rbp` vs `pop ebp`), which is what makes a wrong-key handle
+    # visible.  `code64`'s REX prefix is the sharpest discriminator.
+    _CODE64 = bytes.fromhex("4889e55dc3") + b"\x90" * 11 + bytes.fromhex("55")
+    _CODE32 = bytes.fromhex("89e55dc3") + b"\x90" * 5
+    _TEXT64 = (
+        "0x00001000  mov      rbp, rsp\n"
+        "0x00001003  pop      rbp\n"
+        "0x00001004  ret      \n"
+        "0x00001005  nop      \n"
+        "0x00001006  nop      \n"
+        "0x00001007  nop      \n"
+        "0x00001008  nop      \n"
+        "0x00001009  nop      \n"
+        "0x0000100a  nop      \n"
+        "0x0000100b  nop      \n"
+        "0x0000100c  nop      \n"
+        "0x0000100d  nop      \n"
+        "0x0000100e  nop      \n"
+        "0x0000100f  nop      \n"
+        "0x00001010  push     rbp"
+    )
+    _TEXT32 = (
+        "0x00001000  mov      ebp, esp\n"
+        "0x00001002  pop      ebp\n"
+        "0x00001003  ret      \n"
+        "0x00001004  nop      \n"
+        "0x00001005  nop      \n"
+        "0x00001006  nop      \n"
+        "0x00001007  nop      \n"
+        "0x00001008  nop      "
+    )
 
     def test_banded_disassembly_equals_the_one_thread_decode(self) -> None:
         import recoverage.disasm as disasm
@@ -1455,18 +1500,44 @@ class TestDisassemblyBandsAreOneThread:
         disasm.clear_disassembly_cache()
         disasm.clear_width_cache()
 
-        code64 = bytes.fromhex("4889e55dc3") + b"\x90" * 11 + bytes.fromhex("55")
-        code32 = bytes.fromhex("89e55dc3") + b"\x90" * 5
-        cases: list[tuple[str, bytes, int, int]] = [
-            ("64-bit", _pe_image(0x8664, code64), 0x200, len(code64)),
-            ("32-bit", _pe_image(0x014C, code32), 0x200, len(code32)),
-            ("short-64", _pe_image(0x8664, code64), 0x200, 3),
-            ("one-byte", _pe_image(0x8664, code64), 0x200, 1),
+        # (label, machine, payload, size, literal oracle, width-sensitive?)
+        cases: list[tuple[str, int, bytes, int, str, bool]] = [
+            ("64-bit", 0x8664, self._CODE64, len(self._CODE64), self._TEXT64, True),
+            ("32-bit", 0x014C, self._CODE32, len(self._CODE32), self._TEXT32, True),
+            ("short-64", 0x8664, self._CODE64, 3, "0x00001000  mov      rbp, rsp", True),
+            (
+                "short-32",
+                0x014C,
+                self._CODE32,
+                3,
+                "0x00001000  mov      ebp, esp\n0x00001002  pop      ebp",
+                True,
+            ),
+            ("one-byte-64", 0x8664, self._CODE64, 1, "  (no instructions)", False),
+            ("one-byte-32", 0x014C, self._CODE32, 1, "  (no instructions)", False),
         ]
-        for label, data, offset, size in cases:
-            # One-thread reference: the same uncached body on this thread.
-            expected = disasm._disassemble_slice(0x1000, size, offset, data)
+        for label, machine, code, size, expected, width_sensitive in cases:
+            data = _pe_image(machine, code)
+            offset = 0x200
             assert expected, (label, "reference decoded nothing; test would compare empties")
+            # The one-thread decode itself must match the literal, or the
+            # oracle has drifted from what this capstone renders.
+            one_thread = disasm._disassemble_slice(0x1000, size, offset, data)
+            assert one_thread == expected, (label, one_thread)
+
+            if width_sensitive:
+                # The literal must not be what the other width renders,
+                # or this case cannot tell a misfiled handle from a
+                # correct one.  Checked against the other literal, so
+                # the guard itself is independent of the handle cache.
+                other = self._TEXT32 if machine == 0x8664 else self._TEXT64
+                assert expected != other, (
+                    label,
+                    (
+                        "literal oracle does not discriminate image width; "
+                        "a wrong-width handle would pass it vacuously"
+                    ),
+                )
 
             results: list[str | None] = ["<noise: unwritten band>"] * WORKERS
             band_threads: list[int | None] = [None] * WORKERS
@@ -1488,6 +1559,41 @@ class TestDisassemblyBandsAreOneThread:
                 "bands did not run on distinct threads; comparison is one-thread vs itself",
             )
             assert results == [expected] * WORKERS, (label, results)
+
+    def test_the_width_guard_fails_on_a_planted_wrong_width(self) -> None:
+        """The literal oracle is a real oracle, not a tautology.
+
+        Plant the fault the banded test guards against -- a band whose
+        slice is decoded at the other width -- and require the banded
+        comparison against the literal to fail.  The plant is the
+        32-bit rendering of the 64-bit payload, computed here through a
+        directly built handle, so it cannot be confused with the
+        correct text by construction; if the two agreed, the plant
+        itself would be vacuous and this test would fail on that arm
+        instead of passing silently.
+        """
+        import recoverage.disasm as disasm
+
+        if disasm.capstone_unavailable_reason() is not None:
+            pytest.skip(f"capstone unusable: {disasm.capstone_unavailable_reason()}")
+        disasm.clear_disassembly_cache()
+        disasm.clear_width_cache()
+        wrong = disasm._new_cs(32)
+        wrong_text = "\n".join(
+            f"{disasm.hex_addr(insn.address)}  {insn.mnemonic:8s} {insn.op_str}"
+            for insn in wrong.disasm(self._CODE64, 0x1000)
+        )
+        assert wrong_text != self._TEXT64, "plant is vacuous; widths do not discriminate here"
+        band_results: list[str | None] = ["<noise: unwritten band>"] * WORKERS
+
+        def band(index: int) -> None:
+            band_results[index] = wrong_text
+
+        _in_parallel(band)
+        assert band_results != [self._TEXT64] * WORKERS, (
+            "a wrong-width band compared equal to the one-thread literal; "
+            "the banded test cannot catch a misfiled width key"
+        )
 
 
 class TestRefusalWriteIsBounded:
