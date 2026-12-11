@@ -121,6 +121,19 @@ def _graph() -> dict[str, set[str]]:
     return {module_id: _in_app_imports(src) for module_id, src in _sources().items()}
 
 
+#: The graph is built once per process rather than once per parametrized
+#: case: each case used to re-read and re-parse every ``web/app`` file, so
+#: the suite read the tree ~30 times for one import-direction check.
+_GRAPH: dict[str, set[str]] | None = None
+
+
+def _shared_graph() -> dict[str, set[str]]:
+    global _GRAPH
+    if _GRAPH is None:
+        _GRAPH = _graph()
+    return _GRAPH
+
+
 def test_every_module_declares_its_level() -> None:
     """A module under no named directory is one the table does not cover."""
     unplaced = sorted(
@@ -131,7 +144,7 @@ def test_every_module_declares_its_level() -> None:
 
 @pytest.mark.parametrize("importer", sorted(_sources()))
 def test_imports_point_one_way(importer: str) -> None:
-    for dependency in sorted(_graph()[importer]):
+    for dependency in sorted(_shared_graph()[importer]):
         assert _level(importer) >= _level(dependency), (
             f"web/app/{importer} (level {_level(importer)}) imports "
             f"web/app/{dependency} (level {_level(dependency)}), which points "
@@ -140,5 +153,5 @@ def test_imports_point_one_way(importer: str) -> None:
 
 
 def test_no_import_cycles() -> None:
-    cycles = _find_cycles(_graph())
+    cycles = _find_cycles(_shared_graph())
     assert not cycles, f"import cycles: {cycles}"
