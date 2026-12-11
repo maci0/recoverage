@@ -246,8 +246,9 @@ jobs:
       # `error`: a run cancelled or failed in setup may never write the file,
       # and that run has already failed for its own reason.
       # The step summary below is the gate's own time, kept where a reader
-      # of the run can see it without downloading the artifact: total wall
-      # time, the slowest single tests, and every skip by reason.
+      # of the run can see it without downloading the artifact: the sum of
+      # test phases (not the step's wall time, which also holds sync and
+      # collection), the slowest single tests, and every skip by reason.
       # `--durations=25` in the log names only the slowest 25 and scrolls
       # away on failure; this names the floor test (the longest single
       # case, which bounds any future parallel split) and the skip count

@@ -29,6 +29,7 @@ is described to nobody but this project.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -162,33 +163,40 @@ def _as_object(loaded: Any, path: Path) -> dict[str, Any]:
     return loaded
 
 
-#: Parsed JSONC/JSON keyed on ``(path, mtime_ns, size)``: ``resolve()`` re-reads
+#: Parsed JSONC/JSON keyed on ``(path, sha256(bytes))``: ``resolve()`` re-reads
 #: both files on every call and the test suite calls it per case, so the 56 KiB
 #: lockfile's two regex strips plus ``json.loads`` ran once per case where one
-#: parse serves them all. Keyed on the stat rather than the path alone, so a
-#: rewrite (or a monkeypatched tmp path) can never serve the previous parse:
-#: a same-size rewrite within one mtime tick is the one blind spot, the same
-#: token the server's memos key on. One entry per path (a stale stat for the
-#: same path is evicted on insert): the inventory reads exactly two files.
-_JSON_CACHE: dict[tuple[Path, int, int], dict[str, Any]] = {}
+#: parse serves them all. Keyed on content, not on the stat alone: a same-size
+#: rewrite within one mtime tick (a restored tree, ``touch -r``, or a test that
+#: pins mtimes) keeps ``(mtime_ns, size)`` identical while the bytes differ, and
+#: a stat-keyed memo then serves the previous parse — an SBOM naming a version
+#: bun.lock no longer pins, passing the gate on the old bytes. Hashing the bytes
+#: is one pass over 56 KiB beside the regex strips it saves repeating.
+#: One entry per path (a stale digest for the same path is evicted on insert):
+#: the inventory reads exactly two files.
+_JSON_CACHE: dict[tuple[Path, str], dict[str, Any]] = {}
 
 
-def _cache_json(key: tuple[Path, int, int], parsed: dict[str, Any]) -> dict[str, Any]:
+def _cache_json(key: tuple[Path, str], parsed: dict[str, Any]) -> dict[str, Any]:
     for stale in [cached for cached in _JSON_CACHE if cached[0] == key[0]]:
         del _JSON_CACHE[stale]
     _JSON_CACHE[key] = parsed
     return parsed
 
 
+def _json_key(path: Path, raw: bytes) -> tuple[Path, str]:
+    return (path, hashlib.sha256(raw).hexdigest())
+
+
 def _read_json(path: Path) -> dict[str, Any]:
     if not path.is_file():
         raise InventoryError(f"{path} is missing")
-    stat = path.stat()
-    key = (path, stat.st_mtime_ns, stat.st_size)
+    raw = path.read_bytes()
+    key = _json_key(path, raw)
     cached = _JSON_CACHE.get(key)
     if cached is not None:
         return cached
-    return _cache_json(key, _as_object(json.loads(path.read_text(encoding="utf-8")), path))
+    return _cache_json(key, _as_object(json.loads(raw.decode("utf-8")), path))
 
 
 def _bun_lock() -> dict[str, Any]:
@@ -198,12 +206,12 @@ def _bun_lock() -> dict[str, Any]:
     json.loads, and the failure would read as a corrupt lock rather than as
     the parser. Strip both, which is all the file ever carries.
     """
-    stat = BUN_LOCK.stat()
-    key = (BUN_LOCK, stat.st_mtime_ns, stat.st_size)
+    raw = BUN_LOCK.read_bytes()
+    key = _json_key(BUN_LOCK, raw)
     cached = _JSON_CACHE.get(key)
     if cached is not None:
         return cached
-    text = BUN_LOCK.read_text(encoding="utf-8")
+    text = raw.decode("utf-8")
     text = _COMMENT_LINE.sub("", text)
     text = _TRAILING_COMMA.sub(r"\1", text)
     return _cache_json(key, _as_object(json.loads(text), BUN_LOCK))
