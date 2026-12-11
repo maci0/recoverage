@@ -3496,7 +3496,12 @@ class TestGetDisassemblyNoNegativeCache:
 
             @disasm.functools.lru_cache(maxsize=16)
             def racing_impl(
-                va: int, size: int, file_offset: int, target: str, stamp: object
+                va: int,
+                size: int,
+                file_offset: int,
+                target: str,
+                stamp: object,
+                target_data: bytes | None = None,
             ) -> str:
                 if not fired:
                     fired.append(True)
@@ -3504,7 +3509,7 @@ class TestGetDisassemblyNoNegativeCache:
                     # reads: a completed primed-key call inside this miss's
                     # window.  (Calling the replaced-out impl would move a
                     # different counter pair and prove nothing.)
-                    racing_impl(0x5000, 1, 0, key, stamp)
+                    racing_impl(0x5000, 1, 0, key, stamp, target_data)
                     return f"disasm:{va:#x}"
                 return f"disasm:{va:#x}"
 
@@ -3513,7 +3518,7 @@ class TestGetDisassemblyNoNegativeCache:
             racing_impl.cache_clear()
             fired.clear()
             prime_stamp = srv.binary_stamp(key)
-            racing_impl(0x5000, 1, 0, key, prime_stamp)
+            racing_impl(0x5000, 1, 0, key, prime_stamp, dll.read_bytes())
             fired.clear()
             monkeypatch.setattr(disasm, "_disassemble_loaded", racing_impl)
             assert disasm.get_disassembly(0x6000, 1, 0, key) != ""
