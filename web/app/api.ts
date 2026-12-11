@@ -344,6 +344,20 @@ function describeRefusal(res: Response, payload: ErrorEnvelope): string {
   return id === null ? reason : `${reason} [request ${id}]`;
 }
 
+/** Wire spelling of a numeric VA/address: `0x` kept (bare digits re-parse
+ * decimal-first server-side), negatives as `-0x` magnitude (hex() masks
+ * negatives at the width, collapsing -4096 to "0"). */
+function vaWireText(va: string | number): string {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the parameter is exactly "hex string | number" from the document; decode here so no call site re-spells it
+  if (typeof va === "string") {
+    return va;
+  }
+  if (va < 0) {
+    return `-${hex(-va, 1)}`;
+  }
+  return hex(va, 1);
+}
+
 export async function fetchFunction(
   target: string,
   va: string | number,
@@ -358,9 +372,14 @@ export async function fetchFunction(
   // `parse_va_candidates` refuses outright), and past 1e21
   // `String(1e21)` is "1e+21", not a digit string at all. `hex(va, 1)`
   // names the double the page holds in the server's other accepted VA
-  // form; a string VA is already spelled for the wire.
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the VA parameter is exactly "hex string | number" from the document; decode here so no call site re-spells it
-  const vaText = typeof va === "string" ? va : hex(va, 1).slice(2);
+  // form; a string VA is already spelled for the wire. The `0x` is kept,
+  // not sliced off: `parse_va_candidates` reads a bare all-digit string
+  // DECIMAL first (`"1000"` from 4096 also names VA 1000, tried first),
+  // and `hex` spells a negative at its width, so a sliced `-4096` was
+  // `"0"` and `-1` was `"f"` (VA 15) -- neither names the stored negative
+  // VA the server keeps as a candidate. `-0x…` is the signed form
+  // that parser accepts (`int("-0x1000", 16)`).
+  const vaText = vaWireText(va);
   const res = await fetch(
     `/api/targets/${encodeUrlValue(target)}/functions/${encodeUrlValue(vaText)}`,
     { ...init(signal), priority: "high" },
@@ -403,8 +422,7 @@ export async function fetchAsm(
   if (!Number.isSafeInteger(size) || size <= 0) {
     return MSG.ASM_PLACEHOLDER;
   }
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the address parameter is exactly "hex string | number" from the document; decode here so no call site re-spells it
-  const addressText = typeof address === "string" ? address : hex(address, 1).slice(2);
+  const addressText = vaWireText(address);
   const query = `?va=${encodeUrlValue(addressText)}&size=${size}&section=${encodeUrlValue(section)}`;
   // `priority: "high"`: like `fetchFunction` above, this fires on selection
   // and the assembly pane is waiting on nothing else.
