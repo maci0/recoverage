@@ -396,14 +396,25 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return obj
 
 
+_REQUEST_FIELDS: dict[type[Any], tuple[dict[str, Any], dict[str, Any]]] = {}
+
+
 def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
     """Build *cls* from a decoded JSON object, refusing unknown and missing fields."""
     if type(raw) is not dict:
         raise _invalid(f"{where} must be a JSON object")
-    hints = typing.get_type_hints(cls)
-    if not is_dataclass(cls):
-        raise TypeError("request model must be a dataclass")
-    known = {spec.name: spec for spec in fields(cls)}
+    # ``get_type_hints`` resolves the whole annotation graph on every call;
+    # the request models are fixed classes, so cache the resolved schema.
+    schema = _REQUEST_FIELDS.get(cls)
+    if schema is None:
+        if not is_dataclass(cls):
+            raise TypeError("request model must be a dataclass")
+        schema = (
+            typing.get_type_hints(cls),
+            {spec.name: spec for spec in fields(cls)},
+        )
+        _REQUEST_FIELDS[cls] = schema
+    hints, known = schema
     unknown = sorted(set(typing.cast("dict[str, Any]", raw)) - set(known))
     if unknown:
         raise _invalid(f"{where} has unknown fields: {', '.join(unknown)}")
@@ -500,13 +511,10 @@ def _trusted_snapshot(root: Path, target: str, trusted: Any) -> Any:
         raise SourceRefusedError(relative_text(str(exc), root)) from None
 
 
-def _verified_section_bytes(section: Any, trusted: Any) -> int:
-    """Count exact cells only inside authenticated function extents."""
-    if section.va is None:
-        return 0
+def _verified_ranges(trusted: Any) -> list[tuple[int, int]]:
+    """Merged, sorted EXACT extents of *trusted*, built once per stats call."""
     from rebrew.metadata.functions import canonical_status
 
-    ranges: list[list[int]] = []
     # ``TrustedVerification`` is an untyped rebrew dataclass — ``va``/``size`` arrive
     # verbatim off the JSON wire and nothing re-validates them after
     # ``validate_coverage_execution`` (which authenticates the envelope's own
@@ -519,7 +527,7 @@ def _verified_section_bytes(section: Any, trusted: Any) -> int:
     # ``exact`` (or padded) counts exactly as the binding that admitted it
     # does; a raw ``== "EXACT"`` skipped it and the section read 0 verified
     # bytes under a gate the binding had passed.
-    exact_records: list[Any] = []
+    extents: list[tuple[int, int]] = []
     for record in trusted.records:
         if type(record.status) is not str or canonical_status(record.status) != "EXACT":
             continue
@@ -529,21 +537,38 @@ def _verified_section_bytes(section: Any, trusted: Any) -> int:
         # raise a bare ``TypeError`` instead of the documented refusal.
         if type(va) is not int or type(size) is not int:
             raise _invalid(f"verification record for {record.source!r} names a non-integer extent")
-        exact_records.append(record)
-    for record in sorted(exact_records, key=lambda item: item.va):
-        start, end = record.va, record.va + record.size
+        extents.append((va, va + size))
+    extents.sort()
+    ranges: list[list[int]] = []
+    for start, end in extents:
         if ranges and start <= ranges[-1][1]:
             ranges[-1][1] = max(ranges[-1][1], end)
         else:
             ranges.append([start, end])
+    return [(start, end) for start, end in ranges]
+
+
+def _verified_section_bytes(
+    section: Any, trusted: Any, ranges: list[tuple[int, int]] | None = None
+) -> int:
+    """Count exact cells only inside authenticated function extents."""
+    if section.va is None:
+        return 0
+    if ranges is None:
+        ranges = _verified_ranges(trusted)
     covered: list[list[int]] = []
+    # Cells walk in ``start`` order, so ``lo`` never decreases: one cursor
+    # over the merged ranges serves every cell instead of rescanning from
+    # range zero per cell.
+    cursor = 0
     for cell in sorted(section.cells, key=lambda item: item.start):
         if cell.state != "exact":
             continue
         lo, hi = section.va + cell.start, section.va + cell.end
         if hi <= lo:
             continue
-        cursor = 0
+        while cursor > 0 and ranges[cursor - 1][1] > lo:
+            cursor -= 1
         while cursor < len(ranges) and ranges[cursor][1] <= lo:
             cursor += 1
         while cursor < len(ranges) and ranges[cursor][0] < hi:
@@ -564,8 +589,10 @@ def _snapshot_stats(snap: Any, trusted: Any = None) -> dict[str, Any]:
     stats = _section_stats(snap)
     if trusted is not None:
         stats["coverage_metric"] = "identified"
+        # One merged-range build for every section, not one per section.
+        ranges = _verified_ranges(trusted)
         for name, sec in stats["sections"].items():
-            verified = _verified_section_bytes(snap.sections[name], trusted)
+            verified = _verified_section_bytes(snap.sections[name], trusted, ranges)
             sec["verified_bytes"] = verified
             sec["verified_pct"] = coverage_pct(verified, sec["total_bytes"])
     return stats

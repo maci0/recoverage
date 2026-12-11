@@ -56,6 +56,34 @@ _IMPORT = re.compile(
 _ALIAS = "@/"
 
 
+def _find_cycles(graph: dict[str, set[str]]) -> list[tuple[str, ...]]:
+    # Colour DFS: each node is entered once, so a cyclic graph reports in
+    # O(V+E) instead of enumerating every simple path (exponential on a
+    # diamond-heavy graph). Kept local so this module has no cross-test
+    # import to drift from the Python graph test's copy.
+    white, grey, black = 0, 1, 2
+    colour = dict.fromkeys(graph, white)
+    cycles: list[tuple[str, ...]] = []
+
+    def visit(node: str, path: list[str]) -> None:
+        colour[node] = grey
+        path.append(node)
+        for nxt in sorted(graph[node]):
+            if nxt not in colour:
+                continue
+            if colour[nxt] == grey:
+                cycles.append((*path[path.index(nxt) :], nxt))
+            elif colour[nxt] == white:
+                visit(nxt, path)
+        path.pop()
+        colour[node] = black
+
+    for start in sorted(graph):
+        if colour[start] == white:
+            visit(start, [])
+    return cycles
+
+
 def _module_id(path: Path) -> str:
     """The module's key: its path under ``web/app``, extension dropped."""
     return path.relative_to(_APP).with_suffix("").as_posix()
@@ -112,9 +140,5 @@ def test_imports_point_one_way(importer: str) -> None:
 
 
 def test_no_import_cycles() -> None:
-    # The cycle walk is the same one test_import_graph runs over the Python
-    # package; imported rather than re-spelled here so the two cannot drift.
-    from tests.test_import_graph import _find_cycles
-
     cycles = _find_cycles(_graph())
     assert not cycles, f"import cycles: {cycles}"

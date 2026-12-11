@@ -108,6 +108,15 @@ const PERCENT_SLACK = 1e-9;
  * glyph, which on an `ar-EG` reader is the same shape as a real figure. The
  * write is the zero the other surfaces fall back on for an absent figure,
  * so the column stays numeric. */
+// One formatter per option set, reused across calls: constructing an
+// `Intl.NumberFormat` resolves the reader's locale each time, so a fresh
+// one per call costs far more than the formatting it then does. The locale
+// is still the reader's (the omitted default), and grouping stays on.
+const PERCENT1_FORMAT = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: PERCENT_DECIMALS,
+  maximumFractionDigits: PERCENT_DECIMALS,
+});
+
 export function percent1(percentage: number): string {
   if (!Number.isFinite(percentage)) {
     return (0).toLocaleString(undefined, {
@@ -116,10 +125,7 @@ export function percent1(percentage: number): string {
     });
   }
   const floored = Math.floor(percentage * PERCENT_SCALE + PERCENT_SLACK) / PERCENT_SCALE;
-  return floored.toLocaleString(undefined, {
-    minimumFractionDigits: PERCENT_DECIMALS,
-    maximumFractionDigits: PERCENT_DECIMALS,
-  });
+  return PERCENT1_FORMAT.format(floored);
 }
 
 /** A percentage carrying its own sign, as one directional run.
@@ -138,6 +144,12 @@ export function percent1(percentage: number): string {
  * cannot cover: it applies to a value standing alone, and every percentage
  * the dashboard prints is interpolated into words the page owns ("NN.N%
  * covered", "similarity NN.N%"). */
+const PERCENT_LABEL_FORMAT = new Intl.NumberFormat(undefined, {
+  style: "percent",
+  minimumFractionDigits: PERCENT_DECIMALS,
+  maximumFractionDigits: PERCENT_DECIMALS,
+});
+
 export function percentLabel(percentage: number): string {
   if (!Number.isFinite(percentage)) {
     // Same fallback as percent1: the zero it writes, with the sign the
@@ -151,13 +163,7 @@ export function percentLabel(percentage: number): string {
     );
   }
   const floored = Math.floor(percentage * PERCENT_SCALE + PERCENT_SLACK) / PERCENT_SCALE;
-  return isolate(
-    (floored / 100).toLocaleString(undefined, {
-      style: "percent",
-      minimumFractionDigits: PERCENT_DECIMALS,
-      maximumFractionDigits: PERCENT_DECIMALS,
-    }),
-  );
+  return isolate(PERCENT_LABEL_FORMAT.format(floored / 100));
 }
 
 /** A count, grouped the way the reader's locale groups digits.
@@ -166,11 +172,13 @@ export function percentLabel(percentage: number): string {
  * `Infinity` is the locale's infinity glyph, beside a sibling's real count.
  * The write is the zero the other fallbacks use for an absent count, so the
  * figure stays numeric. */
+const COUNT_FORMAT = new Intl.NumberFormat(undefined, { useGrouping: true });
+
 export function count(amount: number): string {
   if (!Number.isFinite(amount)) {
-    return (0).toLocaleString();
+    return COUNT_FORMAT.format(0);
   }
-  return amount.toLocaleString();
+  return COUNT_FORMAT.format(amount);
 }
 
 /** A raw float reading, written the way the reader's locale writes a decimal.
