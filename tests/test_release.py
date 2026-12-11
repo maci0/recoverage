@@ -110,8 +110,15 @@ def _release_sections() -> tuple[tuple[str, str], ...]:
 
 
 def _version_key(value: str) -> tuple[int, ...]:
-    """Comparable form of a release segment, so 2.10.0 sorts above 2.9.0."""
-    return tuple(int(part) for part in re.findall(r"\d+", value)) or (0,)
+    """Comparable form of a release segment, so 2.10.0 sorts above 2.9.0.
+
+    Padded to three components: tuple comparison ranks (15, 0) below
+    (15, 0, 0) though the floors are equal, so a changelog claiming
+    ``pkg>=15.0.0`` against a manifest floor of ``>=15.0`` failed a release
+    that met its own notes.
+    """
+    parts = tuple(int(part) for part in re.findall(r"\d+", value)) or (0,)
+    return parts + (0, 0, 0)[: max(0, 3 - len(parts))]
 
 
 def _major(value: str) -> int:
@@ -328,9 +335,14 @@ class TestDeclaredFloorsAreRecorded:
         to be met or beaten by what pyproject actually requires.
         """
         deps = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]["dependencies"]
+        # A prefix match, not fullmatch: every registry dep carries an upper
+        # bound ("bottle>=0.13,<1"), which fullmatch excluded wholesale, so a
+        # claimed floor for one compared against () and failed a manifest
+        # that met it.  Only the ``>=`` floor is read; the bound after ","
+        # is not part of the claim.
         declared = {
             m[1]: _version_key(m[2])
-            for m in (re.fullmatch(r"([\w.-]+)>=([\w.]+)", d) for d in deps)
+            for m in (re.match(r"([\w.-]+)>=([\w.]+)", d) for d in deps)
             if m is not None
         }
         # Direct GitHub release tag archives declare an exact version instead of a registry floor.

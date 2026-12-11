@@ -2073,6 +2073,18 @@ def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int] | None:
 
 
 _MAX_DLL_SIZE = 512 * 1024 * 1024  # 512 MiB — reject unreasonably large binaries
+#: One mebibyte, the unit the DLL-refusal log line sizes files in.  Named so
+#: the ceiling in that line is one division rather than a second spelling of
+#: the shift: ``file_size >> 20`` floors, so a 512 MiB-plus-one-byte file
+#: logged as "512 MiB exceeds 512 MiB limit".
+_DLL_MIB = 1024 * 1024
+
+
+def _ceil_mib(size: int) -> int:
+    """*size* in whole mebibytes, rounded UP: any part of an MiB counts."""
+    return -(-size // _DLL_MIB)
+
+
 #: Chunk size for the bounded binary read in :func:`load_dll`: the total
 #: read is capped at ``_MAX_DLL_SIZE + 1``, so the reader never materialises
 #: more than one byte past the cap, whatever the file does between the stat
@@ -2165,7 +2177,12 @@ def request_log_fields(
         "path": _log_safe(request.path),
         "status": status,
     }
-    if duration_ms is not None:
+    # A non-finite or negative duration is a broken clock read, not a
+    # measurement: ``round`` keeps NaN/Infinity, and the structured
+    # formatter's ``json.dumps`` would write the non-JSON tokens ``NaN`` /
+    # ``Infinity`` into an aggregator field.  Omit it, the same refusal
+    # ``metrics._finite_duration`` applies to the latency figures.
+    if duration_ms is not None and math.isfinite(duration_ms) and duration_ms >= 0:
         context["duration_ms"] = round(duration_ms, 1)
     context.update(fields)
     return {LOG_FIELDS_ATTR: context}
@@ -2665,8 +2682,8 @@ def load_dll(target: str) -> bytes | None:
                 stamp,
                 "DLL %s (%d MiB) exceeds %d MiB limit, skipping",
                 str(dll_path),
-                file_size >> 20,
-                _MAX_DLL_SIZE >> 20,
+                _ceil_mib(file_size),
+                _ceil_mib(_MAX_DLL_SIZE),
             )
         # The stat above bounds nothing the read can return — the file may
         # be replaced or grown between the two — so the read itself is
@@ -2691,8 +2708,8 @@ def load_dll(target: str) -> bytes | None:
                 stamp,
                 "DLL %s (%d MiB) exceeds %d MiB limit after read, skipping",
                 str(dll_path),
-                len(data) >> 20,
-                _MAX_DLL_SIZE >> 20,
+                _ceil_mib(len(data)),
+                _ceil_mib(_MAX_DLL_SIZE),
             )
     except OSError as exc:
         _log.warning(
@@ -4013,6 +4030,11 @@ def _format_hex_dump(raw_bytes: bytes, base_offset: int, max_bytes: int | None =
     caps the dump and appends a ``... (N more bytes)`` tail; ``None`` dumps
     everything.
     """
+    # A negative cap is not Python's from-the-end slice: it showed every byte
+    # but the last while the tail counted ``len - max_bytes`` past the total
+    # (5 more bytes on a 4-byte buffer).  Zero rows is the only reading.
+    if max_bytes is not None and max_bytes < 0:
+        max_bytes = 0
     data = raw_bytes if max_bytes is None else raw_bytes[:max_bytes]
     lines: list[str] = []
     # Two C-level passes over the whole buffer — ``bytes.hex()`` for the hex
@@ -4408,7 +4430,7 @@ def _finish_request() -> None:
     _REQUEST_TLS.counted = (route, status)
     if status >= 500:
         level, template = logging.WARNING, "%s %s -> %d in %.0fms"
-    elif timed and duration_ms >= metrics.SLOW_REQUEST_MS:
+    elif timed and math.isfinite(duration_ms) and duration_ms >= metrics.SLOW_REQUEST_MS:
         level, template = logging.WARNING, "Slow request: %s %s -> %d in %.0fms"
     # `_log_safe` is two `str.translate` calls over the control-character
     # table, and the arguments are evaluated before logging can discard them:
@@ -4425,7 +4447,11 @@ def _finish_request() -> None:
         _log_safe(request.method),
         _log_safe(request.path),
         status,
-        duration_ms,
+        # A broken clock read (non-finite/negative, already refused by
+        # ``metrics.finish`` above) must not render as "nanms"/"infms" in
+        # prose either; the field omission in ``request_log_fields`` covers
+        # the structured half.
+        duration_ms if math.isfinite(duration_ms) and duration_ms >= 0 else 0.0,
         extra=request_log_fields(status, duration_ms, route=route),
     )
 

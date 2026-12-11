@@ -218,7 +218,14 @@ export function searchResultRows(
   // worst kept row rather than a place in a full sort. A hit count at or
   // under the cap never enters the discard arm and is just the sorted list.
   const shown: Array<SearchResult> = [];
-  if (limit <= 0) {
+  // `limit` is a row count, so it is read as one: truncating keeps a
+  // fractional cap (2.5) from reaching the `shown.length = limit` below,
+  // where assigning a non-integer length throws RangeError, and the
+  // `!(cap > 0)` form fails closed on NaN -- which `limit <= 0` passes,
+  // leaving the cap unbounded over every hit. Infinity truncates to
+  // Infinity and stays the unbounded cap it spells.
+  const cap = Math.trunc(limit);
+  if (!(cap > 0)) {
     return shown;
   }
   for (const name of names) {
@@ -232,7 +239,7 @@ export function searchResultRows(
     }
     // SAFETY: length is `limit` (>= 1 here), so `.at(-1)` is defined.
     const worst = shown.at(-1);
-    if (worst !== undefined && shown.length === limit) {
+    if (worst !== undefined && shown.length === cap) {
       // Compare the candidate's ordering keys directly, without allocating
       // the row this arm discards: `compare` reads only `va`, then `name`,
       // so the allocation bought nothing and every hit past the cap paid it.
@@ -265,8 +272,8 @@ export function searchResultRows(
       }
     }
     shown.splice(lo, 0, row);
-    if (shown.length > limit) {
-      shown.length = limit;
+    if (shown.length > cap) {
+      shown.length = cap;
     }
   }
   for (const row of shown) {
