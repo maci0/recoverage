@@ -49,11 +49,18 @@ export function inspectorText(items: Array<InspectorItem> | null): string {
   const cached = inspectorTextCache.get(items);
   if (cached !== undefined && cached.labels.length === count) {
     // `count` is read once and tested here and in the loop below, instead
-    // of re-reading `items.length` on every row/render.
+    // of re-reading `items.length` on every row/render. The fingerprint
+    // arrays are hoisted onto locals the same way: they are the private
+    // copies this function filed beside the text (never handed out), so
+    // the two locals name the same arrays on every row — re-reading
+    // `cached.labels`/`cached.values` per row repeats a walk to the same
+    // object the miss path already built.
+    const cachedLabels = cached.labels;
+    const cachedValues = cached.values;
     let hit = true;
     for (let index = 0; index < count; index += 1) {
       const item = items[index];
-      if (item === undefined || cached.labels[index] !== item.label || cached.values[index] !== item.value) {
+      if (item === undefined || cachedLabels[index] !== item.label || cachedValues[index] !== item.value) {
         hit = false;
         break;
       }
