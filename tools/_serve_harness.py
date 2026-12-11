@@ -234,7 +234,27 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
             break
     line = lines[0] if lines else b""
     if "Serving coverage dashboard at" in line.decode("utf-8", errors="replace"):
-        return int(line.rsplit(b":", 1)[1])
+        # Refuse a banner with no parseable port rather than letting
+        # ``rsplit``/``int`` raise ValueError from the harness, which would
+        # report a harness fault instead of the server output that caused it.
+        tail_text = line.decode("utf-8", errors="replace").strip()
+        port_text = tail_text.rsplit(":", 1)[-1].strip()
+        try:
+            return int(port_text.split("/", 1)[0].strip())
+        except ValueError:
+            try:
+                proc.kill()
+                proc.wait(timeout=10)
+                reader.join(timeout=1)
+                if not reader.is_alive() and proc.stdout is not None:
+                    proc.stdout.close()
+            finally:
+                log.flush()
+            tail = server_stderr(proc)
+            raise RuntimeError(
+                f"server banner named no port: {tail_text!r}"
+                + (f"; server stderr: {tail}" if tail else "")
+            ) from None
     try:
         proc.kill()
         proc.wait(timeout=10)

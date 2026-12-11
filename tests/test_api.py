@@ -7348,13 +7348,23 @@ class TestIndexWarmup:
         # inlines an unreadable app.js (and style.css) as empty, so a pruned
         # or unreadable bundle compresses to a few dozen bytes and passes any
         # ceiling -- the budget lane would green over a dashboard that never
-        # loads.  The payload must carry the shipped bundle byte for byte;
+        # loads.  The payload must carry the shipped bundle byte for byte,
+        # and the stylesheet minified byte for byte (rcssmin is the same
+        # transform the shell applies, so a dropped or emptied style now
+        # fails here rather than shrinking the judged size under the ceiling);
         # that is what makes the budget a measurement of the shipped shell
         # rather than of whatever fallback was substituted for it.
         bundle = (ui._assets_dir() / "app.js").read_text(encoding="utf-8")
         assert bundle.strip().encode("utf-8") in ui.CACHED_INDEX_PAYLOAD, (
             "cached shell does not carry the shipped app.js; the payload "
             "budget would be judged on a degraded shell"
+        )
+        import rcssmin
+
+        stylesheet = (ui._assets_dir() / "style.css").read_text(encoding="utf-8")
+        assert rcssmin.cssmin(stylesheet).encode("utf-8") in ui.CACHED_INDEX_PAYLOAD, (
+            "cached shell does not carry the shipped style.css minified; the "
+            "payload budget would be judged on a degraded shell"
         )
 
         # The identity exemption is the one variant skipped, and only
