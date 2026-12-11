@@ -753,7 +753,7 @@ def coverage_map(
     config: WorkerConfig, request: MapRequest, trusted: Any = None
 ) -> Mapping[str, Any]:
     """Return the dashboard's section cells and their canonical statistics."""
-    from recoverage.server import _bucket_row, _cell_json
+    from recoverage.server import _bucket_row, _cell_json, _section_row
 
     root = project_root(config, request.project_dir)
     target = request.rebrew_target or _resolve_target(root, request.sha256)
@@ -766,13 +766,7 @@ def coverage_map(
         "target": target,
         "sections": {
             name: {
-                "target": target,
-                "name": name,
-                "va": sec.va,
-                "size": sec.size,
-                "fileOffset": sec.file_offset,
-                "unitBytes": sec.unit_bytes,
-                "columns": sec.columns,
+                **_section_row(target, name, sec),
                 "cells": [_cell_json(cell) for cell in sec.cells],
             }
             for name, sec in snap.sections.items()

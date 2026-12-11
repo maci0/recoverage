@@ -2059,16 +2059,7 @@ def _build_data_raw(
     # ?section= payload.  Cells are the multi-MB part: omit siblings when
     # the client asked for one section (null, not []).
     data["sections"] = {
-        name: {
-            "target": snap.target,
-            "name": name,
-            "va": sec.va,
-            "size": sec.size,
-            "fileOffset": sec.file_offset,
-            "unitBytes": sec.unit_bytes,
-            "columns": sec.columns,
-        }
-        for name, sec in snap.sections.items()
+        name: _server._section_row(snap.target, name, sec) for name, sec in snap.sections.items()
     }
 
     # Byte equality missed the NFC/NFD twin (the query in one form, the

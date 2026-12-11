@@ -1274,18 +1274,6 @@ def verify_backup(path: Path) -> BackupInfo:
     return info
 
 
-def verify_archive_command(archive: Path) -> BackupInfo:
-    """Verify *archive* without restoring it; the CLI ``verify`` command's core.
-
-    A scheduled job and a restore drill both need to prove an archive is
-    readable without putting its documents anywhere. This is the same
-    :func:`verify_backup` a restore runs first, exposed as its own
-    operation rather than requiring a restore to a scratch directory to
-    get the proof.
-    """
-    return verify_backup(archive)
-
-
 def _archive_stamp_instant(name: str) -> datetime | None:
     """The instant the stamped archive *name* names, or None when it names none.
 

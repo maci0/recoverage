@@ -2849,14 +2849,14 @@ def verify(
     needs no ``RECOVERAGE_SNAPSHOTS`` selection, because it does not touch
     the portable snapshot directory.
     """
-    from recoverage.backup import BackupError, verify_archive_command
+    from recoverage.backup import BackupError, verify_backup
 
     _use_utf8_stdout()
     _use_utf8_stderr()
     as_json = _json_on(as_json)
     _check_env_or_exit(json_output=as_json)
     try:
-        info = verify_archive_command(_expanduser_path(archive, as_json=as_json))
+        info = verify_backup(_expanduser_path(archive, as_json=as_json))
     except BackupError as exc:
         _fail(f"Error: {exc}", str(exc), 1, as_json)
     if as_json:

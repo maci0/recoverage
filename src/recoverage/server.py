@@ -1758,6 +1758,19 @@ _OTHER_BUCKET_STATES: frozenset[str] = frozenset(KNOWN_CELL_STATES - set(BUCKET_
 _SUMMARY_COUNTED_BUCKETS: tuple[str, ...] = ("exact", "reloc", "near_match", "stub", "padding")
 
 
+def _section_row(target: str, name: str, sec: Any) -> dict[str, Any]:
+    """One section's wire row, as /data and the ops map reply spell it."""
+    return {
+        "target": target,
+        "name": name,
+        "va": sec.va,
+        "size": sec.size,
+        "fileOffset": sec.file_offset,
+        "unitBytes": sec.unit_bytes,
+        "columns": sec.columns,
+    }
+
+
 def _bucket_row(section: Any) -> dict[str, Any]:
     """The short-key bucket dict served by /stats, /data and Potato Mode.
 
