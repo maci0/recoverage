@@ -1777,7 +1777,10 @@ def library_keys(snap: CoverageSnapshot) -> frozenset[str]:
 
 def painted_state(cell: Cell, library: frozenset[str]) -> str:
     """The state the dashboard paints *cell* as: ``library`` when it names a LIBRARY row."""
-    return "library" if not library.isdisjoint(cell.functions) else cell.state
+    # The empty-library arm is the common case (cells_json defaults to it and
+    # a target with no LIBRARY rows passes it): `isdisjoint` still iterates
+    # the cell's functions to answer False, per cell, over every cell served.
+    return "library" if library and not library.isdisjoint(cell.functions) else cell.state
 
 
 def _painted_bucket_row(section: Any, library: frozenset[str]) -> dict[str, Any]:
@@ -3282,9 +3285,13 @@ def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, A
     row as ``library``; the ops replies pass none and keep rebrew's state.
     """
     obj: dict[str, Any] = {"start": cell.start, "end": cell.end, "span": cell.span}
-    obj["state"] = _plain(painted_state(cell, library))
+    # `state` is a vocabulary word (rebrew's KNOWN_CELL_STATES plus
+    # "library"): ASCII, surrogate-free, finite by construction, so the
+    # `_plain` sanitizer is the identity on it and per cell over a 40k-cell
+    # section it was a call plus an `isascii()` scan for nothing.
+    obj["state"] = painted_state(cell, library)
     if cell.functions:
-        obj["functions"] = _plain(list(cell.functions))
+        obj["functions"] = _plain(cell.functions)
     if cell.label:
         obj["label"] = _plain(cell.label)
     if cell.parent_function:

@@ -41,12 +41,18 @@ def main() -> int:
     # the bundle out.  The shell itself already raises; the two siblings are
     # the ones that would otherwise read as a pass.
     assets = ui._assets_dir()
-    missing = [name for name in ("style.css", "app.js") if not (assets / name).is_file()]
-    empty = [
-        name
-        for name in ("style.css", "app.js")
-        if (assets / name).is_file() and (assets / name).stat().st_size == 0
-    ]
+    # One stat per sibling: the file/missing test and the size read were two
+    # syscalls per asset (is_file, then stat again in the empty arm).
+    missing: list[str] = []
+    empty: list[str] = []
+    for name in ("style.css", "app.js"):
+        try:
+            size = (assets / name).stat().st_size
+        except OSError:
+            missing.append(name)
+        else:
+            if size == 0:
+                empty.append(name)
     if missing or empty:
         for name in sorted([*missing, *empty]):
             why = "missing" if name in missing else "empty"

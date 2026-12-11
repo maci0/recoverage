@@ -8,6 +8,7 @@ the reverse), and a raised dependency floor nobody wrote down.
 from __future__ import annotations
 
 import ast
+import functools
 import json
 import re
 import sys
@@ -70,20 +71,28 @@ _CANONICAL_GROUPS = (
 )
 
 
-def _released_versions() -> list[str]:
+@functools.cache
+def _released_versions() -> tuple[str, ...]:
     """Changelog section versions, newest first, excluding Unreleased."""
-    return [
+    return tuple(
         m["version"]
         for m in _SECTION_RE.finditer(_CHANGELOG.read_text(encoding="utf-8"))
         if m["version"] != "Unreleased"
-    ]
+    )
 
 
+# The changelog is read by ~25 tests and parsed (sections, groups) by most of
+# them; the file is ~258 KB, so each uncached read+scan was a few ms of pure
+# repetition and the suite paid it dozens of times. Nothing in this process
+# writes the file, so the text is constant for the run. Returned as the
+# cached string itself (immutable), so callers cannot poison it.
+@functools.cache
 def _changelog() -> str:
     return _CHANGELOG.read_text(encoding="utf-8")
 
 
-def _release_sections() -> list[tuple[str, str]]:
+@functools.cache
+def _release_sections() -> tuple[tuple[str, str], ...]:
     """Every shipped section as `(version, body)`, newest first.
 
     The body starts at the end of the heading line, so `## [` in an entry's
@@ -97,7 +106,7 @@ def _release_sections() -> list[tuple[str, str]]:
             continue
         end = matches[index + 1].start() if index + 1 < len(matches) else len(text)
         sections.append((match["version"], text[match.end() : end]))
-    return sections
+    return tuple(sections)
 
 
 def _version_key(value: str) -> tuple[int, ...]:
@@ -110,7 +119,7 @@ def _major(value: str) -> int:
     return _version_key(value)[0]
 
 
-def _breaking_in_non_major(sections: list[tuple[str, str]]) -> list[str]:
+def _breaking_in_non_major(sections: tuple[tuple[str, str], ...]) -> list[str]:
     """Shipped versions whose `Breaking` group did not come with a major bump.
 
     The oldest section has no predecessor to bump from, so it is not compared.
@@ -414,6 +423,7 @@ class TestShippedSectionsUseCanonicalGroups:
         assert _groups_are_canonical(unknown) is False
 
 
+@functools.cache
 def _upgrade_guide() -> str:
     return (_MANIFEST.parent / "docs" / "UPGRADING.md").read_text(encoding="utf-8")
 
@@ -489,16 +499,34 @@ def _upgrade_guide_sections() -> list[str]:
     return re.findall(r"^## \[([^\]]+)\]$", _upgrade_guide(), re.MULTILINE)
 
 
-def _recorded_public_surface() -> set[str]:
+@functools.cache
+def _recorded_public_surface() -> frozenset[str]:
     """The `module::NAME` lines of the checked-in baseline, comments dropped."""
-    return {
+    return frozenset(
         line
         for line in _PUBLIC_SURFACE.read_text(encoding="utf-8").splitlines()
         if line and not line.startswith("#")
-    }
+    )
 
 
-def _defined_public_surface() -> set[str]:
+# One walk of the package sources, shared by the two surface gates below:
+# each used to re-read and re-parse every module (~90 ms) and the suite
+# called them a dozen times. The trees are immutable sets, cached behind a
+# frozenset so a caller cannot mutate the shared result (the surface gate
+# subtracts from it; subtraction builds a new set either way).
+@functools.cache
+def _package_trees() -> tuple[tuple[ast.Module, str], ...]:
+    trees: list[tuple[ast.Module, str]] = []
+    for path in sorted(_PACKAGE.rglob("*.py")):
+        parts = list(path.relative_to(_PACKAGE.parent).with_suffix("").parts)
+        if parts[-1] == "__init__":
+            parts.pop()
+        trees.append((ast.parse(path.read_text(encoding="utf-8")), ".".join(parts)))
+    return tuple(trees)
+
+
+@functools.cache
+def _defined_public_surface() -> frozenset[str]:
     """Every module-level name in the package that does not start with `_`.
 
     Read from the sources with `ast` rather than imported, so it answers for a
@@ -508,12 +536,8 @@ def _defined_public_surface() -> set[str]:
     one of them is a consumer's `ImportError`.
     """
     defined: set[str] = set()
-    for path in sorted(_PACKAGE.rglob("*.py")):
-        parts = list(path.relative_to(_PACKAGE.parent).with_suffix("").parts)
-        if parts[-1] == "__init__":
-            parts.pop()
-        module = ".".join(parts)
-        for node in ast.parse(path.read_text(encoding="utf-8")).body:
+    for tree, module in _package_trees():
+        for node in tree.body:
             if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 if not node.name.startswith("_"):
                     defined.add(f"{module}::{node.name}")
@@ -529,7 +553,7 @@ def _defined_public_surface() -> set[str]:
                 for name in ast.walk(target):
                     if isinstance(name, ast.Name) and not name.id.startswith("_"):
                         defined.add(f"{module}::{name.id}")
-    return defined
+    return frozenset(defined)
 
 
 def _undocumented_in(tree: ast.Module, module: str) -> set[str]:
@@ -549,7 +573,8 @@ def _undocumented_in(tree: ast.Module, module: str) -> set[str]:
     return undocumented
 
 
-def _undocumented_public_callables() -> set[str]:
+@functools.cache
+def _undocumented_public_callables() -> frozenset[str]:
     """`module::NAME` for every public function or class with no docstring.
 
     The same walk `_defined_public_surface` makes, keeping only the two node
@@ -559,14 +584,9 @@ def _undocumented_public_callables() -> set[str]:
     site, where a comment reaches and a docstring does not.
     """
     undocumented: set[str] = set()
-    for path in sorted(_PACKAGE.rglob("*.py")):
-        parts = list(path.relative_to(_PACKAGE.parent).with_suffix("").parts)
-        if parts[-1] == "__init__":
-            parts.pop()
-        undocumented |= _undocumented_in(
-            ast.parse(path.read_text(encoding="utf-8")), ".".join(parts)
-        )
-    return undocumented
+    for tree, module in _package_trees():
+        undocumented |= _undocumented_in(tree, module)
+    return frozenset(undocumented)
 
 
 def _removal_groups(changelog: str) -> str:
@@ -600,7 +620,7 @@ def _names_a_removal(entry: str, recorded: str) -> bool:
     return re.search(rf"(?<![\w]){re.escape(bare)}(?![\w])", recorded) is not None
 
 
-def _unrecorded_removals(baseline: set[str], changelog: str) -> list[str]:
+def _unrecorded_removals(baseline: frozenset[str] | set[str], changelog: str) -> list[str]:
     """Baseline names the package no longer defines, with no entry naming them.
 
     The gate reads every `Removed` and `Breaking` entry rather than the

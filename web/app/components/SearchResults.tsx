@@ -228,8 +228,17 @@ export function searchResultRows(
     }
     // SAFETY: length is `limit` (>= 1 here), so `.at(-1)` is defined.
     const worst = shown.at(-1);
-    if (worst !== undefined && shown.length === limit && compare({ name, symbol: null, va, section: null }, worst) >= 0) {
-      continue;
+    if (worst !== undefined && shown.length === limit) {
+      // Compare the candidate's ordering keys directly, without allocating
+      // the row this arm discards: `compare` reads only `va`, then `name`,
+      // so the allocation bought nothing and every hit past the cap paid it.
+      if (va === worst.va) {
+        if (byName.compare(name, worst.name) >= 0) {
+          continue;
+        }
+      } else if (va > worst.va) {
+        continue;
+      }
     }
     // The section is filled after selection, below. Resolving it here walked
     // every section per match, over all 40k hits of a broad term, to label the
