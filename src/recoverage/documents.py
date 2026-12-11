@@ -43,6 +43,7 @@ import logging
 import math
 import re
 import threading
+import weakref
 from dataclasses import dataclass, replace
 from pathlib import Path, PureWindowsPath
 from types import MappingProxyType
@@ -167,13 +168,19 @@ _State = tuple[
 _STATE: _State | None = None
 
 #: Live snapshots already integrity-checked by ``snapshot_set``, keyed by
-#: ``id()``.  The snapshot objects are frozen and a live view is rebuilt
-#: only when an input changes, so an id valid while its object lives in
-#: the current view cannot be recycled for a different snapshot: entries
-#: whose object the view has dropped are pruned on the next live call,
-#: which every live request makes.  The value is the refusal reason, or
-#: ``None`` for a clean snapshot.  One slot's worth of entries in practice
-#: (the current view's targets), never a walk of history.
+#: ``id()`` with the snapshot behind a weak reference beside it.  A bare
+#: ``id()`` key is a wrong verdict waiting on the allocator: the sweep keeps
+#: any entry whose id the CURRENT view still holds, and a freed snapshot's
+#: address reused by its successor reads as "that id is live", so the
+#: successor inherited the predecessor's verdict without a cell walk -- a
+#: clean predecessor passed a snapshot whose cells overlap, or a refused
+#: predecessor's reason was re-served for a sound one.  The weak reference
+#: dies with its object and is checked by identity on every lookup, so a
+#: recycled address can never claim another snapshot's verdict (a bare
+#: ``weakref.ref`` key cannot serve: it hashes through its unhashable
+#: referent).  The value is the refusal reason, or ``None`` for a clean
+#: snapshot.  One slot's worth of entries in practice (the current view's
+#: targets), never a walk of history.
 #: ``_LIVE_CHECKED_MAX`` is the hard ceiling beside that liveness sweep,
 #: set above any one view's target count it must hold whole: the sweep
 #: alone bounds the common case (it drops every id the current view no
@@ -184,7 +191,7 @@ _STATE: _State | None = None
 #: request.  Past the cap the
 #: dropped and its snapshot simply revalidates on its next appearance.
 _LIVE_CHECKED_MAX = 4096
-_LIVE_CHECKED: dict[int, str | None] = {}
+_LIVE_CHECKED: dict[int, tuple[weakref.ReferenceType[CoverageSnapshot], str | None]] = {}
 #: Serializes every read and write of :data:`_LIVE_CHECKED`.  The memo is
 #: swept (stale ids deleted, oldest evicted past the cap) and then read back
 #: per snapshot on every live call, and ``snapshot_set`` runs on request
@@ -1212,7 +1219,12 @@ def _live_snapshots(
         del _LIVE_CHECKED[next(iter(_LIVE_CHECKED))]
     for target, snap in project.snapshots.items():
         path = db_dir / f"{_PREFIX}{target}{_SUFFIX}"
-        if id(snap) not in _LIVE_CHECKED:
+        key = id(snap)
+        cached = _LIVE_CHECKED.get(key)
+        # A hit counts only for the object it was filed under: a weakref
+        # that no longer points at this snapshot is a recycled address
+        # claiming another snapshot's verdict, so it revalidates below.
+        if cached is None or cached[0]() is not snap:
             refused_reason = None
             try:
                 _check_unique_vas(path, _check_cells(path, snap))
@@ -1225,7 +1237,8 @@ def _live_snapshots(
                 # escaping here it would 500 every route instead of
                 # refusing one target.
                 refused_reason = str(exc)
-            _LIVE_CHECKED[id(snap)] = refused_reason
+            cached = (weakref.ref(snap), refused_reason)
+            _LIVE_CHECKED[key] = cached
             if refused_reason is not None:
                 _log.warning(
                     "skipping unreadable live coverage target %r: %r",
@@ -1239,8 +1252,8 @@ def _live_snapshots(
                         reason=refused_reason,
                     ),
                 )
-        if (refused_reason := _LIVE_CHECKED[id(snap)]) is not None:
-            failures[target] = refused_reason
+        if cached[1] is not None:
+            failures[target] = cached[1]
             continue
         snapshots[target] = snap
 

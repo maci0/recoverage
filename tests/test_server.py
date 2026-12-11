@@ -4910,7 +4910,7 @@ class TestHexAddr:
         )
 
 
-_WEB_CACHE: dict[str, str] = {}
+_WEB_CACHE: dict[str, tuple[tuple[int, int], str]] = {}
 
 
 def _web(relative: str) -> str:
@@ -4921,16 +4921,21 @@ def _web(relative: str) -> str:
     rather than against minified output.  Behaviour a browser can observe has
     moved to `tests/test_playwright.py`, which drives the served page.
 
-    Memoized per path: ~160 callers re-read the same sources (``format.ts``
-    alone is 64 KiB and is read by dozens of guards), and no test writes
-    under ``WEB_APP`` at runtime, so the second read of a file in one
-    process can only race a source edit that no running test observes.
+    Memoized per path on the file's stat: ~160 callers re-read the same
+    sources (``format.ts`` alone is 64 KiB and is read by dozens of guards),
+    and the stat is the invalidation signal -- a path-only key served the
+    first read forever, so a guard run after a source edit in the same
+    process judged the pre-edit text and passed a regression it never saw.
     """
+    path = WEB_APP / relative
+    stat = path.stat()
+    fingerprint = (stat.st_size, stat.st_mtime_ns)
     cached = _WEB_CACHE.get(relative)
-    if cached is None:
-        cached = (WEB_APP / relative).read_text(encoding="utf-8")
-        _WEB_CACHE[relative] = cached
-    return cached
+    if cached is not None and cached[0] == fingerprint:
+        return cached[1]
+    text = path.read_text(encoding="utf-8")
+    _WEB_CACHE[relative] = (fingerprint, text)
+    return text
 
 
 def _packed_slots() -> dict[str, int]:
@@ -10044,6 +10049,22 @@ class TestPausedGcGateReachesTheWork:
         # the cold fixture above; whether it allocates enough to collect
         # when enabled is proven by the control arm below, not assumed.
         before = [row["collections"] for row in gc.get_stats()]
+        # The timed region is the parse inside ``_load``, not the rebuild's
+        # entry: observing only at ``_rebuild``'s door passes a pause that
+        # wraps the rebuild call but stops before the work -- e.g. a pause
+        # moved inside ``_rebuild`` after its ``_load`` calls, or a second
+        # load path outside the pause.  Observe inside ``_load`` itself, the
+        # allocation-heavy parse the pause exists for, and require the
+        # observation to have happened: a cold rebuild that never reached
+        # ``_load`` judged nothing.
+        seen_in_load: list[bool] = []
+        real_read_cached = documents._read_cached
+
+        def spy_read_cached(path: Path, digest: str) -> object:
+            seen_in_load.append(gc.isenabled())
+            return real_read_cached(path, digest)
+
+        monkeypatch.setattr(documents, "_read_cached", spy_read_cached)
         documents.load_all(directory)
         during = [row["collections"] for row in gc.get_stats()]
         collected = sum(end - start for start, end in zip(before, during, strict=True))
@@ -10055,6 +10076,10 @@ class TestPausedGcGateReachesTheWork:
             f"rebuild collected {collected}x while supposedly paused; "
             "the pause does not cover the work it claims to skip"
         )
+        assert seen_in_load and all(enabled is False for enabled in seen_in_load), (
+            f"parse ran with collector enabled={seen_in_load}; "
+            "the pause does not cover the load it exists for"
+        )
         assert gc.isenabled() is True
         # Planted-control arm (the A/A the entry spy lacks): the same cold
         # load, forced to run with the collector enabled inside the spy,
@@ -10064,6 +10089,7 @@ class TestPausedGcGateReachesTheWork:
         # fixture that cannot collect needs a larger load, not a pass.
         monkeypatch.setattr(documents, "_STATE", None)
         del seen_enabled[:]
+        del seen_in_load[:]
 
         def enabled_spy(db_dir: Path, key: object) -> object:
             seen_enabled.append(gc.isenabled())
@@ -10098,6 +10124,12 @@ class TestPausedGcGateReachesTheWork:
         assert seen_enabled == [False], (
             f"control rebuild entered with collector enabled={seen_enabled}; "
             "the pause never reached the work, so the control decides nothing"
+        )
+        assert seen_in_load and all(
+            enabled is True for enabled in seen_in_load
+        ), (
+            f"control parse ran with collector enabled={seen_in_load}; "
+            "the parse spy never saw the enabled control, so it decides nothing"
         )
         assert control > 0, (
             "control load collected 0x with the collector enabled, so the "
@@ -10509,3 +10541,130 @@ class TestLiveCheckedMemoIsSerialized:
         finally:
             __import__("sys").setswitchinterval(old_interval)
         assert errors == [], f"concurrent live reads raised: {errors[:3]!r}"
+
+
+class TestLiveCheckedMemoHoldsOneView:
+    """The live-check memo's perf verdict, counted in validations.
+
+    ``_LIVE_CHECKED_MAX`` is 4096 so the sweep never evicts entries the
+    current view still holds; past that every request re-paid the cell
+    walk for the evicted tail.  The concurrent class above pins only that
+    the sweep never raises -- it counts no validations, so a cap at or
+    below one view's size, or a memo key that missed every time, passes it
+    while re-paying the walk per request.  This class counts
+    ``documents._check_cells`` calls (the work the memo exists to skip):
+    a view larger than the old 64 cap validates each snapshot exactly
+    once across calls, and a refused verdict is never inherited by a
+    different snapshot object.  Planted faults: keying on ``id()`` (a
+    freed predecessor's recycled address inherits its verdict) and
+    capping below one view (the tail revalidates on every call) both fail
+    here; the old code passed the concurrent class on both.
+    """
+
+    def _bad_and_good(self, directory: Path) -> tuple[CoverageSnapshot, CoverageSnapshot]:
+        from coverage_fixture import cell
+
+        write_coverage(
+            directory,
+            "BAD",
+            {
+                ".text": {
+                    "va": 0x1000,
+                    "size": 64,
+                    "cells": [cell(0, 16, "none"), cell(8, 24, "exact")],
+                }
+            },
+        )
+        write_coverage(directory, "GOOD", {".text": _cell_section(["exact"])})
+        return (
+            load_coverage_from(directory, "BAD"),
+            load_coverage_from(directory, "GOOD"),
+        )
+
+    def test_a_view_larger_than_the_old_cap_validates_once_per_snapshot(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from recoverage import documents
+
+        # Seventy clean targets: above the 64 cap that evicted the tail of
+        # every view on every call, below the cap that holds one view whole.
+        # Each snapshot validates exactly once across repeated calls.
+        snaps = {
+            f"C{i}": load_coverage_from(
+                write_coverage(
+                    tmp_path / "db", f"C{i}", {".text": _cell_section(["exact"])}
+                ).parent,
+                f"C{i}",
+            )
+            for i in range(70)
+        }
+        view = type(
+            "V",
+            (),
+            {"snapshots": snaps, "failures": {}, "versions": (), "refused": frozenset()},
+        )()
+
+        validations = 0
+        real_check = documents._check_cells
+
+        def counting_check(path: Path, snap: CoverageSnapshot) -> CoverageSnapshot:
+            nonlocal validations
+            validations += 1
+            return real_check(path, snap)
+
+        monkeypatch.setattr(documents, "_project_view", lambda _source: view)
+        monkeypatch.setattr(documents, "_LIVE_CHECKED", {})
+        monkeypatch.setattr(documents, "_check_cells", counting_check)
+
+        first, _, _ = documents.snapshot_set(tmp_path)
+        assert validations == 70, "first read of a view must validate it whole"
+        assert len(first) == 70
+        second, _, _ = documents.snapshot_set(tmp_path)
+        assert validations == 70, (
+            "a second read of the same view re-paid the cell walk: the memo "
+            "evicted entries the view still holds (cap at or below one view)"
+        )
+        assert len(second) == 70
+
+    def test_a_refused_verdict_is_not_inherited_by_a_new_snapshot(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import gc
+
+        from recoverage import documents
+
+        directory = tmp_path / "db"
+        bad, _good = self._bad_and_good(directory)
+        bad_view = type(
+            "V",
+            (),
+            {"snapshots": {"BAD": bad}, "failures": {}, "versions": (), "refused": frozenset()},
+        )()
+        monkeypatch.setattr(documents, "_project_view", lambda _source, view=bad_view: view)
+        monkeypatch.setattr(documents, "_LIVE_CHECKED", {})
+
+        _served, unreadable, _versions = documents.snapshot_set(tmp_path)
+        assert [target for _name, target, _why in unreadable] == ["BAD"]
+
+        # Free the refused snapshot and serve a clean one under the same
+        # target.  The memo must hold no verdict for the new object: the
+        # weakref key died with its snapshot, where an ``id()`` key could
+        # be recycled onto the successor and re-serve the refusal (or,
+        # read the other way, a clean predecessor's verdict could pass a
+        # corrupt successor without a walk).
+        del bad, bad_view
+        gc.collect()
+        good_view = type(
+            "V",
+            (),
+            {
+                "snapshots": {"BAD": load_coverage_from(directory, "GOOD")},
+                "failures": {},
+                "versions": (),
+                "refused": frozenset(),
+            },
+        )()
+        monkeypatch.setattr(documents, "_project_view", lambda _source: good_view)
+        served, unreadable2, _versions2 = documents.snapshot_set(tmp_path)
+        assert unreadable2 == (), "the clean successor inherited a refusal"
+        assert sorted(served) == ["BAD"]
