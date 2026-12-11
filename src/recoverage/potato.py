@@ -2166,9 +2166,18 @@ def _load_grid_cells(
             # mutation by any one render.  ``dict(cell)`` alone left the
             # nested ``functions`` list shared with the filed copy, so a
             # caller appending to it corrupted every later reader.
+            # The no-merge case files ONE list under both arms
+            # (``_merge_cells`` returns its input untouched): copying it
+            # twice paid two full 40k-cell passes (~24 ms measured) for two
+            # lists no reader tells apart, so one copy serves both arms.
+            # Both arms then alias the SAME caller-owned copy, exactly as
+            # they aliased the filed list: a caller that mutated one arm
+            # would already have seen the other arm's cells change within
+            # its own render, and no caller writes to either.
+            copied = _copy_grid_cells(cached[0])
             return (
-                _copy_grid_cells(cached[0]),
-                _copy_grid_cells(cached[1]),
+                copied,
+                copied if cached[1] is cached[0] else _copy_grid_cells(cached[1]),
                 cached[2],
             )
 
@@ -2199,7 +2208,12 @@ def _load_grid_cells(
             _evict_oldest(_GRID_CACHE, _GRID_CACHE_MAX)
             _GRID_CACHE[key] = (cells, merged, key)
         # Published: hand out copies, not the filed lists (see the hit arm).
-        return (_copy_grid_cells(cells), _copy_grid_cells(merged), key)
+        copied_cells = _copy_grid_cells(cells)
+        return (
+            copied_cells,
+            copied_cells if merged is cells else _copy_grid_cells(merged),
+            key,
+        )
     return cells, merged, key
 
 
