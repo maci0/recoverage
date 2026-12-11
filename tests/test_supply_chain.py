@@ -3012,6 +3012,126 @@ class TestBrowserBundleInventory:
         )
         assert proc.stdout.strip() == "ok"
 
+    def test_layout_lanes_over_sparse_cells_equal_the_scalar_walk(self, tmp_path: Path) -> None:
+        """Run shipped `layoutSection` over a sparse pack, every lane exact.
+
+        Both geometry harnesses build their own fully-populated cells, so
+        the `layoutSection` walks over a pack whose hole lanes stay at
+        their constructed defaults (`spans[i] === 0`, both passes flooring
+        to one dot) were never executed: drop the `< 1` floor in either the
+        `latticeCount` pass or the filling walk and the two passes disagree
+        by one dot per hole -- an undercount sizes `pCell`/`pX`/`pY`/`pW`
+        short (a store past the end is a silent no-op, a whole placement
+        lost) while the counts the existing harnesses hold still read
+        right. The oracle is a scalar dot-by-dot walk over the floored
+        spans, compared lane-for-lane as stored bits (`Object.is` on the
+        `Float32Array` lanes, `-0` included): `map`, `cellFirst`,
+        `cellRow`, `cellX`, `cellW`, `pCell`, `pX`, `pY`, `pW`, plus
+        `parts`/`rows` and `pCell.length === parts` so no zero-filled
+        spare lane past the last placement can hide. `hitTest` must
+        resolve each cell's first dot to that cell, holes included -- the
+        lane the painter and the click both read. The bun engine is the
+        shipped level for this form (no native lane ships, above).
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        pack_uri = (_ROOT / "web" / "app" / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ layoutSection, packSection, hitTest }} from {json.dumps(pack_uri)};\n"
+            "function bits(a) {\n"
+            "  const buf = new ArrayBuffer(4); const f = new Float32Array(buf);"
+            " const u = new Uint32Array(buf);\n"
+            "  f[0] = a; return u[0];\n"
+            "}\n"
+            # Scalar dot-by-dot oracle over the spans the shipped pack
+            # produced (holes included at their 0 default, floored to 1).
+            "function oracle(spans, cols, cell) {\n"
+            "  let col = 0, row = 0; const map = new Map();\n"
+            "  const pCell = [], pX = [], pY = [], pW = [];\n"
+            "  const cellFirst = [], cellRow = [], cellX = [], cellW = [];\n"
+            "  for (let i = 0; i < spans.length; i += 1) {\n"
+            "    let left = Math.max(1, spans[i]);\n"
+            "    let first = true;\n"
+            "    while (left > 0) {\n"
+            "      const span = Math.min(left, cols - col);\n"
+            "      const x = 8 + col * (cell + 2);\n"
+            "      const y = 8 + row * (cell + 2);\n"
+            "      const w = span * cell + (span - 1) * 2;\n"
+            "      if (first) { cellFirst[i] = pCell.length; cellRow[i] = row;\n"
+            "        cellX[i] = x; cellW[i] = w; first = false; }\n"
+            "      pCell.push(i); pX.push(x); pY.push(y); pW.push(w);\n"
+            "      for (let k = 0; k < span; k += 1) map.set(row * cols + col + k, i);\n"
+            "      left -= span; col += span;\n"
+            "      if (col >= cols) { col = 0; row += 1; }\n"
+            "    }\n"
+            "  }\n"
+            "  return { parts: pCell.length,"
+            " rows: spans.length === 0 ? 0 : row + (col > 0 ? 1 : 0),"
+            " map, pCell, pX, pY, pW, cellFirst, cellRow, cellX, cellW };\n"
+            "}\n"
+            "function check(cells, usable, declared) {\n"
+            "  const pack = packSection({cells});\n"
+            "  const g = layoutSection(pack, usable, declared, 1024);\n"
+            "  const exp = oracle([...pack.spans], g.cols, g.cell);\n"
+            "  const fail = (m) => { throw new Error(m + ' ' + JSON.stringify("
+            "{spans: [...pack.spans], usable, declared, cols: g.cols,"
+            " parts: g.parts, rows: g.rows, expParts: exp.parts,"
+            " expRows: exp.rows})); };\n"
+            "  if (g.parts !== exp.parts || g.rows !== exp.rows) fail('count');\n"
+            "  if (g.pCell.length !== g.parts) fail('pCell-length');\n"
+            "  for (let i = 0; i < pack.n; i += 1) {\n"
+            "    if (g.cellFirst[i] !== exp.cellFirst[i]) fail('cellFirst@' + i);\n"
+            "    if (g.cellRow[i] !== exp.cellRow[i]) fail('cellRow@' + i);\n"
+            "    if (bits(g.cellX[i]) !== bits(exp.cellX[i])) fail('cellX@' + i);\n"
+            "    if (bits(g.cellW[i]) !== bits(exp.cellW[i])) fail('cellW@' + i);\n"
+            "  }\n"
+            "  for (let k = 0; k < g.parts; k += 1) {\n"
+            "    if (g.pCell[k] !== exp.pCell[k]) fail('pCell@' + k);\n"
+            "    if (bits(g.pX[k]) !== bits(exp.pX[k])) fail('pX@' + k);\n"
+            "    if (bits(g.pY[k]) !== bits(exp.pY[k])) fail('pY@' + k);\n"
+            "    if (bits(g.pW[k]) !== bits(exp.pW[k])) fail('pW@' + k);\n"
+            "  }\n"
+            "  for (let k = 0; k < g.map.length; k += 1) {\n"
+            "    const want = exp.map.has(k) ? exp.map.get(k) : -1;\n"
+            "    if (g.map[k] !== want) fail('map@' + k);\n"
+            "  }\n"
+            "  // The click lane: hitTest resolves every laid-out dot to the\n"
+            "  // cell the scalar walk placed there, holes included.\n"
+            "  const stride = g.cell + 2;\n"
+            "  for (const [dot, cellIdx] of exp.map) {\n"
+            "    const r = Math.floor(dot / g.cols), c = dot % g.cols;\n"
+            "    const px = 8 + c * stride + 1, py = 8 + r * stride + 1;\n"
+            "    if (hitTest(g, px, py) !== cellIdx) fail('hit@' + dot);\n"
+            "  }\n"
+            "  if (hitTest(g, 1, 1) !== -1) fail('hit-pad');\n"
+            "}\n"
+            # Sparse middle hole, trailing hole, all-holes, a defined cell
+            # whose span floors to 1 beside the holes, and the empty pack:
+            # every `spans[i] === 0` lane must lay out over exactly one dot.
+            "check([undefined,"
+            " {start:5,end:9,span:3,state:'none',functions:[]},"
+            " undefined], 500, 64);\n"
+            "check([{start:5,end:9,span:3,state:'none',functions:[]},"
+            " undefined], 500, 64);\n"
+            "check([undefined, undefined], 500, 64);\n"
+            "check([undefined,"
+            " {start:0,end:1,span:0,state:'none',functions:[]},"
+            " {start:1,end:2,span:200,state:'none',functions:[]},"
+            " undefined], 333, 3);\n"
+            "check([], 500, 64);\n"
+            "console.log('ok');\n"
+        )
+        script = tmp_path / "layout-sparse-lanes.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, (
+            f"layoutSection sparse-lane harness failed: {proc.stdout} {proc.stderr}"
+        )
+        assert proc.stdout.strip() == "ok"
+
 
 def _locked_version(package: str) -> str:
     """The version bun.lock resolves, which is the only one a build can ship."""
