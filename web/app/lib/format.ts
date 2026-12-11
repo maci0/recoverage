@@ -49,9 +49,11 @@ export function errorMessage(error: unknown): string {
  * hex. A positive past the safe-integer bound (`Number.isSafeInteger`) has
  * already lost digits to the double: `18446744073709551615` is
  * `0x10000000000000000` by the time `toString(16)` sees it, which is not the
- * value the document stored. Past that bound the two's-complement arm keeps
- * the width the caller supplied, so a 64-bit image reads back the low bits
- * the precision did not lose rather than a 17-digit widening. */
+ * value the document stored. It still prints in full, though: *width* is a
+ * floor, so masking a positive to the caller's width would drop its high
+ * digits — `2**60` at width 8 read `0x00000000`, an address no debugger
+ * resolves — while the double's own spelling at least names the value the
+ * page holds. Only a NEGATIVE is read at the width. */
 export function hex(address: number, width: number): string {
   // Width is a digit count, so it truncates like `address` does and a
   // non-finite one falls back to a single digit: `Math.max(1, NaN)` is NaN,
@@ -60,20 +62,25 @@ export function hex(address: number, width: number): string {
   // `RangeError: Out of memory` on the zero arm — a width no caller passes
   // today (every call site spells a literal) still took the whole render
   // down instead of spelling one digit.
-  const digits = Number.isFinite(width) ? Math.max(1, Math.trunc(width)) : 1;
+  // Capped at 64: the widest address this package spells is a 64-bit VA
+  // (16 digits), and a wider finite width only reaches a hostile document
+  // through `bytes.ts`'s computed widening; uncapped, `hex(-1, 1e9)` built
+  // a `2n ** 4e9` mask and threw `RangeError: Out of memory` out of the
+  // render. A width is a floor for positives, so capping it can only ever
+  // shorten a negative's (or a non-finite value's) zero padding.
+  const digits = Number.isFinite(width) ? Math.min(64, Math.max(1, Math.trunc(width))) : 1;
   if (!Number.isFinite(address)) {
     return `0x${"0".repeat(digits)}`;
   }
   const truncated = Math.trunc(address);
   // A negative needs the two's-complement reading, which only a BigInt holds
   // all 64 bits of; a positive needs none of that and keeps every digit it has.
-  // Past the safe bound a positive also takes the arm: the width the caller
-  // supplies is 16 for a 64-bit image, and reading it at that width keeps the
-  // low bits instead of a 17th digit the double invented.
-  const text =
-    truncated < 0 || !Number.isSafeInteger(truncated)
-      ? twoComplement(truncated, digits)
-      : truncated.toString(16);
+  // Past the safe bound a positive keeps its full spelling for the same
+  // reason: the width is a floor, so reading it at width 8 masked `2**60`
+  // to `0x00000000` and `2**53 + 2` to its low 32 bits, addresses the value
+  // never held (see the doc comment). The digits already lost to the double
+  // stay lost either way; the ones it kept must not be dropped here.
+  const text = truncated < 0 ? twoComplement(truncated, digits) : truncated.toString(16);
   return `0x${text.padStart(digits, "0")}`;
 }
 

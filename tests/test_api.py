@@ -8600,6 +8600,54 @@ class TestNumericInputBoundaries:
             )
         assert proc.returncode == 0, f"hex harness failed: {proc.stdout} {proc.stderr}"
 
+    def test_the_spa_hex_keeps_every_digit_of_an_unsafe_positive(self) -> None:
+        """Width is a floor: a positive past 2**53 must not be masked to it.
+
+        ``2**60`` at width 8 read ``0x00000000`` and ``2**53 + 2`` read its
+        low 32 bits — both addresses the value never held, and the first is
+        not an address at all. Only a negative is read at the width. A huge
+        finite width capped at 64 digits rather than building a `2n ** 4e9`
+        mask and throwing `RangeError: Out of memory` out of the render.
+        """
+        import shutil
+        import subprocess
+        import tempfile
+
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+        fmt = (
+            Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
+        ).resolve()
+        driver = (
+            "import { hex } from " + json.dumps(fmt.as_uri()) + ";\n"
+            "const cases = [\n"
+            "  [2 ** 60, 8, '0x1000000000000000'],\n"
+            "  [2 ** 60, 15, '0x1000000000000000'],\n"
+            "  [2 ** 53 + 2, 8, '0x20000000000002'],\n"
+            "  [0x7FF612345678, 8, '0x7ff612345678'],\n"
+            "  [-1, 8, '0xffffffff'],\n"
+            "];\n"
+            "for (const [a, w, want] of cases) {\n"
+            "  const got = hex(a, w);\n"
+            "  if (got !== want) {\n"
+            "    console.error('FAIL', String(a), String(w), got, want);\n"
+            "    process.exit(1); }\n"
+            "}\n"
+            "if (hex(-1, 1e9).length !== 66 || hex(NaN, 1e9).length !== 66) {\n"
+            "  console.error('FAIL huge width not capped at 64 digits');\n"
+            "  process.exit(1);\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "hexbig.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+            )
+        assert proc.returncode == 0, f"hex harness failed: {proc.stdout} {proc.stderr}"
+
 
 class TestOpsConcurrentSchemaCache:
     """Concurrent cold ``parse_request`` calls build the schema once.

@@ -58,7 +58,13 @@ function resolveColour(probe: HTMLElement, token: string): string {
 const MAX_CANVAS_SCALE = 2;
 
 function canvasScale(): number {
-  return Math.min(MAX_CANVAS_SCALE, window.devicePixelRatio || 1);
+  const ratio = window.devicePixelRatio || 1;
+  // `devicePixelRatio` is positive in every browser, but the result feeds a
+  // canvas size and a `1 / scale` pattern transform: a zero, negative or
+  // non-finite ratio (a stubbed or zoom-broken host) would size the backing
+  // store at zero or negative pixels and flip the pattern, blanking the map
+  // silently. Fall back to 1 rather than trusting the ratio's sign.
+  return Number.isFinite(ratio) && ratio > 0 ? Math.min(MAX_CANVAS_SCALE, ratio) : 1;
 }
 
 /** The mark tile, in CSS px: the `mark-*` utilities in index.css draw the
