@@ -1946,8 +1946,14 @@ def handle_api_targets() -> bytes | HTTPResponse:
     # spell this same env-derived value, and resolving it per use re-read
     # ``RECOVERAGE_SNAPSHOTS`` (and re-expanded ``~``) twice on the miss path.
     portable_override = _config.snapshot_override()
+    # One token for this request: it keys the ETag below, and forwarding it
+    # to resolve_targets (as _target_snapshot does) saves that helper's own
+    # versions() walk — a glob plus a stat per document — for the same build.
+    # None is the unreadable token, not "unsupplied": resolve_targets still
+    # re-derives it on that path, at the cost of one walk on the 503 arm.
+    snap = _snapshot_db_mtime()
     try:
-        targets_list = resolve_targets()
+        targets_list = resolve_targets(snap)
     except CoverageTomlError as exc:
         # The cause goes in the line, once per outage rather than once per
         # request: see _log_targets_fallback.
@@ -1970,7 +1976,7 @@ def handle_api_targets() -> bytes | HTTPResponse:
     }
 
     etag = _etag_or_304(
-        _snapshot_db_mtime(),
+        snap,
         "targets",
         config_fingerprint(_project_dir()),
     )
@@ -2810,7 +2816,12 @@ def handle_api_functions_batch(target: str) -> bytes | HTTPResponse:
     if err is not None:
         return err
 
-    with _target_snapshot(target) as coverage:
+    # One token for the target validation inside _target_snapshot, as every
+    # other target-scoped GET takes before its snapshot read — the batch
+    # lookup is the SPA's per-selection request and otherwise pays
+    # resolve_targets' own versions() walk on top of the read.
+    snap = _snapshot_db_mtime()
+    with _target_snapshot(target, snap) as coverage:
         # Functions first (parity with GET /functions/<va>), then globals, and
         # every row comes from the same frozen snapshot — the build's function
         # rows and the `last_verify` attached to them cannot describe two builds.
