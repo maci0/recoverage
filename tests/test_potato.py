@@ -703,6 +703,114 @@ def test_format_hex_dump():
     assert _format_hex_dump(b"", 0) == ""
 
 
+def test_the_spa_percent_lanes_match_the_python_scalar(tmp_path: Path) -> None:
+    """``percent1``/``percentLabel`` equal ``pct_1dp`` on every lane.
+
+    The SPA's percentage is a second implementation of the Python scalar's
+    floor: ``99.99`` must read ``99.9``, never the ``100.0`` a rounding
+    ``toFixed`` spelling gave, and a negative or non-finite figure must
+    clamp to the same zero ``pct_1dp`` answers rather than spelling
+    ``-0.1`` or an infinity glyph. The earlier harnesses execute a handful
+    of hand-picked values (``1e308``, ``-99.99``); this one holds every
+    lane of a boundary-and-random batch against the scalar itself, so a
+    planted fault in either surface's floor, slack or clamp fails here
+    rather than reading as a plausible percentage beside the same map.
+    The ``en-US`` spelling is pinned so grouping and digits compare to the
+    scalar's ``,.1f`` exactly; the isolate pair ``percentLabel`` adds is
+    stripped before the compare, as the existing harnesses do.
+    """
+    import math
+    import random
+
+    from recoverage.reporting import pct_1dp
+
+    bun = shutil.which("bun")
+    if bun is None:
+        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
+    values: list[float] = [
+        0.0,
+        -0.0,
+        0.04,
+        0.05,
+        0.099,
+        0.1,
+        0.29,
+        0.7,
+        1.005,
+        2.675,
+        99.99,
+        99.999,
+        100.0,
+        100.04,
+        101.5,
+        1234567.891,
+        1e15,
+        1e308,
+        -1e308,
+        -0.001,
+        -99.99,
+    ]
+    rng = random.Random(20261211)
+    for _ in range(400):
+        values.append(rng.random() * 100)
+        values.append(rng.random() * 10000)
+        values.append(float(rng.randint(0, 10**6)) / float(rng.randint(1, 10**6)) * 100)
+    driver = (
+        "import { percent1, percentLabel } from "
+        + json.dumps(_FORMAT_TS.resolve().as_uri())
+        + ";\n"
+        "const values = JSON.parse(await Bun.file(process.argv[2]).text());\n"
+        "console.log(JSON.stringify(values.map((v) => [\n"
+        "  percent1(v, 'en-US'),\n"
+        "  percentLabel(v, 'en-US').replace(/[\\u2068\\u2069]/g, ''),\n"
+        "])));\n"
+    )
+    program = tmp_path / "pctlanes.ts"
+    program.write_text(driver, encoding="utf-8")
+    payload = tmp_path / "values.json"
+    payload.write_text(json.dumps(values), encoding="utf-8")
+    proc = subprocess.run(
+        [bun, "run", str(program), str(payload)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    lanes = json.loads(proc.stdout)
+    assert isinstance(lanes, list)
+    assert len(lanes) == len(values), "percent lanes printed fewer rows than values"
+    for value, (got1, gotlabel) in zip(values, lanes, strict=True):
+        want = f"{pct_1dp(value):,.1f}"
+        assert got1 == want, f"percent1({value!r}) = {got1!r}, scalar {want!r}"
+        assert gotlabel == want + "%", f"percentLabel({value!r}) = {gotlabel!r}"
+    # The rare lanes the JSON batch cannot spell: non-finite figures clamp
+    # to the scalar's zero on both surfaces, never an infinity glyph.
+    special = (
+        "import { percent1, percentLabel } from "
+        + json.dumps(_FORMAT_TS.resolve().as_uri())
+        + ";\n"
+        "for (const v of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {\n"
+        "  if (percent1(v, 'en-US') !== '0.0') process.exit(1);\n"
+        "  if (percentLabel(v, 'en-US').replace(/[\\u2068\\u2069]/g, '') !== '0.0%')\n"
+        "    process.exit(1);\n"
+        "}\n"
+        "console.log('ok');\n"
+    )
+    special_program = tmp_path / "pctspecial.ts"
+    special_program.write_text(special, encoding="utf-8")
+    proc = subprocess.run(
+        [bun, "run", str(special_program)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert proc.returncode == 0, f"percent special lanes failed: {proc.stdout} {proc.stderr}"
+    assert pct_1dp(math.nan) == 0.0
+    assert pct_1dp(math.inf) == 0.0
+
+
 _FORMAT_TS = Path(__file__).resolve().parent.parent / "web" / "app" / "lib" / "format.ts"
 _ROW_NOTE = "register file lives on the row"
 _ROW_BLOCKER = "unrolled loop lives on the row"
