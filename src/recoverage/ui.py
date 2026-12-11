@@ -1061,10 +1061,23 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
             etag = _asset_etag(filename, "identity", identity_bytes)
             with _STATIC_LOCK:
                 # Bounded by the route's filenames x stats seen; a rebuild's
-                # new stat supersedes the old entry for that filename.
-                for stale in [k for k in _IDENTITY_ETAGS if k[0] == filename]:
-                    del _IDENTITY_ETAGS[stale]
-                _IDENTITY_ETAGS[key] = etag
+                # new stat supersedes the old entry for that filename.  A
+                # peer that read the NEWER stat and published first must not
+                # be evicted by this older build landing second: the entry
+                # kept is the newest stat seen for the filename, and this
+                # caller adopts that tag, because ``static_file`` below
+                # re-reads the file at response time -- filing (or serving)
+                # the older tag would pair the new body with the old
+                # validator, and a client cache would hold the new bytes
+                # under a tag a later revert to the old bytes then matches
+                # with a 304.
+                newer = [k for k in _IDENTITY_ETAGS if k[0] == filename and k[1][0] > key[1][0]]
+                if newer:
+                    etag = _IDENTITY_ETAGS[max(newer, key=lambda k: k[1][0])]
+                else:
+                    for stale in [k for k in _IDENTITY_ETAGS if k[0] == filename]:
+                        del _IDENTITY_ETAGS[stale]
+                    _IDENTITY_ETAGS[key] = etag
         if _if_none_match_matches(_header("If-None-Match", ""), etag):
             return _not_modified(etag, CACHE_SHORT_LIVED)
         # The stdlib `mimetypes` table has no entry for woff2, so bottle's
@@ -1131,15 +1144,29 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
         with _STATIC_LOCK:
             entry = _STATIC_CACHE.get(key)
             if entry is None:
-                for stale in [
+                # A peer that read a NEWER stat and published first wins
+                # over this older build landing second, as on the identity
+                # arm: evicting its entry here filed the superseded stat
+                # and forced the next request to rebuild the variant the
+                # peer already built.  Serve the peer's variant instead;
+                # its body and tag are one generation.
+                newer = [
                     k
                     for k in _STATIC_CACHE
-                    if k[0] == filename and k[1] == variant_key and k != key
-                ]:
-                    del _STATIC_CACHE[stale]
-                entry = _STATIC_CACHE[key] = _Variant(
-                    body, encoding, _asset_etag(filename, encoding, raw)
-                )
+                    if k[0] == filename and k[1] == variant_key and k[2][0] > key[2][0]
+                ]
+                if newer:
+                    entry = _STATIC_CACHE[max(newer, key=lambda k: k[2][0])]
+                else:
+                    for stale in [
+                        k
+                        for k in _STATIC_CACHE
+                        if k[0] == filename and k[1] == variant_key and k != key
+                    ]:
+                        del _STATIC_CACHE[stale]
+                    entry = _STATIC_CACHE[key] = _Variant(
+                        body, encoding, _asset_etag(filename, encoding, raw)
+                    )
 
     body, encoding, etag = entry
     if _if_none_match_matches(_header("If-None-Match", ""), etag):

@@ -853,6 +853,73 @@ class TestStaticVariantReplacement:
             with ui._STATIC_LOCK:
                 ui._STATIC_CACHE.clear()
 
+    def test_a_late_identity_build_never_pairs_new_bytes_with_the_old_tag(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A build that read the old stat must not publish over a newer one.
+
+        The file is replaced while the first caller is between reading the
+        old bytes and publishing their tag, and a second caller publishes
+        the new stat first.  The first caller's publish used to purge every
+        entry for the filename -- newest included -- file its own stale
+        tag, and then serve ``static_file``'s re-read of the NEW file under
+        the OLD tag: a client cache held the new bytes under a validator a
+        later revert to the old bytes would match with a 304.  It now
+        adopts the newest published tag, which is the tag of the bytes the
+        response re-reads.
+        """
+        import os
+
+        from recoverage import ui
+
+        v1 = b"console.log('v1');" + b"//aa" * 50
+        v2 = b"console.log('v2');" + b"//bb" * 50
+        asset = tmp_path / "app.js"
+        asset.write_bytes(v1)
+        with ui._STATIC_LOCK:
+            ui._STATIC_CACHE.clear()
+            ui._IDENTITY_ETAGS.clear()
+        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        real_etag = ui._asset_etag
+        entered = threading.Event()
+        release = threading.Event()
+        paused = False
+
+        def pausing_etag(filename: str, encoding: str, raw: bytes) -> str:
+            nonlocal paused
+            etag = real_etag(filename, encoding, raw)
+            if not paused:
+                paused = True
+                entered.set()
+                release.wait(timeout=30)
+            return etag
+
+        monkeypatch.setattr(ui, "_asset_etag", pausing_etag)
+        served: dict[str, Any] = {}
+
+        def first_caller() -> None:
+            served["first"] = wsgi_get("/app.js")
+
+        first = threading.Thread(target=first_caller)
+        first.start()
+        try:
+            assert entered.wait(timeout=30), "the first caller never reached its tag"
+            asset.write_bytes(v2)
+            stamp = asset.stat()
+            os.utime(asset, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+            served["second"] = wsgi_get("/app.js")
+        finally:
+            release.set()
+            first.join(timeout=30)
+        assert not first.is_alive(), "the first caller never finished"
+        for name in ("first", "second"):
+            _status, headers, body = served[name]
+            assert body == v2, name
+            assert headers["Etag"] == real_etag("app.js", "identity", v2), name
+        with ui._STATIC_LOCK:
+            stamps = [k[1] for k in ui._IDENTITY_ETAGS if k[0] == "app.js"]
+        assert stamps == [(asset.stat().st_mtime_ns, asset.stat().st_size)]
+
     def test_a_failed_start_releases_and_joins_the_started_workers(self) -> None:
         """A start failure must not strand the workers already started.
 

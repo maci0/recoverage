@@ -76,6 +76,13 @@ export function HighlightedCode({
       return;
     }
     let live = true;
+    // A new (text, language) pair starts a new load, so the previous load's
+    // failure verdict must not describe this pane while its own load is in
+    // flight: without the reset, a pane whose predecessor failed to load
+    // shows "highlighting unavailable" for the new text until the new load
+    // settles -- and for good when the new load never runs (empty text, then
+    // text again settles it only via the success arm below).
+    setFailed(false);
     void (async () => {
       try {
         const hljs = await loadHighlighter();
