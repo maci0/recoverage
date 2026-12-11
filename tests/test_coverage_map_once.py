@@ -196,8 +196,25 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
         (b"a" * 32, -16),
         (bytes(range(31)), 0x7FFF_FFF0),
         (b"a" * 17, 0x1_0000_0000),
+        # A 64-bit VA (``2**33``, ``2**61``) needs more than eight digits:
+        # at width 8 ``hex`` masks an unsafe positive to its low 32 bits,
+        # so the gutter printed ``00000000`` for a slice at
+        # ``0x2000000000000000``. ``formatBytes`` widens the width to the
+        # digits the offset needs. The 17-byte cases are single-row at the
+        # widened width where the double absorbs ``+16`` (ULP 512 at
+        # ``2**61``): the expected spelling is the double's own value,
+        # ``int(float(base))`` below, which is also what the SPA holds.
+        (b"a" * 16, 0x2000_0000_0000_0000),
+        (b"a" * 16, 0x1_0000_0000),
+        (b"a" * 17, -0x1_0000_0000),
     ]
-    expected = [_python_hex_dump(data, base) for data, base in cases]
+    # The JS side holds ``base`` as a double, so a base past 2**53 arrives
+    # rounded (``2**53 + 1`` -> ``2**53``): the reference must spell the
+    # value the double holds, ``int(float(base))`` -- the same widening
+    # ``json.dumps`` would do to the integer on its way to bun. Within the
+    # safe bound the conversion is exact, so the earlier cases are
+    # unchanged by it.
+    expected = [_python_hex_dump(data, int(float(base))) for data, base in cases]
     bun = shutil.which("bun")
     if bun is None:
         # No JS runtime: the executed comparison this gate owes cannot run,
@@ -212,12 +229,17 @@ def test_format_bytes_matches_python_hex_dump_on_every_lane() -> None:
             "install it (package.json packageManager pin) instead of passing on invariants"
         )
     bytes_ts = str(Path(__file__).parent.parent / "web" / "app" / "lib" / "bytes.ts")
-    cases_js = json.dumps([[list(data), base] for data, base in cases])
+    # ``base`` as a decimal string, read back with ``Number(...)``: the
+    # double the SPA actually holds. ``json.dumps`` of the Python int
+    # would spell ``2**53 + 1`` exactly and bun's JSON parser would round
+    # it identically -- spelling the string makes the rounding legible
+    # (and identical either way).
+    cases_js = json.dumps([[list(data), str(base)] for data, base in cases])
     script = (
         f"import {{ formatBytes }} from {bytes_ts!r};\n"
         f"const cases = {cases_js};\n"
         "for (const [data, base] of cases) {\n"
-        "  console.log(JSON.stringify(formatBytes(new Uint8Array(data).buffer, base)));\n"
+        "  console.log(JSON.stringify(formatBytes(new Uint8Array(data).buffer, Number(base))));\n"
         "}\n"
     )
     # ``bun -e`` is the eval form in this bun; ``bun run -e`` is not.

@@ -44,7 +44,25 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
     // `(-4096).toString(16)` is `"-1000"`, which `padStart` pads on the left
     // of the MINUS into `"000-1000"`. One spelling per address, so the gutter
     // cannot go on rendering an address the debugger will not accept.
-    const offset = hex(baseOffset + i, 8).slice(2);
+    //
+    // The width is 8 for every offset a 32-bit image names, but a 64-bit
+    // image's VA needs more: at width 8 `hex` masks an unsafe positive
+    // (`> Number.MAX_SAFE_INTEGER`) to its low 32 bits, so a slice at
+    // `0x2000000000000000` printed offset `00000000` instead of the
+    // address the bytes sit at. Widen the offset to the digits it
+    // actually needs (never below 8) so the gutter spells that address;
+    // `hex` still masks a negative at the width supplied, matching the
+    // Python dump's eight-digit negative arm. Past the safe bound the
+    // double has already rounded the stored value (`2**53 + 1` reads
+    // `2**53`, and adding a row's 16 bytes at `2**61` is absorbed by the
+    // ULP), so no width recovers digits the precision never held -- the
+    // spelling at the widened width is the value the double holds, which
+    // is what `hex`'s unsafe arm documents.
+    const digits =
+      baseOffset + i > 0xFF_FF_FF_FF
+        ? Math.max(8, Math.ceil(Math.log2(baseOffset + i) / 4))
+        : 8;
+    const offset = hex(baseOffset + i, digits).slice(2);
     const rowEnd = Math.min(i + 16, bytes.length);
     const left: Array<string> = [];
     const right: Array<string> = [];

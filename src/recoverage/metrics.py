@@ -78,6 +78,13 @@ MS_DIGITS: Final = 3
 RATE_DIGITS: Final = 6
 #: The largest finite duration sum: saturating ``_sum_ms`` here keeps
 #: ``mean_ms`` a finite, JSON-writable number however large the samples were.
+#: The cap is per-count, not absolute: :meth:`RequestStats.finish` saturates
+#: the running sum at ``_MAX_FINITE_MS * _timed`` (the product is computed
+#: in :meth:`RequestStats.snapshot`'s mean division), so N samples of
+#: ``_MAX_FINITE_MS`` read a mean of ``_MAX_FINITE_MS``, not
+#: ``_MAX_FINITE_MS / N``.  An absolute cap read 5x1e308 ms as a
+#: 3.6e307 ms mean beside a ``max_ms`` of 1e308 -- a mean below the max
+#: it averages, shrinking as more identical samples arrive.
 _MAX_FINITE_MS: Final = 1.7976931348623157e308
 
 
@@ -264,10 +271,16 @@ class RequestStats:
                 # Saturate rather than overflow to ``inf``: five 1e308 ms
                 # samples would otherwise pin ``mean_ms`` at infinity, and
                 # ``json.dumps`` writes that as the non-JSON token
-                # ``Infinity`` in the health payload.  The cap keeps the
-                # mean finite (huge, but a number a JSON reader accepts);
-                # ``_max_ms`` beside it still names the worst sample.
-                self._sum_ms = summed if math.isfinite(summed) else _MAX_FINITE_MS
+                # ``Infinity`` in the health payload.  The cap is per-count
+                # (``_MAX_FINITE_MS * _timed``): the mean divides by the
+                # count, so an absolute cap made N identical maximal samples
+                # read ``_MAX_FINITE_MS / N`` -- a mean below every sample
+                # it averages, falling with each further identical sample.
+                # Saturating at the count-scaled ceiling keeps the mean at
+                # the largest finite figure; ``_max_ms`` beside it still
+                # names the worst sample.
+                ceiling = _MAX_FINITE_MS * self._timed
+                self._sum_ms = summed if math.isfinite(summed) else ceiling
                 self._max_ms = max(self._max_ms, finite)
                 self._recent_ms.append(finite)
             bucket = status_bucket(status)
