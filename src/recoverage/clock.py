@@ -84,7 +84,7 @@ def sleep(seconds: float) -> None:
     """
     try:
         park = float(seconds)
-    except TypeError, ValueError, OverflowError, ArithmeticError:
+    except TypeError, ValueError, ArithmeticError:
         return
     if not park > 0.0 or not math.isfinite(park):
         return
@@ -151,7 +151,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     """
     try:
         quantum = float(quantum)
-    except OverflowError, TypeError, ValueError, ArithmeticError:
+    except TypeError, ValueError, ArithmeticError:
         quantum = float("nan")
     try:
         deadline_f = float(deadline)

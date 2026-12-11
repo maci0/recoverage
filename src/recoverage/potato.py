@@ -3844,7 +3844,6 @@ def _render_potato_inner(
     db_mtime_str, db_mtime_iso = _db_updated_stamp()
 
     rendered = _PAGE_TPL.render(
-        # Constants
         BG_COLOR=BG_COLOR,
         PANEL_COLOR=PANEL_COLOR,
         BORDER_COLOR=BORDER_COLOR,
@@ -3861,7 +3860,6 @@ def _render_potato_inner(
         DOT_PNGS=DOT_PNGS,
         LEGEND_ITEMS=LEGEND_ITEMS,
         LEGEND_ROWS=_LEGEND_ROWS,
-        # Data
         target=target,
         section=section,
         functions_nav_url=functions_nav_url,
@@ -4169,7 +4167,6 @@ def _panel_function_detail(
     if fn_data.get("blockerDelta") is None:
         skip_fields.add("blockerDelta")
 
-    # Badges
     badges: list[str] = []
     if fn_data.get("is_thunk"):
         badges.append(f'<font color="{STATE_INK["near_match"]}"><b>[IAT thunk]</b></font>')
