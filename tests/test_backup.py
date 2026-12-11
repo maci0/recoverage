@@ -1987,3 +1987,90 @@ class TestTimerHelperThreadEqualsInline:
         timer.join(5)
         assert not timer.is_alive(), "cancelled timer never finished"
         assert fired == []
+
+
+class TestTimerHelperThreadEqualsInlineExtra:
+    """Exact threaded-vs-inline arms the sibling class in this file does not
+    pin: where the callback ran, a cancel landing during the real park, a
+    self-cancelling callback, and a cancel after the fire."""
+
+    def test_threaded_callback_runs_off_the_main_thread(self) -> None:
+        import threading
+
+        from recoverage import clock
+
+        main_ident = threading.get_ident()
+        seen: list[tuple[tuple[int, ...], dict[str, int], int]] = []
+
+        def record(*args: int, b: int) -> None:
+            seen.append((args, {"b": b}, threading.get_ident()))
+
+        timer = clock.Timer(0.0, record, args=(3, 4), kwargs={"b": 5})
+        timer.start()
+        timer.join(5)
+        assert not timer.is_alive(), "timer did not finish after its wait"
+        assert [(a, k) for a, k, _ in seen] == [((3, 4), {"b": 5})]
+        assert seen[0][2] != main_ident, "callback ran inline on the main thread"
+
+    def test_cancel_during_the_park_never_fires_and_finishes(self) -> None:
+        import sys
+        import time
+
+        from recoverage import clock
+
+        fired: list[str] = []
+        timer = clock.Timer(30.0, lambda: fired.append("fired"))
+        timer.start()
+
+        def _parked() -> bool:
+            frames = sys._current_frames()
+            try:
+                frame = frames.get(timer.ident) if timer.ident is not None else None
+                while frame is not None:
+                    if frame.f_code.co_name in {"wait_event", "wait"}:
+                        return True
+                    frame = frame.f_back
+                return False
+            finally:
+                del frames
+
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline and not _parked():
+            if not timer.is_alive():
+                break
+            time.sleep(0.005)
+        assert _parked(), "timer never parked before the cancel landed"
+        timer.cancel()
+        timer.join(5)
+        assert not timer.is_alive(), "cancelled-parked timer never finished"
+        assert fired == []
+
+    def test_a_callback_cancelling_itself_still_fires_exactly_once(self) -> None:
+        from recoverage import clock
+
+        done: list[str] = []
+        holder: list[clock.Timer] = []
+
+        def self_cancelling() -> None:
+            holder[0].cancel()
+            done.append("done")
+
+        timer = clock.Timer(0.0, self_cancelling)
+        holder.append(timer)
+        timer.start()
+        timer.join(5)
+        assert not timer.is_alive(), "self-cancelling timer deadlocked"
+        assert done == ["done"]
+
+    def test_cancel_after_fire_is_a_noop_and_stays_exactly_once(self) -> None:
+        from recoverage import clock
+
+        calls: list[int] = []
+        timer = clock.Timer(0.0, lambda: calls.append(1))
+        timer.start()
+        timer.join(5)
+        assert not timer.is_alive(), "timer did not finish after its wait"
+        timer.cancel()
+        timer.cancel()
+        timer.join(5)
+        assert calls == [1]
