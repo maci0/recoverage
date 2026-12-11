@@ -306,7 +306,11 @@ def _normalize_origin(origin: str) -> str:
         if port == default_port:
             port = None
         host_part = f"[{host}]" if ":" in host else host
-        return f"{scheme}://{host_part}" + (f":{port}" if port else "")
+        # `if port` spelled port 0 as no port: 0 is a port a URL can carry
+        # (urlsplit resolves it) but no service listens on one, so dropping
+        # it folded `http://box:0` onto `http://box` -- two authorities, one
+        # allowlist entry.
+        return f"{scheme}://{host_part}" + (f":{port}" if port is not None else "")
     except ValueError:
         return ""
 
@@ -334,7 +338,10 @@ def _authority_of(value: str) -> str:
     if (scheme == "http" and port == 80) or (scheme == "https" and port == 443):
         port = None
     host_part = f"[{host}]" if ":" in host else host
-    return f"{host_part}:{port}" if port else host_part
+    # `if port` here folded a spelled port 0 onto no port at all, which made
+    # `origin_is_this_dashboard("http://127.0.0.1:0", "127.0.0.1")` answer
+    # same-service for two different authorities.
+    return f"{host_part}:{port}" if port is not None else host_part
 
 
 def origin_is_this_dashboard(origin: str, host: str) -> bool:
@@ -2738,13 +2745,17 @@ def request_is_https() -> bool:
     return scheme.lower() == "https"
 
 
-#: An RFC 9110 qvalue in ASCII: ``0`` or ``1`` with an optional decimal
-#: fraction.  ``float()`` accepts every code point ``str.isdigit()`` calls a
-#: digit, so a q-value in another script's digits spelled a valid exclusion
-#: or acceptance in a spelling no client documents: the ASCII run is the
-#: number the grammar gives, which is the same rule every request-supplied
-#: integer in this package holds (``config._ASCII_INT``).
-_QVALUE: Final = re.compile(r"[01](?:\.[0-9]+)?")
+#: An RFC 9110 qvalue in ASCII: ``0`` .. ``1`` with an optional decimal
+#: fraction of at most three digits, and a fraction under ``1`` that is
+#: all zeros.  ``1.5`` matched ``[01](?:\.[0-9]+)?`` and read as fully
+#: acceptable, so a value past the grammar's ceiling admitted an encoding
+#: the client never validly offered.  ``float()`` accepts every code
+#: point ``str.isdigit()`` calls a digit, so a q-value in another
+#: script's digits spelled a valid exclusion or acceptance in a spelling
+#: no client documents: the ASCII run is the number the grammar gives,
+#: which is the same rule every request-supplied integer in this package
+#: holds (``config._ASCII_INT``).
+_QVALUE: Final = re.compile(r"(?:0(?:\.[0-9]{1,3})?|1(?:\.0{1,3})?)")
 
 
 #: Every encoding this server can produce, most preferred first.  ONE list:
