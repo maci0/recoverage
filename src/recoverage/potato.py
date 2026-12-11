@@ -4562,7 +4562,9 @@ def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, 
         # above reads through: an uncapped read() pulls the whole file into
         # memory and then pygments-highlights it, so one ?idx= panel over a
         # multi-MB generated file (or a symlink target that slipped the
-        # containment check) costs seconds and tens of MB per request.
+        # containment check) pays for the whole file twice per request.  No
+        # figure is claimed for the cost itself; the cap and its exact-cap
+        # arm are what ``tests/test_perf.py`` pins.
         # One extra character is read only to tell a truncated file from
         # one that ends exactly at the cap, so the pane can say which.
         with c_path.open(encoding="utf-8", errors="replace") as f:

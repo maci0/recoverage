@@ -2508,6 +2508,75 @@ class TestEscFastPathMatchesHtmlEscape:
         assert clean_seen and escaped_seen, "a lane class never ran, so the fast arm is unproven"
 
 
+class TestClispecCopyMatchesDeepcopy:
+    """``clispec._copy_items`` must equal a deepcopy, not merely resemble one.
+
+    The hand copy replaces ``copy.deepcopy`` on the stated ground that the
+    entries are strings plus one nested ``items`` dict.  That is an
+    optimization claiming unchanged output, so it owes a rerun proof: the
+    copy is compared against ``copy.deepcopy`` itself, and a mutation of a
+    returned document must reach neither ``_ITEMS``/``_COMMANDS`` nor a
+    sibling command's ``output_fields``.  A key or a third level added to
+    ``_ITEMS`` that this copy stopped short of -- sharing the nested dict
+    instead of copying it -- would fail the mutation arm here while a grep
+    for the copied spelling still passes.  No speed figure is claimed for
+    the saving; equality and isolation are the whole verdict.
+    """
+
+    def test_copy_items_equals_deepcopy_and_isolates_the_caller(self) -> None:
+        from recoverage import clispec as _clispec
+
+        copied = _clispec._copy_items()
+        assert copied == copy.deepcopy(_clispec._ITEMS)
+        assert copied is not _clispec._ITEMS
+        deep_seen = False
+        for entry, original in zip(copied, _clispec._ITEMS, strict=True):
+            assert entry is not original
+            for key, value in entry.items():
+                if isinstance(value, dict):
+                    deep_seen = True
+                    assert value is not original[key], key
+        assert deep_seen, "no nested level ran, so the deep-copy arm is unproven"
+
+        copied[0]["name"] = "POISONED"
+        nested = copied[0].get("items")
+        assert isinstance(nested, dict)
+        nested["type"] = "POISONED"
+        assert _clispec._copy_items() == copy.deepcopy(_clispec._ITEMS), (
+            "mutating a returned copy rewrote the shared _ITEMS"
+        )
+
+    def test_a_returned_schema_isolated_from_its_siblings_and_later_calls(self) -> None:
+        from recoverage import clispec as _clispec
+
+        document = _clispec.build_schema()
+        expected = copy.deepcopy(document)
+        collections = [c for c in document["commands"] if "output_fields" in c]
+        assert len(collections) >= 2, "no sibling pair ran, so aliasing is unproven"
+        sibling_fields = [copy.deepcopy(c["output_fields"]) for c in collections[1:]]
+        first = collections[0]["output_fields"]
+        assert isinstance(first, list) and first
+        first_entry = first[0]
+        assert isinstance(first_entry, dict)
+        first_entry["name"] = "POISONED"
+        nested = first_entry.get("items")
+        assert isinstance(nested, dict)
+        nested["type"] = "POISONED"
+
+        for sibling, wanted in zip(collections[1:], sibling_fields, strict=True):
+            assert sibling["output_fields"] == wanted, (
+                "mutating one command's fields rewrote a sibling's"
+            )
+        assert _clispec.build_schema() == expected, (
+            "mutating a returned schema poisoned a later call"
+        )
+        # The pre-poison snapshot is a deepcopy of every module-level command:
+        # handing out a reference would have let the mutation above rewrite
+        # ``_COMMANDS`` itself, which this comparison reads directly.
+        for wanted, original in zip(expected["commands"], _clispec._COMMANDS, strict=True):
+            assert wanted == copy.deepcopy(original), original.get("name")
+
+
 def test_an_unmeasured_verify_figure_is_served_as_null() -> None:
     """A verify record writes "" for a figure it did not measure; served as-is,
     the SPA and Potato Mode both drew a labelled row with no value."""

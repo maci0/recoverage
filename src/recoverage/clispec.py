@@ -42,10 +42,15 @@ def _copy_json_value(value: Any) -> Any:
 
 
 def _copy_items() -> list[dict[str, Any]]:
-    # Fresh containers per call.  Copy every key present rather than naming
-    # the current ones: a key added to ``_ITEMS`` and omitted here would be
-    # silently dropped from every bounded command's schema while this copy
-    # still read as tested.
+    # Fresh containers per call via the recursive ``_copy_json_value``, not a
+    # deepcopy.  No figure is claimed for the saving; the exactness is what
+    # is pinned (``tests/test_api.py``, ``TestClispecCopyMatchesDeepcopy``):
+    # this copy equals a deepcopy of ``_ITEMS`` and isolates the caller from
+    # it and from its siblings, and it recurses, so a level added to
+    # ``_ITEMS`` is copied too rather than aliased.  Copy every key present
+    # rather than naming the current ones: a key added to ``_ITEMS`` and
+    # omitted here would be silently dropped from every bounded command's
+    # schema while this copy still read as tested.
     return cast("list[dict[str, Any]]", _copy_json_value(_ITEMS))
 
 
