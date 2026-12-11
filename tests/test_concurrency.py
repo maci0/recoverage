@@ -1654,11 +1654,32 @@ class TestDisassemblyBandsAreOneThread:
                 ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
             )
         for bits in (64, 32):
+            # Each width decodes its OWN payload against its own literal:
+            # decoding only _CODE64 at both widths and comparing threaded to
+            # inline (same cache) cannot catch a handle filed at the wrong
+            # width, because both sides swap together -- an always-64
+            # ``_new_cs`` passes the 32-bit arm (equality only, no literal)
+            # and the 64-bit arm by coincidence.  The 32-bit literal is the
+            # 64-bit rendering's complement: ``pop ebp`` where 64-bit mode
+            # renders ``pop rbp`` on the same _CODE32 bytes.
+            code = self._CODE64 if bits == 64 else self._CODE32
+            expected_text = self._TEXT64 if bits == 64 else self._TEXT32
             inline_md = disasm.get_capstone_md(bits)
             inline = [
                 (insn.address, insn.mnemonic, insn.op_str, insn.size)
-                for insn in inline_md.disasm(self._CODE64, 0x1000)
+                for insn in inline_md.disasm(code, 0x1000)
             ]
+            inline_rendered = "\n".join(
+                f"{disasm.hex_addr(insn.address)}  {insn.mnemonic:8s} {insn.op_str}"
+                for insn in inline_md.disasm(code, 0x1000)
+            )
+            assert inline_rendered == expected_text, (
+                bits,
+                (
+                    "inline decode does not match the width's literal; "
+                    "oracle drifted or handle misfiled"
+                ),
+            )
             handles: list[Any] = [None] * WORKERS
             decoded: list[Any] = ["<noise: unwritten band>"] * WORKERS
             rendered: list[Any] = ["<noise: unwritten band>"] * WORKERS
@@ -1666,13 +1687,14 @@ class TestDisassemblyBandsAreOneThread:
             def run_band(
                 index: int,
                 bits: int = bits,
+                code: bytes = code,
                 handles: list[Any] = handles,
                 decoded: list[Any] = decoded,
                 rendered: list[Any] = rendered,
             ) -> None:
                 md = disasm.get_capstone_md(bits)
                 handles[index] = md
-                insns = list(md.disasm(self._CODE64, 0x1000))
+                insns = list(md.disasm(code, 0x1000))
                 decoded[index] = [(i.address, i.mnemonic, i.op_str, i.size) for i in insns]
                 rendered[index] = "\n".join(
                     f"{disasm.hex_addr(i.address)}  {i.mnemonic:8s} {i.op_str}" for i in insns
@@ -1688,8 +1710,7 @@ class TestDisassemblyBandsAreOneThread:
                 "bands did not each get their own handle; a shared handle is not thread-safe",
             )
             assert decoded == [inline] * WORKERS, (bits, decoded)
-            if bits == 64:
-                assert rendered == [self._TEXT64] * WORKERS, rendered
+            assert rendered == [expected_text] * WORKERS, (bits, rendered)
 
 
 class TestRefusalWriteIsBounded:
