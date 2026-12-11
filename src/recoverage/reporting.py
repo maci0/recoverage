@@ -178,8 +178,13 @@ def coverage_pct(covered: int, total: int) -> float:
         # Every in-tree caller pairs covered <= total by construction, so
         # the cap moves no answer they produce.  The ``10**6`` saturation
         # sentinel is not a percentage any count pair names: it survives,
-        # so the wide-int overflow arm below keeps its pinned answer.
-        return pct if pct <= 100.0 or pct >= float(10**6) else 100.0
+        # so the wide-int overflow arm below keeps its pinned answer.  Only
+        # the sentinel itself survives the cap: a finite ratio at or past
+        # ``10**6`` (10001 of 1 is 1000100.0) is an overshoot like 150, not
+        # the overflow spelling, and admitting every ``pct >= 10**6`` read
+        # the same corrupt pair as 1000100% on this arm while the int arm
+        # capped it at 100.
+        return pct if pct <= 100.0 or pct == float(10**6) else 100.0
     if covered <= 0 or total <= 0:
         return 0.0
     if covered >= total:
@@ -193,7 +198,11 @@ def coverage_pct(covered: int, total: int) -> float:
             pct = float(floored) / 100.0
         except OverflowError:
             return float(10**6)
-        return pct if pct <= 100.0 or pct >= float(10**6) else 100.0
+        # Only the overflow sentinel survives: a finite overshoot past
+        # ``10**6`` (10**6 of 1 is 100000000.0) caps at 100 like 150 does,
+        # instead of reading as a percentage no section carries.  The
+        # OverflowError arm above is the sentinel's only source here.
+        return pct if pct <= 100.0 or pct == float(10**6) else 100.0
     floored = covered * 10_000 // total
     try:
         return float(floored) / 100.0

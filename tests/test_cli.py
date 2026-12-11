@@ -1367,6 +1367,14 @@ class TestCheckCommand:
         assert coverage_pct(Decimal(150), 100) == 100.0  # type: ignore[arg-type]
         assert coverage_pct(Fraction(3, 2), 1) == 100.0  # type: ignore[arg-type]
         assert coverage_pct(10**400, 1) == 1000000.0
+        # A finite overshoot at or past the sentinel's magnitude is still
+        # an overshoot, not the overflow sentinel: 10001 of 1 floored to
+        # 1000100.0 beside the 100.0 above, so only the sentinel itself
+        # (the ratio past float range) keeps its pinned answer.
+        assert coverage_pct(10001, 1) == 100.0
+        assert coverage_pct(10**6, 1) == 100.0
+        assert coverage_pct(10001.0, 1.0) == 100.0  # type: ignore[arg-type]
+        assert coverage_pct(Decimal(10**6), 1) == 100.0  # type: ignore[arg-type]
 
     def test_floored_at_zero_places_keeps_the_integer_part(self) -> None:
         """``_floored_at(1, 2, 0)`` keeps the integer part.
