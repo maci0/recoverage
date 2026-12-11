@@ -1709,7 +1709,17 @@ def handle_api_health() -> bytes:
                 # past the 24h bound" -- a figure that looks un-stale beside
                 # its own verdict.  Ceil the rendered step, so the number
                 # never rounds down across the bound it is quoted against.
-                shown_age = math.ceil(age_hours * 10) / 10
+                # A non-finite age (a broken ``wall_time`` read) is past the
+                # bound by any finite measure, and ``math.ceil`` raises on
+                # inf/NaN: the health probe is the endpoint that must answer
+                # precisely when the clock cannot be trusted, so the quoted
+                # figure collapses to the bound itself -- a floor on the
+                # truth, not a measurement -- while the verdict still fires.
+                shown_age = (
+                    math.ceil(age_hours * 10) / 10
+                    if math.isfinite(age_hours)
+                    else float(max_age_hours)
+                )
                 reasons.append(
                     f"coverage is {shown_age:.1f}h old, past the {max_age_hours}h staleness bound"
                 )
@@ -3372,6 +3382,16 @@ def handle_regen() -> bytes | HTTPResponse:
         since = math.inf if last_attempt is None else now - last_attempt
         if since < _REGEN_COOLDOWN_SECONDS:
             remaining = _REGEN_COOLDOWN_SECONDS - since
+            # A broken clock read (``now`` at -inf against a finite last
+            # attempt, say) makes *remaining* non-finite, and ``math.ceil``
+            # raises on inf/NaN where ``_retry_after_seconds`` already
+            # answers the 1s floor: a refusal must stay a 429, never a 500
+            # out of the ceil.  Routing the wait through that helper keeps
+            # the guarded spelling the one this module promises; the
+            # human-precision figure below still ceils its own step, so it
+            # is guarded the same way rather than on its own.
+            if not math.isfinite(remaining):
+                remaining = float(_retry_after_seconds(remaining))
             _metrics.REGEN.reject()
             # The wait ONE number, read in two places.  Every other 429 and the
             # 503 the SSE cap sends put the header's own value in the body
