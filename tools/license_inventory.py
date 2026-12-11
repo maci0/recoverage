@@ -234,6 +234,7 @@ def _walk(roots: list[str]) -> list[Distribution]:
     skipped, as above.
     """
     found: dict[str, Distribution] = {}
+    asked: set[str] = set()
     # Enqueue each name once: marking it seen at enqueue (not at pop) keeps
     # ``pending`` free of the duplicate pops a shared transitive otherwise
     # pays (13 of 58 pops on this tree), and the root set makes the
@@ -251,6 +252,7 @@ def _walk(roots: list[str]) -> list[Distribution]:
         name = pending.pop()
         if name in found:
             continue
+        asked.add(name)
         try:
             dist = distribution(name)
         except PackageNotFoundError:
@@ -274,6 +276,14 @@ def _walk(roots: list[str]) -> list[Distribution]:
                 always_required.add(dependency)
             if dependency not in seen:
                 seen.add(dependency)
+                pending.append(dependency)
+            elif dependency in asked and dependency not in found:
+                # Promotion after the pop: the name was asked once behind
+                # a marker, found nothing, and was skipped without a
+                # refusal. This unmarked edge makes that verdict wrong, so
+                # ask again now that ``always_required`` names it; the
+                # missing verdict is then taken on this ask, not lost to
+                # the enqueue-only-once guard above.
                 pending.append(dependency)
     if missing_roots:
         raise SystemExit(

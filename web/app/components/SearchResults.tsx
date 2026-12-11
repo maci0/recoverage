@@ -216,10 +216,11 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
  * Constructing an `Intl.Collator` resolves the locale and its tailoring, so
  * building one per call paid that construction on every keystroke even when
  * the match set was empty or every VA was distinct and the name tie-break
- * never ran (a past micro-measurement put it at ~4 us construction+compare
- * vs ~0.1 us for a cached collator's compare; it was never a gate, is not
- * re-derived here, and decides nothing -- the invariant kept is that
- * construction is not paid when no tie-break runs, not those figures).
+ * never ran (a past one-off wall-clock pair put construction above a cached
+ * collator's compare, with no A/A run, no interleaving and no saved
+ * samples; it was never a gate, is not re-derived here, and decides
+ * nothing -- the invariant kept is that construction is not paid when no
+ * tie-break runs, not those figures).
  * A collator holds no per-call state, so one instance serves every call
  * identically.
  */
@@ -234,9 +235,9 @@ export function searchResultRows(
   // Hoisted verbatim: `localeCompare` with these options constructs a
   // collator on every comparison, and a broad term compares ~n log n times
   // over hits the cap then discards. One collator, reused, compares
-  // identically (a past measurement put the median at 175 ms -> 14 ms over
-  // 40k tie-heavy hits; it was never gated, no A/A spread was recorded for
-  // it, and it decides nothing — the kept invariant is one collator per
+  // identically (a past one-off wall-clock pair over 40k tie-heavy hits was
+  // never gated, no A/A spread was recorded for it, and it decides nothing —
+  // the kept invariant is one collator per
   // process, not that ratio).
   const byName = BY_NAME_COLLATOR;
   // A three-way comparison, not ``left.va - right.va``: subtraction on the
@@ -293,11 +294,11 @@ export function searchResultRows(
     }
     // The section is filled after selection, below. Resolving it here walked
     // every section per match, over all 40k hits of a broad term, to label the
-    // shown rows only. (A past bun micro-measurement put the avoided
-    // per-match lookup at p50 1.68 ms vs 1.37 ms / p95 7.82 ms vs 3.63 ms over
-    // 21 runs; it was never a gate, is not re-derived here, and decides
-    // nothing — the invariant kept is cost-bounded-by-limit, not those
-    // figures.)
+    // shown rows only. (A past one-off bun micro-measurement over 21 runs
+    // reported p50/p95 pairs for the avoided lookup; with no A/A run, no
+    // interleaving and no saved samples beside them it was never a gate, is
+    // not re-derived here, and decides nothing — the invariant kept is
+    // cost-bounded-by-limit, not those figures.)
     const row: SearchResult = { name, symbol: entry.symbol ?? null, va, section: null };
     let lo = 0;
     let hi = shown.length;

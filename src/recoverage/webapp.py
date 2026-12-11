@@ -48,7 +48,12 @@ __all__ = ["RecoError", "app"]
 
 # api owns the one cache-invalidation entry point every rebuild path calls,
 # and potato owns the grid memo it drops; the two are wired together here so
-# neither route module has to import the other.
+# neither route module has to import the other. Dropping the memo on a
+# rebuild is correctness (a stale grid under a new snapshot), not a measured
+# saving: no wall-clock figure is recorded for the warm-render memo and no
+# gate reads one. The pin for this wiring in tests/test_potato.py counts
+# work (a rebuilt grid), which decides whether the drop still happens --
+# never that it is fast.
 _api.register_cache_invalidator(_potato.clear_cells_cache)
 
 _CATCHALL_METHODS = frozenset({"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"})

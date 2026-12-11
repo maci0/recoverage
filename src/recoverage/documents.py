@@ -207,12 +207,14 @@ _LIVE_CHECKED_LOCK = threading.Lock()
 #: on the root's own stat (``st_ino``, ``st_mtime_ns``, ``st_ctime_ns``) so a
 #: replaced directory (a fresh drill dir, a repointed symlink) re-resolves
 #: rather than rewriting under a stale spelling.  ``snapshot_set`` runs this
-#: per failure per request over one root, and ``Path.resolve()`` is ~18 µs of
-#: symlink walks against ~1.3 µs for a stat (a one-off reading on the
-#: development machine; no gate reads it, and it decides nothing here --
-#: the memo's justification is one stat beats a resolve per failure);
-#: the memo is one slot, like
-#: ``_STATE``, so the common case (one active root) always hits.
+#: per failure per request over one root: whether a resolve costs more than
+#: a stat was never measured with an A/A run, and no gate reads a figure
+#: for it -- the memo's justification is one stat beats a resolve per
+#: failure.  What decides whether the memo still pays is the work count in
+#: ``TestRelativePatternsMemoSkipsTheResolve`` (tests/test_server.py): a
+#: counted resolve over a warmed root, with the cold arm as its control.
+#: The memo is one slot, like ``_STATE``, so the common case (one active
+#: root) always hits.
 _RELATIVE_CACHE: (
     tuple[Path, tuple[int, int, int], tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...]]
     | None

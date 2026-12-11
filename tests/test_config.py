@@ -1517,3 +1517,42 @@ class TestEnvExample:
         # control that every reader of the repository holds.
         token = self._documented()["RECOVERAGE_TOKEN"]
         assert "replace" in token.lower(), token
+
+
+class TestSmokeProbeRefusesAnUnarmedRead:
+    """``tools/smoke.py`` full-probe verdict must refuse a payload it cannot read."""
+
+    @staticmethod
+    def _load() -> Any:
+        import importlib.util
+
+        path = Path(__file__).resolve().parents[1] / "tools" / "smoke.py"
+        spec = importlib.util.spec_from_file_location("smoke", path)
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_an_empty_targets_object_is_refused(self) -> None:
+        smoke = self._load()
+        assert not smoke._full_probe_ok("/api/targets", 200, b"{}")
+        assert not smoke._full_probe_ok("/api/targets", 200, b'{"targets":[],"unreadable":[]}')
+        assert smoke._full_probe_ok("/api/targets/FAKEDLL/data", 200, b'{"sections":{".text":{}}}')
+        assert smoke._full_probe_ok(
+            "/api/targets", 200, b'{"targets":[{"id":"FAKEDLL"}],"unreadable":[]}'
+        )
+        assert not smoke._full_probe_ok(
+            "/api/targets", 200, b'{"targets":[{"id":"FAKEDLL"}],"unreadable":[{"id":"BAD"}]}'
+        )
+
+    def test_a_bool_or_short_total_is_refused(self) -> None:
+        smoke = self._load()
+        path = "/api/targets/FAKEDLL/functions"
+        assert smoke._full_probe_ok(path, 200, b'{"functions":[],"total":0}')
+        assert not smoke._full_probe_ok(path, 200, b'{"functions":[],"total":true}')
+        assert not smoke._full_probe_ok(path, 200, b'{"functions":[{}],"total":0}')
+
+    def test_a_path_with_no_arm_is_refused(self) -> None:
+        smoke = self._load()
+        assert not smoke._full_probe_ok("/api/unknown", 200, b'{"x":1}')
+        assert not smoke._full_probe_ok("/no-such-page", 200, b"whatever")

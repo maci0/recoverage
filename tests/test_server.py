@@ -6760,9 +6760,10 @@ class TestSpaLocaleFormatting:
         """
         #: One ``chr`` per code point, read once into ``char``: the
         #: comprehension spelled it four times per point over the whole
-        #: scalar range (measured 0.64 s against 0.43 s best-of-3, same 183
-        #: expected rows on the development machine; the invariant kept is
-        #: one materialisation per code point, not that ratio).
+        #: scalar range (a one-off best-of-3 wall pair on the development
+        #: machine with no A/A run and no saved samples; it decides nothing,
+        #: and the invariant kept is one materialisation per code point,
+        #: not that ratio).
         expected: dict[str, str] = {}
         for codepoint in range(0x110000):
             if 0xD800 <= codepoint <= 0xDFFF:
@@ -10895,3 +10896,41 @@ class TestLiveCheckedMemoHoldsOneView:
         served2, _unreadable2, _versions2 = documents.snapshot_set(tmp_path)
         assert len(served2) == 12
         assert len(documents._LIVE_CHECKED) == 4
+
+
+class TestLicenseWalkPromotionAfterAsk:
+    """A missing dep first skipped behind a marker must be refused once promoted.
+
+    The walk asks each name once at enqueue. A name asked behind a marker,
+    found missing, and skipped without refusal could never be refused
+    later: the unmarked edge that promoted it to always-required arrived
+    after the ask, ``seen`` barred a second enqueue, and the inventory
+    went green with a declared distribution absent -- order deciding the
+    verdict. Both root orders must refuse.
+    """
+
+    def test_promotion_after_a_marker_only_ask_still_refuses(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from importlib.metadata import PackageNotFoundError
+
+        module = _load_license_inventory()
+
+        class _Dist:
+            def __init__(self, requires: list[str]) -> None:
+                self.requires = requires
+
+        graph = {
+            "appa": ["missingdep; sys_platform=='win32'"],
+            "appb": ["missingdep"],
+        }
+
+        def fake_distribution(name: str) -> _Dist:
+            if name not in graph:
+                raise PackageNotFoundError(name)
+            return _Dist(graph[name])
+
+        monkeypatch.setattr(module, "distribution", fake_distribution)
+        for roots in (["appa", "appb"], ["appb", "appa"]):
+            with pytest.raises(SystemExit, match="missingdep"):
+                module._walk(list(roots))

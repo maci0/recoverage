@@ -103,13 +103,39 @@ def _full_probe_ok(path: str, status: int, body: bytes) -> bool:
             return isinstance(sections, dict) and bool(sections)
         if path.endswith("/functions"):
             functions = parsed.get("functions")
-            return isinstance(functions, list) and isinstance(parsed.get("total"), int)
-        return True
+            total = parsed.get("total")
+            return (
+                isinstance(functions, list)
+                and isinstance(total, int)
+                and not isinstance(total, bool)
+                and total >= len(functions)
+            )
+        if path == "/api/targets":
+            # The dict payload, not the list the server used to serve: an
+            # empty object behind a 200 passed every other arm while the
+            # target list it claims named no target at all, so the smoke
+            # went green on a dashboard with nothing to open. The build
+            # under probe declares FAKEDLL, so the list it carries must
+            # name it -- the ``[]``/``{}`` verdict this arm exists to refuse.
+            targets = parsed.get("targets")
+            unreadable = parsed.get("unreadable")
+            return (
+                isinstance(targets, list)
+                and isinstance(unreadable, list)
+                and not unreadable
+                and any(isinstance(row, dict) and row.get("id") == "FAKEDLL" for row in targets)
+            )
+        # An `/api/*` read with no arm above carries no proof its payload
+        # is about anything: ``{}`` passed here while serving no coverage,
+        # so an unarmed path refuses rather than returning True on shape.
+        return False
     if path in ("/", "/index.html"):
         return SHELL_MARKER in body and POTATO_MARKER not in body
     if path == "/potato":
         return POTATO_MARKER in body and SHELL_MARKER not in body
-    return True
+    # No arm names this path, so its 200 proves nothing about the work it
+    # claims: refuse it rather than passing on status alone.
+    return False
 
 
 def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
