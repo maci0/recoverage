@@ -93,27 +93,28 @@ def _build_method_probe(routes: list[bottle.Route]) -> bottle.Router:
 # this module imported (a WSGI host mounting additional routes on the
 # shared app, a test registering a fixture route) was invisible to the
 # probe and answered 404 where the real router serves it, or dropped its
-# verbs from a 405's Allow.  ``_METHOD_PROBE_ROUTE_COUNT`` is the route count the
+# verbs from a 405's Allow.  ``_METHOD_PROBE_ROUTES`` is the route tuple the
 # built probe was taken from; a mismatch rebuilds it, so the probe tracks
-# registrations whenever they happen.  The rebuild swaps the whole
+# registrations whenever they happen.  Comparing the tuple itself, not its
+# length, is what makes a remove-then-add swap (same count, different set)
+# rebuild: a count alone read the swapped-in route as unseen and kept
+# answering for the route it replaced.  The rebuild swaps the whole
 # router object, which is atomic under the GIL like the documents memos'
 # tuple swaps, so a concurrent reader holds one whole probe or the next,
 # never a half-built one (the build itself runs to completion before the
-# swap).  ``app.routes`` is only ever appended to by ``route``/``add_hook``
-# registration, never mutated in place, so its length is a sufficient
-# version for "the set changed".
+# swap).
 _METHOD_PROBE: bottle.Router | None = None
-_METHOD_PROBE_ROUTE_COUNT = -1
+_METHOD_PROBE_ROUTES: tuple[object, ...] = ()
 
 
 def _method_probe() -> bottle.Router:
-    global _METHOD_PROBE, _METHOD_PROBE_ROUTE_COUNT
+    global _METHOD_PROBE, _METHOD_PROBE_ROUTES
     probe = _METHOD_PROBE
-    if probe is not None and len(app.routes) == _METHOD_PROBE_ROUTE_COUNT:
+    if probe is not None and tuple(app.routes) == _METHOD_PROBE_ROUTES:
         return probe
     built = _build_method_probe(app.routes)
     _METHOD_PROBE = built
-    _METHOD_PROBE_ROUTE_COUNT = len(app.routes)
+    _METHOD_PROBE_ROUTES = tuple(app.routes)
     return built
 
 

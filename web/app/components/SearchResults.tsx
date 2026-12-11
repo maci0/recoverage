@@ -47,7 +47,13 @@ export type SearchResultsProps = {
  * `SEARCH_RESULT_LIMIT` in the shell. */
 export function SearchResults(props: SearchResultsProps): ComponentChildren {
   const { status, results, total, section, activeIndex, listId, optionId, onPick } = props;
-  const hidden = total - results.length;
+  // A count, read as one: `total` arrives from the shell as a set size, but
+  // the subtraction itself claims nothing else — a non-finite total (NaN, or
+  // Infinity from a caller that summed spellings) would spell "NaN/Infinity
+  // more matches" through `count`, and a fractional one a fraction of a
+  // match. Clamp to the whole matches the list could not show: at least
+  // zero, never more than the matches there are.
+  const hidden = Number.isFinite(total) ? Math.max(0, Math.trunc(total) - results.length) : 0;
   // The current section's label is fixed for this render, and every row in
   // it spelled ``in ${isolate(section)}`` anew: one isolation, computed
   // once, spells the same string on every such row.
@@ -167,7 +173,13 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
           })}
         </div>
       )}
-      {hidden > 0 ? (
+      {/* Only with rows on screen: an empty list above means every match was
+          left out for having no address to jump to (`searchResultRows` drops
+          those), and "narrow the search to see them" would promise what
+          narrowing cannot do — the same matches, still address-less. With
+          rows shown, the hidden remainder is the cap's, and narrowing is
+          the way through it. */}
+      {hidden > 0 && results.length > 0 ? (
         <p className="m-0 border-0 border-t border-border px-3 py-2 text-micro text-text-muted">
           {count(hidden)} more {plural(hidden, { one: "match", other: "matches" })} not shown. Narrow
           the search to see them.

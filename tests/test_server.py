@@ -7216,6 +7216,20 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         assert "plural(hidden," in _web("components/SearchResults.tsx"), (
             "the capped-list count is unrouted"
         )
+        # The hidden count is arithmetic on a caller-supplied total: a
+        # non-finite or fractional spelling read raw spells "Infinity more
+        # matches" (or a fraction of one) beside the list, and a negative
+        # remainder is a stale total, not a hidden match. The clamp keeps
+        # the footer a count of matches either way.
+        results_src = _web("components/SearchResults.tsx")
+        assert "Math.max(0, Math.trunc(total) - results.length)" in results_src, (
+            "the hidden count is no longer clamped to a whole, non-negative count"
+        )
+        assert "hidden > 0 && results.length > 0" in results_src, (
+            "the narrow-the-search footer no longer requires rows on screen: "
+            "with an empty list every match was dropped for having no "
+            "address, which narrowing cannot reveal"
+        )
         strip = _web("components/StatsStrip.tsx")
         assert "plural(blocks," in strip, "the section block count is unrouted"
         assert "plural(summary.matchedFunctions," in strip, "the matched-function count is unrouted"
@@ -10080,6 +10094,14 @@ class TestPruneDoesNotDeleteARefreshedSlot:
         monkeypatch.setattr(documents, "_prune", counting_prune)
         documents._write_cached(document, "d" * 64, {"version": 1})
         assert sweeps == 0, "a rewrite at the cap swept the whole directory"
+        # A non-finite float has no JSON spelling either: TOML `inf`/`nan`
+        # must parse (uncached), never write an `Infinity` token into the
+        # slot or raise out of the write that triggered the parse.
+        documents._write_cached(document, "e" * 64, {"reading": float("inf")})
+        documents._write_cached(document, "f" * 64, {"reading": float("nan")})
+        for slot in root.glob("*.json"):
+            body = slot.read_text(encoding="utf-8")
+            assert "Infinity" not in body and "NaN" not in body, body
 
         stale = root / "killed-write.tmp"
         stale.write_bytes(b"{")
@@ -10200,7 +10222,7 @@ class TestMethodProbeTracksLateRoutes:
     later -- a WSGI host mounting on the shared app, a test fixture
     route -- was invisible to it: ``_allowed_methods`` answered from a
     stale table and a miss on the late route read as 404 where the real
-    router serves it. The probe now rebuilds when the route count moves,
+    router serves it. The probe now rebuilds when the route tuple moves,
     swapping the whole router atomically.
     """
 
@@ -10210,7 +10232,7 @@ class TestMethodProbeTracksLateRoutes:
         from recoverage.server import app
 
         before = webapp._method_probe()
-        before_count = webapp._METHOD_PROBE_ROUTE_COUNT
+        before_routes = webapp._METHOD_PROBE_ROUTES
 
         @app.route("/late-probe-fixture", method="GET")
         def _late():
@@ -10219,7 +10241,7 @@ class TestMethodProbeTracksLateRoutes:
         try:
             after = webapp._method_probe()
             assert after is not before, "probe did not rebuild after a late registration"
-            assert len(app.routes) == webapp._METHOD_PROBE_ROUTE_COUNT
+            assert tuple(app.routes) == webapp._METHOD_PROBE_ROUTES
             # The late route is in the rebuilt probe: its GET matches the
             # fixture handler itself. (A POST matches the catch-all that
             # _allowed_methods then interrogates for the verb list, so the
@@ -10233,4 +10255,43 @@ class TestMethodProbeTracksLateRoutes:
             # Rebuild the probe back to the pre-fixture table so later
             # tests in this process see the production route set.
             webapp._method_probe()
-            assert before_count == webapp._METHOD_PROBE_ROUTE_COUNT
+            assert before_routes == webapp._METHOD_PROBE_ROUTES
+
+    def test_a_route_swapped_at_the_same_count_rebuilds_the_probe(self) -> None:
+        """Remove-then-add keeps the length; the tuple compare notices.
+
+        Keyed on count alone, the swapped-in route stayed invisible to
+        the probe (404 where the real router serves it) and the route it
+        replaced kept answering: the same wrong answers the late-route
+        case above exists to prevent, one mutation later.
+        """
+        import recoverage.webapp as webapp
+        from recoverage.server import app
+
+        webapp._method_probe()
+        baseline = tuple(app.routes)
+
+        @app.route("/swap-probe-fixture-a", method="GET")
+        def _first():
+            return "a"
+
+        try:
+            webapp._method_probe()
+            app.routes.remove(app.routes[-1])
+
+            @app.route("/swap-probe-fixture-b", method="POST")
+            def _second():
+                return "b"
+
+            try:
+                probe = webapp._method_probe()
+                target, _args = probe.match(
+                    {"REQUEST_METHOD": "POST", "PATH_INFO": "/swap-probe-fixture-b"}
+                )
+                assert target is _second, "probe kept serving the swapped-out route"
+            finally:
+                app.routes.remove(app.routes[-1])
+        finally:
+            webapp._method_probe()
+            assert tuple(app.routes) == baseline
+            assert baseline == webapp._METHOD_PROBE_ROUTES

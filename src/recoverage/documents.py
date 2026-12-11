@@ -599,11 +599,19 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
         return
     try:
         body = json.dumps(
-            {"format": _CACHE_FORMAT, "sha256": digest, "doc": doc}, separators=(",", ":")
+            {"format": _CACHE_FORMAT, "sha256": digest, "doc": doc},
+            separators=(",", ":"),
+            allow_nan=False,
         ).encode("utf-8")
-    except TypeError:
+    except TypeError, ValueError:
         # A TOML date or time has no JSON spelling; rebrew writes none, and a
-        # document that has one is parsed on every start instead.
+        # document that has one is parsed on every start instead. The same
+        # for a non-finite float (TOML spells `inf`/`nan`): the default
+        # encoder writes the tokens `Infinity`/`NaN`, which no JSON parser
+        # outside Python accepts, so the slot would hold a spelling its own
+        # reader's strict counterparts refuse. `allow_nan=False` raises
+        # ValueError for those, and the document parses uncached instead of
+        # the write failing the load that triggered it.
         _log.debug("coverage cache: %s holds a value JSON cannot carry, not cached", path)
         return
     tmp_name: str | None = None
