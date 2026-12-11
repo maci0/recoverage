@@ -98,8 +98,6 @@ _CLAIMED_FLOOR_RE = re.compile(r"`([\w.-]+)>=([\w.]+)`")
 _SUPPORTED_LINE_RE = re.compile(r"current release line is `(?P<major>\d+)\.x`")
 _FLOOR_VERSION_RE = re.compile(r">=\s*(\d+\.\d+)")
 _REQUIRES_PYTHON_RE = re.compile(r">=\s*(\d+)\.(\d+)")
-# Whole words of the removal prose; hoisted so `_removal_tokens` compiles once.
-_WORD_RE = re.compile(r"\w+")
 
 
 @functools.cache
@@ -593,6 +591,10 @@ class TestUpgradeGuideCoversEveryMajor:
         # The prose heading names no release, so it is not one of these.
         assert headings == {"2.0.0", "3.0.0"}
         assert ({"2.0.0", "4.0.0"} - headings) == {"4.0.0"}
+        # monkeypatch restored `_upgrade_guide` but not this cache: the fake
+        # guide's headings would be filed under the real guide for every
+        # later gate in the process (verdict on the wrong workload).
+        _upgrade_guide_sections.cache_clear()
 
     def test_the_pending_change_is_in_the_guide_before_it_ships(self) -> None:
         """The Unreleased block is the release being prepared, not a draft.

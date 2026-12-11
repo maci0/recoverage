@@ -17,6 +17,12 @@ runner = CliRunner()
 
 _EFFECTS = {"read_only", "idempotent", "non_idempotent"}
 
+# Captured at import, before the autouse fixture drops RECOVERAGE_* (the
+# conftest pattern): reading the env inside the test body would always see
+# None, so a gate run demanding a case-sensitive filesystem read its own
+# requirement as "not required" and skipped green on the very host it gates.
+_REQUIRE_CASE_SENSITIVE_FS = os.environ.get("RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS") == "1"
+
 
 def test_schema_is_json_without_config(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("RECOVERAGE_TOKEN", "")
@@ -114,7 +120,7 @@ def test_cli_preserves_exact_target_identity(
         # which is exactly the host this case exists for: make the skip
         # loud here and in CI by failing when the gate demands it, the
         # same shape as `conftest.skip_or_fail_without_bun`.
-        if os.environ.get("RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS") == "1":
+        if _REQUIRE_CASE_SENSITIVE_FS:
             pytest.fail(
                 "filesystem does not distinguish target case; "
                 "run on a case-sensitive filesystem or unset "
