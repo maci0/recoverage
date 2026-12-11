@@ -798,6 +798,7 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
     """
     out: list[tuple[str, bytes]] = []
     seen: dict[str, str] = {}
+    total = 0
     for path in sorted(db_dir.glob(COVERAGE_GLOB)):
         # Refused before the read: a symlinked document must not be followed
         # out of the coverage directory (a dangling link is refused by name,
@@ -814,7 +815,40 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
                     f"coverage document {path} holds {info.st_size} bytes, over the "
                     f"{_MAX_MEMBER_BYTES}-byte limit one member may hold"
                 )
-            data = path.read_bytes()
+            # The stat above is only the fast refusal; the cap is re-checked
+            # on the bytes actually read.  A document a rebuild is rewriting
+            # (or a writer appending between the stat and the read) can grow
+            # past the stale size, and ``read_bytes()`` would hold all of it
+            # in memory before anyone looked at its length.  Reading one
+            # byte past the ceiling refuses the growth at the ceiling
+            # instead of after allocating it.
+            #
+            # The running total gets the same treatment against
+            # ``_MAX_ARCHIVE_BYTES``: the reader refuses an archive whose
+            # members together pass that total before allocating their
+            # bytes, so a write whose documents sum past it could only
+            # produce an archive this package itself refuses to restore.
+            # Refusing here, member by member as the total crosses, keeps
+            # write and read on one ceiling and stops the read loop at the
+            # first member that crosses it rather than after every
+            # document is held in memory and the tar is built.
+            remaining = min(_MAX_MEMBER_BYTES, _MAX_ARCHIVE_BYTES - total)
+            if remaining < 0:
+                remaining = 0
+            with path.open("rb") as handle:
+                data = handle.read(remaining + 1)
+            if len(data) == remaining + 1:
+                if info.st_size > _MAX_MEMBER_BYTES or len(data) > _MAX_MEMBER_BYTES:
+                    raise BackupError(
+                        f"coverage document {path} holds {info.st_size} bytes, over the "
+                        f"{_MAX_MEMBER_BYTES}-byte limit one member may hold"
+                    )
+                raise BackupError(
+                    f"coverage documents in {db_dir} exceed the "
+                    f"{_MAX_ARCHIVE_BYTES}-byte total limit one archive may hold; "
+                    f"{path} crosses it"
+                )
+            total += len(data)
         except OSError as exc:
             raise BackupError(f"cannot read coverage document {path}: {exc}") from exc
         # Two documents whose names differ only by case are one file on a

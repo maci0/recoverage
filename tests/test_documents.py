@@ -198,6 +198,32 @@ def test_a_corrupt_cache_file_falls_back_to_the_parse(
     assert _document_cache() == {"hits": 0, "misses": 2}
 
 
+def test_an_oversized_cache_slot_is_a_miss_not_a_whole_file_read(
+    db: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slot read is bounded at the ceiling, like the backup reader: past
+    ``_MAX_CACHE_SLOT_BYTES`` the slot is a miss and the document is parsed
+    (rewriting the slot), never read whole into memory first."""
+    first = server.coverage_snapshots()
+    root = documents.cache_dir()
+    assert root is not None
+    real_ceiling = documents._MAX_CACHE_SLOT_BYTES
+    monkeypatch.setattr(documents, "_MAX_CACHE_SLOT_BYTES", 64)
+    for slot in root.glob("*.json"):
+        assert len(slot.read_bytes()) > 64
+
+    _restart(monkeypatch)
+    assert server.coverage_snapshots() == first
+    assert _document_cache() == {"hits": 0, "misses": 2}
+
+    # The fallback parse rewrote the slots; restoring the ceiling hits again.
+    monkeypatch.setattr(documents, "_MAX_CACHE_SLOT_BYTES", real_ceiling)
+    _restart(monkeypatch)
+    _forbid_parse(monkeypatch)
+    assert server.coverage_snapshots() == first
+    assert _document_cache() == {"hits": 2, "misses": 0}
+
+
 def test_a_cache_entry_rebrew_refuses_falls_back_to_the_document(
     db: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:

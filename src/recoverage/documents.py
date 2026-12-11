@@ -118,6 +118,17 @@ _CACHE_MAX_SLOTS: Final = 64
 #: than a write in progress (a 10 MB write takes milliseconds).
 _STALE_TMP_SECONDS: Final = 3600
 
+#: Ceiling on one slot read in ``_read_cached``.  A slot is ``json.dumps`` of
+#: the parsed TOML, so it cannot honestly exceed the document it stands in
+#: for by more than the JSON spelling of the same values; twice the largest
+#: member a document may hold on the write side (``backup._MAX_MEMBER_BYTES``,
+#: the same 1 GiB its reader enforces) leaves headroom for the escaping the
+#: JSON spelling adds while keeping a planted or runaway slot file from
+#: being read whole into memory on a cache hit.  Past it the slot is a
+#: miss, exactly as a corrupt file is: the document is parsed and the slot
+#: rewritten, so the bound costs one parse, never correctness.
+_MAX_CACHE_SLOT_BYTES: Final = 2 * (1 << 30)
+
 #: ``(name, mtime_ns, size, ino, ctime_ns)``: the inode and ctime catch a
 #: same-size rename-over inside one mtime tick, which mtime and size alone
 #: cannot see.
@@ -322,7 +333,17 @@ def _read_cached(path: Path, digest: str) -> dict[str, Any] | None:
     slot = _slot(root, path)
     try:
         with slot.open("rb") as fh:
-            entry = json.load(fh)
+            # Bounded like the backup reader: ``json.load`` alone reads a
+            # slot to EOF whatever its size, so a planted or runaway slot
+            # file (a sparse multi-gigabyte file in the cache directory) is
+            # held whole in memory before the digest field is ever looked
+            # at.  One byte past the ceiling refuses it as a miss at the
+            # ceiling rather than after allocating it; the parse that
+            # follows rewrites the slot.
+            raw = fh.read(_MAX_CACHE_SLOT_BYTES + 1)
+        if len(raw) > _MAX_CACHE_SLOT_BYTES:
+            return None
+        entry = json.loads(raw)
     except OSError, ValueError, RecursionError:
         # Missing, unreadable, or not JSON: each is a miss, and the parse
         # that follows rewrites the slot.

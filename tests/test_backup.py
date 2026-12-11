@@ -325,6 +325,43 @@ class TestWriteBackup:
         with pytest.raises(BackupError, match="already exists"):
             write_backup(db, path)
 
+    def test_a_failed_exclusive_create_publish_leaves_no_partial_destination(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The Windows fallback publishes by exclusive create, so a copy
+        that fails midway has already made the name.  The partial file is
+        removed before the failure propagates: left behind, every retry
+        meets it as "already exists" and the name is poisoned, where the
+        hard-link path leaves no destination at all."""
+
+        def fail_copy(_src: Any, dst: Any) -> None:
+            dst.write(b"partial")
+            raise OSError("disk full")
+
+        def refuse_link(_src: Any, _dst: Any) -> None:
+            raise PermissionError("hard links unavailable")
+
+        monkeypatch.setattr(backup.os, "link", refuse_link)
+        monkeypatch.setattr(backup.shutil, "copyfileobj", fail_copy)
+        # The fallback is gated on ``os.name == "nt"``; patching the global
+        # ``os.name`` would re-spell every path ``tempfile`` builds through
+        # ``ntpath`` on a POSIX host, so swap the module's ``os`` for a
+        # delegating stand-in that answers "nt" only to that check.
+        real_os = backup.os
+
+        class _NtOs:
+            name = "nt"
+
+            def __getattr__(self, item: str) -> Any:
+                return getattr(real_os, item)
+
+        monkeypatch.setattr(backup, "os", _NtOs())
+        destination = tmp_path / "snap.tar"
+        with pytest.raises(OSError, match="disk full"):
+            backup._atomic_write(destination, b"complete archive bytes")
+        assert not destination.exists()
+        assert not list(tmp_path.glob("*.tmp"))
+
     def test_a_retry_of_identical_bytes_returns_the_existing_archive(
         self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -718,6 +755,52 @@ class TestArchiveSizeBounds:
             sink.addfile(mi, io.BytesIO(manifest))
         with pytest.raises(BackupError, match="total limit"):
             verify_backup(wide)
+
+    def test_write_refuses_documents_whose_total_passes_the_archive_ceiling(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Write and read share one ceiling: documents together over the
+        archive total are refused at the write, not after a tar is built
+        that the reader's header pass would refuse on sight."""
+        monkeypatch.setattr(backup, "_MAX_MEMBER_BYTES", 10_000)
+        monkeypatch.setattr(backup, "_MAX_ARCHIVE_BYTES", 500)
+        db_dir = tmp_path / "db"
+        db_dir.mkdir()
+        for target in ("A", "B"):
+            (db_dir / f"coverage-{target}.toml").write_text(
+                "".join(f"{target.lower()}{i} = {i}\n" for i in range(200)), encoding="utf-8"
+            )
+        destination = tmp_path / "out.tar"
+        with pytest.raises(BackupError, match="total limit"):
+            write_backup(db_dir, destination)
+        assert not destination.exists()
+
+    def test_a_document_growing_past_its_stat_is_refused_on_the_bytes_read(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The stat is the fast refusal; the cap the read enforces is on the
+        bytes actually read, so a document a rebuild grows between the stat
+        and the read is refused at the ceiling rather than held whole first
+        and only then measured."""
+        monkeypatch.setattr(backup, "_MAX_MEMBER_BYTES", 1000)
+        db_dir = tmp_path / "db"
+        db_dir.mkdir()
+        document = db_dir / "coverage-A.toml"
+        document.write_bytes(b"x" * 5000)
+        real_stat = Path.stat
+
+        def understated_stat(path: Path, *args: Any, **kwargs: Any) -> Any:
+            info = real_stat(path, *args, **kwargs)
+            if path == document:
+                values = list(info)
+                # st_size is field 6 of the stat tuple.
+                values[6] = 10
+                return os.stat_result(values)
+            return info
+
+        monkeypatch.setattr(Path, "stat", understated_stat)
+        with pytest.raises(BackupError, match="one member may hold"):
+            backup._members(db_dir)
 
     def test_manifest_bytes_do_not_count_against_the_payload_caps(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
