@@ -1302,8 +1302,14 @@ def serve_command(
     try:
         server.serve_forever()
     finally:
-        server.server_close()
+        # Drain before close: ``server_close`` joins every request thread with
+        # no timeout, so closing first makes the bounded drain (and its log)
+        # unreachable while a call is hung -- the drain the SIGTERM handler
+        # started is the one that must bound the wait. Close after it, so a
+        # call still in flight at the timeout is joined only once the drain
+        # has named it, never as the wait's first step.
         left = server.drain(DRAIN_TIMEOUT_SECONDS)
+        server.server_close()
         if left:
             _log.warning(
                 "Ops server shutdown: %d request(s) still active after %gs drain timeout",
