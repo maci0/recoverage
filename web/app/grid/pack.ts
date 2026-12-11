@@ -265,6 +265,12 @@ export function layoutSection(
   let placed = 0;
   let col = 0;
   let row = 0;
+  // Hoisted verbatim out of the per-placement walk: recomputing them inside
+  // the inner while loop re-derived the same constants for every placement,
+  // including every wrapped continuation of a wide cell. `rowStart` is
+  // `row * cols` maintained across the wrap, never recomputed.
+  const stride = cell + GAP;
+  let rowStart = 0;
   for (let i = 0; i < pack.n; i += 1) {
     let left = pack.spans[i] ?? 1;
     if (left < 1) {
@@ -273,9 +279,9 @@ export function layoutSection(
     let first = true;
     while (left > 0) {
       const span = Math.min(left, cols - col);
-      map.fill(i, row * cols + col, row * cols + col + span);
-      const x = PAD + col * (cell + GAP);
-      const y = PAD + row * (cell + GAP);
+      map.fill(i, rowStart + col, rowStart + col + span);
+      const x = PAD + col * stride;
+      const y = PAD + row * stride;
       const w = span * cell + (span - 1) * GAP;
       if (first) {
         cellFirst[i] = placed;
@@ -294,6 +300,7 @@ export function layoutSection(
       if (col >= cols) {
         col = 0;
         row += 1;
+        rowStart += cols;
       }
     }
   }
