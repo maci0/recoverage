@@ -70,6 +70,18 @@ _VALIDATED: tuple[Path, int, int, int, int] | None = None
 #: concurrent caller.
 _VALIDATED_LOCK = threading.Lock()
 
+#: Publication generation for the two memos under ``_CACHED_LOCK``, bumped on
+#: every publish and every eviction to ``None``. Identity alone cannot tell
+#: "still empty, nobody published" from "published fresh, then evicted back
+#: to empty": both read ``None``, so a thread that resolved under an old
+#: ``HOME``/config stamp, paused, and resumed after a fresh publish was
+#: evicted would pass the ``is cached`` check against ``None`` and file its
+#: stale path under the fresh key. The generation is captured under the same
+#: lock as the lookup and re-checked at publish, so any publish or eviction
+#: in between -- even one that ends back at ``None`` -- refuses the stale
+#: entry. It only ever moves forward, under ``_CACHED_LOCK``.
+_CACHE_GENERATION = 0
+
 #: Guards _CACHED_ROOT and _CACHED_OVERRIDE: both are checked, evicted and
 #: published from every request thread without it, so a cold herd re-walks
 #: ``find_root`` once per caller and a thread holding a stale stamp evicts
@@ -99,7 +111,7 @@ _CACHED_LOCK = threading.Lock()
 _CACHED_ROOT: tuple[str, Path, str, int, int, int, int] | None = None
 
 #: The resolved portable override for the raw value it was resolved from:
-#: ``(raw, expanded, resolved)``.  ``Path.resolve`` walks and stats every
+#: ``(raw, expanded, resolved, ticket)``.  ``Path.resolve`` walks and stats every
 #: ancestor (and, on a path through a symlink, re-reads the link), and
 #: ``coverage_source`` runs on every request thread, so a portable deployment
 #: paid that walk per request to resolve the one string the environment
@@ -142,7 +154,7 @@ def coverage_source() -> Path:
     A running op's explicit project wins over both: it names the project it
     answers for, and an environment setting cannot redirect that call.
     """
-    global _VALIDATED, _CACHED_ROOT, _CACHED_OVERRIDE, _OVERRIDE_TICKET
+    global _VALIDATED, _CACHED_ROOT, _CACHED_OVERRIDE, _OVERRIDE_TICKET, _CACHE_GENERATION
     named = current_project_override()
     if named is not None:
         return named
@@ -154,6 +166,7 @@ def coverage_source() -> Path:
     if raw_override is not None:
         with _CACHED_LOCK:
             cached_override = _CACHED_OVERRIDE
+            override_generation = _CACHE_GENERATION
             if cached_override is not None and cached_override[0] == raw_override:
                 return cached_override[2]
             _OVERRIDE_TICKET += 1
@@ -181,6 +194,7 @@ def coverage_source() -> Path:
                 # for the value the environ now holds.
                 if _CACHED_OVERRIDE is cached_override:
                     _CACHED_OVERRIDE = None
+                    _CACHE_GENERATION += 1
         elif os.environ.get("RECOVERAGE_SNAPSHOTS") != raw_override:
             # The environ moved during the resolve: ``expanded`` may be
             # either spelling's directory, so publish under neither.
@@ -200,16 +214,27 @@ def coverage_source() -> Path:
                 # thread was paused, must not clobber the fresh entry with
                 # its stale one.  The ticket orders two publishers that
                 # both missed on the same empty cache, so the newest
-                # resolver wins in either resume order.
+                # resolver wins in either resume order.  The generation
+                # covers what the ticket cannot: a fresh entry published
+                # and evicted back to an empty cache since this miss
+                # moved it, and identity alone reads that ``None`` as the
+                # still-empty cache this caller read, so the identity arm
+                # also requires the generation captured at the miss and a
+                # publish over ``None`` after it moved is refused.
                 # The return below still answers this call's own read; the
                 # next caller re-resolves the current value.
                 if (
-                    _CACHED_OVERRIDE is cached_override
-                    or _CACHED_OVERRIDE is None
-                    or _CACHED_OVERRIDE[0] != raw_override
-                    or _CACHED_OVERRIDE[3] < ticket
+                    (
+                        _CACHED_OVERRIDE is cached_override
+                        and override_generation == _CACHE_GENERATION
+                    )
+                    or (
+                        _CACHED_OVERRIDE is not None
+                        and (_CACHED_OVERRIDE[0] != raw_override or _CACHED_OVERRIDE[3] < ticket)
+                    )
                 ) and os.environ.get("RECOVERAGE_SNAPSHOTS") == raw_override:
                     _CACHED_OVERRIDE = (raw_override, expanded, resolved, ticket)
+                    _CACHE_GENERATION += 1
             return resolved
     # ``os.getcwd()``, not ``str(Path.cwd())``: the same string (the cwd the
     # ``find_root`` walk below starts from) without a ``Path`` construction,
@@ -220,6 +245,7 @@ def coverage_source() -> Path:
     stamp: os.stat_result | None = None
     with _CACHED_LOCK:
         cached = _CACHED_ROOT
+        root_generation = _CACHE_GENERATION
     if cached is not None and cached[0] == cwd:
         try:
             # The joined spelling published with the entry, statted as a
@@ -239,6 +265,7 @@ def coverage_source() -> Path:
         with _CACHED_LOCK:
             if _CACHED_ROOT is cached:
                 _CACHED_ROOT = None
+                _CACHE_GENERATION += 1
     root = find_root()
     # The stamp the cached entry's key was just checked against (when the
     # cwd check above ran) is this same file's: ``find_root`` returned
@@ -261,14 +288,17 @@ def coverage_source() -> Path:
             # while a peer published a fresher stamp must not overwrite
             # it with the stamp it statted before the pause.  The entry
             # it built is still returned below; it is simply not cached.
-            # No ``is None`` arm here (unlike the override publish above,
-            # which orders publishers by ticket): a peer evicting to
-            # ``None`` after publishing fresher means this caller's stamp
-            # is stale, and the next caller re-walks rather than trusting
-            # it on its stat alone -- a stale stamp stat-matches the file
-            # it statted, so the hit arm would serve it as current until
-            # the config moved.
-            if _CACHED_ROOT is cached:
+            # No ``is None`` arm here (unlike the ticket arm of the
+            # override publish above, which orders publishers by ticket
+            # over a live entry): a peer evicting to ``None`` after
+            # publishing fresher means this caller's stamp is stale, and
+            # the next caller re-walks rather than trusting it on its
+            # stat alone -- a stale stamp stat-matches the file it
+            # statted, so the hit arm would serve it as current until
+            # the config moved.  The generation re-check is the same
+            # refusal for a cache published-and-evicted since this
+            # caller read it.
+            if _CACHED_ROOT is cached and root_generation == _CACHE_GENERATION:
                 _CACHED_ROOT = (
                     cwd,
                     root,
@@ -278,4 +308,5 @@ def coverage_source() -> Path:
                     stamp.st_size,
                     stamp.st_ino,
                 )
+                _CACHE_GENERATION += 1
     return root

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import threading
 
@@ -1640,3 +1641,89 @@ def test_coverage_source_newer_miss_publishes_over_earlier_miss(
     }
     assert _paths.coverage_source() == _Path("/home/b/snapdir")
     _paths._CACHED_OVERRIDE = None
+
+
+def test_paths_stale_publisher_cannot_refile_after_fresh_entry_evicted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Publish-then-evict must still refuse a publisher paused since before.
+
+    ``_paths`` publishes its override memo only over the entry it read
+    (identity). When that entry is ``None``, identity cannot tell "still
+    empty" from "a fresh entry was published and then evicted back to
+    empty": a thread that resolved under the old ``HOME``, paused, and
+    resumed after the fresh publish was evicted passed ``is cached``
+    against ``None`` and filed its stale path under the raw key every
+    later caller trusts. The publication generation moves on every
+    publish/evict, so the resumed thread re-reads a newer generation
+    and skips the publish. Driven with events, not sleeps: pause the
+    stale thread inside ``expanduser``, publish a fresh entry, evict
+    it through the real evict arm (``snapshot_override`` answering
+    ``None`` for one caller), release, then require the fresh value
+    on the next call -- never the stale ``/home/a`` path.
+    """
+    import threading as _threading
+    from pathlib import Path as _Path
+
+    from recoverage import _paths as _paths_mod
+    from recoverage import config as _config
+
+    _paths_mod._CACHED_OVERRIDE = None  # type: ignore[attr-defined]
+    _paths_mod._CACHED_ROOT = None  # type: ignore[attr-defined]
+    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+    monkeypatch.setenv("HOME", "/home/a")
+    monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
+    real_expand = _Path.expanduser
+    real_snapshot_override = _config.snapshot_override
+    entered = _threading.Event()
+    release = _threading.Event()
+    stale_result: list[object] = []
+    stale_errors: list[BaseException] = []
+
+    def fake_expanduser(self: _Path) -> _Path:
+        resolved = real_expand(self)
+        if _threading.current_thread().name == "stale-paths-publisher":
+            entered.set()
+            release.wait(timeout=10)
+        return resolved
+
+    def slow() -> None:
+        try:
+            stale_result.append(_paths_mod.coverage_source())
+        except BaseException as exc:
+            stale_errors.append(exc)
+
+    thread = _threading.Thread(target=slow, name="stale-paths-publisher")
+    monkeypatch.setattr(_Path, "expanduser", fake_expanduser)
+    try:
+        thread.start()
+        assert entered.wait(timeout=10), "stale publisher never reached expanduser"
+        monkeypatch.setenv("HOME", "/home/b")
+        fresh = _paths_mod.coverage_source()
+        assert fresh == _Path("/home/b/snapdir"), fresh
+        # A different spelling misses the hit arm, so this caller reaches
+        # the evict arm and clears the fresh entry it read.
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "/home/b/snapdir")
+        monkeypatch.setattr(_config, "snapshot_override", lambda: None)
+        try:
+            # The evict arm falls through to the live walk, which has no
+            # project here; the eviction has already happened by then.
+            with contextlib.suppress(Exception):
+                _paths_mod.coverage_source()
+        finally:
+            monkeypatch.setattr(_config, "snapshot_override", real_snapshot_override)
+            monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
+        assert _paths_mod._CACHED_OVERRIDE is None  # type: ignore[attr-defined]
+        release.set()
+        thread.join(timeout=10)
+        assert not thread.is_alive(), "stale publisher thread did not finish"
+    finally:
+        release.set()
+        if thread.is_alive():
+            thread.join(timeout=10)
+        monkeypatch.setattr(_config, "snapshot_override", real_snapshot_override)
+    assert not stale_errors, f"stale publisher failed: {stale_errors!r}"
+    assert stale_result == [_Path("/home/a/snapdir").resolve()], stale_result
+    assert _paths_mod.coverage_source() == _Path("/home/b/snapdir").resolve()
+    _paths_mod._CACHED_OVERRIDE = None  # type: ignore[attr-defined]
+    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
