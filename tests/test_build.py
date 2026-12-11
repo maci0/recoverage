@@ -1105,11 +1105,16 @@ class TestReproducibleBuild:
         a warned-about bun shipped different bytes for the same sources: the
         first build here already differs under any bun but the pinned one."""
         recipe = _MAKEFILE.split("\nensure-bun:", 1)[1].split("\n\n", 1)[0]
-        mismatch = recipe.split('if [ -n "$(BUN_PIN)" ]', 1)[1]
-        assert '!= "$(BUN_PIN)"' in mismatch, "ensure-bun does not compare against the pin"
+        mismatch = recipe.split('if [ "$$have" != "$(BUN_PIN)" ]', 1)[1]
         assert "exit 1" in mismatch, (
             "ensure-bun warns on a mismatched bun and bundles anyway, so the "
             "wheel carries bytes no pinned checkout reproduces"
+        )
+        unreadable = recipe.split('if [ -z "$(BUN_PIN)" ]', 1)[1].split("fi;", 1)[0]
+        assert "exit 1" in unreadable, (
+            "ensure-bun warns on an unreadable pin and bundles anyway, so a "
+            "packageManager edit that breaks the sed reading ships a bundle "
+            "no pinned checkout reproduces"
         )
 
     def test_the_browser_recipe_pins_its_download_to_the_tree(self) -> None:

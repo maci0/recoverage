@@ -14,7 +14,7 @@
     "rules/no-conditional-empty-object-spread.ts": "33f044030d208fcc10be73bb19c8172c275c5229df4b0ca8ec10f069bbe60062",
     "rules/no-known-value-widening.ts": "d631f9cb6a3629d1d9227a4568c66eb2e8e2b938a57cbec34b6b25fcb31bf62e",
     "rules/no-module-mocking.ts": "052badfaa08b9c605ac506c9bc0fe786622947a6854bf03df39b036999206fa8",
-    "rules/no-object-parameters.ts": "3d750130cf7520e7541cb758ebed0dfa603a0e482061a60ac3a12fe8821a4469",
+    "rules/no-object-parameters.ts": "755fd897c570bf6f5675a8f1a546c6160d4f4f16572b43c0c1179f841e201075",
     "rules/no-reflect-apply.ts": "f7920a332106252d6a24cdc917a2c1a433eb438792996ccceb5a25cd6e591dbb",
     "rules/no-reflect-get.ts": "95c5aa0f8e23b10d9345b1776082e08704ec6590298176a8ede8dfdb6e7cb56f",
     "rules/no-runtime-typeof.ts": "eed63d5667763ddbc48a6b83662e446f100c444cddefc3d066ac0015670590b8",
@@ -24,7 +24,7 @@
     "rules/no-unknown-type-aliases.ts": "59df2bcc6fdc892e67650c64662c2ac03d0396c2dcce9c272891c94ba5a4c041",
     "rules/no-unsafe-dictionary-type.ts": "5275ac5bdaa7bd4683494b030796235dd0b8b069471ae4d8d40e6f83431d8ced",
     "rules/no-widen-then-assert.ts": "589563946dbe74248150a84d6d56ecf098070957e035bce39075d293e234e25c",
-    "rules/require-safety-comment-for-type-assertion.ts": "78bad368fcc137f0ed9d6f21626baed5c980fe3ea6d093c93ac4ed9858b9a309",
+    "rules/require-safety-comment-for-type-assertion.ts": "5c455a7be6fea46585819d6ea64517292ec3d656f249a9ddedb954aa76684210",
     "shared/dictionary-types.ts": "a57b964ab55a39396c8922f400b0912e3479cb9d28de716a4a536abcf7283966",
     "shared/lexical-type-parameters.ts": "1ae0aa3ec245f1dc43c4bbbd8be1e2e4230e5dc389d1ca4e8de8f51b62ceff29",
     "shared/reflect-method.ts": "318f56b17d9063134860fe4c51c2e22cb0a55e7f421a0ff4ccedb5a9e9c2b2d9"

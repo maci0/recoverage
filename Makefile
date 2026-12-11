@@ -454,12 +454,13 @@ ensure-bun:
 	fi; \
 	have=$$(bun --version 2>/dev/null || echo unknown); \
 	if [ -z "$(BUN_PIN)" ]; then \
-	  echo "WARNING: could not read the pinned bun version from package.json (packageManager)."; \
+	  echo "ERROR: could not read the pinned bun version from package.json (packageManager)."; \
 	  echo "An unreadable pin is no pin: the version check below cannot say whether"; \
 	  echo "bun $$have is the one the committed bundle was built with. Fix package.json's"; \
 	  echo "packageManager field (bun@<version>) before committing a bundle."; \
+	  exit 1; \
 	fi; \
-	if [ -n "$(BUN_PIN)" ] && [ "$$have" != "$(BUN_PIN)" ]; then \
+	if [ "$$have" != "$(BUN_PIN)" ]; then \
 	  echo "ERROR: bun $$have is not the pinned bun@$(BUN_PIN) (package.json packageManager)."; \
 	  echo "The dashboard bundle is built by bun and committed, so a different bun bundles the"; \
 	  echo "same web/ sources to different bytes, and 'make build' would ship a bundle no"; \
