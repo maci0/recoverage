@@ -484,12 +484,26 @@ def test_potato_capped_search_selects_through_heapq_not_a_full_sort():
     so no correctness test and none of the call-count gates above can see it.
     The selectors are counted here, delegating to the real heapq functions, so
     the selection (and its answer) reruns exactly as production runs it: a
-    revert to ``sorted`` records zero selector calls and fails.
+    revert to ``sorted`` records zero selector calls and fails.  The selector
+    count alone also passes a hybrid that full-sorts first and then selects
+    through heapq over the presorted rows (same calls, same rows, the sort
+    back), so every ``sorted`` the production calls make is counted beside
+    it and must stay at zero: the expected rows below are recomputed with
+    the real ``sorted`` after the counting window closes.
     """
+    import builtins
+
     coverage = _server.coverage_for("FAKEDLL")
     selected: list[tuple[str, int]] = []
+    full_sorts: list[int] = []
     real_nsmallest = _potato.nsmallest
     real_nlargest = _potato.nlargest
+    real_sorted = builtins.sorted
+
+    def counting_sorted(iterable=(), /, *, key=None, reverse=False):
+        rows = list(iterable)
+        full_sorts.append(len(rows))
+        return real_sorted(rows, key=key, reverse=reverse)
 
     def counting_nsmallest(n, iterable, **kwargs):
         selected.append(("nsmallest", n))
@@ -501,8 +515,13 @@ def test_potato_capped_search_selects_through_heapq_not_a_full_sort():
 
     _potato.nsmallest = counting_nsmallest  # type: ignore[method-assign]
     _potato.nlargest = counting_nlargest  # type: ignore[method-assign]
+    builtins.sorted = counting_sorted  # type: ignore[method-assign]
     try:
         names = _potato._search_functions(coverage, "_func")
+        assert not full_sorts, (
+            f"search full-sorted {full_sorts!r}rows before selecting; "
+            "the heapq selection must consume the candidates directly"
+        )
         assert names, "the search matched no fixture function, so its selection never ran"
         assert selected == [("nsmallest", _potato._SEARCH_ROW_LIMIT)] * 2, (
             f"search must select functions and globals through nsmallest, got {selected!r}"
@@ -555,9 +574,11 @@ def test_potato_capped_search_selects_through_heapq_not_a_full_sort():
             order_key = _potato._order_key("name")
             all_rows = list(_server.function_rows(coverage))
             selected.clear()
+            full_sorts.clear()
             html_asc, total = _potato._render_function_list(
                 coverage, "FAKEDLL", ".text", None, "", "name", ""
             )
+            assert not full_sorts, f"truncated list full-sorted {full_sorts!r}rows before selecting"
             assert total == len(coverage.functions)
             assert selected == [("nsmallest", 2)], (
                 f"truncated list must select through nsmallest, got {selected!r}"
@@ -571,8 +592,12 @@ def test_potato_capped_search_selects_through_heapq_not_a_full_sort():
                 f"ascending truncated list served rows out of order: {expected_asc!r}"
             )
             selected.clear()
+            full_sorts.clear()
             html_desc, total = _potato._render_function_list(
                 coverage, "FAKEDLL", ".text", None, "", "name:desc", ""
+            )
+            assert not full_sorts, (
+                f"descending truncated list full-sorted {full_sorts!r}rows before selecting"
             )
             assert total == len(coverage.functions)
             assert selected == [("nlargest", 2)], (
@@ -589,6 +614,7 @@ def test_potato_capped_search_selects_through_heapq_not_a_full_sort():
         finally:
             _potato._SEARCH_ROW_LIMIT = orig_limit  # type: ignore[method-assign]
     finally:
+        builtins.sorted = real_sorted  # type: ignore[method-assign]
         _potato.nsmallest = real_nsmallest  # type: ignore[method-assign]
         _potato.nlargest = real_nlargest  # type: ignore[method-assign]
 
@@ -1017,14 +1043,16 @@ def test_the_binary_fast_lane_floors_every_lane_like_the_exact_arm():
     values = [step / 10 - 1e-10 for step in range(1, 1000)]
     values += [50.3999999999, 99.9999999999, 5.7999999999, 0.29 * 100, 99.99]
     for value in values:
-        for places in (1, 2):
+        for places in (0, 1, 2):
             assert _reporting._floored_pct(value, places) == exact_floor(value, places), (
                 f"_floored_pct({value!r}, {places}) disagrees with the exact repr arm"
             )
     # The lane boundary restated from the function's own contract
     # (``reporting._floored_pct``: ``decimals <= 2``, short repr, in range),
     # so a value counted here is a value the lane claims to take.  Every
-    # cent in 0..10000 is swept at both places the callers floor to, and
+    # cent in 0..10000 is swept at every places the lane admits (``0..2``:
+    # the callers floor to 1 and 2 today, and a 0dp caller would otherwise
+    # inherit a lane no figure here ever entered), and
     # the slack-decisive subset (the binary product below its boundary,
     # lifted only by the slack) is counted apart: dropping the slack
     # floors those a cent low and fails here, where the values above
@@ -1089,19 +1117,19 @@ def test_the_binary_fast_lane_floors_every_lane_like_the_exact_arm():
         fraction_entries = 0
         # From one cent: 0.0 returns before the lane (``value <= 0``), so
         # it is counted nowhere here -- the old whole-range count included
-        # its two figures and read 2,000,002 over work the lane never did.
+        # its figures and read over work the lane never did.
         for cents in range(1, 1_000_001):
             value = cents / 100.0
             spelling = repr(value)
             if value > 10000.0 or "e" in spelling or len(spelling.partition(".")[2]) > 2:
                 continue
-            for places in (1, 2):
+            for places in (0, 1, 2):
                 scale = 10**places
                 if math.floor(value * scale) != math.floor(value * scale + 1e-9):
                     slack_decisive += 1
                 lane_checks += 1
                 # The exact arm's integer fold (``num``/``den`` over the cent
-                # spelling), not a second Fraction per figure: 2M Fraction
+                # spelling), not a second Fraction per figure: 3M Fraction
                 # builds put the sweep near ten seconds, and the fold it
                 # checks against is the same rational ``exact_floor`` above
                 # states, tied back to it on a strided sample below so the
@@ -1118,7 +1146,7 @@ def test_the_binary_fast_lane_floors_every_lane_like_the_exact_arm():
     finally:
         _reporting.math = _real_math  # type: ignore[assignment]
         _reporting.Fraction = _real_fraction  # type: ignore[assignment]
-    assert lane_checks == 2_000_000, (
+    assert lane_checks == 3_000_000, (
         f"lane sweep checked {lane_checks} figures, not its whole range"
     )
     assert lane_entries == lane_checks, (
