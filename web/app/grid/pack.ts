@@ -251,9 +251,7 @@ export function layoutSection(
     while (left > 0) {
       const span = Math.min(left, cols - col);
       const base = row * cols + col;
-      for (let k = 0; k < span; k += 1) {
-        map[base + k] = i;
-      }
+      map.fill(i, base, base + span);
       const x = PAD + col * (cell + GAP);
       const y = PAD + row * (cell + GAP);
       const w = span * cell + (span - 1) * GAP;
