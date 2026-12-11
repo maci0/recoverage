@@ -129,7 +129,11 @@ export function highlightCode(
     return escapeHtml(text);
   }
   const html = hljs.highlight(text, { language, ignoreIllegals: true }).value;
-  if (language !== "x86asm") {
+  // Exact zero-skip: the address pattern needs a literal `0x`, so highlighted
+  // disassembly with no address in it (the common case for a block with no
+  // jump/call target) pays one substring scan instead of a regex scan that
+  // can only return the input unchanged.
+  if (language !== "x86asm" || !html.includes("0x")) {
     return html;
   }
   return html.replaceAll(
@@ -145,6 +149,12 @@ export function highlightCode(
 }
 
 function escapeHtml(text: string): string {
+  // Exact zero-skip: with none of the three escaped characters present every
+  // replaceAll below is an identity scan, so return the input itself. The
+  // three includes tests are the same guards the replaces would each make.
+  if (!text.includes("&") && !text.includes("<") && !text.includes(">")) {
+    return text;
+  }
   return text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
