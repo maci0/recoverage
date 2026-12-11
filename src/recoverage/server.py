@@ -3972,6 +3972,7 @@ SnapshotIndexKind = Literal[
     "globals_by_name",
     "globals_by_va",
     "library_keys",
+    "search_index",
     "summary",
     "verify_by_va",
 ]

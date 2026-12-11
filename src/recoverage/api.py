@@ -2109,6 +2109,13 @@ def handle_api_stats(target: str) -> bytes | HTTPResponse:
 
 
 def _build_search_index(snap: CoverageSnapshot) -> dict[str, Any]:
+    """Memoized per snapshot: every section variant of one build's ``/data``
+    carries the identical index, and rebuilding it per variant re-walked every
+    function and global row for a result the snapshot already held."""
+    return _server._snapshot_index(snap, "search_index", lambda: _build_search_index_uncached(snap))
+
+
+def _build_search_index_uncached(snap: CoverageSnapshot) -> dict[str, Any]:
     """Lightweight name -> {va, symbol} index for the SPA search box.
 
     Names are not unique across functions and globals — keep the FIRST
