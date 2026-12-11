@@ -62,6 +62,27 @@ lazy from recoverage._paths import config_fingerprint, coverage_source
 lazy from recoverage.documents import COVERAGE_GLOB, load_all, snapshot_set, versions
 lazy from recoverage.documents import target_key as _documents_target_key
 
+
+def _documents_guard[T](call: Callable[[], T]) -> T:
+    """Run one ``documents`` read, turning an escaping ``ValueError`` into 503.
+
+    ``documents`` files its own per-document failures as unreadable rows and
+    converts the failures it can name (``ArithmeticError``, ``RecursionError``)
+    to :class:`CoverageTomlError`, but a document integer spelled in hex can
+    exceed the decimal digit limit ``json``/``int`` conversions enforce
+    (power-of-two bases are exempt at parse time) and raise a bare
+    ``ValueError`` out of the parse cache write or a bounds-check message.
+    Escaping misses the unreadable arm, so one hostile file 500'd every
+    snapshot route instead of the 503 ``db_unavailable`` contract; converting
+    here, at the one boundary ``server`` owns, restores it.  The message
+    carries no document value, so no spelling of the number is formatted.
+    """
+    try:
+        return call()
+    except ValueError as exc:
+        raise CoverageTomlError(f"coverage documents are unreadable: {exc}") from exc
+
+
 # Thread-local compressor — python-zstandard gives ZstdCompressor instances NO
 # thread-safety guarantees ("do not operate on the same instance from different
 # threads") and releases the GIL inside compress(), so a shared instance raced
@@ -1315,7 +1336,7 @@ def _snapshot_db_mtime() -> tuple[int, int] | None:
     EVERY coverage-derived cache key and ETag must be built on this snapshot,
     not raw ``st_mtime`` on one file.
     """
-    entries = versions(coverage_source())
+    entries = _documents_guard(lambda: versions(coverage_source()))
     if not entries:
         return None
     # The name is length-prefixed, so a target id carrying a colon or a NUL
@@ -1426,7 +1447,7 @@ def coverage_snapshots() -> Mapping[str, CoverageSnapshot]:
     dashboard.  One unreadable document beside readable ones is skipped by the
     reader with a warning naming the file, and the other targets keep serving.
     """
-    snapshots = load_all(coverage_source())
+    snapshots = _documents_guard(lambda: load_all(coverage_source()))
     if not snapshots:
         raise CoverageTomlError(
             f"{coverage_source()}: no readable coverage targets; "
@@ -1444,7 +1465,7 @@ def db_target_ids() -> list[str]:
     because this is also what the config-only fallback target list is built
     from.
     """
-    return sorted(load_all(coverage_source()))
+    return sorted(_documents_guard(lambda: load_all(coverage_source())))
 
 
 def unreadable_documents() -> list[dict[str, str]]:
@@ -1458,7 +1479,7 @@ def unreadable_documents() -> list[dict[str, str]]:
     broken document beside good ones drops its target from every list without
     a word, so the surfaces that list targets name these beside them.
     """
-    return _unreadable_rows(snapshot_set(coverage_source())[1])
+    return _unreadable_rows(_documents_guard(lambda: snapshot_set(coverage_source()))[1])
 
 
 def _unreadable_rows(rows: tuple[tuple[str, str, str], ...]) -> list[dict[str, str]]:
@@ -1537,7 +1558,9 @@ def coverage_for(target: str) -> CoverageSnapshot:
     request on a case-sensitive host, never pays for it.
     """
     target = unicodedata.normalize("NFC", target)
-    snapshots, unreadable_rows, _versions = snapshot_set(coverage_source())
+    snapshots, unreadable_rows, _versions = _documents_guard(
+        lambda: snapshot_set(coverage_source())
+    )
     snapshot = snapshots.get(target)
     if snapshot is not None:
         return snapshot
@@ -1617,7 +1640,8 @@ def known_schema_versions() -> list[str]:
     Pinned by ``tests/test_server.py::TestCoverageVersionGate``, which fails if
     a version the reader refuses can ever reach this list.
     """
-    return sorted({str(snap.version) for snap in load_all(coverage_source()).values()})
+    snapshots = _documents_guard(lambda: load_all(coverage_source()))
+    return sorted({str(snap.version) for snap in snapshots.values()})
 
 
 def _if_none_match_matches(raw: str, etag: str) -> bool:
@@ -3641,7 +3665,19 @@ def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, A
     payload down.  *library* (:func:`library_keys`) paints a cell naming a LIBRARY
     row as ``library``; the ops replies pass none and keep rebrew's state.
     """
-    obj: dict[str, Any] = {"start": cell.start, "end": cell.end, "span": cell.span}
+    # The int arm of `_plain`, inlined for the offsets: rebrew's reader
+    # coerces them with no range bound, and a hex spelling past the
+    # int-to-string digit limit is valid TOML whose spelling `json.dumps`
+    # refuses, so an unspellable offset reads as null (no figure) rather
+    # than taking the whole payload down — the same answer `_plain` gives
+    # a derived sum.  The bit-length gate keeps ordinary offsets off the
+    # exact test (see `_json_spellable_int`).
+    spellable = _json_spellable_int
+    obj: dict[str, Any] = {
+        "start": cell.start if spellable(cell.start) else None,
+        "end": cell.end if spellable(cell.end) else None,
+        "span": cell.span if spellable(cell.span) else None,
+    }
     # `state` is a vocabulary word (rebrew's KNOWN_CELL_STATES plus
     # "library"): ASCII, surrogate-free, finite by construction, so the
     # `_plain` sanitizer is the identity on it and per cell over a 40k-cell
@@ -3692,13 +3728,14 @@ def cells_json(cells: Sequence[Cell], library: frozenset[str] = frozenset()) -> 
     # The dicts built here are ``_cell_json``'s object verbatim, key order
     # included, so the served bytes do not move.
     plain = _plain
+    spellable = _json_spellable_int
     out: list[dict[str, Any]] = []
     append = out.append
     for cell in cells:
         obj: dict[str, Any] = {
-            "start": cell.start,
-            "end": cell.end,
-            "span": cell.span,
+            "start": cell.start if spellable(cell.start) else None,
+            "end": cell.end if spellable(cell.end) else None,
+            "span": cell.span if spellable(cell.span) else None,
             "state": cell.state,
         }
         # The string arm of `_plain`, inlined as in `_cell_json`: the
@@ -3731,12 +3768,15 @@ def function_json(fn: Function) -> dict[str, Any]:
     A coverage document always carries every column, so the shape is the
     full one (including ``updated_by``/``updated_at``).
     """
+    # The int fields take the `_plain` int arm (see `_cell_json`): a VA,
+    # size or offset past the digit limit reads as null instead of raising
+    # out of `json.dumps` and taking the whole detail/batch payload down.
     return {
-        "va": fn.va,
+        "va": _plain(fn.va),
         "name": fn.name,
-        "vaStart": fn.vaStart,
-        "size": fn.size,
-        "fileOffset": fn.fileOffset,
+        "vaStart": _plain(fn.vaStart),
+        "size": _plain(fn.size),
+        "fileOffset": _plain(fn.fileOffset),
         "status": canonical_fn_status(fn),
         "module": fn.module,
         "cflags": _plain(fn.cflags),
@@ -3750,9 +3790,9 @@ def function_json(fn: Function) -> dict[str, Any]:
         "files": list(fn.files),
         "detected_by": list(fn.detected_by),
         "size_by_tool": _plain(fn.size_by_tool),
-        "textOffset": fn.textOffset,
+        "textOffset": _plain(fn.textOffset),
         "blocker": fn.blocker,
-        "blockerDelta": fn.blockerDelta,
+        "blockerDelta": _plain(fn.blockerDelta),
         "size_reason": fn.size_reason,
         "similarity": _plain(fn.similarity),
         "updated_by": fn.updated_by,
@@ -3768,7 +3808,7 @@ def global_json(gl: Global) -> dict[str, Any]:
     request.
     """
     return {
-        "va": gl.va,
+        "va": _plain(gl.va),
         "name": gl.name,
         "decl": gl.decl,
         "files": list(gl.files),
@@ -3778,7 +3818,7 @@ def global_json(gl: Global) -> dict[str, Any]:
         "referenced_in": list(getattr(gl, "referenced_in", ())),
         "declared_in": list(getattr(gl, "declared_in", gl.files)),
         "module": gl.module,
-        "size": gl.size,
+        "size": _plain(gl.size),
         "isGlobal": 1,
         "status": gl.status,
     }
