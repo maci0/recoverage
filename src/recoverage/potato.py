@@ -2828,6 +2828,7 @@ def _coverage_map(
     # rather than per cell: the grid asks the same question of each of the
     # ~2k cells, and _state_survives_filter is the per-cell form of it.
     lit_states = _lit_states(active_filters)
+    _state_words: dict[str, str] = {}
 
     pieces: list[_MapPiece] = []
     curr_col = 0
@@ -2851,11 +2852,19 @@ def _coverage_map(
         link = f"{link_prefix}&idx={orig_idx}{link_suffix}"
         funcs = cell.get("functions", [])
         # hex_addr at width 1: the shortest spelling (this title is on every cell
-        # of the page), and the unsigned reading of a negative VA.
+        # of the page), and the unsigned reading of a negative VA. The verdict
+        # word is a pure function of the state string, and a page carries a
+        # handful of states over ~2k cells, so it is resolved once per distinct
+        # state beside the cell it came from: the miss arm below is the old
+        # expression verbatim (lower, then upper), so an unlisted
+        # state still spells upper-cased exactly as before.
+        st_word = _state_words.get(state)
+        if st_word is None:
+            st_word = _STATE_WORD.get(state.lower(), state.upper())
+            _state_words[state] = st_word
         title = (
             f"{hex_addr(sec_va + (cell.get('start') or 0), 1)}.."
-            f"{hex_addr(sec_va + (cell.get('end') or 0), 1)} | "
-            f"{_STATE_WORD.get(state.lower(), state.upper())}"
+            f"{hex_addr(sec_va + (cell.get('end') or 0), 1)} | {st_word}"
         )
         if funcs:
             title += f" | {funcs[0]}"
@@ -3247,18 +3256,29 @@ def _render_function_list(
         if status_filter:
             link_prefix += f"&status={fs_url_quote(status_filter)}"
         link_prefix += "&search="
+        _status_ink: dict[str, tuple[str, str]] = {}
         for fn in rows:
             name, va, size, module = fn.name, fn.va, fn.size, fn.module
             status = canonical_fn_status(fn)
             st = status or "none"
-            color = STATE_INK.get(st.lower(), TEXT_COLOR)
+            # The ink and the upper-cased verdict are pure functions of the
+            # status word, and a capped list carries a handful of verdicts over
+            # up to 500 rows, so both are resolved once per distinct status:
+            # the miss subsurface below is the old expression verbatim.
+            # `st` is never None here, so _status_ink.get() returns exactly
+            # what STATE_INK.get(st.lower(), TEXT_COLOR) did per row.
+            verdict = _status_ink.get(st)
+            if verdict is None:
+                verdict = (STATE_INK.get(st.lower(), TEXT_COLOR), st.upper())
+                _status_ink[st] = verdict
+            color, st_upper = verdict
             name_link = link_prefix + fs_url_quote(name)
             parts.append(
                 "<tr>"
                 f'<td dir="auto"><a href="{name_link}"><font color="{ACCENT_COLOR}">{_esc(name)}</font></a></td>'
                 f'<td><font face="Courier New, monospace" size="2">{_esc(_format_va(va))}</font></td>'
                 f'<td><font face="Courier New, monospace" size="2">{_esc(size or "")}</font></td>'
-                f'<td><font color="{color}" face="Courier New, monospace" size="2"><b>{_esc(st.upper())}</b></font></td>'
+                f'<td><font color="{color}" face="Courier New, monospace" size="2"><b>{_esc(st_upper)}</b></font></td>'
                 f'<td><font face="Courier New, monospace" size="2">{_esc(module or "")}</font></td>'
                 "</tr>"
             )
