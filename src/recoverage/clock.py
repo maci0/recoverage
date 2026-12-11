@@ -262,18 +262,27 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         # the waiter this bound exists to answer.  The first slice uses the
         # entry ``remaining`` above, so a parked wait still reads the clock
         # exactly once before it parks.
+        # ``remaining`` is already at or below the cap on that first slice
+        # exactly when the park below needs no re-read, so the loop
+        # re-derives it only after a capped slice -- the same entry-reuse
+        # the patched-clock slice loop below keeps, one arm earlier.
         while True:
-            if event.wait(timeout=min(remaining, _MAX_PARK_SECONDS)):
+            if remaining > _MAX_PARK_SECONDS:
+                if event.wait(timeout=_MAX_PARK_SECONDS):
+                    return True
+                try:
+                    reread = float(monotonic())
+                except OverflowError, TypeError, ValueError, ArithmeticError:
+                    return event.is_set()
+                if not math.isfinite(reread):
+                    return event.is_set()
+                remaining = deadline_f - reread
+                if not remaining > 0:
+                    return event.is_set()
+                continue
+            if event.wait(timeout=remaining):
                 return True
-            try:
-                reread = float(monotonic())
-            except OverflowError, TypeError, ValueError, ArithmeticError:
-                return event.is_set()
-            if not math.isfinite(reread):
-                return event.is_set()
-            remaining = deadline_f - reread
-            if not remaining > 0:
-                return event.is_set()
+            return event.is_set()
     if not have_deadline or monotonic is _REAL_MONOTONIC:
         # No finite deadline bounds the wait either: park on the event's
         # own wake, as the bad-quantum arm above does, instead of

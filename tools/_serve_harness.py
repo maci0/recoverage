@@ -262,13 +262,24 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
     deadline = _banner_now + 30.0
     if not math.isfinite(deadline):
         deadline = _banner_now
+    _banner_first = True
     while True:
-        try:
-            _banner_now = float(clock.monotonic())
-        except OverflowError, TypeError, ValueError, ArithmeticError:
-            break
-        if not _banner_now < deadline:
-            break
+        # The entry read already proved ``_banner_now < deadline`` when
+        # it is finite (``deadline`` is that read plus 30 s, or itself on
+        # the fold), so re-reading before the first join only re-derived
+        # it a second time for one boot -- the entry-reuse ``clock``
+        # keeps.  Later iterations re-read as before, after their join.
+        if _banner_first:
+            _banner_first = False
+            if not _banner_now < deadline:
+                break
+        else:
+            try:
+                _banner_now = float(clock.monotonic())
+            except OverflowError, TypeError, ValueError, ArithmeticError:
+                break
+            if not _banner_now < deadline:
+                break
         # Cap the park at the time left, as ``wait_for`` does: a flat 0.1 s
         # join overshot every timed-out banner wait by up to that much and
         # spent it past the deadline the harness named.
