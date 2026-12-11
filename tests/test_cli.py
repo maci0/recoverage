@@ -1376,6 +1376,38 @@ class TestCheckCommand:
         assert coverage_pct(10001.0, 1.0) == 100.0  # type: ignore[arg-type]
         assert coverage_pct(Decimal(10**6), 1) == 100.0  # type: ignore[arg-type]
 
+    def test_pct_flooring_agrees_with_the_exact_repr_floor(self) -> None:
+        """``pct_1dp``/``_floor2`` floor the exact repr rational, not the float.
+
+        The binary fast lane is only sound inside its stated bound
+        (percent range, ``<= 2`` decimals): above it the scaled product
+        can sit a cent below a repr boundary the 1e-9 slack does not
+        cover, and the exact arm must still answer.  Every 2dp spelling
+        in 0..100 is its own ``_floor2`` and floors to the step below at
+        1dp, which is the same question the lane answers per call.
+        """
+        from fractions import Fraction
+
+        from recoverage.reporting import _floor2, pct_1dp
+
+        def exact_floor(number: float, places: int) -> float:
+            scale = 10**places
+            scaled = Fraction(repr(number)) * scale + Fraction(1, 10**9)
+            return float(scaled.numerator // scaled.denominator) / scale
+
+        for cents in range(10001):
+            value = cents / 100.0
+            assert _floor2(value) == exact_floor(value, 2)
+            assert pct_1dp(value) == exact_floor(value, 1)
+        # Just past the lane's ceiling the exact arm answers, including
+        # the magnitude where the binary product is a cent low.
+        for value in (10000.01, 1234567890.1, 262144.22, 999999.99, 1e6):
+            assert pct_1dp(value) == exact_floor(value, 1)
+            assert _floor2(value) == exact_floor(value, 2)
+        assert pct_1dp(99.99) == 99.9
+        assert _floor2(99.99) == 99.99
+        assert pct_1dp(0.29 * 100) == 29.0
+
     def test_floored_at_zero_places_keeps_the_integer_part(self) -> None:
         """``_floored_at(1, 2, 0)`` keeps the integer part.
 

@@ -238,6 +238,19 @@ def _floored_pct(value: Any, decimals: int) -> float:
         if type(value) is float:
             if not math.isfinite(value) or value <= 0:
                 return 0.0
+            # Fast lane for the public percent range: at ``value <= 10000``
+            # with ``decimals <= 2`` the scaled binary product is within
+            # 2e-10 of the exact repr rational (half an ulp of ``value``,
+            # times ``scale``), under the same 1e-9 slack the exact arm
+            # adds, so the binary floor is the exact floor.  Above that
+            # range the product error can cross a boundary the slack does
+            # not cover (``1234567890.1`` at 2dp floored a cent low), and
+            # the repr arm below stays the answer.  Every caller floored
+            # here is a percent (0..100, plus the ``10**6`` sentinel,
+            # which takes this lane or the repr arm to the same figure).
+            if value <= 10000.0 and decimals <= 2:
+                scale = 10**decimals
+                return math.floor(value * scale + 1e-9) / scale
             # Exact integer fold of the repr spelling (the common case):
             # ``repr`` of a finite positive float without an exponent is
             # ``<digits>.<digits>``, so the rational it names is
