@@ -194,7 +194,7 @@ function escapeHtml(text: string): string {
   // match returns the input unchanged, byte for byte.
   // No includes gate: `replaceAll` on no match returns the input unchanged,
   // so the gate bought only a shorter plain-pane scan (three `includes`
-  // passes, ~2x) at the cost of up to three extra full scans before the
+  // passes) at the cost of up to three extra full scans before the
   // replaceAll scan on every pane that does hold an escapable.
   return text.replaceAll(
     ESCAPABLE_RE,

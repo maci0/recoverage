@@ -231,6 +231,10 @@ class TestSmokeHealthVerdict:
         assert not _full_probe_ok("/api/health", 200, b'{"status": "degraded"}')
         assert _full_probe_ok("/api/health", 200, b'{"status": "healthy"}')
         assert not _full_probe_ok("/", 200, b"")
+        # Unarmed paths decide nothing: a 200 over a payload no arm names
+        # proves no work, so it must refuse rather than pass.
+        assert not _full_probe_ok("/api/unknown", 200, b'{"v": 1}')
+        assert not _full_probe_ok("/potato", 200, b"")
 
     def test_each_page_probe_carries_its_own_title(self) -> None:
         """A swapped template answers 200 with the other page's document.

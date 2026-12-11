@@ -112,7 +112,7 @@ def main() -> int:
         )
         return 1
     # The build's budget check compresses the payload in every supported
-    # encoding (brotli at quality 11 alone is ~250 ms on the shipped shell);
+    # encoding (brotli at quality 11 alone is costly on the shipped shell);
     # taking those same bodies back means this tool compresses once, not
     # twice over one payload.  A replaced ``_build_index_payload`` (the test
     # seam ``warm_index_cache``/``handle_index`` already honour the same way)

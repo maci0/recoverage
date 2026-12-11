@@ -67,10 +67,14 @@ def _in_parallel(worker: Callable[[int], None], workers: int = WORKERS) -> None:
     """
     barrier = threading.Barrier(workers)
     errors: list[BaseException] = []
+    ran: list[int] = []
+    ran_lock = threading.Lock()
 
     def run(index: int) -> None:
         try:
             barrier.wait(timeout=30)
+            with ran_lock:
+                ran.append(index)
             worker(index)
         # Re-raised on the test thread: a worker's failure is the test's.
         except BaseException as exc:
@@ -84,6 +88,9 @@ def _in_parallel(worker: Callable[[int], None], workers: int = WORKERS) -> None:
         assert not thread.is_alive(), "a concurrency worker never finished"
     if errors:
         raise errors[0]
+    assert sorted(ran) == list(range(workers)), (
+        "a _in_parallel worker never ran its unit; refusing a verdict on fewer cases"
+    )
 
 
 class TestDataSingleFlight:

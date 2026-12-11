@@ -1271,9 +1271,8 @@ class TestProcessGrowthIsBounded:
                 # rather than scanning the whole source once per insertion
                 # spelling (8 full scans per container): the suffix test
                 # answers the same question at each occurrence the name
-                # already found. Measured ~5x on this tree's sources
-                # (27 ms -> 5 ms for the 8-name probe), and the scan runs
-                # per module per container in every suite run.
+                # already found. The scan runs per module per container
+                # in every suite run.
                 inserted = False
                 at = source.find(name)
                 while at != -1 and not inserted:
@@ -1577,7 +1576,9 @@ class TestHighlightedCodeEscapeProof:
             [bun, "-e", probe], capture_output=True, text=True, timeout=30, check=False
         )
         assert result.returncode == 0, result.stderr
-        payload = json.loads(result.stdout.strip().splitlines()[-1])
+        lines = result.stdout.strip().splitlines()
+        assert lines, "probe produced no verdict line; refusing an empty pass"
+        payload = json.loads(lines[-1])
         assert payload["got"] == payload["expected"], payload
         assert payload["got"][0] == "&amp;lt;"
 

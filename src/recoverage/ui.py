@@ -48,8 +48,8 @@ lazy import recoverage.server as _server
 
 #: ``(cwd, resolver, roots)`` memo for :func:`_repo_tree_root`.  ``find_root``
 #: walks the parents of the cwd stat-ing ``rebrew-project.toml`` at every
-#: level (~59 µs measured in-repo), and every ``/src``/``/original`` request
-#: paid it.  Keyed on the cwd because that is ``find_root``'s only input
+#: level, and every ``/src``/``/original`` request paid it.  Keyed on the
+#: cwd because that is ``find_root``'s only input
 #: when called with no start: a ``chdir`` re-resolves, a rebuild does not
 #: move the root.  The resolver identity is in the key because this module's
 #: ``_project_dir`` name is the seam tests patch: a patched resolver is a
@@ -249,7 +249,7 @@ def _build_index_payload() -> bytes:
     """The shell payload, judged against the payload budget.
 
     The budget check compresses the payload in all three supported encodings
-    at static effort — brotli at quality 11 alone is ~250 ms on the shipped
+    at static effort — brotli at quality 11 alone is costly on the shipped
     shell — and warm-up then compressed it again to serve it.  Routing both
     through :func:`_build_index_payload_with_bodies` runs that compression
     once; this wrapper keeps the plain-bytes entry the other callers use.
