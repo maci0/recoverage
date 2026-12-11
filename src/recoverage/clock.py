@@ -229,13 +229,22 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         while not event.wait(timeout=min(quantum, _MAX_PARK_SECONDS)):
             pass
         return True
+    # The first slice reuses the entry ``remaining`` read above instead of
+    # re-reading the clock at the loop top: that read only re-derived a
+    # remaining the entry check had just computed (and already proved
+    # positive), so a preset event cost two reads for one slice.  Every
+    # later slice re-reads as before, after its wait.
+    first = True
     while True:
-        try:
-            remaining = deadline_f - float(monotonic())
-        except OverflowError, TypeError, ValueError, ArithmeticError:
-            return event.is_set()
-        if not remaining > 0:
-            return event.is_set()
+        if first:
+            first = False
+        else:
+            try:
+                remaining = deadline_f - float(monotonic())
+            except OverflowError, TypeError, ValueError, ArithmeticError:
+                return event.is_set()
+            if not remaining > 0:
+                return event.is_set()
         # The slice is capped like the park above: a finite quantum (or
         # remaining) past the platform range raises out of Event.wait
         # instead of bounding the wait.
