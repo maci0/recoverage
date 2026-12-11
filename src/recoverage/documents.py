@@ -52,6 +52,7 @@ lazy import unicodedata
 lazy from collections.abc import Generator, Mapping
 lazy from typing import Any, Final
 
+from rebrew.coverage.db import KNOWN_CELL_STATES
 from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, snapshot_from_document
 lazy from rebrew.coverage.project import (
     ProjectCoverageError,
@@ -588,6 +589,27 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
         if unsorted:
             cells = sorted(cells, key=lambda c: (c.start, c.end))
         for cell in cells:
+            # Rebrew's writer coerces an unknown state to ``unknown``
+            # (``normalize_cell_row``) and never writes one outside the
+            # vocabulary, so a state that names nothing even folded is a
+            # corrupt or hand-edited document.  Serving it would count its
+            # bytes as covered (``Section.covered_bytes`` is
+            # total-minus-``none``) while no legend or bucket names it:
+            # ``_bucket_counts`` folds it into ``other`` for CELL counts,
+            # but ``Section.buckets`` keys it by the raw state, which no
+            # consumer sums.  A case/whitespace spelling of a known state
+            # (``Exact``, ``" exact"`` -- what ``_canonical_cell_state``
+            # folds on write) is served as written: the grid and panel
+            # already fold it for colour, and refusing it would 503 a
+            # document the rest of the package reads.
+            if (
+                cell.state not in KNOWN_CELL_STATES
+                and cell.state.strip().casefold() not in KNOWN_CELL_STATES
+            ):
+                raise CoverageTomlError(
+                    f"{path}: cell {cell.start}..{cell.end} in section {name!r} "
+                    f"has unknown state {cell.state!r}"
+                )
             if cell.start < 0 or cell.end < cell.start:
                 raise CoverageTomlError(
                     f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"

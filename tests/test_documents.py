@@ -726,6 +726,30 @@ def test_a_negative_section_size_makes_the_document_unreadable(
     assert f"declares a negative size ({size} bytes)" in why
 
 
+@pytest.mark.parametrize(
+    "state",
+    [
+        # Rebrew's writer coerces an unknown state to ``unknown`` and never
+        # writes one outside KNOWN_CELL_STATES, so a raw bogus spelling is a
+        # corrupt/hand-edited document.  Served, it counted as covered bytes
+        # (total-minus-``none``) while no legend or bucket named it.
+        "bogus_state",
+        "",
+    ],
+)
+def test_a_cell_with_an_unknown_state_makes_the_document_unreadable(db: Path, state: str) -> None:
+    write_coverage(
+        db,
+        "BROKEN",
+        {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, state)]}},
+    )
+
+    assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
+    [(name, target, why)] = documents.unreadable(db)
+    assert (name, target) == ("coverage-BROKEN.toml", "BROKEN")
+    assert f"has unknown state {state!r}" in why
+
+
 def test_abutting_and_unsorted_cells_are_read(db: Path) -> None:
     write_coverage(
         db,
