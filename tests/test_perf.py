@@ -514,23 +514,48 @@ def test_potato_capped_search_selects_through_heapq_not_a_full_sort():
         # selector) legitimately does not run; shrink the cap below the row
         # count, as the row-cap test in test_potato does via its own fixture.
         orig_limit = _potato._SEARCH_ROW_LIMIT
-        _potato._SEARCH_ROW_LIMIT = 1  # type: ignore[method-assign]
+        _potato._SEARCH_ROW_LIMIT = 2  # type: ignore[method-assign]
         try:
+            # The selector's NAME is only half the verdict: a truncated arm
+            # that selected through nsmallest/nlargest but kept the WRONG
+            # slice (the last row, or the wrong end of a descending order)
+            # passed this gate while serving it.  The rendered rows are
+            # checked against the full sort the selection replaces, in both
+            # directions, so a wrong-slice selection fails here even though
+            # the selector still ran.
+            order_key = _potato._order_key("name")
+            all_rows = list(_server.function_rows(coverage))
             selected.clear()
-            _html, total = _potato._render_function_list(
+            html_asc, total = _potato._render_function_list(
                 coverage, "FAKEDLL", ".text", None, "", "name", ""
             )
             assert total == len(coverage.functions)
-            assert selected == [("nsmallest", 1)], (
+            assert selected == [("nsmallest", 2)], (
                 f"truncated list must select through nsmallest, got {selected!r}"
             )
+            expected_asc = [fn.name for fn in sorted(all_rows, key=order_key)[:2]]
+            for fn in all_rows:
+                assert (fn.name in html_asc) == (fn.name in expected_asc), (
+                    f"ascending truncated list served {fn.name!r}, expected {expected_asc!r}"
+                )
+            assert html_asc.index(expected_asc[0]) < html_asc.index(expected_asc[1]), (
+                f"ascending truncated list served rows out of order: {expected_asc!r}"
+            )
             selected.clear()
-            _html, total = _potato._render_function_list(
+            html_desc, total = _potato._render_function_list(
                 coverage, "FAKEDLL", ".text", None, "", "name:desc", ""
             )
             assert total == len(coverage.functions)
-            assert selected == [("nlargest", 1)], (
+            assert selected == [("nlargest", 2)], (
                 f"descending truncated list must select through nlargest, got {selected!r}"
+            )
+            expected_desc = [fn.name for fn in sorted(all_rows, key=order_key, reverse=True)[:2]]
+            for fn in all_rows:
+                assert (fn.name in html_desc) == (fn.name in expected_desc), (
+                    f"descending truncated list served {fn.name!r}, expected {expected_desc!r}"
+                )
+            assert html_desc.index(expected_desc[0]) < html_desc.index(expected_desc[1]), (
+                f"descending truncated list served rows out of order: {expected_desc!r}"
             )
         finally:
             _potato._SEARCH_ROW_LIMIT = orig_limit  # type: ignore[method-assign]
@@ -655,3 +680,34 @@ def test_pygments_cold_herd_loads_once_and_lexes_per_thread():
             "herd threads shared a lexer instance instead of holding their own"
         )
     _potato._clear_pygments_cache()
+
+
+def test_potato_panel_source_cap_marks_only_a_truncated_file(tmp_path, monkeypatch) -> None:
+    """Panel source truncation is proven at both sides of the cap.
+
+    The cap reads one character past ``_MAX_RAW_READ`` only to tell a
+    truncated file from one that ends exactly at the cap. The exact-cap
+    arm alone passes a revert to ``read(cap)``: that read returns cap
+    characters from a longer file, the length test never fires, and the
+    pane silently shows a short file with no truncation marker. The
+    past-cap arm is the sentinel that fails on that revert, and the
+    exact-cap arm fails the opposite revert (an off-by-one that marks a
+    complete file as truncated).
+    """
+    src = tmp_path / "src"
+    src.mkdir()
+    monkeypatch.chdir(tmp_path)
+    data = {"paths": {"sourceRoot": "src"}}
+    cap = _potato._MAX_RAW_READ
+
+    (src / "exact.c").write_text("a" * cap, encoding="utf-8")
+    exact = _potato._panel_fn_source_text(data, "T", {"files": ["exact.c"]})
+    assert exact is not None
+    assert len(exact) == cap
+    assert "(truncated)" not in exact
+
+    (src / "long.c").write_text("a" * (cap + 1), encoding="utf-8")
+    truncated = _potato._panel_fn_source_text(data, "T", {"files": ["long.c"]})
+    assert truncated is not None
+    assert truncated.endswith("\n... (truncated)")
+    assert truncated[:cap] == "a" * cap
