@@ -14,6 +14,7 @@ than on the adapter around them.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import socket
@@ -23,7 +24,6 @@ from socketserver import ThreadingMixIn
 from typing import IO, TYPE_CHECKING, Any, cast
 from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer
 lazy import contextlib
-lazy import json
 lazy from collections.abc import Callable
 lazy from wsgiref.types import InputStream
 
@@ -84,6 +84,27 @@ _MAX_CONNECTIONS = config.DEFAULT_MAX_CONNECTIONS
 #: other limit refusal in the package (a client reading the documented JSON
 #: contract gets the same field whichever limit it hit).
 _REFUSAL_RETRY_AFTER_SECONDS = 5
+
+#: The admission-refusal wire bytes, built once: every field is a constant
+#: of the refusal (the body carries no peer, count or cap), so spelling the
+#: response out per refusal rebuilt identical bytes.  Built from the same
+#: ``json.dumps`` the refusal used, so the bytes are unchanged.
+_REFUSAL_BODY = json.dumps(
+    {
+        "error": "too many connections",
+        "code": "rate_limited",
+        "detail": "the admission cap is full",
+        "retry_after": _REFUSAL_RETRY_AFTER_SECONDS,
+    }
+).encode("utf-8")
+_REFUSAL_WIRE = (
+    b"HTTP/1.1 503 Service Unavailable\r\n"
+    b"Content-Type: application/json\r\n"
+    b"Connection: close\r\n"
+    + f"Retry-After: {_REFUSAL_RETRY_AFTER_SECONDS}\r\n".encode("ascii")
+    + f"Content-Length: {len(_REFUSAL_BODY)}\r\n\r\n".encode("ascii")
+    + _REFUSAL_BODY
+)
 
 
 def configure_transport(*, max_connections: int, client_timeout_seconds: int) -> None:
@@ -361,23 +382,8 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         # carries, plus the `retry_after` the header below already sends: this
         # response is written by hand because no WSGI request exists yet, not
         # because the documented envelope does not apply to it.
-        body = json.dumps(
-            {
-                "error": "too many connections",
-                "code": "rate_limited",
-                "detail": "the admission cap is full",
-                "retry_after": _REFUSAL_RETRY_AFTER_SECONDS,
-            }
-        ).encode("utf-8")
         with contextlib.suppress(OSError):
-            request.sendall(
-                b"HTTP/1.1 503 Service Unavailable\r\n"
-                b"Content-Type: application/json\r\n"
-                b"Connection: close\r\n"
-                + f"Retry-After: {_REFUSAL_RETRY_AFTER_SECONDS}\r\n".encode("ascii")
-                + f"Content-Length: {len(body)}\r\n\r\n".encode("ascii")
-                + body
-            )
+            request.sendall(_REFUSAL_WIRE)
         # One snapshot for the line and its fields: reading the cap (and the
         # gauge) twice could file a refusal against a cap that was replaced
         # between the reads, so the operator's log, the structured fields and

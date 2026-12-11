@@ -169,7 +169,10 @@ export function isDimmed(
   filters: ReadonlySet<string>,
   searching: boolean,
 ): boolean {
-  if (filters.size > 0 && !survivesFilter(slot, ground, filters)) {
+  // survivesFilter inlined verbatim: its first test repeats this guard, and
+  // the paint calls this once per cell, so the call and the repeated size
+  // read were paid per cell for a decision already made.
+  if (filters.size > 0 && ground !== 1 && !filters.has(FILTER_KEY[slot] ?? "")) {
     return true;
   }
   return searching && !searchHit;

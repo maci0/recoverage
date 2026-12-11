@@ -209,6 +209,10 @@ function Summary({
     ) : null;
   }
   const { summary } = stats;
+  // One format for the headline figure per render: the section-duplicate
+  // check below compares against this same label, so it is built once
+  // here and reused there instead of formatting the figure twice.
+  const coverageLabel = percentLabel(summary.coveragePercent);
   return (
     <p className="m-0 flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <b
@@ -218,7 +222,7 @@ function Summary({
           moves.coverage !== undefined && "count-changed",
         )}
       >
-        {percentLabel(summary.coveragePercent)}
+        {coverageLabel}
       </b>
       <span className="text-data text-text-muted">
         of <span className="font-mono text-text">{TEXT_SECTION}</span> covered,{" "}
@@ -227,7 +231,7 @@ function Summary({
         matched
         {section === null ||
         sectionPct === null ||
-        (section === TEXT_SECTION && percentLabel(sectionPct) === percentLabel(summary.coveragePercent)) ? null : (
+        (section === TEXT_SECTION && percentLabel(sectionPct) === coverageLabel) ? null : (
           <>
             {" · "}
             <span className="font-mono text-text">{section}</span> {percentLabel(sectionPct)}
