@@ -98,9 +98,14 @@ REBREW_FLOOR ?= 6.143.0
 # what setuptools bdist_wheel and tools/normalize_sdist.py both read; override
 # it to rebuild a published artifact from a tree with no git (an sdist
 # unpacked on a build machine, say). FALLBACK_… is fixed, never the clock, so
-# a tree without git still produces the same bytes on every run.
+# a tree without git still produces the same bytes on every run. The fallback
+# fires only when `git log` fails or prints nothing (status checked, not text
+# matched), and targets that stamp their output say so when they take it:
+# `build`/`web-build` print which stamp a tree with no readable HEAD commit
+# builds under, so a release from an sdist unpack is never silently stamped
+# 1980-01-01T00:00:00Z.
 FALLBACK_SOURCE_DATE_EPOCH = 315532800
-SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct 2>/dev/null || echo $(FALLBACK_SOURCE_DATE_EPOCH))
+SOURCE_DATE_EPOCH ?= $(shell if out=$$(git log -1 --format=%ct 2>/dev/null) && [ -n "$$out" ]; then printf '%s' "$$out"; else printf '%s\n' 'WARNING: git log -1 --format=%ct failed or printed nothing; stamping artifacts with FALLBACK_SOURCE_DATE_EPOCH=$(FALLBACK_SOURCE_DATE_EPOCH) (1980-01-01T00:00:00Z), not the HEAD commit date.' >&2; printf '%s' '$(FALLBACK_SOURCE_DATE_EPOCH)'; fi)
 
 # Single-file / nodeid override for the edit-test loop:
 #   make test-one T=tests/test_api.py
@@ -441,6 +446,12 @@ ensure-bun:
 	  exit 1; \
 	fi; \
 	have=$$(bun --version 2>/dev/null || echo unknown); \
+	if [ -z "$(BUN_PIN)" ]; then \
+	  echo "WARNING: could not read the pinned bun version from package.json (packageManager)."; \
+	  echo "An unreadable pin is no pin: the version check below cannot say whether"; \
+	  echo "bun $$have is the one the committed bundle was built with. Fix package.json's"; \
+	  echo "packageManager field (bun@<version>) before committing a bundle."; \
+	fi; \
 	if [ -n "$(BUN_PIN)" ] && [ "$$have" != "$(BUN_PIN)" ]; then \
 	  echo "WARNING: bun $$have is not the pinned bun@$(BUN_PIN) (package.json packageManager)."; \
 	  echo "The dashboard bundle is built by bun and committed, so a different bun bundles the"; \

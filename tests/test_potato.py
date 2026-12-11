@@ -639,7 +639,7 @@ def _dashboard_docs(workdir: Path, cases: list[dict[str, Any]]) -> list[str | No
     """
     bun = shutil.which("bun")
     if bun is None:
-        pytest.skip("bun not on PATH")
+        pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
     driver = (
         "import { extractDocs } from "
         + json.dumps(_FORMAT_TS.resolve().as_uri())

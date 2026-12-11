@@ -1177,6 +1177,36 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             tok == "--durations" or re.fullmatch(r"--durations=\d+", tok) for tok in durations
         ), f"addopts carries a malformed --durations spelling: {durations}"
 
+    def test_a_skip_reason_names_its_measurements_fix(self) -> None:
+        """A skip that prints "not installed" does not print MEASUREMENTS needed.
+
+        `-rs` prints whatever reason the test supplied. "capstone is not
+        installed" and "bun not on PATH" name the missing measurement, not
+        the fix, so a contributor reads a skippable row and moves on: the
+        disassembly tests, the SPA fold harnesses and every bun-driven check
+        run nowhere in that gate while the suite reads covered. Each such
+        reason must carry the install named in the same message, so the
+        printed line is the action.
+        """
+        server_tests = (_ROOT / "tests/test_server.py").read_text(encoding="utf-8")
+        for reason in (
+            "capstone unavailable:",
+            "install with 'make setup",
+            'UV_SYNC_FLAGS="--locked --extra dev --extra capstone"',
+        ):
+            assert reason in server_tests, (
+                f"the capstone skip reason no longer names its fix ({reason!r} missing), "
+                "so -rs prints a bare 'not installed' and the gate cannot be repaired "
+                "from its own output"
+            )
+        potato_tests = (_ROOT / "tests/test_potato.py").read_text(encoding="utf-8")
+        for reason in ("bun not on PATH; install the bun pinned in package.json",):
+            assert reason in server_tests and reason in potato_tests, (
+                f"the bun skip reason no longer names its fix ({reason!r} missing from "
+                "test_server.py or test_potato.py), so -rs prints a bare 'not on PATH' "
+                "and the SPA fold checks run nowhere while reading as covered"
+            )
+
 
 class TestToolchainPins:
     """The runner toolchain CI installs is read from the file that owns it.

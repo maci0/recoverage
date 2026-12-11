@@ -5615,8 +5615,12 @@ class TestContainerHeaderWidth:
         """
         import recoverage.disasm as disasm
 
-        if not disasm.disassembly_available():
-            pytest.skip("capstone is not installed")
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            pytest.skip(
+                f"capstone unavailable: {reason}"
+                "; install with 'make setup"
+                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+            )
         code = b"\x48\x8b\x44\x24\x08\xc3"  # mov rax, [rsp+8] ; ret
 
         def check(data: bytes) -> None:
@@ -5813,8 +5817,12 @@ class TestBinaryDecodeWindow:
         import recoverage.disasm as disasm
         import recoverage.server as srv
 
-        if not disasm.disassembly_available():
-            pytest.skip("capstone is not installed")
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            pytest.skip(
+                f"capstone unavailable: {reason}"
+                "; install with 'make setup"
+                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+            )
 
         binary = tmp_path / "fuzz.bin"
         monkeypatch.setattr(srv, "_find_dll_path", lambda target: binary)
@@ -5852,8 +5860,12 @@ class TestBinaryDecodeWindow:
         import recoverage.disasm as disasm
         import recoverage.server as srv
 
-        if not disasm.disassembly_available():
-            pytest.skip("capstone is not installed")
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            pytest.skip(
+                f"capstone unavailable: {reason}"
+                "; install with 'make setup"
+                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+            )
 
         binary = tmp_path / "fuzz.bin"
         monkeypatch.setattr(srv, "_find_dll_path", lambda target: binary)

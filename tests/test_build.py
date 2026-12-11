@@ -976,6 +976,24 @@ class TestReproducibleBuild:
         assert "git log -1 --format=%ct" in _MAKEFILE
         assert "date +%s" not in _MAKEFILE
 
+    def test_an_unreadable_head_commit_announces_the_fallback_stamp(self) -> None:
+        """A tree with no readable HEAD commit stamps 1980-01-01, and said so nowhere.
+
+        The fallback existed so an sdist unpack could be rebuilt, but `build`
+        and `web-build` stayed silent: a release stamped with
+        FALLBACK_SOURCE_DATE_EPOCH looked exactly like one stamped with its
+        commit.  The variable's shell must print the warning to stderr when
+        `git log` fails or prints nothing; a status check, not a text match on
+        the output, so an empty-but-successful readout warns too.
+        """
+        assert "FALLBACK_SOURCE_DATE_EPOCH=$(FALLBACK_SOURCE_DATE_EPOCH)" in _MAKEFILE, (
+            "the fallback stamp is taken without printing the value it stamps with"
+        )
+        assert '&& [ -n "$$out" ]' in _MAKEFILE, (
+            "the stamp's shell does not check status and non-emptiness, so an "
+            "empty successful git log readout would stamp silently"
+        )
+
     def test_normalizing_twice_yields_the_same_bytes(self) -> None:
         """The point of the normalizer: the host metadata it strips is the
         only thing left that can differ between two builds."""
