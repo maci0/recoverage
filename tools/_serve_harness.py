@@ -125,9 +125,13 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
         # timeout for a wait that never ran.
         if predicate():
             return True
-        if not clock.monotonic() < deadline:
+        now = clock.monotonic()
+        if not now < deadline:
             return False
-        clock.sleep(WAIT_FOR_INTERVAL_SECONDS)
+        # Cap the park at the time left: a full interval here overshot every
+        # timed-out wait by up to one interval (a 0.1 s wait took 0.3 s) and
+        # spent one more probe past the deadline the caller named.
+        clock.sleep(min(WAIT_FOR_INTERVAL_SECONDS, deadline - now))
 
 
 #: Bytes of the server's own stderr kept for the failure report.  Enough for a
