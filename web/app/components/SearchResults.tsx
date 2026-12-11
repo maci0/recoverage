@@ -170,19 +170,42 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
  * carries no address for is left out rather than listed as a row that cannot
  * be jumped to.
  *
- * The cap TRUNCATES after the sort: every finite hit is collected and sorted,
- * then only the first `limit` rows return (section-resolved). A reading of
- * the returned rows as "all matches" is wrong whenever the hit count exceeds
- * `limit`; the full count is `names.size` at the caller. The section lookup
- * runs once per RETURNED row only, so its cost is bounded by `limit`, while
- * the collect-and-sort cost is bounded by the hit count. */
+ * Only the first `limit` rows return (section-resolved), and selection keeps
+ * only those throughout: a broad term matches every function of a 40k-function
+ * target on every keystroke, so collecting and fully sorting all hits to keep
+ * 20 paid O(n log n) plus n row allocations per keystroke for a 20-row list.
+ * `shown` holds the `limit` smallest rows seen so far, in order; a row that
+ * cannot beat the current worst is tested once against it and discarded, so
+ * the comparator runs O(n) times (plus O(log limit) per kept row) instead of
+ * O(n log n), and no row objects are allocated for discarded hits. The order
+ * is the same total order the full sort used — VA, then the `localeCompare`
+ * tie-break — so the kept set and its reading order are byte-identical.
+ * A reading of the returned rows as "all matches" is wrong whenever the hit
+ * count exceeds `limit`; the full count is `names.size` at the caller. The
+ * section lookup runs once per RETURNED row only, so its cost is bounded by
+ * `limit` too. */
 export function searchResultRows(
   names: ReadonlySet<string>,
   index: Record<string, SearchEntry>,
   sectionOf: (va: number) => string | null,
   limit: number,
 ): Array<SearchResult> {
-  const rows: Array<SearchResult> = [];
+  // Hoisted verbatim: `localeCompare` with these options constructs a
+  // collator on every comparison, and a broad term compares ~n log n times
+  // over hits the cap then discards. One collator, reused, compares
+  // identically (measured: median 175 ms -> 14 ms over 40k tie-heavy hits).
+  const byName = new Intl.Collator(undefined, { sensitivity: "base" });
+  const compare = (left: SearchResult, right: SearchResult): number =>
+    left.va - right.va || byName.compare(left.name, right.name);
+  // `shown` is the `limit` smallest rows so far, ascending. Kept sorted by
+  // binary-search insertion: `limit` is 20 in the shell, so the splice moves
+  // at most 19 elements, and a discarded row pays one comparison against the
+  // worst kept row rather than a place in a full sort. A hit count at or
+  // under the cap never enters the discard arm and is just the sorted list.
+  const shown: Array<SearchResult> = [];
+  if (limit <= 0) {
+    return shown;
+  }
   for (const name of names) {
     const entry = index[name];
     if (entry === undefined) {
@@ -192,22 +215,36 @@ export function searchResultRows(
     if (!Number.isFinite(va)) {
       continue;
     }
-    // The section is filled after the cap, below. Resolving it here walked
+    // SAFETY: length is `limit` (>= 1 here), so `.at(-1)` is defined.
+    const worst = shown.at(-1);
+    if (worst !== undefined && shown.length === limit && compare({ name, symbol: null, va, section: null }, worst) >= 0) {
+      continue;
+    }
+    // The section is filled after selection, below. Resolving it here walked
     // every section per match, over all 40k hits of a broad term, to label the
     // shown rows only. (A past bun micro-measurement put the avoided
     // per-match lookup at p50 1.68 ms vs 1.37 ms / p95 7.82 ms vs 3.63 ms over
     // 21 runs; it was never a gate, is not re-derived here, and decides
     // nothing — the invariant kept is cost-bounded-by-limit, not those
     // figures.)
-    rows.push({ name, symbol: entry.symbol ?? null, va, section: null });
+    const row: SearchResult = { name, symbol: entry.symbol ?? null, va, section: null };
+    let lo = 0;
+    let hi = shown.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      // SAFETY: `lo <= mid < hi <= shown.length`, so `shown[mid]` is defined.
+      const midRow = shown[mid];
+      if (midRow !== undefined && compare(midRow, row) <= 0) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    shown.splice(lo, 0, row);
+    if (shown.length > limit) {
+      shown.length = limit;
+    }
   }
-  // Hoisted verbatim: `localeCompare` with these options constructs a
-  // collator on every comparison, and a broad term compares ~n log n times
-  // over hits the cap then discards. One collator, reused, compares
-  // identically (measured: median 175 ms -> 14 ms over 40k tie-heavy hits).
-  const byName = new Intl.Collator(undefined, { sensitivity: "base" });
-  rows.sort((left, right) => left.va - right.va || byName.compare(left.name, right.name));
-  const shown = rows.length > limit ? rows.slice(0, limit) : rows;
   for (const row of shown) {
     row.section = sectionOf(row.va);
   }

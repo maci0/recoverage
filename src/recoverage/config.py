@@ -244,6 +244,12 @@ _ASCII_INT: Final = re.compile(r"\A[+-]?[0-9]+\Z")
 #: ``RECOVERAGE_*`` integer to, so one number means one thing at both edges.
 _ASCII_DIGITS: Final = "0123456789"
 _ASCII_HEX_DIGITS: Final = "0123456789abcdef"
+#: The same alphabets as membership sets, both cases spelled for hex:
+#: :func:`parse_ascii_int` tests every character against one, and the
+#: per-character ``c.lower()`` the string form forced allocated a string
+#: per character on the batch-VA path (500 VAs per request).
+_ASCII_DIGIT_SET: Final = frozenset(_ASCII_DIGITS)
+_ASCII_HEX_DIGIT_SET: Final = frozenset(_ASCII_HEX_DIGITS + "ABCDEF")
 
 
 def strip_sign(text: str) -> tuple[int, str]:
@@ -267,8 +273,8 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
     :class:`ValueError` into their own 400 or their own default, so the reason
     never reaches the client as one shape.
     """
-    digits = _ASCII_HEX_DIGITS[:base] if base == 16 else _ASCII_DIGITS
-    if not text or any(c not in digits and c.lower() not in digits for c in text):
+    digits = _ASCII_HEX_DIGIT_SET if base == 16 else _ASCII_DIGIT_SET
+    if not text or any(c not in digits for c in text):
         raise ValueError(f"not an ASCII base-{base} integer: {text!r}")
     return int(text, base)
 
