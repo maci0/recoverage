@@ -55,8 +55,13 @@ export function packSection(section: Section): Packed {
     if (cell === undefined) {
       continue;
     }
-    starts[i] = cell.start ?? 0;
-    ends[i] = cell.end ?? 0;
+    // A non-finite offset is the NaN/Infinity twin of the span guard below:
+    // a Float64Array holds both, `base + NaN` is NaN, and `hex` renders that
+    // (and an infinite sum) as `0x00000000`, so the map announced address 0
+    // for a cell whose document offset was unreadable. A finite offset,
+    // however large, is stored exactly as before.
+    starts[i] = Number.isFinite(cell.start) ? cell.start : 0;
+    ends[i] = Number.isFinite(cell.end) ? cell.end : 0;
     // `spans` is a Uint16Array and `span` comes off the document as a plain int
     // (rebrew.coverage_toml._cell reads it with no ceiling, and a document may
     // spell it negative or fractional), so storing a span past 65535 wrapped it

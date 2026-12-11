@@ -8976,3 +8976,66 @@ class TestSpaSectionDictionaryKeys:
         )
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout) == [["__proto__"], ["__proto__"], row["cells"], None]
+
+
+class TestBatchHugeIntegerVa:
+    """A VA spelled past the interpreter's int digit limit is a 400, not a 500."""
+
+    @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
+    def test_a_5000_digit_va_is_rejected_not_crashed(self) -> None:
+        """`json.loads` raises a plain ValueError past 4300 digits, not a
+        JSONDecodeError, so the batch body's decode guard must catch it too:
+        `{"vas":[999...]}` (5000 nines, well under the 64 KiB body cap) used to
+        escape as a 500 where every other unparseable body answers 400.
+        """
+        from conftest import require_target, wsgi_post
+
+        target = require_target()
+        status, _headers, body = wsgi_post(
+            f"/api/targets/{target}/functions",
+            headers={"Content-Type": "application/json"},
+            body=b'{"vas":[' + b"9" * 5000 + b"]}",
+        )
+        assert status.startswith("400"), status
+        assert b"Body must be a JSON object" in body
+
+
+class TestPackNonFiniteOffsets:
+    """A NaN/Infinity cell offset must not announce address 0x0."""
+
+    def test_non_finite_offsets_store_as_zero(self) -> None:
+        """Run the shipped `packSection`: Float64Array holds NaN/Infinity,
+        `base + NaN` is NaN and `hex(NaN)` renders `0x00000000`, so a cell
+        whose document offset was unreadable announced address 0 beside every
+        real address on the map. Finite offsets store exactly.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            pytest.skip("bun not on PATH")
+        pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
+        driver = (
+            f"import {{ packSection }} from {json.dumps(pack_uri)};\n"
+            "const p = packSection({cells: [\n"
+            "  {start: NaN, end: NaN, span: 1, state: 'none', functions: []},\n"
+            "  {start: Infinity, end: -Infinity, span: 1, state: 'none', functions: []},\n"
+            "  {start: 16, end: 32, span: 1, state: 'none', functions: []}]});\n"
+            "const flat = [...p.starts, ...p.ends];\n"
+            "const bad = flat.some((v) => !Number.isFinite(v));\n"
+            "if (bad || p.starts[2] !== 16 || p.ends[2] !== 32) {\n"
+            "  console.error('FAIL', flat);\n"
+            "  process.exit(1);\n"
+            "}\n"
+            "console.log('ok');\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "offsets.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [bun, "run", str(script)],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=False,
+            )
+        assert proc.returncode == 0, f"packSection harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"

@@ -2607,12 +2607,17 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
         )
     try:
         payload = None if _config.json_depth_exceeds(raw) else json.loads(raw.decode("utf-8"))
-    except UnicodeDecodeError, json.JSONDecodeError, RecursionError:
+    except UnicodeDecodeError, json.JSONDecodeError, RecursionError, ValueError:
         # RecursionError is a decode failure like the other two, not a crash:
         # the C scanner nests one frame per bracket, so `{"vas": [[[...` runs
         # out of stack in a body a kilobyte long. The byte cap bounds the body,
         # not the depth inside it. json_depth_exceeds refuses the deep body
-        # before the decoder allocates it.
+        # before the decoder allocates it. A plain ValueError joins them:
+        # `json.loads` turns an integer past the interpreter's digit limit
+        # (4300 by default) into that rather than a JSONDecodeError, so
+        # `{"vas":[999...5000 digits]}` answered 500 for an over-long number
+        # instead of the 400 every other unparseable body gets. JSONDecodeError
+        # is a ValueError subclass, so this arm covers it too.
         payload = None
     if not isinstance(payload, dict):
         return [], _json_err(
