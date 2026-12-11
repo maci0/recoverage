@@ -213,7 +213,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         quantum = float("nan")
     try:
         deadline_f = float(deadline)
-        remaining = deadline_f - float(monotonic())
+        now_f = float(monotonic())
     except OverflowError, TypeError, ValueError, ArithmeticError:
         return event.is_set()
     # The subtraction saturates to ``inf`` instead of raising when the
@@ -226,6 +226,16 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
     # between slices, so the wait still ends at the deadline a clock that
     # can name it reports.  A genuine ``+inf`` deadline is untouched —
     # ``have_deadline`` below still routes it to the event's own wake.
+    #
+    # A clock reading of ``-inf`` is not that gap: it names no instant,
+    # so ``finite - (-inf)`` saturating to ``inf`` read a dead clock as
+    # an endless wait on every arm (day-long slices re-reading ``-inf``
+    # forever), where :func:`sleep` collapses the same read to an
+    # expired park.  An unreadable clock answers ``event.is_set()``
+    # here instead, on entry and on every re-read below.
+    if not math.isfinite(now_f):
+        return event.is_set()
+    remaining = deadline_f - now_f
     if remaining == float("inf") and math.isfinite(deadline_f):
         remaining = _MAX_PARK_SECONDS
     if not remaining > 0:
@@ -256,9 +266,12 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
             if event.wait(timeout=min(remaining, _MAX_PARK_SECONDS)):
                 return True
             try:
-                remaining = deadline_f - float(monotonic())
+                reread = float(monotonic())
             except OverflowError, TypeError, ValueError, ArithmeticError:
                 return event.is_set()
+            if not math.isfinite(reread):
+                return event.is_set()
+            remaining = deadline_f - reread
             if not remaining > 0:
                 return event.is_set()
     if not have_deadline or monotonic is _REAL_MONOTONIC:
@@ -300,9 +313,12 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
             if event.wait(timeout=_MAX_PARK_SECONDS):
                 return True
             try:
-                remaining = deadline_f - float(monotonic())
+                reread = float(monotonic())
             except OverflowError, TypeError, ValueError, ArithmeticError:
                 return event.is_set()
+            if not math.isfinite(reread):
+                return event.is_set()
+            remaining = deadline_f - reread
             if not remaining > 0:
                 return event.is_set()
     # The first slice reuses the entry ``remaining`` read above instead of
@@ -322,9 +338,12 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
             first = False
         else:
             try:
-                remaining = deadline_f - float(monotonic())
+                reread = float(monotonic())
             except OverflowError, TypeError, ValueError, ArithmeticError:
                 return event.is_set()
+            if not math.isfinite(reread):
+                return event.is_set()
+            remaining = deadline_f - reread
             if not remaining > 0:
                 return event.is_set()
         # The slice is capped like the park above: a finite quantum (or
