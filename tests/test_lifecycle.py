@@ -397,6 +397,59 @@ class TestSleepAndTimerFiniteBounds:
         assert not timer.is_alive(), "timer did not finish"
         assert fired == [], fired
 
+    def test_cancel_cannot_return_into_a_callback_it_raced(self) -> None:
+        """The check and the invocation are one section, not check-then-call.
+
+        Checking ``_cancelled`` under the lock but invoking the callback
+        after releasing it left the window this pins: a ``cancel`` landing
+        between the check and the call returned with the event set while
+        the callback still fired — serve's finally cancelling the opener
+        could return and the tab still pop.  Holding the (reentrant) lock
+        across the invocation makes a racing ``cancel`` wait for a running
+        callback to finish instead of returning into it, and a callback
+        cancelling its own timer re-enters rather than deadlocking.
+        """
+        import threading
+
+        started = threading.Event()
+        proceed = threading.Event()
+        fired: list[str] = []
+
+        def callback() -> None:
+            started.set()
+            assert proceed.wait(5), "test never released the callback"
+            fired.append("fired")
+
+        timer = clock.Timer(0.01, callback)
+        timer.start()
+        assert started.wait(5), "timer never fired"
+        returned: list[str] = []
+        canceller = threading.Thread(
+            target=lambda: (timer.cancel(), returned.append("cancelled")), daemon=True
+        )
+        canceller.start()
+        canceller.join(0.3)
+        assert returned == [], "cancel returned while the callback it raced was still running"
+        proceed.set()
+        canceller.join(5)
+        timer.join(5)
+        assert returned == ["cancelled"]
+        assert fired == ["fired"]
+
+        # A callback cancelling its own timer re-enters the lock: the
+        # invocation completes instead of deadlocking on it.
+        self_done: list[str] = []
+
+        def self_cancelling() -> None:
+            self_timer.cancel()
+            self_done.append("done")
+
+        self_timer = clock.Timer(0.01, self_cancelling)
+        self_timer.start()
+        self_timer.join(5)
+        assert not self_timer.is_alive(), "self-cancelling timer deadlocked"
+        assert self_done == ["done"]
+
 
 class TestLiveRefresh:
     def test_refreshes_without_writing_files(

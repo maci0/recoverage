@@ -204,9 +204,10 @@ class Timer(threading.Thread):
     Parks on :func:`sleep` rather than on ``threading``'s own wait, so a
     patched clock fires the callback at the same simulated instant in every
     run.  ``cancel`` only prevents a callback that has not yet fired, and
-    the check and the fire are one critical section: a cancel that lands
-    as the deadline expires either wins before the callback starts (and
-    the callback never runs) or loses to a callback already starting.
+    the check and the invocation are one critical section: a cancel that
+    lands as the deadline expires either wins before the callback starts
+    (and the callback never runs) or waits for a callback already running
+    to finish instead of returning into a fire it meant to prevent.
     """
 
     def __init__(
@@ -222,7 +223,9 @@ class Timer(threading.Thread):
         self._args = args if args is not None else ()
         self._kwargs = kwargs if kwargs is not None else {}
         self._cancelled = threading.Event()
-        self._fire_lock = threading.Lock()
+        # Reentrant: ``run`` holds it across the callback (see there), and a
+        # callback that cancels its own timer must re-enter, not deadlock.
+        self._fire_lock = threading.RLock()
         self.daemon = True
 
     def cancel(self) -> None:
@@ -276,16 +279,20 @@ class Timer(threading.Thread):
             if not remaining > 0:
                 break
             sleep(min(remaining, _MAX_TIMER_PARK_SECONDS))
-        # The cancel check and the callback start are one critical section:
-        # without it a cancel landing between the check above and the call
-        # below — the deadline's own instant — fired a callback the caller
-        # had just cancelled, which is the browser opener popping a tab at
-        # a port serve has already given up on.  The callback runs OUTSIDE
-        # the lock: holding it across user code would serialize ``cancel``
-        # behind the callback and invert against a callback that cancels
-        # its own timer.  A cancel from inside the callback therefore just
-        # sets an event nobody reads again.
+        # The cancel check and the callback invocation are one critical
+        # section: ``cancel`` cannot return — with the event set — while a
+        # callback it raced is still about to fire, so serve's finally
+        # cancelling the opener cannot return and the tab still pop.
+        # Checking under the lock and invoking outside it (the shape this
+        # replaced) left exactly that window open between the two.
+        # ``_fire_lock`` is reentrant and held across the call: a callback
+        # that cancels its own timer re-enters instead of deadlocking, and
+        # any other thread's ``cancel`` waits for this invocation to finish
+        # rather than returning into a fire it was meant to prevent.  The
+        # one callback this package schedules (the browser opener) is
+        # bounded by the listener probe inside it, so holding the lock
+        # across it blocks a racing ``cancel`` for at most that probe.
         with self._fire_lock:
             if self._cancelled.is_set():
                 return
-        self._function(*self._args, **self._kwargs)
+            self._function(*self._args, **self._kwargs)

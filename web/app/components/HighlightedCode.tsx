@@ -98,7 +98,15 @@ export function HighlightedCode({
     return () => {
       live = false;
     };
-  }, [plain, text]);
+    // `language` is a dependency (not just `text`/`plain`): the memo below
+    // highlights with it, so a pane whose language changes under the same
+    // text — the modal reusing one pane across source/disassembly/hex —
+    // must re-run the load too, or the memo re-highlights with the new
+    // language while `failed`/`highlighter` still describe the old load and
+    // the pane shows the wrong grammar (or a stale failure line) until the
+    // text itself changes. The `live` guard already drops the superseded
+    // effect's completion, so a late load for the old language cannot land.
+  }, [language, plain, text]);
 
   // A search keystroke re-renders the shell, and the panel is a child of it.
   // `highlight` on a 4,000-line pane is 34.8 ms p50 (highlight.js 11, bun, 11
