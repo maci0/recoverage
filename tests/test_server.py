@@ -2659,6 +2659,49 @@ class TestStaticAssetRevalidation:
         _, zstd_headers, _ = wsgi_get("/", headers={"Accept-Encoding": "zstd"})
         assert br_headers["Etag"] != zstd_headers["Etag"]
 
+    def test_identity_static_assets_name_their_type(self) -> None:
+        """A client that accepts no encoding still gets a real Content-Type.
+
+        The compressed arm names its type from the route's table; the
+        identity arm used to hand bottle `mimetype="auto"`, which guesses
+        from the name and puts the literal `auto` on the wire for every
+        asset the stdlib table misses (all seven route names miss it).
+        """
+        from conftest import wsgi_get
+
+        expected = {
+            "/app.js": "application/javascript; charset=utf-8",
+            "/style.css": "text/css; charset=utf-8",
+            "/print.css": "text/css; charset=utf-8",
+            "/favicon.svg": "image/svg+xml",
+            "/archivo.woff2": "font/woff2",
+        }
+        for path, content_type in expected.items():
+            status, headers, _ = wsgi_get(path, headers={"Accept-Encoding": "identity"})
+            assert status.startswith("200"), path
+            assert headers["Content-Type"] == content_type, path
+
+    def test_the_print_sheet_loads_off_the_critical_path(self) -> None:
+        """The print stylesheet is reader-initiated work, fetched once idle.
+
+        It was a `media="print"` link in the head: 633 B brotli and a request
+        ahead of the fonts and the `/api/targets` preload first paint waits
+        on, for styles no screen frame reads. The shell now creates the link
+        on `requestIdleCallback` (with a `beforeprint` arm so a print issued
+        inside that window still lands styled), and the template's comments
+        never reach the wire at all.
+        """
+        from conftest import decode_body, wsgi_get
+
+        _, headers, body = wsgi_get("/", headers={"Accept-Encoding": "gzip"})
+        html = decode_body(body, headers).decode("utf-8")
+        assert '<link rel="stylesheet" href="/print.css"' not in html
+        assert "beforeprint" in html
+        assert "requestIdleCallback" in html
+        assert "<!--" not in html
+        status, _, _ = wsgi_get("/print.css", headers={"Accept-Encoding": "br"})
+        assert status.startswith("200")
+
     def test_index_inlines_the_bundle_and_the_stylesheet(self) -> None:
         """The shell carries both, so the first paint takes no render-blocking
         subresource request: one script, one style, and no link to either."""

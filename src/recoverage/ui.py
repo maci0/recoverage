@@ -11,6 +11,7 @@ restating them; ``/potato`` is mounted by ``recoverage.potato``.
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from typing import Any, NamedTuple
 lazy import hashlib
@@ -79,6 +80,11 @@ class _Variant(NamedTuple):
 CACHED_INDEX_PAYLOAD: bytes | None = None
 CACHED_INDEX_COMPRESSED: dict[str, _Variant] = {}
 INDEX_LOCK = threading.Lock()
+
+#: One template comment, never the two injection placeholders the shell is
+#: assembled through: they are replaced after the strip, so naming them here
+#: is what keeps the strip from eating the holes it exists to fill.
+_SHELL_COMMENT = re.compile(r"<!--(?! INJECT_(?:CSS|JS) -->).*?-->", re.DOTALL)
 
 
 def _index_etag(payload: bytes, encoding: str) -> str:
@@ -158,6 +164,13 @@ def _read_index_payload() -> bytes:
             _server._log_safe(str(exc)),
         )
         js = ""
+    # The shell's comments are for the reader of the template, not the wire:
+    # they are 3.6 KB raw (1.2 KB brotli on the shipped shell) that every first
+    # load pays for and no browser reads. Strip them from the TEMPLATE, before
+    # the bundle and stylesheet are inlined, so a `<!--` a future bundle holds
+    # in a string can never be eaten here; the two injection placeholders are
+    # comments themselves and survive by name.
+    html = _SHELL_COMMENT.sub("", html)
     html = html.replace("<!-- INJECT_CSS -->", f"<style>{rcssmin.cssmin(css)}</style>")
     html = html.replace("<!-- INJECT_JS -->", f"<script>{js.strip()}</script>")
     return html.encode("utf-8")
@@ -876,11 +889,15 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
         if _if_none_match_matches(_header("If-None-Match", ""), etag):
             return _not_modified(etag)
         # The stdlib `mimetypes` table has no entry for woff2, so bottle's
-        # guess would send the font with no Content-Type at all.
+        # guess would send the font with no Content-Type at all, and
+        # `mimetype="auto"` does the same for every route file: bottle guesses
+        # from the name and a miss is its bare `"auto"` sentinel on the wire.
+        # The route's names are closed, so name the type from the same table
+        # the compressed arm reads on every arm.
         raw = static_file(
             filename,
             root=str(_assets_dir()),
-            mimetype=_STATIC_TYPES[".woff2"] if precompressed else "auto",
+            mimetype=_STATIC_TYPES[Path(filename).suffix],
         )
         if isinstance(raw, HTTPResponse):
             raw.set_header("Cache-Control", CACHE_REVALIDATE)

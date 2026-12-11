@@ -11,7 +11,31 @@
     <title>recoverage</title>
     <meta name="description" content="Per-byte coverage map of a binary-matching decompilation project, from rebrew's coverage documents.">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="/print.css" media="print" fetchpriority="low">
+    <!-- The print sheet is fetched only once the page is idle (or the reader
+         prints), never on the critical path: it is 633 B brotli and a request
+         ahead of the fonts and the /api/targets preload that first paint
+         waits on, and printing is a reader-initiated act seconds later. -->
+    <script>
+      (() => {
+        let loaded = false;
+        const loadPrint = () => {
+          if (loaded) return;
+          loaded = true;
+          const link = document.createElement("link");
+          link.rel = "stylesheet";
+          link.href = "/print.css";
+          link.media = "print";
+          link.fetchPriority = "low";
+          document.head.appendChild(link);
+        };
+        addEventListener("beforeprint", loadPrint);
+        if ("requestIdleCallback" in window) {
+          requestIdleCallback(loadPrint, { timeout: 2000 });
+        } else {
+          setTimeout(loadPrint, 200);
+        }
+      })();
+    </script>
     <!-- Archivo is the face the boot block paints in (`--font-sans`), so it is
          preloaded: the first paint is in its own type rather than a swap
          later. JetBrains Mono is the code face (`--font-mono`); the first
