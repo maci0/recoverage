@@ -943,6 +943,48 @@ class TestIndexShellBuild:
         assert builds == 1
         assert ui.CACHED_INDEX_PAYLOAD == b"<html>shell</html>"
 
+    def test_a_concurrent_warm_publishes_every_variant_byte_for_byte(
+        self, monkeypatch: Any
+    ) -> None:
+        """Every subset key the herd publishes is the inline variant's bytes.
+
+        ``builds == 1`` above proves the shell was built once; it says
+        nothing about WHAT was filed under each Accept-Encoding subset.
+        The shipped form is the herd's published map, the reference is
+        the one-thread selection over bodies compressed off-path, and a
+        warm path that filed the winning (smallest) body under every key
+        -- or a loser's body under the winner's payload -- passes the
+        count arm while serving a gzip-only client the zstd frame for
+        exactly the sets the serial warm test never races.  The payload
+        is compressible and encoding-discriminating (three distinct
+        bodies), so a wrong-key filing cannot compare equal by
+        coincidence, and the destination is the herd's own cache: a key
+        left unwritten by a band shows as a missing entry, not as the
+        inline bytes compared against themselves.
+        """
+        import recoverage.ui as ui
+
+        payload = b"<html>shell " + b"x" * 5000 + b"</html>"
+        monkeypatch.setattr(ui, "_build_index_payload", lambda: payload)
+        monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
+        monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
+
+        _in_parallel(lambda i: ui.warm_index_cache())
+
+        assert payload == ui.CACHED_INDEX_PAYLOAD
+        bodies = _server.compress_static_bodies(payload)
+        assert len({bodies[name] for name in _server.SUPPORTED_ENCODINGS}) == len(
+            _server.SUPPORTED_ENCODINGS
+        ), "payload does not discriminate encodings; a wrong-key filing would pass vacuously"
+        published = ui.CACHED_INDEX_COMPRESSED
+        for mask in range(1 << len(_server.SUPPORTED_ENCODINGS)):
+            subset = [name for i, name in enumerate(_server.SUPPORTED_ENCODINGS) if mask & (1 << i)]
+            key = ", ".join(subset)
+            assert key in published, (key, "concurrent warm left a subset variant unwritten")
+            expected_body, expected_encoding = _server.select_static_variant(bodies, key, payload)
+            body, encoding, _etag = published[key]
+            assert (body, encoding) == (expected_body, expected_encoding), key
+
 
 class TestDataEntryPublication:
     """A /data entry must never be served half-built."""
@@ -1749,6 +1791,61 @@ class TestDisassemblyBandsAreOneThread:
             )
             assert decoded == [inline] * WORKERS, (bits, decoded)
             assert rendered == [expected_text] * WORKERS, (bits, rendered)
+
+    def test_each_worker_thread_holds_one_handle_per_width(self) -> None:
+        """A worker asking for both widths gets two handles, either order.
+
+        The test above spawns fresh threads per width, so every worker
+        asks one width only: a per-thread cache that filed the FIRST
+        width it was asked for and answered every later width from it
+        passes there (and passes on the main thread's sequential arm,
+        which is not the thread-local form the request threads
+        take).  A project with targets of each width reaches exactly
+        the second ask on one request thread.  Bands alternate their
+        ask order, so a first-touch filing fails whichever width it
+        froze, every band's destination is pre-filled with noise, and
+        both renders are pinned to their width literals -- a handle
+        filed at the wrong width renders the other literal, which
+        differs by construction (see the planted-fault test above).
+        """
+        import recoverage.disasm as disasm
+
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            pytest.skip(
+                f"capstone unavailable: {reason}"
+                "; install with 'make setup"
+                ' UV_SYNC_FLAGS="--locked --extra dev --extra capstone"'
+            )
+        codes = {64: self._CODE64, 32: self._CODE32}
+        expected = {64: self._TEXT64, 32: self._TEXT32}
+        handles: list[Any] = [None] * WORKERS
+        rendered: list[Any] = ["<noise: unwritten band>"] * WORKERS
+
+        def run_band(
+            index: int,
+            handles: list[Any] = handles,
+            rendered: list[Any] = rendered,
+        ) -> None:
+            order = (64, 32) if index % 2 == 0 else (32, 64)
+            pair: dict[int, Any] = {}
+            texts: dict[int, str] = {}
+            for bits in order:
+                md = disasm.get_capstone_md(bits)
+                pair[bits] = md
+                texts[bits] = "\n".join(
+                    f"{disasm.hex_addr(insn.address)}  {insn.mnemonic:8s} {insn.op_str}"
+                    for insn in md.disasm(codes[bits], 0x1000)
+                )
+            handles[index] = pair
+            rendered[index] = texts
+
+        _in_parallel(run_band)
+        for index, pair in enumerate(handles):
+            assert pair is not None and pair[64] is not pair[32], (
+                index,
+                "one worker thread filed both widths under a single handle",
+            )
+            assert rendered[index] == expected, (index, rendered[index])
 
 
 class TestRefusalWriteIsBounded:
