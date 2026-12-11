@@ -134,6 +134,20 @@ def status_bucket(status: int) -> str:
     return _STATUS_BUCKETS[max(0, min(status, 999)) // 100]
 
 
+def _is_error_status(status: int) -> bool:
+    """Whether *status* files as an error: a genuine ``int`` of 500 or more.
+
+    The error half of :func:`status_bucket`'s rule, spelled once beside it:
+    ``finish`` and ``reclassify`` compared ``status >= 500`` directly, which
+    raised ``TypeError`` on a non-int status (``"500"``, ``None``) the bucket
+    above already accepts as ``0xx``, and counted ``inf`` as an error beside
+    its ``0xx`` bucket -- ``errors: 1`` over a ``by_status`` holding no 5xx,
+    so the two figures stopped reconciling. A status deciding no class is
+    not an error either.
+    """
+    return isinstance(status, int) and not isinstance(status, bool) and status >= 500
+
+
 def _finite_duration(duration_ms: float) -> float | None:
     """*duration_ms* if it can enter a latency figure, else ``None``.
 
@@ -151,10 +165,21 @@ def _finite_duration(duration_ms: float) -> float | None:
     # A bool is an int subclass (``True`` is 1 ms), and ``math.isfinite``
     # takes it: refusing it here keeps a flags-as-duration caller from
     # filing a measured 1 ms sample, the same way a non-finite read is kept
-    # out of the window.
-    if isinstance(duration_ms, bool) or not math.isfinite(duration_ms) or duration_ms < 0:
+    # out of the window. A non-number (``"5"``, ``None``) or an int past the
+    # float range (``10**400``, from a patched clock seam) raises inside
+    # ``math.isfinite`` instead of answering False, which took the counting
+    # hook down with it; both are the same inconclusive read, so both file
+    # as ``None``. A surviving int is read as the float every downstream
+    # figure (mean, quantiles, ``round``) converts it to anyway.
+    if isinstance(duration_ms, bool) or not isinstance(duration_ms, (int, float)):
         return None
-    return duration_ms
+    try:
+        value = float(duration_ms)
+    except OverflowError:
+        return None
+    if not math.isfinite(value) or value < 0:
+        return None
+    return value
 
 
 def _quantile(samples: deque[float], fraction: float) -> float:
@@ -168,9 +193,23 @@ def _quantile(samples: deque[float], fraction: float) -> float:
     """
     if not samples:
         return 0.0
-    if not math.isfinite(fraction):
+    # ``math.isfinite`` raises on a non-number or an int past the float
+    # range rather than answering False, so the guard reads the fraction as
+    # a float first: either shape is the same non-finite caller the warning
+    # below names, never a crash out of a figure read. The ``isinstance``
+    # arm keeps ``float()`` from accepting a string spelling as a number.
+    try:
+        fraction_value = (
+            float(fraction)  # type: ignore[arg-type]
+            if isinstance(fraction, (int, float)) and not isinstance(fraction, bool)
+            else math.nan
+        )
+    except OverflowError, TypeError, ValueError:
+        fraction_value = math.nan
+    if not math.isfinite(fraction_value):
         _log.warning("non-finite quantile fraction %r; returning 0.0 (no sample)", fraction)
         return 0.0
+    fraction = fraction_value
     share = min(max(fraction, 0.0), 1.0)
     position = share * (len(samples) - 1) + 0.5
     k = min(len(samples) - 1, math.floor(position)) + 1
@@ -665,9 +704,14 @@ def regen_log_fields(outcome: str, elapsed_s: float | None = None) -> dict[str, 
     # A negative elapsed is a broken clock read, the same value
     # ``RegenStats.finish`` refuses through ``_finite_duration``: filing it
     # as ``duration_s: -5.0`` would have the log fields and the counter
-    # disagree about whether the run took any measurable time at all.
-    if elapsed_s is not None and math.isfinite(elapsed_s) and elapsed_s >= 0:
-        fields["duration_s"] = round(elapsed_s, 1)
+    # disagree about whether the run took any measurable time at all. The
+    # read goes through ``_finite_duration`` (seconds here, against the
+    # milliseconds there, but the same finite-and-non-negative rule) so a
+    # bool, a non-number, or an int past the float range omits the field
+    # instead of raising out of the log call that carries it.
+    finite_s = _finite_duration(elapsed_s) if elapsed_s is not None else None
+    if finite_s is not None:
+        fields["duration_s"] = round(finite_s, 1)
     return {LOG_FIELDS_ATTR: fields}
 
 

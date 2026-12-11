@@ -531,6 +531,16 @@ def _epoch_plus(seconds: float) -> datetime:
     roughly 1970-3000.  Integer seconds plus a microsecond remainder keeps
     the conversion exact and off that path; out-of-range values clamp.
     """
+    # A patched clock seam can hand back an int past the float range or a
+    # non-number, where ``math.isfinite``/``divmod(..., 1.0)`` raise instead
+    # of clamping -- the crash this helper exists to prevent, one step
+    # earlier. An int is clamped on its exact value (no float round-trip);
+    # anything deciding no instant reads as the epoch, beside ``nan``.
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        return _EPOCH
+    if isinstance(seconds, int):
+        whole = min(max(seconds, _MIN_WALL_SECONDS), _MAX_WALL_SECONDS)
+        return _EPOCH + timedelta(seconds=whole)
     if not math.isfinite(seconds):
         # A bad RTC or a frozen replay can hand back inf/nan; divmod on either
         # yields nan and int() on it raises, taking the backup down over a
@@ -1715,13 +1725,25 @@ def check_backup_freshness(directory: Path, *, max_age_hours: float = BACKUP_OVE
     a monitor handed either reads a stale backup as fresh and exits 0
     forever — the one failure this command exists to catch, masked by its
     own argument. A negative bound fails every archive, including a fresh
-    one, which is a false alarm from the same unguarded spelling.
+    one, which is a false alarm from the same unguarded spelling. A bool, a
+    non-number, or an int past the float range (``10**400``) raises inside
+    ``math.isfinite`` instead of answering False; the CLI already refuses a
+    wider-than-float bound at parse time, so the same refusal here keeps a
+    direct caller from crashing the monitor or reading ``True`` as a
+    one-hour bound.
     """
-    if not math.isfinite(max_age_hours) or max_age_hours < 0:
+    bound: float | None = None
+    if isinstance(max_age_hours, (int, float)) and not isinstance(max_age_hours, bool):
+        try:
+            bound = float(max_age_hours)
+        except OverflowError:
+            bound = None
+    if bound is None or not math.isfinite(bound) or bound < 0:
         raise BackupError(
             f"invalid --max-age-hours {max_age_hours!r}: "
             "must be a finite, non-negative number of hours"
         )
+    max_age_hours = bound
     if not directory.is_dir():
         raise _no_backup_dir(directory)
     # The listing, the age and the read-back run under the archive-

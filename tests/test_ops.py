@@ -890,6 +890,73 @@ class TestDispatchContract:
             assert _schema_errors(reply, responses[op]) == []
 
 
+class TestUnmeasurableFiguresAreCountedNotRaised:
+    """The guards around a counted figure refuse, never raise.
+
+    ``status_bucket`` accepts a non-int status as ``0xx``, but ``finish``
+    still compared ``status >= 500`` itself: ``finish("/x", "500", 1.0)``
+    raised ``TypeError`` on the request path being counted, and
+    ``finish("/x", inf, 1.0)`` filed ``errors: 1`` beside a ``0xx`` bucket,
+    so ``error_rate`` and ``by_status`` stopped reconciling. ``_finite_duration``
+    raised ``OverflowError``/``TypeError`` on a huge-int or non-number
+    duration (a patched clock seam) instead of filing it as invalid.
+    """
+
+    def test_a_non_int_status_is_counted_in_0xx_without_an_error(self) -> None:
+        import math
+
+        from recoverage.metrics import RequestStats
+
+        for status in ("500", None, math.inf, math.nan):  # ty: ignore[invalid-argument-type]
+            stats = RequestStats()
+            stats.finish("/x", status, 1.0)  # ty: ignore[invalid-argument-type]
+            snap = stats.snapshot()
+            assert snap["by_status"] == {"0xx": 1}
+            assert snap["errors"] == 0
+            assert snap["by_route"]["/x"]["errors"] == 0
+
+    def test_reclassify_to_a_non_int_status_moves_no_error(self) -> None:
+        import math
+
+        from recoverage.metrics import RequestStats
+
+        stats = RequestStats()
+        stats.start()
+        stats.finish("/x", 200, 1.0)
+        stats.reclassify("/x", 200, math.inf)  # ty: ignore[invalid-argument-type]
+        snap = stats.snapshot()
+        assert snap["errors"] == 0
+        assert snap["by_status"] == {"0xx": 1}
+
+    def test_an_unmeasurable_duration_is_invalid_not_raised(self) -> None:
+        from recoverage.metrics import RegenStats, RequestStats, regen_log_fields
+
+        for duration in (10**400, "5", None):  # ty: ignore[invalid-argument-type]
+            stats = RequestStats()
+            stats.finish("/x", 200, duration)  # ty: ignore[invalid-argument-type]
+            snap = stats.snapshot()
+            assert snap["invalid_durations"] == 1
+            assert snap["mean_ms"] == 0.0
+            regen = RegenStats()
+            regen.finish(True, duration)  # ty: ignore[invalid-argument-type]
+            assert regen.snapshot()["last_duration_ms"] is None
+            fields = regen_log_fields("ok", duration)["log_fields"]  # ty: ignore[invalid-argument-type]
+            assert "duration_s" not in fields
+
+    def test_a_huge_int_bound_and_clock_read_clamp_or_refuse(self) -> None:
+        from recoverage import backup
+
+        assert backup._epoch_plus(10**400).year == 9999  # ty: ignore[invalid-argument-type]
+        assert backup._epoch_plus(-(10**400)).year == 1  # ty: ignore[invalid-argument-type]
+        with pytest.raises(backup.BackupError, match="invalid --max-age-hours"):
+            backup.check_backup_freshness(  # ty: ignore[invalid-argument-type]
+                Path("/nonexistent-backup-dir"),
+                max_age_hours=10**400,  # ty: ignore[invalid-argument-type]
+            )
+        with pytest.raises(backup.BackupError, match="invalid --max-age-hours"):
+            backup.check_backup_freshness(Path("/nonexistent-backup-dir"), max_age_hours=True)  # ty: ignore[invalid-argument-type]
+
+
 class TestVerifyBackupLocking:
     """A public verify cannot read an archive a concurrent prune is unlinking.
 
