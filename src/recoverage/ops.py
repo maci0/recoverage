@@ -539,9 +539,9 @@ def _target_snapshot(root: Path, target: str) -> Any:
     # directory slot (see its definition): without it two concurrent ops for
     # different projects evict each other between reads, and every
     # alternating call re-parses both directories.  One snapshot_set read
-    # returns snapshots and failures from one load, so the second read's
-    # _project_view poll (the live config + input fingerprint walk) and
-    # _stat_key glob are not paid again per op.
+    # returns snapshots and failures from one load; the refused set below is
+    # read from that same load's cached view (documents.refused re-enters
+    # load_project_coverage's poll cache), never a second walk mid-op.
     with _SNAPSHOT_LOCK:
         try:
             with project_override(root):

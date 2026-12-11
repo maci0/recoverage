@@ -448,6 +448,7 @@ def test_serve_joins_the_warmup_before_it_returns(
 
     started = threading.Event()
     release = threading.Event()
+    observed_recorded = threading.Event()
     calls: list[int] = []
     calls_lock = threading.Lock()
 
@@ -475,6 +476,7 @@ def test_serve_joins_the_warmup_before_it_returns(
                 t.name for t in threading.enumerate() if t.name == "recoverage-index-warmup"
             ]
             observed["gated_done"] = not release.is_set()
+            observed_recorded.set()
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr("recoverage.webapp.app", _StubApp)
@@ -490,21 +492,31 @@ def test_serve_joins_the_warmup_before_it_returns(
     # through the CLI runner, never by calling the function directly.
     from typer.testing import CliRunner
 
-    # Release the gate from a timer so serve()'s finally join is what
-    # unblocks: the stubbed run returns at once, serve parks in its join
-    # until the gate opens, and only then may serve return. A join-less
-    # serve returns while the job is still gated; the stub records that
-    # state, and the post-return assertions below catch it (the job's
-    # single call and the helper's disappearance both depend on the join).
-    releaser = threading.Timer(0.5, release.set)
+    # Release the gate only after the stub has recorded its observation, so
+    # serve()'s finally join is what unblocks: the stubbed run returns at
+    # once, serve parks in its join until the gate opens, and only then may
+    # serve return. A join-less serve returns while the job is still gated;
+    # the stub records that state, and the post-return assertions below catch
+    # it (the job's single call and the helper's disappearance both depend on
+    # the join). Anchoring the release to the observation, not to a timer
+    # started before invoke, keeps a stall before the stub (a loaded CI
+    # runner) from opening the gate before the state was recorded.
+    def _release_after_observed() -> None:
+        if observed_recorded.wait(timeout=30):
+            release.set()
+
+    releaser = threading.Thread(
+        target=_release_after_observed, name="recoverage-test-releaser", daemon=True
+    )
     # The signal arm refuses non-main threads, and CliRunner.invoke runs
     # serve on the calling (test) thread in any case.
     try:
         releaser.start()
         result = CliRunner().invoke(cli.app, ["serve", "--no-open", "--port", "0"])
     finally:
-        releaser.cancel()
+        observed_recorded.set()
         release.set()
+        releaser.join(timeout=30)
     assert result.exit_code == 0, result.output
     assert observed.get("started") is True, "serve never started the warmup helper"
     assert observed.get("threads") == ["recoverage-index-warmup"], observed
