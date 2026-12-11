@@ -122,7 +122,10 @@ _ARCHIVE_SUFFIX: Final = ".tar"
 #: drills into one directory serialize on it, and the second reads the
 #: directory the first left and converges on the comparison rather than
 #: racing two restores into it.
-_BACKUP_LOCK = threading.Lock()
+#: An RLock, not a Lock: ``_drill_into`` holds it across the check-and-
+#: restore and ``restore_backup`` takes it again on that same thread, so a
+#: plain Lock self-deadlocks there.
+_BACKUP_LOCK = threading.RLock()
 
 #: Name of the cross-process lock ``write_backup``/``restore_backup`` take
 #: inside the coverage directory.  It is a dot-file so neither the coverage
@@ -134,8 +137,11 @@ _BACKUP_LOCK_NAME: Final = ".recoverage-backup.lock"
 #: verification sweeps across this process's threads.  One lock for every
 #: archive directory rather than one per directory: the critical sections
 #: are short directory walks and reads, and a per-directory registry would
-#: itself need synchronization plus eviction.
-_ARCHIVE_DIR_LOCK = threading.Lock()
+#: itself need synchronization plus eviction. An RLock: a thread holding one
+#: archive directory's lock that verifies an archive in another (nested dirs
+#: are reachable through ``verify_backup``'s consult) must not re-block on
+#: its own lock; cross-thread it still serializes exactly as a Lock did.
+_ARCHIVE_DIR_LOCK = threading.RLock()
 
 #: Per-thread depth of :func:`_archive_dir_lock` holds, keyed by the resolved
 #: archive directory. The lock itself (thread lock + flock) is not
@@ -144,6 +150,16 @@ _ARCHIVE_DIR_LOCK = threading.Lock()
 #: re-acquiring: under a hold it runs its unlocked core, otherwise it
 #: takes the lock itself.
 _ARCHIVE_LOCK_TLS = threading.local()
+
+#: Per-thread depth of :func:`_backup_file_lock` holds, keyed by the resolved
+#: directory. A thread that already holds a directory's flock must not take
+#: it again on a second descriptor: ``flock`` locks are per open-file-
+#: description, so the same thread blocks on itself forever. That nesting is
+#: reachable -- ``restore_backup`` holds the coverage directory's lock and
+#: then takes the archive-directory lock, and when the archive lives in that
+#: same directory the archive lock's file lock is the coverage lock again.
+#: The second hold is a no-op yield while the depth says this thread owns it.
+_FILE_LOCK_TLS = threading.local()
 
 
 @contextlib.contextmanager
@@ -163,7 +179,35 @@ def _backup_file_lock(db_dir: Path) -> Generator[None]:
     opens the path again, so it queues behind whoever created the new file.
     On Windows the file is removed after close; the removal fails while any
     other process has it open, so a waiter's file is never pulled from it.
+
+    Reentrant for the holding thread (see :data:`_FILE_LOCK_TLS`): a nested
+    hold on the same directory yields without a second descriptor, so the
+    coverage lock and an archive lock on that same directory compose instead
+    of self-deadlocking.
     """
+    file_key = str(db_dir.resolve())
+    file_depths: dict[str, int] = getattr(_FILE_LOCK_TLS, "depths", None) or {}
+    _FILE_LOCK_TLS.depths = file_depths
+    if file_depths.get(file_key, 0) > 0:
+        file_depths[file_key] += 1
+        try:
+            yield
+        finally:
+            file_depths[file_key] -= 1
+            if file_depths[file_key] <= 0:
+                del file_depths[file_key]
+        return
+    file_depths[file_key] = 1
+    try:
+        with _backup_file_lock_locked(db_dir):
+            yield
+    finally:
+        file_depths.pop(file_key, None)
+
+
+@contextlib.contextmanager
+def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
+    """The one flock acquisition behind :func:`_backup_file_lock`."""
     db_dir.mkdir(parents=True, exist_ok=True)
     lock_path = db_dir / _BACKUP_LOCK_NAME
     if os.name == "posix":
@@ -235,9 +279,12 @@ def _archive_dir_lock(archive_dir: Path) -> Generator[None]:
     a publish; this serializes list-then-act sequences only.
 
     ``_BACKUP_LOCK`` and the coverage directory's file lock are NOT taken
-    here, and never may be the other way round either: ``write_backup``
-    already holds both when it prunes, so taking them again would deadlock
-    on the thread lock, and the file lock is not reentrant.  The order is
+    here: ``write_backup`` already holds both when it prunes.  Both are
+    reentrant for the holding thread (``_BACKUP_LOCK`` is an ``RLock`` and
+    :func:`_backup_file_lock` depth-tracks its flock), and this lock is
+    itself reentrant per directory, so a caller already holding any of them
+    for this same directory composes instead of self-deadlocking -- the
+    archive-in-the-coverage-directory restore is that caller.  The order is
     always coverage-side locks first, archive-directory lock innermost --
     the same shape ``drill_restore`` uses (its file lock is innermost).
 
@@ -254,6 +301,18 @@ def _archive_dir_lock(archive_dir: Path) -> Generator[None]:
     key = str(archive_dir.resolve())
     depths: dict[str, int] = getattr(_ARCHIVE_LOCK_TLS, "depths", None) or {}
     _ARCHIVE_LOCK_TLS.depths = depths
+    if depths.get(key, 0) > 0:
+        # Already held by this thread for this directory: the threading
+        # lock and the flock below are not reentrant, and re-taking either
+        # self-deadlocks. The hold this thread already owns is the lock.
+        depths[key] += 1
+        try:
+            yield
+        finally:
+            depths[key] -= 1
+            if depths[key] <= 0:
+                del depths[key]
+        return
     with _ARCHIVE_DIR_LOCK, _backup_file_lock(archive_dir):
         depths[key] = depths.get(key, 0) + 1
         try:
@@ -636,6 +695,7 @@ def _atomic_write(path: Path, data: bytes) -> None:
         raise _backup_exists(path)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
+    dst_partial = False
     try:
         try:
             fh = os.fdopen(fd, "wb")
@@ -660,17 +720,26 @@ def _atomic_write(path: Path, data: bytes) -> None:
             if os.name != "nt":
                 raise
             try:
-                with path.open("xb") as dst, tmp.open("rb") as src_fh:
-                    # Streamed, not ``tmp.read_bytes()`` wholesale: the
-                    # archive is already held whole as ``data``, so a
-                    # second whole-file copy in memory doubled the peak
-                    # for the bytes the temp file already holds on disk.
-                    shutil.copyfileobj(src_fh, dst)
-                    dst.flush()
-                    os.fsync(dst.fileno())
+                dst = path.open("xb")
             except FileExistsError as exists_exc:
                 raise _backup_exists(path) from exists_exc
+            # From here *path* exists because this call created it: any
+            # failure below must remove it (in the outer handler), or a
+            # crash/ENOSPC mid-copy leaves a truncated archive under the
+            # final name that every later run refuses as "already exists".
+            dst_partial = True
+            with dst, tmp.open("rb") as src_fh:
+                # Streamed, not ``tmp.read_bytes()`` wholesale: the
+                # archive is already held whole as ``data``, so a
+                # second whole-file copy in memory doubled the peak
+                # for the bytes the temp file already holds on disk.
+                shutil.copyfileobj(src_fh, dst)
+                dst.flush()
+                os.fsync(dst.fileno())
     except BaseException:
+        if dst_partial:
+            with contextlib.suppress(OSError):
+                path.unlink()
         with contextlib.suppress(OSError):
             tmp.unlink()
         raise
