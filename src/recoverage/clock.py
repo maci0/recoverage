@@ -36,6 +36,7 @@ for the whole remaining time to the deadline, the bound without the slices.
 
 from __future__ import annotations
 
+import logging
 import math
 import threading
 from collections.abc import Callable
@@ -43,6 +44,8 @@ from typing import Any, override
 lazy import time
 
 __all__ = ["Timer", "monotonic", "sleep", "wait_event", "wall_time"]
+
+_LOG = logging.getLogger("recoverage")
 
 #: Longest single park :class:`Timer` asks of :func:`sleep` at once, and the
 #: slice :func:`sleep` itself parks a huge finite value in.  One day is far
@@ -269,7 +272,10 @@ class Timer(threading.Thread):
 
     Parks on :func:`sleep` rather than on ``threading``'s own wait, so a
     patched clock fires the callback at the same simulated instant in every
-    run.  ``cancel`` only prevents a callback that has not yet fired, and
+    run.  A callback exception is logged on the one ``recoverage`` logger and
+    does not escape the thread: an unobserved ``Exception in thread`` names
+    neither the timer nor its callback with a request id beside it.
+    ``cancel`` only prevents a callback that has not yet fired, and
     the check and the invocation are one critical section: a cancel that
     lands as the deadline expires either wins before the callback starts
     (and the callback never runs) or waits for a callback already running
@@ -397,4 +403,10 @@ class Timer(threading.Thread):
         with self._fire_lock:
             if self._cancelled.is_set():
                 return
-            self._function(*self._args, **self._kwargs)
+            try:
+                self._function(*self._args, **self._kwargs)
+            except Exception:
+                _LOG.exception(
+                    "timer callback %s failed; the deferred work did not run",
+                    getattr(self._function, "__name__", repr(self._function)),
+                )
