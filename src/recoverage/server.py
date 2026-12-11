@@ -2882,13 +2882,16 @@ def compress_static_variants(body: bytes, accept_encoding: str) -> tuple[bytes, 
     * zstd runs at :data:`ZSTD_STATIC_LEVEL` rather than the dynamic level 3.
 
     Measured on the committed bundle, with the shipped levels
-    (``tools/payload_budget.py`` prints these): the inlined shell is 167,249 B
-    raw, and brotli q11 gives 49,684 B against zstd's 53,112 B at level 19 and
-    gzip's 57,741 B at level 9.  zstd wins on throughput, not on this payload,
-    so choosing by size hands every client the brotli body and hands a
-    zstd-first client 3.4 KB more than necessary.  The smallest body no longer
-    fits one initial congestion window (14,600 B); ``ui._TCP_CWND_BUDGET`` is
-    the checked ceiling the bundle is held under.
+    (``tools/payload_budget.py`` re-derives these; do not hand-copy them
+    here, where they go stale on the next bundle): the inlined shell is
+    158,641 B raw, and brotli q11 gives 44,863 B against zstd's 48,254 B at
+    level 19 and gzip's 52,007 B at level 9.  zstd wins on throughput, not
+    on this payload, so choosing by size hands every client the brotli body
+    and hands a zstd-first client 3,391 B more than necessary.  The
+    smallest body no longer fits one initial congestion window (14,600 B);
+    ``ui._TCP_CWND_BUDGET`` is the checked ceiling the bundle is held under,
+    against every served encoding (``ui._check_payload_budget``), not only
+    the smallest.
 
     Returns (body, "") when the client accepts none of the supported
     encodings, so the caller sets Content-Encoding only on a truthy name.
@@ -4232,6 +4235,17 @@ def _finish_request() -> None:
     past SLOW_REQUEST_MS is one line at WARNING instead of a number in a
     snapshot, because that is the only one an operator watching the log can
     act on.
+
+    Durations here are wall-clock elapsed on the calling thread (via
+    ``clock.monotonic``); they are a labeled per-request latency column in
+    the health snapshot, not an instruction/work count, and a slow line
+    means this request was slow end-to-end (including work handed to
+    helpers and any preemption), never that the calling thread alone did
+    that much CPU work.  ``timed`` below excludes only the unbounded
+    routes (``metrics.UNBOUNDED_ROUTES``, the SSE stream); every other
+    route's duration enters the windowed p50/p95.  An empty window reads
+    p50/p95 as 0.0, which is "no timed requests yet" (see
+    ``latency_window`` in the snapshot), not a measured 0 ms.
     """
     request_id = getattr(_REQUEST_TLS, "request_id", None)
     started_at = getattr(_REQUEST_TLS, "started_at", None)

@@ -168,7 +168,14 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
  * ascending, which is the order the lattice reads top to bottom, and the order
  * the search box's Enter already picked its first jump from. An entry the index
  * carries no address for is left out rather than listed as a row that cannot
- * be jumped to. */
+ * be jumped to.
+ *
+ * The cap TRUNCATES after the sort: every finite hit is collected and sorted,
+ * then only the first `limit` rows return (section-resolved). A reading of
+ * the returned rows as "all matches" is wrong whenever the hit count exceeds
+ * `limit`; the full count is `names.size` at the caller. The section lookup
+ * runs once per RETURNED row only, so its cost is bounded by `limit`, while
+ * the collect-and-sort cost is bounded by the hit count. */
 export function searchResultRows(
   names: ReadonlySet<string>,
   index: Record<string, SearchEntry>,
@@ -187,8 +194,11 @@ export function searchResultRows(
     }
     // The section is filled after the cap, below. Resolving it here walked
     // every section per match, over all 40k hits of a broad term, to label the
-    // 50 rows the list draws (p50 1.68 ms against 1.37 ms, p95 7.82 ms against
-    // 3.63 ms, bun, 21 runs).
+    // shown rows only. (A past bun micro-measurement put the avoided
+    // per-match lookup at p50 1.68 ms vs 1.37 ms / p95 7.82 ms vs 3.63 ms over
+    // 21 runs; it was never a gate, is not re-derived here, and decides
+    // nothing — the invariant kept is cost-bounded-by-limit, not those
+    // figures.)
     rows.push({ name, symbol: entry.symbol ?? null, va, section: null });
   }
   rows.sort((left, right) => left.va - right.va || left.name.localeCompare(right.name, undefined, { sensitivity: "base" }));

@@ -6,6 +6,13 @@ here rather than at a hand-copied figure nobody can re-derive.  The encoding
 that wins is the one `ui.select_static_variant` serves to a client accepting
 all three; the budget it is checked against is `ui._TCP_CWND_BUDGET`.
 
+The exit code judges EVERY served encoding, not only the winner: a client
+accepting only gzip (or only zstd) is served that body, so a regression that
+pushes it over budget while brotli still fits must fail here — matching
+`ui._check_payload_budget`, which warns on any over-budget served variant.
+The smallest encoding is the winner only for size comparison; it never
+decides a pass.
+
 Run it from the repository root through the locked interpreter:
 
     uv run --locked --extra dev python tools/payload_budget.py
@@ -28,8 +35,10 @@ def main() -> int:
         print(f"  {name:<5} {sizes[name]:>8,} B")
     print(f"smallest: {winner} ({sizes[winner]:,} B)")
     print(f"budget:   ui._TCP_CWND_BUDGET = {ui._TCP_CWND_BUDGET:,} B")
-    if sizes[winner] > ui._TCP_CWND_BUDGET:
-        print(f"OVER by {sizes[winner] - ui._TCP_CWND_BUDGET:,} B", file=sys.stderr)
+    over = {name: size for name, size in sizes.items() if size > ui._TCP_CWND_BUDGET}
+    if over:
+        for name in sorted(over, key=lambda key: sizes[key]):
+            print(f"OVER ({name}): by {over[name] - ui._TCP_CWND_BUDGET:,} B", file=sys.stderr)
         return 1
     return 0
 
