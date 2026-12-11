@@ -264,6 +264,19 @@ def _origin_candidate(value: str) -> str:
     return value if "://" in value else f"//{value}"
 
 
+def _is_rejected_header_value(value: str) -> bool:
+    """Whether *value* carries a character no plain Host/Origin header can.
+
+    The one guard ``_hostname_of`` and its two sibling readers share:
+    userinfo/escape characters (``@``, backslash, percent) plus whitespace
+    and the C0/DEL/C1 control range, which ``urlsplit`` would otherwise
+    carry into a hostname no browser can address.
+    """
+    return any(ch in value for ch in ("@", "\\", "%")) or any(
+        ch.isspace() or ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in value
+    )
+
+
 def _hostname_of(origin: str) -> str:
     """Lowercased hostname of an Origin/Host header value ("" if unparsable).
 
@@ -277,9 +290,7 @@ def _hostname_of(origin: str) -> str:
     parses to a "host" no browser can address, and :func:`_normalize_origin`
     would then store and echo it as an allowlist entry.
     """
-    if any(ch in origin for ch in ("@", "\\", "%")) or any(
-        ch.isspace() or ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in origin
-    ):
+    if _is_rejected_header_value(origin):
         return ""
     try:
         return (urlsplit(_origin_candidate(origin)).hostname or "").lower()
@@ -296,11 +307,15 @@ def _normalize_origin(origin: str) -> str:
     (``http://[::1]:8001`` → ``http://[::1]:8001``).  Returns "" for
     unparsable or userinfo-bearing values.
     """
-    if _hostname_of(origin) == "":
-        return ""
+    # One parse, not two: ``_hostname_of``'s guard and this split judge the
+    # same candidate, and the guard's verdict is exactly "hostname empty".
+    # ``u.port`` raising is part of the same try, as it was when the guard
+    # parsed alone and this split followed it.
     try:
         u = urlsplit(_origin_candidate(origin))
-        host = (u.hostname or "").lower()
+        if not u.hostname or _is_rejected_header_value(origin):
+            return ""
+        host = u.hostname.lower()
         port = u.port
         scheme = u.scheme or "http"
         default_port = {"http": 80, "https": 443}.get(scheme)
@@ -327,11 +342,13 @@ def _authority_of(value: str) -> str:
     authority, while ``http://box:443`` keeps its port: collapsing both ports
     on both sides would conflate two different services on one host.
     """
-    if _hostname_of(value) == "":
-        return ""
+    # One parse, for the reason ``_normalize_origin`` records: the guard
+    # and the split read one candidate, and port errors stay refusals.
     try:
         parsed = urlsplit(_origin_candidate(value))
-        host = (parsed.hostname or "").lower()
+        if not parsed.hostname or _is_rejected_header_value(value):
+            return ""
+        host = parsed.hostname.lower()
         port = parsed.port
     except ValueError:
         return ""
@@ -3320,9 +3337,35 @@ def cells_json(cells: Sequence[Cell], library: frozenset[str] = frozenset()) -> 
     instead of re-encoding it.  ``ensure_ascii=False`` emits UTF-8 rather
     than escapes.
     """
-    return json.dumps(
-        [_cell_json(cell, library) for cell in cells], ensure_ascii=False, separators=(",", ":")
-    )
+    if library:
+        return json.dumps(
+            [_cell_json(cell, library) for cell in cells],
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+    # The empty-library arm is the ops ``/data`` case and the default: every
+    # cell paints as its own state (see ``painted_state``), so the per-cell
+    # call and its library branch are work that cannot reach the output.
+    # The dicts built here are ``_cell_json``'s object verbatim, key order
+    # included, so the served bytes do not move.
+    plain = _plain
+    out: list[dict[str, Any]] = []
+    append = out.append
+    for cell in cells:
+        obj: dict[str, Any] = {
+            "start": cell.start,
+            "end": cell.end,
+            "span": cell.span,
+            "state": cell.state,
+        }
+        if cell.functions:
+            obj["functions"] = plain(cell.functions)
+        if cell.label:
+            obj["label"] = plain(cell.label)
+        if cell.parent_function:
+            obj["parent_function"] = plain(cell.parent_function)
+        append(obj)
+    return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
 
 
 def function_json(fn: Function) -> dict[str, Any]:
@@ -3660,11 +3703,14 @@ def _folded_va_table(rows: Sequence[Any]) -> Mapping[int, tuple[str, str]]:
         va = raw_va if isinstance(raw_va, int) and not isinstance(raw_va, bool) else 0
         # hex_addr is pure hex digits plus '0x': NFC and casefold are
         # identity on this alphabet (digits, a-f, x), so fold_text would
-        # only re-allocate the same string. Spell directly.
-        padded = f"0x{va & 0xFFFFFFFFFFFFFFFF:08x}" if va >= 0 else spell(va)
-        bare = f"0x{va:x}" if va >= 0 else spell(va, 0)
-        # For va >= 2**64 the mask would truncate; keep those on the helper.
-        if va >= 1 << 64:
+        # only re-allocate the same string. Spell directly. The fast arm
+        # holds only inside the unsigned 64-bit range the mask spells: a
+        # negative or wider VA reads at the helper's width, so the mask
+        # never truncates one.
+        if 0 <= va < (1 << 64):
+            padded = f"0x{va & 0xFFFFFFFFFFFFFFFF:08x}"
+            bare = f"0x{va:x}"
+        else:
             padded = spell(va)
             bare = spell(va, 0)
         out[id(row)] = (padded, bare)

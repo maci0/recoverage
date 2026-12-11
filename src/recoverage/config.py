@@ -247,7 +247,9 @@ _ASCII_HEX_DIGITS: Final = "0123456789abcdef"
 #: The same alphabets as membership sets, both cases spelled for hex:
 #: :func:`parse_ascii_int` tests every character against one, and the
 #: per-character ``c.lower()`` the string form forced allocated a string
-#: per character on the batch-VA path (500 VAs per request).
+#: per character on the batch-VA path (500 VAs per request). The decimal
+#: arm reads ``isascii`` + ``isdigit`` in C instead; both sets stay, the
+#: digit one for the non-decimal bases the decimal arm does not take.
 _ASCII_DIGIT_SET: Final = frozenset(_ASCII_DIGITS)
 _ASCII_HEX_DIGIT_SET: Final = frozenset(_ASCII_HEX_DIGITS + "ABCDEF")
 
@@ -273,6 +275,21 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
     :class:`ValueError` into their own 400 or their own default, so the reason
     never reaches the client as one shape.
     """
+    # ``str.isdigit`` alone would take the Unicode Nd set; ``isascii``
+    # restricts it to ASCII, where the Nd digits are exactly 0-9, and
+    # both tests run in C, so the per-character membership scan the set
+    # form paid is gone while the accepted spellings are unchanged.
+    # Hex has no such C test: the membership scan stays, over the same
+    # set, so mixed-case spellings still parse and nothing wider does.
+    if base == 10:
+        if text and text.isascii() and text.isdigit():
+            return int(text)
+        raise ValueError(f"not an ASCII base-{base} integer: {text!r}")
+    # Only a non-decimal base reaches here. The hex set for base 16 and
+    # the digit set for every other base keep the accepted spellings
+    # exactly as they were: a base past 10 other than 16 still rejects
+    # its letters at the guard, and a digit the base cannot carry
+    # still falls through to ``int``'s own refusal below.
     digits = _ASCII_HEX_DIGIT_SET if base == 16 else _ASCII_DIGIT_SET
     if not text or any(c not in digits for c in text):
         raise ValueError(f"not an ASCII base-{base} integer: {text!r}")

@@ -48,6 +48,10 @@ export type SearchResultsProps = {
 export function SearchResults(props: SearchResultsProps): ComponentChildren {
   const { status, results, total, section, activeIndex, listId, optionId, onPick } = props;
   const hidden = total - results.length;
+  // The current section's label is fixed for this render, and every row in
+  // it spelled ``in ${isolate(section)}`` anew: one isolation, computed
+  // once, spells the same string on every such row.
+  const currentSectionLabel = section === null ? null : `in ${isolate(section)}`;
   // The row the arrows walked to is announced through `aria-activedescendant`
   // and worn as a ring, but a row below the fold of the list's own scroll
   // area is neither seen nor announced: the ring is on a row the reader cannot
@@ -147,7 +151,7 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
                     result.section === section ? "shrink-0 text-st-exact" : "shrink-0 text-text-muted"
                   }
                 >
-                  {result.section === section ? `in ${isolate(section)}` : isolate(result.section)}
+                  {result.section === section ? currentSectionLabel : isolate(result.section)}
                 </span>
               )}
             </div>
