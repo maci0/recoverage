@@ -1645,7 +1645,12 @@ class TestLoadedDataWrappers:
 
             def worker(index: int) -> None:
                 for j in range(disasm._LOADED_DATA_WRAPPERS_MAX):
-                    disasm._loaded_data(bytes([index * 32 + j % 32]) * 8)
+                    # The byte is taken modulo 256 as a whole, not as
+                    # ``index * 32 + j % 32``: at the default eight workers
+                    # that spelling tops out at exactly 255, so one more
+                    # worker raised ``ValueError`` out of ``bytes([...])``
+                    # instead of filing a distinct blob.
+                    disasm._loaded_data(bytes([(index * 32 + j) % 256]) * 8)
                     assert len(disasm._LOADED_DATA_WRAPPERS) <= disasm._LOADED_DATA_WRAPPERS_MAX
 
             _in_parallel(worker)

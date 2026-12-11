@@ -58,7 +58,7 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
   // see, and Enter picks it blind. Scroll the active row into the list's
   // viewport whenever the arrows move it, keeping focus in the field.
   useEffect(() => {
-    if (activeIndex === null || activeIndex >= results.length) {
+    if (activeIndex === null || activeIndex < 0 || activeIndex >= results.length) {
       return;
     }
     // The row's id is built from the search box's own id, so the selector
