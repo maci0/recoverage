@@ -252,7 +252,7 @@ def test_slowest_selection_matches_a_full_sort_on_every_row(tmp_path: Path) -> N
     )[:10]
     assert len(expected) == 10
     plain = module.summarize(path)
-    assert plain[0] == f"pytest: {len(plan)} tests, 0 skipped, suite {total:.1f}s"
+    assert plain[0] == f"pytest: {len(plan)} tests, 0 skipped, suite-sum {total:.1f}s"
     assert plain[1:] == [f"  {seconds:6.2f}s  {name}" for seconds, name in expected], plain
     markdown_lines = module.summarize(path, markdown=True)
     assert markdown_lines[4:9] == [
@@ -328,7 +328,7 @@ def test_summarize_entrypoint(tmp_path: Path, markdown: bool) -> None:
         assert "  - 0.10s a.t1" in result.stdout, result.stdout
         assert "pytest: 1 tests" not in result.stdout, result.stdout
     else:
-        assert "pytest: 1 tests, 0 skipped, suite 0.1s" in result.stdout, result.stdout
+        assert "pytest: 1 tests, 0 skipped, suite-sum 0.1s" in result.stdout, result.stdout
         assert "    0.10s  a.t1" in result.stdout, result.stdout
         assert "### Suite time" not in result.stdout, result.stdout
 
@@ -379,8 +379,8 @@ def test_suite_times_sum_in_exact_hundredths(tmp_path: Path, markdown: bool) -> 
     result = _run(path, *(["--markdown"] if markdown else []))
     assert result.returncode == 0, result.stdout
     if markdown:
-        assert "- wall (sum of test phases): 1.0s" in result.stdout, result.stdout
+        assert "- suite time (sum of suites): 1.0s" in result.stdout, result.stdout
         assert "  - 2.68s a.t9" in result.stdout, result.stdout
     else:
-        assert "pytest: 10 tests, 0 skipped, suite 1.0s" in result.stdout, result.stdout
+        assert "pytest: 10 tests, 0 skipped, suite-sum 1.0s" in result.stdout, result.stdout
         assert "    2.68s  a.t9" in result.stdout, result.stdout

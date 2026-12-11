@@ -386,7 +386,7 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
     if markdown:
         lines = [
             "### Suite time and skips",
-            f"- wall (sum of test phases): {_format_hundredths(total_hundredths, 1)}s",
+            f"- suite time (sum of suites): {_format_hundredths(total_hundredths, 1)}s",
             (f"- tests: {tests}  failures: {failures}  errors: {errors}  skipped: {skipped}"),
             "- slowest tests:",
         ]
@@ -402,8 +402,12 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
         else:
             lines.append("- skips: none")
         return lines, False
+    # The unit is a sum of suite times, named as a sum in both spellings:
+    # with more than one suite it is neither the wall time (sequential
+    # suites leave gaps the sum omits; parallel ones overlap the sum
+    # double-counts) nor one suite's duration.
     suite_time = _format_hundredths(total_hundredths, 1)
-    lines = [f"pytest: {tests} tests, {skipped} skipped, suite {suite_time}s"]
+    lines = [f"pytest: {tests} tests, {skipped} skipped, suite-sum {suite_time}s"]
     lines.extend(
         f"  {_format_hundredths(hundredths, 2):>6}s  {name}" for hundredths, name in slowest
     )

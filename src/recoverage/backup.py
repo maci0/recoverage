@@ -1759,8 +1759,19 @@ def newest_archive_age_hours(directory: Path) -> float | None:
     age = (now_ns - instant_ns) / 3_600_000_000_000
     # Same future-stamp refusal as the freshness monitor: a negative age
     # is not a measurement, and clamping it to 0.0 reads a clock ahead of
-    # real time as a just-taken backup.
-    return age if age >= 0 else None
+    # real time as a just-taken backup. The None this returns is second
+    # duty (no stamped archive, an unparseable stamp, a future stamp), so
+    # say which one fired: a caller reading None as "no backup has ever
+    # run" must not also swallow a clock ahead of real time silently.
+    if age >= 0:
+        return age
+    _log.warning(
+        "newest backup in %r is stamped %.1fh in the future; "
+        "age decides nothing (system clock or archive name untrusted)",
+        str(directory),
+        -age,
+    )
+    return None
 
 
 def check_backup_freshness(directory: Path, *, max_age_hours: float = BACKUP_OVERDUE_HOURS) -> None:
