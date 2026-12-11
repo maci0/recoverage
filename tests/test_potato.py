@@ -3619,6 +3619,35 @@ class TestSearchLimit:
         assert len(result) == 500
         assert result == set(sorted(names)[:500])
 
+    def test_the_match_label_counts_the_same_pass(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The topbar label reads the uncapped counts from the search pass.
+
+        ``_search_functions`` counts every matching row while it builds the
+        capped set, and the label that discloses the cap must agree with that
+        count without a second scan: below the cap it is the distinct-name
+        count, past it the kept-of-total disclosure. Asserting the label from
+        the returned set is what pins the counts to the pass that built it.
+        """
+        from recoverage.potato import _search_functions, _search_match_label
+
+        names = [f"func_{i:04d}" for i in range(600)]
+        snap = _write_doc(
+            tmp_path,
+            monkeypatch,
+            "T",
+            {".text": {"size": 16, "cells": [cell(0, 16, "exact")]}},
+            functions=[
+                {"va": 0x10000000 + i * 4, "name": n} for i, n in enumerate(reversed(names))
+            ],
+        )
+        matched = _search_functions(snap, "func_")
+        assert _search_match_label(snap, "func_", matched) == "first 500 of 600 matches"
+        # Below the cap the set holds every match, so the label is its size.
+        one = _search_functions(snap, "func_0001")
+        assert _search_match_label(snap, "func_0001", one) == "1 match"
+
 
 class TestFunctionListOrdering:
     """The API page and the Potato table order the same rows the same way.

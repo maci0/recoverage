@@ -2319,7 +2319,29 @@ def _va_matches_folded(columns: tuple[str, str] | None, needle: str, match_hex: 
     return needle in columns[0] or needle in columns[1]
 
 
-def _search_functions(coverage: CoverageSnapshot, search_query: str) -> set[str]:
+class _SearchMatches(set[str]):
+    """The capped name set from :func:`_search_functions`, plus the row counts.
+
+    ``function_matches`` / ``global_matches`` are the UNCAPPED matching-row
+    counts per side, counted in the same pass that built this set (``nsmallest``
+    consumes its whole iterable, so a counting generator sees every match).
+    The topbar label needs those totals to disclose the cap; carrying them
+    here lets the render read the label off the set it already built instead
+    of scanning every row a second time to recount the same matches.
+    """
+
+    __slots__ = ("function_matches", "global_matches")
+
+    function_matches: int
+    global_matches: int
+
+    def __init__(self, function_matches: int = 0, global_matches: int = 0) -> None:
+        super().__init__()
+        self.function_matches = function_matches
+        self.global_matches = global_matches
+
+
+def _search_functions(coverage: CoverageSnapshot, search_query: str) -> _SearchMatches:
     """Names the grid should highlight for *search_query*.
 
     Both sides fold through :func:`server.fold_match`, so a non-ASCII term
@@ -2341,7 +2363,7 @@ def _search_functions(coverage: CoverageSnapshot, search_query: str) -> set[str]
     cap on the returned set is what tells a reader which of the two a row past
     it belongs to.
     """
-    search_matched_fns: set[str] = set()
+    search_matched_fns = _SearchMatches()
     if not search_query:
         return search_matched_fns
 
@@ -2361,46 +2383,62 @@ def _search_functions(coverage: CoverageSnapshot, search_query: str) -> set[str]
     # term changes, and one pass over 20k rows was three folds each.
     folded_fns = folded_row_columns(coverage, coverage.functions)
     folded_vas = folded_va_columns(coverage, coverage.functions) if match_hex else None
+    folded_gls = folded_row_columns(coverage, coverage.globals)
+    folded_gl_vas = folded_va_columns(coverage, coverage.globals) if match_hex else None
+
+    def _fn_matches(fn: Any) -> bool:
+        cols = folded_fns[id(fn)]
+        return (
+            folded_columns_match(cols, needle)
+            or (match_decimal and folded_decimal_match(cols, needle))
+            or _va_matches_folded(
+                folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+            )
+        )
+
+    def _fn_candidates() -> Any:
+        for fn in coverage.functions:
+            if _fn_matches(fn):
+                search_matched_fns.function_matches += 1
+                yield fn
+
+    def _gl_matches(gl: Any) -> bool:
+        cols = folded_gls[id(gl)]
+        return (
+            folded_columns_match(cols, needle)
+            or (match_decimal and folded_decimal_match(cols, needle))
+            or _va_matches_folded(
+                folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
+            )
+        )
+
+    def _gl_candidates() -> Any:
+        for gl in coverage.globals:
+            if _gl_matches(gl):
+                search_matched_fns.global_matches += 1
+                yield gl
+
     # The cap takes the FIRST rows of the sorted match set, so only that many
     # have to be ordered: nsmallest is the documented equivalent of
     # ``sorted(rows, key=...)[:_SEARCH_ROW_LIMIT]`` and keeps the same answer,
     # stable and all, at O(n log k) against the O(n log n) a full sort of a
-    # match set several times the cap's size costs on every keystroke.
-    for fn in nsmallest(
-        _SEARCH_ROW_LIMIT,
-        (
-            fn
-            for fn in coverage.functions
-            if folded_columns_match(folded_fns[id(fn)], needle)
-            or (match_decimal and folded_decimal_match(folded_fns[id(fn)], needle))
-            or _va_matches_folded(
-                folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
-            )
-        ),
-        key=lambda fn: (fn.name, fn.vaStart),
-    ):
+    # match set several times the cap's size costs on every keystroke. The
+    # counting generators above see every match nsmallest consumes, so the
+    # uncapped per-side totals ride on the returned set for the topbar label
+    # (see _search_match_label) without a second scan.
+    for fn in nsmallest(_SEARCH_ROW_LIMIT, _fn_candidates(), key=lambda fn: (fn.name, fn.vaStart)):
         search_matched_fns.add(fn.name)
 
-    folded_gls = folded_row_columns(coverage, coverage.globals)
-    folded_gl_vas = folded_va_columns(coverage, coverage.globals) if match_hex else None
-    gl_rows = nsmallest(
-        _SEARCH_ROW_LIMIT,
-        (
-            gl
-            for gl in coverage.globals
-            if folded_columns_match(folded_gls[id(gl)], needle)
-            or (match_decimal and folded_decimal_match(folded_gls[id(gl)], needle))
-            or _va_matches_folded(
-                folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
-            )
-        ),
-        key=lambda gl: gl.name,
-    )
+    gl_rows = nsmallest(_SEARCH_ROW_LIMIT, _gl_candidates(), key=lambda gl: gl.name)
     search_matched_fns.update(gl.name for gl in gl_rows)
     return search_matched_fns
 
 
-def _search_match_label(coverage: CoverageSnapshot, search_query: str) -> str:
+def _search_match_label(
+    coverage: CoverageSnapshot,
+    search_query: str,
+    matched: _SearchMatches | None = None,
+) -> str:
     """The topbar's match count, disclosing the search row cap it is under.
 
     :func:`_search_functions` keeps only the first ``_SEARCH_ROW_LIMIT``
@@ -2413,7 +2451,22 @@ def _search_match_label(coverage: CoverageSnapshot, search_query: str) -> str:
     to the capped-row disclosure, counting rows so the kept figure names
     what the selection kept.  The highlight set above keeps its capped
     selection unchanged, so the dimming a reader sees does not move.
+
+    *matched* is that function's own return value when the caller already
+    ran it (the grid render does): its uncapped per-side row counts answer
+    here, so the render does not scan every row a second time to recount
+    the same matches.  Below the cap the set holds every matching name, so
+    its size is the distinct-name count this label always showed.
     """
+    # The cap is per side (functions and globals each keep their first
+    # _SEARCH_ROW_LIMIT rows), so the disclosure triggers per side.
+    if isinstance(matched, _SearchMatches):
+        fn_matches = matched.function_matches
+        gl_matches = matched.global_matches
+        if fn_matches > _SEARCH_ROW_LIMIT or gl_matches > _SEARCH_ROW_LIMIT:
+            kept = min(fn_matches, _SEARCH_ROW_LIMIT) + min(gl_matches, _SEARCH_ROW_LIMIT)
+            return f"first {kept} of {fn_matches + gl_matches} matches"
+        return f"{len(matched)} match{'' if len(matched) == 1 else 'es'}"
     if not search_query:
         return "0 matches"
     needle = fold_needle(search_query)
@@ -2441,8 +2494,6 @@ def _search_match_label(coverage: CoverageSnapshot, search_query: str) -> str:
             folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
         )
     ]
-    # The cap is per side (functions and globals each keep their first
-    # _SEARCH_ROW_LIMIT rows), so the disclosure triggers per side.
     if len(fn_rows) > _SEARCH_ROW_LIMIT or len(gl_rows) > _SEARCH_ROW_LIMIT:
         kept = min(len(fn_rows), _SEARCH_ROW_LIMIT) + min(len(gl_rows), _SEARCH_ROW_LIMIT)
         return f"first {kept} of {len(fn_rows) + len(gl_rows)} matches"
@@ -3925,7 +3976,9 @@ def _render_potato_inner(
         # both and read "2 matches" for a single function found by its address.
         matched_fns = _search_functions(coverage, search_query)
         search_match_count = len(matched_fns)
-        search_match_label = _search_match_label(coverage, search_query)
+        # The set carries the uncapped per-side counts from the pass that
+        # built it, so the label costs no second scan of every row.
+        search_match_label = _search_match_label(coverage, search_query, matched_fns)
         search_matched_fns = _cell_dim_keys(coverage, matched_fns)
         grid_html, block_count, panel_html, sec_stats = _render_grid_view(
             coverage,
