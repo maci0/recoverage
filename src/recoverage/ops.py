@@ -520,11 +520,14 @@ def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
 # ── Target resolution and statistics ───────────────────────────────
 
 
-#:_file_sha256 memo keyed on the binary's own stat stamp -- (mtime_ns,
-#:size, ino, ctime_ns), the same tuple server.binary_stamp keys its byte
-#: and disassembly memos on -- so a rebuild that rewrites a binary moves
-#:the stamp and re-hashes, and an unchanged binary is not re-read (and
-#:re-hashed) on every op.  The memo is the throughput half of
+#:_file_sha256 memo keyed on the binary's own stat stamp -- (dev, ino,
+#:mtime_ns, ctime_ns, size): dev+ino names the file (inode numbers are
+#:per-device, so without dev two binaries on different mounts sharing an
+#:inode, size and timestamps collide on one stamp and the second is
+#:served the first's digest -- a wrong target, or a refused one), and
+#:the times+size catch a rewrite in place.  A rebuild that rewrites a
+#:binary moves the stamp and re-hashes, and an unchanged binary is not
+#:re-read (and re-hashed) on every op.  The memo is the throughput half of
 #:_resolve_target: the backend resolves a target by sha256 per call, so
 #:without it each call re-reads every target binary in the project
 #:before reaching the match (3 x 8 MiB binaries re-read and re-hashed
@@ -542,21 +545,23 @@ _FILE_HASH_MAX = 64
 _StatStamp = tuple[int, int, int, int, int]
 
 
-def _file_sha256(path: Path) -> str:
-    try:
-        st = path.stat()
-    except OSError:
-        st = None
+def _stat_stamp(st: Any) -> _StatStamp:
+    # ``Any``: ``os`` is imported lazily in this module (PEP 810), and the
+    # stat result is read field by field, never branched on its type.
     # ``st_dev`` belongs in the stamp beside ``st_ino``: inode numbers are
     # unique only within one filesystem, so two binaries on different
     # mounts with the same inode, size and timestamps would otherwise
     # collide here and serve one binary's digest for the other -- the
     # memo would pass a wrong-target verdict the hash exists to refuse.
-    stamp: _StatStamp | None = (
-        (st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns, st.st_dev)
-        if st is not None
-        else None
-    )
+    return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+
+
+def _file_sha256(path: Path) -> str:
+    try:
+        st = path.stat()
+    except OSError:
+        st = None
+    stamp: _StatStamp | None = _stat_stamp(st) if st is not None else None
     if stamp is not None:
         with _FILE_HASH_LOCK:
             digest = _FILE_HASHES.get(stamp)
@@ -576,17 +581,7 @@ def _file_sha256(path: Path) -> str:
             now = path.stat()
         except OSError:
             now = None
-        if (
-            now is not None
-            and (
-                now.st_mtime_ns,
-                now.st_size,
-                now.st_ino,
-                now.st_ctime_ns,
-                now.st_dev,
-            )
-            == stamp
-        ):
+        if now is not None and _stat_stamp(now) == stamp:
             with _FILE_HASH_LOCK:
                 if len(_FILE_HASHES) >= _FILE_HASH_MAX:
                     _FILE_HASHES.clear()

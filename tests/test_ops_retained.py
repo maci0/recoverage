@@ -735,6 +735,55 @@ def test_resolve_target_does_not_rehash_an_unchanged_binary(tmp_path: Path) -> N
         ops._resolve_target(root, digest(b"never written"))
 
 
+def test_file_sha256_never_serves_one_device_digest_for_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Two binaries sharing inode/size/timestamps on different devices hash apart.
+
+    Inode numbers are per-device: a stamp of ``(mtime_ns, size, ino,
+    ctime_ns)`` alone collides for a binary on one mount and an
+    unrelated binary on another that happens to carry the same inode,
+    size and timestamps, and ``_resolve_target`` then compares the
+    first binary's digest for the second -- refusing the right target
+    or resolving the wrong one. The stamp carries ``st_dev`` so the
+    memo key names the file, not just its shape. ``Path.stat`` is
+    stubbed to the colliding shape: two real devices cannot be
+    fabricated in one tmp dir, and the stub is exactly the stat pair
+    two mounts can return.
+    """
+    first = tmp_path / "a.bin"
+    second = tmp_path / "b.bin"
+    first.write_bytes(b"AAAA")
+    second.write_bytes(b"BBBB")
+
+    class _Stamp:
+        def __init__(self, dev: int) -> None:
+            self.st_dev = dev
+            self.st_ino = 42
+            self.st_size = 4
+            self.st_mtime_ns = 100
+            self.st_ctime_ns = 200
+
+    real_stat = Path.stat
+
+    def colliding_stat(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self == first:
+            return _Stamp(dev=1)
+        if self == second:
+            return _Stamp(dev=2)
+        return real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "stat", colliding_stat)
+    with ops._FILE_HASH_LOCK:
+        ops._FILE_HASHES.clear()
+    try:
+        assert ops._file_sha256(first) == digest(b"AAAA")
+        assert ops._file_sha256(second) == digest(b"BBBB")
+    finally:
+        with ops._FILE_HASH_LOCK:
+            ops._FILE_HASHES.clear()
+
+
 def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
     """A Decimal-free request takes the C encoder, identical bytes.
 
