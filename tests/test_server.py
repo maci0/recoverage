@@ -7251,11 +7251,14 @@ class TestSpaSearchFoldsLikeTheServer:
         `foldForSearch` is `normalize` + `toLowerCase` + a full-fold replace,
         so running it over every function in the target on every character
         typed is a main-thread task that grows with the target and never gets
-        any cheaper: measured in `bun` over a synthetic index, 90 ms per
-        keystroke at 20k entries against 1.4 ms for a substring test over rows
-        folded once. The memo's dependency list is what keeps the fold off the
-        keystroke path, and the per-keystroke pass has to read the folded rows
-        rather than rebuild them.
+        any cheaper (a past `bun` measurement over a synthetic index put
+        the per-keystroke fold at 90 ms at 20k entries against 1.4 ms for a
+        substring test over rows folded once; it was a one-off wall-clock
+        pair with no A/A run and no saved samples, so it decides nothing —
+        the gate below is the memo's dependency list, a work count, not
+        that ratio). The memo's dependency list is what keeps the fold off
+        the keystroke path, and the per-keystroke pass has to read the
+        folded rows rather than rebuild them.
         """
         app = _web("App.tsx")
         folded = re.search(

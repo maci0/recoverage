@@ -169,7 +169,10 @@ _STATE: _State | None = None
 #: replaced directory (a fresh drill dir, a repointed symlink) re-resolves
 #: rather than rewriting under a stale spelling.  ``snapshot_set`` runs this
 #: per failure per request over one root, and ``Path.resolve()`` is ~18 µs of
-#: symlink walks against ~1.3 µs for a stat; the memo is one slot, like
+#: symlink walks against ~1.3 µs for a stat (a one-off reading on the
+#: development machine; no gate reads it, and it decides nothing here --
+#: the memo's justification is one stat beats a resolve per failure);
+#: the memo is one slot, like
 #: ``_STATE``, so the common case (one active root) always hits.
 _RELATIVE_CACHE: (
     tuple[Path, tuple[int, int, int], tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...]]

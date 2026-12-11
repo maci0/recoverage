@@ -202,9 +202,12 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
  * Constructing an `Intl.Collator` resolves the locale and its tailoring, so
  * building one per call paid that construction on every keystroke even when
  * the match set was empty or every VA was distinct and the name tie-break
- * never ran (measured ~4 us construction+compare vs ~0.1 us for a cached
- * collator's compare). A collator holds no per-call state, so one instance
- * serves every call identically.
+ * never ran (a past micro-measurement put it at ~4 us construction+compare
+ * vs ~0.1 us for a cached collator's compare; it was never a gate, is not
+ * re-derived here, and decides nothing -- the invariant kept is that
+ * construction is not paid when no tie-break runs, not those figures).
+ * A collator holds no per-call state, so one instance serves every call
+ * identically.
  */
 const BY_NAME_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
 
@@ -217,7 +220,10 @@ export function searchResultRows(
   // Hoisted verbatim: `localeCompare` with these options constructs a
   // collator on every comparison, and a broad term compares ~n log n times
   // over hits the cap then discards. One collator, reused, compares
-  // identically (measured: median 175 ms -> 14 ms over 40k tie-heavy hits).
+  // identically (a past measurement put the median at 175 ms -> 14 ms over
+  // 40k tie-heavy hits; it was never gated, no A/A spread was recorded for
+  // it, and it decides nothing — the kept invariant is one collator per
+  // process, not that ratio).
   const byName = BY_NAME_COLLATOR;
   // A three-way comparison, not ``left.va - right.va``: subtraction on the
   // doubles ``toVa`` returns collapses distinct VAs past 2**53 to a 0 diff

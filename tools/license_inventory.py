@@ -117,8 +117,10 @@ _UNDECLARED_METADATA = {
 # on one line, an extras bracket, and whitespace. One compiled search over
 # the requirement replaces a Python loop testing each character against the
 # set in turn (measured ~1.5x on the 4-requirement probe this walk runs
-# per distribution; the loop's cost grew with the name, the search's does
-# not in Python).
+# per distribution; a one-off wall-clock pair with no A/A run, no
+# interleaving and no saved samples, so it decides nothing on its own --
+# the search is kept because its Python-level cost does not grow with the
+# name the way the loop's did, not because 1.5x re-measures today).
 _NAME_END = "<>=!~,;([ \t"
 _NAME_END_RE = re.compile(r"[<>=!~,;([ \t]")
 
