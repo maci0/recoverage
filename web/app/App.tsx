@@ -566,7 +566,7 @@ export function App() {
   // needle is folded here and the rows above: folding is what decides the match
   // set, and both halves now run it once each rather than once per row.
   const matchedNames = useMemo(() => {
-    const needle = foldForSearch(trimSearch(query));
+    const needle = foldForSearch(trimmedQuery);
     if (needle === "") {
       return null;
     }
@@ -893,8 +893,8 @@ export function App() {
       // The Enter that has nothing to jump to says so, rather than leaving the
       // keypress with no effect beside a line that has not counted the matches
       // yet.
-      if (trimSearch(query) !== "") {
-        flash(`The function index is still loading; press Enter again for "${trimSearch(query)}".`);
+      if (trimmedQuery !== "") {
+        flash(`The function index is still loading; press Enter again for "${trimmedQuery}".`);
       }
       return;
     }
@@ -1232,7 +1232,7 @@ export function App() {
                   className="h-8 w-full min-w-0 rounded-control border border-control-line bg-surface ps-8 pe-2 text-data text-text hover:border-control-line-hover data-filled:pe-32"
                   // With a term typed, `data-filled` widens the end padding so
                   // the text stays clear of the count and Clear drawn there.
-                  data-filled={trimSearch(query) === "" ? undefined : ""}
+                  data-filled={trimmedQuery === "" ? undefined : ""}
                   placeholder="Function name or address"
                   value={query}
                   // The editable-combobox pattern (ARIA 1.2): the field owns the
@@ -1296,7 +1296,7 @@ export function App() {
                     {matchCount}
                   </span>
                 )}
-                {trimSearch(query) !== "" && (
+                {trimmedQuery !== "" && (
                   <Button
                     className="absolute inset-y-0 end-0 min-h-8 min-w-8"
                     variant="ghost"
