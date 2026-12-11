@@ -31,6 +31,7 @@ points `RECOVERAGE_SNAPSHOTS` at it. No case reaches a real project or the netwo
 
 import base64
 import functools
+import itertools
 import json
 import os
 import re
@@ -1756,10 +1757,16 @@ def test_the_topbar_chrome_keeps_the_reader_inside_the_function_list():
     # the wiring rather than on a regex over markup.
     sections = {".text": {}, ".data": {}, ".rdata": {}, ".bss": {}}
     tabs = _section_tab_data("T", ".text", sections, None, "_func_a", set(), "STUB", "functions")
+    # Non-empty first: ``all()`` over an empty tab/pill list is vacuously
+    # true, so a builder that dropped every link would pass a regression
+    # that removed the very links under test (review section 4: a case
+    # never reaching the compared work must be refused, not passed).
+    assert tabs, "the section tabs rendered no link to check"
     assert all("view=functions" in url for _name, url, _on, _key in tabs), tabs
     assert all("status=STUB" in url for _name, url, _on, _key in tabs), tabs
 
     pills = _build_filter_data("T", ".text", {"exact"}, "_func_a", set(), "functions")
+    assert pills, "the filter pills rendered no link to check"
     assert all("view=functions" in row[0] for row in pills), pills
 
 
@@ -3057,6 +3064,10 @@ class TestMergeCellsInvariant:
         ]
         merged = _merge_cells([dict(cell) for cell in cells], 64)
         spans = [_cell_span(cell) for cell in merged]
+        # Non-empty first: ``all()`` over an empty ``spans`` is vacuous, and
+        # the sum above is already 0 == 6-guarded, so name the empty case
+        # rather than let a dropped-cells regression read as a pass.
+        assert spans, "the merge dropped every cell"
         assert sum(spans) == 6, spans
         assert all(span >= 1 for span in spans), spans
 
@@ -3147,6 +3158,12 @@ class TestMergeCellsInvariant:
 
         rnd = random.Random(11)
         states = ["none", "exact", "reloc", "stub", "padding", "data", "thunk", None]
+        # Count the rounds that actually reach the merge-emit sites, and
+        # refuse below if none did: a generator drift to single-cell lists
+        # would otherwise compare the no-merge fast path 2000 times and
+        # pass while the inlined emit drifted from the closure unchecked
+        # (review section 4: a case never reaching the compared work).
+        merged_rounds = 0
         for _ in range(2000):
             cells = [
                 {
@@ -3161,9 +3178,18 @@ class TestMergeCellsInvariant:
                 for i in range(rnd.randrange(0, 40))
             ]
             columns = rnd.choice([1, 2, 3, 4, 8, 16, 64])
+            if any(
+                a["state"] not in ("none", None)
+                and a["state"] == b["state"]
+                and a["functions"] == b["functions"]
+                and a["span"] + b["span"] <= columns
+                for a, b in itertools.pairwise(cells)
+            ):
+                merged_rounds += 1
             assert _merge_cells([dict(x) for x in cells], columns) == reference(
                 [dict(x) for x in cells], columns
             )
+        assert merged_rounds, "no randomized round reached a merge-emit site"
 
     def test_none_state_never_merged(self) -> None:
         from recoverage.potato import _merge_cells
@@ -3579,7 +3605,7 @@ class TestGridTargetSize:
         assert 'id="sel"' in selected, "selection outlined nothing"
         assert "<img" not in selected, "selected cell carries a per-cell image (wire weight)"
         selected_sizes = self._sizes(selected)
-        assert selected_sizes
+        assert selected_sizes, "the selected render carried no cell anchor to size"
         assert all(
             width >= self.MINIMUM and height >= self.MINIMUM for width, height in selected_sizes
         ), f"undersized selected target: {selected_sizes}"
@@ -4541,8 +4567,13 @@ class TestCellsCacheInvalidation:
             )
             assert again is filed
             # The fixture cell carries no ``functions`` at all (absent stays
-            # absent); a cell that does has it frozen to a tuple.
-            assert all(type(c["functions"]) is tuple for c in cells if "functions" in c)
+            # absent); a cell that does has it frozen to a tuple. The count
+            # guards the vacuous case: ``all()`` over zero qualifying cells
+            # passes while proving nothing about the freeze.
+            with_functions = [c for c in cells if "functions" in c]
+            assert all(type(c["functions"]) is tuple for c in with_functions)
+            frozen_probe = potato._freeze_grid_cells([{"functions": ["f"]}])
+            assert type(frozen_probe[0]["functions"]) is tuple
             with pytest.raises(TypeError):
                 cells[0]["state"] = "none"  # type: ignore[index]
             frozen = potato._freeze_grid_cells([{"functions": ["f"]}])
