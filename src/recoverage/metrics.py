@@ -71,6 +71,9 @@ P95: Final = 0.95
 MS_DIGITS: Final = 3
 #: Digits a rate (error_rate) is rounded to, beside the latencies it sits beside.
 RATE_DIGITS: Final = 6
+#: The largest finite duration sum: saturating ``_sum_ms`` here keeps
+#: ``mean_ms`` a finite, JSON-writable number however large the samples were.
+_MAX_FINITE_MS: Final = 1.7976931348623157e308
 
 
 def status_bucket(status: int) -> str:
@@ -83,8 +86,10 @@ def status_bucket(status: int) -> str:
     """
     # A negative status is not an HTTP class: floor-division would spell -1
     # as "-1xx", a bucket no reader expects.  Clamp to ``0xx`` so the key
-    # stays in the ``[0-9]xx`` shape the snapshot promises.
-    return f"{max(0, status) // 100}xx"
+    # stays in the ``[0-9]xx`` shape the snapshot promises.  The upper clamp
+    # is the same promise at the other end: an oversized status spells
+    # ``1000000000000000000xx`` for ``10**20``, a key no reader pattern expects.
+    return f"{max(0, min(status, 999)) // 100}xx"
 
 
 def _finite_duration(duration_ms: float) -> float | None:
@@ -237,7 +242,14 @@ class RequestStats:
                 self._slow += 1
             if timed and finite is not None:
                 self._timed += 1
-                self._sum_ms += finite
+                summed = self._sum_ms + finite
+                # Saturate rather than overflow to ``inf``: five 1e308 ms
+                # samples would otherwise pin ``mean_ms`` at infinity, and
+                # ``json.dumps`` writes that as the non-JSON token
+                # ``Infinity`` in the health payload.  The cap keeps the
+                # mean finite (huge, but a number a JSON reader accepts);
+                # ``_max_ms`` beside it still names the worst sample.
+                self._sum_ms = summed if math.isfinite(summed) else _MAX_FINITE_MS
                 self._max_ms = max(self._max_ms, finite)
                 self._recent_ms.append(finite)
             bucket = status_bucket(status)
@@ -539,7 +551,11 @@ def regen_log_fields(outcome: str, elapsed_s: float | None = None) -> dict[str, 
     :meth:`RegenStats.finish`, which takes ``elapsed_ms``.
     """
     fields: dict[str, object] = {"event": "regen", "outcome": outcome}
-    if elapsed_s is not None and math.isfinite(elapsed_s):
+    # A negative elapsed is a broken clock read, the same value
+    # ``RegenStats.finish`` refuses through ``_finite_duration``: filing it
+    # as ``duration_s: -5.0`` would have the log fields and the counter
+    # disagree about whether the run took any measurable time at all.
+    if elapsed_s is not None and math.isfinite(elapsed_s) and elapsed_s >= 0:
         fields["duration_s"] = round(elapsed_s, 1)
     return {LOG_FIELDS_ATTR: fields}
 
