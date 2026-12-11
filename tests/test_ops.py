@@ -1026,3 +1026,53 @@ class TestVerifyBackupLocking:
         assert entered.is_set(), "verify never ran after the lock released"
         assert len(outcome) == 1 and isinstance(outcome[0], backup.BackupError)
         assert "not a readable backup" in str(outcome[0])
+
+
+class TestTwoDirectoryLockOrder:
+    """Backup and restore take both directories' flocks in one order.
+
+    ``write_backup`` held the coverage lock, then the archive lock, while
+    ``restore_backup`` held the destination lock, then the archive lock.
+    Two processes running opposite operations on swapped directory pairs
+    (backup ``X -> Y`` against restore of an ``X`` archive into ``Y``)
+    deadlocked on blocking ``LOCK_EX``: each held its first lock and waited
+    forever for the second, and ``_BACKUP_LOCK`` serializes only threads
+    of one process.  Both now acquire through ``_backup_file_locks``, which
+    orders by resolved path, so the pair always takes the lesser first.
+    """
+
+    def test_swapped_pairs_acquire_in_the_same_order(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import contextlib
+        import shutil
+
+        from recoverage import backup
+
+        x_dir = build_synthetic_coverage(tmp_path / "x").parent
+        y_dir = tmp_path / "y"
+        y_dir.mkdir()
+        build_synthetic_coverage(y_dir)
+        archive_in_x = backup.write_backup(x_dir, x_dir.parent / "seed.tar").path
+        shutil.copy(archive_in_x, x_dir / "a.tar")
+
+        taken: list[str] = []
+        real_lock = backup._backup_file_lock
+
+        @contextlib.contextmanager
+        def spying(directory: Path) -> Any:
+            taken.append(str(directory.resolve()))
+            with real_lock(directory):
+                yield
+
+        monkeypatch.setattr(backup, "_backup_file_lock", spying)
+        # Backup pairing (X coverage, Y archive dir), then the swapped
+        # restore pairing (Y destination, X archive dir): opposite orders
+        # before the canonical ordering, one order after it.
+        backup.write_backup(x_dir, y_dir / "out.tar")
+        write_order = taken[:2]
+        taken.clear()
+        backup.restore_backup(x_dir / "a.tar", y_dir, force=True)
+        restore_order = taken[:2]
+        assert write_order[0] == restore_order[0]
+        assert sorted(write_order) == write_order

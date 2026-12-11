@@ -206,6 +206,31 @@ def _backup_file_lock(db_dir: Path) -> Generator[None]:
 
 
 @contextlib.contextmanager
+def _backup_file_locks(*dirs: Path) -> Generator[None]:
+    """Hold every directory's file lock, acquired in resolved-path order.
+
+    Two-directory operations (backup: coverage dir + archive dir; restore:
+    destination dir + archive dir) must take their two flocks in the SAME
+    order in every process, or two processes running opposite operations on
+    swapped directory pairs deadlock on blocking ``LOCK_EX``: one holds the
+    coverage lock and waits for the archive lock while the other holds the
+    archive lock and waits for the coverage lock, neither ever released
+    (``_BACKUP_LOCK`` serializes only this process's threads).  Sorting the
+    resolved spellings makes every pair acquire the lesser path first, so
+    no cycle can form; the per-directory depth tracking in
+    :func:`_backup_file_lock` makes a repeated directory a no-op hold
+    rather than a second descriptor.  Callers that hold no other file lock
+    for these directories use this instead of nesting two
+    :func:`_backup_file_lock` holds by hand.
+    """
+    ordered = sorted({str(d.resolve()): d for d in dirs}.values(), key=lambda d: str(d.resolve()))
+    with contextlib.ExitStack() as stack:
+        for directory in ordered:
+            stack.enter_context(_backup_file_lock(directory))
+        yield
+
+
+@contextlib.contextmanager
 def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
     """The one flock acquisition behind :func:`_backup_file_lock`."""
     db_dir.mkdir(parents=True, exist_ok=True)
@@ -284,9 +309,11 @@ def _archive_dir_lock(archive_dir: Path) -> Generator[None]:
     :func:`_backup_file_lock` depth-tracks its flock), and this lock is
     itself reentrant per directory, so a caller already holding any of them
     for this same directory composes instead of self-deadlocking -- the
-    archive-in-the-coverage-directory restore is that caller.  The order is
-    always coverage-side locks first, archive-directory lock innermost --
-    the same shape ``drill_restore`` uses (its file lock is innermost).
+    archive-in-the-coverage-directory restore is that caller.  Callers
+    holding two directories' file locks take them through
+    :func:`_backup_file_locks`, which orders both by resolved path in
+    every process, so this lock nesting on an already-held directory is a
+    depth-tracked hold rather than a second acquisition.
 
     The lock file lives beside the archives under the same dot-name the
     coverage lock uses: ``_stamped_archives`` only counts files with this
@@ -1174,7 +1201,18 @@ def write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
         # Refused before the lock, which creates the directory: a mistyped
         # RECOVERAGE_SNAPSHOTS left behind empty is served as a project.
         raise _nothing_to_back_up(db_dir)
-    with _BACKUP_LOCK, _backup_file_lock(db_dir):
+    # Both directories' file locks, in canonical (resolved-path) order: a
+    # concurrent restore pairing these same two directories oppositely
+    # would otherwise deadlock cross-process (see _backup_file_locks).
+    # The archive directory is the one _write_backup resolves the
+    # destination into, derived here from the same spellings it uses.
+    if destination is None:
+        archive_dir = backup_dir_from_env(db_dir)
+    elif destination.is_dir():
+        archive_dir = destination
+    else:
+        archive_dir = destination.parent
+    with _BACKUP_LOCK, _backup_file_locks(db_dir, archive_dir):
         return _write_backup(db_dir, destination)
 
 
@@ -1274,6 +1312,22 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
             )
     finally:
         publish_lock.__exit__(None, None, None)
+    # The verify and its cleanup run under the archive-directory lock
+    # (re-acquired here): releasing the publish lock first let a concurrent
+    # prune unlink the just-published archive between publish and verify,
+    # failing a sound backup as unreadable -- and the cleanup unlink below
+    # then ran with no lock against a concurrent reader's open.  The lock
+    # is depth-tracked, so verify_backup/prune inside it run their unlocked
+    # cores instead of re-acquiring.
+    with _archive_dir_lock(destination.parent):
+        return _verify_and_prune(destination, left_out)
+
+
+def _verify_and_prune(destination: Path, left_out: tuple[tuple[str, str, str], ...]) -> BackupInfo:
+    """Verify the just-published archive, clean it up on failure, then prune.
+
+    Caller holds the archive-directory lock (see ``_write_backup``).
+    """
     try:
         info = verify_backup(destination)
     except BackupError:
@@ -1290,12 +1344,12 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
         raise
     # Prune only after fsync+verify: retention deletes the oldest archives,
     # so a crash before the new one's directory entry is durable must not
-    # have already discarded a previous good backup.  Under the
-    # archive-directory lock (innermost, after ``_BACKUP_LOCK`` and the
-    # coverage file lock this caller already holds): a cross-process
-    # verifier listing this directory holds the same lock across its
-    # list-then-open sweep, so the prune's unlinks cannot land between
-    # its listing and its opens.
+    # have already discarded a previous good backup.  The caller holds the
+    # archive-directory lock across this too: a cross-process verifier
+    # listing this directory holds the same lock across its list-then-open
+    # sweep, so the prune's unlinks cannot land between its listing and
+    # its opens.  (Depth-tracked: this nested hold is a no-op beyond the
+    # caller's.)
     with _archive_dir_lock(destination.parent):
         _prune_old_archives(destination.parent)
     return replace(info, left_out=left_out)
@@ -2047,7 +2101,12 @@ def restore_backup(archive: Path, db_dir: Path, *, force: bool = False) -> list[
     build does not survive. Non-coverage files absent from the archive are
     untouched.
     """
-    with _BACKUP_LOCK, _backup_file_lock(db_dir):
+    # Both directories' file locks, in canonical (resolved-path) order:
+    # a concurrent backup pairing these same two directories oppositely
+    # would otherwise deadlock cross-process (see _backup_file_locks).
+    # _restore_backup's own archive-directory lock is then a depth-tracked
+    # no-op hold on the flock already taken here.
+    with _BACKUP_LOCK, _backup_file_locks(db_dir, archive.parent):
         return _restore_backup(archive, db_dir, force=force)
 
 
