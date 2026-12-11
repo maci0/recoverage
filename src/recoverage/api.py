@@ -808,15 +808,13 @@ def _filtered_functions(
     memoized padded and bare hexadecimal VA columns when the term can match
     an address, as Potato Mode does.
     """
-    # One pass when a status filter applies; the unfiltered arm still copies,
-    # because the caller paginates and sorts the result and must not reorder
-    # the snapshot's own array.  Copying first and then filtering copied the
-    # whole list twice for every keystroke.
-    rows: list[Function] = (
-        [fn for fn in functions if canonical_fn_status(fn) == status_filter]
-        if status_filter is not None
-        else list(functions)
-    )
+    # One pass when a status filter or a search applies; the unfiltered arm
+    # still copies, because the caller paginates and sorts the result and must
+    # not reorder the snapshot's own array.  Copying first and then filtering
+    # copied the whole list twice for every keystroke.
+    rows: list[Function] = list(functions) if status_filter is None and not search else []
+    if status_filter is not None and not search:
+        rows = [fn for fn in functions if canonical_fn_status(fn) == status_filter]
     if search:
         needle = _server.fold_needle(search)
         # `str(va)` is built and folded per row, so a term holding a character
@@ -828,12 +826,13 @@ def _filtered_functions(
             addresses = (
                 _server.folded_va_columns(snapshot, snapshot.functions)
                 if snapshot is not None
-                else _server._folded_va_table(rows)
+                else _server._folded_va_table(functions)
             )
         if folded is None:
             rows = [
                 fn
-                for fn in rows
+                for fn in functions
+                if status_filter is None or canonical_fn_status(fn) == status_filter
                 if fold_match_folded(fn.name, needle)
                 or fold_match_folded(fn.symbol, needle)
                 or (match_decimal and fold_match_folded(str(fn.va), needle))
@@ -855,7 +854,8 @@ def _filtered_functions(
             if match_decimal:
                 rows = [
                     fn
-                    for fn in rows
+                    for fn in functions
+                    if status_filter is None or canonical_fn_status(fn) == status_filter
                     if needle in (columns := folded[id(fn)])[0]
                     or needle in columns[1]
                     or needle in columns[2]
@@ -864,7 +864,8 @@ def _filtered_functions(
             else:
                 rows = [
                     fn
-                    for fn in rows
+                    for fn in functions
+                    if status_filter is None or canonical_fn_status(fn) == status_filter
                     if needle in (columns := folded[id(fn)])[0]
                     or needle in columns[1]
                     or needle in columns[2]
@@ -872,7 +873,8 @@ def _filtered_functions(
         elif match_decimal:
             rows = [
                 fn
-                for fn in rows
+                for fn in functions
+                if status_filter is None or canonical_fn_status(fn) == status_filter
                 if needle in (columns := folded[id(fn)])[0]
                 or needle in columns[1]
                 or needle in columns[2]
@@ -883,7 +885,8 @@ def _filtered_functions(
         else:
             rows = [
                 fn
-                for fn in rows
+                for fn in functions
+                if status_filter is None or canonical_fn_status(fn) == status_filter
                 if needle in (columns := folded[id(fn)])[0]
                 or needle in columns[1]
                 or needle in columns[2]
