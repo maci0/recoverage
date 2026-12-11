@@ -2346,6 +2346,59 @@ def export(
             _export_write_failed(exc, "Markdown", f"after {written} of {total} section rows")
 
 
+def _decimal_parts_to_float(whole: str, frac: str) -> float:
+    """The float the decimal *whole*``.``*frac* spells, built digit-wise.
+
+    Neither run is materialized as one int: ``int(frac)`` on a run past
+    ``sys.get_int_max_str_digits()`` (4300) raises ``ValueError``, so a
+    fraction of 5000 digits read as "not a number" rather than the value
+    it spells, and ``10 ** len(frac)`` builds a multi-kilobit int only to
+    divide it back down.  The fraction is built from its first 17
+    *significant* digits instead, scaled by the place they sit at:
+    leading zeros carry no value, so ``0.000...0001`` is ``1e-(zeros+1)``
+    and parses by exponent, not by a 17-digit head that is all zeros.
+    Digits past the 17 significant ones are dropped with a sticky bit:
+    they move the exact value by less than one ULP of the result (the
+    18th significant digit sits below the ~1e-16 relative resolution a
+    double holds), and a nonzero digit anywhere past the cut steps the
+    truncated value up one ULP, which is the correctly rounded
+    direction unless the truncation already sits at the top of its
+    binade, where the step is absorbed and the head is the nearest
+    float either way.  Callers range-check on the digit runs themselves,
+    so this helper only has to spell the float, never decide admission.
+    """
+    whole_value = float(parse_ascii_int(whole))
+    if not frac:
+        return whole_value
+    stripped = frac.lstrip("0")
+    if not stripped:
+        return whole_value
+    leading_zeros = len(frac) - len(stripped)
+    head = stripped[:17]
+    # Divide by the scale in two steps so a run of thousands of leading
+    # zeros underflows through the subnormals to 0.0 -- the nearest
+    # float to a value below 1e-323 either way -- instead of raising
+    # OverflowError converting the scale itself.
+    frac_value = parse_ascii_int(head) / 10 ** len(head)
+    for _ in range(leading_zeros // 308 + 1):
+        frac_value /= 10 ** min(leading_zeros, 308)
+        leading_zeros -= min(leading_zeros, 308)
+        if not leading_zeros or not frac_value:
+            break
+    if any(digit != "0" for digit in stripped[17:]):
+        # Sticky: the exact value is above the truncated head.  Stepping
+        # the head up one ULP is the correctly rounded direction unless
+        # the head already sits at the top of its binade, where the step
+        # is absorbed and the nearest float is the head's either way.
+        frac_value = math.nextafter(frac_value, math.inf)
+    return whole_value + frac_value
+
+
+def _fraction_is_nonzero(frac: str) -> bool:
+    """Whether the fraction digits *frac* spell a value above zero."""
+    return any(digit != "0" for digit in frac)
+
+
 def _checked_max_age_hours(value: str, json_output: bool) -> float:
     """*value* as a backup overdue bound in hours, or exit 2 through ``_fail``.
 
@@ -2363,10 +2416,7 @@ def _checked_max_age_hours(value: str, json_output: bool) -> float:
     parsed: float | None = None
     if whole and not (dot and not frac) and "." not in frac:
         try:
-            whole_int = parse_ascii_int(whole)
-            frac_int = parse_ascii_int(frac) if frac else 0
-            scale = 10 ** len(frac) if frac else 1
-            parsed = whole_int + frac_int / scale if frac else float(whole_int)
+            parsed = _decimal_parts_to_float(whole, frac)
         except ValueError:
             parsed = None
         except OverflowError:
@@ -2420,29 +2470,28 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
             # 40-digit whole part overflowed to 1e40 instead of missing the
             # 0..100 range check as a clean usage error.
             whole_int = parse_ascii_int(whole)
-            frac_int = parse_ascii_int(frac) if frac else 0
-            scale = 10 ** len(frac) if frac else 1
-            # Range-check in integers before converting to float:
+            frac_nonzero = _fraction_is_nonzero(frac)
+            # Range-check on the digit runs before converting to float:
             # ``100.0000000000000000001`` (>100, a usage error) rounds to
             # exactly ``100.0`` in binary floating point, so a float-only
             # check admitted it as a 100% gate; likewise a negative sign on
             # any non-zero fraction is < 0 however small.  Compare the
-            # exact rational ``whole + frac/scale`` against 0..100 first.
-            if sign == "-" and (whole_int or frac_int):
+            # exact decimal ``whole.frac`` against 0..100 first.
+            if sign == "-" and (whole_int or frac_nonzero):
                 _fail(
                     f"Error: --min-coverage must be between 0 and 100, got {value!r}.",
                     "--min-coverage must be between 0 and 100",
                     2,
                     json_output,
                 )
-            if whole_int > 100 or (whole_int == 100 and frac_int):
+            if whole_int > 100 or (whole_int == 100 and frac_nonzero):
                 _fail(
                     f"Error: --min-coverage must be between 0 and 100, got {value!r}.",
                     "--min-coverage must be between 0 and 100",
                     2,
                     json_output,
                 )
-            parsed = whole_int + frac_int / scale if frac else float(whole_int)
+            parsed = _decimal_parts_to_float(whole, frac)
             if sign == "-":
                 parsed = -parsed
         except ValueError, OverflowError:
