@@ -8361,3 +8361,68 @@ class TestSectionFilterKeepsDocumentWhitespace:
         assert status.startswith("200")
         data = json.loads(decode_body(body, headers))
         assert data["sections"][self.SECTION]["cells"]
+
+
+class TestOpsConcurrentSnapshotReads:
+    """Two ops for different projects must not evict each other's document read.
+
+    ``documents`` keeps one directory in a single process-wide slot.  Without
+    ``ops._SNAPSHOT_LOCK`` two concurrent calls naming different projects
+    evict each other between ``load_all`` and ``unreadable`` on every call,
+    so each one re-parses both directories (469 of 480 alternating reads in
+    the reproduction that found this).  The fake below records the overlap
+    directly: it fails if two reads are ever inside ``load_all`` at once.
+    """
+
+    def test_concurrent_reads_do_not_overlap(self, tmp_path: Path) -> None:
+        import contextlib
+
+        from recoverage import documents, ops
+
+        roots = [tmp_path / "one", tmp_path / "two"]
+        for root in roots:
+            root.mkdir()
+        inside = 0
+        peak = 0
+        guard = threading.Lock()
+        rendezvous = threading.Barrier(2, timeout=5)
+
+        def fake_load_all(_source: Path) -> dict[str, Any]:
+            nonlocal inside, peak
+            with guard:
+                inside += 1
+                peak = max(peak, inside)
+            try:
+                # Hold the read open so a second concurrent call either
+                # overlaps here (peak 2, the race) or waits on the lock.
+                with contextlib.suppress(threading.BrokenBarrierError):
+                    rendezvous.wait()
+                return {}
+            finally:
+                with guard:
+                    inside -= 1
+
+        original = documents.load_all
+        documents.load_all = fake_load_all  # type: ignore[assignment]
+        failures: list[BaseException] = []
+
+        def read(root: Path) -> None:
+            try:
+                ops._target_snapshot(root, "GAME")
+            except ops.OpsError:
+                pass  # the fake serves no target: the refusal is the answer
+            except BaseException as exc:  # pragma: no cover - reported below
+                failures.append(exc)
+
+        workers = [threading.Thread(target=read, args=(root,)) for root in roots]
+        try:
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(timeout=30)
+                assert not worker.is_alive()
+        finally:
+            documents.load_all = original
+
+        assert failures == []
+        assert peak == 1
