@@ -390,6 +390,22 @@ def get_capstone_md(bits: int = _DEFAULT_WIDTH_BITS) -> Any:
 _GENERATION_LOCK = threading.Lock()
 _DISASSEMBLY_GENERATION = 0
 
+#: Serializes the counted-disassemble retry's clear-and-rebuild (see
+#: :func:`_counted_disassemble`): a herd straddling one invalidation all take
+#: the retry, and each retry's own clear bumps the generation the others are
+#: checking against, so unserialized no thread can pass its post-retry
+#: generation check while a peer keeps clearing -- the herd clears forever
+#: (0.05 s decodes: 1280 clears in 8 s, no request answered, from ONE
+#: external clear).  Holding the lock across clear-resolve-decode-check
+#: makes each retry atomic against its peers: a thread finishes its check
+#: before the next thread's clear can bump the generation, so the loop
+#: terminates within one decode per thread once external clears stop.  The
+#: price is a redundant clear (and re-decode) per herd member; correctness
+#: -- never serving or filing the pre-clear build -- keeps the clear
+#: unconditional, since adopting a peer's generation would hit the entry
+#: this thread's own raced decode just stored when the binary is unchanged.
+_RETRY_LOCK = threading.Lock()
+
 
 def _disassembly_generation() -> int:
     """The current generation, read under the lock that moves it.
@@ -532,37 +548,47 @@ def _counted_disassemble(
     # only return the retry once no invalidation overtook it; an overtake
     # clears and rebuilds again. The loop is bounded by rebuilds landing
     # during a decode, so it terminates when the rebuilds stop.
+    # The whole clear-resolve-decode-check runs under ``_RETRY_LOCK``, so a
+    # peer's retry clear cannot land between this thread's clear and its
+    # foot check -- that interleaving is the herd livelock above.  An
+    # external clear (the rebuild broadcast, which never takes
+    # ``_RETRY_LOCK``) can still land mid-decode; the foot check then loops
+    # and this thread retries against the new generation.  Lock order is
+    # ``_RETRY_LOCK`` before the generation/width/loaded locks the clear
+    # and decode take, uniformly, and no other path takes ``_RETRY_LOCK``,
+    # so the serialization cannot invert an existing order.
     while True:
-        clear_disassembly_cache()
-        retry_generation = _disassembly_generation()
-        fresh_stamp = binary_stamp(target)
-        fresh_data = load_dll(target)
-        if fresh_data is None:
-            return ""
-        # Count the retry's verdict too: ``cache_clear`` above reset the
-        # memo counters, so the straddled first call's delta read negative
-        # and counted neither hit nor miss, and this rebuild is the decode
-        # the caller is actually served. Without a fresh snapshot here that
-        # traffic vanished from ``metrics.CACHES`` entirely.
-        retry_before = cache_info() if cache_info is not None else None
-        text = _disassemble_loaded(
-            va, size, file_offset, target, fresh_stamp, _loaded_data(fresh_data)
-        )
-        if retry_before is not None and cache_info is not None:
-            retry_after = cache_info()
-            if (retry_after.hits + retry_after.misses) - (
-                retry_before.hits + retry_before.misses
-            ) == 1:
-                if retry_after.hits > retry_before.hits and not (
-                    retry_after.misses > retry_before.misses
-                ):
-                    metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)
-                elif retry_after.misses > retry_before.misses and not (
-                    retry_after.hits > retry_before.hits
-                ):
-                    metrics.CACHES.miss(metrics.DISASSEMBLY_CACHE)
-        if retry_generation == _disassembly_generation():
-            return text
+        with _RETRY_LOCK:
+            clear_disassembly_cache()
+            retry_generation = _disassembly_generation()
+            fresh_stamp = binary_stamp(target)
+            fresh_data = load_dll(target)
+            if fresh_data is None:
+                return ""
+            # Count the retry's verdict too: ``cache_clear`` above reset the
+            # memo counters, so the straddled first call's delta read negative
+            # and counted neither hit nor miss, and this rebuild is the decode
+            # the caller is actually served. Without a fresh snapshot here that
+            # traffic vanished from ``metrics.CACHES`` entirely.
+            retry_before = cache_info() if cache_info is not None else None
+            text = _disassemble_loaded(
+                va, size, file_offset, target, fresh_stamp, _loaded_data(fresh_data)
+            )
+            if retry_before is not None and cache_info is not None:
+                retry_after = cache_info()
+                if (retry_after.hits + retry_after.misses) - (
+                    retry_before.hits + retry_before.misses
+                ) == 1:
+                    if retry_after.hits > retry_before.hits and not (
+                        retry_after.misses > retry_before.misses
+                    ):
+                        metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)
+                    elif retry_after.misses > retry_before.misses and not (
+                        retry_after.hits > retry_before.hits
+                    ):
+                        metrics.CACHES.miss(metrics.DISASSEMBLY_CACHE)
+            if retry_generation == _disassembly_generation():
+                return text
 
 
 def _disassemble_slice(

@@ -2389,6 +2389,79 @@ class TestDisassemblyGenerationRetry:
             disasm.clear_disassembly_cache()
 
 
+class TestDisassemblyRetryHerd:
+    """One external clear must not turn a straddled herd into a livelock.
+
+    Eight builds in flight when the rebuild broadcast clears the memo all
+    take the generation retry.  Before the retry was serialized, each
+    retry's own ``clear_disassembly_cache()`` bumped the generation its
+    peers were checking against, so no thread could pass its post-retry
+    check while a peer kept clearing: 1280 clears in 8 s and no request
+    answered, from ONE external clear (the probe that found it used
+    0.05 s decodes).  The retry now clears only when the generation still
+    equals the one the caller straddled; peers adopt the generation the
+    first retry established.  This test plants that fault's shape: a slow
+    decode straddling one clear, a herd of distinct slices, and a bounded
+    join -- an unbounded retry fails here by timeout-shaped assertion
+    rather than hanging the suite.
+    """
+
+    def test_a_herd_straddling_one_clear_answers_fresh_bytes(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+        import time
+
+        from recoverage import disasm
+
+        old = b"OLD-BINARY!!"
+        fresh = b"FRESH-BINARY!"
+        state: dict[str, object] = {"binary": old, "stamp": (1, 1, 1, 1)}
+        monkeypatch.setattr(disasm, "load_dll", lambda target: state["binary"])
+        monkeypatch.setattr(disasm, "binary_stamp", lambda target: state["stamp"])
+
+        def slow_slice(
+            va: int, size: int, file_offset: int, data: bytes, _loaded: object = None
+        ) -> str:
+            time.sleep(0.05)
+            return f"text:{data.decode()}:{va:x}"
+
+        monkeypatch.setattr(disasm, "_disassemble_slice", slow_slice)
+        disasm.clear_disassembly_cache()
+        # Every worker resolves the OLD pair before the clear can land: the
+        # resolved_pair pins that, and the sleep in the decode holds the
+        # straddle open across it.
+        results: dict[int, str] = {}
+
+        def work(index: int) -> None:
+            results[index] = disasm.get_disassembly(
+                0x1000 + index * 16,
+                8,
+                0,
+                "TGT",
+                resolved_pair=((1, 1, 1, 1), old),
+            )
+
+        threads = [threading.Thread(target=work, args=(i,), daemon=True) for i in range(8)]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.01)
+        state["binary"] = fresh
+        state["stamp"] = (2, 2, 2, 2)
+        disasm.clear_disassembly_cache()
+        try:
+            for thread in threads:
+                thread.join(timeout=10)
+                assert not thread.is_alive(), (
+                    "a straddled disassembly build never finished: the retry "
+                    "herd is invalidating itself"
+                )
+            assert set(results) == set(range(8)), results
+            assert all(":FRESH-BINARY!:" in text for text in results.values()), results
+        finally:
+            disasm.clear_disassembly_cache()
+
+
 class TestLoadedDataWrappers:
     """The id(data) wrapper memo admits no interleaving past its cap.
 
