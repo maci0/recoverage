@@ -20,7 +20,7 @@ from recoverage import __version__, ops
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("rebrew.coverage.input_contract") is None,
-    reason="requires Rebrew 6.23.1 with coverage_input_contract",
+    reason="requires Rebrew 6.23.1 with coverage_input_contract; install with 'make setup'",
 )
 
 START_TIMEOUT = 30.0

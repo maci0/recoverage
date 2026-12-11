@@ -225,7 +225,20 @@ jobs:
           PYTHONHASHSEED: "0"
         run: >-
           uv run --frozen --extra dev python -m pytest tests/ -v
-          --ignore=tests/test_playwright.py
+          --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml
+      # Per-test times and skips survive the job as an artifact, on pass and
+      # on failure alike: the log's --durations tail names only the slowest
+      # few, and a discarded JUnit report leaves a grown step and a test that
+      # skipped everywhere with nothing to read after the run. `warn`, not
+      # `error`: a run cancelled or failed in setup may never write the file,
+      # and that run has already failed for its own reason.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-results-${{ matrix.os }}-${{ matrix.python-version }}
+          path: test-results/pytest.xml
+          if-no-files-found: warn
+          retention-days: 30
 
   build:
     # The only job that produces a distributable artifact, and the one a

@@ -9,6 +9,9 @@ __pycache__/
 # Testing
 .pytest_cache/
 .pytest-tmp/
+# The JUnit report `make test` and CI write per run (per-test times and
+# skips). It is a run artifact read after the job ends, never source.
+test-results/
 
 # Build artifacts
 dist/

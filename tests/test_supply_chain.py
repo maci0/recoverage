@@ -1212,6 +1212,67 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "test_server.py), so -rs prints a bare 'not on PATH' and the SPA "
                 "harnesses gated on node run nowhere while reading as covered"
             )
+        # The same bare-spelling regression in the other two gated modules,
+        # and in the one bare bun skip in test_server.py: a reason matching
+        # only the modules above would leave packSection's harness reading
+        # "bun not on PATH" as covered while it runs nowhere.
+        for module in ("test_ops_retained.py", "test_ops_serve.py"):
+            assert "install with 'make setup'" in (_ROOT / "tests" / module).read_text(
+                encoding="utf-8"
+            ), (
+                f"the input-contract skip in {module} no longer names its fix, so the "
+                "retained-input ops read as covered on a tree whose rebrew predates "
+                "the contract while running nowhere"
+            )
+        for path in sorted(_ROOT.glob("tests/test_*.py")):
+            if path.name in ("test_playwright.py", "test_supply_chain.py"):
+                # playwright's skips name their fix; this file spells the bare form to hunt it.
+                continue
+            bare = [
+                line.strip()
+                for line in path.read_text(encoding="utf-8").splitlines()
+                if 'pytest.skip("bun not on PATH")' in line
+                or 'pytest.skip("node not on PATH")' in line
+            ]
+            assert not bare, (
+                f"{path.name} carries a bare tool-missing skip {bare}: -rs prints it "
+                "with no fix, so the harness runs nowhere while reading as covered"
+            )
+
+    def test_the_ci_test_job_keeps_its_per_test_times(self) -> None:
+        """The test job uploads its JUnit report, pass or fail.
+
+        ``--durations`` prints the slowest few to the log and then the runner
+        discards them; without the upload a grown step has no history to be
+        compared against and a test that skipped in every matrix leg leaves
+        no record naming it. The upload runs ``always()`` because the report
+        that matters most is the one a failing run wrote, and it is ``warn``
+        because a run cancelled in setup never wrote one -- that run already
+        failed for its own reason, and a second failure would bury it.
+        """
+        test_job = _jobs()["test"]
+        assert "--junitxml=test-results/pytest.xml" in test_job, (
+            "the test job no longer writes a JUnit report, so its per-test "
+            "times are discarded when the runner is reclaimed"
+        )
+        assert "path: test-results/pytest.xml" in test_job, (
+            "the test job writes no report it uploads"
+        )
+        upload_at = test_job.index("path: test-results/pytest.xml")
+        block = test_job[max(0, upload_at - 1200) : upload_at]
+        assert "if: always()" in block, (
+            "the per-test report upload is not always(), so a failing run -- "
+            "the one whose times name the slow or skipped check -- uploads nothing"
+        )
+        assert "if-no-files-found: warn" in test_job[upload_at : upload_at + 400], (
+            "the upload errors on a missing report, so a run cancelled in "
+            "setup fails twice and the second failure buries the first"
+        )
+        makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+        assert "--junitxml=test-results/pytest.xml" in makefile, (
+            "CI keeps its per-test times but `make test` discards them, so a "
+            "local run and a CI run report different halves of the gate"
+        )
 
 
 class TestToolchainPins:

@@ -9155,7 +9155,7 @@ class TestPackNonFiniteOffsets:
         """
         bun = shutil.which("bun")
         if bun is None:
-            pytest.skip("bun not on PATH")
+            pytest.skip("bun not on PATH; install the bun pinned in package.json and re-run")
         pack_uri = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
         driver = (
             f"import {{ packSection }} from {json.dumps(pack_uri)};\n"

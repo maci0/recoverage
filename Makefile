@@ -323,7 +323,7 @@ web-dev: ensure-bun
 # the contributor's PATH, testing the tree against an unpinned global. The
 # module form runs the locked interpreter or fails loudly.
 test: ensure-rebrew
-	$(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py
+	$(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml
 
 # -rs prints each skip's reason. tests/test_playwright.py skips at module
 # level when playwright, the pinned chromium or a live server at BASE_URL is
