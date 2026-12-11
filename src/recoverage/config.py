@@ -482,13 +482,30 @@ def _carries_control_char(value: str) -> bool:
 #: trailing one is a lockout waiting to happen) and its zero-width kin.  A
 #: header reaches the gate latin-1 decoded, so a non-ASCII token's UTF-8
 #: bytes arrive as separate characters and the byte comparison never meets
-#: it; a token is ASCII or it is a lockout over some carrier.
-_HIDDEN_WHITESPACE: Final = frozenset("\ufeff\u200b\u200c\u200d\u2060")
+#: it; a token is ASCII or it is a lockout over some carrier.  Spelled as a
+#: compiled class like ``_CONTROL_CHAR_RE`` above, so the scan runs in C over
+#: the whole value instead of a Python membership test per character: the
+#: class is exactly these five code points, so it answers the predicate the
+#: frozenset spelled.
+_HIDDEN_WHITESPACE_RE: Final = re.compile("[\ufeff\u200b\u200c\u200d\u2060]")
+
+#: Whitespace or a control character: the first refusal arm of
+#: ``validate_bind`` and ``validate_token``.  ``\s`` on a ``str`` pattern
+#: matches exactly the code points ``str.isspace`` names (verified over
+#: every scalar value), so this class answers ``any(ch.isspace()) or
+#: _carries_control_char`` in one C scan instead of two passes, the first
+#: of them Python-level per character.
+_WHITESPACE_OR_CONTROL_RE: Final = re.compile(r"[\s\x00-\x08\x0e-\x1f\x7f-\x9f]")
 
 
 def _carries_hidden_whitespace(value: str) -> bool:
     """True if *value* holds a character no carrier can spell faithfully."""
-    return any(ch in _HIDDEN_WHITESPACE for ch in value)
+    return _HIDDEN_WHITESPACE_RE.search(value) is not None
+
+
+def _carries_whitespace_or_control(value: str) -> bool:
+    """True if *value* holds whitespace or a C0/DEL/C1 control character."""
+    return _WHITESPACE_OR_CONTROL_RE.search(value) is not None
 
 
 def _int_var(name: str, default: int) -> int:
@@ -612,7 +629,7 @@ def validate_bind(value: str, name: str = "RECOVERAGE_BIND") -> str:
     """
     if not value:
         raise ConfigError(f"{name}: set but empty (unset it, or give it an address)")
-    if any(ch.isspace() for ch in value) or _carries_control_char(value):
+    if _carries_whitespace_or_control(value):
         raise ConfigError(
             f"{name}: {value!r} is not an interface address "
             "(it carries whitespace or a control character; quote it in the unit file)"
@@ -735,7 +752,7 @@ def validate_token(
             f"{name}: leading or trailing whitespace; a request header is trimmed "
             "before it is compared, so no client could present this value"
         )
-    if any(ch.isspace() for ch in value) or _carries_control_char(value):
+    if _carries_whitespace_or_control(value):
         raise ConfigError(
             f"{name}: contains whitespace or a control character, which no request "
             "header, query value or cookie can carry"
