@@ -78,11 +78,9 @@ export function CodeModal({
       'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
     );
     const { activeElement } = document;
-    const isVisible = (element: HTMLElement): boolean =>
-      element.offsetParent !== null || element === activeElement;
     let first: HTMLElement | undefined = undefined;
     for (const element of candidates) {
-      if (isVisible(element)) {
+      if (element.offsetParent !== null || element === activeElement) {
         first = element;
         break;
       }
@@ -90,7 +88,7 @@ export function CodeModal({
     let last: HTMLElement | undefined = undefined;
     for (let index = candidates.length - 1; index >= 0; index -= 1) {
       const element = candidates[index];
-      if (element !== undefined && isVisible(element)) {
+      if (element !== undefined && (element.offsetParent !== null || element === activeElement)) {
         last = element;
         break;
       }
@@ -99,7 +97,7 @@ export function CodeModal({
       event.preventDefault();
       return;
     }
-    const active = document.activeElement;
+    const active = activeElement;
     if (event.shiftKey && (active === first || active === dialog)) {
       event.preventDefault();
       last.focus();

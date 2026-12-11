@@ -114,7 +114,8 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     if (prev === undefined) {
       sorted = true;
     } else {
-      for (let index = 1; index < cells.length; index += 1) {
+      const count = cells.length;
+      for (let index = 1; index < count; index += 1) {
         const curr = cells[index];
         if (curr === undefined || !(curr.start >= prev.start) || !(curr.start >= prev.end)) {
           sorted = false;
@@ -128,7 +129,13 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     }
   }
   if (!sorted) {
-    return cells.findIndex((cell) => relative >= cell.start && relative < cell.end);
+    for (let index = 0; index < cells.length; index += 1) {
+      const cell = cells[index];
+      if (cell !== undefined && relative >= cell.start && relative < cell.end) {
+        return index;
+      }
+    }
+    return -1;
   }
   let lo = 0;
   let hi = cells.length - 1;

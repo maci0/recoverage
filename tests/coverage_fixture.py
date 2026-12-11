@@ -296,9 +296,8 @@ def render_coverage(
             f"{key} = {_toml_value(definition.get(key))}"
             for key in ("va", "size", "fileOffset", "unitBytes", "columns")
         )
-        cells = [_cell_row(entry) for entry in definition.get("cells", [])]
-        if cells:
-            lines.append("cells = [\n  " + ",\n  ".join(_toml_value(row) for row in cells) + "\n]")
+        cell_rows = (_toml_value(_cell_row(entry)) for entry in definition.get("cells", []))
+        lines.append("cells = [\n  " + ",\n  ".join(cell_rows) + "\n]")
     return "\n".join(lines) + "\n"
 
 
