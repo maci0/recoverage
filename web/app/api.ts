@@ -147,9 +147,21 @@ export async function fetchTargets(signal?: AbortSignal): Promise<TargetsPayload
   // `recoverage.api.handle_api_targets` pins to `{"targets": [...],
   // "unreadable": [...]}`.
   const body = await decodeJson<Partial<TargetsPayload>>(res, "GET /api/targets");
+  // A 200 missing either key is not an empty project: `handle_api_targets`
+  // always writes both, so an absent or non-array key is a truncated or
+  // proxied body. Refusing it keeps "no targets" from passing as a verdict.
+  // oxlint-disable-next-line @rikalabs/no-trivial-runtime-guard-helpers -- fetchTargets is the HTTP trust boundary; a missing key must refuse, not default to an empty project
+  if (!Array.isArray(body.targets) || !Array.isArray(body.unreadable)) {
+    const id = res.headers.get("X-Request-ID");
+    const request = id === null ? "" : ` [request ${id}]`;
+    throw new Error(
+      `GET /api/targets returned an invalid JSON response (HTTP ${res.status}): ` +
+        `expected targets and unreadable arrays${request}`,
+    );
+  }
   const payload: TargetsPayload = {
-    targets: body.targets ?? [],
-    unreadable: body.unreadable ?? [],
+    targets: body.targets,
+    unreadable: body.unreadable,
   };
   if (body.portable !== undefined) {
     payload.portable = body.portable;
