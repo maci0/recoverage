@@ -1525,3 +1525,31 @@ class TestRefusalWriteIsBounded:
         assert seen["timeout"] == devserver._REFUSAL_SEND_TIMEOUT_SECONDS
         assert seen["sent"].startswith(b"HTTP/1.1 503 Service Unavailable")
         assert seen["down"] is True
+
+
+class TestLoadedDataWrappers:
+    """The id(data) wrapper memo admits no interleaving past its cap.
+
+    `_loaded_data`'s lookup, bound check and insert are one critical
+    section: apart, a herd released at a full memo passes the length check
+    together and files past `_LOADED_DATA_WRAPPERS_MAX`, the bound its
+    row in `TestBoundedContainers` states.  Each worker files distinct
+    bytes, so every call is an insert, and no order the threads run in
+    may leave the map over the cap.
+    """
+
+    def test_concurrent_distinct_blobs_never_exceed_the_cap(self) -> None:
+        from recoverage import disasm
+
+        disasm._LOADED_DATA_WRAPPERS.clear()
+        try:
+
+            def worker(index: int) -> None:
+                for j in range(disasm._LOADED_DATA_WRAPPERS_MAX):
+                    disasm._loaded_data(bytes([index * 32 + j % 32]) * 8)
+                    assert len(disasm._LOADED_DATA_WRAPPERS) <= disasm._LOADED_DATA_WRAPPERS_MAX
+
+            _in_parallel(worker)
+            assert len(disasm._LOADED_DATA_WRAPPERS) <= disasm._LOADED_DATA_WRAPPERS_MAX
+        finally:
+            disasm._LOADED_DATA_WRAPPERS.clear()

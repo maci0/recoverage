@@ -519,17 +519,23 @@ class _LoadedData:
 #: dropped ones simply miss once).
 _LOADED_DATA_WRAPPERS: dict[int, _LoadedData] = {}
 _LOADED_DATA_WRAPPERS_MAX = 64
+_LOADED_DATA_LOCK = threading.Lock()
 
 
 def _loaded_data(data: bytes) -> _LoadedData:
-    wrapper = _LOADED_DATA_WRAPPERS.get(id(data))
-    if wrapper is not None and wrapper.data is data:
+    # One critical section for the lookup, the bound check and the insert:
+    # apart, two threads racing at the cap both pass the length check and
+    # file past it, and one thread's full-map clear can drop another's
+    # freshly filed wrapper between its check and its insert.
+    with _LOADED_DATA_LOCK:
+        wrapper = _LOADED_DATA_WRAPPERS.get(id(data))
+        if wrapper is not None and wrapper.data is data:
+            return wrapper
+        if len(_LOADED_DATA_WRAPPERS) >= _LOADED_DATA_WRAPPERS_MAX:
+            _LOADED_DATA_WRAPPERS.clear()
+        wrapper = _LoadedData(data)
+        _LOADED_DATA_WRAPPERS[id(data)] = wrapper
         return wrapper
-    if len(_LOADED_DATA_WRAPPERS) >= _LOADED_DATA_WRAPPERS_MAX:
-        _LOADED_DATA_WRAPPERS.clear()
-    wrapper = _LoadedData(data)
-    _LOADED_DATA_WRAPPERS[id(data)] = wrapper
-    return wrapper
 
 
 @functools.lru_cache(maxsize=_DISASSEMBLY_MEMO_MAX)
