@@ -935,7 +935,21 @@ def test_the_binary_fast_lane_floors_every_lane_like_the_exact_arm():
         return float(scaled.numerator // scaled.denominator) / scale
 
     # One 1e-10 step below every 1dp step in the percent range, plus the
-    # boundary spellings the existing tests already pin.
+    # boundary spellings the existing tests already pin.  Those values have
+    # long reprs, so they exercise the exact arm only: the binary lane
+    # (``value <= 10000``, at most two digits past the point, no exponent)
+    # is entered by ONE of them (``99.99``), at two places where the slack
+    # changes nothing -- ``99.99 * 10`` and ``99.99 * 100`` sit at or above
+    # their boundaries with no slack at all, so a lane that dropped its
+    # ``1e-9`` passed this gate while flooring cents values the slack
+    # exists to lift (``0.29`` at 2dp: the binary product is
+    # ``28.999999999999996``, which floors to 28 without the slack and to
+    # 29 with it).  The lane arm below is therefore swept over its whole
+    # stated range -- every cent value to its bound -- and its entry is
+    # counted, so the sweep cannot silently shrink to the exact arm again:
+    # a lane value that stopped entering the lane (a widened repr bound, a
+    # lowered range) fails the count instead of reading green over work
+    # never done.
     values = [step / 10 - 1e-10 for step in range(1, 1000)]
     values += [50.3999999999, 99.9999999999, 5.7999999999, 0.29 * 100, 99.99]
     for value in values:
@@ -943,6 +957,49 @@ def test_the_binary_fast_lane_floors_every_lane_like_the_exact_arm():
             assert _reporting._floored_pct(value, places) == exact_floor(value, places), (
                 f"_floored_pct({value!r}, {places}) disagrees with the exact repr arm"
             )
+    # The lane boundary restated from the function's own contract
+    # (``reporting._floored_pct``: ``decimals <= 2``, short repr, in range),
+    # so a value counted here is a value the lane claims to take.  Every
+    # cent in 0..10000 is swept at both places the callers floor to, and
+    # the slack-decisive subset (the binary product below its boundary,
+    # lifted only by the slack) is counted apart: dropping the slack
+    # floors those a cent low and fails here, where the values above
+    # never saw it.
+    import math
+
+    lane_checks = 0
+    slack_decisive = 0
+    for cents in range(1_000_001):
+        value = cents / 100.0
+        spelling = repr(value)
+        if value > 10000.0 or "e" in spelling or len(spelling.partition(".")[2]) > 2:
+            continue
+        for places in (1, 2):
+            scale = 10**places
+            if math.floor(value * scale) != math.floor(value * scale + 1e-9):
+                slack_decisive += 1
+            lane_checks += 1
+            # The exact arm's integer fold (``num``/``den`` over the cent
+            # spelling), not a second Fraction per figure: 2M Fraction
+            # builds put the sweep near ten seconds, and the fold it
+            # checks against is the same rational ``exact_floor`` above
+            # states, tied back to it on a strided sample below so the
+            # fold cannot drift from the Fraction arm it stands in for.
+            units = (cents * scale * 10**9 + 100) // (100 * 10**9)
+            expected = units / scale
+            assert _reporting._floored_pct(value, places) == expected, (
+                f"_floored_pct({value!r}, {places}) disagrees with the exact repr arm"
+            )
+            if cents % 9973 == 0:
+                assert expected == exact_floor(value, places), (
+                    f"lane sweep fold disagrees with exact_floor at {value!r}, {places}"
+                )
+    assert lane_checks == 2_000_002, (
+        f"lane sweep checked {lane_checks} figures, not its whole range"
+    )
+    assert slack_decisive > 0, (
+        "lane sweep held no slack-decisive value, so dropping the slack passes"
+    )
 
 
 def test_truncate_text_never_leaves_a_lone_regional_indicator() -> None:
