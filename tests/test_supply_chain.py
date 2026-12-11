@@ -2224,6 +2224,14 @@ class TestCheckedInLintPreset:
 
 def _python_sources() -> list[Path]:
     """Every first-party Python file: the package, the tests, the tools."""
+    # Memoized on the cached walk below: three gates ask for this list and
+    # each re-walked three trees to answer one question about a tree nothing
+    # in the run rewrites (~0.6 ms per walk, paid per gate).
+    return list(_python_sources_cached())
+
+
+@functools.lru_cache(maxsize=1)
+def _python_sources_cached() -> tuple[Path, ...]:
     sources = [
         path
         for directory in ("src", "tests", "tools")
@@ -2233,7 +2241,7 @@ def _python_sources() -> list[Path]:
     # import check) passes vacuously over an empty one: a renamed tree or a
     # moved sources root must fail here, not read as "nothing depends".
     assert sources, "no Python sources found; dependency-reachability gates would pass vacuously"
-    return sources
+    return tuple(sources)
 
 
 def _is_type_checking(test: ast.expr) -> bool:
@@ -2370,6 +2378,14 @@ def _declared_distributions() -> dict[str, str]:
     Runtime dependencies and every extra: an extra that is declared but never
     reached is the same unused dependency with a narrower blast radius.
     """
+    # Memoized on the cached parse below: the reachable and declared gates ask
+    # four times per run and each re-read and re-parsed pyproject.toml
+    # (~1.7 ms per call) for a file nothing in the run rewrites.
+    return dict(_declared_distributions_cached())
+
+
+@functools.lru_cache(maxsize=1)
+def _declared_distributions_cached() -> tuple[tuple[str, str], ...]:
     project = tomllib.loads((_ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     requirements = list(project["dependencies"])
     for extra in project.get("optional-dependencies", {}).values():
@@ -2380,7 +2396,7 @@ def _declared_distributions() -> dict[str, str]:
         assert matched, f"requirement names no distribution: {requirement!r}"
         dist = matched.group()
         names[re.sub(r"[-_.]+", "-", dist).lower()] = dist.lower().replace("-", "_")
-    return names
+    return tuple(names.items())
 
 
 def _js_sources() -> list[Path]:
@@ -2390,6 +2406,13 @@ def _js_sources() -> list[Path]:
     and the vendored anti-slop plugin is TypeScript the lint gate compiles, so
     its imports are the tree's too.
     """
+    # Memoized like ``_python_sources``: two gates walk ``web/`` four pattern
+    # walks apiece to answer one question about a tree nothing rewrites.
+    return list(_js_sources_cached())
+
+
+@functools.lru_cache(maxsize=1)
+def _js_sources_cached() -> tuple[Path, ...]:
     sources = [
         path
         for pattern in ("*.ts", "*.tsx", "*.js", "*.css")
@@ -2400,7 +2423,7 @@ def _js_sources() -> list[Path]:
     # would let the frontend dependency-reachability gate pass unchecked.
     assert sources, "no web sources found; frontend dependency gates would pass vacuously"
     assert vendored, "no vendored TypeScript found; frontend dependency gates would pass vacuously"
-    return [*sources, _ROOT / "oxlint.config.ts", *vendored]
+    return (*sources, _ROOT / "oxlint.config.ts", *vendored)
 
 
 def _imported_js_packages() -> set[str]:
