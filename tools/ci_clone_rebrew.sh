@@ -47,8 +47,18 @@ LOCK_DIR=""
 # holder. A killed holder leaves it behind like the clone lock, and the
 # acquire loop steals a dead holder's mutex the same way.
 STEAL_LOCK_DIR=""
+# The staging directory of the clone attempt in flight, set by the clone loop
+# below and cleared once its tree is moved into place or removed. Tracked here
+# so the EXIT trap removes it on every path out -- a sha-mismatch `exit`, a
+# signal, a failed rev-parse -- instead of only the success and clone-failure
+# paths that happened to spell the removal out: a leaked stage beside dest is
+# a half-cloned tree the next run's lock cannot tell from a live attempt's.
+STAGE_DIR=""
 cleanup() {
   rm -rf -- "$HOOKS_EMPTY"
+  if [ -n "${STAGE_DIR}" ]; then
+    rm -rf -- "${STAGE_DIR}"
+  fi
   if [ -n "${STEAL_LOCK_DIR}" ] && [ "$(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || true)" = "$$" ]; then
     rm -rf -- "${STEAL_LOCK_DIR}"
   fi
@@ -57,6 +67,16 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+# An untrapped INT/TERM/HUP kills bash where it stands -- mid-clone, with the
+# stage half-written and no cleanup at all -- so route each through `exit`,
+# which runs the EXIT trap above and takes the stage and the lock with it.
+# Bash defers a trapped signal until the foreground git finishes, which is
+# the bounded wait a clone already is; 128+signo is the exit the untrapped
+# signal would have reported. SIGKILL cannot be trapped: the sweep under the
+# lock below is what reclaims a stage a killed holder left behind.
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 git_safe=(
   -c core.fsmonitor=
   -c core.hooksPath="$HOOKS_EMPTY"
@@ -171,6 +191,20 @@ while :; do
   sleep 1
 done
 
+# Sweep stages a SIGKILLed holder left behind: no trap can run for it, so its
+# stage (and its lock, stolen above) outlived it, and every killed run would
+# otherwise add one more half-cloned tree beside dest for ever. Safe here
+# and nowhere else: this process holds LOCK_DIR, so no live attempt owns a
+# stage -- the only `.rebrew-clone.*` siblings are the dead holder's. The
+# glob stays literal when nothing matches, which the existence test refuses,
+# and `.rebrew-clone-rebrew.lock` never matches the `.rebrew-clone.` prefix
+# a stage carries.
+for stale_stage in "${dest_dir}"/.rebrew-clone.*; do
+  if [ -e "${stale_stage}" ] || [ -L "${stale_stage}" ]; then
+    rm -rf -- "${stale_stage}"
+  fi
+done
+
 # A destination already holding the pinned commit is left as it is.  Every
 # installing CI job restores it from a cache keyed on this file, and re-running
 # `make clone-rebrew` finds the tree the previous run fetched: re-cloning is a
@@ -208,8 +242,15 @@ fi
 # a `rm -rf` with another clone's partial tree, which left a destroyed or
 # half-cloned checkout that the next `uv sync` reads as the pin.
 for attempt in 1 2 3; do
+  # No `rm -rf` of the fresh stage before cloning into it: git accepts an
+  # existing empty directory, and removing the mktemp-created directory
+  # first opened a window in which another writer to dest_dir could plant a
+  # symlink at that name and have the clone follow it outside dest_dir.
+  # Cloning into the directory mktemp created, still owned by this process,
+  # closes the window entirely. STAGE_DIR is the trap's copy (see cleanup);
+  # `stage` stays the loop's own name.
   stage="$(mktemp -d "${dest_dir}/.rebrew-clone.XXXXXX")"
-  rm -rf -- "${stage}"
+  STAGE_DIR="${stage}"
   if git "${git_safe[@]}" clone --depth 1 --branch "${REBREW_REF}" -- \
       "${REBREW_URL}" "${stage}"; then
     got_sha="$(git "${git_safe[@]}" -C "${stage}" rev-parse HEAD)"
@@ -219,9 +260,11 @@ for attempt in 1 2 3; do
     fi
     rm -rf -- "${dest}"
     mv -- "${stage}" "${dest}"
+    STAGE_DIR=""
     exit 0
   fi
   rm -rf -- "${stage}"
+  STAGE_DIR=""
   if [ "${attempt}" -eq 3 ]; then
     echo "git clone rebrew (${REBREW_REF} -> ${dest}) failed after ${attempt} attempts" >&2
     exit 1
