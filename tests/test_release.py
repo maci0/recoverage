@@ -96,6 +96,8 @@ _CLAIMED_FLOOR_RE = re.compile(r"`([\w.-]+)>=([\w.]+)`")
 _SUPPORTED_LINE_RE = re.compile(r"current release line is `(?P<major>\d+)\.x`")
 _FLOOR_VERSION_RE = re.compile(r">=\s*(\d+\.\d+)")
 _REQUIRES_PYTHON_RE = re.compile(r">=\s*(\d+)\.(\d+)")
+# Whole words of the removal prose; hoisted so `_removal_tokens` compiles once.
+_WORD_RE = re.compile(r"\w+")
 
 
 @functools.cache
@@ -709,7 +711,7 @@ def _removal_tokens(changelog: str) -> frozenset[str]:
     ~10^4x on the miss path, `/tmp/bench_removal.py`).
     """
     recorded = "\n".join(m[0] for m in _REMOVAL_GROUP_RE.finditer(changelog))
-    return frozenset(re.findall(r"\w+", recorded))
+    return frozenset(_WORD_RE.findall(recorded))
 
 
 def _names_a_removal(entry: str, recorded_tokens: frozenset[str]) -> bool:
