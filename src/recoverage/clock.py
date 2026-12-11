@@ -103,12 +103,19 @@ def sleep(seconds: float) -> None:
     if park <= _MAX_PARK_SECONDS:
         time.sleep(park)
         return
-    deadline = monotonic() + park
-    while True:
-        remaining = deadline - monotonic()
-        if not remaining > 0:
-            return
-        time.sleep(min(remaining, _MAX_PARK_SECONDS))
+    # A patched ``monotonic`` past the float range makes the addition (or a
+    # later read) raise ``OverflowError``; ``wait_event`` collapses that read
+    # to expired, so the sliced park does the same instead of raising out of
+    # a wait whose whole contract is bounding one.
+    try:
+        deadline = float(monotonic()) + park
+        while True:
+            remaining = deadline - float(monotonic())
+            if not remaining > 0:
+                return
+            time.sleep(min(remaining, _MAX_PARK_SECONDS))
+    except OverflowError, TypeError, ValueError, ArithmeticError:
+        return
 
 
 _REAL_SLEEP = sleep
@@ -323,7 +330,16 @@ class Timer(threading.Thread):
             interval = 0.0
         if not math.isfinite(interval) or interval < 0:
             interval = 0.0
-        deadline = monotonic() + interval
+        # A patched ``monotonic`` past the float range raised ``OverflowError``
+        # out of this addition (``10**400 + 1.0``) and killed the thread with
+        # the callback lost — the same lost-callback fault the interval
+        # collapse above fixed, through the clock read it did not cover.
+        # ``wait_event`` collapses that read to expired; here expired means
+        # fire at once, so an unreadable clock reads as zero remaining.
+        try:
+            deadline = float(monotonic()) + interval
+        except OverflowError, TypeError, ValueError, ArithmeticError:
+            deadline = float("nan")
         # Park in bounded slices rather than one ``sleep(remaining)``:
         # a finite interval past ``time.sleep``'s range (about 292 years
         # on this platform) raised ``OverflowError`` out of the park just
@@ -349,7 +365,15 @@ class Timer(threading.Thread):
         # seconds the simulation never intends to spend.
         sleep_is_real = sleep is _REAL_SLEEP
         while not self._cancelled.is_set():
-            remaining = deadline - monotonic()
+            # Same unreadable-clock collapse as the deadline read above: a
+            # patched ``monotonic`` turning past the float range mid-park
+            # raised ``OverflowError`` out of ``run`` here too, killing the
+            # thread with the callback lost.  NaN remaining reads expired
+            # (``not remaining > 0``), so the timer fires rather than dies.
+            try:
+                remaining = deadline - float(monotonic())
+            except OverflowError, TypeError, ValueError, ArithmeticError:
+                remaining = float("nan")
             if not remaining > 0:
                 break
             if sleep_is_real:
