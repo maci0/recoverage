@@ -38,6 +38,7 @@ equal to the one ``rebrew.coverage.toml.load_coverage_from`` builds.
 from __future__ import annotations
 
 import contextlib
+import heapq
 import logging
 import math
 import re
@@ -414,8 +415,17 @@ def _prune(root: Path) -> None:
     # ``entry.stat()`` follows links as ``Path.stat()`` did, so a symlinked
     # slot is judged by its target's recency exactly as before (and the
     # unlink that follows a verdict removes the link, never its target).
-    slots: list[tuple[int, str, Path]] = []
+    # A min-heap holds the newest ``_CACHE_MAX_SLOTS`` slots seen so far:
+    # the scan never materialises every slot path/mtime in the directory,
+    # so a directory holding one slot per coverage directory ever served
+    # costs O(cap) memory and O(n log cap) time instead of an O(n log n)
+    # sort of the whole set on every write.  A slot weaker than the
+    # weakest kept is evicted on sight (it cannot re-enter the top set),
+    # replacing the tail deletions the full sort made after the scan.
+    # Temp reaping and foreign-slot dropping ride the same scan.
     stale_cutoff_ns = _STALE_TMP_SECONDS * 1_000_000_000
+    slot_len = _SLOT_HEX_CHARS + len(_SLOT_SUFFIX)
+    kept: list[tuple[int, str, str]] = []
     try:
         scan = os.scandir(root)
     except OSError as exc:
@@ -442,7 +452,7 @@ def _prune(root: Path) -> None:
             if is_tmp:
                 if now_ns - st.st_mtime_ns > stale_cutoff_ns:
                     _unlink_quiet(Path(entry.path), "stale temp")
-            elif len(name) != _SLOT_HEX_CHARS + len(_SLOT_SUFFIX):
+            elif len(name) != slot_len:
                 # Not a slot this build names (a legacy truncated name, or a
                 # planted file): no reader here will ever open it, and
                 # keeping it counts against the cap below while leaving the
@@ -452,16 +462,17 @@ def _prune(root: Path) -> None:
             else:
                 # Name as the tie-breaker: two slots written in one mtime tick
                 # order by the directory listing otherwise, and which slot a prune
-                # keeps is part of what a replay observes.
-                slots.append((st.st_mtime_ns, name, Path(entry.path)))
-    # Under the cap there is nothing to drop: sorting to prove it paid a
-    # full sort of the held set on every write for a verdict the length
-    # already carries.
-    if len(slots) <= _CACHE_MAX_SLOTS:
-        return
-    slots.sort(key=lambda item: (item[0], item[1]), reverse=True)
-    for _mtime, _name, stale in slots[_CACHE_MAX_SLOTS:]:
-        _unlink_quiet(stale, "stale slot")
+                # keeps is part of what a replay observes.  The heap order is
+                # (mtime_ns, name), strongest last, so its root is the weakest
+                # kept slot; a candidate must beat it to displace it.
+                candidate = (st.st_mtime_ns, name, entry.path)
+                if len(kept) < _CACHE_MAX_SLOTS:
+                    heapq.heappush(kept, candidate)
+                elif candidate[:2] > kept[0][:2]:
+                    evicted = heapq.heapreplace(kept, candidate)
+                    _unlink_quiet(Path(evicted[2]), "stale slot")
+                else:
+                    _unlink_quiet(Path(entry.path), "stale slot")
 
 
 def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:

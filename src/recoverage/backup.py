@@ -627,8 +627,12 @@ def _atomic_write(path: Path, data: bytes) -> None:
             if os.name != "nt":
                 raise
             try:
-                with path.open("xb") as dst:
-                    dst.write(tmp.read_bytes())
+                with path.open("xb") as dst, tmp.open("rb") as src_fh:
+                    # Streamed, not ``tmp.read_bytes()`` wholesale: the
+                    # archive is already held whole as ``data``, so a
+                    # second whole-file copy in memory doubled the peak
+                    # for the bytes the temp file already holds on disk.
+                    shutil.copyfileobj(src_fh, dst)
                     dst.flush()
                     os.fsync(dst.fileno())
             except FileExistsError as exists_exc:
@@ -922,6 +926,33 @@ def _prune_old_archives(archive_dir: Path) -> None:
             )
 
 
+def _same_bytes(path: Path, blob: bytes) -> bool:
+    """Whether *path* already holds exactly *blob*, compared chunk-wise.
+
+    A convergent repeat at an explicit path only asks whether the
+    existing archive is the one this attempt would have written, so
+    loading the whole existing archive beside ``blob`` (itself the
+    whole archive) doubled the peak for a yes/no answer.  Chunked
+    comparison keeps one chunk live; a size mismatch short-circuits
+    before any read.
+    """
+    try:
+        if path.stat().st_size != len(blob):
+            return False
+    except OSError:
+        return False
+    with path.open("rb") as fh:
+        offset = 0
+        while True:
+            chunk = fh.read(1 << 20)
+            if not chunk:
+                break
+            if chunk != blob[offset : offset + len(chunk)]:
+                return False
+            offset += len(chunk)
+    return offset == len(blob)
+
+
 def write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     """Copy every coverage document in *db_dir* into one verified archive.
 
@@ -999,7 +1030,7 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
         # A repeat at an explicit path holds identical bytes: its retry
         # converged, so verify the existing archive instead of refusing.
         try:
-            identical = destination.is_file() and destination.read_bytes() == blob
+            identical = destination.is_file() and _same_bytes(destination, blob)
         except OSError as exc:
             raise BackupError(
                 f"cannot read existing backup {destination} to check a repeat: {exc}"

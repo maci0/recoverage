@@ -105,7 +105,7 @@ def normalize_archive(path: Path, epoch: int) -> None:
     raw_tar = gzip.decompress(path.read_bytes())
     members: list[tuple[tarfile.TarInfo, bytes | None]] = []
     with tarfile.open(fileobj=io.BytesIO(raw_tar), mode="r:") as tar_in:
-        for member in tar_in.getmembers():
+        for member in tar_in:
             handle = tar_in.extractfile(member) if member.isreg() else None
             payload = handle.read() if handle is not None else None
             members.append((member, payload))
