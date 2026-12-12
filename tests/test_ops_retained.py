@@ -897,6 +897,50 @@ def test_dispatch_json_spells_a_decimal_threshold_exactly() -> None:
     assert status == 400 and body["code"] == "invalid-request"
 
 
+def test_gate_reply_echoes_the_deciding_threshold_exactly(tmp_path: Path) -> None:
+    """The reply's ``min_coverage`` is the threshold the verdict used.
+
+    Spelling it through ``float`` collapsed ``57.500000000000000001`` to
+    ``57.5`` in the echo, so a reader recomputing the verdict from the
+    echoed number reached the opposite verdict.  The wire body carries
+    the exact digits on both sides: request in, reply out.
+    """
+    root = tmp_path / "project"
+    _project(root)
+    wire = (
+        b'{"project_dir": '
+        + json.dumps(str(root)).encode("utf-8")
+        + b', "sha256": "'
+        + SHA256.encode("ascii")
+        + b'", "min_coverage": 57.500000000000000001}'
+    )
+    status, body = ops.dispatch(ops.WorkerConfig(), "recoverage.coverage_gate", wire)
+    assert status == 200, body
+    assert b'"min_coverage": 57.500000000000000001' in body, body
+    parsed = json.loads(body)
+    assert parsed["min_coverage"] == 57.5  # a float reader still gets a number
+    assert parsed["passed"] is False
+
+
+def test_cli_check_document_echoes_the_deciding_threshold_exactly() -> None:
+    """``check --json`` spells its deciding threshold with its own digits.
+
+    The gate compares the exact ``Decimal``; echoing it through
+    ``float`` in the JSON document collapsed it to a different number,
+    so the document a reader recomputed from disagreed with the
+    verdict line beside it.
+    """
+    from decimal import Decimal
+
+    from recoverage.cli import _dumps
+
+    spelled = _dumps(
+        {"passed": False, "min_coverage": Decimal("57.500000000000000001"), "results": []}
+    )
+    assert "57.500000000000000001" in spelled, spelled
+    assert json.loads(spelled)["min_coverage"] == 57.5
+
+
 def test_a_binary_swapped_after_resolution_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

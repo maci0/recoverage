@@ -1006,8 +1006,12 @@ def coverage_gate(
     target = request.rebrew_target or _resolve_target(root, request.sha256)
     stats = _target_stats(root, target, trusted, request.sha256)
     # A wire ``Decimal`` threshold reaches ``gate`` unchanged and is
-    # compared exactly there; the reply spells the deciding value
-    # through ``float`` below, since JSON has no Decimal.
+    # compared exactly there; the reply keeps the deciding value exact
+    # (``dispatch`` spells a ``Decimal`` with its own digits, as
+    # ``_request_wire_bytes`` does for a request) rather than through
+    # ``float``, which collapsed ``57.500000000000000001`` to ``57.5`` in
+    # the echo -- a reader recomputing the verdict from the echoed
+    # threshold then reached the opposite verdict from the one decided.
     outcome = reporting.gate(
         [(target, stats)],
         min_coverage=request.min_coverage,
@@ -1016,7 +1020,6 @@ def coverage_gate(
         zero_is_untracked=metric != "verified",
     )
     reply = outcome.document()
-    reply["min_coverage"] = float(reply["min_coverage"])
     reply["metric"] = metric
     if trusted is not None:
         for result in reply["results"]:
@@ -1349,7 +1352,18 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
     to it.
     """
     try:
-        reply = json.dumps(_answer(config, name, body), allow_nan=False).encode("utf-8")
+        answer = _answer(config, name, body)
+        try:
+            reply = json.dumps(answer, allow_nan=False).encode("utf-8")
+        except TypeError:
+            # A reply carrying an exact ``Decimal`` (the gate's deciding
+            # threshold) -- ``json.dumps`` refuses it, and spelling it
+            # through ``float`` here would echo a different threshold
+            # than the one decided.  ``_encode_wire_value`` writes its
+            # exact digits as a JSON number, the mirror of the request
+            # spelling; a non-finite float leaf still raises
+            # ``ValueError`` there and is refused below as before.
+            reply = _encode_wire_value(answer).encode("ascii")
     except OpsError as exc:
         from recoverage.documents import relative_text
 

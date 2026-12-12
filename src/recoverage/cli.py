@@ -256,12 +256,26 @@ def _archive_json(info: Any, *, left_out: bool = False) -> str:
 
 
 def _dumps(payload: Any) -> str:
-    """One JSON document. A list becomes the items envelope. Compact off a TTY."""
+    """One JSON document. A list becomes the items envelope. Compact off a TTY.
+
+    A payload carrying an exact ``Decimal`` (the ``check`` gate document's
+    deciding threshold) spells it through ``ops._encode_wire_value`` with
+    its own digits rather than ``float``: ``float`` collapsed
+    ``57.500000000000000001`` to ``57.5`` in the echo, so a reader
+    recomputing the verdict from the echoed threshold reached the
+    opposite verdict from the one decided. The fallback runs only when
+    the C encoder refuses the ``Decimal``; every other payload keeps
+    ``json.dumps`` byte for byte, and a ``Decimal``-sourced document is
+    still one JSON number a reader parses the same way.
+    """
     if isinstance(payload, list):
         payload = {"items": payload, "total": len(payload)}
-    if sys.stdout.isatty():
-        return json.dumps(payload, indent=2)
-    return json.dumps(payload, separators=(",", ":"))
+    try:
+        if sys.stdout.isatty():
+            return json.dumps(payload, indent=2)
+        return json.dumps(payload, separators=(",", ":"))
+    except TypeError:
+        return ops._encode_wire_value(payload)
 
 
 def _install_click_error_hook() -> None:
@@ -2845,11 +2859,11 @@ def check(
             )
 
     if json_output:
-        # The document echoes the deciding threshold; an exact Decimal
-        # spells through float here, the one JSON number a reader gets,
-        # while the verdict above was compared without the rounding.
+        # The document echoes the deciding threshold exact: ``_dumps``
+        # spells the Decimal with its own digits, so the one JSON number
+        # a reader gets is the value the verdict was compared against,
+        # not the nearest double.
         document = outcome.document()
-        document["min_coverage"] = float(document["min_coverage"])
         # A target without the requested section is skipped above on
         # stderr; the JSON document is the machine channel, so the skip
         # belongs in it too -- otherwise a pass with one target never
