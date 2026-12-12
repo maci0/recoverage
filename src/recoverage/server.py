@@ -4012,12 +4012,12 @@ def lookup_global(snap: CoverageSnapshot, value: str) -> Global | None:
 #: field-derived hash cannot be computed; holding the object is the only sound
 #: alternative, which is what makes the bound a memory bound as well as a
 #: cache bound.
-# RLock, not Lock: the same-kind re-entry in _snapshot_index builds inline
-# while this lock is held, and that build may itself read another kind's
-# index (status_rows builds over function_rows). A plain Lock self-deadlocks
-# there; re-entrancy only widens same-thread acquisition, so the
-# cross-thread single-flight below is unchanged.
-_SNAPSHOT_INDEX_LOCK = threading.RLock()
+# A plain Lock: _snapshot_index decides under it and builds outside it,
+# including the same-kind re-entry below (whose inline build must not run
+# under it: that build may read another kind's index, park on that kind's
+# builder event, and the other builder then cannot take this lock to
+# publish -- a cross-thread deadlock the RLock widened into visibility).
+_SNAPSHOT_INDEX_LOCK = threading.Lock()
 #: The derived value of any kind, so one bounded store holds the by-VA
 #: mappings and the name indices alike; :func:`_snapshot_index` casts it back
 #: to the type its builder produced.
@@ -4092,6 +4092,8 @@ def _snapshot_index[IndexT](
     # so the second acquisition bought no isolation.
     ident = threading.get_ident()
     while True:
+        inline = False
+        event = threading.Event()
         with _SNAPSHOT_INDEX_LOCK:
             hit = _SNAPSHOT_INDEX.get(key)
             if hit is not None:
@@ -4105,13 +4107,17 @@ def _snapshot_index[IndexT](
             elif claim[0] == ident:
                 # This thread is already building this key above us on the
                 # stack: waiting would park the builder on its own event.
-                # Build inline; the outer publish keeps the first result
-                # (its ``hit is None`` check), so the nested value is only
-                # handed to this inner caller.
-                return build()
+                # Build inline, but only after the lock is released below:
+                # running the build under the lock parked this thread on
+                # another kind's builder event while holding the lock that
+                # builder needs to publish, deadlocking both threads.
+                inline = True
+                owner = False
             else:
                 event = claim[1]
                 owner = False
+        if inline:
+            return build()
         if not owner:
             # Bounded on the clock seam, like api's /data follower: a builder
             # killed between claiming and publishing never sets the event and
