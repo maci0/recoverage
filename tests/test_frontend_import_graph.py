@@ -253,7 +253,12 @@ def _specifiers_in_code(source: str) -> list[str]:
                 depth -= 1
                 i += 1
                 continue
-            match = _IMPORT.match(source, i)
+            # Every alternative of ``_IMPORT`` opens with ``import`` or
+            # ``export``, so an anchored match can only start at ``i``/``e``:
+            # trying it at every character paid a regex call per byte of
+            # source (measured ~0.1 s of the ~0.22 s scan over this tree)
+            # for a necessary-condition check the first character makes.
+            match = _IMPORT.match(source, i) if ch in "ie" else None
             if match is not None:
                 found.append(match.group(1) if match.group(1) is not None else match.group(2))
                 i = match.end()
