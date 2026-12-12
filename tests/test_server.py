@@ -6671,7 +6671,11 @@ class TestSpaLocaleFormatting:
         strip = _web("components/StatsStrip.tsx")
         assert "percentLabel(summary.coveragePercent)" in strip
         assert "percentLabel(sectionPct)" in strip
-        assert "count(summary.totalFunctions)" in strip
+        # The served total reaches `count` only through the `blockCount`
+        # guard read (a fractional/negative/past-2^53 figure decides
+        # nothing and omits the clause), never raw off the summary.
+        assert "const totalFunctions = blockCount(summary.totalFunctions);" in strip
+        assert "count(totalFunctions)" in strip
 
     def test_the_stats_failure_line_carries_its_retry(self) -> None:
         """A failed /stats read names the reason on the strip and stays
@@ -7305,7 +7309,14 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         )
         strip = _web("components/StatsStrip.tsx")
         assert "plural(blocks," in strip, "the section block count is unrouted"
-        assert "plural(summary.matchedFunctions," in strip, "the matched-function count is unrouted"
+        # The matched count reaches `plural` through the same `blockCount`
+        # guard as its sibling total: raw off the summary, a fractional,
+        # negative or past-2^53 served figure would print beside whole
+        # sibling counts the guard already refused.
+        assert "const matchedFunctions = blockCount(summary.matchedFunctions);" in strip, (
+            "the matched-function count is unguarded"
+        )
+        assert "plural(matchedFunctions," in strip, "the matched-function count is unrouted"
 
     def test_the_data_inspector_reads_its_floats_through_the_helper(self) -> None:
         """`toPrecision` is the one number formatter left in the tree with no
@@ -8006,14 +8017,22 @@ class TestSpaJumpAndSearch:
 
     def test_enter_outside_the_section_lands_on_the_lowest_matched_address(self) -> None:
         app = _web("App.tsx")
-        assert "[...matchedNames].toSorted((left, right) => {" in app
-        # A three-way comparison, not a subtraction: ``Infinity - Infinity``
-        # and a NaN VA poison a subtraction comparator (the sort reads it
-        # as "equal"), so a name with no address sorts after every
-        # addressed one instead.
-        assert "const a = vaOf(left);" in app
-        assert "const b = vaOf(right);" in app
-        assert "a === null ? 1 : -1" in app
+        rows = _web("components/SearchResults.tsx")
+        # The dropdown rows sort in `searchResultRows` (SearchResults.tsx),
+        # not inline in App: a three-way comparison, not a subtraction --
+        # ``Infinity - Infinity`` and a NaN VA poison a subtraction
+        # comparator (the sort reads it as "equal"), so a name with no
+        # finite address is skipped there rather than sorting first.
+        assert "export function searchResultRows(" in rows
+        assert "left.va < right.va ? -1 : 1" in rows
+        assert "!Number.isFinite(va)" in rows
+        # Enter outside the section takes the lowest addressed match in
+        # one linear pass: ``vaOf`` nulls a non-finite VA, so the address
+        # with no finite spelling ranks after every addressed one, and
+        # the jump lands through the same `jumpToAddress` as the rows.
+        assert "const vaOf = (name: string): number | null => {" in app
+        assert "return Number.isFinite(va) ? va : null;" in app
+        assert "firstVa === null || va < firstVa" in app
         assert "jumpToAddress(toVa(entry.va))" in app
 
     def test_the_status_line_says_when_the_section_holds_none_of_the_matches(self) -> None:
@@ -9012,7 +9031,15 @@ class TestSpaReconnectNoticeOwnership:
         # so a reshaped hook fails here naming the test, not as a Bun
         # parse error from spliced source.
         assert "  }, [enabled]);" in hook, "useLiveReload effect dep array changed; update this pin"
-        effect = hook.split("  useEffect(() => {", 1)[1].split("  }, [enabled]);", 1)[0]
+        # Split on the EventSource effect specifically, not the first
+        # `useEffect`: the mount-tracking effect added ahead of it also
+        # opens with `useEffect(() => {` and ends `}, []);`, so splitting
+        # on the first opener spliced that effect plus the whole rest of
+        # the hook -- closers and all -- into the driver.
+        opener = "  useEffect(() => {\n    if (!enabled) {"
+        assert opener in hook, "useLiveReload EventSource effect opener changed; update this pin"
+        effect = hook.split(opener, 1)[1].split("  }, [enabled]);", 1)[0]
+        effect = "    if (!enabled) {" + effect
         driver = (
             """
 for (const replacement of [null, 'regeneration failed', 'regeneration in progress']) {
