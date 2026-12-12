@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Pin Rebrew 6.147.0 for the dashboard and CI.
+
 ## [11.2.0] - 2026-12-12
 
 ### Changed
