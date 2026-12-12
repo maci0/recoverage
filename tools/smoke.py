@@ -252,10 +252,7 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
             "/potato",
         }
         if set(probes) != expected:
-            print(
-                f"probe cases {sorted(probes)} != expected {sorted(expected)};"
-                " refusing the run"
-            )
+            print(f"probe cases {sorted(probes)} != expected {sorted(expected)}; refusing the run")
             return 1
         failed = 0
         probed = 0

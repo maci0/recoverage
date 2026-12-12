@@ -4340,9 +4340,7 @@ def _snapshot_index[IndexT](
             # claim belongs to a live builder and is left alone (the loop
             # re-reads it and follows that one instead).
             deadline = clock.monotonic() + _SNAPSHOT_INDEX_BUILD_WAIT_SECONDS
-            if not clock.wait_event(
-                event, deadline, _SNAPSHOT_INDEX_BUILD_WAIT_SLICE_SECONDS
-            ):
+            if not clock.wait_event(event, deadline, _SNAPSHOT_INDEX_BUILD_WAIT_SLICE_SECONDS):
                 with _SNAPSHOT_INDEX_LOCK:
                     current = _SNAPSHOT_INDEX_BUILDING.get(key)
                     if current is not None and current[1] is event:
@@ -5362,7 +5360,7 @@ def _auth_throttle_retry_after(peer: str, now: float) -> float:
         oldest = window[0]
         try:
             remaining = _AUTH_FAIL_WINDOW_SECONDS - (now - oldest)
-        except (OverflowError, TypeError, ValueError):
+        except OverflowError, TypeError, ValueError:
             return _AUTH_FAIL_WINDOW_SECONDS
         if not math.isfinite(remaining):
             return _AUTH_FAIL_WINDOW_SECONDS

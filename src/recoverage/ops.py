@@ -590,13 +590,13 @@ def _file_sha256(path: Path) -> str:
         with path.open("rb") as handle:
             try:
                 before = _stat_stamp(os.fstat(handle.fileno()))
-            except (AttributeError, OSError, TypeError, ValueError):
+            except AttributeError, OSError, TypeError, ValueError:
                 before = None
             for chunk in iter(lambda: handle.read(1 << 20), b""):
                 digest.update(chunk)
             try:
                 after = _stat_stamp(os.fstat(handle.fileno())) if before is not None else None
-            except (AttributeError, OSError, TypeError, ValueError):
+            except AttributeError, OSError, TypeError, ValueError:
                 after = None
             if before is not None and before == after:
                 # A same-size in-place rewrite inside one coarse timestamp

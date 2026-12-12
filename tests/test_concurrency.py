@@ -2679,7 +2679,6 @@ class TestDisassemblyRetryHerd:
         for thread in threads:
             thread.start()
 
-
         try:
             # All eight workers are inside their decode before anything
             # moves: the herd straddles the clear by construction, not

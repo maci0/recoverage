@@ -8175,7 +8175,9 @@ class TestSpaSearchIsACombobox:
         """`aria-activedescendant` may only name an element in the DOM, and the
         list is rebuilt from the new term's matches."""
         app = _web("App.tsx")
-        start = app.index("onChange={(event) => {\n                    coverage.ensureSearchIndex();")
+        start = app.index(
+            "onChange={(event) => {\n                    coverage.ensureSearchIndex();"
+        )
         block = app[start : app.index("}}", start) + 2]
         assert "setActiveResult(null);" in block
 
@@ -10132,7 +10134,7 @@ class TestSpaPaneFetchPriority:
         assert "requestIdleCallback" in hook
         app = _web("App.tsx")
         assert "coverage.ensureSearchIndex();" in app
-        assert 'the function index could not be loaded; type to retry.' in app
+        assert "the function index could not be loaded; type to retry." in app
         assert "coverage.searchIndexState" in app
 
 

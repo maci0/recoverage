@@ -258,9 +258,7 @@ def listen_family(host: str) -> socket.AddressFamily:
             # the memo rule below requires.  ``clock.wait_event`` reads the
             # deadline from the one time seam, so a patched clock ends the
             # wait without real seconds passing.
-            released = clock.wait_event(
-                event, clock.monotonic() + _LISTEN_FAMILY_TIMEOUT_SECONDS
-            )
+            released = clock.wait_event(event, clock.monotonic() + _LISTEN_FAMILY_TIMEOUT_SECONDS)
             if not released:
                 # The owner's wait expired on an Event nobody set: the owner
                 # wedged between registering the claim and setting it.

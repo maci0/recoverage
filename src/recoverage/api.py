@@ -1293,12 +1293,12 @@ def _db_watcher_wait(stop: threading.Event) -> bool:
                 continue
             try:
                 deadline = float(clock.monotonic()) + _SSE_POLL_INTERVAL_SECONDS
-            except (OverflowError, TypeError, ValueError):
+            except OverflowError, TypeError, ValueError:
                 deadline = float("nan")
             while not stop.is_set():
                 try:
                     remaining = deadline - float(clock.monotonic())
-                except (OverflowError, TypeError, ValueError):
+                except OverflowError, TypeError, ValueError:
                     remaining = float("nan")
                 if _metrics._finite_duration(remaining) is None:
                     if _SSE_CLIENTS:
@@ -1597,12 +1597,12 @@ class _SSEStream:
         """
         try:
             deadline = float(clock.monotonic()) + _SSE_QUEUE_POLL_SECONDS
-        except (OverflowError, TypeError, ValueError):
+        except OverflowError, TypeError, ValueError:
             return None
         while not self._stop.is_set():
             try:
                 remaining = deadline - float(clock.monotonic())
-            except (OverflowError, TypeError, ValueError):
+            except OverflowError, TypeError, ValueError:
                 return None
             if _metrics._finite_duration(remaining) is None or remaining <= 0:
                 return None
