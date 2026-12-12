@@ -268,6 +268,15 @@ def wait_for(predicate: Callable[[], bool], timeout: float = 30.0) -> bool:
         deadline = float("nan")
     if not math.isfinite(deadline) or not math.isfinite(now):
         deadline = now
+    elif math.isfinite(span) and span > clock._MAX_SPAN_SECONDS:
+        # A finite span past ``clock``'s reachable-span cap is the same
+        # no-deadline shape one representable step later: at
+        # ``timeout=1e308`` the loop below polls ``0.3`` s at a time toward
+        # a deadline no clock reaches (millions of probes at a simulated
+        # 1e6 s and counting), where ``+inf`` already folds onto the
+        # one-probe arm above.  Only the finite spelling is folded; a
+        # genuine ``+inf`` timeout keeps the non-finite fold's reading.
+        deadline = now
     while True:
         # Evaluate once even at a zero, negative or NaN deadline: the loop
         # condition alone reads false for each (``now < now``, ``now < nan``),

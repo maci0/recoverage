@@ -261,3 +261,30 @@ class TestSmokeHealthVerdict:
         """A zero-timeout wait still asks the predicate once."""
         assert wait_for(lambda: True, timeout=0.0) is True
         assert wait_for(lambda: False, timeout=0.0) is False
+
+    def test_wait_for_folds_a_span_past_the_reachable_cap(self, monkeypatch: Any) -> None:
+        """A ``1e308`` s timeout asks once instead of polling toward no end.
+
+        The non-finite fold above already gives ``+inf`` the one-probe
+        arm; a finite span past ``clock._MAX_SPAN_SECONDS`` polled
+        ``0.3`` s at a time toward a deadline no clock reaches (on a
+        patched clock advancing per sleep, millions of probes at a
+        simulated 1e6 s and counting, the predicate never held and the
+        wait never returned).  One span, two answers, only one
+        reachable: the fold reads the finite spelling the same way.
+        Reaching the assertion is the verdict -- the unpatched form
+        never returns here on any clock.
+        """
+        import recoverage.clock as clock_module
+
+        sleeps: list[float] = []
+        monkeypatch.setattr(clock_module, "sleep", sleeps.append)
+        probes = [0]
+
+        def never() -> bool:
+            probes[0] += 1
+            return False
+
+        assert wait_for(never, timeout=1e308) is False
+        assert probes[0] == 1, probes
+        assert sleeps == [], sleeps

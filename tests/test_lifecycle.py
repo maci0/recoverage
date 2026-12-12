@@ -426,6 +426,36 @@ class TestWaitEventFiniteBounds:
         assert clock.wait_event(event, 10**400, quantum=10**400) is True
         assert clock.wait_event(event, Decimal("NaN"), quantum=Decimal("NaN")) is True
 
+    @pytest.mark.parametrize("quantum", [0.05, float("nan")])
+    def test_a_deadline_past_the_reachable_span_is_already_expired(
+        self, quantum: float, monkeypatch: Any
+    ) -> None:
+        """A finite deadline ``1e308`` s away is no deadline a clock reaches.
+
+        The sliced and bounded arms parked toward it a day (or a
+        quantum) at a time for ~1e303 slices, so an unset event never
+        answered expired and a follower behind a dead leader's claim
+        parked forever -- where the same wait spelled ``inf`` parks on
+        the event's own wake and a saturated sum collapses to expired.
+        A span past ``_MAX_SPAN_SECONDS`` reads expired on every arm,
+        answering the event's own state like a NaN deadline.  The
+        patched clock is frozen at 0, so reaching the assertion is the
+        verdict: an unpatched span keeps slicing real parks past the
+        test's life (the previous form hung here).  A genuine ``+inf``
+        deadline is untouched: it still wakes on a set event, which the
+        expired answer also gives, so the unset arm is what pins the
+        fold -- an ``inf`` wait on an unset event parks and this test's
+        return would never arrive.
+        """
+        import threading
+
+        monkeypatch.setattr(clock, "monotonic", lambda: 0.0)
+        big = 1.7976931348623157e308
+        assert clock.wait_event(threading.Event(), big, quantum=quantum) is False  # type: ignore[arg-type]
+        preset = threading.Event()
+        preset.set()
+        assert clock.wait_event(preset, big, quantum=quantum) is True  # type: ignore[arg-type]
+
     def test_a_fraction_deadline_expires_instead_of_parking_past_it(self) -> None:
         """A Fraction/Decimal deadline takes the float slice like a float does.
 
@@ -485,6 +515,19 @@ class TestSleepAndTimerFiniteBounds:
         assert clock.sleep(10**400) is None  # type: ignore[arg-type]
         assert clock.sleep(Decimal("NaN")) is None  # type: ignore[arg-type]
 
+    @pytest.mark.parametrize("seconds", [1e308, 1.7976931348623157e308])
+    def test_sleep_refuses_a_park_past_the_reachable_span(self, seconds: float) -> None:
+        """A finite park the day-slice loop can never arrive at reads expired.
+
+        At ``1e308`` seconds the sliced arm parks a day at a time for
+        ~1e303 slices and never returns, where ``inf`` parks for no
+        time -- one span, two answers, and only the reachable one had
+        a deadline a clock could name.  Reaching the assertion is the
+        verdict, as for the other refused parks: a parked sleep is
+        still inside the call.
+        """
+        assert clock.sleep(seconds) is None
+
     def test_sleep_parks_for_a_finite_interval(self, monkeypatch: Any) -> None:
         """A finite interval reaches ``time.sleep`` once, at that length.
 
@@ -519,6 +562,24 @@ class TestSleepAndTimerFiniteBounds:
         in the timer thread; non-numeric ones died the same way through
         ``float(interval)`` — the same lost callback, through the arm
         the non-finite fix missed.
+        """
+        fired: list[str] = []
+        timer = clock.Timer(interval, lambda: fired.append("fired"))
+        timer.start()
+        timer.join(5)
+        assert not timer.is_alive(), "timer did not finish after its wait"
+        assert fired == ["fired"]
+
+    @pytest.mark.parametrize("interval", [1e308, 1.7976931348623157e308])
+    def test_a_huge_finite_interval_fires_at_once(self, interval: float) -> None:
+        """A finite interval past the reachable span fires at once.
+
+        At ``1e308`` seconds the real-sleep arm parked the timer thread
+        in day slices forever and the callback never fired -- a parked
+        thread nobody can join, where ``inf`` fired at once.  One span,
+        two answers, only one reachable: the norm reads every span the
+        park cannot slice to as the expired answer the non-finite arm
+        already gives, so the timer finishes and the callback runs.
         """
         fired: list[str] = []
         timer = clock.Timer(interval, lambda: fired.append("fired"))

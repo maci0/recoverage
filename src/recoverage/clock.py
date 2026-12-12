@@ -58,6 +58,19 @@ _LOG = logging.getLogger("recoverage")
 #: merely huge finite park a park instead of a crash.
 _MAX_PARK_SECONDS = 86_400.0
 
+#: The largest finite span any park here will slice toward.  A finite
+#: remaining past this names no deadline a clock can reach in a human
+#: horizon: at ``1e308`` seconds the day-slice loop needs ~1e303 slices to
+#: arrive, and a patched clock stepping by its quantum is absorbed below
+#: float resolution long before that, so the wait never ends and the
+#: callback never fires -- a parked thread nobody can join, where the
+#: ``inf`` spelling of the same span collapses to an immediate fire.  One
+#: year is already far past every wait this package schedules (the longest
+#: is a multi-minute regen follower); a span past a year of slices is no
+#: wait any caller here can observe ending, so it reads expired on every
+#: arm -- the same collapse a saturated ``inf`` deadline already gets.
+_MAX_SPAN_SECONDS = 365 * 86_400.0
+
 
 def monotonic() -> float:
     """Seconds from an arbitrary fixed point; never moves backwards."""
@@ -103,12 +116,17 @@ def sleep(seconds: float) -> None:
     re-reading the remaining time from this module's own clock between
     slices, so a patched :func:`monotonic` still ends the park at the
     simulated deadline.  Every ordinary value is still one ``time.sleep``.
+    A finite value past :data:`_MAX_SPAN_SECONDS` IS that refusal: at
+    ``1e308`` seconds the day-slice loop needs ~1e303 slices to arrive, so
+    the park never ends and the callback it feeds never fires, where the
+    ``inf`` spelling of the same span parks for no time -- one span, two
+    answers, and only the reachable one had a deadline a clock could name.
     """
     try:
         park = float(seconds)
     except TypeError, ValueError, ArithmeticError:
         return
-    if not park > 0.0 or not math.isfinite(park):
+    if not park > 0.0 or not math.isfinite(park) or park > _MAX_SPAN_SECONDS:
         return
     if park <= _MAX_PARK_SECONDS:
         time.sleep(park)
@@ -130,7 +148,13 @@ def sleep(seconds: float) -> None:
             return
         while True:
             remaining = deadline - float(monotonic())
-            if not remaining > 0:
+            # ``not remaining > 0`` already reads a NaN remaining as
+            # expired; a remaining past the span cap (a patched clock
+            # stepping backwards to ``-DBL_MAX`` against a finite
+            # deadline, or saturating to ``inf``) is the same unreachable
+            # wait the park gate above refuses, so it ends the sleep
+            # instead of slicing a day at a time toward no reachable end.
+            if not remaining > 0 or remaining > _MAX_SPAN_SECONDS:
                 return
             time.sleep(min(remaining, _MAX_PARK_SECONDS))
     except OverflowError, TypeError, ValueError, ArithmeticError:
@@ -240,6 +264,20 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
         remaining = _MAX_PARK_SECONDS
     if not remaining > 0:
         return event.is_set()
+    # A finite remaining past the span cap is no deadline any clock here
+    # reaches (see ``_MAX_SPAN_SECONDS``): a ``DBL_MAX`` deadline from a
+    # clock at 0 slices a day (or a quantum) at a time for ~1e303 slices
+    # and answers expired never, where the same wait spelled ``inf``
+    # parks on the event's own wake and a saturated sum collapses to
+    # expired.  The cap already applied to the saturated-``inf`` gap
+    # above is the same reading, one representable step later: both are
+    # spans no caller can observe ending, so both answer expired here.
+    # A genuine ``+inf`` deadline is untouched: its remaining is ``inf``
+    # with a non-finite deadline, which the cap above leaves alone and
+    # this check must not fold -- ``have_deadline`` below still routes
+    # it to the event's own wake.
+    if math.isfinite(deadline_f) and remaining > _MAX_SPAN_SECONDS:
+        return event.is_set()
     # Hoisted verbatim from the float already converted above: converting
     # again re-ran ``float(deadline)`` (and its failure arms) on every
     # wait, once before the park loop even starts.
@@ -277,7 +315,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
                 if not math.isfinite(reread):
                     return event.is_set()
                 remaining = deadline_f - reread
-                if not remaining > 0:
+                if not remaining > 0 or remaining > _MAX_SPAN_SECONDS:
                     return event.is_set()
                 continue
             if event.wait(timeout=remaining):
@@ -328,7 +366,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
             if not math.isfinite(reread):
                 return event.is_set()
             remaining = deadline_f - reread
-            if not remaining > 0:
+            if not remaining > 0 or remaining > _MAX_SPAN_SECONDS:
                 return event.is_set()
     # The first slice reuses the entry ``remaining`` read above instead of
     # re-reading the clock at the loop top: that read only re-derived a
@@ -353,7 +391,7 @@ def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -
             if not math.isfinite(reread):
                 return event.is_set()
             remaining = deadline_f - reread
-            if not remaining > 0:
+            if not remaining > 0 or remaining > _MAX_SPAN_SECONDS:
                 return event.is_set()
         # The slice is capped like the park above: a finite quantum (or
         # remaining) past the platform range raises out of Event.wait
@@ -431,11 +469,15 @@ class Timer(threading.Thread):
         # ``TypeError``/``ValueError``) reads the same way: an uncaught
         # conversion error killed this thread with the callback lost,
         # which no caller of a deferred open can observe or recover.
+        # A finite interval past ``_MAX_SPAN_SECONDS`` reads the same
+        # way: at ``1e308`` seconds the day-slice park below never
+        # arrives and the callback never fires, where ``inf`` fired at
+        # once -- one span, two answers, only one of them reachable.
         try:
             interval = float(self._interval)
         except OverflowError, TypeError, ValueError:
             interval = 0.0
-        if not math.isfinite(interval) or interval < 0:
+        if not math.isfinite(interval) or interval < 0 or interval > _MAX_SPAN_SECONDS:
             interval = 0.0
         # A patched ``monotonic`` past the float range raised ``OverflowError``
         # out of this addition (``10**400 + 1.0``) and killed the thread with
@@ -492,7 +534,13 @@ class Timer(threading.Thread):
                 remaining = deadline - float(monotonic())
             except OverflowError, TypeError, ValueError, ArithmeticError:
                 remaining = float("nan")
-            if not remaining > 0:
+            # ``not remaining > 0`` reads a NaN remaining as expired; a
+            # remaining past the span cap (a patched clock stepping back
+            # to ``-DBL_MAX`` against a finite deadline, or saturating to
+            # ``inf``) is the same unreachable wait the interval norm
+            # above refuses, so the timer fires rather than slicing a
+            # day at a time toward no reachable end.
+            if not remaining > 0 or remaining > _MAX_SPAN_SECONDS:
                 break
             if sleep_is_real:
                 if wait_event(self._cancelled, deadline, quantum=0.0):
