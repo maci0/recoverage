@@ -3984,6 +3984,7 @@ def test_a_broken_clock_decides_the_sse_waits_instead_of_hanging() -> None:
             _clock.monotonic = orig
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows refuses to replace a DLL a reader holds open")
 def test_a_straddling_dll_load_cannot_regress_the_memo(tmp_path) -> None:
     """A load whose read straddled a rebuild-by-rename files nothing.
 

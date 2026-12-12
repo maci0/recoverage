@@ -1811,6 +1811,7 @@ class TestReproducibleBuild:
             "empty successful git log readout would stamp silently"
         )
 
+    @pytest.mark.skipif(os.name == "nt", reason="Windows has no POSIX mode bits to pin")
     def test_the_normalized_sdist_lands_at_the_wheel_mode(self) -> None:
         """mkstemp creates 0600, and the rename published it: the wheel
         beside the sdist landed 0644 under the recipe's pinned umask while

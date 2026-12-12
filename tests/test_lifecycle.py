@@ -931,7 +931,7 @@ class TestOpenAndReap:
         # the Windows creation flags are never evaluated off Windows;
         # record the group kill instead of the proc.kill() the nt branch
         # would call on a real child.
-        monkeypatch.setattr(cli.os, "killpg", lambda pid, sig: killed.append(True))
+        monkeypatch.setattr(cli.os, "killpg", lambda pid, sig: killed.append(True), raising=False)
 
         assert _open_and_reap("http://127.0.0.1:8001", ["opener", "http://127.0.0.1:8001"]) is True
         assert waits == [0.3, 0.3], f"waits saw {waits}, not the opener bound twice"

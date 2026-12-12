@@ -234,6 +234,7 @@ def test_windows_refuses_retained_snapshots_and_names_the_platform(tmp_path, mon
     assert "Windows" in body["detail"]
 
 
+@retained_unsupported_on_windows
 def test_external_inventory_is_refused(tmp_path):
     workspace = tmp_path / "workspace"
     store = tmp_path / "store"
