@@ -3934,3 +3934,161 @@ def test_a_broken_clock_decides_the_sse_waits_instead_of_hanging() -> None:
                 _api._SSE_CLIENTS.pop(client_q, None)
         finally:
             _clock.monotonic = orig
+
+
+def test_a_straddling_dll_load_cannot_regress_the_memo(tmp_path) -> None:
+    """A load whose read straddled a rebuild-by-rename files nothing.
+
+    The stale loader resolves against the old inode, the fresher one
+    files the new bytes, and the stale install must not overwrite them:
+    installed over the winner it regresses every later reader, and
+    stamp-less (a stat blip on the stale thread) it could never be
+    invalidated again.  Both arms converge on the next replace.
+    """
+    import threading as _threading
+
+    from recoverage import server as srv
+
+    key = "__straddle_race_target__"
+    path = tmp_path / "game.dll"
+    real_find = srv._find_dll_path
+    real_stamp = srv._binary_stamp_at
+    real_open = Path.open
+    entered, release = _threading.Event(), _threading.Event()
+    gate = {"used": False}
+
+    class GatedReader:
+        def __init__(self, fh) -> None:
+            self._fh = fh
+            self._done = False
+
+        def read(self, n=-1):
+            if not self._done:
+                self._done = True
+                entered.set()
+                assert release.wait(timeout=10)
+            return self._fh.read(n)
+
+        def __enter__(self) -> GatedReader:
+            return self
+
+        def __exit__(self, *args) -> bool | None:
+            return self._fh.__exit__(*args)
+
+    def gated_open(self, *args, **kwargs):
+        fh = real_open(self, *args, **kwargs)
+        if self == path and not gate["used"] and _threading.current_thread().name == "stale-loader":
+            gate["used"] = True
+            return GatedReader(fh)
+        return fh
+
+    def drop_stamp_once(p):
+        stamp = real_stamp(p)
+        if _threading.current_thread().name == "stale-loader":
+            return None  # the transient-stat-failure arm of _binary_stamp_at
+        return stamp
+
+    outcome: dict[str, bytes | None] = {}
+
+    def stale_load() -> None:
+        outcome["stale"] = srv.load_dll(key)
+
+    def run() -> bytes:
+        srv.clear_target_cache()
+        path.write_bytes(b"MZ-old-bytes")
+        entered.clear()
+        release.clear()
+        gate["used"] = False
+        thread = _threading.Thread(target=stale_load, name="stale-loader", daemon=True)
+        thread.start()
+        try:
+            assert entered.wait(timeout=10)
+            fresh = tmp_path / "game.dll.new"
+            fresh.write_bytes(b"MZ-new-bytes")
+            fresh.replace(path)
+            assert srv.load_dll(key) == b"MZ-new-bytes"
+            release.set()
+            thread.join(timeout=10)
+            assert not thread.is_alive()
+            assert outcome["stale"] == b"MZ-old-bytes"  # handed back uncached
+        finally:
+            release.set()
+            thread.join(timeout=5)
+        third = tmp_path / "game.dll.new2"
+        third.write_bytes(b"MZ-third-bytes")
+        third.replace(path)
+        return srv.load_dll(key) or b""
+
+    srv._find_dll_path = lambda target: path  # type: ignore[assignment]
+    try:
+        for stamp_arm in (real_stamp, drop_stamp_once):
+            srv._binary_stamp_at = stamp_arm  # type: ignore[assignment]
+            Path.open = gated_open  # type: ignore[assignment]
+            try:
+                assert run() == b"MZ-third-bytes", stamp_arm
+            finally:
+                Path.open = real_open  # type: ignore[assignment]
+    finally:
+        srv._binary_stamp_at = real_stamp  # type: ignore[assignment]
+        srv._find_dll_path = real_find  # type: ignore[assignment]
+        srv.clear_target_cache()
+
+
+def test_a_straddling_spelling_probe_cannot_refill_the_memo(tmp_path) -> None:
+    """A probe straddling the broadcast clear publishes nothing.
+
+    The memo key names no tree version, so without the generation guard
+    the stale probe's pre-rebuild answer lands in the emptied memo (or
+    over the fresher entry a post-rebuild probe filed) and the source
+    pane 404s a file that is on disk until the next rebuild.
+    """
+    import threading as _threading
+    import unicodedata as _ud
+
+    from recoverage import server as srv
+
+    directory = tmp_path / "src"
+    directory.mkdir()
+    composed = _ud.normalize("NFC", "naïve.c")
+    decomposed = _ud.normalize("NFD", composed)
+    real_exists = Path.exists
+    entered, release = _threading.Event(), _threading.Event()
+    gate = {"armed": True}
+
+    def gated_exists(self):
+        found = real_exists(self)
+        if (
+            gate["armed"]
+            and _threading.current_thread().name == "stale-probe"
+            and self.name == decomposed
+            and self.parent == directory
+        ):
+            gate["armed"] = False
+            entered.set()
+            assert release.wait(timeout=10)
+        return found
+
+    outcome: dict[str, str] = {}
+
+    def stale_probe() -> None:
+        outcome["stale"] = srv.match_filesystem_spelling(tmp_path, "src/" + composed)
+
+    srv.clear_target_cache()
+    Path.exists = gated_exists  # type: ignore[assignment]
+    thread = _threading.Thread(target=stale_probe, name="stale-probe", daemon=True)
+    try:
+        thread.start()
+        assert entered.wait(timeout=10)
+        (directory / decomposed).write_text("int x;", encoding="utf-8")
+        srv.clear_target_cache()
+        assert srv.match_filesystem_spelling(tmp_path, "src/" + composed) == ("src/" + decomposed)
+        release.set()
+        thread.join(timeout=10)
+        assert not thread.is_alive()
+        assert outcome["stale"] == "src/" + composed  # answered, uncached
+        assert srv.match_filesystem_spelling(tmp_path, "src/" + composed) == ("src/" + decomposed)
+    finally:
+        Path.exists = real_exists  # type: ignore[assignment]
+        release.set()
+        thread.join(timeout=5)
+        srv.clear_target_cache()

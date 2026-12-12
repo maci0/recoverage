@@ -649,9 +649,18 @@ def is_plain_relative(path: PurePath) -> bool:
 #: a file created or removed by the rebuild is then re-probed, and an
 #: entry can never answer for a tree the rebuild replaced.  Bounded
 #: oldest-first, because the key is a path an untrusted document supplies.
+#: The generation counter is what keeps that promise under concurrency:
+#: the key names no tree version (unlike the stamp-keyed ETag memo), so a
+#: probe that straddles the broadcast clear would otherwise publish its
+#: pre-rebuild answer into the emptied memo — or over the fresher entry a
+#: post-rebuild probe already filed — and answer for the replaced tree
+#: until the next broadcast.  A probe reads the generation beside its
+#: miss and publishes only while it stands; on a mismatch it returns its
+#: answer uncached, and the next caller re-probes.
 _EXISTING_SPELLINGS: dict[tuple[str, str], str] = {}
 _EXISTING_SPELLING_LOCK = threading.Lock()
 _EXISTING_SPELLING_MAX = 512
+_EXISTING_SPELLING_GEN = 0
 
 
 def _existing_spelling(directory: Path, name: str) -> str:
@@ -662,6 +671,7 @@ def _existing_spelling(directory: Path, name: str) -> str:
         if hit is not None:
             _touch(_EXISTING_SPELLINGS, key)
             return hit
+        generation = _EXISTING_SPELLING_GEN
     try:
         if (directory / name).exists():
             chosen = name
@@ -684,8 +694,9 @@ def _existing_spelling(directory: Path, name: str) -> str:
         )
         return name
     with _EXISTING_SPELLING_LOCK:
-        _evict_oldest(_EXISTING_SPELLINGS, _EXISTING_SPELLING_MAX)
-        _EXISTING_SPELLINGS[key] = chosen
+        if generation == _EXISTING_SPELLING_GEN:
+            _evict_oldest(_EXISTING_SPELLINGS, _EXISTING_SPELLING_MAX)
+            _EXISTING_SPELLINGS[key] = chosen
     return chosen
 
 
@@ -2202,6 +2213,33 @@ def _stamp_current(target: str, stamp: tuple[int, int, int, int] | None) -> bool
     return stamp is None or recorded is None or recorded == stamp
 
 
+def _dll_install_wins(
+    target: str, stamp: tuple[int, int, int, int] | None, current: tuple[int, int, int, int] | None
+) -> bool:
+    """Whether a load carrying *stamp* may replace *target*'s memo entry.
+
+    Caller holds DLL_LOCK; *current* is the file's stamp re-read under
+    the lock at install time.  A loader whose read straddled a
+    rebuild-by-rename resolved against the previous file version, and
+    installing over the entry the fresher loader just filed regresses
+    the memo to those older bytes (stamp-less, immortal stale bytes
+    after a stat blip) — the check-then-install every sibling memo
+    refuses with first-wins (``api._store_function_body``,
+    :func:`_snapshot_index`).  Stamp tuples order nothing, so the loser
+    is identified by currency instead: an install wins only when the
+    version it read is verifiably still the file's version
+    (``stamp == current``), which admits the sequential replacement —
+    one loader, file replaced between requests, its fresh stamp is
+    current — and refuses the straddling one, whose stamp the replace
+    has already superseded.  The loser hands its bytes back uncached
+    and the next load converges.  A cold install (no filed entry) wins
+    as before, stamp or not: there is nothing to regress.
+    """
+    if target not in DLL_DATA:
+        return True
+    return stamp is not None and stamp == current
+
+
 def binary_stamp(target: str) -> tuple[int, int, int, int] | None:
     """``(mtime_ns, size, ino)`` of *target*'s original binary, None without one.
 
@@ -2550,7 +2588,11 @@ def clear_target_cache() -> None:
     Called on a rebuild and on the rebuild broadcast. A failed config read is
     never memoized, so a caller that fixes the file recovers without this.
     """
-    global _TOML_CONFIG_CACHE, _TOML_CACHE_MTIME, _RESOLVED_TARGETS_CACHE, _DLL_CONFIG_MTIME
+    global _DLL_CONFIG_MTIME
+    global _EXISTING_SPELLING_GEN
+    global _TOML_CACHE_MTIME
+    global _TOML_CONFIG_CACHE
+    global _RESOLVED_TARGETS_CACHE
     # The config-read verdict is retried rather than memoized (see
     # _get_targets_config), so the next call reports the recovery itself; this
     # only closes a report whose next caller never arrives, so a long-broken
@@ -2564,6 +2606,7 @@ def clear_target_cache() -> None:
         _FUNCTION_STORE_CACHE.clear()
     with _EXISTING_SPELLING_LOCK:
         _EXISTING_SPELLINGS.clear()
+        _EXISTING_SPELLING_GEN += 1
     with DLL_LOCK:
         DLL_DATA.clear()
         _DLL_STAMPS.clear()
@@ -2845,6 +2888,7 @@ def _cache_dll_unavailable(
     target: str,
     config_fp: _DllSourceKey,
     stamp: tuple[int, int, int, int] | None,
+    dll_path: Path | None,
     warning: str,
     *args: object,
 ) -> bytes | None:
@@ -2872,6 +2916,12 @@ def _cache_dll_unavailable(
         if config_fp != _DLL_CONFIG_MTIME:
             return None
         if target in DLL_DATA and _stamp_current(target, stamp):
+            return DLL_DATA[target]
+        if target in DLL_DATA and not _dll_install_wins(target, stamp, _binary_stamp_at(dll_path)):
+            # A fresher loader filed this target while this verdict was
+            # being reached (its stamp differs from the recorded one);
+            # a refusal describing the previous file version must not
+            # overwrite those bytes with a cached None.
             return DLL_DATA[target]
         if not known:
             return None
@@ -2943,6 +2993,7 @@ def load_dll(target: str) -> bytes | None:
             target,
             config_fp,
             stamp,
+            dll_path,
             "No [targets.%s].binary configured; cannot load DLL for target %s",
             target,
             target,
@@ -2962,6 +3013,7 @@ def load_dll(target: str) -> bytes | None:
                 target,
                 config_fp,
                 stamp,
+                dll_path,
                 "DLL %s (%d MiB) exceeds %d MiB limit, skipping",
                 str(dll_path),
                 _ceil_mib(file_size),
@@ -2988,6 +3040,7 @@ def load_dll(target: str) -> bytes | None:
                 target,
                 config_fp,
                 stamp,
+                dll_path,
                 "DLL %s (%d MiB) exceeds %d MiB limit after read, skipping",
                 str(dll_path),
                 _ceil_mib(len(data)),
@@ -3016,6 +3069,14 @@ def load_dll(target: str) -> bytes | None:
         if config_fp != _DLL_CONFIG_MTIME:
             return data
         if not known:
+            return data
+        if not _dll_install_wins(target, stamp, _binary_stamp_at(dll_path)):
+            # A concurrent loader already filed this target from a
+            # different file version while this read was in flight;
+            # overwriting it would regress the memo to the bytes this
+            # load resolved against (stamp-less, immortal stale bytes
+            # after a stat blip).  Hand these back uncached instead,
+            # the same refusal as the config-edit arm above.
             return data
         while len(DLL_DATA) >= _DLL_DATA_MAX and target not in DLL_DATA:
             oldest = next(iter(DLL_DATA))
