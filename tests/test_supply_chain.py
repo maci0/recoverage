@@ -170,6 +170,33 @@ def _bun_lock_parsed() -> dict[str, Any]:
     return json.loads(text)
 
 
+def _project_toml() -> dict[str, Any]:
+    """`pyproject.toml` parsed, read once per gate that asserts over it.
+
+    ~1.3 ms of read+parse per call, paid by a dozen tests (the ty/ruff
+    config gates re-parse it per rule via `_ty`/`_ruff`); no test in the
+    run rewrites the file, and none mutates the returned dict."""
+    return _project_toml_parsed()
+
+
+@functools.lru_cache(maxsize=1)
+def _project_toml_parsed() -> dict[str, Any]:
+    return tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+
+
+def _uv_lock() -> dict[str, Any]:
+    """`uv.lock` parsed, read once per gate that asserts over it.
+
+    ~11 ms of read+parse per call over 150 KB, paid by every lock gate;
+    no test in the run rewrites the file, and none mutates the result."""
+    return _uv_lock_parsed()
+
+
+@functools.lru_cache(maxsize=1)
+def _uv_lock_parsed() -> dict[str, Any]:
+    return tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
+
+
 def _jobs() -> dict[str, str]:
     """Workflow text per job name, so a check is scoped to the job that needs it.
 
@@ -196,6 +223,11 @@ def _vendor_manifest_module() -> ModuleType:
     what it records.  `tools/` is a script directory rather than a package, so
     the loader is how a test reaches in.
     """
+    return _vendor_manifest_module_loaded()
+
+
+@functools.lru_cache(maxsize=1)
+def _vendor_manifest_module_loaded() -> ModuleType:
     path = _ROOT / "tools" / "vendor_manifest.py"
     spec = importlib.util.spec_from_file_location("vendor_manifest", path)
     assert spec and spec.loader, "tools/vendor_manifest.py is not importable"
@@ -376,13 +408,13 @@ class TestRbrewPin:
 
     def test_public_artifact_manifest_lock_and_source_pin_agree(self) -> None:
         """Normal uv and pip installs use exactly the verified public artifact."""
-        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        manifest = _project_toml()
         declared = manifest["project"]["dependencies"]
         requirements = [d for d in declared if d.startswith("rebrew")]
         assert requirements == [f"rebrew @ {_REBREW_ARCHIVE}#sha256={_REBREW_HASH}"]
         sources = manifest["tool"].get("uv", {}).get("sources", {})
         assert "rebrew" not in sources, "a local uv override replaces the public release archive"
-        lock = tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
+        lock = _uv_lock()
         locked = [p for p in lock["package"] if p["name"] == "rebrew"]
         assert len(locked) == 1
         version = _PINS["REBREW_REF"].removeprefix("v")
@@ -396,7 +428,7 @@ class TestRbrewPin:
 
     def test_every_source_build_takes_a_hash_pinned_backend(self) -> None:
         """Rebrew ships no wheel: its archive and this package build on a backend pinned by hash."""
-        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        manifest = _project_toml()
         uv = manifest["tool"]["uv"]
         assert uv.get("require-build-hashes") is True
         # The lock pins the backend by hash in every default sync; Rebrew's build matches it.
@@ -409,7 +441,7 @@ class TestRbrewPin:
         assert maturin["requirement"] == "maturin==1.15.0"
         assert maturin["hashes"]
         assert all(re.fullmatch(r"sha256:[0-9a-f]{64}", item) for item in maturin["hashes"])
-        lock = tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
+        lock = _uv_lock()
         assert lock["manifest"]["build-constraints"] == [
             {"name": "maturin", "specifier": "==1.15.0", "hashes": maturin["hashes"]}
         ]
@@ -422,7 +454,7 @@ class TestRbrewPin:
         """uv resolves Rebrew from the metadata pyproject.toml declares: the release's own."""
         from packaging.requirements import Requirement
 
-        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        manifest = _project_toml()
         metadata = manifest["tool"]["uv"]["dependency-metadata"]
         (declared,) = [m for m in metadata if m["name"] == "rebrew"]
         installed = importlib.metadata.distribution("rebrew")
@@ -543,7 +575,7 @@ class TestQualifiedFlirtWheel:
     """
 
     def test_the_override_is_marked_and_hash_pinned(self) -> None:
-        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        manifest = _project_toml()
         overrides = manifest["tool"]["uv"]["override-dependencies"]
         assert overrides == [_FLIRT_OVERRIDE, _FLIRT_PORTABLE]
         joined = "".join(overrides)
@@ -593,7 +625,7 @@ class TestQualifiedFlirtWheel:
         """The locked fork for 3.16, macOS and Windows is the maintained sdist."""
         from packaging.markers import Marker
 
-        lock = tomllib.loads((_ROOT / "uv.lock").read_text(encoding="utf-8"))
+        lock = _uv_lock()
         forks = [pkg for pkg in lock["package"] if pkg["name"] == "python-flirt"]
         wheel = next(pkg for pkg in forks if pkg["source"]["url"].endswith(".whl"))
         sdist = next(pkg for pkg in forks if pkg["source"]["url"].endswith(".tar.gz"))
@@ -1192,7 +1224,7 @@ class TestSuiteReportsItsOwnTimeAndSkips:
     """
 
     def test_addopts_print_durations_and_skip_reasons(self) -> None:
-        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        manifest = _project_toml()
         addopts = manifest["tool"]["pytest"]["ini_options"]["addopts"]
         assert "-rs" in addopts.split(), (
             "addopts no longer prints skip reasons, so the full suite (make test, "
@@ -1573,7 +1605,7 @@ class TestToolchainPins:
 
     def test_test_matrix_matches_the_python_classifiers(self) -> None:
         """The versions CI tests are the versions the manifest advertises."""
-        project = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]
+        project = _project_toml()["project"]
         claimed = {
             line.rsplit(" ", 1)[1]
             for line in project["classifiers"]
@@ -1845,7 +1877,7 @@ class TestPythonAnalysisIsEnforced:
 
     @staticmethod
     def _ty() -> dict[str, Any]:
-        return tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["tool"]["ty"]
+        return _project_toml()["tool"]["ty"]
 
     def test_a_type_ignore_that_silences_nothing_fails_the_run(self) -> None:
         rules = self._ty().get("rules", {})
@@ -1907,7 +1939,7 @@ class TestPythonAnalysisIsEnforced:
 
     @staticmethod
     def _ruff() -> dict[str, Any]:
-        return tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["tool"]["ruff"]["lint"]
+        return _project_toml()["tool"]["ruff"]["lint"]
 
     def test_an_assert_outside_the_suite_fails_the_run(self) -> None:
         """`python -O` strips an assert, so one in the request path is a check
@@ -2687,6 +2719,11 @@ def _js_inventory_module() -> ModuleType:
     """`tools/bundled_js_inventory.py`, imported so the shipped list has one
     definition and the sbom job, `make browser-sbom` and these read it.
     """
+    return _js_inventory_module_loaded()
+
+
+@functools.lru_cache(maxsize=1)
+def _js_inventory_module_loaded() -> ModuleType:
     path = _ROOT / "tools" / "bundled_js_inventory.py"
     spec = importlib.util.spec_from_file_location("bundled_js_inventory", path)
     assert spec and spec.loader, "tools/bundled_js_inventory.py is not importable"
@@ -2767,7 +2804,7 @@ def _assert_stdlib_only_targets(targets: tuple[str, ...], *, reason: str) -> Non
         ran = re.search(r"\$\(UV_STDLIB\) \$\(PYTHON\) (\S+)", recipe)
         assert ran, f"`make {target}` no longer names the tool it runs through $(UV_STDLIB)"
         source = (_ROOT / ran.group(1)).read_text(encoding="utf-8")
-        project = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        project = _project_toml()
         known = set(project["project"]["dependencies"]) | set(
             project["project"]["optional-dependencies"]
         )
