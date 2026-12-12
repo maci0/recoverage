@@ -5322,7 +5322,14 @@ def _evict_spent_peer_window(now: float) -> None:
     guess rather than an unbounded map.
     """
     for key, window in _auth_failures.items():
-        if not window or now - window[-1] >= _AUTH_FAIL_WINDOW_SECONDS:
+        # A window whose newest stamp is non-finite holds no live state
+        # either (``now - nan >= window`` never holds) -- the same
+        # expired reading :func:`_auth_throttle`'s prune gives it.
+        if (
+            not window
+            or not math.isfinite(window[-1])
+            or now - window[-1] >= _AUTH_FAIL_WINDOW_SECONDS
+        ):
             del _auth_failures[key]
             return
     _evict_oldest(_auth_failures, _AUTH_FAIL_MAX_PEERS)
@@ -5335,12 +5342,31 @@ def _auth_throttle_retry_after(peer: str, now: float) -> float:
     window: failures spread over the window expire one by one, so the
     first slot frees when the OLDEST ages out.  Advertising the full
     window on every refusal overstates the wait by up to a window.
+
+    A broken clock read decides nothing here either: ``now`` at ``-inf``
+    against a finite oldest failure makes the remainder ``+inf`` and the
+    caller's ``math.ceil`` raises ``OverflowError`` out of the 429 it was
+    spelling (a 500 for a throttled peer); ``now`` at ``-1e308`` spells a
+    309-digit ``Retry-After``.  The remainder can never exceed the window
+    the oldest failure lives in, so clamping to that window is the true
+    remainder's ceiling for every finite read and the floor the broken
+    one gets -- the same collapse ``api._retry_after_seconds`` gives the
+    regen 429s.  A non-finite *oldest* stamp (a failure reserved under a
+    NaN clock read) likewise names no remaining time: the whole window
+    is the most it can still hold, never an unbounded wait.
     """
     with _AUTH_FAILURES_LOCK:
         window = _auth_failures.get(peer)
         if not window or len(window) < _AUTH_FAIL_MAX:
             return 0.0
-        return max(0.0, _AUTH_FAIL_WINDOW_SECONDS - (now - window[0]))
+        oldest = window[0]
+        try:
+            remaining = _AUTH_FAIL_WINDOW_SECONDS - (now - oldest)
+        except (OverflowError, TypeError, ValueError):
+            return _AUTH_FAIL_WINDOW_SECONDS
+        if not math.isfinite(remaining):
+            return _AUTH_FAIL_WINDOW_SECONDS
+        return min(_AUTH_FAIL_WINDOW_SECONDS, max(0.0, remaining))
 
 
 def _auth_throttle(peer: str, now: float, reserve_slot: bool) -> bool:
@@ -5366,7 +5392,22 @@ def _auth_throttle(peer: str, now: float, reserve_slot: bool) -> bool:
         # exactly one window past the oldest failure that failure has
         # aged out, so a client retrying when told to is not refused
         # for a boundary the prune still held.
-        while window and now - window[0] >= _AUTH_FAIL_WINDOW_SECONDS:
+        #
+        # A non-finite stamp cannot be aged: ``now - nan >= window`` is
+        # False at every later ``now`` (real time included), so one
+        # failure reserved under a NaN clock read pinned its peer at the
+        # cap forever -- every later request, operator included, was
+        # throttled with a ``Retry-After`` of 1s that never freed a slot.
+        # A non-finite stamp therefore prunes as expired: it names no
+        # instant inside the window, which is the same refusal
+        # ``metrics._finite_duration`` gives a broken duration read.
+        # A non-finite ``now`` against finite stamps prunes nothing
+        # (``nan - t >= window`` and ``-inf - t >= window`` are both
+        # False, ``+inf - t`` prunes only the finite stamps it genuinely
+        # ages past), and the cap check below still throttles fail-closed.
+        while window and (
+            not math.isfinite(window[0]) or now - window[0] >= _AUTH_FAIL_WINDOW_SECONDS
+        ):
             window.popleft()
         if len(window) >= _AUTH_FAIL_MAX:
             return True
@@ -5388,7 +5429,15 @@ def auth_locked_peers() -> int:
     now = clock.monotonic()
     with _AUTH_FAILURES_LOCK:
         for key, window in list(_auth_failures.items()):
-            if not window or now - window[-1] >= _AUTH_FAIL_WINDOW_SECONDS:
+            # A non-finite newest stamp holds no live window (see
+            # :func:`_auth_throttle`'s prune), so the gauge the health
+            # probe reads does not stay degraded on a stamp no real
+            # clock can age out.
+            if (
+                not window
+                or not math.isfinite(window[-1])
+                or now - window[-1] >= _AUTH_FAIL_WINDOW_SECONDS
+            ):
                 del _auth_failures[key]
         return sum(1 for window in _auth_failures.values() if len(window) >= _AUTH_FAIL_MAX)
 

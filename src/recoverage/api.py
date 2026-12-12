@@ -349,9 +349,19 @@ _REGEN_ACTIVE_KEYS: dict[str, float] = {}
 
 
 def _prune_expired(ledger: dict[str, float], now: float) -> None:
-    """Drop *ledger* entries past the retention window. Caller holds the lock."""
+    """Drop *ledger* entries past the retention window. Caller holds the lock.
+
+    A non-finite stamp prunes as expired, for the reason
+    ``server._auth_throttle``'s prune gives a NaN failure stamp: a key
+    recorded under a NaN clock read otherwise replays (completed) or
+    blocks (active) forever, because ``now - nan >= TTL`` is False at
+    every later ``now`` -- including every real one.  A non-finite stamp
+    names no instant inside the retention window, so dropping it is the
+    undecidable-age reading, never a second pipeline: ``_REGEN_LOCK``,
+    not either ledger, serializes runs.
+    """
     for key, stamp in list(ledger.items()):
-        if now - stamp >= _REGEN_KEY_TTL_SECONDS:
+        if not math.isfinite(stamp) or now - stamp >= _REGEN_KEY_TTL_SECONDS:
             del ledger[key]
 
 
@@ -518,9 +528,16 @@ def _await_build_event(event: threading.Event, deadline: float) -> bool:
 
 
 def _prune_stale_claims(now: float) -> None:
-    """Drop claims whose owner never released them. Caller holds the lock."""
+    """Drop claims whose owner never released them. Caller holds the lock.
+
+    A non-finite deadline prunes as stale: a claim registered under a
+    NaN clock read has ``expires_at`` NaN, and ``now >= nan`` is False
+    at every later ``now``, so its followers would park on an Event
+    nobody sets for the life of the process -- the killed-leader case
+    this prune exists to reclaim, with no deadline left to reach it.
+    """
     for key, (_event, expires_at) in list(_DATA_CACHE_BUILDING.items()):
-        if now >= expires_at:
+        if not math.isfinite(expires_at) or now >= expires_at:
             del _DATA_CACHE_BUILDING[key]
 
 
@@ -3639,9 +3656,21 @@ def handle_regen() -> bytes | HTTPResponse:
             last_attempt = _regen_last_attempt
             since = math.inf if last_attempt is None else now - last_attempt
             remaining = 0.0
+            # A non-finite ``since`` admits the run (``nan < cooldown`` and
+            # ``inf < cooldown`` are both False) but must not stamp it:
+            # stamping a NaN ``now`` filed a last attempt no later real
+            # read could age out (``t - nan < cooldown`` is False
+            # forever), disabling the cooldown for the rest of the
+            # process.  The run proceeds -- a broken clock refuses
+            # nothing else on this route -- and the previous finite
+            # stamp stands, so the next finite read still measures the
+            # cooldown from the last attempt a clock actually named.
+            # The refusal arm below keeps its own non-finite guard:
+            # ``now`` at ``-inf`` against a finite stamp is a finite
+            # ``since`` of ``-inf``, which still refuses here.
             if since < _REGEN_COOLDOWN_SECONDS:
                 remaining = _REGEN_COOLDOWN_SECONDS - since
-            else:
+            elif math.isfinite(now):
                 _regen_last_attempt = now
         if since < _REGEN_COOLDOWN_SECONDS:
             # A broken clock read (``now`` at -inf against a finite last

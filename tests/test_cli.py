@@ -3822,6 +3822,58 @@ def test_retry_after_collapses_a_broken_clock_reading_to_the_floor() -> None:
     assert api._retry_after_seconds(2.5) == 3
 
 
+def test_a_non_finite_clock_read_cannot_pin_the_auth_throttle_or_its_retry_after() -> None:
+    """NaN stamps prune; a ``-inf`` read ceils to the window, never raises.
+
+    Ten failures reserved under a NaN clock read once read as live at
+    every later real time (``now - nan >= window`` is False forever,
+    the peer throttled with a 1s Retry-After that never freed a slot),
+    and a finite window read at ``now=-inf`` made the remainder
+    ``+inf`` so the 429's own ``math.ceil`` raised OverflowError beside
+    the refusal it was spelling.
+    """
+    import math
+
+    peer = "203.0.113.99-nan-clock"
+    try:
+        for _ in range(server._AUTH_FAIL_MAX):
+            assert not server._auth_throttle(peer, float("nan"), reserve_slot=True)
+        # The NaN window is spent at the next finite read, not pinned.
+        assert not server._auth_throttle(peer, 1e9, reserve_slot=True)
+        server._auth_failures.pop(peer, None)
+        for _ in range(server._AUTH_FAIL_MAX):
+            assert not server._auth_throttle(peer, 100.0, reserve_slot=True)
+        assert server._auth_throttle(peer, 100.0, reserve_slot=False)
+        assert math.ceil(server._auth_throttle_retry_after(peer, float("-inf"))) == int(
+            server._AUTH_FAIL_WINDOW_SECONDS
+        )
+        assert math.ceil(server._auth_throttle_retry_after(peer, -1e308)) == int(
+            server._AUTH_FAIL_WINDOW_SECONDS
+        )
+        # The honest remainder is untouched: half the window elapsed.
+        assert server._auth_throttle_retry_after(peer, 130.0) == 30.0
+    finally:
+        server._auth_failures.pop(peer, None)
+
+
+def test_a_non_finite_stamp_prunes_from_the_regen_ledgers_and_claims() -> None:
+    """A NaN ledger stamp must not replay/block for the life of the process."""
+    import threading
+
+    from recoverage import api
+
+    ledger: dict[str, float] = {"nan-key": float("nan"), "fresh": 1e9}
+    api._prune_expired(ledger, 1e9)
+    assert ledger == {"fresh": 1e9}
+    claims_key = ("target", "section")
+    api._DATA_CACHE_BUILDING[claims_key] = (threading.Event(), float("nan"))  # type: ignore[assignment]
+    try:
+        api._prune_stale_claims(1e9)
+        assert claims_key not in api._DATA_CACHE_BUILDING
+    finally:
+        api._DATA_CACHE_BUILDING.pop(claims_key, None)  # type: ignore[arg-type]
+
+
 @pytest.mark.parametrize("force_color", [False, True])
 def test_the_root_help_examples_line_up_inside_80_columns(
     monkeypatch: pytest.MonkeyPatch, force_color: bool
