@@ -1014,14 +1014,19 @@ class TestVerifyBackupLocking:
             except BaseException as exc:  # asserted below, in this thread
                 outcome.append(exc)
 
-        with backup._archive_dir_lock(arch_dir):
-            thread = threading.Thread(target=verify)
-            thread.start()
-            # Bounded negative: the verifier must still be queued on the
-            # flock, not inside the archive read, while the lock is held.
-            assert not entered.wait(timeout=2), "verify read under a prune's lock"
-            archive.unlink()
-        thread.join(timeout=10)
+        thread = threading.Thread(target=verify, daemon=True)
+        try:
+            with backup._archive_dir_lock(arch_dir):
+                thread.start()
+                # Bounded negative: the verifier must still be queued on the
+                # flock, not inside the archive read, while the lock is held.
+                assert not entered.wait(timeout=2), "verify read under a prune's lock"
+                archive.unlink()
+        finally:
+            # Joined even when the queued assertion fails: a non-daemon
+            # worker left queued on the flock would outlive this test and
+            # write into the next test's monkeypatched module.
+            thread.join(timeout=10)
         assert not thread.is_alive()
         assert entered.is_set(), "verify never ran after the lock released"
         assert len(outcome) == 1 and isinstance(outcome[0], backup.BackupError)
@@ -1066,14 +1071,16 @@ class TestNewestArchiveAgeLocking:
             except BaseException as exc:  # asserted below, in this thread
                 outcome.append(exc)
 
-        with backup._archive_dir_lock(arch_dir):
-            thread = threading.Thread(target=age)
-            thread.start()
-            # Bounded negative: the probe must still be queued on the
-            # flock, not inside the listing, while the lock is held.
-            assert not entered.wait(timeout=2), "age probe listed under a prune's lock"
-            archive.unlink()
-        thread.join(timeout=10)
+        thread = threading.Thread(target=age, daemon=True)
+        try:
+            with backup._archive_dir_lock(arch_dir):
+                thread.start()
+                # Bounded negative: the probe must still be queued on the
+                # flock, not inside the listing, while the lock is held.
+                assert not entered.wait(timeout=2), "age probe listed under a prune's lock"
+                archive.unlink()
+        finally:
+            thread.join(timeout=10)
         assert not thread.is_alive()
         assert entered.is_set(), "age probe never ran after the lock released"
         assert outcome == [None]

@@ -396,7 +396,7 @@ def test_concurrent_first_load_publishes_one_module() -> None:
             barrier.wait()
             got.append(_load())
 
-        threads = [threading.Thread(target=load) for _ in range(8)]
+        threads = [threading.Thread(target=load, daemon=True) for _ in range(8)]
         for thread in threads:
             thread.start()
         for thread in threads:
