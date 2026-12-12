@@ -2090,6 +2090,51 @@ class TestTimerHelperThreadEqualsInlineExtra:
         assert not timer.is_alive(), "self-cancelling timer deadlocked"
         assert done == ["done"]
 
+    def test_callbacks_cancelling_each_other_do_not_deadlock(self) -> None:
+        """Two timers whose callbacks cancel each other both finish.
+
+        ``run`` used to hold each timer's fire lock across its callback,
+        so callback A (holding A's lock) blocked in ``B.cancel()`` on
+        B's lock while callback B (holding B's lock) blocked in
+        ``A.cancel()`` on A's lock: a lock-order inversion between two
+        objects no shared lock orders.  The decision is atomic under
+        the lock; the invocation is outside it, so neither cancel
+        blocks on the other callback.  Both callbacks are provably
+        inside before either cancels, so the inversion is forced
+        rather than timing-dependent; the joins are bounded so a
+        regression fails on ``is_alive`` instead of hanging the suite.
+        """
+        import threading
+
+        from recoverage import clock
+
+        a_inside = threading.Event()
+        b_inside = threading.Event()
+        go = threading.Event()
+        holder: list[clock.Timer] = []
+
+        def callback_a() -> None:
+            a_inside.set()
+            go.wait(5)
+            holder[1].cancel()
+
+        def callback_b() -> None:
+            b_inside.set()
+            go.wait(5)
+            holder[0].cancel()
+
+        timer_a = clock.Timer(0.0, callback_a)
+        timer_b = clock.Timer(0.0, callback_b)
+        holder.extend([timer_a, timer_b])
+        timer_a.start()
+        timer_b.start()
+        assert a_inside.wait(5) and b_inside.wait(5), "a callback never entered"
+        go.set()
+        timer_a.join(5)
+        timer_b.join(5)
+        assert not timer_a.is_alive(), "mutually-cancelling timer A deadlocked"
+        assert not timer_b.is_alive(), "mutually-cancelling timer B deadlocked"
+
     def test_cancel_after_fire_is_a_noop_and_stays_exactly_once(self) -> None:
         from recoverage import clock
 

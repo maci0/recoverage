@@ -370,11 +370,16 @@ class Timer(threading.Thread):
     run.  A callback exception is logged on the one ``recoverage`` logger and
     does not escape the thread: an unobserved ``Exception in thread`` names
     neither the timer nor its callback with a request id beside it.
-    ``cancel`` only prevents a callback that has not yet fired, and
-    the check and the invocation are one critical section: a cancel that
-    lands as the deadline expires either wins before the callback starts
-    (and the callback never runs) or waits for a callback already running
-    to finish instead of returning into a fire it meant to prevent.
+    ``cancel`` only prevents a callback that has not yet fired.  The
+    decision is one critical section, but the callback itself runs
+    outside it: a cancel that lands as the deadline expires either wins
+    before the callback starts (and the callback never runs) or finds
+    the decision already taken.  Holding the lock across the callback
+    inverted lock order between two timers whose callbacks cancel each
+    other -- each held its own lock while blocking on the other's --
+    and blocked an unrelated ``cancel`` for the callback's whole
+    duration; ``threading.Event`` is thread-safe and self-setting a
+    cancel from inside the callback needs no lock at all.
     """
 
     def __init__(
@@ -390,9 +395,10 @@ class Timer(threading.Thread):
         self._args = args if args is not None else ()
         self._kwargs = kwargs if kwargs is not None else {}
         self._cancelled = threading.Event()
-        # Reentrant: ``run`` holds it across the callback (see there), and a
-        # callback that cancels its own timer must re-enter, not deadlock.
-        self._fire_lock = threading.RLock()
+        # Guards only the fire decision in ``run`` (see there): never held
+        # across the callback, so no lock-order inversion is possible and
+        # ``cancel`` never waits on a callback.
+        self._fire_lock = threading.Lock()
         self.daemon = True
 
     def cancel(self) -> None:
@@ -493,26 +499,24 @@ class Timer(threading.Thread):
                     break
             else:
                 sleep(min(remaining, _MAX_PARK_SECONDS))
-        # The cancel check and the callback invocation are one critical
-        # section: ``cancel`` cannot return — with the event set — while a
-        # callback it raced is still about to fire, so serve's finally
-        # cancelling the opener cannot return and the tab still pop.
-        # Checking under the lock and invoking outside it (the shape this
-        # replaced) left exactly that window open between the two.
-        # ``_fire_lock`` is reentrant and held across the call: a callback
-        # that cancels its own timer re-enters instead of deadlocking, and
-        # any other thread's ``cancel`` waits for this invocation to finish
-        # rather than returning into a fire it was meant to prevent.  The
-        # one callback this package schedules (the browser opener) is
-        # bounded by the listener probe inside it, so holding the lock
-        # across it blocks a racing ``cancel`` for at most that probe.
+        # The decision is atomic, the invocation is not under the lock:
+        # ``cancel`` takes ``_fire_lock`` to set the event, so deciding
+        # under the same lock is what makes the race a total order -- a
+        # cancel either lands before the decision (the callback never
+        # runs) or after it (the callback runs; ``cancel`` has already
+        # returned, and serve's finally relies on the opener's own
+        # listener probe for that arm, as it always has).  Invoking
+        # under the lock instead deadlocked two timers whose callbacks
+        # cancel each other, each holding its own lock while blocking
+        # on the other's ``cancel``, and made every ``cancel`` wait
+        # out the callback it raced.
         with self._fire_lock:
             if self._cancelled.is_set():
                 return
-            try:
-                self._function(*self._args, **self._kwargs)
-            except Exception:
-                _LOG.exception(
-                    "timer callback %s failed; the deferred work did not run",
-                    getattr(self._function, "__name__", repr(self._function)),
-                )
+        try:
+            self._function(*self._args, **self._kwargs)
+        except Exception:
+            _LOG.exception(
+                "timer callback %s failed; the deferred work did not run",
+                getattr(self._function, "__name__", repr(self._function)),
+            )
