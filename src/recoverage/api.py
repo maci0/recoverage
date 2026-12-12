@@ -2334,7 +2334,9 @@ def _build_data_raw(
             cells_json[name] = _server.cells_json(sec.cells, library)
 
     if include_search_index:
-        data["search_index"] = _build_search_index(snap)
+        # dict(): the memo publishes a frozen mapping (json.dumps refuses a
+        # mappingproxy), and this payload is serialized, not read by key.
+        data["search_index"] = dict(_build_search_index(snap))
 
     # The format version travels with the payload so the client learns it from
     # the server; a second copy hardcoded in app.js would drift as rebrew

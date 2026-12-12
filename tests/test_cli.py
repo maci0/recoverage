@@ -4092,3 +4092,22 @@ def test_a_straddling_spelling_probe_cannot_refill_the_memo(tmp_path) -> None:
         release.set()
         thread.join(timeout=5)
         srv.clear_target_cache()
+
+
+class TestSnapshotIndexPublicationIsFrozen:
+    """A memo published by ``server._snapshot_index`` is shared by every
+    concurrent caller, so it must refuse mutation rather than hand each
+    thread the same bare dict to corrupt (or resize under another reader).
+    """
+
+    def test_status_and_verify_indexes_refuse_mutation(self, tmp_path: Path) -> None:
+        from coverage_fixture import build_synthetic_coverage
+
+        build_synthetic_coverage(tmp_path)
+        snap = next(iter(server.load_all(tmp_path).values()))
+        if snap is None:
+            pytest.skip("no snapshot loader on server")
+        indexes = (server.status_rows(snap), server.verify_by_va(snap), server.globals_by_va(snap))
+        for index in indexes:
+            with pytest.raises(TypeError):
+                index["__probe__"] = None  # type: ignore[index]

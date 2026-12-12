@@ -4016,7 +4016,9 @@ def _name_index[NamedRow: (Function, Global)](
             name = row.name
             exact.setdefault(name, row)
             folded.setdefault(fold(name), row)
-        return NameIndex(exact, folded)
+        # Frozen like every other published index: the NamedTuple is shared
+        # by every concurrent lookup, and its two maps are the memo.
+        return NameIndex(MappingProxyType(exact), MappingProxyType(folded))
 
     return _snapshot_index(snap, kind, build)
 
@@ -4178,7 +4180,8 @@ def _snapshot_index[IndexT](
                 event = claim[1]
                 owner = False
         if inline:
-            return build()
+            built = build()
+            return cast(IndexT, MappingProxyType(built)) if isinstance(built, dict) else built
         if not owner:
             # Bounded on the clock seam, like api's /data follower: a builder
             # killed between claiming and publishing never sets the event and
@@ -4198,6 +4201,15 @@ def _snapshot_index[IndexT](
             continue
         try:
             index = build()
+            # Freeze a dict index before it is published: the memo hands the
+            # SAME object to every concurrent caller, and a bare dict lets
+            # any one of them mutate (or resize mid-iteration by another,
+            # raising RuntimeError in the reader) the table every other
+            # thread is reading. ``_summary``/``by_status`` already copied
+            # defensively at their call sites; the freeze makes the
+            # guarantee the store's, at the one publication point.
+            if isinstance(index, dict):
+                index = cast(IndexT, MappingProxyType(index))
         except BaseException:
             with _SNAPSHOT_INDEX_LOCK:
                 current = _SNAPSHOT_INDEX_BUILDING.get(key)
