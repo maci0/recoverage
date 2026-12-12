@@ -82,7 +82,7 @@ async function loadScript(): Promise<Highlighter> {
   script.src = HIGHLIGHT_SRC;
   script.async = true;
   // First-use only, and the pane already painted its plain text: the
-  // 14 KB brotli / 45 KB raw bundle must not outrank the fetches the
+  // ~14 KB brotli / ~45 KB raw bundle must not outrank the fetches the
   // next pane is waiting on.
   script.fetchPriority = "low";
   const loaded = new Promise<void>((resolve) => {

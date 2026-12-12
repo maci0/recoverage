@@ -656,9 +656,19 @@ duration; a request slower than a second is one `WARNING` line at any level.
   },
   "streams": {
     "clients": 1, "max_clients": 32, "queue_max": 32, "watcher_alive": true
-  }
+  },
+  "connections": {"open": 3, "max": 128, "refused": 0},
+  "auth": {"failures": 0, "throttled": 0, "locked_peers": 0},
+  "caches": {"data_payload": {"hits": 10, "misses": 2}}
 }
 ```
+
+The example omits `version`, `db`, `extras`, `targets_count`, `cors` and
+`config`, and the newer `requests` fields (`error_rate`, `slow_rate`,
+`invalid_durations`, `stale_claims`, `transport_rejected`); read the live
+response for the full shape. `connections` is the wider admission cap (open
+against `max`, with lifetime `refused`), and `auth` is the token gate
+(`failures`, `throttled`, and the live `locked_peers` gauge).
 
 Routes are counted by their rule, never by the raw path, so the map stays
 bounded whatever a caller asks for. The snapshot is taken before the reading

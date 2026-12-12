@@ -3208,7 +3208,7 @@ BROTLI_STATIC_QUALITY = 11
 # every request; the shell and the static assets are compressed once per
 # encoding and then served from a dict, so they take the same "pay once, keep
 # the effort" trade BROTLI_STATIC_QUALITY already makes.  Measured on the
-# shipped assets: the bundle is ~131 KB and style.css ~21 KB, and the extra
+# shipped assets: the bundle is ~134 KB and style.css ~30 KB (minified), and the extra
 # effort is paid once per encoding rather than on every request.  Level 19 is
 # where zstd stops returning a smaller frame on these bodies (level 22 matches
 # it exactly), so this is the knee, not a guess.
@@ -3265,10 +3265,10 @@ def compress_static_variants(body: bytes, accept_encoding: str) -> tuple[bytes, 
     Measured on the committed bundle, with the shipped levels
     (``tools/payload_budget.py`` re-derives these; do not hand-copy them
     here, where they go stale on the next bundle): the inlined shell is
-    165,631 B raw, and brotli q11 gives 46,671 B against zstd's 50,047 B at
-    level 19 and gzip's 54,079 B at level 9.  zstd wins on throughput, not
+    167,475 B raw, and brotli q11 gives 47,330 B against zstd's 50,712 B at
+    level 19 and gzip's 54,851 B at level 9.  zstd wins on throughput, not
     on this payload, so choosing by size hands every client the brotli body
-    and hands a zstd-first client 3,376 B more than necessary.  The
+    and hands a zstd-first client 3,382 B more than necessary.  The
     smallest body no longer fits one initial congestion window (14,600 B);
     ``ui._TCP_CWND_BUDGET`` is the checked ceiling the bundle is held under,
     against every served encoding (``ui._check_payload_budget``), not only
