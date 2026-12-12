@@ -15,7 +15,7 @@ build-constraints = [{ name = "maturin", specifier = "==1.15.0", hashes = ["sha2
 
 [[manifest.dependency-metadata]]
 name = "rebrew"
-version = "6.147.0"
+version = "6.148.1"
 requires-dist = ["cachetools>=7.3.5,<8", "capstone>=5.0.9,<6", "click>=8.5.1,<9", "diskcache>=5.6.3,<6", "httpx>=0.29.0,<1", "idna>=3.20,<4", "jinja2>=3.1.6,<4", "lief>=1.0.0,<2", "markupsafe>=3.0.4,<4", "msgspec>=0.23.0,<1", "numpy>=2.5.5,<3", "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-manylinux_2_28_x86_64.whl#sha256=d5ba895cf144a69be1e93d7ff6edecd403660a9b544d1050c3e024569e9a055a ; python_full_version == '3.15.*' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython' and sys_platform == 'linux'", "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-manylinux_2_28_aarch64.whl#sha256=2030d1ebcf94e9fac4684821a7b14b65c06e5ded514eeeca42679299bba2a50c ; python_full_version == '3.15.*' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux'", "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-macosx_11_0_arm64.whl#sha256=3bd724959593d36d02d6aea5a69ed2158c6866cd46ecf59e7c1c14c4a8a4ec35 ; python_full_version == '3.15.*' and platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin'", "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-win_amd64.whl#sha256=740d754bc1622e800e035d09b108eefeb7a953a064fae8251388fcfec4cafa3a ; python_full_version == '3.15.*' and platform_machine == 'AMD64' and platform_python_implementation == 'CPython' and sys_platform == 'win32'", "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1.tar.gz#sha256=5ad7a93c992d33478d97b8ce874fa7d5b92a121a949cd2a7e8f589e1a48fff01 ; python_full_version != '3.15.*' or platform_python_implementation != 'CPython' or platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64' or platform_machine == 'AMD64' and (sys_platform == 'darwin' or sys_platform == 'linux') or (platform_machine == 'aarch64' or platform_machine == 'x86_64') and (sys_platform == 'darwin' or sys_platform == 'win32') or platform_machine == 'arm64' and (sys_platform == 'linux' or sys_platform == 'win32') or sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'", "pyyaml>=6.0.4,<7", "rapidfuzz>=3.14.6,<4", "rich>=15.0.0,<16", "rtoml>=0.14.0,<1", "tenacity>=9.2.1,<10", "tomlkit>=0.15.3,<1", "tree-sitter>=0.27.0,<1", "tree-sitter-c>=0.24.2,<1", "typer>=0.29.3,<1", "brotli>=1.2.1,<2"]
 requires-python = ">=3.15"
 
@@ -707,8 +707,8 @@ wheels = [
 
 [[package]]
 name = "rebrew"
-version = "6.147.0"
-source = { url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.147.0.tar.gz" }
+version = "6.148.1"
+source = { url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.148.1.tar.gz" }
 dependencies = [
     { name = "brotli" },
     { name = "cachetools" },
@@ -734,7 +734,7 @@ dependencies = [
     { name = "tree-sitter-c" },
     { name = "typer" },
 ]
-sdist = { hash = "sha256:c40ae8f5e066c375694f35d563dbcbc7b3988d7d02551b88f7af119a87e512a6" }
+sdist = { hash = "sha256:53a064e947abe7428917137ff4f5e59e5cac079b957210cbdd9ed2cae9990b96" }
 
 [package.metadata]
 requires-dist = [
@@ -816,7 +816,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1,<10" },
     { name = "pytest-playwright", marker = "extra == 'playwright'", specifier = ">=0.9.0,<1" },
     { name = "rcssmin", specifier = ">=1.1,<2" },
-    { name = "rebrew", url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.147.0.tar.gz" },
+    { name = "rebrew", url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.148.1.tar.gz" },
     { name = "rich", specifier = ">=15.0.0,<16" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.16.7,<1" },
     { name = "ty", marker = "extra == 'dev'", specifier = "==1.3.0" },

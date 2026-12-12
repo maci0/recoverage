@@ -519,7 +519,10 @@ request), 404 `unknown-op`, `target-not-found` or `coverage-not-found`, 409
 longer matches the staged inputs), 413 `invalid-request`, 422 `source-refused` (a
 target source rebrew refuses to read for coverage, live or retained, named by file
 and line: "a source cannot be read for coverage: src/fn.c:2: ..."), and 500 `engine-error`
-(a failure the worker logs and answers with a fixed detail). A refusal from rebrew's
+(a failure the worker logs and answers with a fixed detail). When Rebrew identifies
+a source within the project, a `source-refused` reply includes a slash-separated
+`file` relative to the project directory and a 1-based `line` if available.
+A refusal from rebrew's
 retained staging keeps rebrew's code and status (`invalid-project-config`,
 `readset-too-large` and the rest). `--workspace` (or `RECOVERAGE_OPS_WORKSPACE`)
 confines every `project_dir` to that directory; without it the worker trusts

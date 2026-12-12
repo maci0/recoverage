@@ -215,6 +215,7 @@ def test_a_retained_source_rebrew_refuses_is_a_422_naming_file_and_line(tmp_path
     status, body = call(config, op, {**bound_request(config, request), **extra})
     assert (status, body["code"]) == (422, "source-refused"), body
     assert body["detail"].startswith("a source cannot be read for coverage: src/marker.c:2"), body
+    assert (body["file"], body["line"]) == ("src/marker.c", 2)
     assert str(workspace) not in body["detail"]
 
 

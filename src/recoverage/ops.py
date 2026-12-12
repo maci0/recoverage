@@ -62,6 +62,7 @@ lazy from rebrew.errors import WorkerAddressCommentPatternError
 lazy from rebrew.ops import RetainedFile as RebrewRetainedFile
 lazy from rebrew.ops import WorkerConfig as RebrewWorkerConfig
 lazy from rebrew.ops import retained_target_snapshot
+lazy from rebrew.utils import portable_path_parts
 lazy from rebrew.workspace import CONFIG_NAME
 
 from recoverage import config as _config
@@ -198,10 +199,26 @@ class NotFoundError(OpsError):
 class SourceRefusedError(OpsError):
     """A target source rebrew refuses to read for coverage, named by file and line (HTTP 422)."""
 
-    def __init__(self, reason: str) -> None:
+    def __init__(
+        self,
+        reason: str,
+        *,
+        root: Path | None = None,
+        source: tuple[str, int | None] | None = None,
+    ) -> None:
         super().__init__(
             f"a source cannot be read for coverage: {reason}", code=SOURCE_REFUSED, status=422
         )
+        self.location: tuple[str, int | None] | None = None
+        if root is None or source is None:
+            return
+        path, line = source
+        try:
+            file = (root / path).resolve().relative_to(root.resolve()).as_posix()
+        except OSError, ValueError, RuntimeError:
+            return
+        if portable_path_parts(file):
+            self.location = file, line if type(line) is int and line > 0 else None
 
 
 class ConflictError(OpsError):
@@ -242,11 +259,17 @@ def _bounded(text: str) -> str:
     return truncate_text(" ".join(text.split()), DETAIL_MAX_CHARS)
 
 
-def error_body(code: str, detail: str, status: int) -> bytes:
+def error_body(
+    code: str, detail: str, status: int, *, location: tuple[str, int | None] | None = None
+) -> bytes:
     """The refusal reply the transport writes, mirroring the HTTP error envelope."""
-    return json.dumps({"error": code, "code": code, "detail": detail, "status": status}).encode(
-        "utf-8"
-    )
+    reply = {"error": code, "code": code, "detail": detail, "status": status}
+    if location is not None:
+        file, line = location
+        reply["file"] = file
+        if line is not None:
+            reply["line"] = line
+    return json.dumps(reply).encode("utf-8")
 
 
 # ── Worker configuration ───────────────────────────────────────────
@@ -686,7 +709,7 @@ def _check_binary_sha256(root: Path, target: str, sha256: str) -> None:
 
 def _target_snapshot(root: Path, target: str, sha256: str | None = None) -> Any:
     """Load one target, or refuse with the reason it is missing."""
-    from recoverage.documents import refused, relative_text, snapshot_set
+    from recoverage.documents import relative_text, snapshot_set, source_refusal
 
     # Inside an op the request's project is authoritative: RECOVERAGE_SNAPSHOTS
     # selects the dashboard's portable exports, not this call's project.
@@ -694,8 +717,8 @@ def _target_snapshot(root: Path, target: str, sha256: str | None = None) -> Any:
     # directory slot (see its definition): without it two concurrent ops for
     # different projects evict each other between reads, and every
     # alternating call re-parses both directories.  One snapshot_set read
-    # returns snapshots and failures from one load; the refused set below is
-    # read from that same load's cached view (documents.refused re-enters
+    # returns snapshots and failures from one load; the refusal location is
+    # read from that same load's cached view (documents.source_refusal re-enters
     # load_project_coverage's poll cache), never a second walk mid-op.
     with _SNAPSHOT_LOCK:
         try:
@@ -711,10 +734,9 @@ def _target_snapshot(root: Path, target: str, sha256: str | None = None) -> Any:
             for _name, failed_target, reason in failures:
                 if failed_target == target:
                     with project_override(root):
-                        correctable = target in refused(root)
-                    if correctable:
-                        # The reason names the file and line the person can fix.
-                        raise SourceRefusedError(reason)
+                        source = source_refusal(root, target)
+                    if source is not None:
+                        raise SourceRefusedError(reason, root=root, source=source)
                     raise OpsError(
                         f"coverage document for target {target} is unreadable: {reason}",
                         code=ENGINE_ERROR,
@@ -741,7 +763,9 @@ def _trusted_snapshot(root: Path, target: str, trusted: Any) -> Any:
     try:
         return trusted_project_coverage(load_config(root, target=target), trusted)
     except SourceRefusal as exc:
-        raise SourceRefusedError(relative_text(str(exc), root)) from None
+        raise SourceRefusedError(
+            relative_text(str(exc), root), root=root, source=(exc.path, exc.line)
+        ) from None
 
 
 def _verified_ranges(trusted: Any) -> list[tuple[int, int]]:
@@ -1395,7 +1419,8 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
                 _log_safe(str(exc)),
                 extra=metrics.log_fields(event="ops_refused", op=name, code=exc.code),
             )
-        return exc.status, error_body(exc.code, detail, exc.status)
+        location = exc.location if isinstance(exc, SourceRefusedError) else None
+        return exc.status, error_body(exc.code, detail, exc.status, location=location)
     except TypeError, ValueError:
         _log.exception(
             "%s produced a reply that is not JSON",

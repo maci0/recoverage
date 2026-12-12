@@ -915,12 +915,6 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
     record reads as 0 (``""`` in the file, ``_int``'s default) and bounds
     nothing -- a ``.bss`` carries no file extent, the reader cannot tell that
     0 from a recorded empty section, and its cells stay unbounded either way.
-    A NEGATIVE size is not that absence: the portable reader takes the int
-    verbatim (``_int``), so ``size = -16`` reached this check as -16, and the
-    ``size > 0`` arm below then read it as "unrecorded" and waved every cell
-    through -- a 64-byte cell in a -16-byte section reported 64 covered bytes
-    over a negative denominator.  The writer's ``clamp_nonneg_int`` never
-    writes one, so only a corrupt or hand-edited document carries it.
 
     Overlapping cells are refused for the same reason: the bucket fold sums
     ``cell.size`` per state and ``covered_bytes`` is total minus the uncovered
@@ -1046,6 +1040,44 @@ def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapsho
     return snapshot
 
 
+def _read_snapshot(path: Path, doc: dict[str, Any], target: str) -> CoverageSnapshot:
+    # Preserve signed section addresses and offsets before Rebrew clamps them.
+    # File-backed routes must still refuse an invalid offset.
+    signed = {}
+    sections = doc.get("sections")
+    if isinstance(sections, dict):
+        for name, section in sections.items():
+            if not isinstance(section, dict):
+                continue
+            overrides = {}
+            for field, attr in (("va", "va"), ("fileOffset", "file_offset")):
+                value = section.get(field)
+                if isinstance(value, int) and value < 0:
+                    overrides[attr] = value
+            if overrides:
+                signed[name] = overrides
+            for field in ("size", "unitBytes", "columns"):
+                value = section.get(field)
+                if isinstance(value, int) and value < 0:
+                    unit = " bytes" if field != "columns" else ""
+                    raise CoverageTomlError(
+                        f"{path}: section {name!r} declares a negative {field} ({value}{unit})"
+                    )
+
+    snapshot = snapshot_from_document(path, doc, target)
+    if signed:
+        snapshot = replace(
+            snapshot,
+            sections=MappingProxyType(
+                {
+                    name: replace(section, **signed[name]) if name in signed else section
+                    for name, section in snapshot.sections.items()
+                }
+            ),
+        )
+    return _check_unique_vas(path, _check_cells(path, snapshot))
+
+
 def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
     if old is not None and old.stat == stat:
         return old
@@ -1063,9 +1095,7 @@ def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
     cached = _read_cached(path, digest)
     if cached is not None:
         try:
-            snapshot = _check_unique_vas(
-                path, _check_cells(path, snapshot_from_document(path, cached, target))
-            )
+            snapshot = _read_snapshot(path, cached, target)
         except Exception as exc:
             # The cache is not the document.  A slot whose hash matches but whose
             # content rebrew refuses (hand-edited, or written by a build with a
@@ -1090,9 +1120,7 @@ def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
         return _Doc(
             stat,
             digest,
-            _check_unique_vas(
-                path, _check_cells(path, snapshot_from_document(path, parsed, target))
-            ),
+            _read_snapshot(path, parsed, target),
         )
     except CoverageTomlError:
         raise
@@ -1315,7 +1343,13 @@ def refused(db_dir: Path) -> frozenset[str]:
     Empty for portable exports: an unreadable document is not a request's to fix.
     """
     project = _project_view(db_dir)
-    return project.refused if project is not None else frozenset()
+    return frozenset(project.refused) if project is not None else frozenset()
+
+
+def source_refusal(db_dir: Path, target: str) -> tuple[str, int | None] | None:
+    """Rebrew's source path and line for a correctable live target failure."""
+    project = _project_view(db_dir)
+    return project.refused.get(target) if project is not None else None
 
 
 def versions(db_dir: Path) -> tuple[tuple[str, str, int], ...]:

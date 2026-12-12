@@ -119,7 +119,10 @@ def _refusal(
     code, out = _call(request, *args, op=op)
     assert code == 2, out
     body: dict[str, Any] = json.loads(out)
-    assert set(body) == {"error", "code", "detail", "status"}
+    if body.get("code") == "source-refused":
+        assert _schema_errors(body, _contract()["error_response"]) == []
+    else:
+        assert set(body) == {"error", "code", "detail", "status"}
     return body
 
 
@@ -407,6 +410,7 @@ class TestTargetResolution:
         assert body["status"] == 422, body
         assert body["error"] == "source-refused"
         assert "src/fn.c:2" in body["detail"]
+        assert (body["file"], body["line"]) == ("src/fn.c", 2)
         assert str(root) not in body["detail"]
 
 

@@ -1,7 +1,7 @@
 recoverage.schema.json is a verbatim copy of contracts/dispatch/recoverage.schema.json
 from the ai.relumea.app.backend-go tree, generated with `go run ./cmd/surface-tracker`.
-Backend commit: a7a10892 (last change to the file; copied at 4b87fa38, release 0.10.18).
-SHA-256: c68c0832248c204186d2dc8979301c87ac5b04eecc83be796ef35c9452551ea4.
+Backend commit: 045f36a56.
+SHA-256: cfac4937643084227a7abd0d89e26c8c8088104be2d655a35795b25288738428.
 tests/test_ops.py (TestDispatchContract) holds the ops, the request fields, max_request_bytes
 and the gate and export replies against it.
 Replace this copy when the backend contract changes; do not edit it here.

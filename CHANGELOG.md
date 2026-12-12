@@ -5,9 +5,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [11.2.1] - 2026-12-12
+
 ### Changed
 
-- Pin Rebrew 6.147.0 for the dashboard and CI.
+- Pin Rebrew 6.148.1 for the dashboard and CI.
+- Include the project-relative file and, when available, the 1-based line in source refusal replies.
+
+### Fixed
+
+- Reject portable coverage documents with negative section sizes, unit sizes, or column counts before Rebrew normalizes those values to zero.
+- Preserve signed section addresses and refusals for invalid file offsets in portable documents.
+- Keep decimal and rational coverage counts exact when flooring coverage percentages.
+- Keep draining dashboard startup output during smoke tests so the server can finish its banner.
 
 ## [11.2.0] - 2026-12-12
 

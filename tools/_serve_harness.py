@@ -361,8 +361,8 @@ def report_server_exit(proc: subprocess.Popen[bytes], stream: Any = None) -> Non
         print("server stderr was empty", file=out)
 
 
-def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
-    """The port *proc* bound, read from its banner line on stdout.
+def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> tuple[int, Callable[[], None]]:
+    """Read the bound port and return the stdout cleanup to run after the child exits.
 
     The banner is printed by the listener callback once the socket holds
     its port, so the number read here is one this child provably owns: no
@@ -371,67 +371,37 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
     first (or never prints) raises instead of blocking the harness on a
     pipe nobody writes to.
     """
-    if proc.stdout is None:  # spawn above asks for a pipe; none means no banner can arrive
+    stdout = proc.stdout
+    if stdout is None:
         raise RuntimeError("server produced no stdout pipe to read its banner from")
     # The read itself is bounded, not only the loop around it: a child that
     # prints nothing blocks a bare readline() past any deadline checked
     # between lines, so the line arrives through a thread whose join carries
     # the timeout (the same shape test_ops_serve._start uses).
     #
-    # The reader publishes exactly one line — the banner — through an
-    # ``Event``-guarded slot, and discards every pre-banner line instead of
-    # accumulating them in a list the waiter also reads.  The list form
-    # raced: the waiter broke out on the deadline (or on ``proc.poll()``)
-    # and then scanned ``lines`` while the reader was still appending to
-    # it, so one read could pair a length/index from one moment with
-    # contents from another; and a child that never printed the banner
-    # but kept printing startup output grew that list without bound for
-    # the whole 30 s wait (measured: ~4.8 GB retained in 8 s against a
-    # spewing child).  Nothing downstream used the pre-banner lines —
-    # the post-loop ``next(...)`` took the banner line or nothing — so
-    # keeping them bought only the race and the growth.  Publication is
-    # ``slot = line`` then ``done.set()``; the waiter reads the slot only
-    # after ``done`` is set (its join returned, or ``done.is_set()``), so
-    # the write happens-before every read and no lock is needed.  EOF
-    # publishes ``b""``: done, with no banner to find.
+    # Publish only the first banner line. Keep draining the pipe until exit
+    # so the server can finish writing the banner and later output.
     banner_slot: list[bytes] = []
-    reader_done = threading.Event()
+    banner_ready = threading.Event()
 
     def _readline() -> None:
-        # Keep reading until the banner line or EOF: the banner is not
-        # guaranteed to be the first line on stdout.  ``serve`` logs a
-        # ``Starting recoverage server`` INFO line and other startup
-        # output can precede ``_echo_banner``'s line; a reader that took
-        # only the first line refused a healthy boot as "did not print
-        # its banner" while the real banner sat unread in the pipe, and
-        # a later poll could then judge whatever process held the port.
-        # Scan lines until the banner text appears or the stream ends;
-        # pre-banner lines are drained and dropped (see above).
         try:
-            while True:
-                line = proc.stdout.readline()  # ty: ignore[missing-union-attribute]
-                if not line:
-                    banner_slot.append(b"")
-                    return
+            while line := stdout.readline():
                 if b"Serving coverage dashboard at" in line:
                     banner_slot.append(line)
+                    banner_ready.set()
+                    while stdout.read(8192):
+                        pass
                     return
         finally:
-            reader_done.set()
+            banner_ready.set()
 
-    # Owner of the reader's exit on every path out: join once, then close
-    # the pipe only when the reader is done.  Closing while the reader is
-    # parked in readline() races it (the read can raise on a closed fd, or
-    # block on a pipe a grandchild still holds open), and not closing at
-    # all leaks the fd until the collector reaps it.  A reader still
-    # alive after the join keeps the pipe: its readline is the only thing
-    # that can release it, and the daemon thread dies with the process
-    # rather than the harness hanging on a close that waits for EOF.
-    def _reap_banner_reader(thread: threading.Thread, child: subprocess.Popen[bytes]) -> None:
-        thread.join(timeout=1)
-        if not thread.is_alive() and child.stdout is not None:
+    def _reap_banner_reader() -> None:
+        reader.join(timeout=1)
+        # A lingering writer can hold readline open even after the child exits.
+        if not reader.is_alive():
             with contextlib.suppress(OSError, ValueError):
-                child.stdout.close()
+                stdout.close()
 
     reader = threading.Thread(target=_readline, daemon=True)
     reader.start()
@@ -470,26 +440,14 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
         # Cap the park at the time left, as ``wait_for`` does: a flat 0.1 s
         # join overshot every timed-out banner wait by up to that much and
         # spent it past the deadline the harness named.
-        reader.join(timeout=min(0.1, deadline - _banner_now))
-        # The reader stops at the banner line (or EOF), so a set
-        # ``reader_done`` is the completed read; while it is clear the
-        # reader is still scanning pre-banner lines.  Reading the slot
-        # only under this event is what makes the publication atomic:
-        # the ``append`` precedes ``set()`` in the reader, and the event
-        # is what the waiter waited on.
-        if reader_done.is_set():
+        banner_ready.wait(timeout=min(0.1, deadline - _banner_now))
+        # The reader publishes the banner before signalling, or signals at EOF.
+        if banner_ready.is_set():
             break
         if proc.poll() is not None:
             reader.join(timeout=1)
             break
-    # The published slot: the banner line, ``b""`` on EOF, or still
-    # empty when the deadline (or the dead child) ended the wait while
-    # the reader was parked in ``readline()``.  Only the first carries
-    # a banner; the other two decide nothing and refuse below, exactly
-    # as a scan finding no banner line did.  The slot is read only when
-    # the reader is done or the wait is over — never raced with the
-    # reader's single append, which precedes its ``set()``.
-    line = banner_slot[0] if banner_slot else b""
+    line = banner_slot[0] if banner_ready.is_set() and banner_slot else b""
     # One decode serves both reads below: the banner is one line, and
     # decoding it twice per boot re-ran the same utf-8/replace pass over
     # identical bytes for the membership test and the port parse.
@@ -521,7 +479,7 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
             try:
                 proc.kill()
                 proc.wait(timeout=10)
-                _reap_banner_reader(reader, proc)
+                _reap_banner_reader()
             finally:
                 log.flush()
             tail = server_stderr(proc)
@@ -530,18 +488,11 @@ def _banner_port(proc: subprocess.Popen[bytes], log: Any) -> int:
                 + (f"; server stderr: {tail}" if tail else "")
             ) from None
         else:
-            # The reader returned on the banner line, so joining it here
-            # is immediate.  Joining (and closing, beside the reader —
-            # never concurrently with its readline) is what keeps the
-            # success path from leaving the thread and the pipe fd to
-            # the collector: a later serve in this process inherits one
-            # parked reader per boot otherwise.
-            _reap_banner_reader(reader, proc)
-            return port
+            return port, _reap_banner_reader
     try:
         proc.kill()
         proc.wait(timeout=10)
-        _reap_banner_reader(reader, proc)
+        _reap_banner_reader()
     finally:
         log.flush()
     tail = server_stderr(proc)
@@ -589,7 +540,7 @@ def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
         # every existing caller keeps its two and a call site that forgets to
         # report still gets a file it can read.
         proc.stderr_tail = Path(log.name)
-        port = _banner_port(proc, log)
+        port, reap_stdout = _banner_port(proc, log)
 
         # Yield only once this child has answered a complete health
         # body (200, parsed JSON object naming a status): a run whose
@@ -614,11 +565,7 @@ def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
         if not wait_for(_answered, timeout=30.0):
             proc.kill()
             proc.wait(timeout=10)
-            # _banner_port owns the pipe's close on its success path;
-            # this arm tolerates that close already having happened.
-            if proc.stdout is not None:
-                with contextlib.suppress(OSError, ValueError):
-                    proc.stdout.close()
+            reap_stdout()
             tail = server_stderr(proc)
             raise RuntimeError(
                 "server never answered /api/health" + (f"; server stderr: {tail}" if tail else "")
@@ -646,11 +593,5 @@ def running_server(project_dir: Path) -> Generator[tuple[int, PopenWithTail]]:
                 # leaves a zombie behind on every timed-out teardown.
                 proc.wait()
         finally:
-            # _banner_port already reaped its reader and closed the pipe
-            # on the success path; this close tolerates that (suppressing
-            # a double-close error) and still covers a proc whose stdout
-            # survived an early _banner_port failure path.
-            if proc.stdout is not None:
-                with contextlib.suppress(OSError, ValueError):
-                    proc.stdout.close()
+            reap_stdout()
             Path(log.name).unlink(missing_ok=True)

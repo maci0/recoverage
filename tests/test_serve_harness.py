@@ -33,6 +33,7 @@ class PopenWithTail(subprocess.Popen[bytes]):
 sys.path.insert(0, str(REPO_ROOT / "tools"))
 from _serve_harness import (  # noqa: E402
     SERVER_STDERR_CAPTURE_BYTES,
+    _banner_port,
     _StderrPopen,
     build_sample_db,
     report_server_exit,
@@ -65,6 +66,36 @@ def _count(directory: Path) -> int:
 def load_functions(directory: Path) -> tuple[Any, ...]:
     """Functions the synthetic document carries."""
     return tuple(_snapshot(directory).functions)
+
+
+def test_banner_reader_drains_stdout_until_server_exit() -> None:
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            (
+                "import sys\n"
+                'print("Serving coverage dashboard at http://127.0.0.1:1234", flush=True)\n'
+                "sys.stdin.readline()\n"
+                'print("x" * (256 * 1024), flush=True)\n'
+            ),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    ) as proc:
+        assert proc.stdin is not None and proc.stdout is not None
+        try:
+            port, reap_stdout = _banner_port(proc, io.BytesIO())
+            assert port == 1234
+            proc.stdin.write(b"finish banner\n")
+            proc.stdin.flush()
+            assert proc.wait(timeout=10) == 0
+            reap_stdout()
+            assert proc.stdout.closed
+        finally:
+            if proc.poll() is None:
+                proc.kill()
 
 
 class TestBuildSampleDbRerun:

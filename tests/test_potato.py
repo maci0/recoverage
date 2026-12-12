@@ -5094,6 +5094,8 @@ class TestDbUnavailableContract:
         real 100.0% match), and it is why the test is not a bool-free one.  The
         functions view already guards the same field this way; both do now.
         """
+        from dataclasses import replace
+
         from recoverage.potato import _panel_fn_attach_verify
 
         snap = _write_doc(
@@ -5101,8 +5103,9 @@ class TestDbUnavailableContract:
             monkeypatch,
             "T",
             {".text": {"size": 16, "cells": [cell(0, 16, "exact")]}},
-            verify_results=[{"va": 0x1000, "similarity": value}],
         )
+        # Exercise the panel directly since Rebrew normalizes verify rows on read.
+        snap = replace(snap, verify_results=({"va": 0x1000, "similarity": value},))
         fn_data: dict[str, Any] = {"va": 0x1000}
         _panel_fn_attach_verify(snap, fn_data)
         assert "last_verify_similarity" not in fn_data

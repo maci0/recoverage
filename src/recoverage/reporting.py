@@ -155,130 +155,23 @@ def truncate_text(value: str, limit: int) -> str:
     return cut
 
 
-def _past_float_pct_range(covered: int, total: int) -> bool:
-    """True when ``100 * covered / total`` is past the finite float range.
-
-    ``floor_pct`` saturates at ``10**6`` for such ratios, but the same
-    figure is the exact floor of a finite pair (``10000`` of ``1``), so
-    :func:`coverage_pct` cannot tell overflow from overshoot by value.
-    Deciding from the inputs keeps the sentinel for ratios no float can
-    hold (``1e308`` of ``1``) while a finite overshoot caps at 100.
-    Inputs with no exact rational spelling (text, ``None``, a bool, a
-    non-finite float) are not past range: ``floor_pct`` already answered
-    0.0 for them.  A Decimal past float range still counts: ``float()``
-    of it is ``inf``, not an exception, so only its magnitude decides.
-    """
-    try:
-        if type(covered) is bool or type(total) is bool:
-            return False
-        if isinstance(covered, Decimal):
-            covered_exact = Fraction(covered) if covered.is_finite() else None
-        elif type(covered) is float:
-            covered_exact = Fraction(repr(covered)) if math.isfinite(covered) else None
-        elif type(covered) is int or isinstance(covered, Fraction):
-            covered_exact = Fraction(covered)
-        else:
-            return False
-        if covered_exact is None:
-            return False
-        if isinstance(total, Decimal):
-            total_exact = Fraction(total) if total.is_finite() else None
-        elif type(total) is float:
-            total_exact = Fraction(repr(total)) if math.isfinite(total) else None
-        elif type(total) is int or isinstance(total, Fraction):
-            total_exact = Fraction(total)
-        else:
-            return False
-        if total_exact is None or total_exact <= 0 or covered_exact <= 0:
-            return False
-        # ``float(Fraction)`` raises OverflowError past the finite range
-        # without an intermediate float conversion of a huge int.
-        try:
-            return not math.isfinite(float(covered_exact * 100 / total_exact))
-        except OverflowError:
-            return True
-    except TypeError, ValueError, OverflowError, ZeroDivisionError:
-        return False
-
-
 def coverage_pct(covered: int, total: int) -> float:
-    """Byte coverage of *covered* of *total*, as a percentage floored to 2dp.
-
-    Floored, not rounded to nearest, and that is the whole point: 999_997 of
-    1_000_000 covered bytes round to ``100.0`` while three bytes are still
-    unmatched, so a project one short of complete reads as complete in every
-    surface that shows the number.  ``summary.coveragePercent`` and the
-    per-section ``coverage_pct`` are the same quantity, so they take the same
-    rounding, from here (rebrew's ``floor_pct``) rather than each one calling
-    ``round``.  A *total* of 0 has no ratio and answers 0.0.
-
-    Ordinary ints take the integer spelling, ``floor(100 * covered / total * 100) / 100``,
-    because ``floor_pct`` converts the counts to float first and an int wider
-    than a float (a document byte count of 10**400, spelled digit for digit)
-    overflows that conversion before the guard inside ``floor_pct`` can run.
-    The integer spelling is the same floor, with no float error to absorb:
-    29 of 100 floors to 29.0 rather than the 28.99 a float undershoot gave.
-    A percentage past the float range keeps ``floor_pct``'s largest-finite
-    answer instead of raising.  A non-int caller keeps the ``floor_pct``
-    path for numbers, but a value with no numeric spelling (text, ``None``,
-    a bool) answers 0.0 rather than raising out of ``floor_pct``'s
-    ``math.isfinite`` — the same collapse :func:`pct_1dp` and
-    :func:`_floor2` already give the renders that consume this figure, so
-    a hostile count reads as no coverage on every surface instead of
-    crashing the one that calls this helper directly.
-    """
-    if type(covered) is not int or type(total) is not int:
-        try:
-            pct = floor_pct(covered, total, 2)
-        except TypeError, ValueError, OverflowError:
-            return 0.0
-        # The float fold saturates a ratio past float range at ``10**6`` and
-        # floors a negative or incommensurate pair to 0.0, but a finite
-        # overshoot (150 of 100) passes through at 150.0: a percentage of a
-        # section cannot exceed 100, and a covered count past its total is
-        # the corrupt-document spelling the gate already reads as no signal.
-        # Every in-tree caller pairs covered <= total by construction, so
-        # the cap moves no answer they produce.  The ``10**6`` saturation
-        # sentinel survives only when the exact ratio is past float range:
-        # a finite pair naming ``10000`` of ``1`` floors to exactly
-        # ``1000000.0`` yet is finite, so value equality alone would read
-        # a corrupt overshoot as the overflow spelling (and ``10001`` of
-        # ``1``, floored to ``1000100.0``, correctly capped at 100 beside
-        # it).  Re-derive past-range from the inputs: a percent past
-        # ``_MAX_FINITE_PCT`` cannot be represented, while ``10000`` of
-        # ``1`` is far inside it and caps.  Past-range is asked first: a
-        # ``Decimal`` past float range folds to 0.0 in ``floor_pct`` (its
-        # ``float()`` conversion overflows where a float/Fraction fold
-        # saturates), so ``pct <= 100`` alone read ``Decimal('1E+309')``
-        # of 1 as no coverage beside ``1E+308`` at the sentinel.
-        if _past_float_pct_range(covered, total):
-            return float(10**6)
-        if pct <= 100.0:
-            return pct
-        return 100.0
-    if covered <= 0 or total <= 0:
+    """Floor byte coverage to two decimal places, capping finite overshoots."""
+    if type(covered) is int and type(total) is int and covered <= total:
+        return floor_pct(covered, total, 2)
+    numerator = _threshold_rational(covered)
+    denominator = _threshold_rational(total)
+    if numerator is None or denominator is None or numerator <= 0 or denominator <= 0:
         return 0.0
-    if covered >= total:
-        # A finite overshoot caps at 100 like the float arm above; the
-        # ``10**6`` sentinel below remains only for a ratio past float
-        # range, which no finite small count pair names.  ``10000`` of
-        # ``1`` floors to exactly ``1000000.0`` in floats, so equality
-        # with the sentinel must not exempt it: only the
-        # ``OverflowError`` from converting the floored units (a ratio
-        # past float range) is the sentinel's source here.
-        if covered == total:
-            return 100.0
-        floored = covered * 10_000 // total
+    ratio = numerator / denominator
+    if ratio > 1:
+        # Preserve the overflow sentinel for ratios beyond float range.
         try:
-            pct = float(floored) / 100.0
+            float(ratio * 100)
         except OverflowError:
-            return float(10**6)
-        return min(pct, 100.0)
-    floored = covered * 10_000 // total
-    try:
-        return float(floored) / 100.0
-    except OverflowError:
-        return float(10**6)
+            return 1000000.0
+        return 100.0
+    return floor_pct(ratio.numerator, ratio.denominator, 2)
 
 
 def _floored_pct(value: Any, decimals: int) -> float:
