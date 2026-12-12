@@ -135,7 +135,7 @@ def __getattr__(name: str) -> object:
     return published
 
 
-__version__ = "11.2.2"
+__version__ = "11.3.0"
 
 __all__ = [
     "LOOPBACK_HOSTS",

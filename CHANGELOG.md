@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [11.3.0] - 2026-12-12
+
+- Publish the current coverage tools after checking compatibility with the pinned Rebrew release.
+
 ## [11.2.2] - 2026-12-12
 
 ### Changed
