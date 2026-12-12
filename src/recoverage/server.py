@@ -734,7 +734,7 @@ def match_filesystem_spelling(base: Path, relative: str) -> str:
         chosen = _existing_spelling(current, part)
         spelled.append(chosen)
         current = current / chosen
-    return relative if tuple(spelled) == parts else str(PurePath(*spelled))
+    return relative if tuple(spelled) == parts else "/".join(spelled)
 
 
 def _contained_source_base(project_dir: Path, paths: Any, target: str) -> tuple[str, Path] | None:
