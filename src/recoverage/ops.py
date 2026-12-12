@@ -43,13 +43,15 @@ import logging
 import math
 import os
 import re
+import socketserver
 import sys
 import threading
 import typing
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass, replace
 from decimal import Decimal
+from functools import cache
 from pathlib import Path
-from typing import Any
+from typing import Any, override
 lazy from collections.abc import Callable, Mapping
 
 import typer
@@ -1522,6 +1524,27 @@ def _install_stop_handler(signum: int, on_stop: Callable[[], None]) -> Callable[
     return restore
 
 
+@cache
+def _ops_server_type() -> type[Any]:
+    """rebrew's OpsServer, bound without ``HTTPServer``'s reverse DNS lookup.
+
+    ``HTTPServer.server_bind`` fills ``server_name`` from ``socket.getfqdn``
+    of the bind address, which nothing here reads; on a host whose resolver
+    never answers (macOS runners, via mDNS) serve hung there before its
+    banner.
+    """
+    from rebrew import ops as rebrew_ops
+
+    class _OpsServer(rebrew_ops.OpsServer):
+        @override
+        def server_bind(self) -> None:
+            socketserver.TCPServer.server_bind(self)
+            host, self.server_port = self.server_address[:2]
+            self.server_name = str(host)
+
+    return _OpsServer
+
+
 @app.command("serve")
 def serve_command(
     port: str | None = typer.Option(
@@ -1723,7 +1746,7 @@ def serve_command(
 
     # rebrew's op server with recoverage's op table: the names bound its routes, metrics and
     # span names, and every POST goes to recoverage's dispatch.
-    server = rebrew_ops.OpsServer(
+    server = _ops_server_type()(
         (host, resolved_port),
         rebrew_ops.WorkerConfig(worker.filestore, worker.workspace),
         token,

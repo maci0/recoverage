@@ -14,6 +14,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any, override
 
+import pytest
 from conftest import contract_module_level_gate
 from test_ops_retained import request_for, retained_unsupported_on_windows
 
@@ -656,3 +657,32 @@ def test_serve_routes_and_meters_recoverage_ops_not_rebrews(tmp_path: Path) -> N
             proc.stdout.close()
     assert 'op="/recoverage.coverage_plan"} 2' in metrics, metrics
     assert "rebrew.verify_function" not in metrics
+
+
+def test_serve_binds_without_a_reverse_dns_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """HTTPServer.server_bind resolves the bind address with getfqdn; on a
+    host whose resolver never answers (macOS runners, mDNS) ops serve hung
+    there and never printed its banner. The name is read by nothing."""
+    import socket
+
+    from rebrew import ops as rebrew_ops
+
+    def refuse(_name: str = "") -> str:
+        raise AssertionError("ops serve resolved its bind address")
+
+    monkeypatch.setattr(socket, "getfqdn", refuse)
+    server = ops._ops_server_type()(
+        ("127.0.0.1", 0),
+        rebrew_ops.WorkerConfig(tmp_path, tmp_path),
+        secrets.token_hex(16),
+        1,
+        frozenset(),
+        ops=ops.OPS.keys(),
+        answer=lambda _config, _name, _body: (200, b"{}"),
+    )
+    try:
+        assert server.server_port == server.socket.getsockname()[1] > 0
+    finally:
+        server.server_close()
