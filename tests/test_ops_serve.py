@@ -82,8 +82,18 @@ def _start(
     # A reader still blocked past the deadline has delivered no verdict: its
     # empty list would fall through to the kill below and report a slow start
     # as "did not start". Refuse it instead, naming the timeout, so the two
-    # failures stay distinguishable in the failure line.
+    # failures stay distinguishable in the failure line. Reap before raising,
+    # as the bad-banner arm below does: the exception escapes before any
+    # caller holds the process, so an unreaped child would outlive the test
+    # (still bound to its port, still holding the pipe the reader blocks on)
+    # with no fixture left to terminate it.
     if not lines:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=CALL_TIMEOUT)
+        reader.join(timeout=1)
+        if not reader.is_alive():
+            proc.stdout.close()
         raise AssertionError(f"ops serve banner not read within {START_TIMEOUT}s")
     line = lines[0]
     if "serving recoverage ops on" in line:
