@@ -318,11 +318,13 @@ def _floored_pct(value: Any, decimals: int) -> float:
             # sentinel, which takes this lane or the repr arm to the same
             # figure).
             spelling = repr(value)
-            if value <= 10000.0 and decimals <= 2 and "e" not in spelling:
-                frac_len = len(spelling.partition(".")[2])
-                if frac_len <= 2:
-                    scale = 10**decimals
-                    return math.floor(value * scale + 1e-9) / scale
+            # One partition per call: the fast lane reads the fractional
+            # length from it and the exact arm below reuses its parts,
+            # instead of partitioning the same spelling a second time.
+            whole, dot, frac = spelling.partition(".") if "e" not in spelling else ("", "", "")
+            scale = 10**decimals
+            if value <= 10000.0 and decimals <= 2 and "e" not in spelling and len(frac) <= 2:
+                return math.floor(value * scale + 1e-9) / scale
             # Exact integer fold of the repr spelling (the common case):
             # ``repr`` of a finite positive float without an exponent is
             # ``<digits>.<digits>``, so the rational it names is
@@ -335,8 +337,6 @@ def _floored_pct(value: Any, decimals: int) -> float:
             # arm below, whose answer this is proved equal to.  ``spelling``
             # is the one computed above, reused here rather than re-deriving it.
             if "e" not in spelling and "E" not in spelling:
-                whole, dot, frac = spelling.partition(".")
-                scale = 10**decimals
                 den = 10 ** len(frac) if dot else 1
                 units = (int(whole + frac) * scale * 10**9 + den) // (den * 10**9)
                 try:
