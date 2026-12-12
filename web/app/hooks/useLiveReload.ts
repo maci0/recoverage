@@ -120,10 +120,13 @@ export function useLiveReload({
       onNoticeRef.current(MSG.LIVE_RELOAD_OFF);
     });
     events.addEventListener("open", () => {
-      if (reloadNotice) {
-        reloadNotice = false;
-        onNoticeRef.current((current) => (current === MSG.LIVE_RELOAD_OFF ? null : current));
-      }
+      // Cleared unconditionally (the updater nulls only its own text): this
+      // effect run's flag starts false, so gating on it left the previous
+      // run's off-notice standing after an enabled toggle tore the stream
+      // down and this one reconnected -- it outlived the disconnect it
+      // announced, with nothing left to clear it.
+      reloadNotice = false;
+      onNoticeRef.current((current) => (current === MSG.LIVE_RELOAD_OFF ? null : current));
     });
     return () => {
       if (timer !== null) {
