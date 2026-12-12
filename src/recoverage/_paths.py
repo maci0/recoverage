@@ -310,3 +310,16 @@ def coverage_source() -> Path:
                 )
                 _CACHE_GENERATION += 1
     return root
+
+
+def reset_override_cache() -> None:
+    """Drop the override memo under ``_CACHED_LOCK``, ticket reset beside it.
+
+    The same race as ``config.reset_snapshot_override_cache``: a bare
+    assignment races a publisher paused in ``resolve`` that files when it
+    resumes.  One critical section clears entry and ticket together.
+    """
+    global _CACHED_OVERRIDE, _OVERRIDE_TICKET
+    with _CACHED_LOCK:
+        _CACHED_OVERRIDE = None
+        _OVERRIDE_TICKET = 0

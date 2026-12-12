@@ -1460,7 +1460,7 @@ def test_snapshot_override_stale_publisher_cannot_overwrite_fresh_entry(
 
     from recoverage import config as _config
 
-    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+    _config.reset_snapshot_override_cache()
     monkeypatch.setenv("HOME", "/home/a")
     monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
     real_expand = _Path.expanduser
@@ -1500,7 +1500,7 @@ def test_snapshot_override_stale_publisher_cannot_overwrite_fresh_entry(
     assert not slow_errors, f"stale publisher failed: {slow_errors!r}"
     assert slow_result == [_Path("/home/a/snapdir")], slow_result
     assert _config.snapshot_override() == _Path("/home/b/snapdir")
-    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+    _config.reset_snapshot_override_cache()
 
 
 def test_snapshot_override_newer_miss_publishes_over_earlier_miss(
@@ -1522,7 +1522,7 @@ def test_snapshot_override_newer_miss_publishes_over_earlier_miss(
 
     from recoverage import config as _config
 
-    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+    _config.reset_snapshot_override_cache()
     monkeypatch.setenv("HOME", "/home/a")
     monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
     real_expand = _Path.expanduser
@@ -1572,7 +1572,7 @@ def test_snapshot_override_newer_miss_publishes_over_earlier_miss(
         "second-publisher": _Path("/home/b/snapdir"),
     }
     assert _config.snapshot_override() == _Path("/home/b/snapdir")
-    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+    _config.reset_snapshot_override_cache()
 
 
 def test_coverage_source_newer_miss_publishes_over_earlier_miss(
@@ -1590,7 +1590,7 @@ def test_coverage_source_newer_miss_publishes_over_earlier_miss(
 
     from recoverage import _paths
 
-    _paths._CACHED_OVERRIDE = None
+    _paths.reset_override_cache()
     monkeypatch.setenv("HOME", "/home/a")
     monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
     real_expand = _Path.expanduser
@@ -1640,7 +1640,7 @@ def test_coverage_source_newer_miss_publishes_over_earlier_miss(
         "second-publisher": _Path("/home/b/snapdir"),
     }
     assert _paths.coverage_source() == _Path("/home/b/snapdir")
-    _paths._CACHED_OVERRIDE = None
+    _paths.reset_override_cache()
 
 
 def test_paths_stale_publisher_cannot_refile_after_fresh_entry_evicted(
@@ -1668,9 +1668,9 @@ def test_paths_stale_publisher_cannot_refile_after_fresh_entry_evicted(
     from recoverage import _paths as _paths_mod
     from recoverage import config as _config
 
-    _paths_mod._CACHED_OVERRIDE = None  # type: ignore[attr-defined]
+    _paths_mod.reset_override_cache()
     _paths_mod._CACHED_ROOT = None  # type: ignore[attr-defined]
-    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+    _config.reset_snapshot_override_cache()
     monkeypatch.setenv("HOME", "/home/a")
     monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
     real_expand = _Path.expanduser
@@ -1725,5 +1725,5 @@ def test_paths_stale_publisher_cannot_refile_after_fresh_entry_evicted(
     assert not stale_errors, f"stale publisher failed: {stale_errors!r}"
     assert stale_result == [_Path("/home/a/snapdir").resolve()], stale_result
     assert _paths_mod.coverage_source() == _Path("/home/b/snapdir").resolve()
-    _paths_mod._CACHED_OVERRIDE = None  # type: ignore[attr-defined]
-    _config._SNAPSHOT_OVERRIDE_CACHE = None  # type: ignore[attr-defined]
+    _paths_mod.reset_override_cache()
+    _config.reset_snapshot_override_cache()

@@ -934,6 +934,21 @@ _SNAPSHOT_OVERRIDE_TICKET = 0
 _SNAPSHOT_OVERRIDE_CACHE_LOCK = threading.Lock()
 
 
+def reset_snapshot_override_cache() -> None:
+    """Drop the memo under its lock, and reset the ticket beside it.
+
+    A test that assigns the cache directly races a publisher that read the
+    old tuple, minted a ticket, and files after the reset -- either the
+    stale publish lands in the fresh cache, or the ticket ordering compares
+    against a counter the reset forgot.  Clearing both in one critical
+    section makes the reset atomic against ``snapshot_override``.
+    """
+    global _SNAPSHOT_OVERRIDE_CACHE, _SNAPSHOT_OVERRIDE_TICKET
+    with _SNAPSHOT_OVERRIDE_CACHE_LOCK:
+        _SNAPSHOT_OVERRIDE_CACHE = None
+        _SNAPSHOT_OVERRIDE_TICKET = 0
+
+
 def snapshot_override() -> Path | None:
     """Explicit portable snapshot directory; unset means live project metadata."""
     global _SNAPSHOT_OVERRIDE_CACHE, _SNAPSHOT_OVERRIDE_TICKET

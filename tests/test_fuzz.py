@@ -135,6 +135,30 @@ from recoverage.server import (
 _SUPPORTED_ENCODINGS = frozenset({"", "zstd", "br", "gzip"})
 
 
+def _rewrite_file_bytes(path: Path, data: bytes) -> None:
+    """Publish *data* at *path* whole, never truncated-then-filled.
+
+    ``Path.write_bytes`` truncates in place: a reader that opens the file
+    between the truncate and the last write sees a half-written document,
+    and a crash or killed run leaves the fixture torn.  The campaigns below
+    rewrite one fixture file per round and read it back through the real
+    loaders, so the write goes through rebrew's sibling-temp + ``os.replace``
+    publish -- the same atomicity the production writer gives a build --
+    and a concurrent (or merely unlucky) reader sees either the whole old
+    round or the whole new one.
+    """
+    from rebrew.utils import atomic_write_bytes
+
+    atomic_write_bytes(path, data)
+
+
+def _rewrite_file_text(path: Path, text: str) -> None:
+    """Text spelling of :func:`_rewrite_file_bytes`; see it for the why."""
+    from rebrew.utils import atomic_write_text
+
+    atomic_write_text(path, text, encoding="utf-8")
+
+
 # Campaign size.  Small enough that `make test` grows by seconds, large enough
 # that every seed is mutated dozens of times.  RECOVERAGE_FUZZ_SEED and
 # RECOVERAGE_FUZZ_ITERATIONS widen a local campaign without a code change.
@@ -4372,7 +4396,7 @@ class TestCoverageDocumentContents:
         document = self._install(tmp_path, monkeypatch)
 
         def check(data: bytes) -> None:
-            document.write_bytes(data)
+            _rewrite_file_bytes(document, data)
             _clear_derived_caches()
             for path in self.PATHS:
                 status, headers, body = wsgi_request("GET", path)
@@ -4415,7 +4439,7 @@ class TestCoverageDocumentContents:
 
         def check(round_index: int) -> None:
             text = _document_with_drawn_values(rng)
-            document.write_text(text, encoding="utf-8")
+            _rewrite_file_text(document, text)
             _clear_derived_caches()
             for path in self.PATHS:
                 status, headers, body = wsgi_request("GET", path)
@@ -4986,7 +5010,7 @@ class TestProjectConfigDocument:
         return root
 
     def _install(self, project: Path, data: bytes) -> None:
-        (project / "rebrew-project.toml").write_bytes(data)
+        _rewrite_file_bytes(project / "rebrew-project.toml", data)
         # Both memos the config feeds: the parsed targets and the resolved
         # target list.  Without the drop, a rewritten file of the same length
         # inside one stat tick answers from the previous round.
@@ -5885,7 +5909,7 @@ def _decode_one_slice(
     a memo left behind is the NEXT round reading the PREVIOUS round's bytes:
     a campaign that forgets this asserts against whatever ran before it.
     """
-    binary.write_bytes(data)
+    _rewrite_file_bytes(binary, data)
     os.utime(binary, ns=(2 * 10**18, 2 * 10**18))
     with srv.DLL_LOCK:
         srv.DLL_DATA.pop(_DISASM_TARGET, None)
@@ -6141,7 +6165,7 @@ class TestPersistedParseCache:
 
         def check(data: bytes) -> None:
             for slot in slots:
-                slot.write_bytes(data)
+                _rewrite_file_bytes(slot, data)
             monkeypatch.setattr(documents, "_STATE", None)
             snapshots = server.coverage_snapshots()
             assert _CACHE_TARGET in snapshots, f"{data[:40]!r}: the document stopped being served"
