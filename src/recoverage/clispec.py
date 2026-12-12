@@ -26,9 +26,11 @@ _ITEMS = [
 def _copy_json_value(value: Any) -> Any:
     """A fresh copy of a JSON-shaped value (dicts/lists recurse, scalars pass).
 
-    Not a deepcopy: its memo machinery costs several times the copy it
-    makes, and every value this module holds is a plain container.  The copy
-    recurses to whatever depth the value actually has rather than stopping
+    Not a deepcopy: its memo machinery is machinery this copy does not
+    need, and every value this module holds is a plain container.  No
+    saving figure is claimed for avoiding it; the exactness is what is
+    pinned (``tests/test_api.py``, ``TestClispecCopyMatchesDeepcopy``).
+    The copy recurses to whatever depth the value actually has rather than stopping
     at the levels ``_ITEMS`` holds today: a key added below the copied
     levels (a nested ``items`` schema) would otherwise stay aliased to the
     module-level literal, and a caller mutating a returned document would

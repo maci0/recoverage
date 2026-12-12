@@ -7602,7 +7602,15 @@ class TestIndexWarmup:
         import recoverage.ui as ui
 
         bundle = (ui._assets_dir() / "app.js").read_text(encoding="utf-8")
-        assert bundle.strip().encode("utf-8") in ui._build_index_payload()
+        # A whitespace-only bundle strips to b"", and b"" is in every
+        # payload: the byte-for-byte check would pass over a shell that
+        # inlines nothing.  Refuse the empty needle, as the budget lane
+        # below refuses the same vacuity for its judged shell.
+        needle = bundle.strip().encode("utf-8")
+        assert needle, (
+            "shipped app.js is empty once stripped; the containment check would be vacuous"
+        )
+        assert needle in ui._build_index_payload()
 
     def test_warm_builds_payload_and_all_encodings(self, monkeypatch: Any) -> None:
         import recoverage.ui as ui
@@ -7651,7 +7659,11 @@ class TestIndexWarmup:
         # dozen bytes under every encoding and the smallest-body equality
         # below holds vacuously over work that was never done.
         bundle = (ui._assets_dir() / "app.js").read_text(encoding="utf-8")
-        assert bundle.strip().encode("utf-8") in ui.CACHED_INDEX_PAYLOAD
+        needle = bundle.strip().encode("utf-8")
+        assert needle, (
+            "shipped app.js is empty once stripped; the smallest-body verdict would be vacuous"
+        )
+        assert needle in ui.CACHED_INDEX_PAYLOAD
 
         all_three = ui.CACHED_INDEX_COMPRESSED["zstd, br, gzip"]
         br_only = ui.CACHED_INDEX_COMPRESSED["br"]
@@ -7699,14 +7711,24 @@ class TestIndexWarmup:
         # that is what makes the budget a measurement of the shipped shell
         # rather than of whatever fallback was substituted for it.
         bundle = (ui._assets_dir() / "app.js").read_text(encoding="utf-8")
-        assert bundle.strip().encode("utf-8") in ui.CACHED_INDEX_PAYLOAD, (
+        needle = bundle.strip().encode("utf-8")
+        assert needle, (
+            "shipped app.js is empty once stripped; b'' is in every "
+            "payload, so the budget guard would pass over an empty bundle"
+        )
+        assert needle in ui.CACHED_INDEX_PAYLOAD, (
             "cached shell does not carry the shipped app.js; the payload "
             "budget would be judged on a degraded shell"
         )
         import rcssmin
 
         stylesheet = (ui._assets_dir() / "style.css").read_text(encoding="utf-8")
-        assert rcssmin.cssmin(stylesheet).encode("utf-8") in ui.CACHED_INDEX_PAYLOAD, (
+        css_needle = rcssmin.cssmin(stylesheet).encode("utf-8")
+        assert css_needle, (
+            "shipped style.css minifies to nothing; b'' is in every "
+            "payload, so the budget guard would pass over an empty style"
+        )
+        assert css_needle in ui.CACHED_INDEX_PAYLOAD, (
             "cached shell does not carry the shipped style.css minified; the "
             "payload budget would be judged on a degraded shell"
         )
