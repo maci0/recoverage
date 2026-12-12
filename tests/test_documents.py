@@ -1138,7 +1138,7 @@ def test_a_live_snapshot_failing_the_integrity_checks_is_unreadable(
             "GOOD": load_coverage_from(db, "GOOD"),
         },
         failures={},
-        refused=frozenset(),
+        refused={},
         versions=(),
     )
     root = db.parent
