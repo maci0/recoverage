@@ -926,7 +926,7 @@ class TestUnmeasurableFiguresAreCountedNotRaised:
 
         from recoverage.metrics import RequestStats
 
-        for status in ("500", None, math.inf, math.nan):  # ty: ignore[invalid-argument-type]
+        for status in ("500", None, math.inf, math.nan):
             stats = RequestStats()
             stats.finish("/x", status, 1.0)  # ty: ignore[invalid-argument-type]
             snap = stats.snapshot()
@@ -950,7 +950,7 @@ class TestUnmeasurableFiguresAreCountedNotRaised:
     def test_an_unmeasurable_duration_is_invalid_not_raised(self) -> None:
         from recoverage.metrics import RegenStats, RequestStats, regen_log_fields
 
-        for duration in (10**400, "5", None):  # ty: ignore[invalid-argument-type]
+        for duration in (10**400, "5", None):
             stats = RequestStats()
             stats.finish("/x", 200, duration)  # ty: ignore[invalid-argument-type]
             snap = stats.snapshot()
@@ -966,15 +966,15 @@ class TestUnmeasurableFiguresAreCountedNotRaised:
     def test_a_huge_int_bound_and_clock_read_clamp_or_refuse(self) -> None:
         from recoverage import backup
 
-        assert backup._epoch_plus(10**400).year == 9999  # ty: ignore[invalid-argument-type]
-        assert backup._epoch_plus(-(10**400)).year == 1  # ty: ignore[invalid-argument-type]
+        assert backup._epoch_plus(10**400).year == 9999
+        assert backup._epoch_plus(-(10**400)).year == 1
         with pytest.raises(backup.BackupError, match="invalid --max-age-hours"):
-            backup.check_backup_freshness(  # ty: ignore[invalid-argument-type]
+            backup.check_backup_freshness(
                 Path("/nonexistent-backup-dir"),
-                max_age_hours=10**400,  # ty: ignore[invalid-argument-type]
+                max_age_hours=10**400,
             )
         with pytest.raises(backup.BackupError, match="invalid --max-age-hours"):
-            backup.check_backup_freshness(Path("/nonexistent-backup-dir"), max_age_hours=True)  # ty: ignore[invalid-argument-type]
+            backup.check_backup_freshness(Path("/nonexistent-backup-dir"), max_age_hours=True)
 
 
 class TestVerifyBackupLocking:

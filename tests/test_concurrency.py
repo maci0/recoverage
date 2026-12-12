@@ -2314,7 +2314,9 @@ class TestDisassemblyBandsAreOneThread:
             narrow = disasm.get_capstone_md(32)
             again = disasm.get_capstone_md(64)
             aliased = [
-                disasm.get_capstone_md(b) for b, _w in ((64.0, False), (True, False), (1, False))
+                # Non-int spellings of 64 and 1 are the aliasing under test.
+                disasm.get_capstone_md(b)  # ty: ignore[invalid-argument-type]
+                for b, _w in ((64.0, False), (True, False), (1, False))
             ]
             seen[0] = (wide, narrow, again, aliased)
 

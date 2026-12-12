@@ -328,7 +328,7 @@ def test_real_retained_project_map(tmp_path):
     # reached its input as passed. Refuse a staged set holding no db/
     # document whole, as the partial-fixture arm above refuses a
     # missing binary.
-    assert any(file["path"].startswith("db/") for file in files), (
+    assert any(isinstance(p := file["path"], str) and p.startswith("db/") for file in files), (
         "retained fixture staged no db/ coverage document; "
         "the retained-vs-live comparison has not run"
     )
@@ -716,7 +716,7 @@ def test_resolve_target_does_not_rehash_an_unchanged_binary(tmp_path: Path) -> N
         return real_sha256(data, **kwargs)
 
     try:
-        ops.hashlib.sha256 = counting_sha256  # type: ignore[misc]
+        ops.hashlib.sha256 = counting_sha256  # ty: ignore[invalid-assignment]
         assert ops._resolve_target(root, SHA256) == "FAKEDLL"
     finally:
         ops.hashlib.sha256 = real_sha256  # type: ignore[misc]
@@ -817,7 +817,7 @@ def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
         return real_encode(value)
 
     try:
-        ops._encode_wire_value = counting_encode  # type: ignore[misc]
+        ops._encode_wire_value = counting_encode  # ty: ignore[invalid-assignment]
         assert ops._request_wire_bytes(plain) == json.dumps(plain, allow_nan=False).encode("utf-8")
         assert hand_walks == [], (
             f"a Decimal-free request entered the hand encoder {len(hand_walks)} time(s); "
@@ -832,7 +832,7 @@ def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
     assert ops._request_wire_bytes({"min_coverage": Decimal("57.500000000000000001")}) == (
         b'{"min_coverage": 57.500000000000000001}'
     )
-    assert ops._request_wire_bytes({1: Decimal(2)}) == b'{"1": 2}'
+    assert ops._request_wire_bytes({1: Decimal(2)}) == b'{"1": 2}'  # ty: ignore[invalid-argument-type]
     # Every non-string key lane the C pass coerces must spell as stdlib
     # spells it, and the bytes must parse back: a bare ``2.5`` or
     # ``"True"`` key is not JSON a peer can read, however exact the digits.
@@ -843,7 +843,7 @@ def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
         ({None: Decimal(5)}, b'{"null": 5}'),
         ({"v": (Decimal(1), Decimal(2))}, b'{"v": [1, 2]}'),
     ]:
-        wire = ops._request_wire_bytes(request)
+        wire = ops._request_wire_bytes(request)  # ty: ignore[invalid-argument-type]
         assert wire == spelled, f"{request!r} spelled {wire!r}, want {spelled!r}"
         assert json.loads(wire, parse_float=Decimal), wire
 
