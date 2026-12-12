@@ -32,16 +32,12 @@ runner = CliRunner()
 # Half the CLI verdict (stats/export/check) sits behind ``skipif(not HAS_DB)``:
 # bare ``pytest tests/test_cli.py`` answers green with those classes skipped
 # when the synthetic coverage is absent -- a gate that passes without doing
-# the work. ``RECOVERAGE_REQUIRE_DB=1`` (the Makefile/CI gate form, beside
-# ``RECOVERAGE_REQUIRE_CONTRACT``) refuses that run at collection instead of
-# skipping it, the same way the contract probe does. Read before any fixture
-# runs, because the skip markers are evaluated at collection.
-if os.environ.get("RECOVERAGE_REQUIRE_DB") and not HAS_DB:
-    pytest.fail(
-        "RECOVERAGE_REQUIRE_DB is set but the synthetic coverage is absent; "
-        "refusing to skip the stats/export/check verdicts",
-        pytrace=False,
-    )
+# the work. The refusal lives in conftest's ``pytest_runtest_setup`` hook
+# (the one arm for every HAS_DB-gated module, under any
+# ``RECOVERAGE_REQUIRE_*`` knob); this module's import-time copy refused
+# only here and only under ``RECOVERAGE_REQUIRE_DB``, a knob no gate set,
+# so the other modules' campaigns skipped green while this one was
+# already covered. No second arm here.
 
 
 def _error_body(result: Any) -> dict[str, Any]:

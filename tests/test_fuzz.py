@@ -202,25 +202,14 @@ RUN_SEED = _fuzz_int_env("RECOVERAGE_FUZZ_SEED", 20260927)
 FUZZ_ITERATIONS = _fuzz_int_env("RECOVERAGE_FUZZ_ITERATIONS", 400)
 
 
-#: Whether this run is a gate run: ``make test`` / ``make test-one`` and the
-#: CI test job set the ``RECOVERAGE_REQUIRE_*`` knobs, and a skipped campaign
-#: under one of them is a verdict nobody rendered — every assertion behind
-#: the skip went unrun while the suite stayed green.  The bun/capstone/node/
-#: contract proofs refuse by name in exactly that env
-#: (``conftest.skip_or_fail_without_*``); the shared-document fuzz classes
-#: below gate on :data:`conftest.HAS_DB` by construction, so their refusal
-#: is the collection hook further down instead of a second hand-written arm
-#: per class.  Reading any one knob is enough: the Makefile and ci.yml set
-#: all four together, and a run that sets one has declared itself a gate.
-_GATE_ENV = any(
-    os.environ.get(name) == "1"
-    for name in (
-        "RECOVERAGE_REQUIRE_BUN",
-        "RECOVERAGE_REQUIRE_CAPSTONE",
-        "RECOVERAGE_REQUIRE_NODE",
-        "RECOVERAGE_REQUIRE_CONTRACT",
-    )
-)
+#: Whether this run is a gate run -- and therefore refuses a
+#: ``HAS_DB``-gated skip instead of reporting it green -- is decided in
+#: conftest beside the ``RECOVERAGE_REQUIRE_*`` knobs (``_GATE_ENV`` and
+#: ``pytest_runtest_setup`` there), the one arm for every gated module.
+#: The shared-document fuzz classes below gate on
+#: :data:`conftest.HAS_DB` by construction; the refusal that used to live
+#: here added a ``pytest.mark.fail`` mark, which no plugin honours, so
+#: the classes skipped green on a gate run inside a real project.
 
 
 #: The fuzz classes that read the shared synthetic documents (and so stay
@@ -228,8 +217,9 @@ _GATE_ENV = any(
 #: mark would need registration before this module imports, and an
 #: unregistered mark warns at collection — which ``filterwarnings =
 #: ["error"]`` turns into an error on every run.  Membership is by class
-#: name, checked in :func:`pytest_collection_modifyitems`; a class that
-#: joins the gated set joins this tuple in the same change.
+#: name, pinned against the classes carrying the mark by
+#: ``tests/test_supply_chain.py``; a class that joins the gated set
+#: joins this tuple in the same change.
 _SHARED_DB_CLASSES = frozenset(
     {
         "TestBatchLookupBody",
@@ -244,37 +234,6 @@ _SHARED_DB_CLASSES = frozenset(
         "TestConditionalRequestComparison",
     }
 )
-
-
-def pytest_collection_modifyitems(items: list[Any]) -> None:
-    """Refuse, do not skip, the shared-document campaigns on a gate run.
-
-    The classes still gated on ``HAS_DB`` need the synthetic documents the
-    conftest autouse fixture points ``RECOVERAGE_SNAPSHOTS`` at, and that
-    fixture only does so outside a real project — by design, since a gated
-    test must never read the live project's data.  Inside a real project
-    (``HAS_DB`` false) a plain ``make test`` therefore skipped them, which
-    is correct for a local run.  Under a gate env it is not: the run that
-    exists to render verdicts reported green over surfaces it never
-    exercised, the same silent-pass shape ``test_perf`` refuses for its
-    cold herds.  An item in one of those classes with no documents fails
-    here with the class named, so the refusal says which campaign did
-    not run instead of dissolving into a skip count.
-    """
-    if HAS_DB or not _GATE_ENV:
-        return
-    for item in items:
-        cls = getattr(item, "cls", None)
-        if cls is not None and cls.__name__ in _SHARED_DB_CLASSES:
-            item.add_marker(
-                pytest.mark.fail(
-                    reason=(
-                        "no coverage documents (HAS_DB false inside a real "
-                        "project) on a gate run: the campaign would be "
-                        "skipped, not run — rerun outside a real project"
-                    )
-                )
-            )
 
 
 def campaign_seed(label: str) -> int:

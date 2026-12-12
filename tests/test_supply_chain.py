@@ -1461,11 +1461,18 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "input-contract modules skip green on an old rebrew instead of "
                 "refusing the verdict"
             )
+            assert "RECOVERAGE_REQUIRE_DB=1" in recipe[0], (
+                f"`make {target}` does not set RECOVERAGE_REQUIRE_DB=1, so its "
+                "HAS_DB-gated campaigns (api/potato/server/cli/fuzz/concurrency) "
+                "skip green inside a real project instead of refusing the "
+                "verdict; conftest's runtest hook is the refusal"
+            )
         test_job = _jobs()["test"]
         for var in (
             "RECOVERAGE_REQUIRE_CAPSTONE",
             "RECOVERAGE_REQUIRE_NODE",
             "RECOVERAGE_REQUIRE_CONTRACT",
+            "RECOVERAGE_REQUIRE_DB",
         ):
             assert f'{var}: "1"' in test_job, (
                 f"the CI test job does not set {var}=1, so a leg missing that tool "

@@ -23,6 +23,15 @@ _REQUIRE_BUN = os.environ.get("RECOVERAGE_REQUIRE_BUN") == "1"
 _REQUIRE_CAPSTONE = os.environ.get("RECOVERAGE_REQUIRE_CAPSTONE") == "1"
 _REQUIRE_NODE = os.environ.get("RECOVERAGE_REQUIRE_NODE") == "1"
 _REQUIRE_CONTRACT = os.environ.get("RECOVERAGE_REQUIRE_CONTRACT") == "1"
+_REQUIRE_DB = os.environ.get("RECOVERAGE_REQUIRE_DB") == "1"
+
+#: A gate run is any run that declared a requirement knob. `make test`,
+#: `make test-one` and the CI test job set the four tool knobs above and
+#: ``RECOVERAGE_REQUIRE_DB`` together; naming any one knob declares the
+#: run a verdict, so a ``HAS_DB``-gated test that would skip must refuse
+#: rather than read as covered. A bare ``pytest tests/`` sets none and
+#: keeps every skip deliberate and printed under ``-rs``.
+_GATE_ENV = _REQUIRE_BUN or _REQUIRE_CAPSTONE or _REQUIRE_NODE or _REQUIRE_CONTRACT or _REQUIRE_DB
 
 _BUN_SKIP_REASON = "bun not on PATH; install the bun pinned in package.json and re-run"
 _NODE_SKIP_REASON = "node not on PATH; install Node.js and re-run"
@@ -261,6 +270,51 @@ if not _IN_REAL_PROJECT:
     build_synthetic_coverage(SYNTHETIC_DB_DIR)
 
 HAS_DB = _DB_FILE.exists() and not _IN_REAL_PROJECT
+
+#: Why a ``HAS_DB``-gated test refused a gate run, spelled where the refusal
+#: is raised so ``-rs``/the failure line carries the fix: rerun outside a
+#: real project, where conftest builds the synthetic documents itself.
+_REQUIRE_DB_REASON = (
+    "no coverage documents (HAS_DB false inside a real project) on a gate run: "
+    "the check would be skipped, not run — rerun outside a real project "
+    "(make test / CI build the synthetic documents there)"
+)
+
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_runtest_setup(item: pytest.Item) -> None:
+    """Refuse, do not skip, ``HAS_DB``-gated tests on a gate run.
+
+    The synthetic documents are built by this module only outside a real
+    project; inside one ``HAS_DB`` is false by design (a gated test must
+    never read the live project's data). Every ``skipif(not HAS_DB)``
+    class and test then skips, and a bare probe may keep that skip. A
+    gate run may not: ``make test``/``make test-one``/CI set a
+    ``RECOVERAGE_REQUIRE_*`` knob, and a green verdict over an
+    unexercised surface is a silent pass. The test_cli import-time arm
+    refused only that module and only under ``RECOVERAGE_REQUIRE_DB`` --
+    a knob no gate set -- so the api/potato/server/concurrency/fuzz
+    campaigns skipped green inside a real project while the gate read
+    covered. This hook is the one arm for all of them.
+
+    ``tryfirst`` is load-bearing: the skipping plugin's setup hook is
+    also ``tryfirst`` and evaluates the skip marks there, so a plain
+    hook in this module ran after it and never fired -- the collection
+    hook this replaced struck the mark and added a strict xfail, which
+    pytest reports as an expected failure (exit 0), so the gate stayed
+    green either way. Failing here, before the skipping plugin
+    evaluates, makes the item an ERROR and the run red with the fix in
+    the reason. It fires only for an item whose chain carries a true
+    ``skipif`` mark, so a test that builds its own documents and
+    carries no such mark still runs in every working directory.
+    """
+    if HAS_DB or not _GATE_ENV:
+        return
+    for mark in item.iter_markers(name="skipif"):
+        cond = mark.args[0] if mark.args else mark.kwargs.get("condition", False)
+        if cond:
+            pytest.fail(_REQUIRE_DB_REASON, pytrace=False)
+
 
 #: The peer :data:`wsgi_request` addresses by default, named because the auth
 #: failure window is keyed on it (``server._auth_throttle``): a test that
