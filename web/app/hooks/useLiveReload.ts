@@ -116,8 +116,23 @@ export function useLiveReload({
       if (reloadNotice) {
         return;
       }
-      reloadNotice = true;
-      onNoticeRef.current(MSG.LIVE_RELOAD_OFF);
+      // Claimed only through the updater, never blindly: the plain set this
+      // replaced overwrote whatever this line was carrying when the stream
+      // dropped -- a regen in flight, a failed lookup -- the same ownership
+      // the open handler below now honours in the other direction. The
+      // updater claims the line only when it is empty or already this
+      // surface's own, and the flag is raised only on a claim, so an error
+      // that found another surface owning the line retries on the next
+      // error instead of going silent about a dead stream forever.
+      let claimed = false;
+      onNoticeRef.current((current) => {
+        if (current !== null && current !== MSG.LIVE_RELOAD_OFF) {
+          return current;
+        }
+        claimed = true;
+        return MSG.LIVE_RELOAD_OFF;
+      });
+      reloadNotice = claimed;
     });
     events.addEventListener("open", () => {
       // Cleared unconditionally (the updater nulls only its own text): this

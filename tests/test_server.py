@@ -9039,7 +9039,10 @@ class TestSpaReconnectNoticeOwnership:
         # `useEffect`: the mount-tracking effect added ahead of it also
         # opens with `useEffect(() => {` and ends `}, []);`, so splitting
         # on the first opener spliced that effect plus the whole rest of
-        # the hook -- closers and all -- into the driver.
+        # the hook -- closers and all -- into the driver, which never
+        # parsed: a pin red on every run, before and after the fix it
+        # exists to hold. The opener below names the SECOND effect
+        # uniquely and holds regardless of how many precede it.
         opener = "  useEffect(() => {\n    if (!enabled) {"
         assert opener in hook, "useLiveReload EventSource effect opener changed; update this pin"
         effect = hook.split(opener, 1)[1].split("  }, [enabled]);", 1)[0]
@@ -9076,6 +9079,46 @@ for (const replacement of [null, 'regeneration failed', 'regeneration in progres
   cleanup();
   console.log(JSON.stringify(notice));
 }
+// The error side of the same ownership: a stream drop must not overwrite a
+// notice another surface owns either. The first lane starts empty, so the
+// drop claims the line; the second starts carrying a regen line, so the
+// drop leaves it -- and a repeat error after that surface clears its line
+// claims it then, rather than staying silent about the dead stream.
+for (const [initial, afterError, afterSecond] of [
+  [null, 'live reload unavailable', 'live reload unavailable'],
+  ['regeneration in progress', 'regeneration in progress', 'live reload unavailable'],
+]) {
+  let notice = initial;
+  const handlers = new Map();
+  const EventSource = class {
+    addEventListener(name, handler) { handlers.set(name, handler); }
+    close() {}
+  };
+  const enabled = true;
+  const onDbUpdated = () => {};
+  const onNotice = update => {
+    notice = typeof update === 'function' ? update(notice) : update;
+  };
+  const onDbUpdatedRef = { current: onDbUpdated };
+  const onNoticeRef = { current: onNotice };
+  const MSG = { LIVE_RELOAD_OFF: 'live reload unavailable' };
+  const EVENTS_DEBOUNCE_MS = 300;
+  const effect = () => {
+"""
+            + effect
+            + """
+  };
+  const cleanup = effect();
+  handlers.get('error')();
+  const first = notice;
+  if (initial !== null) notice = null;
+  handlers.get('error')();
+  const second = notice;
+  // A reconnect after the claim clears it again (the open side above).
+  handlers.get('open')();
+  console.log(JSON.stringify([first, second, notice]));
+  cleanup();
+}
 """
         )
         script = tmp_path / "reconnect-notice.ts"
@@ -9088,6 +9131,8 @@ for (const replacement of [null, 'regeneration failed', 'regeneration in progres
             None,
             "regeneration failed",
             "regeneration in progress",
+            ["live reload unavailable", "live reload unavailable", None],
+            ["regeneration in progress", "live reload unavailable", None],
         ]
 
 

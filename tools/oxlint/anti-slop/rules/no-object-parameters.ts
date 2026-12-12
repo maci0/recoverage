@@ -135,6 +135,17 @@ export const noObjectParametersRule = defineRule({
 				}
 				aliases = next;
 			},
+			// The runner guarantees after this file's Program has finished:
+			// the map is unarmed the moment the file is done, so a handler
+			// that fires for the next file -- or beside this file's last
+			// handlers, if files are ever interleaved -- reads null
+			// (resolves nothing) instead of this file's aliases. Arming is
+			// Program's alone; teardown is the symmetric half the shared
+			// closure needs, because the next file's Program is the only
+			// other writer and it runs after that file's handlers start.
+			after() {
+				aliases = null;
+			},
 			ArrowFunctionExpression: checkParameters,
 			FunctionDeclaration: checkParameters,
 			FunctionExpression: checkParameters,
