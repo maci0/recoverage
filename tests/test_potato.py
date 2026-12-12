@@ -108,6 +108,32 @@ def render_potato_url(url: str) -> str:
     return render_potato(urlparse(url))
 
 
+def _run_bun_harness(
+    argv: list[str], *, what: str, env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run one bun lane, refusing a wedged harness instead of skipping it.
+
+    The lanes below prove shipped TypeScript helpers against a scalar
+    reference (review section 6: an optimization owes a rerunnable proof).
+    A harness that never answers within its 60 s bound decides nothing:
+    ``subprocess.run`` raised ``TimeoutExpired`` uncaught, so the lane
+    died with a bare traceback that named neither the lane nor the
+    refusal, and a wedged bun read like a broken test rather than an
+    inconclusive verdict. Fail with the lane named, as the tidy probe
+    does (``tidy -version`` within 5 s). A bun that vanished between
+    ``shutil.which`` and exec is the absent case, so it takes the same
+    skip-or-fail as a missing binary.
+    """
+    try:
+        return subprocess.run(
+            argv, capture_output=True, text=True, timeout=60, check=False, env=env
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"{what} harness did not answer within 60s; refusing its verdict")
+    except FileNotFoundError:
+        skip_or_fail_without_bun()
+
+
 # ── Test-local coverage documents ──────────────────────────────────
 #
 # The suite used to build a throwaway SQLite database per fixture.  The
@@ -803,13 +829,7 @@ def test_the_spa_percent_lanes_match_the_python_scalar(tmp_path: Path) -> None:
     program.write_text(driver, encoding="utf-8")
     payload = tmp_path / "values.json"
     payload.write_text(json.dumps(values), encoding="utf-8")
-    proc = subprocess.run(
-        [bun, "run", str(program), str(payload)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    proc = _run_bun_harness([bun, "run", str(program), str(payload)], what="percent")
     assert proc.returncode == 0, proc.stderr
     lanes = json.loads(proc.stdout)
     assert isinstance(lanes, list)
@@ -899,12 +919,9 @@ def test_spa_amount_and_stamp_fast_arms_match_reference(tmp_path: Path) -> None:
     # lanes here and judge the non-finite lanes in-process below.
     finite = [v for v in amounts if math.isfinite(v)]
     payload.write_text(json.dumps({"amounts": finite, "stamps": stamps}), encoding="utf-8")
-    proc = subprocess.run(
+    proc = _run_bun_harness(
         [bun, "run", str(program), str(payload)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
+        what="amount/stamp",
         env={**os.environ, "TZ": "UTC"},
     )
     assert proc.returncode == 0, proc.stderr
@@ -931,9 +948,7 @@ def test_spa_amount_and_stamp_fast_arms_match_reference(tmp_path: Path) -> None:
     )
     program2 = tmp_path / "amountnonfinite.ts"
     program2.write_text(driver2, encoding="utf-8")
-    proc2 = subprocess.run(
-        [bun, "run", str(program2)], capture_output=True, text=True, timeout=60, check=False
-    )
+    proc2 = _run_bun_harness([bun, "run", str(program2)], what="amount non-finite")
     assert proc2.returncode == 0, proc2.stderr
     # Zone-independent stamp lanes (UTC): a real reading renders (not the
     # raw literal), an impossible day comes back raw. A shifted field read
@@ -990,13 +1005,7 @@ def test_to_va_refuses_a_spelling_past_the_signed_64_range(tmp_path: Path) -> No
     program.write_text(driver, encoding="utf-8")
     payload = tmp_path / "cases.json"
     payload.write_text(json.dumps(cases), encoding="utf-8")
-    proc = subprocess.run(
-        [bun, "run", str(program), str(payload)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    proc = _run_bun_harness([bun, "run", str(program), str(payload)], what="toVa")
     assert proc.returncode == 0, proc.stderr
     rendered = json.loads(proc.stdout)
     assert isinstance(rendered, list)
@@ -1086,13 +1095,7 @@ def test_the_spa_fold_fast_arms_match_the_full_fold(tmp_path: Path) -> None:
     program.write_text(driver, encoding="utf-8")
     payload = tmp_path / "foldcases.json"
     payload.write_text(json.dumps(cases), encoding="utf-8")
-    proc = subprocess.run(
-        [bun, "run", str(program), str(payload)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    proc = _run_bun_harness([bun, "run", str(program), str(payload)], what="fold")
     assert proc.returncode == 0, proc.stderr
     folded = json.loads(proc.stdout)
     assert isinstance(folded, list)
@@ -1125,13 +1128,7 @@ def _dashboard_docs(workdir: Path, cases: list[dict[str, Any]]) -> list[str | No
     program.write_text(driver, encoding="utf-8")
     payload = workdir / "cases.json"
     payload.write_text(json.dumps(cases), encoding="utf-8")
-    proc = subprocess.run(
-        [bun, "run", str(program), str(payload)],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
-    )
+    proc = _run_bun_harness([bun, "run", str(program), str(payload)], what="dashboard docs")
     assert proc.returncode == 0, proc.stderr
     parsed = json.loads(proc.stdout)
     assert isinstance(parsed, list)
@@ -1229,7 +1226,7 @@ def test_spa_status_ink_memo_matches_the_direct_fold(tmp_path: Path) -> None:
     program.write_text(driver, encoding="utf-8")
     payload = tmp_path / "statusink.json"
     payload.write_text(json.dumps([case for case, _ink in cases]), encoding="utf-8")
-    proc = subprocess.run(
+    proc = _run_bun_harness(
         [
             bun,
             "run",
@@ -1238,10 +1235,7 @@ def test_spa_status_ink_memo_matches_the_direct_fold(tmp_path: Path) -> None:
             str(program),
             str(payload),
         ],
-        capture_output=True,
-        text=True,
-        timeout=60,
-        check=False,
+        what="statusInk",
     )
     assert proc.returncode == 0, proc.stderr
     rendered = json.loads(proc.stdout)
