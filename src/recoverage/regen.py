@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import errno
 import os
+import threading
 from collections.abc import Generator
 from contextlib import contextmanager
 lazy from pathlib import Path
@@ -56,6 +57,23 @@ def _regen_lock_path(root: Path) -> Path:
 #: config for the next rebuild, which reopens it for the same byte.
 _LOCK_BYTE = b"\x00"
 
+#: Per-thread nesting depth of :func:`_project_lock` holds, keyed by the
+#: resolved lock path. ``flock``/``msvcrt.locking`` locks are per
+#: open-file-description, so a second hold by the SAME thread on a new
+#: descriptor is refused as busy: a ``run_regen`` caller whose pipeline
+#: re-enters ``run_regen`` on its own thread would get a false busy
+#: refusal naming another process. The depth makes the nested hold a
+#: no-op yield while this thread owns the lock; another thread or
+#: process still refuses. Each thread's dict is touched only by that
+#: thread, so it needs no lock of its own.
+_PROJECT_LOCK_TLS = threading.local()
+
+
+def _project_lock_depths() -> dict[Path, int]:
+    depths: dict[Path, int] = getattr(_PROJECT_LOCK_TLS, "depths", None) or {}
+    _PROJECT_LOCK_TLS.depths = depths
+    return depths
+
 
 @contextmanager
 def _project_lock(root: Path) -> Generator[None]:
@@ -70,6 +88,15 @@ def _project_lock(root: Path) -> Generator[None]:
     """
     root.mkdir(parents=True, exist_ok=True)
     lock_path = _regen_lock_path(root)
+    key = lock_path.resolve()
+    depths = _project_lock_depths()
+    if depths.get(key, 0) > 0:
+        depths[key] += 1
+        try:
+            yield
+        finally:
+            depths[key] -= 1
+        return
     handle = lock_path.open("a+b")
     try:
         if os.name == "posix":
@@ -80,9 +107,11 @@ def _project_lock(root: Path) -> Generator[None]:
             except OSError as exc:
                 busy = f"another recoverage regen is running for {root}; wait for it to finish"
                 raise RegenBusyError(busy) from exc
+            depths[key] = 1
             try:
                 yield
             finally:
+                depths.pop(key, None)
                 fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
         else:
             import msvcrt
@@ -110,9 +139,11 @@ def _project_lock(root: Path) -> Generator[None]:
                         raise RegenBusyError(busy) from retry_exc
                 else:
                     raise RegenBusyError(busy) from exc
+            depths[key] = 1
             try:
                 yield
             finally:
+                depths.pop(key, None)
                 with contextlib.suppress(OSError):
                     msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
     finally:

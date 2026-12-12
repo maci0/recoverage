@@ -404,12 +404,18 @@ class TestWriteBackup:
             barrier.wait(timeout=30)
             results.append(write_backup(db, out).path)
 
-        threads = [threading.Thread(target=run) for _ in range(2)]
+        threads = [threading.Thread(target=run, daemon=True) for _ in range(2)]
         for thread in threads:
             thread.start()
-        for thread in threads:
-            thread.join(timeout=30)
-            assert not thread.is_alive(), "backup worker did not finish"
+        try:
+            for thread in threads:
+                thread.join(timeout=30)
+                assert not thread.is_alive(), "backup worker did not finish"
+        finally:
+            # Joined even when the assert above fails: a non-daemon worker
+            # parked on the barrier would hang interpreter exit.
+            for thread in threads:
+                thread.join(timeout=30)
         assert len(results) == 2
         assert results[0] == results[1]
         assert len(list(out.glob("coverage-*.tar"))) == 1
@@ -459,26 +465,39 @@ class TestWriteBackup:
             out.mkdir()
             write_backup(db, out)
 
-        a = threading.Thread(target=run, args=("A",), name="A")
-        b = threading.Thread(target=run, args=("B",), name="B")
-        a.start()
-        assert a_inside.wait(timeout=30), "worker A never entered _members"
-        b.start()
-        assert b_waits.wait(timeout=30), "worker B never blocked on the lock file"
-        release_a.set()
-        a.join(timeout=30)
-        assert not a.is_alive(), "worker A did not finish"
-        assert b_inside.wait(timeout=30), "worker B never entered _members"
+        a = threading.Thread(target=run, args=("A",), name="A", daemon=True)
+        b = threading.Thread(target=run, args=("B",), name="B", daemon=True)
         try:
-            with (
-                (db / backup._BACKUP_LOCK_NAME).open("a+") as newcomer,
-                pytest.raises(BlockingIOError),
-            ):
-                real_flock(newcomer.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            a.start()
+            assert a_inside.wait(timeout=30), "worker A never entered _members"
+            b.start()
+            assert b_waits.wait(timeout=30), "worker B never blocked on the lock file"
+            release_a.set()
+            a.join(timeout=30)
+            assert not a.is_alive(), "worker A did not finish"
+            assert b_inside.wait(timeout=30), "worker B never entered _members"
+            try:
+                with (
+                    (db / backup._BACKUP_LOCK_NAME).open("a+") as newcomer,
+                    pytest.raises(BlockingIOError),
+                ):
+                    real_flock(newcomer.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            finally:
+                release_b.set()
+                b.join(timeout=30)
+                assert not b.is_alive(), "worker B did not finish"
         finally:
+            # An assert above failing before a release left a gate parked
+            # worker queued on the flock: release both gates and join the
+            # threads that started (join before start raises), so the
+            # failure is this test's, not a hang at interpreter exit. The
+            # threads are daemon for the same reason; the member gates
+            # themselves are bounded at 30 s above.
+            release_a.set()
             release_b.set()
-            b.join(timeout=30)
-            assert not b.is_alive(), "worker B did not finish"
+            for thread in (a, b):
+                if thread.ident is not None:
+                    thread.join(timeout=30)
 
 
 class TestVerifyBackup:

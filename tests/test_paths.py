@@ -201,3 +201,34 @@ class TestTheSuiteLeavesTheWorkingDirectoryAlone:
         assert result.returncode == 0, result.stdout + result.stderr
         assert sorted(p.name for p in export.iterdir()) == ["coverage-GAME.toml"]
         assert (export / "coverage-GAME.toml").read_text(encoding="utf-8") == "operator data\n"
+
+
+class TestRegenLockReentry:
+    """A nested hold on the owner's own thread is not another process."""
+
+    def test_same_thread_nests_and_other_thread_still_refuses(self, tmp_path: Path) -> None:
+        import threading
+
+        from recoverage.regen import RegenBusyError, _project_lock
+
+        with _project_lock(tmp_path):
+            with _project_lock(tmp_path):
+                pass
+            # Another thread has no depth entry: it must still refuse.
+            refused: list[BaseException] = []
+
+            def contend() -> None:
+                try:
+                    with _project_lock(tmp_path):
+                        refused.append(AssertionError("other thread took the lock"))
+                except BaseException as exc:  # asserted below, in this thread
+                    refused.append(exc)
+
+            thread = threading.Thread(target=contend, daemon=True)
+            thread.start()
+            thread.join(timeout=10)
+            assert not thread.is_alive(), "contending thread never finished"
+            assert len(refused) == 1 and isinstance(refused[0], RegenBusyError), refused
+        # The outer hold released the flock: a fresh hold succeeds.
+        with _project_lock(tmp_path):
+            pass
