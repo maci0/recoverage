@@ -2654,8 +2654,15 @@ def _search_functions(coverage: CoverageSnapshot, search_query: str) -> _SearchM
         return (
             folded_columns_match(cols, needle)
             or (match_decimal and folded_decimal_match(cols, needle))
-            or _va_matches_folded(
-                folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+            # Guarded like the decimal arm above: `_va_matches_folded` answers
+            # False whenever `match_hex` is False, so calling it per missed
+            # row paid a function call (and folded_vas is None exactly then)
+            # to learn what the guard already knows. The common name search
+            # misses on nearly every row of a large target.
+            or (
+                match_hex
+                and folded_vas is not None
+                and _va_matches_folded(folded_vas[id(fn)], needle, match_hex)
             )
         )
 
@@ -2670,8 +2677,10 @@ def _search_functions(coverage: CoverageSnapshot, search_query: str) -> _SearchM
         return (
             folded_columns_match(cols, needle)
             or (match_decimal and folded_decimal_match(cols, needle))
-            or _va_matches_folded(
-                folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
+            or (
+                match_hex
+                and folded_gl_vas is not None
+                and _va_matches_folded(folded_gl_vas[id(gl)], needle, match_hex)
             )
         )
 
@@ -3957,8 +3966,13 @@ def _render_function_list(
             return (
                 folded_columns_match(cols, needle)
                 or (match_decimal and folded_decimal_match(cols, needle))
-                or _va_matches_folded(
-                    folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+                # Guarded like the decimal arm: the VA arm answers False
+                # whenever `match_hex` is False, so the call per missed row
+                # bought nothing `folded_vas is None` did not already say.
+                or (
+                    match_hex
+                    and folded_vas is not None
+                    and _va_matches_folded(folded_vas[id(fn)], needle, match_hex)
                 )
             )
 
