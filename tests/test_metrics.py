@@ -1588,6 +1588,78 @@ class TestHighlightedCodeEscapeProof:
         assert payload["got"][0] == "&amp;lt;"
 
 
+class TestHighlightLibEscapeProof:
+    """The same one-scan escape in ``lib/highlight.ts`` is exact too.
+
+    ``HighlightedCode.tsx``'s escape has its exact proof above; the
+    identical scan in the highlighter module (the fallback for text with
+    no loaded language) carried no such proof, so a drift there -- an
+    entity respelled, the scan reordered so `&` spells after `<`/`>` and
+    a literal `&lt;` survives as markup -- would pass while the pane
+    served unescaped text.  The oracle is the ordered chain itself
+    (`&` first), evaluated in bun over the extracted shipped function,
+    never a restated copy of the entities under test.
+    """
+
+    def test_highlight_escape_matches_the_ordered_chain(self, tmp_path: Path) -> None:
+        if shutil.which("bun") is None:
+            skip_or_fail_without_bun()
+        root = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
+        source = (root / "web/app/lib/highlight.ts").read_text(encoding="utf-8")
+        decls = source[source.index("const ESCAPABLE_RE") : source.index("function escapeHtml")]
+        fn = source[source.index("function escapeHtml") :]
+        assert "/[&<>]/gu" in decls, "ESCAPABLE_RE declaration not captured by the extractor"
+        assert "function escapeHtml" in fn, "escapeHtml not captured by the extractor"
+        fn = decls + fn
+        fn = (
+            fn.replace("type EscapeCharacter = keyof typeof ESCAPE_SPELLING;\n", "")
+            .replace(" satisfies Readonly<Record<string, string>>", "")
+            .replace("function escapeHtml(text: string): string", "function escapeHtml(text)")
+            .replace("(character: string): string", "(character)")
+            .replace("const key: EscapeCharacter = character;", "const key = character;")
+        )
+        assert "ESCAPE_SPELLING" in fn
+        cases = [
+            "&lt;",
+            "&amp;",
+            "<a> & b > c",
+            "&<>",
+            ">>>",
+            "&&&",
+            "&lt;&gt;&amp;",
+            "no escapable here",
+            "",
+            "a<b>c&d<e",
+        ]
+        script = tmp_path / "escape_highlight.mjs"
+        script.write_text(
+            fn
+            + "\nconst cases = "
+            + json.dumps(cases)
+            + ";\n"
+            + "const expected = cases.map((t) => t.replaceAll('&', '&amp;')"
+            + ".replaceAll('<', '&lt;').replaceAll('>', '&gt;'));\n"
+            + "const got = cases.map((t) => escapeHtml(t));\n"
+            + "console.log(JSON.stringify({ got, expected }));\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            ["bun", "run", str(script)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            cwd=str(tmp_path),
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        lines = [line for line in result.stdout.splitlines() if line.strip()]
+        assert lines, result.stdout
+        payload = json.loads(lines[-1])
+        assert payload["got"] == payload["expected"], payload
+        assert payload["got"][0] == "&amp;lt;"
+
+
 class TestRepoTreeRootMemo:
     """ui._repo_tree_root resolves the project walk once per cwd.
 

@@ -2300,6 +2300,51 @@ class TestDisassemblyAddressSpelling:
         expected = "\n".join(f"{disasm.hex_addr(a)}  {'nop':8s} " for a in addresses)
         assert rendered == expected
 
+    def test_the_lite_and_object_lanes_render_identically_on_every_address(
+        self, monkeypatch: Any
+    ) -> None:
+        """Both decode lanes spell the same bytes for the same instructions.
+
+        ``_disassemble_slice`` has two render lanes over one instruction
+        stream: ``disasm_lite`` tuples (every real handle) and the
+        ``disasm`` object loop (the fallback a handle without the lite arm
+        takes).  The banded tests pin each lane to a width literal on
+        ordinary addresses, and the test above pins the object lane's
+        fast arm against ``hex_addr`` on edge addresses -- but no test
+        renders the SAME edge-address stream through both lanes, so a
+        drift in only one lane's spelling (a dropped width, a sign inside
+        the field, a mnemonic padded differently) passes every pin while
+        the shipped text depends on which lane the installed capstone
+        happens to expose.  Fake handles report the addresses a real one
+        never does, so neither lane needs capstone to be proven here.
+        """
+        from collections import namedtuple
+
+        import recoverage.disasm as disasm
+
+        Insn = namedtuple("Insn", ["address", "mnemonic", "op_str"])
+        addresses = [0, 1, 0xFFF, 2**32 - 1, 2**32, 2**63, 2**64 - 1, 2**64, -1, -0x1000, 2**70]
+        rows = [(a, 1, "nop", "eax, ebx") for a in addresses]
+
+        class ObjectHandle:
+            def disasm(self, _code: bytes, _va: int) -> list[Any]:
+                return [Insn(a, m, o) for a, _s, m, o in rows]
+
+        class LiteHandle:
+            def disasm_lite(self, _code: bytes, _va: int) -> list[Any]:
+                return list(rows)
+
+            def disasm(self, _code: bytes, _va: int) -> list[Any]:
+                raise AssertionError("lite handle must not fall back to the object loop")
+
+        monkeypatch.setattr(disasm, "get_capstone_md", lambda bits=32: ObjectHandle())
+        object_rendered = disasm._disassemble_slice(0x1000, 4, 0, b"\x90" * 4)
+        monkeypatch.setattr(disasm, "get_capstone_md", lambda bits=32: LiteHandle())
+        lite_rendered = disasm._disassemble_slice(0x1000, 4, 0, b"\x90" * 4)
+        assert lite_rendered == object_rendered, (lite_rendered, object_rendered)
+        expected = "\n".join(f"{disasm.hex_addr(a)}  {'nop':8s} eax, ebx" for a in addresses)
+        assert lite_rendered == expected
+
     def test_a_sign_leaking_lane_fails_the_comparison(self) -> None:
         """The oracle above is a real oracle, not a tautology.
 
