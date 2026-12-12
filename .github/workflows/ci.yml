@@ -252,6 +252,29 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+      # test_clispec's target-identity case needs `coverage-Game.toml` and
+      # `coverage-game.toml` side by side and fails a gate run that cannot
+      # hold both. macOS and Windows runners default to case-insensitive
+      # filesystems, so those legs run the suite's temp tree in a
+      # case-sensitive directory instead of skipping the case.
+      - name: Case-sensitive temp directory (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil create -size 4g -type SPARSE -fs "Case-sensitive APFS" \
+            -volname casetmp "$RUNNER_TEMP/casetmp"
+          hdiutil attach "$RUNNER_TEMP/casetmp.sparseimage"
+          echo "CASE_SENSITIVE_BASETEMP=/Volumes/casetmp/pytest" >> "$GITHUB_ENV"
+      - name: Case-sensitive temp directory (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP casetmp
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          fsutil.exe file setCaseSensitiveInfo $dir enable
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # pytest recreates --basetemp; a new child inherits the flag.
+          "CASE_SENSITIVE_BASETEMP=$dir\pytest" |
+            Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Run the suite
         # The same command as `make test`, spelled out rather than delegated:
         # this matrix runs on the Windows runner, where make is not part of the
@@ -280,6 +303,8 @@ jobs:
         run: >-
           uv run --frozen --extra dev python -m pytest tests/ -v
           --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml
+          ${{ env.CASE_SENSITIVE_BASETEMP
+          && format('--basetemp={0}', env.CASE_SENSITIVE_BASETEMP) || '' }}
       # Per-test times and skips survive the job as an artifact, on pass and
       # on failure alike: the log's --durations tail names only the slowest
       # few, and a discarded JUnit report leaves a grown step and a test that
