@@ -554,17 +554,20 @@ class TestSleepAndTimerFiniteBounds:
         assert not timer.is_alive(), "timer did not finish"
         assert fired == [], fired
 
-    def test_cancel_cannot_return_into_a_callback_it_raced(self) -> None:
-        """The check and the invocation are one section, not check-then-call.
+    def test_cancel_after_the_fire_decision_cannot_suppress_the_callback(self) -> None:
+        """Check and decision are one section; the invocation is outside it.
 
-        Checking ``_cancelled`` under the lock but invoking the callback
-        after releasing it left the window this pins: a ``cancel`` landing
-        between the check and the call returned with the event set while
-        the callback still fired — serve's finally cancelling the opener
-        could return and the tab still pop.  Holding the (reentrant) lock
-        across the invocation makes a racing ``cancel`` wait for a running
-        callback to finish instead of returning into it, and a callback
-        cancelling its own timer re-enters rather than deadlocking.
+        ``cancel`` takes the fire lock only to set the event, so deciding
+        under the same lock makes the race a total order: a cancel landing
+        before the decision suppresses the callback, and one landing
+        after it cannot -- the callback runs even though ``cancel`` has
+        already returned.  Invoking under the lock instead blocked a
+        racing ``cancel`` for the callback's whole duration and
+        deadlocked two timers whose callbacks cancel each other (each
+        holding its own lock while blocking on the other's), so the
+        invocation left the critical section: ``cancel`` never waits on
+        a running callback.  Serve's finally relies on the opener's own
+        listener probe for that post-decision arm.
         """
         import threading
 
@@ -580,74 +583,30 @@ class TestSleepAndTimerFiniteBounds:
         timer = clock.Timer(0.01, callback)
         timer.start()
         assert started.wait(5), "timer never fired"
+        # The callback is running, so the fire decision is already taken
+        # and the fire lock is free: a racing cancel must return at once
+        # (recording its return while the callback still runs) rather
+        # than queue on the lock -- and must not suppress the callback.
         returned: list[str] = []
-        entered = threading.Event()
 
         def cancel_and_record() -> None:
-            entered.set()
             timer.cancel()
             returned.append("cancelled")
 
         canceller = threading.Thread(target=cancel_and_record, daemon=True)
         canceller.start()
-        # Positive control before the negative window: a thread never
-        # scheduled reads the same ``returned == []`` as one blocked
-        # inside ``cancel()``, so a broken cancel passed under load for
-        # the same reason a parked wait read zero clock reads.
-        # ``entered`` proves the thread reached the call, and the poll
-        # waits until the thread is actually queued on the fire lock the
-        # callback holds — the state ``cancel`` blocks in — instead of
-        # judging a fixed 0.3 s join, which reads a thread scheduled
-        # late (or one that entered and has not yet reached the lock)
-        # exactly like a blocked one.  Only that queued state makes
-        # ``returned == []`` a verdict about the lock.
-        assert entered.wait(5), "canceller thread never entered cancel()"
-        # ``threading.RLock`` exposes no queued-waiter count portably, so
-        # the queued state is read off the canceller's own stack: inside
-        # ``Timer.cancel`` past the ``cancel_and_record`` call site (the
-        # ``with self._fire_lock`` acquisition), below the
-        # ``cancel_and_record`` frame.  A thread still before that frame
-        # has entered but not queued, which is the state the old fixed
-        # join read as blocked.
-        import sys
-
-        def _canceller_queued() -> bool:
-            frames = sys._current_frames()
-            try:
-                frame = frames.get(canceller.ident)
-                seen_cancel = False
-                while frame is not None:
-                    if frame.f_code.co_name == "cancel":
-                        seen_cancel = True
-                    elif seen_cancel and frame.f_code.co_name == "cancel_and_record":
-                        return True
-                    frame = frame.f_back
-                return False
-            finally:
-                del frames
-
-        _await_state(
-            _canceller_queued,
-            timeout=5,
-            interval=0.005,
-            label="canceller thread never queued on the fire lock",
-        )
-        assert returned == [], "cancel returned while the callback it raced was still running"
-        proceed.set()
         canceller.join(5)
+        assert not canceller.is_alive(), "cancel blocked on a running callback"
+        assert returned == ["cancelled"], "cancel did not return while the callback ran"
+        assert fired == [], "callback recorded its append before the test released it"
+        proceed.set()
         timer.join(5)
-        # Liveness before the outcome lists: a canceller wedged on the
-        # fire lock (never returned) reads ``returned == []`` short of
-        # the verdict below, and a timer still parked reads ``fired``
-        # short of it too — the outcome assertions only decide once
-        # both threads are shown finished, as every sibling here does.
-        assert not canceller.is_alive(), "canceller thread never finished after the callback"
         assert not timer.is_alive(), "timer never finished after the callback"
-        assert returned == ["cancelled"]
         assert fired == ["fired"]
 
-        # A callback cancelling its own timer re-enters the lock: the
-        # invocation completes instead of deadlocking on it.
+        # A callback cancelling its own timer re-enters trivially: the
+        # event is already decided, so the cancel sets it and returns
+        # instead of deadlocking on a lock the callback does not hold.
         self_done: list[str] = []
 
         def self_cancelling() -> None:
