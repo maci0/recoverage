@@ -16,8 +16,6 @@ _TOOL = _ROOT / "tools" / "summarize_pytest_junit.py"
 
 
 _MODULE: ModuleType | None = None
-
-
 _LOAD_LOCK = threading.Lock()
 
 
@@ -26,7 +24,8 @@ def _load() -> ModuleType:
     # (spec, importlib, exec) for every caller that only needed ``main``.
     # The check-then-exec is under a lock: two concurrent first callers
     # otherwise each exec the body and publish distinct module objects
-    # (``sys.modules`` naming the loser's while the winner returns its own).
+    # (``sys.modules`` naming the loser's while the winner returns its own,
+    # and a caller could observe another's half-initialised module).
     global _MODULE
     if _MODULE is not None:
         return _MODULE
