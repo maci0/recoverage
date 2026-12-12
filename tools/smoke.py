@@ -239,13 +239,36 @@ def smoke(project_dir: Path, *, expect_failure: bool = False) -> int:
             "/api/targets/FAKEDLL/functions": 200,
             "/potato": 200,  # Potato Mode
         }
+        # The cases this smoke owes, named independently of the dict below:
+        # a dropped or renamed entry must refuse the run rather than pass
+        # on the remainder (400 if _full_probe_ok is unarmed for any).
+        expected = {
+            "/",
+            "/api/health",
+            "/api/targets",
+            "/api/targets/FAKEDLL/data",
+            "/api/targets/FAKEDLL/stats",
+            "/api/targets/FAKEDLL/functions",
+            "/potato",
+        }
+        if set(probes) != expected:
+            print(
+                f"probe cases {sorted(probes)} != expected {sorted(expected)};"
+                " refusing the run"
+            )
+            return 1
         failed = 0
+        probed = 0
         for path, want in probes.items():
             status, body = probe(path)
+            probed += 1
             ok = _full_probe_ok(path, status, body) and status == want
             if not ok:
                 failed += 1
             print(f"[{'PASS' if ok else 'FAIL'}] {path} -> {status}")
+        if probed != len(probes):
+            print(f"probed {probed} of {len(probes)} cases; refusing the run")
+            return 1
         return 1 if failed else 0
 
 
