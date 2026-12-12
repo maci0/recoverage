@@ -35,6 +35,13 @@ def _start(
     stderr: Any = subprocess.DEVNULL,
 ) -> tuple[subprocess.Popen[str], int]:
     env = {**os.environ, "RECOVERAGE_OPS_TOKEN": token, **(extra_env or {})}
+    # A caller that discards stderr still gets it in a start failure: the
+    # child's output and (PYTHONFAULTHANDLER, dumped on SIGABRT below) the
+    # stack it was stuck on, instead of a bare timeout.
+    stderr_log = workspace.parent / "ops-serve.stderr"
+    if stderr is subprocess.DEVNULL:
+        env["PYTHONFAULTHANDLER"] = "1"
+        stderr = stderr_log.open("wb")
     proc = subprocess.Popen(
         [
             sys.executable,
@@ -54,6 +61,8 @@ def _start(
         stderr=stderr,
         text=True,
     )
+    if hasattr(stderr, "name") and stderr.name == str(stderr_log):
+        stderr.close()
     assert proc.stdout is not None
     # The deadline is checked between reads, so a child that prints nothing
     # blocks readline() past it: bound the read itself with a thread whose
@@ -89,12 +98,24 @@ def _start(
     # with no fixture left to terminate it.
     if not lines:
         if proc.poll() is None:
-            proc.kill()
+            if os.name == "nt":
+                proc.kill()
+            else:
+                import signal
+
+                proc.send_signal(signal.SIGABRT)
             proc.wait(timeout=CALL_TIMEOUT)
         reader.join(timeout=1)
         if not reader.is_alive():
             proc.stdout.close()
-        raise AssertionError(f"ops serve banner not read within {START_TIMEOUT}s")
+        captured = (
+            stderr_log.read_text(encoding="utf-8", errors="replace")
+            if stderr_log.exists()
+            else "(stderr not captured)"
+        )
+        raise AssertionError(
+            f"ops serve banner not read within {START_TIMEOUT}s; child stderr:\n{captured}"
+        )
     line = lines[0]
     if "serving recoverage ops on" in line:
         return proc, int(line.rsplit(":", 1)[1])
