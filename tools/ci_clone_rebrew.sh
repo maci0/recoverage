@@ -420,14 +420,23 @@ for attempt in 1 2 3; do
     # old tree stays whole at the aside path), the stage rename puts the
     # verified tree at dest in one step, and only then is the old tree
     # deleted, off to the side where no reader looks. The aside name is
-    # this process's mktemp sibling, so no other run's aside or stage
-    # can collide with it, and the trap already removes STAGE_DIR if a
+    # renamed into a directory claimed with `mktemp -d`, never to a
+    # `mktemp -u` name: `-u` only prints a name, so another writer to
+    # dest_dir could create it (a directory, or a symlink outside
+    # dest_dir) in the window before the rename, and `mv dest aside`
+    # then nests the old tree inside that directory -- or follows the
+    # symlink -- instead of renaming aside, after which the deletion
+    # below misses the old tree at its real path. The claimed directory
+    # is this process's exclusive parent (`mktemp -d` creates it 0700),
+    # so the child name inside it cannot be planted by anyone else and
+    # the rename into it is atomic. The trap already removes STAGE_DIR if a
     # signal lands between the two renames... it cannot remove the
     # aside, so the sweep below owns it: a crash here leaves dest absent
     # with the old tree at the aside path, which the next run's sweep
     # deletes before re-cloning (dest absent is the refused state the
     # caller fixes by re-running, never a torn tree read as the pin).
-    aside="$(mktemp -u "${dest_dir}/.rebrew-old.XXXXXX")"
+    aside_dir="$(mktemp -d "${dest_dir}/.rebrew-old.XXXXXX")" || exit 1
+    aside="${aside_dir}/tree"
     if [ -e "${dest}" ] || [ -L "${dest}" ]; then
       if ! mv -- "${dest}" "${aside}"; then
         echo "refusing to replace ${dest}: could not rename the old tree aside to ${aside}; the stage is left at ${stage}" >&2
@@ -435,12 +444,12 @@ for attempt in 1 2 3; do
       fi
     fi
     if ! mv -- "${stage}" "${dest}"; then
-      echo "refusing to delete the old tree at ${aside}: could not rename the verified stage ${stage} into place at ${dest}" >&2
+      echo "refusing to delete the old tree at ${aside_dir}: could not rename the verified stage ${stage} into place at ${dest}" >&2
       exit 1
     fi
     STAGE_DIR=""
     if [ -e "${aside}" ] || [ -L "${aside}" ]; then
-      rm -rf -- "${aside}"
+      rm -rf -- "${aside_dir}"
     fi
     exit 0
   fi

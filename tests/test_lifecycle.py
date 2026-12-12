@@ -1647,3 +1647,33 @@ class TestClientConnectionDeadline:
         # One line per rejection: the stdlib format string is interpolated
         # before logging, and a newline in it would forge a second entry.
         assert "\n" not in rejections[0].message
+
+
+class TestCloneScriptAsideClaim:
+    def test_the_old_tree_aside_never_uses_mktemp_u(self) -> None:
+        """The swap's aside name is claimed, not merely printed.
+
+        `mktemp -u` hands out a name that does not exist, so between the
+        print and the `mv` another writer to the destination directory
+        can create that name -- a directory nests the old tree inside
+        it, a symlink sends the rename outside the directory -- and the
+        deletion that follows then misses the old tree at its real
+        path. The claimed `mktemp -d` parent is exclusive (created
+        atomically, mode 0700), so the child name inside it cannot be
+        planted; this pins the claim the swap relies on.
+        """
+        script = (
+            Path(__file__).resolve().parent.parent / "tools" / "ci_clone_rebrew.sh"
+        ).read_text(encoding="utf-8")
+        # Command lines only: the comment above names the spelling it bans.
+        commands = [
+            line.split("#", 1)[0]
+            for line in script.splitlines()
+            if not line.lstrip().startswith("#")
+        ]
+        assert not any("mktemp -u" in line for line in commands), (
+            "the aside/claim names must be mktemp -d claims, never -u prints"
+        )
+        assert 'aside_dir="$(mktemp -d "${dest_dir}/.rebrew-old.XXXXXX")"' in script
+        assert 'aside="${aside_dir}/tree"' in script
+        assert 'rm -rf -- "${aside_dir}"' in script
