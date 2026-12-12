@@ -441,9 +441,9 @@ type-check: ensure-rebrew
 # ubuntu-24.04 runner image is where CI gets them: a fleet update that
 # added or dropped a rule changed what these targets accept with no commit
 # to review (tests/test_supply_chain.py holds both literals against
-# ci.yml's image and these Makefile pins). 0.9.0 / 1.33.0 are what
-# ubuntu-24.04 ships today; bump them with the image, and say so in the
-# same change.
+# ci.yml's image and these Makefile pins). 0.9.0 is what ubuntu-24.04
+# ships; bump it with the image, and say so in the same change. The image's
+# yamllint drifted past 1.33.0, so the lint job installs the pin with uv.
 SHELLCHECK_VERSION ?= 0.9.0
 YAMLLINT_VERSION ?= 1.33.0
 

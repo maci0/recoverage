@@ -88,6 +88,11 @@ jobs:
       # shellcheck and yamllint ship on the runner image; they cover the two
       # non-Python source sets ruff does not see (tools/*.sh, .github/*.yml).
       - run: make shell-lint
+      # The image's yamllint moved past the Makefile pin (1.38.0 against
+      # 1.33.0); install the pinned one ahead of it, as ensure-yamllint says.
+      - run: |
+          uv tool install "yamllint==$(sed -n 's/^YAMLLINT_VERSION ?= //p' Makefile)"
+          uv tool dir --bin >> "$GITHUB_PATH"
       - run: make yaml-lint
       # The license half of the Python inventory: NOTICE and
       # tools/bundled_js_inventory.py cover what the wheel BUNDLES and
