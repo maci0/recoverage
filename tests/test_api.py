@@ -1785,14 +1785,32 @@ class TestRegenFailureMapping:
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
         """A live project whose regen lock another process holds is busy, not portable."""
+        import threading
+
         import recoverage.api as api
         from recoverage.regen import _project_lock
 
         monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
         monkeypatch.setattr(api, "_project_dir", lambda: tmp_path)
         api._regen_last_attempt = None
-        with _project_lock(tmp_path):
+        # The holder is another thread: a hold on the request's own thread
+        # nests (the lock is reentrant per thread) and would not be busy.
+        held, release = threading.Event(), threading.Event()
+
+        def hold() -> None:
+            with _project_lock(tmp_path):
+                held.set()
+                release.wait(timeout=10)
+
+        holder = threading.Thread(target=hold, daemon=True)
+        holder.start()
+        try:
+            assert held.wait(timeout=10), "holder thread never took the lock"
             status, headers, body = wsgi_request("POST", "/api/regen", remote_addr="127.0.0.1")
+        finally:
+            release.set()
+            holder.join(timeout=10)
+        assert not holder.is_alive(), "holder thread never released the lock"
         assert status.startswith("429")
         data = json.loads(decode_body(body, headers))
         assert data["error"] == "Rate limited: regeneration already running"
