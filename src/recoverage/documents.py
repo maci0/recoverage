@@ -584,6 +584,11 @@ def _prune(root: Path) -> None:
                 continue
             try:
                 st = entry.stat()
+                # ``DirEntry.stat()`` reports ``st_ino`` 0 on Windows, where
+                # ``inode()`` asks the filesystem: the identity must match
+                # the ``Path.stat()`` re-check in _unlink_if_unchanged, or
+                # no Windows prune ever deletes.
+                ino = entry.inode() if os.name == "nt" else st.st_ino
             except FileNotFoundError:
                 # Removed by another process's prune between the listing and here.
                 continue
@@ -599,7 +604,7 @@ def _prune(root: Path) -> None:
                     _unlink_if_unchanged(
                         Path(entry.path),
                         "stale temp",
-                        ino=st.st_ino,
+                        ino=ino,
                         mtime_ns=st.st_mtime_ns,
                         size=st.st_size,
                     )
@@ -612,7 +617,7 @@ def _prune(root: Path) -> None:
                 _unlink_if_unchanged(
                     Path(entry.path),
                     "foreign slot",
-                    ino=st.st_ino,
+                    ino=ino,
                     mtime_ns=st.st_mtime_ns,
                     size=st.st_size,
                 )
@@ -626,7 +631,7 @@ def _prune(root: Path) -> None:
                 # re-stats against it (see :func:`_unlink_if_unchanged`): a
                 # slot refreshed by a sibling process after this scan statted
                 # it old must survive this sweep's stale verdict.
-                candidate = (st.st_mtime_ns, name, entry.path, st.st_ino, st.st_size)
+                candidate = (st.st_mtime_ns, name, entry.path, ino, st.st_size)
                 if len(kept) < _CACHE_MAX_SLOTS:
                     heapq.heappush(kept, candidate)
                 elif candidate[:2] > kept[0][:2]:
@@ -642,7 +647,7 @@ def _prune(root: Path) -> None:
                     _unlink_if_unchanged(
                         Path(entry.path),
                         "stale slot",
-                        ino=st.st_ino,
+                        ino=ino,
                         mtime_ns=st.st_mtime_ns,
                         size=st.st_size,
                     )
