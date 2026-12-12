@@ -1477,6 +1477,51 @@ DEFAULT_CONCURRENCY = 2
 MAX_CONCURRENCY = 64
 
 
+def _install_stop_handler(signum: int, on_stop: Callable[[], None]) -> Callable[[], None]:
+    """Install ``on_stop`` for ``signum``; return an out-of-order-safe restore.
+
+    Each arm carries the disposition it displaced on a per-signum cell,
+    mirroring ``cli._stop_on_sigterm``: an identity-only restore leaves a
+    dead handler live again when two serves in one process exit out of
+    order (the inner restore lands on the outer arm, pointing the signal
+    at a closed server). Splicing this install out of a successor's chain
+    makes either exit order end at the disposition before the first
+    install, and a repeated restore a no-op.
+    """
+    import signal
+
+    cell: list[Any] = [signal.getsignal(signum)]
+
+    def _handler(_signum: int, _frame: object) -> None:
+        on_stop()
+
+    arm: Any = _handler
+    arm._recovery_displaced = cell
+    arm._recoverage_displaced = cell
+    signal.signal(signum, arm)
+
+    def restore() -> None:
+        live = signal.getsignal(signum)
+        if live is arm:
+            signal.signal(signum, cell[0])
+            return
+        node: Any = live
+        seen: set[int] = set()
+        while callable(node) and id(node) not in seen:
+            seen.add(id(node))
+            link = getattr(node, "_recovery_displaced", None)
+            if link is None:
+                link = getattr(node, "_recoverage_displaced", None)
+            if link is None:
+                break
+            if link[0] is arm:
+                link[0] = cell[0]
+                break
+            node = link[0]
+
+    return restore
+
+
 @app.command("serve")
 def serve_command(
     port: str | None = typer.Option(
@@ -1689,25 +1734,23 @@ def serve_command(
     )
     typer.echo(f"serving recoverage ops on http://{host}:{server.server_port}")
 
-    def stop(_signum: int, _frame: object) -> None:
-        server.request_stop()
-
     # SIGTERM on POSIX, SIGBREAK on Windows (the Windows arm in
     # cli._stop_on_sigterm): a handler for a signal the platform cannot
     # deliver would leave the graceful drain unreachable there.
-    _names = [name for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)]
-    _previous = {getattr(signal, name): signal.getsignal(getattr(signal, name)) for name in _names}
+    _restores: list[Callable[[], None]] = []
     try:
-        for _signum in _previous:
-            signal.signal(_signum, stop)
+        _restores.extend(
+            _install_stop_handler(getattr(signal, _name), server.request_stop)
+            for _name in ("SIGTERM", "SIGBREAK")
+            if hasattr(signal, _name)
+        )
     except BaseException:
         # serve_forever's finally below restores only once it runs; an
         # install that refuses partway (the second signum) left the first
-        # pointing at stop with no thread to drain it. Roll back every
+        # pointing at a stop with no thread to drain it. Roll back every
         # signum this install already displaced.
-        for _signum, _handler in _previous.items():
-            if signal.getsignal(_signum) is stop:
-                signal.signal(_signum, _handler)
+        for _restore in _restores:
+            _restore()
         raise
     try:
         server.serve_forever()
@@ -1732,11 +1775,5 @@ def serve_command(
                 ),
             )
         stop_telemetry()
-        # Restore only handlers this install still owns, mirroring
-        # cli._stop_on_sigterm: a second serve in this process displaced
-        # ``stop`` with its own, and restoring the stale previous handler
-        # unconditionally would clobber the successor's drain arm while it
-        # is still serving, leaving SIGTERM at its default disposition.
-        for _signum, _handler in _previous.items():
-            if signal.getsignal(_signum) is stop:
-                signal.signal(_signum, _handler)
+        for _restore in _restores:
+            _restore()

@@ -975,25 +975,36 @@ def test_serve_restore_does_not_clobber_a_successor_handler() -> None:
     Restoring the stale previous handler unconditionally leaves SIGTERM at
     its default disposition while the successor is still serving, so the
     drain arm the successor installed is gone exactly when it is needed.
+    Exercises the real splice helper ``serve`` installs through: out-of-order
+    exit must end at the original disposition in either order, never
+    resurrecting the outer install's dead handler (the identity-only guard
+    left the outer handler live again after the inner exit).
     """
     import signal
 
-    def stop_a(*_args: object) -> None:
-        pass
-
-    def stop_b(*_args: object) -> None:
+    def _noop() -> None:
         pass
 
     original = signal.getsignal(signal.SIGTERM)
     try:
-        signal.signal(signal.SIGTERM, stop_a)
-        previous_a = {signal.SIGTERM: original}
-        signal.signal(signal.SIGTERM, stop_b)
-        # The guarded restore ops serve now performs: only a handler this
-        # install still owns is replaced.
-        for signum, handler in previous_a.items():
-            if signal.getsignal(signum) is stop_a:
-                signal.signal(signum, handler)
-        assert signal.getsignal(signal.SIGTERM) is stop_b
+        restore_a = ops._install_stop_handler(signal.SIGTERM, _noop)
+        handler_a = signal.getsignal(signal.SIGTERM)
+        restore_b = ops._install_stop_handler(signal.SIGTERM, _noop)
+        handler_b = signal.getsignal(signal.SIGTERM)
+        assert handler_b is not handler_a
+        # Outer exits first: successor stays live, spliced to original.
+        restore_a()
+        assert signal.getsignal(signal.SIGTERM) is handler_b
+        # Inner exits: lands on original, not on the dead outer handler.
+        restore_b()
+        assert signal.getsignal(signal.SIGTERM) is original
+        # In-order exit on a fresh pair also ends at the original.
+        restore_a = ops._install_stop_handler(signal.SIGTERM, _noop)
+        handler_a = signal.getsignal(signal.SIGTERM)
+        restore_b = ops._install_stop_handler(signal.SIGTERM, _noop)
+        restore_b()
+        assert signal.getsignal(signal.SIGTERM) is handler_a
+        restore_a()
+        assert signal.getsignal(signal.SIGTERM) is original
     finally:
         signal.signal(signal.SIGTERM, original)
