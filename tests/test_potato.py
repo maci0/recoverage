@@ -5976,6 +5976,71 @@ class TestCellStateSpellingInTheDetailPanel:
         assert f'color="{STATE_INK["exact"]}"><b>EXACT</b>' in html
 
 
+class TestHighlightCodeLanesBitExact:
+    """``highlightCode`` lanes equal a scalar reference, byte for byte.
+
+    The fallback escape is a single-scan rewrite of an ordered
+    ``replaceAll`` chain, and the x86asm address link is skipped by a
+    zero-skip substring test; both are exact-output fast paths whose only
+    existing pin was a substring guard, so a scan spelling ``&`` after
+    ``<``, or a zero-skip that also skipped a real address, passed.
+    Stubs make each lane run: no registered language (fallback for every
+    text, including empty), registered-but-no-``0x`` (returned verbatim),
+    non-x86asm carrying ``0x`` (no link), and echo x86asm (link every
+    address, leave ``0x``/``0XAB`` without a hex digit unlinked).
+    """
+
+    def test_lanes_match_scalar_reference(self) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        root = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
+        cases = ["", "plain", "a & b <c> &lt;", "&<>", "0x401000 jmp 0xZZ", "0x", "0XAB"]
+        script = (
+            "import { highlightCode } from "
+            + json.dumps((root / "web/app/lib/highlight.ts").resolve().as_uri())
+            + ";\n"
+            "const cases = " + json.dumps(cases) + ";\n"
+            "const noLang = { getLanguage: () => undefined,"
+            " highlight: () => { throw new Error('fallback must not highlight'); } };\n"
+            "const marker = { getLanguage: (l) => l,"
+            " highlight: (t, o) => ({ value: 'H<' + t.length + '>' + o.language }) };\n"
+            "const echo = { getLanguage: (l) => l, highlight: (t) => ({ value: t }) };\n"
+            "console.log(JSON.stringify({\n"
+            "  fb: cases.map((t) => highlightCode(noLang, t, 'c')),\n"
+            "  noaddr: highlightCode(marker, 'hello', 'x86asm'),\n"
+            "  caddr: highlightCode(marker, '0x1', 'c'),\n"
+            "  asm: cases.map((t) => highlightCode(echo, t, 'x86asm')),\n"
+            "}));\n"
+        )
+        proc = _run_bun_harness([bun, "-e", script], what="highlightCode lanes")
+        assert proc.returncode == 0, f"highlightCode harness failed: {proc.stdout} {proc.stderr}"
+        got = json.loads(proc.stdout.strip().splitlines()[-1])
+
+        def esc(text: str) -> str:
+            return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+        def link(html: str) -> str:
+            return re.sub(
+                r"0x[0-9a-fA-F]+",
+                lambda m: (
+                    f'<button type="button" class="asm-link" data-addr="{m.group(0)}" '
+                    f'aria-label="Jump to address {m.group(0)}">{m.group(0)}</button>'
+                ),
+                html,
+            )
+
+        expected = {
+            "fb": [esc(t) for t in cases],
+            "noaddr": "H<5>x86asm",
+            "caddr": "H<3>c",
+            "asm": [link(t) for t in cases],
+        }
+        assert got == expected, (
+            f"highlightCode lanes differ from scalar reference:\n{got!r}\n!=\n{expected!r}"
+        )
+
+
 class TestHighlightedCodeHookOrder:
     """The empty-pane return in ``HighlightedCode`` comes AFTER every hook.
 
