@@ -788,22 +788,17 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
     ):
         return _uncompressed()
     try:
-        size = candidate.stat().st_size
-        if size < _REPO_MIN_COMPRESS_BYTES or size > _REPO_MAX_COMPRESS_BYTES:
-            return _uncompressed()
         # Bounded read through the opened descriptor, mirroring
-        # ``server.load_dll``: the stat above bounds nothing a replacement
-        # between stat and read can return, so the read itself is capped
-        # at ``_REPO_MAX_COMPRESS_BYTES + 1`` and anything that grew past
-        # the bound falls through to bottle's streaming ``static_file``.
+        # ``server.load_dll``: the read itself is capped at
+        # ``_REPO_MAX_COMPRESS_BYTES + 1`` and anything past the bound
+        # falls through to bottle's streaming ``static_file``.  The size
+        # is read from the opened descriptor (one ``fstat``), not by path:
+        # no path stat bounds what a replacement between stat and open
+        # can return, and re-resolving the path the open already walked
+        # is a second component walk per request.
         with candidate.open("rb") as fh:
-            # The size that bounds the read is read from the opened
-            # descriptor, not re-stat'd by path: the path stat above named
-            # the size this branch accepted, and a second path stat would
-            # re-resolve the same component walk the open just paid.  A
-            # descriptor that reports a size past the cap falls through to
-            # bottle's streaming answer without reading a byte.
-            if os.fstat(fh.fileno()).st_size > _REPO_MAX_COMPRESS_BYTES:
+            size = os.fstat(fh.fileno()).st_size
+            if size < _REPO_MIN_COMPRESS_BYTES or size > _REPO_MAX_COMPRESS_BYTES:
                 return _uncompressed()
             raw = fh.read(_REPO_MAX_COMPRESS_BYTES + 1)
         if len(raw) > _REPO_MAX_COMPRESS_BYTES:

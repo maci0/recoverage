@@ -1274,6 +1274,11 @@ class TestDataEntryPublication:
                     with api_mod._DATA_CACHE_LOCK:
                         entry = api_mod._DATA_CACHE.get(key)
                         if entry is None:
+                            # Parked, not spinning: the entry is published by
+                            # a writer thread, and a bare continue here burned
+                            # a core re-taking _DATA_CACHE_LOCK for the whole
+                            # writer window, starving the writers it watched.
+                            stop.wait(timeout=0.001)
                             continue
                         observed_entry.set()
                         assert "raw" in entry, "entry published without raw"
@@ -1598,6 +1603,10 @@ class TestTransportPublishIsAtomic:
                     if pair not in [(7, 300), (128, 120)]:
                         with torn_lock:
                             torn.append(pair)
+                    # Yield the GIL briefly: a bare spin here starved the
+                    # writer thread this test waits on.  One millisecond
+                    # still samples every pair the writer holds.
+                    stop.wait(timeout=0.001)
             except BaseException as exc:  # surfaced below, not lost in the thread
                 with torn_lock:
                     thread_errors.append(exc)

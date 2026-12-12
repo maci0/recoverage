@@ -54,36 +54,18 @@ def full_fold_table() -> dict[str, str]:
     alone, and a document cannot spell one (`tomllib` refuses `\\uD800`).
     """
     table: dict[str, str] = {}
-    for codepoint in range(0x80, 0x110000):
-        if 0xD800 <= codepoint <= 0xDFFF:
-            continue
-        character = chr(codepoint)
-        if character.lower() != character:
-            continue
-        folded = character.casefold()
-        if folded != character:
-            table[character] = folded
+    # Two ranges either side of the surrogates rather than one range with
+    # a per-codepoint branch: the branch never kept an entry (above), and
+    # splitting the range drops it from the 1.1M-codepoint scan's loop.
+    for lo, hi in ((0x80, 0xD800), (0xE000, 0x110000)):
+        for codepoint in range(lo, hi):
+            character = chr(codepoint)
+            if character.lower() != character:
+                continue
+            folded = character.casefold()
+            if folded != character:
+                table[character] = folded
     return table
-
-
-def _class_order(table: dict[str, str]) -> list[str]:
-    """The table's keys in the order the character class spells them.
-
-    A key with a nonzero combining class is emitted FIRST, the rest in
-    sorted order. A character class is a set, so the order cannot change what
-    it matches; what it changes is how a reader parses it, and that is exactly
-    what this file's own lint gate judges. oxlint's
-    `no-misleading-character-class` reports U+0345 COMBINING GREEK
-    YPOGEGRAMMENI when it FOLLOWS a base character, because a combining mark
-    after a base character is a grapheme cluster and a class cannot hold one:
-    the escape spelling ``\\u{345}`` is reported identically, so writing the
-    key as a code point is not the fix and only hides the character. The key
-    itself is not negotiable — it is a scalar value ``toLowerCase`` leaves
-    alone and ``casefold`` rewrites to U+03B9, so it is a real row — and
-    leading with it is what keeps the generated file inside the gate that
-    judges the sources it was generated from.
-    """
-    return sorted(table, key=lambda key: (not unicodedata.combining(key), key))
 
 
 def render(table: dict[str, str]) -> str:
@@ -122,12 +104,22 @@ def render(table: dict[str, str]) -> str:
             msg = f"spelling {spelling!r} cannot stand raw in a JS string literal"
             raise SystemExit(msg)
 
+    # The class spells the same keys as the rows above, combining-mark
+    # keys first: a key with a nonzero combining class (U+0345) emitted
+    # after a base character reads as a grapheme cluster to oxlint's
+    # `no-misleading-character-class`, which judges this generated file,
+    # and the escape spelling is reported identically.  A class is a set,
+    # so the order changes no match.  ``keys`` is already sorted, so the
+    # partition below is the stable split of that one sort, not a second.
+    ordered = [key for key in keys if unicodedata.combining(key)] + [
+        key for key in keys if not unicodedata.combining(key)
+    ]
     return (
         _BEGIN
         + "\n".join(rows)
         + "\n])\n"
         + "const FULL_FOLD_PATTERN = /["
-        + "".join(_class_order(table))
+        + "".join(ordered)
         + "]/gu;"
     )
 

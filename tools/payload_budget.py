@@ -47,26 +47,7 @@ def main() -> int:
     # the bundle out.  The shell itself already raises; the two siblings are
     # the ones that would otherwise read as a pass.
     assets = ui._assets_dir()
-    # One stat per sibling: the file/missing test and the size read were two
-    # syscalls per asset (is_file, then stat again in the empty arm).
-    missing: list[str] = []
-    empty: list[str] = []
-    for name in ("style.css", "app.js"):
-        try:
-            size = (assets / name).stat().st_size
-        except OSError:
-            missing.append(name)
-        else:
-            if size == 0:
-                empty.append(name)
-    if missing or empty:
-        for name in sorted([*missing, *empty]):
-            why = "missing" if name in missing else "empty"
-            print(
-                f"REFUSED ({name}): {why} at {assets / name}; the inlined shell was not measured",
-                file=sys.stderr,
-            )
-        return 1
+
     # Refuse a template that inlines nothing: ``_read_index_payload`` splices
     # the bundles at ``<!-- INJECT_CSS -->``/``<!-- INJECT_JS -->``, so a
     # template without them drops both bundles and measures only itself --
@@ -77,16 +58,32 @@ def main() -> int:
     # the shell.  A whitespace-only bundle is the empty arm again (``js`` is
     # stripped before splicing, and minified whitespace CSS is empty), so it
     # is refused on content, not on the byte count above.
-    try:
-        template = (assets / "index.html").read_text(encoding="utf-8", newline="")
-        js_text = (assets / "app.js").read_text(encoding="utf-8", newline="")
-        css_text = (assets / "style.css").read_text(encoding="utf-8", newline="")
-    except OSError as exc:
-        print(
-            f"REFUSED: shell asset unreadable ({type(exc).__name__}: {exc}); "
-            "the inlined shell was not measured",
-            file=sys.stderr,
-        )
+    # One read per asset is the missing/empty/content check alike: the
+    # build re-reads the same three files below, and the torn-shell
+    # refusal after it compares against these reads, so a stat pass ahead
+    # of them was a fourth syscall per sibling buying nothing the read
+    # does not already prove -- an unreadable sibling refuses here, an
+    # empty one at the blank check below.
+    def _read_one(name: str) -> str | None:
+        try:
+            return (assets / name).read_text(encoding="utf-8", newline="")
+        except FileNotFoundError:
+            print(
+                f"REFUSED ({name}): missing at {assets / name}; the inlined shell was not measured",
+                file=sys.stderr,
+            )
+        except OSError as exc:
+            print(
+                f"REFUSED: shell asset unreadable ({type(exc).__name__}: {exc}); "
+                "the inlined shell was not measured",
+                file=sys.stderr,
+            )
+        return None
+
+    template = _read_one("index.html")
+    js_text = _read_one("app.js")
+    css_text = _read_one("style.css")
+    if template is None or js_text is None or css_text is None:
         return 1
     absent = [
         marker for marker in ("<!-- INJECT_CSS -->", "<!-- INJECT_JS -->") if marker not in template
@@ -101,6 +98,8 @@ def main() -> int:
     # A BOM is not content: ``str.strip`` leaves U+FEFF, so a bundle holding
     # only a byte-order mark would pass the whitespace test while inlining
     # nothing a browser can run or style with.
+    # An empty sibling reads blank here too (the stat pass this replaced
+    # named it "empty"; the refusal wording below is keyed to the shape).
     js_blank = not js_text.replace("\ufeff", "").strip()
     css_blank = not css_text.replace("\ufeff", "").strip()
     if js_blank or css_blank:
