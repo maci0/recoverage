@@ -1390,7 +1390,7 @@ def test_spa_state_slot_probe_matches_the_map_on_every_spelling(tmp_path) -> Non
     ``stateSlot`` runs once per cell and answers through a plain-object
     probe instead of the ``STATE_SLOTS`` Map, claimed at about half the
     Map's time.  The vocabulary tests parse the Map literal and never
-    execute the probe, so dropping the ``hasOwnProperty`` guard --
+    execute the probe, so giving the probe table a prototype --
     handing ``constructor``/``toString``/``__proto__`` back a function
     or ``Object.prototype`` as a palette slot -- passes every pin while
     painting cells at an index no table has.  Bun runs the shipped

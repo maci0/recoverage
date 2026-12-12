@@ -7832,7 +7832,7 @@ class TestStateSlotProbe:
     -- the spellings a hostile document can carry as a cell state, where a
     bare probe hands back a function as a palette slot), and unknown
     states, compared against the Map spelling restated here.  Removing
-    the ``hasOwnProperty`` guard, or desyncing ``STATE_SLOTS_OBJECT`` from
+    the null-prototype table, or desyncing ``STATE_SLOTS_OBJECT`` from
     ``STATE_SLOTS``, fails this test by construction.  Skipped without
     bun (failed where the suite is the gate, via
     ``skip_or_fail_without_bun``), never a silent pass.

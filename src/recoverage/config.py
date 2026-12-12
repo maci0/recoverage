@@ -790,7 +790,7 @@ def validate_token(
                 f"{name}: contains whitespace or a control character, which no request "
                 "header, query value or cookie can carry"
             )
-        if _carries_hidden_whitespace(value) or any(ord(ch) > 0x7F for ch in value):
+        if _carries_hidden_whitespace(value) or not value.isascii():
             raise ConfigError(
                 f"{name}: contains a character no request header can carry "
                 "(non-ASCII or invisible); use ASCII, so every carrier "

@@ -55,18 +55,21 @@ const STATE_SLOTS = new Map<string, number>([
  * decides nothing -- the probe stands because it is the simpler spelling
  * for a fixed table, and its equality with the Map is pinned, not timed.)
  * The table is module-private and never mutated, so the probe cannot miss
- * a later set.  `hasOwnProperty` keeps an inherited name (`constructor`,
- * `toString`) on the unknown-state arm instead of handing back a function
- * as a slot.  Pinned cell-for-cell against the Map (known states, unknown
+ * a later set.  Its prototype is null, so an inherited name
+ * (`constructor`, `toString`) probes as absent and takes the unknown-state
+ * arm instead of handing back a function as a slot -- the same answer the
+ * `hasOwnProperty` guard gave without a prototype-chain call per cell.
+ * Pinned cell-for-cell against the Map (known states, unknown
  * states, and inherited names alike) in `tests/test_fuzz.py`
  * (`TestStateSlotProbe`), so a table edit that desyncs the two spellings
  * fails there rather than painting slot 7 for a known state. */
-const STATE_SLOTS_OBJECT: Readonly<Record<string, number>> = Object.fromEntries(STATE_SLOTS);
+const STATE_SLOTS_OBJECT: Readonly<Record<string, number>> = Object.assign(
+  Object.create(null) as Record<string, number>,
+  Object.fromEntries(STATE_SLOTS),
+);
 
 export function stateSlot(state: string): number {
-  return Object.prototype.hasOwnProperty.call(STATE_SLOTS_OBJECT, state)
-    ? STATE_SLOTS_OBJECT[state] ?? 7
-    : 7;
+  return STATE_SLOTS_OBJECT[state] ?? 7;
 }
 
 /** The words for each packed slot, in palette order. The grid tooltip shows
