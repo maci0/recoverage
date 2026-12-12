@@ -42,6 +42,7 @@ lazy import json
 lazy import os
 lazy import sys
 lazy import tempfile
+lazy import time
 
 _COMMENT_LINE = re.compile(r"^\s*//.*$", flags=re.MULTILINE)
 _TRAILING_COMMA = re.compile(r",(\s*[}\]])")
@@ -56,6 +57,10 @@ PACKAGE_JSON = REPO_ROOT / "package.json"
 BUN_LOCK = REPO_ROOT / "bun.lock"
 NOTICE = REPO_ROOT / "NOTICE"
 PACKAGE_INIT = REPO_ROOT / "src" / "recoverage" / "__init__.py"
+#: Windows refuses a rename onto a target another rename is replacing
+#: (WinError 5); the refusal clears when that rename finishes.
+_NT_REPLACE_ATTEMPTS = 10
+_NT_REPLACE_BACKOFF_SECONDS = 0.05
 
 #: The wheel carries the browser code, so this inventory is about the wheel's
 #: contents, not the developer's node_modules.  `make all` runs it next to
@@ -638,7 +643,14 @@ def main(argv: list[str] | None = None) -> int:
                 # uploaded SBOM landed readable only by its builder, unlike
                 # every other artifact the jobs write.
                 Path(tmp_name).chmod(0o644)
-                Path(tmp_name).replace(args.output)
+                for attempt in range(_NT_REPLACE_ATTEMPTS):
+                    try:
+                        Path(tmp_name).replace(args.output)
+                        break
+                    except PermissionError:
+                        if os.name != "nt" or attempt == _NT_REPLACE_ATTEMPTS - 1:
+                            raise
+                        time.sleep(_NT_REPLACE_BACKOFF_SECONDS * (attempt + 1))
             except BaseException:
                 Path(tmp_name).unlink(missing_ok=True)
                 raise
