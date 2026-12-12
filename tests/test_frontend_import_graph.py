@@ -207,17 +207,165 @@ def _specifiers_in_code(source: str) -> list[str]:
     The interpolation body is scanned as code (nested templates
     included) up to its matching ``}``; the template text around it is
     not.
+
+    Two more non-code spans the quote scan alone mistook for code, each
+    able to swing the verdict either way.  A regex literal is not a
+    string: import-shaped text inside one counted as a wrong-way edge,
+    and a quote inside one (``/"/``) opened a phantom string that
+    swallowed the real import after it.  JSX text is not code either:
+    an apostrophe in it (``<p>don't</p>``) opened the same phantom, and
+    prose spelling an import counted as an edge.  Both are skipped
+    whole, told apart from their code lookalikes (division, comparison,
+    generics) by the previous significant token, which the scan tracks:
+    a ``/`` or ``<`` opens a literal or an element only where an operand
+    is expected, never right after a value.
     """
     found: list[str] = []
     n = len(source)
+
+    #: Keywords after which an operand (regex, JSX) may follow.
+    operand_keywords = {
+        "await",
+        "case",
+        "delete",
+        "do",
+        "else",
+        "in",
+        "instanceof",
+        "new",
+        "return",
+        "throw",
+        "typeof",
+        "void",
+        "yield",
+    }
+
+    def _operand_expected(prev: str | None) -> bool:
+        return prev is None or prev == "operator" or prev in operand_keywords
+
+    def _scan_regex(i: int) -> int:
+        # A regex literal at *i* (``/``): return just past its flags.
+        # ``[...]`` classes hold ``/`` and quotes alike; an unescaped
+        # newline or EOF unterminates it (invalid JS), so bail to just
+        # past the slash rather than swallowing the rest of the file.
+        i += 1
+        in_class = False
+        while i < n:
+            ch = source[i]
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == "\n":
+                return i - 1
+            if ch == "[":
+                in_class = True
+            elif ch == "]":
+                in_class = False
+            elif ch == "/" and not in_class:
+                i += 1
+                while i < n and source[i].isalpha():
+                    i += 1
+                return i
+            i += 1
+        return i
+
+    def _scan_jsx(i: int) -> int:
+        # An element at *i* (``<``): return just past its closing tag.
+        # Opening-tag attributes are scanned as code (strings skipped,
+        # ``{...}`` containers scanned), then children are TEXT until
+        # ``<`` or ``{``: quotes and backticks there are prose, which is
+        # the whole point -- ``don't`` must not open a string.
+        i += 1
+        # A generic arrow ``<T,>``/``<T extends ...>`` is no element: a
+        # tag name is a dotted ident with no comma, ``extends`` or
+        # whitespace, so a ``<`` whose head runs into one of those is a
+        # type-parameter list, not JSX -- hand it back as an operator
+        # and let the caller scan the parameters as code.  Without this
+        # the element scan swallowed everything to the next ``>`` and
+        # the real import after it read as JSX children.
+        _head = i
+        while _head < n and (source[_head].isalnum() or source[_head] in "_$."):
+            _head += 1
+        if _head < n and source[_head] in ", ":
+            _tail = source[_head:].lstrip()
+            if _tail.startswith((",", "extends")):
+                return i - 1
+        if i < n and source[i] == ">":
+            i += 1  # fragment open ``<>``
+        else:
+            self_closing = False
+            while i < n:
+                ch = source[i]
+                if ch in "\"'":
+                    quote = ch
+                    i += 1
+                    while i < n:
+                        if source[i] == "\\":
+                            i += 2
+                            continue
+                        if source[i] == quote:
+                            i += 1
+                            break
+                        i += 1
+                    continue
+                if ch == "`":
+                    i = _scan_template(i)
+                    continue
+                if ch == "/" and source[i + 1 : i + 2] == "/":
+                    end = source.find("\n", i)
+                    i = n if end < 0 else end
+                    continue
+                if ch == "/" and source[i + 1 : i + 2] == "*":
+                    end = source.find("*/", i + 2)
+                    i = n if end < 0 else end + 2
+                    continue
+                if ch == "{":
+                    i = _scan_expr(i + 1)
+                    if i < n and source[i] == "}":
+                        i += 1
+                    continue
+                if ch == "/" and source[i + 1 : i + 2] == ">":
+                    i += 2
+                    self_closing = True
+                    break
+                if ch == ">":
+                    i += 1
+                    break
+                i += 1
+            if self_closing or i >= n:
+                return i
+        while i < n:
+            ch = source[i]
+            if ch == "<":
+                nxt = source[i + 1 : i + 2]
+                if nxt == "/":
+                    end = source.find(">", i)
+                    return n if end < 0 else end + 1
+                if nxt in {">", "_"} or nxt.isalpha():
+                    nxt_i = _scan_jsx(i)
+                    i = nxt_i if nxt_i > i else i + 1
+                    continue
+                i += 1
+                continue
+            if ch == "{":
+                i = _scan_expr(i + 1)
+                if i < n and source[i] == "}":
+                    i += 1
+                continue
+            i += 1
+        return i
 
     def _scan_expr(i: int) -> int:
         # Scan JS expression code starting at *i*; return the index just
         # past the expression, or the ``}`` that closes an interpolation
         # (left for the caller) at brace depth zero.  ``${`` inside a
         # nested template re-enters here, so depth counts only braces
-        # this expression opened itself.
+        # this expression opened itself.  ``prev`` is the last significant
+        # token's class (``operator``, ``value``, ``member`` or a keyword),
+        # which is what tells a regex from division and JSX from a
+        # comparison or a generic's ``<...>``.
         depth = 0
+        prev: str | None = None
         while i < n:
             ch = source[i]
             if ch == "/" and source[i + 1 : i + 2] == "/":
@@ -227,6 +375,22 @@ def _specifiers_in_code(source: str) -> list[str]:
             if ch == "/" and source[i + 1 : i + 2] == "*":
                 end = source.find("*/", i + 2)
                 i = n if end < 0 else end + 2
+                continue
+            if ch == "/" and _operand_expected(prev):
+                i = _scan_regex(i)
+                prev = "value"
+                continue
+            if (
+                ch == "<"
+                and _operand_expected(prev)
+                and (
+                    source[i + 1 : i + 2] == ">"
+                    or source[i + 1 : i + 2] == "_"
+                    or source[i + 1 : i + 2].isalpha()
+                )
+            ):
+                i = _scan_jsx(i)
+                prev = "value"
                 continue
             if ch in "\"'":
                 quote = ch
@@ -239,18 +403,25 @@ def _specifiers_in_code(source: str) -> list[str]:
                         i += 1
                         break
                     i += 1
+                prev = "value"
                 continue
             if ch == "`":
                 i = _scan_template(i)
+                prev = "value"
                 continue
             if ch == "{":
                 depth += 1
+                prev = "operator"
                 i += 1
                 continue
             if ch == "}":
                 if depth == 0:
                     return i
                 depth -= 1
+                prev = "value"
+                i += 1
+                continue
+            if ch.isspace():
                 i += 1
                 continue
             # Every alternative of ``_IMPORT`` opens with ``import`` or
@@ -261,8 +432,50 @@ def _specifiers_in_code(source: str) -> list[str]:
             match = _IMPORT.match(source, i) if ch in "ie" else None
             if match is not None:
                 found.append(match.group(1) if match.group(1) is not None else match.group(2))
+                prev = "value"
                 i = match.end()
                 continue
+            if ch.isalpha() or ch in "_$":
+                match = _IMPORT.match(source, i)
+                if match is not None:
+                    found.append(match.group(1) if match.group(1) is not None else match.group(2))
+                    prev = "value"
+                    i = match.end()
+                    continue
+                start = i
+                while i < n and (source[i].isalnum() or source[i] in "_$"):
+                    i += 1
+                word = source[start:i]
+                prev = word if prev != "member" and word in operand_keywords else "value"
+                continue
+            if ch.isdigit():
+                while i < n and (source[i].isalnum() or source[i] in "._"):
+                    i += 1
+                prev = "value"
+                continue
+            if source.startswith("...", i):
+                prev = "operator"
+                i += 3
+                continue
+            if ch == ".":
+                prev = "member"
+                i += 1
+                continue
+            if ch in ")]":
+                prev = "value"
+                i += 1
+                continue
+            if source.startswith(("++", "--"), i):
+                prev = "value"
+                i += 2
+                continue
+            if ch in "(,[;?:=<>+-*%&|^~!":
+                prev = "operator"
+                i += 1
+                continue
+            # A ``/`` division (operand not expected) and anything else:
+            # one significant operator step.
+            prev = "operator"
             i += 1
         return i
 
@@ -488,3 +701,36 @@ def test_a_template_literal_dynamic_import_is_an_edge() -> None:
     assert _in_app_imports(f"await import({tick}@/components/${{name}}{tick});", "lib/foo") == set()
     text = f"const p = {tick}import x from " + chr(34) + "@/components/evil" + chr(34) + f"{tick};"
     assert _in_app_imports(text, "lib/foo") == set()
+
+
+def test_a_regex_literal_or_jsx_text_is_not_an_edge() -> None:
+    """Planted regressions for the two non-code spans beside strings.
+
+    A regex literal spelling an import counted as a wrong-way edge, and
+    a quote inside one opened a phantom string that swallowed the real
+    import after it -- the gate failed an unchanged build in the first
+    shape and passed a wrong-way import in the second.  JSX text is
+    prose too: an apostrophe in it opened the same phantom, and
+    import-shaped prose counted as an edge.  Division and generics are
+    code lookalikes that must keep scanning as code past them.
+    """
+    assert _in_app_imports('const r = /import x from "@/components/evil"/;\n', "lib/foo") == set()
+    assert _in_app_imports('const r = /"/; import z from "@/components/evil";\n', "lib/foo") == {
+        "components/evil"
+    }
+    assert _in_app_imports(
+        'const e = <div>don\'t</div>;\nimport z from "@/components/evil";\n', "lib/foo"
+    ) == {"components/evil"}
+    assert (
+        _in_app_imports('const e = <div>import x from "@/components/evil"</div>;\n', "lib/foo")
+        == set()
+    )
+    assert _in_app_imports('const q = a / b; import z from "@/components/evil";\n', "lib/foo") == {
+        "components/evil"
+    }
+    assert _in_app_imports(
+        'const f = <T,>(x: T) => x; import y from "@/components/evil";\n', "lib/foo"
+    ) == {"components/evil"}
+    assert _in_app_imports('const e = <div>{import("@/components/evil")}</div>;\n', "lib/foo") == {
+        "components/evil"
+    }
