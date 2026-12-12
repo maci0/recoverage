@@ -276,9 +276,19 @@ def coverage_source() -> Path:
     if stamp is None:
         stamp = (root / CONFIG_NAME).stat()
     key = (root, stamp.st_mtime_ns, stamp.st_ctime_ns, stamp.st_size, stamp.st_ino)
-    if key != _VALIDATED:
-        with _VALIDATED_LOCK:
-            if key != _VALIDATED:
+    # The compare is inside the lock, not a fast-path read of ``_VALIDATED``
+    # before it: CPython names are not atomic, so a thread paused between
+    # the outer compare and the lock can re-enter ``read_config`` under a
+    # key a peer already published (the herd this lock exists to stop
+    # paying twice), and a peer publishing a NEWER key in between leaves
+    # this thread filing its older key over it -- the next caller then
+    # re-validates a config the file already validated.  Inside the lock
+    # the double-checked compare alone decides, and a stale key only
+    # files when no newer one is current.
+    with _VALIDATED_LOCK:
+        if key != _VALIDATED:
+            current = _VALIDATED
+            if current is None or current[0] != key[0] or current[1:] <= key[1:]:
                 read_config(root)
                 _VALIDATED = key
     if str(root) == cwd:
