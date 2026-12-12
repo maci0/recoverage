@@ -632,6 +632,22 @@ def test_null_columns_section_renders_grid(tmp_path: Path, monkeypatch: pytest.M
         snap=None,
     )
     assert '<table id="grid"' in grid_html, "grid rendered for a NULL-columns section"
+    # The docstring's claim is the 64-column DEFAULT, capped at render: 64
+    # falls back, then min(64, _MAX_RENDERED_COLUMNS) renders. A fallback to
+    # 1 (or any width below the cap) still emits a grid table and would pass
+    # the substring check above while laying the two cells out one per row.
+    # The sizing row is one <td> per rendered column (see TestGridFitsADesktopWindow).
+    grid = re.search(r'<table id="grid"[^>]*>(.*?)</table>', grid_html, re.DOTALL)
+    assert grid is not None
+    sizing_row = grid.group(1).split("</tr>", 1)[0]
+    assert len(re.findall(r"<td\b", sizing_row)) == _MAX_RENDERED_COLUMNS, (
+        "NULL columns did not fall back to the capped default width"
+    )
+    # Both cells are drawn as links, not dropped by the fallback.
+    assert (
+        len(re.findall(r'href="\?target=NULLCOLS_POTATO&section=\.text&idx=\d+"', grid.group(1)))
+        == 2
+    )
 
 
 def test_render_original_bytes_keeps_dump_lines_intact() -> None:

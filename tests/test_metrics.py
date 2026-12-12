@@ -1464,7 +1464,15 @@ class TestPayloadBudgetRefusesAPartialJudgedSet:
         with caplog.at_level("WARNING", logger="recoverage"):
             caplog.clear()
             ui._check_payload_budget(b"x" * 100, bodies)
+        # Bodies are 10 B each, under the 90,000 B budget, so the verdict is
+        # silence on EVERY arm, not only the over-budget one: an
+        # undecided/not-measured warning here would read as a refusal to
+        # judge a well-formed set, and a warning naming a dropped encoding
+        # would mean this exact-set input was not accepted as exact.
         assert "payload budget" not in caplog.text.lower()
+        assert "undecided" not in caplog.text.lower()
+        assert "not measured" not in caplog.text.lower()
+        assert caplog.records == [], caplog.text
 
     def test_an_empty_body_does_not_read_as_a_pass(self, caplog: pytest.LogCaptureFixture) -> None:
         """An empty body measured nothing, so the verdict must say so.

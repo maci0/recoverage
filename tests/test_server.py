@@ -2574,6 +2574,10 @@ class TestEvictOldest:
         cache = dict.fromkeys(range(5))
         _evict_oldest(cache, 8)
         assert len(cache) == 5
+        # Length alone also passes a wrong-eviction bug that drops the
+        # newest entry, or evicts-and-restores a different key: under cap
+        # nothing may leave, in any order.
+        assert list(cache) == list(range(5))
 
     def test_empty_cache_is_noop(self) -> None:
         from recoverage.server import _evict_oldest
