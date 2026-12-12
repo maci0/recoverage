@@ -4100,6 +4100,11 @@ def test_a_straddling_spelling_probe_cannot_refill_the_memo(tmp_path) -> None:
     directory.mkdir()
     composed = _ud.normalize("NFC", "naïve.c")
     decomposed = _ud.normalize("NFD", composed)
+    probe = tmp_path / "probe"
+    probe.mkdir()
+    (probe / decomposed).touch()
+    if (probe / composed).exists():
+        pytest.skip("filesystem normalizes names: both spellings open one file")
     real_exists = Path.exists
     entered, release = _threading.Event(), _threading.Event()
     gate = {"armed": True}

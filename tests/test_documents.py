@@ -139,7 +139,7 @@ def test_two_spellings_of_one_target_are_both_unreadable(db: Path) -> None:
     first.rename(db / f"coverage-{nfd}.toml")
     second = write_coverage(db, target, _sections(128))
     assert second.name == f"coverage-{nfc}.toml"
-    if not (db / f"coverage-{nfd}.toml").exists():
+    if not {f"coverage-{nfd}.toml", f"coverage-{nfc}.toml"} <= {p.name for p in db.iterdir()}:
         if _REQUIRE_CASE_SENSITIVE_FS:
             pytest.fail(
                 "filesystem does not hold both spellings; run on a case-sensitive "
