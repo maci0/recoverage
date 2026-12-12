@@ -122,11 +122,24 @@ claim_lock_dir() {
 # LIVE mutex -- two waiters inside the steal sequence at once, and the third
 # entrant the mutex exists to exclude. Renaming aside closes that window for
 # the mutex exactly as it already did for the clone lock in cleanup.
+# Read a lock directory's pid file without forking `cat` per poll: the
+# acquire loop below polls once per second for up to LOCK_TIMEOUT_SECONDS
+# (900 s by default), and `cat` forked a process per poll on both lock
+# paths. `read` is a shell builtin, so the poll is one open/read; a
+# missing or empty pid file reads as empty, exactly as the `cat ... ||
+# true` spelling did, and a multi-line pid file reads its first line as
+# `cat`'s whole content but that is the only line ever written here.
+read_lock_pid() {
+  local lock_path="$1"
+  local pid=""
+  { IFS= read -r pid <"${lock_path}/pid"; } 2>/dev/null || pid=""
+  printf '%s' "${pid}"
+}
 release_held_lock() {
   local lock_path="$1"
   local claim
   if claim="$(claim_lock_dir "${lock_path}")"; then
-    if [ "$(cat -- "${claim}/pid" 2>/dev/null || true)" = "$$" ]; then
+    if [ "$(read_lock_pid "${claim}")" = "$$" ]; then
       rm -rf -- "${claim}"
     else
       restore_lock "${lock_path}" "${claim}"
@@ -264,11 +277,11 @@ while :; do
       echo "refusing to clone ${dest}: timed out after ${LOCK_TIMEOUT_SECONDS}s waiting for the steal mutex ${STEAL_LOCK_DIR} (holder pid: $(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || echo unknown)); refusing an unbounded wait that decides nothing" >&2
       exit 1
     fi
-    steal_pid="$(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || true)"
+    steal_pid="$(read_lock_pid "${STEAL_LOCK_DIR}")"
     if [ -n "${steal_pid}" ] && ! kill -0 "${steal_pid}" 2>/dev/null; then
       steal_claim="$(claim_lock_dir "${STEAL_LOCK_DIR}")" || steal_claim=""
       if [ -n "${steal_claim}" ]; then
-        if [ "$(cat -- "${steal_claim}/pid" 2>/dev/null || true)" = "${steal_pid}" ]; then
+        if [ "$(read_lock_pid "${steal_claim}")" = "${steal_pid}" ]; then
           rm -rf -- "${steal_claim}"
         else
           restore_lock "${STEAL_LOCK_DIR}" "${steal_claim}"
@@ -295,7 +308,7 @@ while :; do
     release_held_lock "${STEAL_LOCK_DIR}"
     break
   fi
-  lock_pid="$(cat -- "${LOCK_DIR}/pid" 2>/dev/null || true)"
+  lock_pid="$(read_lock_pid "${LOCK_DIR}")"
   if [ -n "${lock_pid}" ] && ! kill -0 "${lock_pid}" 2>/dev/null; then
     # Dead holder: claim its lock by renaming it aside, never by
     # verify-then-rm. The pid re-read before `rm -rf` was a check-then-act
@@ -312,7 +325,7 @@ while :; do
     # waiter renamed aside, never the live holder's.
     dead_claim="$(claim_lock_dir "${LOCK_DIR}")" || dead_claim=""
     if [ -n "${dead_claim}" ]; then
-      if [ "$(cat -- "${dead_claim}/pid" 2>/dev/null || true)" = "${lock_pid}" ]; then
+      if [ "$(read_lock_pid "${dead_claim}")" = "${lock_pid}" ]; then
         rm -rf -- "${dead_claim}"
       else
         restore_lock "${LOCK_DIR}" "${dead_claim}"

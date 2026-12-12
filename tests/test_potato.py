@@ -5306,6 +5306,24 @@ _DARK_TOKEN_RE = re.compile(
     r"--color-([\w-]+):\s*light-dark\(\s*(#[0-9a-fA-F]{6}),\s*(#[0-9a-fA-F]{6})\s*\);"
 )
 
+# The favicon is read by two mark tests; one cached read serves both,
+# like `_dark_tokens` below (per-test reads re-opened the same file).
+_FAVICON_CELLS_RE = re.compile(r"""x=['"]([\d.]+)['"] y=['"]([\d.]+)['"]""")
+
+
+@functools.cache
+def _favicon_svg() -> str:
+    return (
+        Path(__file__).resolve().parents[1] / "src" / "recoverage" / "assets" / "favicon.svg"
+    ).read_text(encoding="utf-8")
+
+
+@functools.cache
+def _button_tsx() -> str:
+    return (
+        Path(__file__).resolve().parents[1] / "web" / "app" / "components" / "ui" / "button.tsx"
+    ).read_text(encoding="utf-8")
+
 
 @functools.cache
 def _dark_tokens() -> dict[str, str]:
@@ -5486,13 +5504,9 @@ class TestPageIdentityMatchesTheSpa:
         """The dark-ground mark is the favicon's geometry, not a lookalike."""
         from recoverage import potato
 
-        root = Path(__file__).resolve().parents[1]
-        favicon = (root / "src" / "recoverage" / "assets" / "favicon.svg").read_text(
-            encoding="utf-8"
-        )
+        favicon = _favicon_svg()
         mark = base64.b64decode(potato.MARK_ON_DARK_SVG.split(",", 1)[1]).decode("utf-8")
-        cells = re.compile(r"""x=['"]([\d.]+)['"] y=['"]([\d.]+)['"]""")
-        assert sorted(cells.findall(mark)) == sorted(cells.findall(favicon))
+        assert sorted(_FAVICON_CELLS_RE.findall(mark)) == sorted(_FAVICON_CELLS_RE.findall(favicon))
         assert potato.ACCENT_COLOR in mark
 
     def test_potato_tab_icon_is_the_shared_logo(self) -> None:
@@ -5505,10 +5519,7 @@ class TestPageIdentityMatchesTheSpa:
         """R_LOGO_SVG is the same drawing, not a lookalike."""
         from recoverage import potato
 
-        root = Path(__file__).resolve().parents[1]
-        favicon = (root / "src" / "recoverage" / "assets" / "favicon.svg").read_text(
-            encoding="utf-8"
-        )
+        favicon = _favicon_svg()
         encoded = base64.b64decode(potato.R_LOGO_SVG.split(",", 1)[1]).decode("utf-8")
         # The SPA's shell is the one that names the file; the two drawings are
         # compared by their canonical form, not by byte layout. The data URI
@@ -5602,10 +5613,7 @@ class TestSelectionIsOneControlState:
     """
 
     def test_the_spa_pressed_variant_names_the_two_tokens(self) -> None:
-        button = (
-            Path(__file__).resolve().parents[1] / "web" / "app" / "components" / "ui" / "button.tsx"
-        ).read_text(encoding="utf-8")
-        active = re.search(r'active:\s*"([^"]+)"', button)
+        active = re.search(r'active:\s*"([^"]+)"', _button_tsx())
         assert active is not None
         assert {"bg-surface-3", "border-control-line-hover"} <= set(active.group(1).split())
 
