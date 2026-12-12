@@ -449,9 +449,9 @@ export async function fetchAsm(
   // parsed as one) rendered as disassembly, so the pane showed refusal
   // bytes as if the timed work had run.
   if (!res.ok) {
-    return payload.error !== undefined
-      ? `(${payload.error}${payload.detail === undefined ? "" : `: ${payload.detail}`})`
-      : describeRefusal(res, payload);
+    return payload.error === undefined
+      ? describeRefusal(res, payload)
+      : `(${payload.error}${payload.detail === undefined ? "" : `: ${payload.detail}`})`;
   }
   if (payload.asm !== undefined && payload.asm !== "") {
     return payload.asm;

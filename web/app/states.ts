@@ -63,6 +63,8 @@ const STATE_SLOTS = new Map<string, number>([
  * states, and inherited names alike) in `tests/test_fuzz.py`
  * (`TestStateSlotProbe`), so a table edit that desyncs the two spellings
  * fails there rather than painting slot 7 for a known state. */
+// SAFETY: Object.create(null) is an empty object; Object.assign fills it with
+// STATE_SLOTS' string keys and number values before anything reads it.
 const STATE_SLOTS_OBJECT: Readonly<Record<string, number>> = Object.assign(
   Object.create(null) as Record<string, number>,
   Object.fromEntries(STATE_SLOTS),
