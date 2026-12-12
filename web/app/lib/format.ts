@@ -1296,6 +1296,12 @@ function percentEscapeFilesystemByte(codePoint: number): string {
  * empty segment (a leading `/`, a trailing one) encodes to the empty string, so
  * both spellings of the same root survive. */
 export function encodePathSegments(path: string): string {
+  // No separator: the split/map/join below spells exactly `encodeUrlValue(path)`
+  // (one segment), so whole-string encode is verbatim. The common case --
+  // a single source filename -- skips the array, closure and join.
+  if (!path.includes("/")) {
+    return encodeUrlValue(path);
+  }
   return path.split("/").map((segment) => encodeUrlValue(segment)).join("/");
 }
 

@@ -27,6 +27,14 @@ import { STATE_LABEL, stateSlot } from "@/states";
 import { Icon } from "@/system/icons/Icon";
 import type { IconName } from "@/system/icons/paths";
 
+/** One block's address range, spelled once for the Range row and Copy VA:
+ * both callers read the same cell on the same render, so each paid two
+ * `hex` calls for the identical strings. Verbatim: same base arithmetic,
+ * same width, same separator. */
+function cellRange(base: number, cell: Cell): string {
+  return `${hex(base + cell.start, 8)}..${hex(base + cell.end, 8)}`;
+}
+
 /** The selected block's detail.
  *
  * The panel head names the selection and carries the metadata grid; the body is
@@ -429,6 +437,7 @@ function PanelMeta({
   fn,
   cell,
   section,
+  cellRangeText,
   target,
   docs,
   parentVaFor,
@@ -437,6 +446,10 @@ function PanelMeta({
   fn: FunctionDetail | null;
   cell: Cell | undefined;
   section: Section | null;
+  /** The Range row's spelling, computed once by the panel head that also
+   * hands it to Copy VA. Absent on the function arm, which never reads it;
+   * a standalone call without it falls back to spelling the range here. */
+  cellRangeText?: string | undefined;
   target: string;
   docs: string | null;
   parentVaFor: (name: string) => number | null;
@@ -457,8 +470,7 @@ function PanelMeta({
   }
   const parent = cell.parent_function;
   const parentVa = parent === undefined ? null : parentVaFor(parent);
-  const base = section?.va ?? 0;
-  const range = `${hex(base + cell.start, 8)}..${hex(base + cell.end, 8)}`;
+  const range = cellRangeText ?? cellRange(section?.va ?? 0, cell);
   return (
     <dl className={META_GRID}>
       <MetaItem label="State">{STATE_LABEL[stateSlot(cell.state)]}</MetaItem>
@@ -532,13 +544,14 @@ export function CoveragePanel({
     setModal({ title: `${heading}: ${title}`, text, language });
   };
   let copyVA: string | null = null;
+  let cellRangeText: string | undefined = undefined;
   if (fn !== null) {
     // The hex the VA row above shows, so the button hands over the address the
     // reader can see rather than a second spelling of it.
     copyVA = hex(toVa(fn.vaStart ?? fn.va), 8);
   } else if (cell !== undefined) {
-    const base = section?.va ?? 0;
-    copyVA = `${hex(base + cell.start, 8)}..${hex(base + cell.end, 8)}`;
+    cellRangeText = cellRange(section?.va ?? 0, cell);
+    copyVA = cellRangeText;
   }
   // The whole digest behind the abbreviated SHA256 row, or null when the
   // function carries none. Shown beside the other two copy controls because a
@@ -636,6 +649,7 @@ export function CoveragePanel({
               fn={fn}
               cell={cell}
               section={section}
+              cellRangeText={cellRangeText}
               target={target}
               docs={panes.docs}
               parentVaFor={parentVaFor}
