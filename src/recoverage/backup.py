@@ -1989,7 +1989,24 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
                 f"newest backup in {directory} does not verify and cannot be restored: "
                 f"manifest created {info.created!r} is not an ISO-8601 UTC instant"
             )
-        created_age = (clamped - created_dt).total_seconds() / 3600.0
+        # The same integer-nanosecond age the filename stamp above was
+        # judged by, not ``total_seconds()``: that returns a float whose
+        # spacing at a year-9999 span (~3e11 s) is tens of microseconds,
+        # so an age one microsecond past the bound at that magnitude
+        # rounds onto the bound and passes -- the filename arm refuses
+        # it, and two arms of one monitor must not disagree over the
+        # same microseconds. The timedelta fields are exact ints for
+        # every span ``datetime`` spans, and the division by the
+        # nanoseconds in an hour is the one float conversion, as above.
+        clamped_delta = clamped - _EPOCH
+        clamped_ns = (
+            clamped_delta.days * 86400 + clamped_delta.seconds
+        ) * 1_000_000_000 + clamped_delta.microseconds * 1000
+        created_delta = created_dt - _EPOCH
+        created_ns = (
+            created_delta.days * 86400 + created_delta.seconds
+        ) * 1_000_000_000 + created_delta.microseconds * 1000
+        created_age = (clamped_ns - created_ns) / 3_600_000_000_000
         if created_age > max_age_hours:
             raise BackupError(
                 f"newest backup in {directory} was taken {created_age:.1f}h ago "

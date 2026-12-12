@@ -177,6 +177,28 @@ def _finite_duration(duration_ms: float) -> float | None:
     return value if value >= 0.0 else None
 
 
+def _finite_instant(value: float) -> float | None:
+    """A monotonic clock reading as a plain finite float, else ``None``.
+
+    :func:`_finite_duration`'s sibling for a reading rather than a
+    duration: a monotonic value may legitimately be negative (a patched
+    seam, a platform epoch), so only finiteness and numeric shape are
+    judged. A bool, a non-number, or an int past the float range is
+    ``None`` -- the same inconclusive-read refusal :func:`_finite_duration`
+    makes -- rather than raising inside the subtraction that reads it
+    back (``100.0 - '5'`` is a ``TypeError`` and ``100.0 - 10**400`` an
+    ``OverflowError`` out of a health probe).
+    """
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, bool) or not isinstance(value, int):
+        return None
+    try:
+        return float(value)
+    except OverflowError:
+        return None
+
+
 def _quantile(samples: deque[float], fraction: float) -> float:
     """Quantile of an unsorted window without sorting it.
 
@@ -944,7 +966,12 @@ class ConnectionStats:
         with self._lock:
             if limit == 0 or self._open >= limit:
                 self._refused += 1
-                self._last_refused = clock.monotonic()
+                # Stored through _finite_instant, never raw: a broken clock
+                # read (nan, a non-number, an int past the float range)
+                # decides nothing about the window, and the subtraction in
+                # refused_recently must not raise out of a health probe
+                # over a value it stored itself.
+                self._last_refused = _finite_instant(clock.monotonic())
                 return False
             self._open += 1
             self._max = limit
@@ -975,7 +1002,20 @@ class ConnectionStats:
         """Whether the cap refused a connection in the last :data:`REFUSAL_WINDOW_SECONDS`."""
         with self._lock:
             last = self._last_refused
-        return last is not None and clock.monotonic() - last <= REFUSAL_WINDOW_SECONDS
+        if last is None:
+            return False
+        now = _finite_instant(clock.monotonic())
+        if now is None:
+            # A broken clock read decides nothing: the refusal happened
+            # (the counter moved), but no window can be judged from a
+            # reading that names no instant. Answering False beside the
+            # counter is the inconclusive spelling, never a crash.
+            return False
+        # ``0 <= elapsed``: a clock that stepped backwards names a refusal
+        # in its future, not its window -- admitting the negative delta
+        # read a refusal stamped an hour ahead as "just refused" for as
+        # long as the step lasted.
+        return 0.0 <= now - last <= REFUSAL_WINDOW_SECONDS
 
     def reset(self) -> None:
         """Zero the lifetime refusal count and the cap.
