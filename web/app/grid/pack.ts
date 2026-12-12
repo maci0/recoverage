@@ -119,11 +119,12 @@ type Lattice = {
  * no gaps, so that is the walk's `row + (col > 0)` without a second walk.
  * An empty section reports 0 lines and 0 placements rather than 1 line. */
 function latticeCount(pack: Packed, cols: number): Lattice {
+  const { spans, n } = pack;
   let col = 0;
   let parts = 0;
   let dots = 0;
-  for (let i = 0; i < pack.n; i += 1) {
-    let left = pack.spans[i] ?? 1;
+  for (let i = 0; i < n; i += 1) {
+    let left = spans[i] ?? 1;
     if (left < 1) {
       left = 1;
     }
@@ -286,15 +287,23 @@ export function layoutSection(
   // (the wrap below): the walk reads it per placement, but a row's value is
   // the same for every placement on it.
   let y = PAD;
-  for (let i = 0; i < pack.n; i += 1) {
-    let left = pack.spans[i] ?? 1;
+  const { spans, n } = pack;
+  for (let i = 0; i < n; i += 1) {
+    let left = spans[i] ?? 1;
     if (left < 1) {
       left = 1;
     }
     let first = true;
     while (left > 0) {
       const span = Math.min(left, cols - col);
-      map.fill(i, rowStart + col, rowStart + col + span);
+      // A one-dot placement is the common case (a span-1 cell): one indexed
+      // store, the same dot `fill` would write, without its call. Wider
+      // placements keep the `fill`, which writes the run in one pass.
+      if (span === 1) {
+        map[rowStart + col] = i;
+      } else {
+        map.fill(i, rowStart + col, rowStart + col + span);
+      }
       const x = PAD + col * stride;
       const w = span * cell + (span - 1) * GAP;
       if (first) {
