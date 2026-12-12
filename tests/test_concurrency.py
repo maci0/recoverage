@@ -2678,6 +2678,7 @@ class TestDisassemblyRetryHerd:
         threads = [threading.Thread(target=work, args=(i,), daemon=True) for i in range(8)]
         for thread in threads:
             thread.start()
+
         try:
             # All eight workers are inside their decode before anything
             # moves: the herd straddles the clear by construction, not
