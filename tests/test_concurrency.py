@@ -1199,6 +1199,57 @@ class TestIndexShellBuild:
             assert variant.encoding == encoding, key
             assert variant.etag == ui._index_etag(payload, encoding), key
 
+    def test_a_late_warm_never_leaves_the_cold_builds_variant_beside_its_payload(
+        self, monkeypatch: Any
+    ) -> None:
+        """One generation per URL: the late warm-up replaces, not merges.
+
+        ``serve`` starts the warm-up on its own thread before the listener
+        accepts, but a first client can still win ``INDEX_LOCK`` and file
+        its one Accept-Encoding variant for the payload it built.  The
+        warm-up then finds the variant set incomplete and rebuilds;
+        filing its variants with ``setdefault`` kept the cold build's
+        body and ETag for that key beside the warm-up's new payload, so
+        gzip clients kept serving the previous shell under a validator
+        minted for other bytes while every other key served the new
+        one.  The interleaving is the two calls in the order the lock
+        admits them; the asset swap between them is the ``web-build``
+        replacement ``_STATIC_CACHE``'s stat keying already treats as a
+        running-server event, driven here through the payload seam.
+
+        The oracle is byte-for-byte, not the memo's own bookkeeping: the
+        gzip response after the warm-up must decode to the warm-up
+        payload and carry that payload's ETag for its encoding.
+        """
+        import gzip as gzip_module
+
+        from conftest import wsgi_get
+
+        import recoverage.ui as ui
+
+        current = {"payload": b"<html>shell-v1 " + b"x" * 4000 + b"</html>"}
+        monkeypatch.setattr(ui, "_build_index_payload", lambda: current["payload"])
+        monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
+        monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
+
+        _status, headers, body = wsgi_get("/", headers={"Accept-Encoding": "gzip"})
+        assert _status.startswith("200"), _status
+        assert gzip_module.decompress(body) == current["payload"]
+        assert headers["Etag"] == ui._index_etag(current["payload"], "gzip")
+        cold_variant = ui.CACHED_INDEX_COMPRESSED["gzip"]
+
+        current["payload"] = b"<html>shell-v2 " + b"y" * 4000 + b"</html>"
+        ui.warm_index_cache()
+
+        assert current["payload"] == ui.CACHED_INDEX_PAYLOAD
+        assert ui.CACHED_INDEX_COMPRESSED["gzip"] is not cold_variant
+        _status, headers, body = wsgi_get("/", headers={"Accept-Encoding": "gzip"})
+        assert _status.startswith("200"), _status
+        assert gzip_module.decompress(body) == current["payload"], (
+            "the gzip key still serves the cold build's shell beside the new payload"
+        )
+        assert headers["Etag"] == ui._index_etag(current["payload"], "gzip")
+
 
 class TestDataEntryPublication:
     """A /data entry must never be served half-built."""

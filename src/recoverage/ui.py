@@ -435,9 +435,21 @@ def warm_index_cache() -> None:
                 body, encoding = select_static_variant(bodies, key, payload)
                 etag = _index_etag_for_digest(payload_digest, encoding)
                 variants[key] = _Variant(body, encoding, etag)
+            # Publish payload and variants as one generation: replacing
+            # the map wholesale (not ``setdefault`` per key) is what keeps
+            # a variant an earlier cold build filed beside the previous
+            # payload from surviving beside this payload.  ``handle_index``
+            # can win the lock first and file one key; this warm-up then
+            # rebuilds because the variant set is incomplete, and a
+            # ``setdefault`` kept that key's old-generation body and ETag
+            # under the new payload while every other key served the new
+            # shell -- two generations under one URL, split by
+            # Accept-Encoding, the split ``_STATIC_CACHE``'s stat keying
+            # exists to prevent.  Both publish sites hold ``INDEX_LOCK``
+            # across the pair, so the replacement is atomic to readers.
             CACHED_INDEX_PAYLOAD = payload
-            for key, variant in variants.items():
-                CACHED_INDEX_COMPRESSED.setdefault(key, variant)
+            CACHED_INDEX_COMPRESSED.clear()
+            CACHED_INDEX_COMPRESSED.update(variants)
     except Exception:
         _log.warning(
             "SPA shell cache warm-up failed; the first index request builds it instead",
