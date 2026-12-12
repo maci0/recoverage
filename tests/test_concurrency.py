@@ -2679,6 +2679,7 @@ class TestDisassemblyRetryHerd:
         for thread in threads:
             thread.start()
 
+
         try:
             # All eight workers are inside their decode before anything
             # moves: the herd straddles the clear by construction, not
@@ -2696,6 +2697,67 @@ class TestDisassemblyRetryHerd:
                 )
             assert set(results) == set(range(8)), results
             assert all(":FRESH-BINARY!:" in text for text in results.values()), results
+        finally:
+            release.set()
+            disasm.clear_disassembly_cache()
+
+    def test_a_clear_inside_every_decode_exhausts_the_retry_ceiling(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An invalidation storm must end the call, not spin on the lock.
+
+        The retry loop terminates once external clears stop, but a clear
+        landing inside EVERY decode keeps its foot check failing for ever:
+        the holder re-decodes and re-clears while holding ``_RETRY_LOCK``,
+        so the herd behind it never answers either.  Driven
+        deterministically from inside the patched slice (each decode
+        clears once, so every retry is overtaken) with no sleeps: the
+        planted fault -- an unbounded ``while True`` -- never returns,
+        and the bounded join turns that into the failure below rather
+        than a hung suite.  Past ``_DISASSEMBLY_RETRY_MAX_ATTEMPTS`` the
+        answer is the ``""`` refusal and the last store is retracted, so
+        no pre-clear entry survives as a hit.
+        """
+        import threading
+
+        from recoverage import disasm
+
+        old = b"OLD-BINARY!!"
+        state: dict[str, object] = {"binary": old, "stamp": (1, 1, 1, 1)}
+        monkeypatch.setattr(disasm, "load_dll", lambda target: state["binary"])
+        monkeypatch.setattr(disasm, "binary_stamp", lambda target: state["stamp"])
+
+        def overtaken_slice(
+            va: int, size: int, file_offset: int, data: bytes, _loaded: object = None
+        ) -> str:
+            # Every decode is overtaken by one external clear, so no retry
+            # can pass its foot check while the storm lasts.
+            disasm.clear_disassembly_cache()
+            return f"text:{data.decode()}:{va:x}"
+
+        monkeypatch.setattr(disasm, "_disassemble_slice", overtaken_slice)
+        results: dict[str, str] = {}
+
+        def work() -> None:
+            results["r"] = disasm.get_disassembly(
+                0x1000, 8, 0, "TGT", resolved_pair=((1, 1, 1, 1), old)
+            )
+
+        thread = threading.Thread(target=work, daemon=True)
+        try:
+            disasm.clear_disassembly_cache()
+            thread.start()
+            thread.join(timeout=10)
+            assert not thread.is_alive(), (
+                "a disassembly build under an invalidation storm never "
+                "finished: the retry loop is unbounded"
+            )
+            assert results.get("r") == "", results
+            # The exhausted call retracted its last store: a direct memo
+            # read on the fresh stamp is a miss, not a hit on storm bytes.
+            hits_before = disasm._disassemble_loaded.cache_info().hits
+            disasm._disassemble_loaded(0x1000, 8, 0, "TGT", (1, 1, 1, 1), disasm._loaded_data(old))
+            assert disasm._disassemble_loaded.cache_info().hits == hits_before
         finally:
             disasm.clear_disassembly_cache()
 

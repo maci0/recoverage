@@ -406,6 +406,22 @@ _DISASSEMBLY_GENERATION = 0
 #: this thread's own raced decode just stored when the binary is unchanged.
 _RETRY_LOCK = threading.Lock()
 
+#: Ceiling on one caller's retry attempts against an invalidation storm.
+#: The loop above terminates once external clears stop, but an external
+#: clear landing inside EVERY decode (a rebuild broadcast per decode) keeps
+#: the foot check failing for ever: the caller spins re-decoding and
+#: re-clearing, holding ``_RETRY_LOCK`` on every attempt, so the herd queued
+#: behind it never answers either -- 4 threads under a clear every 30 ms
+#: with 50 ms decodes stayed alive past 1.2 s with no result (the one-clear
+#: herd test stops clearing, so it cannot see this).  Past the ceiling the
+#: caller retracts its last store with a final clear and answers ``""`` --
+#: the same refusal shape as a binary that does not load -- rather than
+#: serving the pre-clear build.  Eight attempts still covers the clears a
+#: real rebuild lands during one decode (the generation-retry test needs
+#: two); the ceiling is attempts, and raising it only lengthens the wait
+#: under a storm, never the answer's correctness.
+_DISASSEMBLY_RETRY_MAX_ATTEMPTS = 8
+
 
 def _disassembly_generation() -> int:
     """The current generation, read under the lock that moves it.
@@ -551,7 +567,10 @@ def _counted_disassemble(
     # the resolution). Re-check the generation after the retry store too, and
     # only return the retry once no invalidation overtook it; an overtake
     # clears and rebuilds again. The loop is bounded by rebuilds landing
-    # during a decode, so it terminates when the rebuilds stop.
+    # during a decode, so it terminates when the rebuilds stop -- and by
+    # ``_DISASSEMBLY_RETRY_MAX_ATTEMPTS`` when they do not (see there): past
+    # the ceiling the last store is retracted and ``""`` answers, never the
+    # pre-clear text.
     # The whole clear-resolve-decode-check runs under ``_RETRY_LOCK``, so a
     # peer's retry clear cannot land between this thread's clear and its
     # foot check -- that interleaving is the herd livelock above.  An
@@ -561,7 +580,9 @@ def _counted_disassemble(
     # ``_RETRY_LOCK`` before the generation/width/loaded locks the clear
     # and decode take, uniformly, and no other path takes ``_RETRY_LOCK``,
     # so the serialization cannot invert an existing order.
+    attempts = 0
     while True:
+        attempts += 1
         with _RETRY_LOCK:
             clear_disassembly_cache()
             retry_generation = _disassembly_generation()
@@ -587,6 +608,20 @@ def _counted_disassemble(
                 _count_memo_call(retry_before, cache_info())
             if retry_generation == _disassembly_generation():
                 return text
+            if attempts >= _DISASSEMBLY_RETRY_MAX_ATTEMPTS:
+                # An invalidation landed inside every decode: the store
+                # above is pre-clear and must not survive or be served.
+                # Retract it and refuse, the shape a missing binary takes,
+                # so the storm ends this call instead of spinning on
+                # ``_RETRY_LOCK`` ahead of the herd queued behind it.
+                clear_disassembly_cache()
+                _log.warning(
+                    "disassembly retry exhausted after %d attempts under "
+                    "repeated invalidation; answering empty for target %s",
+                    attempts,
+                    target,
+                )
+                return ""
 
 
 def _disassemble_slice(
