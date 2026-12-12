@@ -97,19 +97,21 @@ export function useCoverage(target: string, section: string): Coverage {
       // from `current`, and those are the ones with no row here; copying them
       // individually is the same result without the map-sized copy.
       const merged: Record<string, Section> = Object.assign(Object.create(null), payload.sections);
-      for (const name of Object.keys(current)) {
-        if (Object.hasOwn(payload.sections, name)) {
-          continue;
-        }
-        // SAFETY: `name` came from `Object.keys(current)`, so it is an own
-        // enumerable key of `current` — a section row, by this module's state
-        // type. The `as` only tells the checker what the dictionary holds.
-        merged[name] = current[name] as Section;
-      }
-      for (const name of Object.keys(payload.sections)) {
-        // SAFETY: as above, for the payload's own dictionary: `name` is an own
-        // key of `payload.sections`, whose values are `Section` by the API type.
+      // One `Object.keys(payload.sections)` enumeration serves both passes:
+      // a section row the payload names is also the membership test the
+      // survivor pass below used to run as `Object.hasOwn` per stored row.
+      // Filing the payload's rows in that same pass — spelling each name
+      // once instead of enumerating the dictionary twice and probing it
+      // per survivor — keeps the merged map byte for byte the same: the
+      // assignment, the survivor copy and the cells carry-over below are
+      // verbatim, only their order of enumeration changed.
+      const payloadNames = Object.keys(payload.sections);
+      for (const name of payloadNames) {
+        // SAFETY: `name` came from `Object.keys(payload.sections)`, so it
+        // is an own key of `payload.sections`, whose values are `Section`
+        // by the API type.
         const row = payload.sections[name] as Section;
+        merged[name] = row;
         // A sibling row arrives without cells; keep the cells already loaded
         // rather than replacing a painted section with an empty one.
         if (row.cells === undefined) {
@@ -118,6 +120,15 @@ export function useCoverage(target: string, section: string): Coverage {
             merged[name] = { ...row, cells: prior.cells };
           }
         }
+      }
+      for (const name of Object.keys(current)) {
+        if (Object.hasOwn(merged, name)) {
+          continue;
+        }
+        // SAFETY: `name` came from `Object.keys(current)`, so it is an own
+        // enumerable key of `current` — a section row, by this module's state
+        // type. The `as` only tells the checker what the dictionary holds.
+        merged[name] = current[name] as Section;
       }
       return merged;
     });

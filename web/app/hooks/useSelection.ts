@@ -151,15 +151,19 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   // read here: it served only the dropped memo's endpoint fingerprint.
   // oxlint-disable-next-line eslint/prefer-destructuring -- direct index is the read the scan below holds in `prev`
   const firstCell = cells[0];
+  // `length` read once for the whole lookup: the verification scan, the
+  // unsorted fallback and the binary search all bound on it, and re-reading
+  // it per arm repeats a walk to the same value. Verbatim hoist — every
+  // bound below is the same number the arm it replaces read.
+  const count = cells.length;
   let sorted = true;
   if (firstCell === undefined) {
     // Empty reads sorted; a hole at index 0 of a non-empty array does
     // not — the binary search below breaks on the first undefined it
     // probes and answers -1 over cells that do cover the address. The
     // linear fallback guards the hole the same way the scan does.
-    sorted = cells.length === 0;
+    sorted = count === 0;
   } else {
-    const count = cells.length;
     let prevStart = firstCell.start;
     let prevEnd = firstCell.end;
     for (let index = 1; index < count; index += 1) {
@@ -178,7 +182,6 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     }
   }
   if (!sorted) {
-    const count = cells.length;
     for (let index = 0; index < count; index += 1) {
       const cell = cells[index];
       if (cell !== undefined && relative >= cell.start && relative < cell.end) {
@@ -188,7 +191,7 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     return -1;
   }
   let lo = 0;
-  let hi = cells.length - 1;
+  let hi = count - 1;
   let candidate = -1;
   while (lo <= hi) {
     const mid = Math.floor((lo + hi) / 2);
