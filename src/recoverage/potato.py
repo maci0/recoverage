@@ -2537,7 +2537,20 @@ def _section_pct(summary: dict[str, Any], sections: dict[str, dict[str, Any]], n
     # int() floor made the map header read "87% covered" beside the topbar's
     # "88.0%" for the same section, and round() made a section three bytes
     # short of complete read "100.0%".
-    return coverage_pct(covered, size) if size > 0 else 0
+    if size <= 0:
+        return 0
+    # covered >= size is >=100% in ints, never a float conversion: past
+    # float range (10**400 of 1) coverage_pct answers its 10**6 floor_pct
+    # saturation sentinel, which is a gate sentinel, not a percentage —
+    # rendering it here read "1000000.0% covered" in the map header beside
+    # the topbar's capped 100.0% for the same section (_build_progress's
+    # _count clamps both counts to 2**64-1 first, so its floored units
+    # stay float-sized).  A finite overshoot caps at 100 the same way,
+    # as coverage_pct's int arm caps it; below size the floored units
+    # are under 10000, so no conversion here can overflow.
+    if covered >= size:
+        return coverage_pct(size, size)
+    return coverage_pct(covered, size)
 
 
 #: Rows each search may match.  The cap bounds the work a single search box

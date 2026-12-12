@@ -9694,3 +9694,31 @@ class TestBundledInventoryAtomicWrite:
         assert out.read_text(encoding="utf-8") == "previous complete inventory\n"
         leftovers = [p for p in tmp_path.iterdir() if p.name.startswith(".inventory.")]
         assert not leftovers, "a failed write left its temp behind"
+
+
+def test_potato_section_pct_never_renders_the_float_saturation_sentinel() -> None:
+    """A covered count past float range caps at 100, it does not read 1000000.0%.
+
+    coverage_pct(10**400, 1) answers floor_pct's 10**6 saturation
+    sentinel (the comparison the check gate reads), and Potato's map
+    header renders pct_1dp of _section_pct with {:.1f}%: unconditioned,
+    that read "1000000.0% covered" beside the topbar's capped 100.0%
+    for the same section, because _build_progress's _count clamps both
+    counts to 2**64 - 1 before its own coverage_pct call. The cap is
+    decided in ints here (covered >= size), so a finite overshoot caps
+    at 100 and a past-range pair one short of its total still floors
+    to 99.99.
+    """
+    from recoverage.potato import _section_pct
+    from recoverage.reporting import pct_1dp
+
+    def pct_of(covered: int, size: int) -> float:
+        return _section_pct(
+            {}, {".text": {"size": size, "summary": {"coveredBytes": covered}}}, ".text"
+        )
+
+    assert pct_of(10**400, 1) == 100.0
+    assert pct_1dp(pct_of(10**400, 1)) == 100.0
+    assert pct_of(150, 100) == 100.0
+    assert pct_of(10**400 - 1, 10**400) == 99.99
+    assert pct_1dp(pct_of(10**400 - 1, 10**400)) == 99.9
