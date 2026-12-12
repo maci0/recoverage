@@ -1346,13 +1346,11 @@ def test_min_coverage_trailing_zeros_are_not_significant() -> None:
 
     from recoverage.cli import _exact_min_coverage
 
-    assert _exact_min_coverage("50." + "0" * 100, False, 0.0) == 50
-    assert _exact_min_coverage("100." + "0" * 5000, False, 0.0) == 100
-    assert _exact_min_coverage("57.5" + "0" * 50, False, 0.0) == _exact_min_coverage(
-        "57.5", False, 0.0
-    )
+    assert _exact_min_coverage("50." + "0" * 100, False) == 50
+    assert _exact_min_coverage("100." + "0" * 5000, False) == 100
+    assert _exact_min_coverage("57.5" + "0" * 50, False) == _exact_min_coverage("57.5", False)
     with pytest.raises(typer.Exit):
-        _exact_min_coverage("57.5" + "0" * 40 + "1", False, 0.0)
+        _exact_min_coverage("57.5" + "0" * 40 + "1", False)
 
 
 def test_pack_lanes_hold_defaults_on_null_and_hole_cells() -> None:

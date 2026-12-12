@@ -2665,7 +2665,7 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
     return parsed
 
 
-def _exact_min_coverage(value: str, json_output: bool, fallback: float) -> Decimal:
+def _exact_min_coverage(value: str, json_output: bool) -> Decimal:
     """The typed threshold as an exact ``Decimal``, refusing excess precision.
 
     ``_checked_min_coverage`` validates the spelling and range and returns
@@ -2678,9 +2678,8 @@ def _exact_min_coverage(value: str, json_output: bool, fallback: float) -> Decim
     decision never has to go through a binary float.
 
     Past 40 significant digits the gate refuses (exit 2) rather than
-    falling back to the float: the fallback silently decides on a
-    threshold nobody typed — ``57.5`` + 40 zeros + ``1`` collapsing to
-    ``57.5`` passes a section at exactly 57.5% that the typed bound
+    deciding on the rounded float: ``57.5`` + 40 zeros + ``1`` collapsing
+    to ``57.5`` passes a section at exactly 57.5% that the typed bound
     fails.  A deciding value that is not the typed value decides nothing.
 
     Trailing fractional zeros carry no significance: ``50.000...0``
@@ -2711,11 +2710,11 @@ def _exact_min_coverage(value: str, json_output: bool, fallback: float) -> Decim
     # Rebuilt from the trimmed parts: leading fractional zeros stay
     # (they are positional), trailing ones are gone above.
     if not whole and not frac:
-        # No digits were typed ("" / "." / a bare sign): the float passed
-        # in is not a threshold anybody typed, so deciding on it would
-        # judge the gate on a value the operator never wrote.  The caller
-        # validated the grammar, so this is unreachable through ``check``;
-        # refuse rather than let a future caller decide on the fallback.
+        # No digits were typed ("" / "." / a bare sign): deciding on a
+        # fallback float would judge the gate on a value the operator
+        # never wrote.  The caller validated the grammar, so this is
+        # unreachable through ``check``; refuse rather than let a future
+        # caller decide on one.
         _fail(
             f"Error: --min-coverage is not a number: {value.strip()!r}.",
             "--min-coverage is not a number",
@@ -2757,12 +2756,12 @@ def check(
     # _checked_min_coverage already refuses a value outside 0..100 as a
     # usage error; the range check lives there so the parser and the
     # check command cannot disagree about which message a bad gate gets.
-    threshold = _checked_min_coverage(min_coverage, json_output)
+    _checked_min_coverage(min_coverage, json_output)
     # The decision compares the typed digits exactly (see
     # ``_exact_min_coverage``), which refuses a run too long to carry
     # exactly rather than deciding on the float; the JSON document below
     # spells the deciding value through ``float``.
-    exact_threshold = _exact_min_coverage(min_coverage, json_output, threshold)
+    exact_threshold = _exact_min_coverage(min_coverage, json_output)
 
     with _open_targets(target, missing_exit_code=2, json_output=json_output) as (
         snapshots,

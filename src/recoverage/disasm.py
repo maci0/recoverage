@@ -471,6 +471,29 @@ def get_disassembly(
     return _counted_disassemble(va, size, file_offset, target, stamp, data, generation)
 
 
+def _count_memo_call(before: functools._CacheInfo, after: functools._CacheInfo) -> None:
+    """Count one memo call's hit or miss, attributed from the counter delta.
+
+    ``hits`` alone cannot decide: another thread's hit landing between the
+    before-snapshot and this read makes a miss read as a hit (and
+    symmetrically a hit can be claimed by the wrong caller).  This call
+    contributes exactly one to hits+misses, so only a total delta of one
+    leaves the verdict attributable to it; a larger delta means concurrent
+    calls interleaved and the honest verdict is neither.  Attribute by move,
+    not by motion: a hit only when hits rose and misses did not, a miss only
+    when misses rose and hits did not, and neither when both moved (the
+    verdict for this slice is unknowable from process-wide counters, so it
+    decides nothing rather than guessing).
+    """
+    hits_moved = after.hits > before.hits
+    misses_moved = after.misses > before.misses
+    if (after.hits + after.misses) - (before.hits + before.misses) == 1:
+        if hits_moved and not misses_moved:
+            metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)
+        elif misses_moved and not hits_moved:
+            metrics.CACHES.miss(metrics.DISASSEMBLY_CACHE)
+
+
 def _counted_disassemble(
     va: int,
     size: int,
@@ -511,26 +534,7 @@ def _counted_disassemble(
             "disassembly memo has no cache_info; hit/miss counter decides nothing for this process"
         )
     if before is not None and cache_info is not None:
-        # Attribute this call's verdict from the counters it alone moved.
-        # ``hits`` alone cannot decide: another thread's hit landing between
-        # the before-snapshot and this read makes a miss read as a hit (and
-        # symmetrically a hit can be claimed by the wrong caller).  This
-        # call contributes exactly one to hits+misses, so only a total delta
-        # of one leaves the verdict attributable to it; a larger delta means
-        # concurrent calls interleaved and the honest verdict is neither.
-        # Attribute by move, not by motion: a hit only when hits rose and
-        # misses did not, a miss only when misses rose and hits did not,
-        # and neither when both moved (the verdict for this slice is
-        # unknowable from process-wide counters, so it decides nothing
-        # rather than guessing).
-        after = cache_info()
-        hits_moved = after.hits > before.hits
-        misses_moved = after.misses > before.misses
-        if (after.hits + after.misses) - (before.hits + before.misses) == 1:
-            if hits_moved and not misses_moved:
-                metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)
-            elif misses_moved and not hits_moved:
-                metrics.CACHES.miss(metrics.DISASSEMBLY_CACHE)
+        _count_memo_call(before, cache_info())
     if generation == _disassembly_generation():
         return text
     # A rebuild's invalidation overtook this build: the bytes just memoized
@@ -575,18 +579,7 @@ def _counted_disassemble(
                 va, size, file_offset, target, fresh_stamp, _loaded_data(fresh_data)
             )
             if retry_before is not None and cache_info is not None:
-                retry_after = cache_info()
-                if (retry_after.hits + retry_after.misses) - (
-                    retry_before.hits + retry_before.misses
-                ) == 1:
-                    if retry_after.hits > retry_before.hits and not (
-                        retry_after.misses > retry_before.misses
-                    ):
-                        metrics.CACHES.hit(metrics.DISASSEMBLY_CACHE)
-                    elif retry_after.misses > retry_before.misses and not (
-                        retry_after.hits > retry_before.hits
-                    ):
-                        metrics.CACHES.miss(metrics.DISASSEMBLY_CACHE)
+                _count_memo_call(retry_before, cache_info())
             if retry_generation == _disassembly_generation():
                 return text
 
