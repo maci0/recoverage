@@ -436,7 +436,13 @@ def _specifiers_in_code(source: str) -> list[str]:
                 i = match.end()
                 continue
             if ch.isalpha() or ch in "_$":
-                match = _IMPORT.match(source, i)
+                # Identifiers starting with ``i``/``e`` were just probed
+                # above and missed, so the second regex call at this ``i``
+                # is skipped for them; every other identifier probes as
+                # before.  Verbatim -- ``match`` still names the anchored
+                # result at ``i`` either way.
+                if ch not in "ie":
+                    match = _IMPORT.match(source, i)
                 if match is not None:
                     found.append(match.group(1) if match.group(1) is not None else match.group(2))
                     prev = "value"
@@ -453,7 +459,7 @@ def _specifiers_in_code(source: str) -> list[str]:
                     i += 1
                 prev = "value"
                 continue
-            if source.startswith("...", i):
+            if ch == "." and source.startswith("...", i):
                 prev = "operator"
                 i += 3
                 continue
@@ -465,7 +471,7 @@ def _specifiers_in_code(source: str) -> list[str]:
                 prev = "value"
                 i += 1
                 continue
-            if source.startswith(("++", "--"), i):
+            if ch in "+-" and source.startswith(("++", "--"), i):
                 prev = "value"
                 i += 2
                 continue
