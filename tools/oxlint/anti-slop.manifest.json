@@ -14,7 +14,7 @@
     "rules/no-conditional-empty-object-spread.ts": "33f044030d208fcc10be73bb19c8172c275c5229df4b0ca8ec10f069bbe60062",
     "rules/no-known-value-widening.ts": "d631f9cb6a3629d1d9227a4568c66eb2e8e2b938a57cbec34b6b25fcb31bf62e",
     "rules/no-module-mocking.ts": "052badfaa08b9c605ac506c9bc0fe786622947a6854bf03df39b036999206fa8",
-    "rules/no-object-parameters.ts": "180091222155108259041f2b25089c74e015959ec8f45d1102133df1b72dff47",
+    "rules/no-object-parameters.ts": "943d32e92bdb90805a53bcc492f79ead1a69b8e5b8a3b0b8e9ec4debf160e006",
     "rules/no-reflect-apply.ts": "9caccfb5c23abe8ab3f14702f0ebc9e517c7a1a3d89ecf4f9e148cacacadaad2",
     "rules/no-reflect-get.ts": "5c9d689efba63961637b76407e624d99181e99d66735c90d7c9e98f3ecbb2966",
     "rules/no-runtime-typeof.ts": "85c423e4484038685e0e2869f007a5ad4d0b081b40b29eace8db5032913b3817",
