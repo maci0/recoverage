@@ -124,14 +124,23 @@ export function sliceStart(fileOffset: number, delta: bigint | number): number {
  * PREVIOUS cell for every address on a cell boundary — which is what a
  * function's entry VA is, so every search hit and every parent-function link
  * opened the block before the one named. */
-/* No `cells`-identity memo: the length/first/last fingerprint that keyed one
- * could not see a mid-array swap keeping length and endpoints, which left
- * the binary search below answering -1 over a verified-then-mutated array
- * where the linear scan answers the covering cell (proven by the bun
- * driver in `tests/test_release.py`). A fingerprint over every element is
- * the O(n) scan the memo exists to skip, so the verification scan runs on
- * every lookup instead: correct on the array actually handed in, at the
- * cost of one pass per jump rather than per array. */
+/* No `cells`-identity memo and no verified-binary-search: the
+ * length/first/last fingerprint that keyed a memo could not see a
+ * mid-array swap keeping length and endpoints (proven by the bun driver
+ * in `tests/test_release.py`), and a fingerprint over every element --
+ * or, equivalently, a per-lookup verification scan that must walk every
+ * cell before the search may be trusted -- is the O(n) scan the search
+ * exists to skip. That shape is strictly dominated: it pays the full
+ * linear pass on every hit (plus O(log n) after it) to reach an answer
+ * the linear scan returns directly, so its claimed speed never
+ * materializes. The single linear scan below is therefore the only arm:
+ * correct on the array actually handed in (mutated, unsorted, holed --
+ * the server accepts unsorted cells and says order is not a correctness
+ * condition), at one pass per jump. If a jump ever needs sublinear
+ * lookup on a 40k-cell `.text`, the fix is a structure built once per
+ * snapshot (keyed on `cells` identity by the caller that owns the
+ * snapshot, rebuilt when the array is replaced), not a per-call
+ * re-verification that costs the scan it was meant to replace. */
 
 export function cellIndexForVa(section: Section | undefined, va: number): number {
   const cells = section?.cells;
@@ -145,93 +154,18 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
     return -1;
   }
   const relative = va - base;
-  // Binary-search for the last cell starting at or before the address and
-  // check its end. The search itself is O(log n) over a 40k-cell `.text`
-  // per jump, but the verification scan below walks every cell on every
-  // lookup, so the lookup as a whole is O(n) -- the same order as the
-  // linear scan it replaced, with the search adding only O(log n) on top
-  // of a sorted array. The end stays exclusive, so a miss between cells
-  // or past the last end still matches nothing. The premise is sorted
-  // starts, and it is VERIFIED on the array at hand rather than assumed:
-  // the server accepts unsorted cells (`documents._check_cells` judges
-  // overlap on sorted intervals and says "order itself is not a
-  // correctness condition (the SPA resolves a VA with a linear
-  // findIndex)"), and a stored [(16,24),(0,16)] read linearly matches
-  // rel 8 -> 1 and rel 20 -> 0 where the search read -1 for both. So the
-  // search runs only on an array whose starts are non-decreasing and
-  // whose cells are pairwise non-overlapping as stored; any other array
-  // takes the linear scan, whose first-match answer is the reference the
-  // search must reproduce. Non-overlap is already refused server-side on
-  // SORTED intervals, which leaves one server-accepted spelling the
-  // sorted-starts premise alone does not cover: a zero-width cell
-  // (`start == end`, which `_check_cells` says overlaps nothing) sharing
-  // its start with the cell that covers the address. Stored
-  // [(0,2),(0,0)], the last-start-at-or-before search lands on the
-  // zero-width cell, reads its empty range, and answers -1 where the
-  // linear scan answers 0 — so equal starts with a covering cell among
-  // them take the scan too, and the search's premise is the two
-  // properties together, not sorted starts alone.
-  // Direct indexing spells the `at(0)` read without the method call per
-  // lookup: `[0]` is `at(0)`, holes included. The last cell is no longer
-  // read here: it served only the dropped memo's endpoint fingerprint.
-  // oxlint-disable-next-line eslint/prefer-destructuring -- direct index is the read the scan below holds in `prev`
-  const firstCell = cells[0];
-  // `length` read once for the whole lookup: the verification scan, the
-  // unsorted fallback and the binary search all bound on it, and re-reading
-  // it per arm repeats a walk to the same value. Verbatim hoist — every
-  // bound below is the same number the arm it replaces read.
+  // First cell covering the address, `end` exclusive (see above). A hole
+  // (`undefined`) covers nothing and is skipped, exactly as the linear
+  // reference the drivers in `tests/test_documents.py` /
+  // `tests/test_release.py` pin.
   const count = cells.length;
-  let sorted = true;
-  if (firstCell === undefined) {
-    // Empty reads sorted; a hole at index 0 of a non-empty array does
-    // not — the binary search below breaks on the first undefined it
-    // probes and answers -1 over cells that do cover the address. The
-    // linear fallback guards the hole the same way the scan does.
-    sorted = count === 0;
-  } else {
-    let prevStart = firstCell.start;
-    let prevEnd = firstCell.end;
-    for (let index = 1; index < count; index += 1) {
-      const curr = cells[index];
-      if (curr === undefined) {
-        sorted = false;
-        break;
-      }
-      const currStart = curr.start;
-      if (!(currStart >= prevStart) || !(currStart >= prevEnd)) {
-        sorted = false;
-        break;
-      }
-      prevStart = currStart;
-      prevEnd = curr.end;
+  for (let index = 0; index < count; index += 1) {
+    const cell = cells[index];
+    if (cell !== undefined && relative >= cell.start && relative < cell.end) {
+      return index;
     }
   }
-  if (!sorted) {
-    for (let index = 0; index < count; index += 1) {
-      const cell = cells[index];
-      if (cell !== undefined && relative >= cell.start && relative < cell.end) {
-        return index;
-      }
-    }
-    return -1;
-  }
-  let lo = 0;
-  let hi = count - 1;
-  let candidate = -1;
-  while (lo <= hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    const cell = cells[mid];
-    if (cell === undefined) break;
-    if (relative >= cell.start) {
-      candidate = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  if (candidate < 0) return -1;
-  const cell = cells[candidate];
-  return cell !== undefined && relative >= cell.start && relative < cell.end ? candidate : -1;
+  return -1;
 }
 
 function bytesMissMessage(dll: OriginalBinary): string {

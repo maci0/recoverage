@@ -1089,7 +1089,7 @@ class TestPayloadBudgetRefusesADegradedShell:
 # above): the flag is captured there at import, before the autouse fixture
 # drops RECOVERAGE_* from the test environment. The bun drivers below
 # are the only rerunnable proof that the capped search sort, the
-# sorted-cells memo and the inspector-text memo keep their output (a
+# cell-index scan and the inspector-text spelling keep their output (a
 # proof made once by hand misses the next edit); RECOVERAGE_REQUIRE_BUN=1,
 # set by `make test`/`make test-one` and the CI test job, turns their
 # skip into a failure so a gate target cannot pass on zero cases. A
@@ -1218,14 +1218,20 @@ class TestCellIndexMemoSurvivesInPlaceMutation:
     called it on fresh, unmutated arrays, twice each. A length/first/last
     fingerprint memo then filed verified arrays, but a mid-array swap
     keeping length and both endpoints passed it and still read -1 (the
-    same stale hit, one lane narrower). The memo is dropped: the
-    verification scan runs on the array actually handed in, every lookup.
+    same stale hit, one lane narrower). The memo is dropped, and so is
+    the per-lookup verification scan that replaced it: that shape walked
+    every cell on every lookup before trusting a binary search over the
+    same array, so it paid the linear scan it existed to skip plus
+    O(log n) after it -- strictly dominated, its speed claim never
+    materializing. `cellIndexForVa` is now the single linear scan on
+    the array actually handed in, every lookup; this driver still pins
+    the mutated-array answer the scan must give.
     This driver mutates an array in place (endpoint element swap, push,
     zero-width equal-start spelling, and a mid-array swap keeping length
     and endpoints) and requires the linear answer after every mutation.
     Planted faults: filing by identity alone (the old `WeakSet`) fails the
     first mutated lane; the length/first/last fingerprint fails the
-    mid-array lane. Skipped without bun, except that
+    mid-array lane; an inclusive `end` fails the boundary lanes. Skipped without bun, except that
     ``RECOVERAGE_REQUIRE_BUN=1`` turns the skip into a failure (see
     `_skip_or_fail_without_bun`).
     """
@@ -1297,17 +1303,22 @@ class TestCellIndexMemoSurvivesInPlaceMutation:
 
 
 class TestInspectorTextMatchesTheUnmemoizedSpelling:
-    """`inspectorText` memoizes by array identity plus label/value pairs.
+    """`inspectorText` spells the unmemoized join on every call.
 
     The text is what Copy/Open hands the reader, so a stale hit files the
-    previous slice's readings under the new selection's label. Executes the
-    shipped function under bun over fresh, repeated and in-place-mutated
-    arrays (element replaced, row pushed, field edited in place) and
-    requires agreement with the unmemoized join on every case, plus the
-    empty cases. Planted fault: filing by identity alone, or fingerprinting
-    only length/first/last, fails the mid-array mutation lane. Skipped
-    without bun, except that ``RECOVERAGE_REQUIRE_BUN=1`` turns the skip
-    into a failure (see `_skip_or_fail_without_bun`).
+    previous slice's readings under the new selection's label. The
+    identity-plus-full-fingerprint memo that once spelled it walked every
+    row comparing label/value pairs on a hit -- the same pass, at the
+    same size, as the join it existed to skip -- so it was strictly
+    dominated and is dropped: there is no filed text left to go stale.
+    Executes the shipped function under bun over fresh, repeated and
+    in-place-mutated arrays (element replaced, row pushed, field edited
+    in place) and requires agreement with the unmemoized join on every
+    case, plus the empty cases. Planted fault: filing by identity alone,
+    or fingerprinting only length/first/last, fails the mid-array
+    mutation lane. Skipped without bun, except that
+    ``RECOVERAGE_REQUIRE_BUN=1`` turns the skip into a failure (see
+    `_skip_or_fail_without_bun`).
     """
 
     def test_inspector_text_matches_the_reference_on_every_lane(self) -> None:
