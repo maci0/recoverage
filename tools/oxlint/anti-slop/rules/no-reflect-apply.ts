@@ -1,6 +1,8 @@
 import { defineRule } from "@oxlint/plugins";
 
-import { isGlobalReflectMethodCall } from "../shared/reflect-method.ts";
+import { reflectMethodOf } from "../shared/reflect-method.ts";
+
+const REFLECT_METHODS = ["apply"] as const;
 
 /** Ban Reflect.apply, which bypasses ordinary typed function calls. */
 export const noReflectApplyRule = defineRule({
@@ -19,7 +21,7 @@ export const noReflectApplyRule = defineRule({
     return {
       CallExpression(node) {
         if (node.callee.type === "Super" || node.callee.type === "V8IntrinsicExpression") return;
-        if (isGlobalReflectMethodCall(context.sourceCode, node.callee, "apply")) {
+        if (reflectMethodOf(context.sourceCode, node.callee, REFLECT_METHODS) === "apply") {
           context.report({ node, messageId: "reflectApply" });
         }
       },
