@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [11.2.0] - 2026-12-12
+
 ### Changed
 
 - The first `/data` reply no longer carries the function's `search_index`: the part of the payload that grows with the function count (260 KB compressed at 40,000 functions, against 62 KB for the cells the first frame waits on) was served on every first load whether or not the search box was ever opened. Cell requests pass `index=0`; the index is fetched on its own request on search focus/change and once on idle after the first frame, and a failed fetch reads as a retryable status line instead of no matches. `/api/targets` now joins its shell preload at high fetch priority and `/stats` asks low, behind the cells it used to compete with.
@@ -13,6 +15,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- `recoverage ops serve` no longer hangs before its banner on hosts whose resolver never answers a reverse lookup (seen on macOS runners): the server took `server_name` from `socket.getfqdn` of its bind address, which nothing reads, and now takes it from the address itself.
+- On Windows the documents cache prune deleted nothing, because `DirEntry.stat()` reports inode 0 there and the identity re-check never matched; it now reads `DirEntry.inode()`. A re-spelled source path keeps its forward slashes on Windows, and `tools/bundled_js_inventory.py` retries its rename while a concurrent writer's rename lands.
+- The lint job installs the pinned yamllint (1.33.0) instead of the runner image's 1.38.0, which `make yaml-lint` refused.
 - `make web-lint` failed on a clean tree: six `unicorn/prefer-code-point` findings on the ASCII-digit reads in `web/app/lib/format.ts`, introduced by the cheaper stamp fields without a suppression. The reads that remain are now suppressed with the reason beside them (a matched stamp's digits are ASCII at fixed offsets, so `codePointAt` buys nothing), the year read reuses `stampField`, and the committed `app.js` bundle is regenerated to match `web/` (it had drifted from several `web/` commits; `make payload-budget`: 46,548 B brotli, 49,964 B zstd, 53,983 B gzip).
 
 - Live projects are now held to the same document integrity rules as portable snapshots: a live snapshot carrying overlapping cells, a cell past its section or with an unknown state, a negative section size, or two function/global/verify rows sharing one VA is filed as that target's unreadable failure (reachable as `unreadable` on `/api/targets` and `/api/health`) instead of serving figures derived from rows that double-count or silently collapse. The portable reader always refused these; the live view, derived by Rebrew from canonical inputs, was served unchecked, so the two modes answered one corrupt build differently. Validation runs once per snapshot object and is memoized for the view's lifetime.
