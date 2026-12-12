@@ -139,7 +139,10 @@ function init(signal?: AbortSignal): RequestInit {
 }
 
 export async function fetchTargets(signal?: AbortSignal): Promise<TargetsPayload> {
-  const res = await fetch("/api/targets", init(signal));
+  // High like the shell's `/api/targets` fetch preload it joins: the first
+  // usable frame waits on this list, and a default-priority fetch behind the
+  // low-priority font preloads is the wait that gates every other request.
+  const res = await fetch("/api/targets", { ...init(signal), priority: "high" });
   if (!res.ok) {
     throw new Error(await refusal(res));
   }
@@ -180,8 +183,10 @@ export async function fetchData(
     query.set("section", section);
   }
   if (!withSearchIndex) {
-    // The index is target-wide, so the section-switch request says it already
-    // has one and the server omits the key rather than re-sending it.
+    // The index is target-wide and only the search box reads it, so NO cell
+    // request carries it: the first `/data` is cells-only and the index is
+    // fetched separately once the frame is usable (see `ensureSearchIndex`
+    // in useCoverage). The server omits the key rather than re-sending it.
     query.set("index", "0");
   }
   const suffix = query.size === 0 ? "" : `?${query.toString()}`;
@@ -203,7 +208,13 @@ export async function fetchData(
 }
 
 export async function fetchStats(target: string, signal?: AbortSignal): Promise<StatsPayload> {
-  const res = await fetch(`/api/targets/${encodeUrlValue(target)}/stats`, init(signal));
+  // Low: the stats strip is secondary to the map cells, which `/data` (high)
+  // gates the first frame on. The numbers still arrive on the same round
+  // trip's tail; they just stop competing with the cells for the first bytes.
+  const res = await fetch(`/api/targets/${encodeUrlValue(target)}/stats`, {
+    ...init(signal),
+    priority: "low",
+  });
   if (!res.ok) {
     throw new Error(await refusal(res));
   }

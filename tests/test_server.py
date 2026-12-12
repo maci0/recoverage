@@ -7947,7 +7947,7 @@ class TestSpaTargetScopedState:
         coverage = _web("hooks/useCoverage.ts")
         effect = coverage.index("shownTarget.current === target")
         effect = coverage.index("}, [target]);", effect)
-        block = coverage[coverage.index("useEffect(", effect - 400) : effect]
+        block = coverage[coverage.index("useEffect(", effect - 700) : effect]
         for reset in (
             "setSections({})",
             "setSearchIndex({})",
@@ -8175,7 +8175,7 @@ class TestSpaSearchIsACombobox:
         """`aria-activedescendant` may only name an element in the DOM, and the
         list is rebuilt from the new term's matches."""
         app = _web("App.tsx")
-        start = app.index("onChange={(event) => {\n                    setQuery")
+        start = app.index("onChange={(event) => {\n                    coverage.ensureSearchIndex();")
         block = app[start : app.index("}}", start) + 2]
         assert "setActiveResult(null);" in block
 
@@ -9145,7 +9145,7 @@ class TestSpaSupersededCoverageReads:
             1
         ].split("\n    },\n    [merge, target],", 1)[0]
         ensure = hook.split("    (name: string): void => {", 1)[1].split(
-            "\n    },\n    [indexIsCurrent, merge, sections, target],", 1
+            "\n    },\n    [merge, sections, target],", 1
         )[0]
         reload = hook.split("  const reload = useCallback(() => {", 1)[1].split("\n  }, []);", 1)[0]
         driver = (
@@ -9169,6 +9169,8 @@ for (const failed of [false, true]) {
   const setSettledKey = () => { publications.push('settled'); };
   const setCellError = () => { publications.push('cellError'); };
   const setStats = () => {};
+  const setSearchIndexState = () => {};
+  const searchIndexFlight = { current: null };
   const setSections = () => {};
   // A state setter schedules a render; it does not update the render's ref here.
   const setReloadToken = () => {};
@@ -9249,6 +9251,8 @@ for (const failed of [false, true]) {
   const errorMessage = error => String(error);
   const setStats = value => { publications.push(value === null ? 'clearStats' : 'stats'); };
   const setStatsError = value => { publications.push(value === null ? 'clearError' : 'error'); };
+  const setSearchIndexState = () => {};
+  const searchIndexFlight = { current: null };
   const setSections = () => {};
   const setReloadToken = () => {};
   const effect = () => {
@@ -10034,8 +10038,29 @@ class TestSpaPaneFetchPriority:
     first frame waits on."""
 
     def test_both_pane_fetches_ask_high_priority(self) -> None:
-        assert _web("api.ts").count('{ ...init(signal), priority: "high" }') == 2
+        # Three high: the two pane fetches plus `fetchTargets`, which joins
+        # the shell's high-priority `/api/targets` preload (see its test).
+        assert _web("api.ts").count('{ ...init(signal), priority: "high" }') == 3
         assert '{ ...init(signal), priority: "low" }' in _web("api.ts")
+
+    def test_the_targets_fetch_asks_high_and_stats_low_priority(self) -> None:
+        """`/api/targets` gates every later request; stats gates nothing.
+
+        The shell preloads the target list at high priority, but the fetch
+        that joins it ran at the default priority behind the low-priority
+        font preloads. `fetchStats` ran at the default too, beside the
+        high-priority cells fetch the first frame waits on, so it takes low:
+        the strip still fills on the same round trip's tail.
+        """
+        api = _web("api.ts")
+        targets = api.split("export async function fetchTargets(", 1)[1].split(
+            "export async function fetchData(", 1
+        )[0]
+        assert 'priority: "high"' in targets
+        stats = api.split("export async function fetchStats(", 1)[1].split(
+            "/** A function or global", 1
+        )[0]
+        assert 'priority: "low"' in stats
 
     def test_the_function_and_asm_fetches_ask_high_priority(self) -> None:
         """`fetchFunction` gates the source and disassembly panes.
@@ -10083,6 +10108,32 @@ class TestSpaPaneFetchPriority:
         app = _web("App.tsx")
         assert "onMouseEnter={() => coverage.ensureCells(name)}" in app
         assert "onFocus={() => coverage.ensureCells(name)}" in app
+
+    def test_no_cell_fetch_carries_the_search_index(self) -> None:
+        """The index grows with the function count; the paint never reads it.
+
+        On the server's 40k-function measurement the index is 260 KB
+        compressed against 62 KB for the same payload without it, and it was
+        served on the first load whether or not the reader ever opened the
+        search box. Every cell reader now passes `index=0`; the index rides
+        its own request (`ensureSearchIndex`, on search focus/change and on
+        idle), and a failure is a named, retryable state rather than an
+        empty result set.
+        """
+        hook = _web("hooks/useCoverage.ts")
+        assert "!indexIsCurrent(target)" not in hook
+        assert hook.count("fetchData(target, name, control.signal, false)") == 1
+        assert hook.count("fetchData(target, name, fetchSignal, false)") == 1
+        ensure = hook.split("const ensureSearchIndex = useCallback((): void => {", 1)[1].split(
+            "\n  }, [indexIsCurrent, merge, target]);", 1
+        )[0]
+        assert "fetchData(target, null, control.signal, true)" in ensure
+        assert 'setSearchIndexState("failed")' in ensure
+        assert "requestIdleCallback" in hook
+        app = _web("App.tsx")
+        assert "coverage.ensureSearchIndex();" in app
+        assert 'the function index could not be loaded; type to retry.' in app
+        assert "coverage.searchIndexState" in app
 
 
 class TestSpaFetchDeadline:

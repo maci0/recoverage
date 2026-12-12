@@ -29,6 +29,16 @@ export type Coverage = {
    * focus as well as on selection, so the fetch is already in flight when
    * the click lands rather than discovered by it. */
   ensureCells: (name: string) => void;
+  /** Fetch the target-wide search index if this build does not hold it yet.
+   * Called when the search box gains focus or a term, and once on idle after
+   * the first frame: the index is the part of `/data` that grows with the
+   * function count (260 KB compressed at 40k functions on the server's own
+   * measurement) and no cell read needs it, so it rides no critical path. */
+  ensureSearchIndex: () => void;
+  /** Whether the search index for the current target/build has landed,
+   * is on its way, or failed (failed reads as neither, so the next focus
+   * or keystroke retries it instead of reporting no matches in silence). */
+  searchIndexState: "ready" | "loading" | "failed" | "pending";
   /** Refetch after a regen or a `db-updated` event. */
   reload: () => void;
   /** Counts the reloads, so a consumer memoizing its own build-derived data
@@ -41,6 +51,15 @@ export type Coverage = {
 export function useCoverage(target: string, section: string): Coverage {
   const [sections, setSections] = useState<Record<string, Section>>({});
   const [searchIndex, setSearchIndex] = useState<Record<string, SearchEntry>>({});
+  // The index's own lifecycle, kept apart from `searchIndex` itself: an empty
+  // record is both "not fetched yet" and a built index over no functions, and
+  // only this state tells the search status line which sentence is true. One
+  // fetch at a time (`searchIndexFlight`); a failure lands in "failed", from
+  // which the next `ensureSearchIndex` retries.
+  const [searchIndexState, setSearchIndexState] = useState<
+    "ready" | "loading" | "failed" | "pending"
+  >("pending");
+  const searchIndexFlight = useRef<AbortController | null>(null);
   const [paths, setPaths] = useState<{ sourceRoot?: string; originalDll?: string }>({});
   // The request the last settled /data load answered, as `requestKey` spells
   // it, target included so a settled load for the previous target never
@@ -55,10 +74,12 @@ export function useCoverage(target: string, section: string): Coverage {
   const [statsError, setStatsError] = useState<string | null>(null);
   const inflight = useRef(new Map<string, AbortController>());
   const [reloadToken, setReloadToken] = useState(0);
-  // The search index is target-wide, so it is asked for once per (target,
-  // build) and every later section request passes `index=0`. A ref, not state:
-  // it decides what the NEXT request sends, so a re-render from landing the
-  // index must not restart the load that fetched it.
+  // The search index is fetched apart from every cell read (see
+  // `ensureSearchIndex` below), so no `/data` request asks for it and every
+  // one passes `index=0`: the index is the part of the payload that grows
+  // with the function count, and the paint never reads it. `indexed` still
+  // records which (target, build) the held index belongs to, so a stale
+  // index is never read as current after a switch or a rebuild.
   const reloadTokenRef = useRef(reloadToken);
   reloadTokenRef.current = reloadToken;
   const indexed = useRef<{ target: string; token: number } | null>(null);
@@ -136,6 +157,7 @@ export function useCoverage(target: string, section: string): Coverage {
     // target has none, so a section switch keeps the one it has.
     if (payload.search_index !== undefined && token === reloadTokenRef.current) {
       setSearchIndex(payload.search_index);
+      setSearchIndexState("ready");
       indexed.current = { target, token };
     }
     setPaths(payload.paths ?? {});
@@ -202,7 +224,10 @@ export function useCoverage(target: string, section: string): Coverage {
       // map abort reads as aborted here exactly as the caller's does.
       const fetchSignal = wrapper?.signal ?? signal;
       try {
-        const payload = await fetchData(target, name, fetchSignal, !indexIsCurrent(target));
+        // Cells only: the search index rides its own request (see
+        // `ensureSearchIndex`), never this one, so the multi-hundred-KB
+        // index is off the path to the first painted frame.
+        const payload = await fetchData(target, name, fetchSignal, false);
         if (!fetchSignal.aborted && token === reloadTokenRef.current) {
           merge(payload, name, token);
         }
@@ -249,6 +274,9 @@ export function useCoverage(target: string, section: string): Coverage {
     }
     inflight.current.clear();
     indexed.current = null;
+    searchIndexFlight.current?.abort();
+    searchIndexFlight.current = null;
+    setSearchIndexState("pending");
     setSections({});
     setSearchIndex({});
     setPaths({});
@@ -350,7 +378,7 @@ export function useCoverage(target: string, section: string): Coverage {
       const token = reloadTokenRef.current;
       const fetchCells = async (): Promise<void> => {
         try {
-          const payload = await fetchData(target, name, control.signal, !indexIsCurrent(target));
+          const payload = await fetchData(target, name, control.signal, false);
           if (!control.signal.aborted && token === reloadTokenRef.current) {
             merge(payload, name, token);
           }
@@ -375,8 +403,58 @@ export function useCoverage(target: string, section: string): Coverage {
       inflight.current.set(name, control);
       void fetchCells();
     },
-    [indexIsCurrent, merge, sections, target],
+    [merge, sections, target],
   );
+
+  // The search index, fetched on its own request with no section filter so
+  // the payload carries every section row but no cells: what it adds over an
+  // `index=0` reply is exactly the index and nothing painted. One flight at
+  // a time; a settled failure reads "failed" so the next focus/keystroke
+  // retries rather than leaving search silently empty, and a token-retired
+  // reply (reload/target switch while on the wire) publishes nothing.
+  const ensureSearchIndex = useCallback((): void => {
+    if (target === "" || indexIsCurrent(target) || searchIndexFlight.current !== null) {
+      return;
+    }
+    const token = reloadTokenRef.current;
+    const control = new AbortController();
+    searchIndexFlight.current = control;
+    setSearchIndexState("loading");
+    void (async () => {
+      try {
+        const payload = await fetchData(target, null, control.signal, true);
+        if (!control.signal.aborted && token === reloadTokenRef.current) {
+          merge(payload, "", token);
+        }
+        // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the failure is the search status line itself, which names the index as failed and stays retryable on the next focus or keystroke
+      } catch {
+        if (!control.signal.aborted && token === reloadTokenRef.current) {
+          setSearchIndexState("failed");
+        }
+      } finally {
+        if (searchIndexFlight.current === control) {
+          searchIndexFlight.current = null;
+        }
+      }
+    })();
+  }, [indexIsCurrent, merge, target]);
+
+  // Prefetch the index once the browser is idle after the first frame, so a
+  // reader who reaches for the search box usually finds it already here,
+  // without the index delaying any paint: `requestIdleCallback` where it
+  // exists, a plain timer elsewhere (the shell's print stylesheet uses the
+  // same pair). The fetch itself is the guard above; this only schedules it.
+  useEffect(() => {
+    if (target === "") {
+      return;
+    }
+    if ("requestIdleCallback" in window) {
+      const handle = window.requestIdleCallback(() => ensureSearchIndex(), { timeout: 4000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = setTimeout(() => ensureSearchIndex(), 1500);
+    return () => clearTimeout(timer);
+  }, [ensureSearchIndex, reloadToken, target]);
 
   // Every cell fetch the tab strip started is aborted when the hook goes away.
   // `reload` is the only other path that releases them, and it is not reached
@@ -406,6 +484,9 @@ export function useCoverage(target: string, section: string): Coverage {
       control.abort();
     }
     inflight.current.clear();
+    searchIndexFlight.current?.abort();
+    searchIndexFlight.current = null;
+    setSearchIndexState("pending");
     // The numbers a rebuild is about to replace are dropped with the cells, so
     // the strip never states a coverage figure for a map it is no longer over.
     setStats(null);
@@ -436,6 +517,8 @@ export function useCoverage(target: string, section: string): Coverage {
   return {
     sections,
     searchIndex,
+    searchIndexState,
+    ensureSearchIndex,
     paths,
     stats,
     statsError,

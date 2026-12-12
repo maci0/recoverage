@@ -7,6 +7,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The first `/data` reply no longer carries the function's `search_index`: the part of the payload that grows with the function count (260 KB compressed at 40,000 functions, against 62 KB for the cells the first frame waits on) was served on every first load whether or not the search box was ever opened. Cell requests pass `index=0`; the index is fetched on its own request on search focus/change and once on idle after the first frame, and a failed fetch reads as a retryable status line instead of no matches. `/api/targets` now joins its shell preload at high fetch priority and `/stats` asks low, behind the cells it used to compete with.
+
 - Static-analysis gates tightened where the tree already passed: ruff now enables `PLR1730` (an `if`/`else` assigning `min`/`max` of one value must use `min`/`max` itself) and `PLW0108` (a lambda that only forwards to a function is written as that function); `ty check` runs with `--error-on-warning`, so a warning is a failing verdict rather than advice that scrolls by in CI; `make yaml-lint` also lints `.yamllint.yaml` and `renovate.json`, and `make shell-lint` runs shellcheck at `--severity=style` instead of its default floor; `documents._LIVE_CHECKED` now declares the `_LIVE_CHECKED_MAX` ceiling its liveness sweep enforces, which the bounded-container gate requires of every container the package fills.
 
 ### Fixed

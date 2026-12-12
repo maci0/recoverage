@@ -893,13 +893,22 @@ export function App() {
   const sectionMatches = sectionMatch?.count ?? null;
 
   /** What the search status line says, or null when no query is typed. The
-   * index a search reads is target-wide and arrives with the first `/data`, so
-   * a reader who types before it lands got a blank line and an Enter that did
-   * nothing: the third arm says the index is still coming rather than letting
-   * a typed query read as a query that matched nothing. */
+   * index a search reads is target-wide and rides its own request, not the
+   * cells' (see `ensureSearchIndex`), so a reader who types before it lands
+   * got a blank line and an Enter that did nothing: the second arm says the
+   * index is still coming rather than letting a typed query read as a query
+   * that matched nothing, and the third names a failed fetch as failed, so
+   * the next focus or keystroke retries it instead of repeating the lie. */
+  const indexReady = coverage.searchIndexState === "ready";
   const searchStatus = useMemo(() => {
     if (query === "") {
       return null;
+    }
+    if (!indexReady) {
+      if (coverage.searchIndexState === "failed") {
+        return `Searching for "${query}": the function index could not be loaded; type to retry.`;
+      }
+      return `Searching for "${query}": loading the function index…`;
     }
     if (matchedNames === null) {
       return `Searching for "${query}": loading the function index…`;
@@ -908,12 +917,12 @@ export function App() {
       one: "match",
       other: "matches",
     })} for "${query}"${searchHint(matchedNames.size, sectionMatches, active?.name ?? null, resultsOpen)}`;
-  }, [active?.name, matchedNames, query, resultsOpen, sectionMatches]);
+  }, [active?.name, coverage.searchIndexState, indexReady, matchedNames, query, resultsOpen, sectionMatches]);
 
   /** The match count the field shows at its end, or null with no term typed or
    * before the index has arrived (the status line says it is loading). */
   const matchCount =
-    query === "" || matchedNames === null
+    query === "" || !indexReady || matchedNames === null
       ? null
       : `${count(matchedNames.size)} ${plural(matchedNames.size, { one: "match", other: "matches" })}`;
 
@@ -1415,6 +1424,7 @@ export function App() {
                       : undefined
                   }
                   onChange={(event) => {
+                    coverage.ensureSearchIndex();
                     setQuery(event.currentTarget.value);
                     setResultsOpen(true);
                     // A new term is a new list; the row the arrows were on
@@ -1422,7 +1432,10 @@ export function App() {
                     // longer there.
                     setActiveResult(null);
                   }}
-                  onFocus={() => setResultsOpen(true)}
+                  onFocus={() => {
+                    coverage.ensureSearchIndex();
+                    setResultsOpen(true);
+                  }}
                   // The list is an overlay on the map, so focus leaving the box
                   // for anything outside it puts the map back. The rows are
                   // not tab stops, so this fires on leaving the widget itself.
