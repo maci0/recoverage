@@ -208,9 +208,8 @@ MONO_FONT = "JetBrains Mono, Consolas, Liberation Mono, Courier New, monospace"
 #: nest the served Potato page is built from, and ARIA in HTML forbids a
 #: ``<main>`` as a descendant of a ``<td>`` at ANY depth — a ``<div>`` in the
 #: cell does not help — so a table-laid-out page has no way to carry one, and
-#: the role that would substitute is rejected on the ``<body>`` in turn.  vnu
-#: reports both as errors, and the gate in ``tools/lint_html.py`` never saw
-#: either page: it fetches ``/potato`` and validates the 200.
+#: the role that would substitute is invalid on the ``<body>`` in turn. The
+#: lint gate covers these fallback pages alongside the served 200 response.
 #:
 #: The declarations do the centring the table did, so these pages are no longer
 #: the retro surface a reader chooses — they are diagnostics — and they are now
@@ -1328,7 +1327,11 @@ _PAGE_SRC = r"""<!DOCTYPE html>
       <table role="presentation" id="logo" border="0" cellpadding="0" cellspacing="0">
         <tr>
           <td><img src="{{MARK_ON_DARK_SVG}}" width="24" height="24" border="0" alt=""></td>
-          <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="/"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>&nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>% if grid_nav_url:&nbsp;<a href="{{grid_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Grid]</font></a>% end</td>
+          <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="/"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>&nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>
+          % if grid_nav_url:
+            &nbsp;<a href="{{grid_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Grid]</font></a>
+          % end
+          </td>
         </tr>
       </table>
     </td>
@@ -1420,7 +1423,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
               <!-- Anchor wraps the whole pill: see the section-tab note above.
                    These are the worst case: a single-letter label gave E/R/N/S/P
                    a 10px-wide hit target inside a 32px-wide pill. -->
-              <a href="{{fb_href}}" title="{{fb_title}}" {{!fb_acc}} aria-label="{{fb_title}}, {{'on' if fb_active else 'off'}}" aria-pressed="{{'true' if fb_active else 'false'}}"{{!(' aria-current="true"' if fb_active else '')}}><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td><img src="{{ACTIVE_L if fb_active else INACTIVE_L}}" width="16" height="32" border="0" alt=""></td><td background="{{ACTIVE_MID if fb_active else INACTIVE_MID}}" height="32" nowrap><font face="{{MONO_FONT}}" size="3" color="{{fb_color}}">{{!'<b>' if fb_active else ''}}{{fb_label}}{{!'</b>' if fb_active else ''}}</font></td><td><img src="{{ACTIVE_R if fb_active else INACTIVE_R}}" width="16" height="32" border="0" alt=""></td></tr></table></a>
+              <a href="{{fb_href}}" title="{{fb_title}}" {{!fb_acc}} aria-label="{{fb_title}}, {{'on' if fb_active else 'off'}}"{{!(' aria-current="true"' if fb_active else '')}}><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td><img src="{{ACTIVE_L if fb_active else INACTIVE_L}}" width="16" height="32" border="0" alt=""></td><td background="{{ACTIVE_MID if fb_active else INACTIVE_MID}}" height="32" nowrap><font face="{{MONO_FONT}}" size="3" color="{{fb_color}}">{{!'<b>' if fb_active else ''}}{{fb_label}}{{!'</b>' if fb_active else ''}}</font></td><td><img src="{{ACTIVE_R if fb_active else INACTIVE_R}}" width="16" height="32" border="0" alt=""></td></tr></table></a>
               </td>
             % end
           </tr></table>
@@ -1485,6 +1488,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
           </td></tr></table>
         </td></tr>
       </table>
+    </td>
   </tr>
   <tr>
     <td valign="top" width="100%">
@@ -1631,7 +1635,7 @@ def _db_unavailable_page(broken: Sequence[Mapping[str, str]]) -> HTTPResponse:
     things: a declared language, a charset, a title and a main landmark with
     one h1.  Neither uses the retro centring table the served page does, and
     :data:`_FALLBACK_PAGE_STYLE` is why: a ``<main>`` may not be a descendant
-    of a ``<td>`` at any depth (ARIA in HTML; vnu reports it as an error), so
+    of a ``<td>`` at any depth (ARIA in HTML), so
     a table-based page has no way to carry the landmark, and ``role="main"`` on
     the ``<body>`` is rejected the same way.  These pages are diagnostics rather
     than the retro surface a reader chooses, so they centre with a
@@ -1701,8 +1705,7 @@ def _no_data_page(target: str, error: str | None) -> str:
 #: The page a render failure answers with.  A module constant rather than a
 #: literal inside the handler, so ``tests/test_fuzz.py`` pins the exact bytes
 #: against this one definition instead of a restatement of it that can drift.
-#: The shape it replaces, a bare ``<html><body>``, is a document vnu rejects
-#: and a screen reader reads as an untitled page in an unknown language with
+#: The shape it replaces, a bare ``<html><body>``, is a document a screen reader reads as an untitled page in an unknown language with
 #: nothing to navigate (WCAG 1.3.1 / 2.4.2 / 3.1.1).  The detail itself belongs
 #: in the log line, never in the body.
 _RENDER_ERROR_BODY = (
@@ -2848,7 +2851,7 @@ class _AccessKey(NamedTuple):
         """The attribute, because that is what ``{{!s_acc}}`` writes.
 
         A NamedTuple's own ``__str__`` is its repr, and the repr landing in the
-        markup reads as an unknown attribute to the browser and to vnu.
+        markup reads as an unknown attribute to the browser.
         """
         return self.attr
 

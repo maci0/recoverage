@@ -88,8 +88,8 @@ UV_VERSION ?= 0.13.10
 
 # The node pin, read from the file that owns it (`.node-version`, which
 # ci.yml's setup-node steps read with `node-version-file:`) rather than
-# restated here, so the two cannot disagree. Node runs the vnu postinstall
-# (`bun install` under the hood) and the suite's locale proofs; an
+# restated here, so the two cannot disagree. Node runs the Biome launcher
+# and the suite's locale proofs; an
 # image-inherited node was a build tool the tree never named.
 NODE_VERSION := $(shell cat .node-version 2>/dev/null)
 
@@ -175,7 +175,7 @@ help:
 		'  4. make test-one T=tests/test_api.py' \
 		'  Before a PR: make all' \
 		'' \
-		'Web lint additionally needs bun and a JDK on PATH (vnu-jar runs under java).'
+		'Web lint uses bun and Node.js on PATH.'
 
 # Every recipe that shells out to ``uv run``; without this a contributor who
 # skipped `make setup` gets ``uv: not found`` and no pointer at the cause.
@@ -492,40 +492,11 @@ shell-lint: ensure-shellcheck
 yaml-lint: ensure-yamllint
 	yamllint -c .yamllint.yaml .github/ .yamllint.yaml renovate.json
 
-# CI installs bun + a JDK before this; name both rather than failing inside
-# oxlint or vnu with a stack trace.
-#
-# The JDK floor is pinned here, the one place the tree writes it: vnu-jar
-# 26.11.26 needs Java 17+ (its postinstall can fetch a Temurin 17 JRE into
-# node_modules when no java is on PATH, so an absent JDK silently became a
-# network fetch). The check is that floor on the major, not the exact
-# version CI tests with (Temurin 27.0.1, ci.yml's setup-java step): vnu's
-# findings do not move with a patch release or a newer major, and a
-# contributor's distro JDK at 17+ is a supported host.
-# tests/test_supply_chain.py holds this literal against ci.yml's
-# setup-java step (the CI major must clear the floor) and CONTRIBUTING's
-# prose naming the CI version.
-JAVA_VERSION ?= 17
-#
 # HTML lint imports recoverage through a locked Python environment.
 web-lint: ensure-bun ensure-rebrew
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	if ! command -v java >/dev/null 2>&1; then \
-	  echo "ERROR: java not on PATH (vnu-jar runs the Nu Html Checker under java)."; \
-	  echo "Install a JDK $(JAVA_VERSION)+, then re-run 'make web-lint'."; \
-	  exit 1; \
-	fi; \
-	java_major=$$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\)[^"]*".*/\1/p'); \
-	if [ -z "$$java_major" ] || [ "$$java_major" -lt $(JAVA_VERSION) ]; then \
-	  echo "ERROR: java major $${java_major:-unknown} is below the pinned JDK floor"; \
-	  echo "$(JAVA_VERSION) (Makefile JAVA_VERSION; vnu-jar needs Java 17+, ci.yml"; \
-	  echo "tests Temurin 27.0.1 via setup-java)."; \
-	  echo "Install a JDK $(JAVA_VERSION)+, or override the floor deliberately:"; \
-	  echo "  make web-lint JAVA_VERSION=$$java_major"; \
-	  exit 1; \
-	fi; \
 	bun install --frozen-lockfile; \
 	bun run lint
 
@@ -579,7 +550,7 @@ ensure-bun:
 
 # Node's version, the same shape as ensure-bun: the pin lives in
 # `.node-version` (ci.yml's setup-node steps read that file), and a
-# different node runs the vnu postinstall and the locale proofs
+# different node runs the Biome launcher and the locale proofs
 # differently. `make web-build` and the test targets that require node
 # depend on this; overriding NODE_VERSION deliberately is the escape
 # hatch, spelled in the refusal. NODE_VERSION is read from
@@ -601,7 +572,7 @@ ensure-node:
 	fi; \
 	if [ "$$have" != "$(NODE_VERSION)" ]; then \
 	  echo "ERROR: node $$have is not the pinned node $(NODE_VERSION) (.node-version)."; \
-	  echo "The vnu postinstall and the suite's locale proofs run under node, so a"; \
+	  echo "The Biome launcher and the suite's locale proofs run under node, so a"; \
 	  echo "different node bundles and checks differently. Install node $(NODE_VERSION),"; \
 	  echo "or override deliberately: make <target> NODE_VERSION=$$have"; \
 	  exit 1; \

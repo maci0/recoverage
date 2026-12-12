@@ -95,7 +95,7 @@ recoverage/
 │   ├── test_config.py        # RECOVERAGE_* env: parsing, precedence, fail-fast
 │   ├── test_server.py        # Compression, encoding, snapshot, path helper tests
 │   ├── test_serve_harness.py # Shared serve harness (builds the sample coverage, boots the server)
-│   ├── test_lint_html.py     # The vnu gate's start-up failures: no jar, no JRE, a refused exec
+│   ├── test_lint_html.py     # Biome gate diagnostics and runner failures
 │   ├── test_potato.py        # Potato Mode unit tests
 │   ├── test_perf.py          # Deterministic perf gates (work counters, not wall clock)
 │   ├── test_metrics.py       # Request id, RED counters, slow-request log line
@@ -157,16 +157,17 @@ recoverage/
         └── favicon.svg      # the relumea mark
 ```
 
-Frontend lint (bun + a JDK; see `bun run lint:js|html`): `oxlint.config.ts` is
-the JS/TS config, `tools/lint_html.py` runs vnu over both the static assets and
-the documents the server actually serves, and `tools/oxlint/anti-slop/` is a
-vendored upstream copy to keep in sync. `@shadcn/lint` runs as an oxlint plugin
-and refuses raw colours, arbitrary values, inline styles and classes outside the
-relumea token set; its allowlist names only hook classes that carry no style. Both of vnu's start-up inputs are
-checked by name before it is launched (`tools/lint_html.py`'s
-`RUNNER_UNAVAILABLE`), so a missing `bun install` or a missing JRE is a status
-of its own rather than a `FileNotFoundError` and a code no reader can tell from
-a finding; `tests/test_lint_html.py` holds that. `lint:js` runs oxlint with
+Frontend lint (bun and Node.js, see `bun run lint:js` and `bun run lint:html`):
+`oxlint.config.ts` is the JS/TS config and `tools/lint_html.py` runs pinned
+Biome over the shipped HTML/CSS and rendered pages. The runner verifies the
+HTML, CSS and embedded-CSS paths with planted diagnostics, and checks the
+doctype, title, and duplicate IDs. The served Potato pages keep their keyboard
+shortcuts and graphical links with accessible names. `tools/oxlint/anti-slop/`
+is a vendored upstream copy to keep in sync. `@shadcn/lint` runs as an oxlint
+plugin and refuses raw colours, arbitrary values, inline styles and classes
+outside the relumea token set. The allowlist names hook classes that carry no
+style. `tests/test_lint_html.py` verifies checker startup and failure statuses.
+`lint:js` runs oxlint with
 `--deny-warnings --report-unused-disable-directives`, so an
 `oxlint-disable-next-line` whose rule no longer reports fails the run rather
 than outliving the finding it silences: that is the frontend's RUF100 and
@@ -241,9 +242,9 @@ make license-inventory      # the license every package the resolved tree
 make all                    # every check CI runs, one command
 
 # Frontend lint detail (requires bun and java on PATH)
-bun run lint                # oxlint (Rika-Labs strict preset + vendored anti-slop) + vnu HTML/CSS
+bun run lint                # oxlint (Rika-Labs strict preset + vendored anti-slop) + Biome HTML/CSS
 bun run lint:js             # oxlint only (warnings fail, unused directives reported)
-bun run lint:html           # vnu only: static assets + served pages (SPA shell, Potato Mode)
+bun run lint:html           # Biome: static assets + served pages (SPA shell, Potato Mode)
 bun run typecheck:web       # tsc --noEmit over web/tsconfig.json (strict)
 
 # Runtime (inside the synced env)

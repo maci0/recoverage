@@ -243,7 +243,7 @@ and amend when a dependency is added to `web/`:
 
 Nothing is fetched from a CDN at runtime, so the dashboard works air-gapped.
 The remaining npm packages in `package.json` (vite, typescript, oxlint,
-`@oxlint/plugins`, `@rikalabs/oxlint-standards`, `vnu-jar` and the build plugins)
+`@oxlint/plugins`, `@rikalabs/oxlint-standards`, `@biomejs/biome` and the build plugins)
 are build-time tools and are not shipped. `tests/test_supply_chain.py` fails
 when a library enters the bundle without joining NOTICE. The Python half has
 its own record: `make license-inventory` lists the license of every package

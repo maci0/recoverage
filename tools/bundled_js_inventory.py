@@ -111,7 +111,7 @@ STYLE_CSS = "src/recoverage/assets/style.css"
 #: Every devDependency `web/` or the Vite build pulls into the shipped assets.
 #: `@preact/preset-vite` and `@tailwindcss/vite` are build plugins, so their
 #: own output is Tailwind's and Preact's, and the preact/compat aliasing they
-#: configure ships as part of preact. Vite, TypeScript, oxlint and the vnu jar
+#: configure ships as part of preact. Vite, TypeScript, oxlint and Biome
 #: run on this machine and reach no consumer, which is why they are absent.
 SHIPPED = (
     Shipped(

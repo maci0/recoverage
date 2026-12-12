@@ -180,7 +180,7 @@ def _have_html5_tidy() -> bool:
     rather than let the caller read the skip as a pass: it prints the
     refusal once here (cached), so a bare probe names the undecided
     check in its output instead of passing silently.  It does not raise
-    or warn-error: tidy is an extra over the vnu gate, and a machine
+    or warn-error: tidy is an extra over the Biome gate, and a machine
     without it is a probe, not a gate failure.
     """
     try:
@@ -205,7 +205,7 @@ def _have_html5_tidy() -> bool:
 
 
 def _test_tidy(html: str) -> tuple[bool | None, str]:
-    # VNU is the HTML5 gate (bun run lint:html). tidy is extra, and only
+    # Biome is the HTML/CSS gate (bun run lint:html). tidy is extra, and only
     # HTML Tidy 5 can judge this document; Apple tidy rejects <main>.
     if not _have_html5_tidy():
         return None, "html5 tidy not available"
@@ -5916,8 +5916,7 @@ class TestRenderedPageNamesAndStates:
         what came back, so every page the route answers on an error reached a
         browser and no reader's assistive technology untested. The 500 arm was
         a bare ``<html><body>Internal server error</body></html>``: no language
-        (WCAG 3.1.1), no title (2.4.2), no heading and no landmark (1.3.1), and
-        a document vnu rejects outright.
+        (WCAG 3.1.1), no title (2.4.2), no heading and no landmark (1.3.1).
 
         The landmark is ``<body role="main">`` rather than a ``<main>``
         element: the retro centring table holds this content in a ``<td>``,

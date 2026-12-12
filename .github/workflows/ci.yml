@@ -143,17 +143,16 @@ jobs:
           # package.json's packageManager field is the bun pin, so CI installs
           # the version a contributor's bun install would resolve to.
           bun-version-file: package.json
-      # Node runs the vnu postinstall and the locale proofs; pin it from
+      # Node runs the Biome launcher and the locale proofs; pin it from
       # .node-version (the one place the tree writes it, checked against
       # the Makefile's NODE_VERSION by test_supply_chain) rather than
       # inheriting the runner image's.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
-      # oxlint and the vnu jar are downloaded, not built, so node_modules is
-      # fully reproducible from bun.lock. Caching it on the lockfile hash turns
-      # every re-run of this job into a cache hit and keeps the java setup off
-      # the critical path. The cache key never hits on a lockfile change, so a
+      # The lockfile pins oxlint and Biome. Caching node_modules on its hash
+      # avoids registry downloads on repeated runs. A lockfile change misses
+      # the cache, so a
       # dependency bump still installs from the registry; package.json is
       # hashed with it, because a tree installed by another bun is not the tree
       # bun.lock describes.
@@ -175,12 +174,8 @@ jobs:
           else
             echo "node_modules cache: miss — bun install will fetch from the registry"
           fi
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "27.0.1"
-      - name: "Lint JS/TS (oxlint: Rika-Labs strict + anti-slop) and HTML/CSS (Nu Html Checker)"
-        # make web-lint owns the install, the bun/java preflight and both
+      - name: "Lint JS/TS (oxlint: Rika-Labs strict + anti-slop) and HTML/CSS (Biome)"
+        # make web-lint owns the install, the bun preflight and both
         # linters, so this job and `make all` run the same commands. lint:html
         # runs tools/lint_html.py through the env synced above, which is why
         # this job needs uv at all.

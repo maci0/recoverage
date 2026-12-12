@@ -4958,7 +4958,7 @@ def _json_err(status: int, data: dict[str, Any], **headers: str) -> HTTPResponse
 # are the brand woff2 files, which `_UNGATED_ASSETS` serves without the token,
 # over the stacks Potato Mode names (potato.SANS_FONT, MONO_FONT).
 # TestUnauthorizedPageMatchesTheTokenLayer holds the values against that file,
-# and tools/lint_html.py runs the page through vnu.
+# and tools/lint_html.py checks the rendered page with Biome.
 _UNAUTHORIZED_HTML = (
     b'<!doctype html><html lang="en"><head><meta charset="utf-8">'
     b'<meta name="viewport" content="width=device-width, initial-scale=1">'

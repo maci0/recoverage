@@ -45,7 +45,7 @@ Review the following:
 
 6. Version and staleness signals
    - `CHANGELOG.md` newest version against `__version__` in `src/recoverage/__init__.py`; a changelog whose top entry is behind the package version, or an Unreleased section that already describes a shipped version. Whether an entry's described behaviour is true is `specs-review.md`'s subject; this bullet is version alignment only.
-   - Pinned tool versions in `package.json` (`oxlint`, `@rikalabs/oxlint-standards`, `vnu-jar`) against where the tree actually records them: the vendored-asset table in `README.md` for the copied preset (held by `tests/test_supply_chain.py`), `tools/oxlint/anti-slop.manifest.json` for the vendored plugin, and the rationale comment in `oxlint.config.ts`. `tools/oxlint/rikalabs-strict.json` records no version at all, so a pin "in the preset" is drift in the other direction.
+   - Pinned tool versions in `package.json` (`oxlint`, `@rikalabs/oxlint-standards`, `@biomejs/biome`) against where the tree actually records them: the vendored-asset table in `README.md` for the copied preset (held by `tests/test_supply_chain.py`), `tools/oxlint/anti-slop.manifest.json` for the vendored plugin, and the rationale comment in `oxlint.config.ts`. `tools/oxlint/rikalabs-strict.json` records no version at all, so a pin "in the preset" is drift in the other direction.
    - A rule file that states what is deliberately not built must still match the code; a "planned" item that has shipped is as wrong as a shipped item that is undocumented. In `docs/`, that judgement belongs to `specs-review.md`.
 
 7. Instruction quality in the rule files themselves

@@ -55,9 +55,12 @@ uv run --no-sync recoverage serve
 Use `--no-sync` for that development session. A normal `uv sync` or `uv run`
 restores the public hash-pinned wheel. No path override is committed.
 
-Web lint additionally needs [bun](https://bun.sh) (`packageManager` pins
-1.4.5) and a JDK on `PATH`, since `vnu-jar` validates the HTML and CSS
-under `java`. CI tests Temurin 27.0.1. `make web-lint` names whichever is missing.
+Web lint uses [bun](https://bun.sh) (`packageManager` pins 1.4.5) and Node.js.
+`make web-lint` runs oxlint for JS/TS and pinned Biome for the shipped HTML/CSS
+and the rendered dashboard pages, including embedded CSS. The runner also
+checks the document doctype, title, and duplicate IDs. Biome checks syntax,
+selected HTML accessibility rules, and unknown CSS names. Its coverage differs
+from validator.nu's full HTML conformance and CSS property-value validation.
 
 `make shell-lint` and `make yaml-lint` need `shellcheck` and `yamllint` on
 `PATH`; both ship on the pinned CI runner image, and each target names the one

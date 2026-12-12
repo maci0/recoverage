@@ -2463,8 +2463,8 @@ _POTATO_LEAK_MARKERS = (
 #: so a 500 carrying anything else (a half-built document, a stack trace) is
 #: a finding even though the status is deliberate.  Read off the module rather
 #: than restated here, so the campaign and the page cannot drift apart: this
-#: constant used to name a bare ``<html><body>`` document, which vnu rejects and
-#: which a screen reader reads as an untitled page in an unknown language.
+#: constant used to name a bare ``<html><body>`` document, which a screen reader
+#: reads as an untitled page in an unknown language.
 _POTATO_500_BODY = potato._RENDER_ERROR_BODY
 
 #: Query fields whose value the page echoes back into markup, so an escaping

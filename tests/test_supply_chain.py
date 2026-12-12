@@ -75,7 +75,7 @@ _JS_CLI_ONLY = {
     "vite": "the `vite` binary the build:web and dev:web scripts run",
     "typescript": "the `tsc` binary the typecheck:web script runs",
     "@types/node": "the `node` entry in web/tsconfig.json's `types` array",
-    "vnu-jar": "tools/lint_html.py runs node_modules/vnu-jar/build/dist/vnu.jar under java",
+    "@biomejs/biome": "tools/lint_html.py runs the local Biome launcher",
     "@rikalabs/oxlint-standards": (
         "tools/flatten_rikalabs_strict.py reads its preset, and oxlint.config.ts "
         "names the plugin under node_modules"

@@ -57,7 +57,7 @@ JetBrains Mono
   copied from the relumea brand files.
 
 The remaining npm packages in package.json (vite, typescript, oxlint,
-@oxlint/plugins, @rikalabs/oxlint-standards, @shadcn/lint, vnu-jar and the build
+@oxlint/plugins, @rikalabs/oxlint-standards, @shadcn/lint, @biomejs/biome and the build
 plugins) are development tools: they run at build time and are not shipped. The
 copy of dmmulroy/anti-slop under tools/oxlint/anti-slop/ is not shipped either; it
 carries its own LICENSE, is recorded in README.md, and is inventoried file by

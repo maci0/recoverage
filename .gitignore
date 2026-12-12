@@ -24,7 +24,7 @@ build/
 .mypy_cache/
 .pyre_configuration
 
-# Frontend tooling (oxlint, vnu-jar)
+# Frontend tooling (oxlint, @biomejs/biome)
 node_modules/
 
 # Scratch space (experiments, probes, throwaway files)
