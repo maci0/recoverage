@@ -59,17 +59,23 @@ const HEX_BODY_RE = /^[0-9a-fA-F]+$/u;
  * on to 0: the pane then reads at `fileOffset` instead of `fileOffset + 16`
  * and labels the wrong bytes with the global's address. The string arm is
  * what globals carry (`vaStart`), so parse the spelling as a `BigInt` and
- * subtract in integers; the delta is a section offset, back in `Number`
- * range whenever the slice could land inside the file. The number arm has
+ * subtract in integers. The delta stays a `bigint` on that arm so the
+ * caller's `fileOffset + delta` (`sliceStart`, below) can sum in integers
+ * and widen once; widening the delta to `Number` here and adding in doubles
+ * there rounds twice (a delta of `2^53 + 1` at file offset 1 reads `2^53`
+ * where the exact sum is `2^53 + 2`). `sliceStart` adds the file
+ * offset in integers too and widens only the final start, past the safe
+ * bound being a certain miss against any buffer. The number arm has
  * already crossed JSON as a double, so its rounding is upstream of here and
  * stays. A string `toVa` cannot spell (`NaN`) falls back to the double
  * subtraction, which yields `NaN` and the same no-slice verdict `sliceAt`
- * gives either way. */
-function vaDeltaFromSection(
+ * gives either way. Exported for the bun driver in `tests/test_release.py`,
+ * which pins the exact lanes. */
+export function vaDeltaFromSection(
   addressRaw: string | number,
   address: number,
   sectionBase: number,
-): number {
+): bigint | number {
   // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the VA parameter is exactly "hex string | number" from the document; only the string arm still carries the digits a double would round away
   if (typeof addressRaw !== "string" || !Number.isInteger(address) || !Number.isInteger(sectionBase)) {
     return address - sectionBase;
@@ -88,7 +94,26 @@ function vaDeltaFromSection(
     return address - sectionBase;
   }
   const magnitude = BigInt(digits);
-  return Number((negative ? -magnitude : magnitude) - BigInt(sectionBase));
+  return (negative ? -magnitude : magnitude) - BigInt(sectionBase);
+}
+
+/** `fileOffset + vaDeltaFromSection(...)` as one exact sum, widened once.
+ *
+ * Widening the delta to `Number` first and then adding the offset in doubles
+ * rounds twice: a delta of `2^53 + 1` against a file offset of 1 reads as
+ * `2^53` (the delta rounds, then `+1` absorbs), where the exact sum is
+ * `2^53 + 2`. Summing in `bigint` and widening only the total rounds once,
+ * so the start is the exact value whenever it fits the safe bound — the
+ * only range a buffer can hold. A fractional offset has no integer spelling
+ * and falls back to the double sum `sliceAt` rejects, exactly as the number
+ * arm above. */
+export function sliceStart(fileOffset: number, delta: bigint | number): number {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the delta is exactly this function's own bigint | number union; only the bigint arm still carries digits a double would round away
+  if (typeof delta === "bigint" && Number.isInteger(fileOffset)) {
+    return Number(BigInt(fileOffset) + delta);
+  }
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- the delta is exactly this function's own bigint | number union; only the bigint arm still carries digits a double would round away
+  return fileOffset + (typeof delta === "bigint" ? Number(delta) : delta);
 }
 
 /** The cell covering *va* in *section*, or -1.
@@ -464,8 +489,10 @@ export function useSelection({
           // `fileOffset + address` — bytes the global's VA never named,
           // labelled with its address. Mirror the fileOffset guard: no
           // base, no slice.
-          const start =
-            (sectionOffset ?? 0) + vaDeltaFromSection(detail.va, address, sectionBase);
+          const start = sliceStart(
+            sectionOffset ?? 0,
+            vaDeltaFromSection(detail.va, address, sectionBase),
+          );
           const bytes =
             section === ".bss"
               ? // As in the undocumented arm: record the .bss decision so no

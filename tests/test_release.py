@@ -1439,3 +1439,73 @@ class TestGenFullFoldWriteRefusesAConcurrentEdit:
         )
         assert "changed since it was read" in proc.stderr
         assert "// concurrent edit" in (tmp_path / "format.ts").read_text(encoding="utf-8")
+
+
+class TestVaArithmeticPastTheSafeBound:
+    """A VA delta widened twice stops naming the global past 2^53.
+
+    `vaDeltaFromSection` subtracts a string global VA in `bigint`, but the
+    caller then added the file offset in doubles. Widening the delta first
+    and adding second rounds twice: a delta of `2^53 + 1` at file offset 1
+    reads `2^53`, where the exact sum is `2^53 + 2` -- the slice starts two
+    bytes before the global. `sliceStart` sums in integers and widens once.
+    This driver pins the exact-sum lanes (a string VA past the safe bound,
+    a negative VA, a zero delta) and the fractional lane that keeps the
+    double sum `sliceAt` rejects. Plain `sectionBase + cell.start` in the
+    undocumented arm needs no such helper -- `Number(BigInt(a) + BigInt(b))`
+    is the same correctly-rounded double as `a + b` -- and stays. Planted
+    fault: widening the delta before the add fails the double-rounding
+    lane. Skipped without bun, except that `RECOVERAGE_REQUIRE_BUN=1` turns
+    the skip into a failure (see `_skip_or_fail_without_bun`).
+    """
+
+    def test_va_sums_stay_exact_past_the_safe_bound(self) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            _skip_or_fail_without_bun()
+            bun = ""  # unreachable: the skip above always raises
+        driver = (
+            "const { vaDeltaFromSection, sliceStart } = await import("
+            + json.dumps((_WEB_APP / "hooks" / "useSelection.ts").resolve().as_uri())
+            + ");\n"
+            + "const { toVa } = await import("
+            + json.dumps((_WEB_APP / "lib" / "format.ts").resolve().as_uri())
+            + ");\n"
+            + "let failures = 0;\n"
+            + "let cases = 0;\n"
+            + "function check(label, got, want) {\n"
+            + "  cases += 1;\n"
+            + "  const g = typeof got === 'bigint' ? got : BigInt(got);\n"
+            + "  if (g !== want) { failures += 1;"
+            + " console.error('FAIL', label, String(got), want.toString()); }\n"
+            + "}\n"
+            + "const hi = 0x2000000000000000;\n"
+            + "check('delta-string-hi', vaDeltaFromSection('0x2000000000000010', toVa('0x2000000000000010'), hi), 16n);\n"
+            + "check('delta-string-hi-neg', vaDeltaFromSection('-0x10', toVa('-0x10'), hi), -2305843009213693968n);\n"
+            + "check('delta-number', vaDeltaFromSection(0x1020, 0x1020, 0x1000), 32n);\n"
+            + "check('slice-double-round', sliceStart(1, 9007199254740993n), 9007199254740994n);\n"
+            + "check('slice-zero-delta', sliceStart(4096, 0n), 4096n);\n"
+            + "check('slice-small', sliceStart(16, vaDeltaFromSection('0x2000000000000010', toVa('0x2000000000000010'), hi)), 32n);\n"
+            + "cases += 1;\n"
+            + "if (sliceStart(0x1000, 1.5) !== 4097.5) { failures += 1; console.error('FAIL frac-sum'); }\n"
+            + "if (failures > 0) process.exit(1);\n"
+            + "console.log('cases=' + cases);\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "va_arithmetic.ts"
+            script.write_text(driver, encoding="utf-8")
+            proc = subprocess.run(
+                [
+                    bun,
+                    "run",
+                    "--tsconfig-override",
+                    str(_MANIFEST.parent / "web" / "tsconfig.json"),
+                    str(script),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        assert proc.returncode == 0, f"VA arithmetic harness failed: {proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "cases=7"
