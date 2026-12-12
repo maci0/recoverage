@@ -3026,6 +3026,22 @@ def handle_api_functions_batch(target: str) -> bytes | HTTPResponse:
         # invariant repeated per hit.  Hoisted verbatim: every hit reads the
         # same Path the first hit would have read.
         project_dir = _server._project_dir()
+        # Documentation inputs are per-batch invariants, hoisted the way
+        # *project_dir* above already was: the resolved source root, the
+        # loaded metadata table, and the two store/project resolutions the
+        # row join re-derives. Per row they were a `resolve()` walk plus
+        # `get_entry`'s store fingerprint (stat + iterdir + digest token)
+        # for every hit, ~130 us/row measured on a 5-row store.
+        doc_base = _server._contained_source_base(project_dir, coverage.paths, target)
+        doc_table = _server._function_metadata_table(project_dir, target)
+        doc_resolved_project: Path | None = None
+        doc_resolved_store: Path | None = None
+        if doc_table is not None and doc_base is not None:
+            try:
+                doc_resolved_project = project_dir.resolve()
+                doc_resolved_store = doc_table[0].resolve()
+            except OSError, ValueError:
+                doc_resolved_project = doc_resolved_store = None
         results: list[dict[str, Any]] = []
         for wanted in unique_vas:
             fn = coverage.functions_by_va.get(wanted)
@@ -3034,12 +3050,16 @@ def handle_api_functions_batch(target: str) -> bytes | HTTPResponse:
                 record = verify_rows.get(fn.va)
                 if record is not None:
                     payload["last_verify"] = _server.verify_payload(record)
-                _server._attach_row_documentation(
-                    payload,
-                    target=target,
-                    paths=coverage.paths,
-                    project_dir=project_dir,
-                )
+                if doc_base is not None:
+                    _server._attach_row_documentation_resolved(
+                        payload,
+                        target=target,
+                        project_dir=project_dir,
+                        base=doc_base[1],
+                        table=doc_table,
+                        resolved_project=doc_resolved_project,
+                        resolved_store=doc_resolved_store,
+                    )
                 results.append(payload)
                 continue
             # The globals arm is indexed on its first miss: a batch of function

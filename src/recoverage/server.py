@@ -737,28 +737,17 @@ def match_filesystem_spelling(base: Path, relative: str) -> str:
     return relative if tuple(spelled) == parts else str(PurePath(*spelled))
 
 
-def _contained_source_path(
-    project_dir: Path,
-    paths: Any,
-    target: str,
-    files: Any,
-) -> Path | None:
-    """The function's C source, or None when the document cannot name one inside the project.
+def _contained_source_base(project_dir: Path, paths: Any, target: str) -> tuple[str, Path] | None:
+    """*(source_root, resolved base)* for a document's source root, or None.
 
-    Two containment checks, because the source root and the file name are
-    separate inputs and either one can leave the tree. Anchored at the project
-    directory: an older ``__file__``-relative anchor resolved inside the
-    recoverage package and silently failed every C-source load.
-
-    ``sourceRoot`` is document data, and its fallback is built from *target*,
-    which is the request's ``?target=`` verbatim. A root that resolves outside
-    the project names a tree this server does not serve. Anchored paths and
-    ``..`` in the file name are rejected before ``resolve``, and the resolved
-    path must sit under the root. A symlink that moves the root out of the
-    project is refused against the project directory, which nothing has moved yet.
+    The per-row half of :func:`_contained_source_path`, split out so a batch
+    caller resolves the base (and this function's other per-row inputs) once
+    for the whole batch instead of once per row: ``resolve()`` stats every
+    component, and a batch lookup re-resolved the identical base on every
+    row. The verdicts are the same ones the monolith returned, in the same
+    order, and a caller that resolves a stale base for a batch is bounded by
+    the batch itself -- the next request re-resolves.
     """
-    if not isinstance(files, list | tuple) or not files:
-        return None
     # The target id verbatim, matching rebrew's `src/<target>` and the SPA's
     # fallback: a lowercased spelling only resolves on a case-insensitive
     # filesystem, so it read the real tree on macOS and Windows and missed it
@@ -791,6 +780,11 @@ def _contained_source_path(
     if base == project_dir or not base.is_relative_to(project_dir):
         _log.debug("Source root %r resolves outside the project", source_root)
         return None
+    return source_root, base
+
+
+def _contained_source_file(base: Path, files: Any) -> Path | None:
+    """The file under a resolved *base*, or None (see ``_contained_source_path``)."""
     raw = files[0]
     # A coverage document is untrusted input and TOML puts no type on an
     # array element: `files = [1]` reaches Path() as a TypeError, and a name
@@ -812,6 +806,34 @@ def _contained_source_path(
     if not c_path.is_relative_to(base):
         return None
     return c_path
+
+
+def _contained_source_path(
+    project_dir: Path,
+    paths: Any,
+    target: str,
+    files: Any,
+) -> Path | None:
+    """The function's C source, or None when the document cannot name one inside the project.
+
+    Two containment checks, because the source root and the file name are
+    separate inputs and either one can leave the tree. Anchored at the project
+    directory: an older ``__file__``-relative anchor resolved inside the
+    recoverage package and silently failed every C-source load.
+
+    ``sourceRoot`` is document data, and its fallback is built from *target*,
+    which is the request's ``?target=`` verbatim. A root that resolves outside
+    the project names a tree this server does not serve. Anchored paths and
+    ``..`` in the file name are rejected before ``resolve``, and the resolved
+    path must sit under the root. A symlink that moves the root out of the
+    project is refused against the project directory, which nothing has moved yet.
+    """
+    if not isinstance(files, list | tuple) or not files:
+        return None
+    resolved = _contained_source_base(project_dir, paths, target)
+    if resolved is None:
+        return None
+    return _contained_source_file(resolved[1], files)
 
 
 _FUNCTION_STORE_CACHE: dict[tuple[str, Any, str], Path] = {}
@@ -871,27 +893,47 @@ def _function_store_dir(project_dir: Path, target: str) -> Path | None:
     return directory
 
 
-def _stored_names_source(stored: str, source: Path, *roots: Path) -> bool:
-    """True when *stored* is *source* relative to one of *roots*, or a suffix of that path."""
+def _stored_names_source(
+    stored: str,
+    source: Path,
+    *roots: Path,
+    resolved_source: Path | None = None,
+    resolved_roots: tuple[Path, ...] | None = None,
+) -> bool:
+    """True when *stored* is *source* relative to one of *roots*, or a suffix of that path.
+
+    *resolved_source* / *resolved_roots* let a batch caller that already
+    resolved the same paths (``_contained_source_path`` resolves the source
+    and the base) pass its answers in: ``Path.resolve()`` stats every
+    component, and paying it again per row dominated a batch lookup.
+    """
     from rebrew.metadata.functions import stored_file_matches
 
     text = stored.replace("\\", "/")
     if not text:
         return False
-    try:
-        resolved = source.resolve()
-    except (OSError, ValueError) as exc:
-        _log.debug(
-            "Function store: cannot resolve source %s: %s: %s",
-            _log_safe(str(source)),
-            type(exc).__name__,
-            _log_safe(str(exc)),
-        )
-        return False
-    for root in roots:
+    if resolved_source is None:
         try:
-            rel = resolved.relative_to(root.resolve()).as_posix()
-        except ValueError:
+            resolved = source.resolve()
+        except (OSError, ValueError) as exc:
+            _log.debug(
+                "Function store: cannot resolve source %s: %s: %s",
+                _log_safe(str(source)),
+                type(exc).__name__,
+                _log_safe(str(exc)),
+            )
+            return False
+    else:
+        resolved = resolved_source
+    if resolved_roots is None:
+        pairs: Any = ((root, None) for root in roots)
+    else:
+        pairs = zip(roots, resolved_roots, strict=True)
+    for root, resolved_root in pairs:
+        try:
+            base = resolved_root if resolved_root is not None else root.resolve()
+            rel = resolved.relative_to(base).as_posix()
+        except OSError, ValueError:
             continue
         if stored_file_matches(text, rel):
             return True
@@ -904,32 +946,58 @@ def _row_note_blocker(
     module: str,
     va: int,
     source: Path,
+    *,
+    table: dict[tuple[str, int], dict[str, Any]] | None = None,
+    store: Path | None = None,
+    resolved_source: Path | None = None,
+    resolved_roots: tuple[Path, ...] | None = None,
 ) -> tuple[str, str]:
     """Note and blocker from the ``MODULE.0xVA`` row whose ``file`` names *source*.
 
     Both strings are empty when the project has no function store, the row is
     missing, or its ``file`` names a different source. The ``.c`` is not read.
+
+    *table* is the already-loaded metadata mapping for *store* (see
+    ``_function_metadata_table``): a batch caller loads it once instead of
+    paying ``get_entry``'s per-row fingerprint walk (stat main file +
+    ``iterdir`` + per-fragment stat + digest token) for every row. The
+    single-row caller keeps the ``get_entry`` arm, which clones the entry
+    out of rebrew's cache, whereas *table* is that cache's own mapping and
+    is read here, never mutated.
     """
     if not module:
         return "", ""
-    store = _function_store_dir(project_dir, target)
+    if store is None:
+        store = _function_store_dir(project_dir, target)
     if store is None:
         return "", ""
-    from rebrew.metadata.functions import get_entry
+    if table is not None:
+        import unicodedata
 
-    try:
-        entry = get_entry(store, va, module)
-    except (OSError, ValueError) as exc:
-        _log.debug(
-            "Function metadata for %s %#x unreadable: %s: %s",
-            _log_safe(module),
-            va,
-            type(exc).__name__,
-            _log_safe(str(exc)),
-        )
-        return "", ""
+        entry = table.get((unicodedata.normalize("NFC", module), va)) or {}
+    else:
+        from rebrew.metadata.functions import get_entry
+
+        try:
+            entry = get_entry(store, va, module)
+        except (OSError, ValueError) as exc:
+            _log.debug(
+                "Function metadata for %s %#x unreadable: %s: %s",
+                _log_safe(module),
+                va,
+                type(exc).__name__,
+                _log_safe(str(exc)),
+            )
+            return "", ""
     stored = entry.get("file")
-    if not isinstance(stored, str) or not _stored_names_source(stored, source, store, project_dir):
+    if not isinstance(stored, str) or not _stored_names_source(
+        stored,
+        source,
+        store,
+        project_dir,
+        resolved_source=resolved_source,
+        resolved_roots=resolved_roots,
+    ):
         return "", ""
     note = entry.get("note")
     blocker = entry.get("blocker")
@@ -937,6 +1005,87 @@ def _row_note_blocker(
         note.strip() if isinstance(note, str) else "",
         blocker.strip() if isinstance(blocker, str) else "",
     )
+
+
+def _function_metadata_table(
+    project_dir: Path, target: str
+) -> tuple[Path, dict[tuple[str, int], dict[str, Any]]] | None:
+    """*(store, table)* for *target*, or None when there is no function store.
+
+    The table is rebrew's own cached ``{(module, va): fields}`` mapping
+    (``load_metadata(..., deepcopy=False)``): the fingerprint walk runs once
+    per batch instead of once per row, and a store edit between rows of one
+    batch is picked up by the next batch. Read-only to every caller here.
+    An unreadable store logs once and answers None, the same verdict every
+    row's ``get_entry`` used to log on its own.
+    """
+    store = _function_store_dir(project_dir, target)
+    if store is None:
+        return None
+    from rebrew.metadata.functions import load_metadata
+
+    try:
+        return store, load_metadata(store, deepcopy=False)
+    except (OSError, ValueError) as exc:
+        _log.debug(
+            "Function metadata store %s unreadable: %s: %s",
+            _log_safe(str(store)),
+            type(exc).__name__,
+            _log_safe(str(exc)),
+        )
+        return None
+
+
+def _attach_row_documentation_resolved(
+    payload: dict[str, Any],
+    *,
+    target: str,
+    project_dir: Path,
+    base: Path,
+    table: tuple[Path, dict[tuple[str, int], dict[str, Any]]] | None,
+    resolved_project: Path | None,
+    resolved_store: Path | None,
+) -> None:
+    """Attach documentation using a batch's already-resolved base and table.
+
+    The function half of :func:`_attach_row_documentation`, with the two
+    per-row costs it used to re-pay taken as inputs: the source-root
+    ``resolve()`` (identical for every row of one batch) and the metadata
+    fingerprint walk behind every ``get_entry``. *table* is ``(store,
+    mapping)`` or None (no store / unreadable, already logged once); a None
+    table attaches nothing, which is what every row's ``_row_note_blocker``
+    answered on its own.
+    """
+    module = payload.get("module")
+    va = payload.get("va")
+    if not isinstance(module, str) or isinstance(va, bool) or not isinstance(va, int):
+        return
+    if table is None:
+        return
+    source = _contained_source_file(base, payload.get("files"))
+    if source is None:
+        return
+    store, mapping = table
+    # A resolved root of None means its resolve() failed in the batch, so
+    # that arm re-resolves per row exactly as the unhoisted join did.
+    resolved_roots: tuple[Path, ...] | None = None
+    if resolved_store is not None and resolved_project is not None:
+        resolved_roots = (resolved_store, resolved_project)
+    note, blocker = _row_note_blocker(
+        project_dir,
+        target,
+        module,
+        va,
+        source,
+        table=mapping,
+        store=store,
+        resolved_source=source,
+        resolved_roots=resolved_roots,
+    )
+    if note:
+        payload["note"] = note
+    if blocker and not str(payload.get("blocker") or "").strip():
+        payload["blocker"] = blocker
 
 
 def _attach_row_documentation(
