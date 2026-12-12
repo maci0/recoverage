@@ -209,6 +209,7 @@ def test_serve_answers_ops_with_the_bearer_token(tmp_path: Path) -> None:
             proc.wait(timeout=30)
         except subprocess.TimeoutExpired:
             proc.kill()
+            proc.wait(timeout=30)
             raise
         finally:
             assert proc.stdout is not None
@@ -397,6 +398,7 @@ def test_serve_exports_one_server_span_per_post_to_the_collector(tmp_path: Path)
             proc.wait(timeout=30)
         except subprocess.TimeoutExpired:
             proc.kill()
+            proc.wait(timeout=30)
             raise
         finally:
             assert proc.stdout is not None
@@ -513,6 +515,7 @@ def test_serve_refuses_a_plain_http_remote_collector_without_the_opt_in(tmp_path
         proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
         proc.kill()
+        proc.wait(timeout=30)
         raise
     finally:
         assert proc.stdout is not None
@@ -569,6 +572,7 @@ def test_serve_logs_each_request_and_refusal_in_the_log_format(tmp_path: Path) -
                 proc.wait(timeout=30)
             except subprocess.TimeoutExpired:
                 proc.kill()
+                proc.wait(timeout=30)
                 raise
             finally:
                 assert proc.stdout is not None
@@ -614,6 +618,7 @@ def test_serve_routes_and_meters_recoverage_ops_not_rebrews(tmp_path: Path) -> N
             proc.wait(timeout=30)
         except subprocess.TimeoutExpired:
             proc.kill()
+            proc.wait(timeout=30)
             raise
         finally:
             assert proc.stdout is not None

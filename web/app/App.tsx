@@ -496,7 +496,13 @@ export function App() {
     loadTargets(control.signal);
     return () => {
       control.abort();
-      targetsControl.current = null;
+      // Identity-guarded: a retry/db-updated load may already have replaced
+      // this controller with its own; nulling unconditionally would orphan
+      // that live load (its late answer then publishes stale targets over
+      // the newer list, since its signal never aborts).
+      if (targetsControl.current === control) {
+        targetsControl.current = null;
+      }
     };
   }, [loadTargets]);
 
