@@ -881,7 +881,15 @@ class TestStats:
         window = deque([1.0, 2.0, 3.0, 4.0])
         assert metrics._quantile(window, -1.0) == metrics._quantile(window, 0.0) == 1.0
         assert metrics._quantile(window, 2.0) == metrics._quantile(window, 1.0) == 4.0
+        # An empty window decides nothing: its quantile is the (0.0, 0.0)
+        # sentinel, never the fastest sample -- a reader that took 0.0 as a
+        # measurement would pass a latency regression it never measured.
+        # The snapshot maps the empty window to None (see
+        # test_unbounded_route_updates_counts_but_not_latency); the scalar
+        # helper keeps the sentinel the paired form returns, so the two
+        # forms cannot disagree on the empty case.
         assert metrics._quantile(deque(), 0.95) == 0.0
+        assert metrics._quantiles(deque()) == (0.0, 0.0)
         assert metrics._quantile(window, math.inf) == 0.0
         assert metrics._quantile(window, math.nan) == 0.0
         # The reported quantiles are the clamped ones: p95 over a skewed

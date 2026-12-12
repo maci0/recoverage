@@ -2500,6 +2500,49 @@ class TestCountlessMemoWarning:
             with disasm._countless_memo_lock:
                 disasm._countless_memo_warned = False
 
+    def test_a_countless_retry_files_no_hit_or_miss(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The retry arm of a countless memo decides nothing either.
+
+        The first call's warning says the counter decides nothing for
+        this process; the generation retry clears the memo and stores
+        fresh bytes, which is a miss by construction. Filing it would
+        read a harness without counters as measured miss traffic, so
+        the retry must file neither hit nor miss -- the planted fault
+        is a retry that counts, and it fails here on the counter delta
+        rather than passing as traffic.
+        """
+        from recoverage import disasm, metrics
+
+        def plain(
+            va: int, size: int, file_offset: int, target: str, stamp: object, data: object = None
+        ) -> str:
+            return "  (no instructions)"
+
+        plain.cache_clear = lambda: None  # ty: ignore[missing-attribute]
+        monkeypatch.setattr(disasm, "_disassemble_loaded", plain)
+        monkeypatch.setattr(disasm, "load_dll", lambda target: b"MZ")
+        monkeypatch.setattr(disasm, "binary_stamp", lambda target: None)
+        monkeypatch.setattr(disasm, "_countless_memo_warned", False)
+
+        def snapshot() -> tuple[int, int]:
+            row = metrics.CACHES.snapshot().get(metrics.DISASSEMBLY_CACHE, {})
+            return (row.get("hits", 0), row.get("misses", 0))
+
+        try:
+            before = snapshot()
+            # A generation in the past: the first build is already
+            # straddled, so the call takes the retry arm, which clears
+            # and rebuilds. That rebuild must not move either counter.
+            disasm._counted_disassemble(
+                0x1000, 1, 0, "T", None, b"MZ", disasm._disassembly_generation() - 1
+            )
+            assert snapshot() == before, (
+                "a countless memo's retry filed a hit/miss verdict it never measured"
+            )
+        finally:
+            with disasm._countless_memo_lock:
+                disasm._countless_memo_warned = False
+
 
 class TestDisassemblyGenerationRetry:
     """The generation-retry build must re-check after its own store.
@@ -2582,7 +2625,6 @@ class TestDisassemblyRetryHerd:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         import threading
-        import time
 
         from recoverage import disasm
 
@@ -2592,17 +2634,36 @@ class TestDisassemblyRetryHerd:
         monkeypatch.setattr(disasm, "load_dll", lambda target: state["binary"])
         monkeypatch.setattr(disasm, "binary_stamp", lambda target: state["stamp"])
 
+        # The straddle is held by events, not by sleeps: every worker's
+        # decode blocks on an event the main thread releases only after
+        # it lands the clear, so the verdict never depends on wall-clock
+        # scheduling -- a slow machine cannot start a worker after the
+        # clear and fail a correct build for missing its window, which
+        # is the A/A-shaped flake a timed race buys.
+        arrived = 0
+        arrived_lock = threading.Lock()
+        all_in = threading.Event()
+        release = threading.Event()
+
         def slow_slice(
             va: int, size: int, file_offset: int, data: bytes, _loaded: object = None
         ) -> str:
-            time.sleep(0.05)
+            nonlocal arrived
+            with arrived_lock:
+                arrived += 1
+                if arrived == 8:
+                    all_in.set()
+            # The retry decode also lands here, after ``release`` is set,
+            # and passes straight through; only the straddled first
+            # decode is held.
+            release.wait(timeout=30)
             return f"text:{data.decode()}:{va:x}"
 
         monkeypatch.setattr(disasm, "_disassemble_slice", slow_slice)
         disasm.clear_disassembly_cache()
         # Every worker resolves the OLD pair before the clear can land: the
-        # resolved_pair pins that, and the sleep in the decode holds the
-        # straddle open across it.
+        # resolved_pair pins that, and the event in the decode holds the
+        # straddle open until the clear lands past it.
         results: dict[int, str] = {}
 
         def work(index: int) -> None:
@@ -2617,11 +2678,15 @@ class TestDisassemblyRetryHerd:
         threads = [threading.Thread(target=work, args=(i,), daemon=True) for i in range(8)]
         for thread in threads:
             thread.start()
-        time.sleep(0.01)
-        state["binary"] = fresh
-        state["stamp"] = (2, 2, 2, 2)
-        disasm.clear_disassembly_cache()
         try:
+            # All eight workers are inside their decode before anything
+            # moves: the herd straddles the clear by construction, not
+            # by hoping a sleep outlasts thread startup.
+            assert all_in.wait(timeout=30), "a worker never reached its decode"
+            state["binary"] = fresh
+            state["stamp"] = (2, 2, 2, 2)
+            disasm.clear_disassembly_cache()
+            release.set()
             for thread in threads:
                 thread.join(timeout=10)
                 assert not thread.is_alive(), (

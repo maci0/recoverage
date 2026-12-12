@@ -573,7 +573,12 @@ def _counted_disassemble(
             # memo counters, so the straddled first call's delta read negative
             # and counted neither hit nor miss, and this rebuild is the decode
             # the caller is actually served. Without a fresh snapshot here that
-            # traffic vanished from ``metrics.CACHES`` entirely.
+            # traffic vanished from ``metrics.CACHES`` entirely. A memo with no
+            # ``cache_info`` decides nothing here either: the retry clears the
+            # memo, so its first store is a miss by construction, and filing
+            # that as a measured miss would read a harness without counters
+            # as measured traffic -- the same silent pass the first call's
+            # arm refuses by warning once.
             retry_before = cache_info() if cache_info is not None else None
             text = _disassemble_loaded(
                 va, size, file_offset, target, fresh_stamp, _loaded_data(fresh_data)
