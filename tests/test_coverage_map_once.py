@@ -1332,6 +1332,44 @@ def test_serve_survives_a_second_stop_signal_during_cleanup(
     assert cancelled == [True], "browser timer cancel skipped by a signal during restore"
 
 
+def test_stop_arm_stands_down_while_signals_are_deferred() -> None:
+    """A stop tripped during serve's cleanup tail must not raise.
+
+    ``_defer_signals`` blocks the stop signals on the main thread only:
+    a process-directed SIGTERM may deliver to an unblocked sibling thread
+    (the warmup thread, a request handler), and CPython then runs the
+    tripped Python handler on the main thread at the next bytecode
+    whatever the main thread's mask says. The block alone therefore does
+    not hold the tail atomic -- the arm itself must stand down while the
+    deferral is set, or that delivery raises KeyboardInterrupt out of
+    the tail (watcher stopped, opener cancelled, warmup joined all
+    skipped). Outside the deferral the arm keeps its contract: it raises.
+    """
+    import threading
+
+    import recoverage.cli as cli
+
+    restore = cli._stop_on_sigterm()
+    sibling = threading.Thread(target=lambda: threading.Event().wait(0.2), daemon=True)
+    try:
+        handler = signal.getsignal(signal.SIGTERM)
+        assert handler is not None and callable(handler)
+        with pytest.raises(KeyboardInterrupt):
+            handler(signal.SIGTERM, None)  # type: ignore[operator]
+        cli._defer_signals()
+        try:
+            # A sibling thread standing ready is the delivery alternative
+            # the deferral exists for; the arm must consume the trip
+            # without raising however it arrived.
+            sibling.start()
+            handler(signal.SIGTERM, None)  # type: ignore[operator]
+        finally:
+            cli._resume_signals()
+    finally:
+        restore()
+        sibling.join(timeout=2)
+
+
 def test_min_coverage_trailing_zeros_are_not_significant() -> None:
     """``50.000...0`` is exactly 50, however long the zero run is typed.
 

@@ -1628,8 +1628,18 @@ def _stop_signals() -> list[Any]:
     return [getattr(signal, name) for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)]
 
 
+#: Set for the length of ``serve``'s cleanup tail (see ``_defer_signals``).
+#: The stop arm consults it and stands down instead of raising, which is
+#: what makes a stop delivered to another thread during the tail harmless:
+#: a blocked mask on the main thread cannot stop the kernel delivering a
+#: process-directed signal to an unblocked sibling (the warmup thread, a
+#: request handler), and CPython runs the tripped Python handler on the
+#: main thread at the next bytecode regardless of that mask.
+_STOP_DEFERRED = threading.Event()
+
+
 def _defer_signals() -> None:
-    """Block the stop signals on this thread until :func:`_resume_signals`.
+    """Defer the stop signals until :func:`_resume_signals`.
 
     ``serve``'s finally calls this before restoring the stop handler: while
     that handler is still installed, a second SIGTERM/SIGBREAK would raise
@@ -1637,13 +1647,27 @@ def _defer_signals() -> None:
     finally (watcher stopped, opener cancelled, warmup joined). SIGINT is
     blocked beside them: it needs no installed handler to raise
     KeyboardInterrupt, so a second Ctrl+C anywhere in the tail aborted it
-    the same way. Blocking on the main thread makes the whole tail atomic
-    against delivery; a pending signal stays pending until the tail has
-    run, then delivers at the restored disposition to a ``serve`` that is
-    already leaving. No-op where the platform has no ``pthread_sigmask``
+    the same way. Two halves make the tail atomic against delivery:
+
+    - ``_STOP_DEFERRED`` is set first, and the stop arm stands down while
+      it is set. Blocking alone does not hold this: ``pthread_sigmask``
+      blocks only the calling thread, while a process-directed stop may
+      deliver to any thread whose mask leaves it open -- the warmup thread
+      is unblocked and alive until its join in the tail -- and CPython
+      executes the tripped Python handler on the main thread at the next
+      bytecode whatever the main thread's mask says. The arm consuming
+      the trip without raising is what covers that delivery; a stop
+      already being honoured by this exit needs no second raise.
+    - The main thread then also blocks the stop signals, holding a
+      main-thread delivery pending until the tail has run; it then
+      delivers at the restored disposition to a ``serve`` already leaving.
+
+    No-op mask half where the platform has no ``pthread_sigmask``
     (Windows): there a second Ctrl+C during cleanup simply re-enters the
-    same unwind, which the ``finally`` below still bounds.
+    same unwind, which the ``finally`` below still bounds, and the flag
+    above covers the SIGTERM/SIGBREAK arm itself.
     """
+    _STOP_DEFERRED.set()
     pthread_sigmask = getattr(signal, "pthread_sigmask", None)
     if pthread_sigmask is None:
         return
@@ -1654,10 +1678,10 @@ def _defer_signals() -> None:
 def _resume_signals() -> None:
     """Undo :func:`_defer_signals`; see its docstring for the pending case."""
     pthread_sigmask = getattr(signal, "pthread_sigmask", None)
-    if pthread_sigmask is None:
-        return
-    blocked = [*_stop_signals(), signal.SIGINT]
-    pthread_sigmask(signal.SIG_UNBLOCK, blocked)
+    if pthread_sigmask is not None:
+        blocked = [*_stop_signals(), signal.SIGINT]
+        pthread_sigmask(signal.SIG_UNBLOCK, blocked)
+    _STOP_DEFERRED.clear()
 
 
 def _stop_on_sigterm() -> Callable[[], None]:
@@ -1702,7 +1726,12 @@ def _stop_on_sigterm() -> Callable[[], None]:
     if not signums:
         return lambda: None
 
-    def raise_interrupt(signum: int, frame: object) -> NoReturn:
+    def raise_interrupt(signum: int, frame: object) -> None:
+        # While serve's cleanup tail runs the stop is already being
+        # honoured by this exit: consume the trip without raising (see
+        # _defer_signals for the cross-thread delivery this covers).
+        if _STOP_DEFERRED.is_set():
+            return
         raise KeyboardInterrupt
 
     # One handler and one mutable cell PER SIGNUM. A cell shared across
@@ -1720,7 +1749,9 @@ def _stop_on_sigterm() -> Callable[[], None]:
     for signum in signums:
         cell: list[Any] = [signal.getsignal(signum)]
 
-        def arm(signum: int, frame: object) -> NoReturn:
+        def arm(signum: int, frame: object) -> None:
+            if _STOP_DEFERRED.is_set():
+                return
             raise KeyboardInterrupt
 
         arm_handler: Any = arm
@@ -2158,7 +2189,12 @@ def serve(
         # of dumping a traceback.  The deferred opener is cancelled by the
         # finally below, like every other way out of this block: a Ctrl+C
         # inside the 0.5s scheduling window is a failed start and must not pop
-        # a tab at a dead port.
+        # a tab at a dead port. Deferring here, not only in the finally,
+        # covers the log line below: a second stop delivered to an
+        # unblocked sibling thread trips the arm on this thread mid-line
+        # (see _defer_signals), and that raise would escape the except arm
+        # and skip the rest of the cleanup tail.
+        _defer_signals()
         _log.debug("serve stopped on Ctrl+C")
     except OSError as e:
         # EADDRINUSE is the most common failure for a dashboard tool — a
@@ -2200,7 +2236,6 @@ def serve(
         # signal is delivered only once serve has returned to its caller.
         _defer_signals()
         try:
-            restore_stop_handler()
             # The watcher this run started is this run's to stop: left running, it
             # outlives serve() in the process that called it and keeps polling.
             _stop_db_watcher()
@@ -2216,6 +2251,17 @@ def serve(
                 # timed out and fell through would re-open exactly the leak this
                 # closes while reading as if it were closed.
                 warmup.join()
+            # Restore last, after the joins above. The arm
+            # stays installed (deferred, see _defer_signals) while the tail
+            # runs, so a stop tripped by delivery to a sibling thread is
+            # consumed by the arm's stand-down at a bytecode boundary here,
+            # before the restore's signal.signal install below. Restoring
+            # first opened the install to that same delivery: CPython marks
+            # the handler slot empty for the duration of the install, and a
+            # delivery landing in that window is reported as an ignored
+            # OSError from inside the signal machinery. Joining first also
+            # drains the GIL competitors that widened that window.
+            restore_stop_handler()
         finally:
             _resume_signals()
 
