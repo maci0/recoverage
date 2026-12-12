@@ -1482,6 +1482,7 @@ def test_snapshot_override_stale_publisher_cannot_overwrite_fresh_entry(
 
     _reset_snapshot_caches()
     monkeypatch.setenv("HOME", "/home/a")
+    monkeypatch.setenv("USERPROFILE", "/home/a")
     monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
     real_expand = _Path.expanduser
     entered = _threading.Event()
@@ -1508,6 +1509,7 @@ def test_snapshot_override_stale_publisher_cannot_overwrite_fresh_entry(
         thread.start()
         assert entered.wait(timeout=10), "stale publisher never reached expanduser"
         monkeypatch.setenv("HOME", "/home/b")
+        monkeypatch.setenv("USERPROFILE", "/home/b")
         fresh = _config.snapshot_override()
         assert fresh == _Path("/home/b/snapdir")
         release.set()
@@ -1544,6 +1546,7 @@ def test_snapshot_override_newer_miss_publishes_over_earlier_miss(
 
     _reset_snapshot_caches()
     monkeypatch.setenv("HOME", "/home/a")
+    monkeypatch.setenv("USERPROFILE", "/home/a")
     monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
     real_expand = _Path.expanduser
     entered = {"first-publisher": _threading.Event(), "second-publisher": _threading.Event()}
@@ -1572,6 +1575,7 @@ def test_snapshot_override_newer_miss_publishes_over_earlier_miss(
         first.start()
         assert entered["first-publisher"].wait(timeout=10)
         monkeypatch.setenv("HOME", "/home/b")
+        monkeypatch.setenv("USERPROFILE", "/home/b")
         second.start()
         assert entered["second-publisher"].wait(timeout=10)
         release["first-publisher"].set()
@@ -1612,6 +1616,7 @@ def test_coverage_source_newer_miss_publishes_over_earlier_miss(
 
     _reset_snapshot_caches()
     monkeypatch.setenv("HOME", "/home/a")
+    monkeypatch.setenv("USERPROFILE", "/home/a")
     monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
     real_expand = _Path.expanduser
     entered = {"first-publisher": _threading.Event(), "second-publisher": _threading.Event()}
@@ -1640,6 +1645,7 @@ def test_coverage_source_newer_miss_publishes_over_earlier_miss(
         first.start()
         assert entered["first-publisher"].wait(timeout=10)
         monkeypatch.setenv("HOME", "/home/b")
+        monkeypatch.setenv("USERPROFILE", "/home/b")
         second.start()
         assert entered["second-publisher"].wait(timeout=10)
         release["first-publisher"].set()
@@ -1656,10 +1662,10 @@ def test_coverage_source_newer_miss_publishes_over_earlier_miss(
                 thread.join(timeout=10)
     assert not errors, f"publisher failed: {errors!r}"
     assert results == {
-        "first-publisher": _Path("/home/a/snapdir"),
-        "second-publisher": _Path("/home/b/snapdir"),
+        "first-publisher": _Path("/home/a/snapdir").resolve(),
+        "second-publisher": _Path("/home/b/snapdir").resolve(),
     }
-    assert _paths.coverage_source() == _Path("/home/b/snapdir")
+    assert _paths.coverage_source() == _Path("/home/b/snapdir").resolve()
     _reset_snapshot_caches()
 
 
@@ -1693,6 +1699,7 @@ def test_paths_stale_publisher_cannot_refile_after_fresh_entry_evicted(
         _paths_mod._CACHED_ROOT = None
         _paths_mod._CACHE_GENERATION += 1
     monkeypatch.setenv("HOME", "/home/a")
+    monkeypatch.setenv("USERPROFILE", "/home/a")
     monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "~/snapdir")
     real_expand = _Path.expanduser
     real_snapshot_override = _config.snapshot_override
@@ -1720,8 +1727,9 @@ def test_paths_stale_publisher_cannot_refile_after_fresh_entry_evicted(
         thread.start()
         assert entered.wait(timeout=10), "stale publisher never reached expanduser"
         monkeypatch.setenv("HOME", "/home/b")
+        monkeypatch.setenv("USERPROFILE", "/home/b")
         fresh = _paths_mod.coverage_source()
-        assert fresh == _Path("/home/b/snapdir"), fresh
+        assert fresh == _Path("/home/b/snapdir").resolve(), fresh
         # A different spelling misses the hit arm, so this caller reaches
         # the evict arm and clears the fresh entry it read.
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "/home/b/snapdir")
