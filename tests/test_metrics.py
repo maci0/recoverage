@@ -1183,6 +1183,11 @@ class TestProcessGrowthIsBounded:
         # is the index's own: a claim exists only for a key the index
         # will hold, of which there are _SNAPSHOT_INDEX_MAX.
         "recoverage.server._SNAPSHOT_INDEX_BUILDING": ("_SNAPSHOT_INDEX_MAX", "count"),
+        # Per-section painted bucket counts and carried-name counts, keyed on
+        # the section's identity: pure folds of one frozen section, evicted
+        # oldest-first past the cap like the snapshot indices beside them.
+        "recoverage.server._PAINTED_BUCKET_CACHE": ("_PAINTED_BUCKET_MAX", "count"),
+        "recoverage.server._SECTION_FN_COUNT_CACHE": ("_SECTION_FN_COUNT_MAX", "count"),
         "recoverage.server._OPENED_FILE_ETAGS": ("_OPENED_FILE_ETAG_MAX", "count"),
         # Filesystem spelling probes keyed on (directory, supplied name);
         # the oldest entry is evicted past the cap under its own lock, and

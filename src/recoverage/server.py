@@ -2175,27 +2175,97 @@ def painted_state(cell: Cell, library: frozenset[str]) -> str:
     )
 
 
+# ── Per-section cell-walk memos ────────────────────────────────────
+#
+# Two pure functions of one frozen ``Section`` walk every cell to answer:
+# the painted bucket counts (the LIBRARY arm of :func:`_painted_bucket_row`)
+# and the carried function-name count behind ``totalFunctions``.  Both were
+# re-walked on every cold ``/data`` / ``/stats`` / Potato stats build — the
+# same 40k-cell walk several times per rebuild, for numbers that cannot
+# change while the section object lives, since rebrew's ``Section`` is
+# frozen.  Memoized here, keyed by the section's identity and holding the
+# section itself in each entry — the pinning that makes ``id()`` a sound
+# key, as in :data:`_SNAPSHOT_INDEX`.  Bounded like the other per-snapshot
+# memos (``_evict_oldest``): a section set is a handful per snapshot, so
+# the caps hold two snapshots' worth with room to spare and drop the rest
+# oldest-first rather than growing for the life of the process.
+_PAINTED_BUCKET_LOCK = threading.Lock()
+_PAINTED_BUCKET_CACHE: dict[tuple[int, frozenset[str]], tuple[Any, dict[str, Any]]] = {}
+_PAINTED_BUCKET_MAX = 64
+_SECTION_FN_COUNT_LOCK = threading.Lock()
+_SECTION_FN_COUNT_CACHE: dict[int, tuple[Any, int]] = {}
+_SECTION_FN_COUNT_MAX = 64
+
+
+def _section_function_name_count(section: Any) -> int:
+    """``len(cell.functions)`` summed over the section's non-``none`` cells.
+
+    The ``totalFunctions`` walk of :func:`_section_summary`, memoized per
+    section identity (see the memo note above).  The ``cell.functions``
+    truthiness guard before ``len()`` is the same sum without the call per
+    nameless cell (~20% of this walk measured on 40k cells).
+    """
+    key = id(section)
+    with _SECTION_FN_COUNT_LOCK:
+        hit = _SECTION_FN_COUNT_CACHE.get(key)
+        if hit is not None and hit[0] is section:
+            _touch(_SECTION_FN_COUNT_CACHE, key)
+            return hit[1]
+    total = sum(
+        len(cell.functions) for cell in section.cells if cell.state != "none" and cell.functions
+    )
+    with _SECTION_FN_COUNT_LOCK:
+        filed = _SECTION_FN_COUNT_CACHE.get(key)
+        if filed is not None and filed[0] is section:
+            return filed[1]
+        _evict_oldest(_SECTION_FN_COUNT_CACHE, _SECTION_FN_COUNT_MAX)
+        _SECTION_FN_COUNT_CACHE[key] = (section, total)
+    return total
+
+
 def _painted_bucket_row(section: Any, library: frozenset[str]) -> dict[str, Any]:
     """:func:`_bucket_row` as the dashboard paints it: LIBRARY cells under ``library``.
 
     A cell naming a LIBRARY row moves from its verdict's bucket (rebrew's
     ``BUCKET_OF_STATE`` fold) to ``library``, so a pill's count is the cells the
     map paints under it. The ops replies keep :func:`_bucket_row`.
+
+    The library arm walks every cell once per (section, library set): on a
+    40k-cell ``.text`` that walk is ~1 ms, paid by every cold ``/data`` build,
+    every ``/stats`` build and every Potato stats build, all for a pure
+    function of one frozen snapshot.  Memoized per section identity like the
+    snapshot indices beside it below; the section object is pinned by the
+    entry, so its ``id()`` cannot be reused while the entry lives (the
+    soundness argument :func:`_snapshot_index` already relies on).
     """
+    if not library:
+        counts = _bucket_row(section)
+        counts["library"] = 0
+        return counts
+    key = (id(section), library)
+    with _PAINTED_BUCKET_LOCK:
+        hit = _PAINTED_BUCKET_CACHE.get(key)
+        if hit is not None and hit[0] is section:
+            _touch(_PAINTED_BUCKET_CACHE, key)
+            return dict(hit[1])
     counts = _bucket_row(section)
     counts["library"] = 0
-    if library:
-        # `cell.functions` first: most cells name no function, and
-        # `isdisjoint(())` answers False at the cost of the call — the
-        # truthiness test is the same answer for free.  The fold's `.get`
-        # is bound once for the walk, as in `_name_index`'s build.
-        bucket_of = BUCKET_OF_STATE.get
-        for cell in section.cells:
-            if cell.state == "library" or (
-                cell.functions and not library.isdisjoint(cell.functions)
-            ):
-                counts[bucket_of(cell.state, "other")] -= 1
-                counts["library"] += 1
+    # `cell.functions` first: most cells name no function, and
+    # `isdisjoint(())` answers False at the cost of the call — the
+    # truthiness test is the same answer for free.  The fold's `.get`
+    # is bound once for the walk, as in `_name_index`'s build.
+    bucket_of = BUCKET_OF_STATE.get
+    for cell in section.cells:
+        if cell.state == "library" or (cell.functions and not library.isdisjoint(cell.functions)):
+            counts[bucket_of(cell.state, "other")] -= 1
+            counts["library"] += 1
+    with _PAINTED_BUCKET_LOCK:
+        # A concurrent build may have filed first; keep its entry.
+        filed = _PAINTED_BUCKET_CACHE.get(key)
+        if filed is not None and filed[0] is section:
+            return dict(filed[1])
+        _evict_oldest(_PAINTED_BUCKET_CACHE, _PAINTED_BUCKET_MAX)
+        _PAINTED_BUCKET_CACHE[key] = (section, dict(counts))
     return counts
 
 
@@ -2228,12 +2298,7 @@ def _section_summary(section: Any) -> dict[str, Any]:
     }
     other_bytes = max(0, sum(bytes_of_state.get(state, 0) for state in _OTHER_BUCKET_STATES))
     counts = {bucket: counts_of[bucket] for bucket in _SUMMARY_COUNTED_BUCKETS}
-    # `cell.functions` guard: a nameless cell contributes `len(()) == 0`,
-    # so testing the tuple before `len()` on it is the same sum without
-    # the call per cell (~20% of this walk measured on 40k cells).
-    total_functions = sum(
-        len(cell.functions) for cell in section.cells if cell.state != "none" and cell.functions
-    )
+    total_functions = _section_function_name_count(section)
     # Byte sums past ``json``'s spellable digit bound serve as ``None``
     # (see ``_section_stats``); the counts are ``len``-bounded and pass
     # ``_plain`` unchanged.  Potato reads the byte fields through guards

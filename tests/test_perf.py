@@ -5,6 +5,8 @@ from __future__ import annotations
 import contextlib
 import json
 import threading
+from collections.abc import Iterator
+from typing import ClassVar
 
 import pytest
 from conftest import decode_body, wsgi_get
@@ -1879,4 +1881,120 @@ def test_potato_page_scans_the_coverage_directory_once_for_its_token(
     assert len(calls) <= cold_calls, (
         f"warm page scanned {len(calls)}x vs cold {cold_calls}x: "
         "the token/footer scan is being paid twice per page"
+    )
+
+
+def test_painted_bucket_row_memo_skips_the_library_walk():
+    """A repeat painted-bucket build must not re-walk the section's cells.
+
+    ``_painted_bucket_row``'s LIBRARY arm walks every cell of a 40k-cell
+    section (~1 ms), and ``/data``, ``/stats`` and Potato each built it per
+    cold render for a pure function of the frozen snapshot.  The probe
+    counts cell iterations, not calls, so a build that kept the memo and
+    re-walked stays visible.  A fake section is the honest fixture here:
+    the walk is over ``cell.state`` / ``cell.functions`` only, and a real
+    ``Section``'s frozen cells cannot count their own iterations.
+    """
+
+    class _Cell:
+        __slots__ = ("functions", "state")
+
+        def __init__(self, state: str, functions: tuple[str, ...]) -> None:
+            self.state = state
+            self.functions = functions
+
+    class _CountingCells:
+        def __init__(self, cells: tuple[_Cell, ...]) -> None:
+            self._cells = cells
+            self.iterations = 0
+
+        def __iter__(self) -> Iterator[_Cell]:
+            self.iterations += 1
+            return iter(self._cells)
+
+    class _Section:
+        bucket_counts: ClassVar[dict[str, int]] = {
+            "total_cells": 40000,
+            "exact": 1000,
+            "none": 39000,
+            "other": 0,
+            "reloc": 0,
+            "near_match": 0,
+            "stub": 0,
+            "padding": 0,
+            "proven": 0,
+            "data": 0,
+            "thunk": 0,
+            "label": 0,
+        }
+
+        def __init__(self) -> None:
+            self.cells = _CountingCells(
+                tuple(
+                    _Cell("exact", ("_lib_fn",)) if i < 400 else _Cell("none", ())
+                    for i in range(40000)
+                )
+            )
+
+    section = _Section()
+    library = frozenset({"_lib_fn"})
+    first = _server._painted_bucket_row(section, library)  # type: ignore[arg-type]
+    assert section.cells.iterations == 1, "the probe never saw the cold walk"
+    assert first["library"] == 400 and first["exact"] == 600, first
+    second = _server._painted_bucket_row(section, library)  # type: ignore[arg-type]
+    assert second == first
+    assert section.cells.iterations == 1, (
+        f"painted-bucket memo miss: cells re-walked {section.cells.iterations}x"
+    )
+    # Copy-out: mutating a served dict must not poison the filed one.
+    second["exact"] = 99999
+    third = _server._painted_bucket_row(section, library)  # type: ignore[arg-type]
+    assert third["exact"] == 600, third
+    assert section.cells.iterations == 1
+
+
+def test_section_function_name_count_memo_skips_the_cell_walk():
+    """A repeat ``_section_summary`` must not re-walk for ``totalFunctions``.
+
+    The carried-name sum is the one cell walk ``_section_summary`` kept after
+    its byte and count figures moved onto rebrew's derived folds; Potato
+    builds one summary per non-``.text`` section per cold section-data
+    build.  Counted at the walk itself through a probe section whose cells
+    count their iterations, with the counting helper's own first call as
+    the control that the probe can see a walk.
+    """
+
+    class _Cell:
+        __slots__ = ("functions", "state")
+
+        def __init__(self, state: str, functions: tuple[str, ...]) -> None:
+            self.state = state
+            self.functions = functions
+
+    class _CountingCells:
+        def __init__(self, cells: tuple[_Cell, ...]) -> None:
+            self._cells = cells
+            self.iterations = 0
+
+        def __iter__(self) -> Iterator[_Cell]:
+            self.iterations += 1
+            return iter(self._cells)
+
+    class _Section:
+        def __init__(self) -> None:
+            self.cells = _CountingCells(
+                (
+                    _Cell("exact", ("_a", "_b")),
+                    _Cell("none", ("_ignored",)),
+                    _Cell("exact", ()),
+                    _Cell("reloc", ("_c",)),
+                )
+            )
+
+    section = _Section()
+    assert _server._section_function_name_count(section) == 3  # type: ignore[arg-type]
+    assert section.cells.iterations == 1, "the probe never saw the cold walk"
+    assert _server._section_function_name_count(section) == 3  # type: ignore[arg-type]
+    assert section.cells.iterations == 1, (
+        f"function-name memo miss: cells re-walked {section.cells.iterations}x"
     )
