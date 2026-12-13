@@ -8,6 +8,7 @@ per-test ``$XDG_CACHE_HOME`` the conftest installs.
 
 from __future__ import annotations
 
+import contextlib
 import gc
 import json
 import logging
@@ -573,6 +574,75 @@ def test_a_cache_write_temp_name_is_the_slot_stem_and_skips_a_leftover(
     documents._write_cached(doc, "cd" * 32, {"a": 2})
     assert json.loads(slot.read_text(encoding="utf-8"))["doc"] == {"a": 2}
     assert leftover.read_bytes() == b"killed write"
+
+
+def test_a_failed_fdopen_closes_the_raw_descriptor(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cache write whose ``os.fdopen`` fails must not strand the descriptor.
+
+    ``os.open`` succeeds and ``os.fdopen`` raises: the raw fd would stay
+    open for the life of the server, one per failed write on the
+    long-lived snapshot path, while the temp name is unlinked by the
+    ``finally`` arm as if the write had merely failed.  Both the
+    ``OSError`` arm (swallowed by the outer warn-once) and a non-``OSError``
+    arm (escaping, as any ``BaseException`` from ``fdopen`` would) close
+    it — the same guard ``backup._atomic_write`` holds beside its own
+    ``fdopen``.  Descriptor survival is read off ``/proc/self/fd`` where
+    the platform offers it; elsewhere the close is observed through a
+    spy on ``os.close``.
+    """
+    monkeypatch.setattr(documents, "_STATE", None)
+    root = documents.cache_dir()
+    assert root is not None
+    root.mkdir(parents=True, exist_ok=True)
+    doc = tmp_path / "coverage-GAME.toml"
+    real_open = os.open
+    real_fdopen = os.fdopen
+    real_close = os.close
+    opened: list[int] = []
+    closed: list[int] = []
+
+    def recording_open(path: Any, flags: int, mode: int = 0o777, **kwargs: Any) -> int:
+        fd = real_open(path, flags, mode, **kwargs)
+        opened.append(fd)
+        return fd
+
+    def recording_close(fd: int) -> None:
+        closed.append(fd)
+        real_close(fd)
+
+    def failing_fdopen(fd: int, mode: str = "rb", *args: Any, **kwargs: Any) -> Any:
+        raise OSError("injected fdopen failure")
+
+    def failing_fdopen_value(fd: int, mode: str = "rb", *args: Any, **kwargs: Any) -> Any:
+        raise ValueError("injected fdopen failure")
+
+    def fd_count() -> int | None:
+        try:
+            return len(list(Path("/proc/self/fd").iterdir()))
+        except FileNotFoundError, NotADirectoryError, PermissionError:
+            return None
+
+    monkeypatch.setattr(documents.os, "open", recording_open)
+    monkeypatch.setattr(documents.os, "close", recording_close)
+    before = fd_count()
+    for failing in (failing_fdopen, failing_fdopen_value):
+        monkeypatch.setattr(documents.os, "fdopen", failing)
+        with contextlib.suppress(ValueError):
+            # The non-OSError arm escapes; the descriptor must still close.
+            documents._write_cached(doc, "ab" * 32, {"a": 1})
+    monkeypatch.setattr(documents.os, "fdopen", real_fdopen)
+    monkeypatch.setattr(documents.os, "open", real_open)
+    monkeypatch.setattr(documents.os, "close", real_close)
+    assert opened, "the cache write never opened its temp file"
+    assert all(fd in closed for fd in opened), (
+        f"fds {opened} opened but only {closed} closed: a failed fdopen strands one "
+        "descriptor per failed cache write for the life of the process"
+    )
+    if before is not None:
+        assert fd_count() == before
+    assert list(root.glob("*.tmp")) == [], "the failed writes left their temp files behind"
 
 
 def test_the_cache_keeps_the_most_recently_used_slots(

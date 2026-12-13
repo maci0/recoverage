@@ -1043,7 +1043,17 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
             except FileExistsError:
                 continue
             tmp_path = candidate
-            fh = os.fdopen(fd, "wb")
+            try:
+                fh = os.fdopen(fd, "wb")
+            except BaseException:
+                # ``os.fdopen`` failing leaves the raw descriptor open: the
+                # outer arm catches only ``OSError`` (and the ``finally``
+                # unlinks the temp name), so an unclosed fd here strands one
+                # descriptor per failed cache write in the long-lived
+                # server — the same guard ``backup._atomic_write`` holds.
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+                raise
             break
         if fh is None or tmp_path is None:
             raise FileExistsError(str(root))
