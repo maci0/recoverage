@@ -1494,6 +1494,31 @@ class TestCheckCommand:
         assert coverage_pct(50, None) == 0.0  # type: ignore[arg-type]
         assert coverage_pct(50, 100) == 50.0
 
+    def test_export_format_is_one_vocabulary(self) -> None:
+        """The CLI option and the render/ops path spell the format set once.
+
+        ``cli.ExportFormat`` (the ``--format`` option) and
+        ``reporting.EXPORT_FORMATS`` / ``render_export`` /
+        ``CONTENT_TYPES`` (the ops export gate) once held the same three
+        words as two independent literals: a format added to one surface
+        was accepted there and refused, or served with no media type,
+        on the other, with no test joining them.  The class is defined
+        once in ``reporting`` and re-exported from ``cli`` (the public
+        surface baseline names it there), ``EXPORT_FORMATS`` derives
+        from it, and ``CONTENT_TYPES`` keys exactly its members.
+        """
+        from recoverage import cli, reporting
+        from recoverage.reporting import CONTENT_TYPES, EXPORT_FORMATS, ExportFormat
+
+        assert cli.ExportFormat is ExportFormat
+        assert tuple(ExportFormat) == EXPORT_FORMATS
+        assert {member.value for member in ExportFormat} == {"json", "csv", "md"}
+        assert set(CONTENT_TYPES) == {member.value for member in ExportFormat}
+        stats = [{"target": "T", "sections": {".text": {"coverage_pct": 50.0}}}]
+        for fmt in EXPORT_FORMATS:
+            assert reporting.render_export(fmt, stats)
+            assert reporting.render_export(fmt.value, stats)
+
     def test_the_json_export_refuses_a_non_finite_figure(self) -> None:
         """``export --format json`` never writes the ``Infinity`` token.
 

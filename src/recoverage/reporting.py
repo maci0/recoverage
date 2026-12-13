@@ -59,9 +59,29 @@ SECTION_COLUMNS: tuple[str, ...] = (
 #: The CSV header: the per-target key, then the columns above.
 CSV_HEADER: tuple[str, ...] = ("target", "section", *SECTION_COLUMNS)
 
-#: The formats ``recoverage export`` and the export op accept, and the media
-#: type each body is written as.
-EXPORT_FORMATS: tuple[str, ...] = ("json", "csv", "md")
+
+class ExportFormat(enum.StrEnum):
+    """The ``--format`` values ``recoverage export`` accepts.
+
+    ONE definition for the CLI's option and the ops/export render path
+    (``render_export``, ``CONTENT_TYPES``, the format gate in ``ops``):
+    a second spelling of the same three words in ``cli`` drifted from
+    this tuple by memory alone, so a format added to one surface was
+    accepted there and refused — or rendered with no media type — on
+    the other.  ``StrEnum`` keeps the served/wire spelling unchanged.
+    """
+
+    json = "json"
+    csv = "csv"
+    md = "md"
+
+
+#: The formats ``recoverage export`` and the export op accept, in order.
+#: Derived from :class:`ExportFormat` so the two cannot disagree; the
+#: members themselves are the format words (a ``StrEnum`` member is its
+#: string), so callers may pass either spelling.
+EXPORT_FORMATS: tuple[ExportFormat, ...] = tuple(ExportFormat)
+
 #: A ``MappingProxyType`` over a private copy: the ops worker reads a
 #: format's media type per export on its own thread, and a bare dict in a
 #: public name is shared mutable state any importer could rewrite.

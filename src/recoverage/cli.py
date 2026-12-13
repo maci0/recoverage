@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import enum
 import io
 import json
 import logging
@@ -36,6 +35,7 @@ from recoverage.config import parse_ascii_int
 from recoverage.documents import COVERAGE_GLOB, snapshot_set
 from recoverage.reporting import (
     CSV_HEADER,
+    ExportFormat,
     Verdict,
     VerdictStatus,
     csv_row,
@@ -483,12 +483,13 @@ def _app_callback(
 # ── Helpers ────────────────────────────────────────────────────────
 
 
-class ExportFormat(enum.StrEnum):
-    """The ``--format`` values ``recoverage export`` accepts."""
-
-    json = "json"
-    csv = "csv"
-    md = "md"
+#: ``ExportFormat`` is re-exported under this module's name, defined in
+#: ``reporting`` (the one definition, beside the renderers and media
+#: types that switch on it), so the CLI option here and the ops gate
+#: cannot accept different format sets.  The assignment keeps this
+#: module's public surface (``tests/public_surface.txt`` names
+#: ``recoverage.cli.ExportFormat``) while ``reporting`` owns the class.
+ExportFormat = ExportFormat  # noqa: PLW0127  # re-export (see note above)
 
 
 # Verdict colors for `check` output — one emit site colors every verdict.
