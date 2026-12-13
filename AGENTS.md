@@ -49,9 +49,14 @@ recoverage/
 │                           #   stylesheet it names (web/app/index.css)
 ├── .yamllint.yaml          # yamllint config for .github/ (document-start, 100 cols)
 ├── oxlint.config.ts        # JS/TS lint config (see the tooling notes below)
+├── biome.json              # Biome config for the HTML/CSS gate (tools/lint_html.py reads it)
+├── brand-source.json       # upstream commit + sha256 for each verbatim relumea-brand copy
+│                           #   under web/app/system/ (held by tests/test_supply_chain.py)
 ├── .github/
 │   ├── actions/sibling-rebrew/action.yml  # composite step: caches the sibling checkout, runs
-│                           #   tools/ci_clone_rebrew.sh
+│   │                        #   tools/ci_clone_rebrew.sh
+│   ├── actions/uv-sync/action.yml  # composite step: every CI sync runs uv_sync.sh beside it
+│   │                        #   (retries; `make setup`/`test-browser` share the script)
 │   └── workflows/ci.yml     # lint, web-lint, test matrix, build, smoke, sbom
 ├── docs/                   # Screenshots & design doc
 │   ├── DESIGN.md           # Architecture and design decisions
@@ -72,7 +77,9 @@ recoverage/
 │                           # flatten_rikalabs_strict.py, normalize_sdist.py,
 │                           # check_wheel_assets.py, vendor_manifest.py,
 │                           # bundled_js_inventory.py, license_inventory.py,
-│                           # summarize_pytest_junit.py (JUnit summary for make test/CI)
+│                           # summarize_pytest_junit.py (JUnit summary for make test/CI),
+│                           # _publish_lock.py (shared publish lock for gen_full_fold.py
+│                           #   and flatten_rikalabs_strict.py)
 ├── tests/
 │   ├── conftest.py           # Shared fixtures (WSGI request helpers, session document build)
 │   ├── coverage_fixture.py   # Builders for synthetic coverage documents, and the shared
@@ -272,6 +279,9 @@ uv run recoverage --install-completion  # shell completion for the CLI
 uv run recoverage stats             # print coverage stats
 uv run recoverage export --format csv  # export coverage data
 uv run recoverage check --min-coverage 60  # CI gate
+uv run recoverage schema                  # clispec 0.3 document, no project
+uv run recoverage ops call <op>           # backend op worker (JSON on stdin, reply on stdout)
+uv run recoverage ops serve               # ops worker over HTTP (token-gated)
 
 # Browser tests
 uv sync --locked --extra dev --extra playwright && uv run playwright install chromium
@@ -641,7 +651,7 @@ Required (`[project].dependencies`; `uv.lock` pins the resolved set):
 - Rebrew (public GitHub release archive URL and SHA-256 pinned in `pyproject.toml`): shared
   live accounting, format-3 function metadata, source provenance and portable exports
 - `rich>=15.0.0,<16` (terminal tables)
-- `typer>=0.27.2,<1` (CLI framework)
+- `typer>=0.29.3,<1` (CLI framework)
 - `zstandard>=0.22,<1` (Zstandard compression)
 
 Optional extras:
