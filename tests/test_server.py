@@ -7971,6 +7971,58 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         assert "toPrecision(" not in source, "the float readings are back on toPrecision"
         assert "reading(" in source
 
+    def test_a_subnormal_reading_keeps_the_locales_own_digits(self) -> None:
+        """The exact escape for magnitudes `Intl` cannot spell (`5e-324`
+        flushes to `0` at any fraction cap) used to hand back the Latin
+        `String` spelling raw: an ar-EG reader had `5e-324` in Latin digits
+        beside a row of Arabic-Indic readings, and a de-DE reader a `.`
+        decimal. The escape re-digits through the caller's formatter, so
+        the digits, decimal separator and exponent marker are the locale's
+        own and the value still round-trips."""
+        rendered = self._render(
+            "out.tiny = Object.fromEntries("
+            "['en-US', 'de-DE', 'ar-EG'].map((loc) =>"
+            " [loc, [5e-324, 9.9e-100, -5e-324].map((n) => reading(n, loc))]));\n"
+        )
+        tiny = rendered["tiny"]
+        assert isinstance(tiny, dict)
+        assert tiny["en-US"] == ["5E-324", "9.9E-100", "-5E-324"], tiny["en-US"]
+        assert tiny["de-DE"] == ["5E-324", "9,9E-100", "-5E-324"], tiny["de-DE"]
+        arabic = tiny["ar-EG"]
+        assert isinstance(arabic, list) and len(arabic) == 3
+        # Arabic-Indic digits and the locale's own exponent marker: no
+        # Latin digit or `e` survives, and the value reads back to the
+        # same magnitude once digits are folded.
+        arabic_digits = "٠١٢٣٤٥٦٧٨٩"
+        for spelling in arabic:
+            assert isinstance(spelling, str)
+            latin = "".join(
+                str(arabic_digits.index(ch)) if ch in arabic_digits else ch for ch in spelling
+            )
+            assert "e" not in spelling and not any("0" <= ch <= "9" for ch in spelling), spelling
+            assert latin.replace("\u0623\u0633", "e").replace("\u066b", ".") in (
+                "5e-324",
+                "9.9e-100",
+                "-5e-324",
+            ), spelling
+
+    def test_the_map_cursor_and_the_tab_title_join_through_the_list_formatter(self) -> None:
+        """Two lists spelled by hand: the map's cursor description joined its
+        four facts with a hard-coded `", "`, and the tab title joined its
+        parts with a hard-coded ` · ` — the English separators in every
+        locale, beside a panel whose every other list already went through
+        `listJoin`. Both now read through the helper, with the document's
+        own name isolated inside the list rather than the joined string."""
+        coverage_map = _web("components/CoverageMap.tsx")
+        describe = coverage_map.split("const describe", 1)[1].split("const declaredColumns", 1)[0]
+        assert "listJoin(" in describe, "the map cursor description no longer uses listJoin"
+        assert 'join(", ")' not in describe, "the map cursor description hardcodes a separator"
+        assert "isolate(String(name))" in describe, "the cursor name lost its isolation"
+        app = _web("App.tsx")
+        title = app.split("document.title", 1)[1].split("}, [", 1)[0]
+        assert "listJoin(parts)" in title, "the tab title no longer uses listJoin"
+        assert 'join(" · ")' not in title, "the tab title hardcodes a separator"
+
     def test_the_search_row_alignment_follows_the_writing_direction(self) -> None:
         """`text-left` is a physical alignment on a row whose name and symbol
         cells are `dir="auto"`, so an Arabic or Hebrew row's text pinned to

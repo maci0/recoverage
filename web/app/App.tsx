@@ -416,7 +416,13 @@ export function App() {
     if (trimmedQuery !== "") {
       parts.push(`"${trimmedQuery}"`);
     }
-    document.title = parts.join(" · ");
+    // Through `listJoin`: the parts are a list in the reader's locale
+    // (`recoverage · GAME · .text · "term"`), and its separators and
+    // conjunction are the locale's, where a hard-coded ` · ` join
+    // spelled the English list punctuation in every locale. The query
+    // part keeps its quotes, so the joined string reads the same in
+    // en-US up to the pre-final conjunction the locale itself adds.
+    document.title = listJoin(parts);
   }, [target, section, trimmedQuery]);
 
   // The tokens resolve through `color-scheme`, which `data-theme` on <html>

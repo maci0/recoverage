@@ -384,8 +384,9 @@ function _cacheGet<K, V>(cache: Map<K, V>, key: K): V | undefined {
  * rendering would have to undo the locale's digits and decimal separator
  * first (a German reader's `0,000…014` reads back as 14), so a nonzero
  * finite measurement whose rendering is the text a stored `0` gives
- * takes the exact `String` spelling instead — Latin digits for that one
- * cell, a real number rather than a zero the bytes do not hold.
+ * takes the exact shortest spelling instead — re-digited through this
+ * formatter (`_exactReading`), a real number rather than a zero the
+ * bytes do not hold.
  * Comparing renderings to renderings keeps every locale's own digits:
  * the text of `0` in Arabic-Indic digits is not the text of `0` in
  * Latin ones, and a numeric comparison between them is `NaN` there.
@@ -398,9 +399,10 @@ function _cacheGet<K, V>(cache: Map<K, V>, key: K): V | undefined {
  * its last digit sits at most 100 places right of the point exactly
  * when the value is at least 1e-83; below that, the cap can round in
  * the last place (9.9e-100 became 1e-99 beside the same hex dump) or
- * flush to the zero above. Those magnitudes take the exact `String`
- * spelling; at and above `1e-83` the decimal rendering is exact at
- * the cap, as every normal-sized reading always was.
+ * flush to the zero above. Those magnitudes take the exact shortest
+ * spelling, re-digited through the same formatter (`_exactReading`);
+ * at and above `1e-83` the decimal rendering is exact at the cap, as
+ * every normal-sized reading always was.
  *
  * The two zero spellings are a pure function of the formatter (fixed
  * options, `format` mutates nothing), so they are kept beside the
@@ -432,23 +434,115 @@ function _readingZeros(format: Intl.NumberFormat): ReadingZeros {
   return zeros;
 }
 
-function _formatReading(format: Intl.NumberFormat, measurement: number): string {
-  // Exact zero-skip for the sub-1e-83 arm below: a nonzero finite magnitude
-  // under 1e-83 always returns `String(measurement)`, so formatting first
-  // paid an `Intl.format` whose result was discarded. The gate copies the
-  // arm's own tests verbatim (finite, nonzero, below the bound); `0` and
-  // non-finite values still take the formatter, so `-0` keeps its sign and
-  // `NaN`/`Infinity` keep the locale's glyph.
-  if (Number.isFinite(measurement) && measurement !== 0 && Math.abs(measurement) < 1e-83) {
-    return String(measurement);
+/** `_formatReading`'s exact escape: `String(measurement)` is the shortest
+ * round-trip spelling (Latin digits, `.`/`e`/`-`), and `Intl` cannot
+ * spell those magnitudes exactly. Re-digit it through `format`'s own
+ * numbering system so an Arabic-Indic reader keeps Arabic-Indic digits
+ * and a German reader keeps `,` — the escape used to hand back the Latin
+ * spelling raw, breaking the very consistency this helper exists for.
+ * The digit map is read off the formatter's `formatToParts` for `0`
+ * and `123456789` (the formatter is ungrouped; position is the digit);
+ * the sign and decimal separator are the formatter's own glyphs
+ * from its `formatToParts` parts. A formatter whose sample is not ten
+ * single-code-unit digits (a multi-code-unit digit system) keeps the
+ * Latin spelling rather than mapping wrong. The exponent marker is the
+ * one glyph with no decimal-format source: it borrows a scientific
+ * formatter's `exponentSeparator` part for the same resolved locale,
+ * falling back to Latin `e` only when the platform has none. */
+const _EXACT_DIGITS = new Map<Intl.NumberFormat, ReadonlyMap<string, string>>();
+const _EXACT_SCIENTIFIC = new Map<Intl.NumberFormat, Intl.NumberFormat>();
+
+function _exactReading(format: Intl.NumberFormat, measurement: number): string {
+  const spelling = String(measurement);
+  let digits = _EXACT_DIGITS.get(format);
+  if (digits === undefined) {
+    // `0123456789` in order: the ungrouped integer part carries all ten
+    // digits, and position `d` in it is the glyph for digit `d`.
+    const sample = format
+      .formatToParts(123_456_789)
+      .filter((part) => part.type === "integer")
+      .map((part) => part.value)
+      .join("");
+    const zero = format
+      .formatToParts(0)
+      .filter((part) => part.type === "integer")
+      .map((part) => part.value)
+      .join("");
+    const full = zero + sample;
+    if (full.length === 10) {
+      const map = new Map<string, string>();
+      for (let digit = 0; digit < 10; digit += 1) {
+        map.set(String(digit), full[digit] ?? String(digit));
+      }
+      _EXACT_DIGITS.set(format, map);
+      digits = map;
+    }
   }
+  if (digits === undefined) {
+    return spelling;
+  }
+  const glyph = (type: Intl.NumberFormatPartTypes, magnitude: number): string =>
+    format.formatToParts(magnitude).find((candidate) => candidate.type === type)?.value ?? "";
+  const minus = spelling.startsWith("-") ? glyph("minusSign", -1) || "-" : "";
+  let scientific = _EXACT_SCIENTIFIC.get(format);
+  if (scientific === undefined) {
+    // The resolved locale of a live formatter is valid by construction,
+    // so the scientific sibling cannot fail to build; a platform with no
+    // scientific notation would have refused `READING_FORMAT`'s own
+    // options first. No catch: a failure here is a broken `Intl`, and a
+    // silent Latin `e` would hide it.
+    scientific = new Intl.NumberFormat(format.resolvedOptions().locale, { notation: "scientific" });
+    _EXACT_SCIENTIFIC.set(format, scientific);
+  }
+  const exponential =
+    scientific.formatToParts(1).find((candidate) => candidate.type === "exponentSeparator")?.value ?? "e";
+  const eIndex = spelling.indexOf("e");
+  const mantissa = eIndex === -1 ? spelling : spelling.slice(0, eIndex);
+  const exponentText = eIndex === -1 ? null : spelling.slice(eIndex + 1);
+  const expNegative = exponentText?.startsWith("-") ?? false;
+  const exponent = exponentText === null ? null : exponentText.replace(/^[+-]/u, "");
+  const body = mantissa.replace(/^-/u, "");
+  const dot = body.indexOf(".");
+  const decimal = dot === -1 ? "" : glyph("decimal", 1.5) || ".";
+  const digit = (char: string): string => digits.get(char) ?? char;
+  const whole = (dot === -1 ? body : body.slice(0, dot))
+    .split("")
+    .map((char) => digit(char))
+    .join("");
+  const fraction =
+    dot === -1
+      ? ""
+      : decimal +
+        body
+          .slice(dot + 1)
+          .split("")
+          .map((char) => digit(char))
+          .join("");
+  const exp =
+    exponent === null
+      ? ""
+      : exponential +
+        (expNegative ? glyph("minusSign", -1) || "-" : "") +
+        exponent
+          .split("")
+          .map((char) => digit(char))
+          .join("");
+  return minus + whole + fraction + exp;
+}
+
+function _formatReading(format: Intl.NumberFormat, measurement: number): string {
+  // `0` and non-finite values still take the formatter, so `-0` keeps its
+  // sign and `NaN`/`Infinity` keep the locale's glyph.
   const rendered = format.format(measurement);
   if (!Number.isFinite(measurement) || measurement === 0) {
     return rendered;
   }
+  if (Math.abs(measurement) < 1e-83) {
+    return _exactReading(format, measurement);
+  }
   const zeros = _readingZeros(format);
   if (rendered === zeros.zero || rendered === zeros.negativeZero) {
-    return String(measurement);
+    return _exactReading(format, measurement);
   }
   return rendered;
 }

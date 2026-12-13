@@ -12,7 +12,7 @@ import {
   type Geometry,
   type Packed,
 } from "@/grid/pack";
-import { count, foldCellName, hex, isolate, isRtl } from "@/lib/format";
+import { count, foldCellName, hex, isolate, isRtl, listJoin } from "@/lib/format";
 import { MARK_CLASS, PALETTE_VARS, STATE_LABEL, dimSummary, isDimmed, type Mark } from "@/states";
 
 /** Rows PageUp/PageDown walk at once: a screenful of the lattice, so crossing
@@ -336,12 +336,20 @@ export function CoverageMap({
       }
       const base = section.va ?? 0;
       const name = pack.fns[index];
-      return [
+      // Through `listJoin`, unisolated, with the name already isolated:
+      // the list formatter owns the separators (and its pre-final
+      // conjunction), so a reader's locale joins these four facts the
+      // way it joins any list. Isolating the joined string instead
+      // would wrap the whole sentence in one isolate pair and leave
+      // the range punctuation to the bidi algorithm; isolating only
+      // the name — the document's own value — keeps the page's words
+      // and the locale's separators outside it, exactly as before.
+      return listJoin([
         `Block ${count(index)}`,
         `${hex(base + (pack.starts[index] ?? 0), 8)} to ${hex(base + (pack.ends[index] ?? 0), 8)}`,
-        STATE_LABEL[pack.states[index] ?? 0],
+        STATE_LABEL[pack.states[index] ?? 0] ?? "",
         name === "" ? "NO_FUNCTION" : isolate(String(name)),
-      ].join(", ");
+      ]);
     },
     [pack, section.va],
   );
