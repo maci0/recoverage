@@ -1409,6 +1409,18 @@ def _wedged_worker_count() -> int:
         return len(_WEDGED_WORKERS)
 
 
+#: The in-flight ``webbrowser.open`` worker most recently spawned.  The slot
+#: is taken under its lock before the thread starts, so two concurrent
+#: callers cannot both claim it, and released by the worker itself — before
+#: it wakes its caller — only when the call actually returns, so a caller
+#: immediately followed by another open finds the slot empty rather than
+#: this worker still alive in its cleanup tail.  The bound on how many
+#: abandoned workers may accumulate is ``_BROWSER_WEDGED_MAX`` above; this
+#: slot names the current worker, it does not refuse the next one.
+_WEBBROWSER_WORKER_LOCK = threading.Lock()
+_WEBBROWSER_WORKER: threading.Thread | None = None
+
+
 def _webbrowser_open(url: str) -> bool:
     """``webbrowser.open`` bounded by :data:`_BROWSER_OPEN_TIMEOUT_SECONDS`.
 
@@ -1428,8 +1440,11 @@ def _webbrowser_open(url: str) -> bool:
     :data:`_WEDGED_WORKERS` and discarded when the call finally returns, and
     past :data:`_BROWSER_WEDGED_MAX` live wedged workers the opener spawns
     nothing more — a retry loop against a permanently wedged driver
-    otherwise strands one thread per attempt for the process's life.
+    otherwise strands one thread per attempt for the process's life.  The
+    current worker is named in :data:`_WEBBROWSER_WORKER` from spawn until
+    the call returns, so that claim is released before the caller wakes.
     """
+    global _WEBBROWSER_WORKER
     if _wedged_worker_count() >= _BROWSER_WEDGED_MAX:
         _log.warning(
             "webbrowser.open(%s) not attempted: %d wedged browser workers are "
@@ -1455,12 +1470,24 @@ def _webbrowser_open(url: str) -> bool:
         except BaseException as exc:  # re-raised on the caller thread below
             failure["exc"] = exc
         finally:
+            # Free the slot BEFORE waking the caller: a caller that returns
+            # on ``done`` and is immediately followed by another open must
+            # find the slot empty, not this thread still alive in its
+            # cleanup tail (which read as a wedged worker and refused the
+            # launch).  The identity check keeps a worker that finishes
+            # after a successor took the slot from clearing its claim.
+            with _WEBBROWSER_WORKER_LOCK:
+                global _WEBBROWSER_WORKER
+                if _WEBBROWSER_WORKER is threading.current_thread():
+                    _WEBBROWSER_WORKER = None
             done.set()
             with _WEDGED_WORKERS_LOCK:
                 _WEDGED_WORKERS.discard(worker)
 
-    worker = threading.Thread(target=_run, daemon=True, name="recoverage-webbrowser-open")
-    worker.start()
+    with _WEBBROWSER_WORKER_LOCK:
+        worker = threading.Thread(target=_run, daemon=True, name="recoverage-webbrowser-open")
+        _WEBBROWSER_WORKER = worker
+        worker.start()
     if not clock.wait_event(done, clock.monotonic() + _BROWSER_OPEN_TIMEOUT_SECONDS):
         with _WEDGED_WORKERS_LOCK:
             _WEDGED_WORKERS.add(worker)

@@ -1250,7 +1250,7 @@ class TestProcessGrowthIsBounded:
         # under `_STATIC_LOCK` before filing the fresh one, so it holds at
         # most one entry per (filename, variant key) -- the route's filenames
         # x the variant spellings above, the same bound as the identity map.
-        "recoverage.ui._STATIC_CACHE": ("SUPPORTED_ENCODINGS", "keys"),
+        "recoverage.ui._STATIC_CACHE": ("_STATIC_CACHE_MAX", "count"),
         # One identity ETag per routed asset filename (the fixed route set:
         # app.js, style.css, print.css, favicon.svg, highlight.js, the two
         # fonts -- seven, named by the route's own filename regex), keyed on
@@ -1258,13 +1258,13 @@ class TestProcessGrowthIsBounded:
         # the filename under `_STATIC_LOCK` before filing the fresh one, so
         # the map holds at most one entry per filename however many rebuilds
         # stamp it -- no bound constant, the route table is the bound.
-        "recoverage.ui._IDENTITY_ETAGS": ("serve_static_asset", "keys"),
+        "recoverage.ui._IDENTITY_ETAGS": ("_IDENTITY_ETAG_MAX", "count"),
         # One warned-failure entry per (routed filename, error type): the
         # route's closed filename set times the error spellings the read
         # arms can raise -- the route table is the bound, as above.  A
         # served asset clears its filename's entries, so the set also
         # shrinks back to empty in healthy operation.
-        "recoverage.ui._UNREADABLE_ASSET_WARNED": ("serve_static_asset", "keys"),
+        "recoverage.ui._UNREADABLE_ASSET_WARNED": ("_UNREADABLE_ASSET_WARNED_MAX", "count"),
         # The decided listener family per bind host, taken once per host at
         # startup and cleared whole at its cap: `serve` asks for the one host
         # it binds twice (the `--port 0` probe and the server class), and the

@@ -1150,6 +1150,20 @@ def _repo_file_etag(
 _STATIC_CACHE: dict[tuple[str, str, tuple[int, int]], _Variant] = {}
 _STATIC_LOCK = threading.Lock()
 
+#: Hard ceilings beside the per-filename prune at each publish.  The prune
+#: keeps one entry per (filename, variant) only on the arm that publishes
+#: next, so a filename replaced and never requested again — or a stat many
+#: rebuilds old, stranded by a peer that always won the race — stays filed
+#: for the life of the process, one stale compressed body per stranded
+#: stat.  Past the ceiling the oldest entry goes first, under the same
+#: lock that files it, so the bound holds however the churn interleaves.
+#: Eight routed filenames times the eight accepted-encoding spellings is
+#: the steady-state count the prune already targets; the ceiling only ever
+#: trims the stranded tail.
+_STATIC_CACHE_MAX = 128
+_IDENTITY_ETAG_MAX = 64
+_UNREADABLE_ASSET_WARNED_MAX = 64
+
 #: ``(filename, stat)`` -> identity ETag for the no-shared-encoding arm.  The
 #: packaged bytes are immutable within a process (they ship with the wheel),
 #: so the tag is rebuilt only when the file's stat moves — the same
@@ -1215,6 +1229,8 @@ def _unreadable_asset(filename: str, exc: OSError) -> HTTPResponse:
     key = (filename, type(exc).__name__)
     with _STATIC_LOCK:
         first = key not in _UNREADABLE_ASSET_WARNED
+        if len(_UNREADABLE_ASSET_WARNED) >= _UNREADABLE_ASSET_WARNED_MAX:
+            _UNREADABLE_ASSET_WARNED.discard(next(iter(_UNREADABLE_ASSET_WARNED)))
         _UNREADABLE_ASSET_WARNED.add(key)
     if first:
         _log.warning(
@@ -1327,6 +1343,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
                 else:
                     for stale in [k for k in _IDENTITY_ETAGS if k[0] == filename]:
                         del _IDENTITY_ETAGS[stale]
+                    _metrics.evict_oldest(_IDENTITY_ETAGS, _IDENTITY_ETAG_MAX)
                     _IDENTITY_ETAGS[key] = etag
         if _if_none_match_matches(_header("If-None-Match", ""), etag):
             return _not_modified(etag, CACHE_SHORT_LIVED)
@@ -1416,6 +1433,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
                         if k[0] == filename and k[1] == variant_key and k != key
                     ]:
                         del _STATIC_CACHE[stale]
+                    _metrics.evict_oldest(_STATIC_CACHE, _STATIC_CACHE_MAX)
                     entry = _STATIC_CACHE[key] = _Variant(
                         body, encoding, _asset_etag(filename, encoding, raw)
                     )
