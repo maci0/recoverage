@@ -8717,8 +8717,8 @@ class TestSpaLayoutAndFeedback:
         # `<div>` cannot see through the name, so it reads the constant
         # the card carries instead.
         if "EMPTY_CARD_CLASS" in empty:
-            start = app.index("const EMPTY_CARD_CLASS")
-            empty = app[start : app.index(";", start)]
+            empty_class = app.split("const EMPTY_CARD_CLASS =", 1)[1].split(";", 1)[0]
+            empty = empty_class + empty
             assert "py-12" not in empty, empty
         assert "border-t-2 border-border-strong" in empty, empty
         broken = app.split("The coverage document could not be read", 1)[0].rsplit("<div", 1)[1]
