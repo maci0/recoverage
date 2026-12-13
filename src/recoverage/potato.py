@@ -4718,6 +4718,16 @@ def _render_potato_inner(
     if active_filters:
         # The SPA reads repeated ?filter= params, not Potato's comma join.
         spa_params.extend(f"filter={fs_url_quote(state)}" for state in sorted(active_filters))
+    # Carry the open block back too: the SPA restores it from ?idx=, so the
+    # round trip lands on the same detail instead of a fresh default panel.
+    # Only the grid view holds a selection, and only a spelling that names a
+    # cell (`parse_ascii_int` refuses signs, separators and non-ASCII digits)
+    # is forwarded, so an unparseable idx stays a Potato-side stale notice.
+    if view != "functions" and idx_str:
+        try:
+            spa_params.append(f"idx={parse_ascii_int(idx_str)}")
+        except ValueError:
+            pass
     spa_nav_url += "?" + "&".join(spa_params)
     functions_nav_url += "&view=functions"
     if status_filter:

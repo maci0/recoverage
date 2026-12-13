@@ -142,6 +142,9 @@ function potatoUrl(state: {
   section: string;
   search: string;
   filters: ReadonlySet<string>;
+  /** The selected block, carried across so Potato opens on the same detail
+   * panel (and pages to it) instead of the map's default prompt. */
+  idx: number | null;
 }): string {
   const params = new URLSearchParams();
   for (const [key, value] of [
@@ -155,6 +158,9 @@ function potatoUrl(state: {
   }
   if (state.filters.size > 0) {
     params.set("filter", [...state.filters].toSorted().join(","));
+  }
+  if (state.idx !== null && Number.isSafeInteger(state.idx) && state.idx >= 0) {
+    params.set("idx", String(state.idx));
   }
   return `/potato?${params.toString()}`;
 }
@@ -232,7 +238,18 @@ export function App() {
     const known = new Set(FILTER_KEY.filter((key) => key !== ""));
     return new Set(params.getAll("filter").filter((key) => known.has(key)));
   });
-  const [selectedIndex, setSelectedIndex] = useState<number | null>(null);
+  // The block a shared or returned link named (?idx=, the spelling Potato
+  // Mode writes): restored once, before the first paint, so a round trip
+  // between the surfaces lands on the same detail. Anything but a plain
+  // non-negative safe integer names no block and is ignored.
+  const [selectedIndex, setSelectedIndex] = useState<number | null>(() => {
+    const raw = params.get("idx");
+    if (raw === null || !/^\d+$/u.test(raw)) {
+      return null;
+    }
+    const value = Number(raw);
+    return Number.isSafeInteger(value) ? value : null;
+  });
   // Whether the match list under the search box is showing. It is the reader's
   // to close: it is an overlay over the map, so a pointerdown anywhere else, a
   // pick from it, or Escape puts the map back. It used to stay until the query
@@ -334,12 +351,16 @@ export function App() {
     searchInputRef.current?.focus();
   }, [cancelFlashTimer]);
 
+  // A notice with no timer is a result the reader is meant to keep until
+  // dismissed (a finished regen, a failure): hovering it and leaving must not
+  // arm the expiry `flash` alone owns, or the leave clears the line the
+  // reader came to read.
   const armFlashTimer = useCallback(
     (delay: number): void => {
-      cancelFlashTimer();
-      if (notice === null) {
+      if (notice === null || noticeTimer.current === null) {
         return;
       }
+      cancelFlashTimer();
       const armedFor = notice;
       const handle = window.setTimeout(() => {
         if (noticeTimer.current === handle) {
@@ -1268,8 +1289,8 @@ export function App() {
   // Potato Mode reads `search` and a comma-joined `filter`, so the link carries
   // the reader's position across instead of dropping them on the default view.
   const potatoHref = useMemo(
-    () => potatoUrl({ target, section, search: query, filters }),
-    [filters, query, section, target],
+    () => potatoUrl({ target, section, search: query, filters, idx: selectedIndex }),
+    [filters, query, section, selectedIndex, target],
   );
 
   // The Regenerate button's name and reason, hoisted out of the JSX so the

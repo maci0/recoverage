@@ -8829,6 +8829,23 @@ class TestSpaLayoutAndFeedback:
         app = _web("App.tsx")
         assert "onFailure: flashPersistent" in app
 
+    def test_a_persistent_notice_never_gains_an_expiry_on_hover(self) -> None:
+        """Hovering a finished regen's notice and leaving re-armed the
+        transient expiry, so the line the reader came to read vanished
+        seconds after they left it. Only a notice already carrying a
+        timer (a `flash`) may pause/resume one."""
+        app = _web("App.tsx")
+        arm = app.split("const armFlashTimer", 1)[1].split("const onNoticeLeave", 1)[0]
+        assert "noticeTimer.current === null" in arm
+
+    def test_the_potato_link_carries_the_selected_block(self) -> None:
+        """The HTML-mode link dropped the open block, landing on Potato's
+        default prompt instead of the detail being read; `?idx=` restores
+        it there, and the SPA restores it back from the same spelling."""
+        app = _web("App.tsx")
+        assert 'params.get("idx")' in app
+        assert "idx: selectedIndex" in app
+
     def test_an_empty_target_offers_regenerate_in_place(self) -> None:
         """ "Use Regenerate in the topbar" is a dead end on a narrow viewport.
 

@@ -6507,6 +6507,21 @@ class TestRenderedPageNamesAndStates:
         detail = self._render(tmp_path, monkeypatch, "&idx=1")
         assert 'aria-label="Previous block"' in detail
 
+    def test_spa_link_carries_the_open_block(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The ``[SPA]`` round trip restores the same detail: a page opened
+        on a block names that block in its header link, so returning lands
+        on the panel just read rather than the map's default prompt."""
+        detail = self._render(tmp_path, monkeypatch, "&idx=1")
+        # The href precedes the aria-label in the template's anchor tag.
+        spa_href = detail.split('aria-label="SPA dashboard"')[0].rsplit('href="', 1)[1].split('"')[0]
+        assert "idx=1" in spa_href
+        # No selection, no parameter: the ordinary first visit is unchanged.
+        plain = self._render(tmp_path, monkeypatch, "")
+        plain_href = plain.split('aria-label="SPA dashboard"')[0].rsplit('href="', 1)[1].split('"')[0]
+        assert "idx=" not in plain_href
+
     def test_forced_colors_keeps_links_distinguishable(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
