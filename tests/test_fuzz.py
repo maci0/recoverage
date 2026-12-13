@@ -10245,6 +10245,184 @@ class TestRepoFileContentType:
         )
 
 
+#: Repo-tree file names a hostile ``src/`` tree carries: renderable
+#: suffixes at mixed case and doubled, the precise-type arms, and
+#: trailing-dot / control-byte spellings.  The pair harness below puts
+#: both of ``_serve_repo_file``'s arms side by side on each name.
+_REPO_FILE_ROUTE_SEEDS: tuple[bytes, ...] = (
+    b"payload.html",
+    b"payload.HTML",
+    b"payload.Html",
+    b"payload.htm",
+    b"payload.shtml",
+    b"payload.xhtml",
+    b"payload.svg",
+    b"payload.xml",
+    b"payload.XML",
+    b"payload.hta",
+    b"payload.php",
+    b"payload.js",
+    b"payload.JS",
+    b"payload.json",
+    b"payload.JSON",
+    b"payload.css",
+    b"payload.csv",
+    b"payload.map",
+    b"payload.toml",
+    b"payload.c",
+    b"payload.C",
+    b"payload.html.js",
+    b"payload.js.html",
+    b"payload.",
+    b"payload",
+    b".html",
+    b"../payload.html",
+    b"payload.html\x00",
+    b"payload.j\x00s",
+    b"payload.\xff\xfe",
+)
+
+
+class TestRepoFileRouteContentType:
+    """``/src/<name>`` never answers a renderable type, on either serving arm.
+
+    ``TestRepoFileContentType`` oracle-checks ``_repo_file_type`` alone.
+    ``ui._serve_repo_file`` has two arms that reach a wire header by
+    different paths -- its own compressed arm, and bottle's
+    ``static_file`` -- and the suffix they judge differs in case between
+    them (the compressible set is checked against the raw suffix, the
+    type table against the lowercased one), so a name the type oracle
+    never sees together with its arm took the other path.  This campaign
+    drives the real route over a tree holding every seed spelling at
+    both sizes (below ``_REPO_MIN_COMPRESS_BYTES`` only bottle's arm can
+    answer; past it the compressible arm can), with
+    ``Accept-Encoding: gzip`` so that arm is taken where it applies, and
+    requires, in the pair the two arms must agree on: no escaping
+    exception, a 200 whose decoded body is the file the name names, a
+    ``Content-Type`` the PRECISE oracle restates (``text/plain`` outside
+    the table -- ``.html``/``.shtml``/``.svg``/``.xml`` included), no
+    header-splitting bytes, and only an encoding ``decode_body`` reverses.
+    """
+
+    _PAYLOAD: ClassVar[bytes] = b"<script>alert(1)</script>\n" + b"x" * 32
+    _BIG: ClassVar[bytes] = b"<script>alert(1)</script>\n" * 100
+
+    def _tree(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> tuple[Path, dict[str, bytes]]:
+        from recoverage import server, ui
+
+        root = tmp_path / "project"
+        (root / "src").mkdir(parents=True)
+        (root / "db").mkdir(parents=True)
+        files: dict[str, bytes] = {}
+        for seed in _REPO_FILE_ROUTE_SEEDS:
+            try:
+                name = seed.decode("utf-8")
+            except UnicodeError:
+                continue
+            if "\x00" in name or "/" in name or not name:
+                continue
+            for payload in (self._PAYLOAD, self._BIG):
+                route_name = f"{name}.{len(payload)}"
+                (root / "src" / route_name).write_bytes(payload)
+                files[route_name] = payload
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(root / "db"))
+        monkeypatch.setattr(server, "_project_dir", lambda: root)
+        monkeypatch.setattr(ui, "_project_dir", lambda: root)
+        monkeypatch.setattr(ui, "_REPO_ROOT_MEMO", None)
+        return root, files
+
+    def test_the_route_never_answers_a_renderable_type_on_either_arm(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from recoverage import ui
+
+        _root, files = self._tree(tmp_path, monkeypatch)
+        precise = TestRepoFileContentType._PRECISE
+        renderable = TestRepoFileContentType._RENDERABLE
+        tokens: tuple[bytes, ...] = (
+            *(s.encode() for s in precise),
+            *(
+                s.encode()
+                for s in (
+                    ".html",
+                    ".HTML",
+                    ".svg",
+                    ".xml",
+                    ".XML",
+                    ".php",
+                    ".c",
+                    ".C",
+                    ".htm",
+                    ".shtml",
+                    ".xhtml",
+                    ".hta",
+                )
+            ),
+            b".",
+            b"..",
+            b"/",
+            b"\\",
+            b"\x00",
+            b"\n",
+            b"\r\n",
+            b"payload",
+            b"src/",
+            b"original/",
+        )
+
+        def check(data: bytes) -> None:
+            try:
+                name = data.decode("utf-8")
+            except UnicodeError:
+                return
+            route_name = name if name in files else next(iter(files))
+            expected_body = files[route_name]
+            suffix = PurePath(route_name).suffix.lower()
+            try:
+                status, headers, body = wsgi_request(
+                    "GET",
+                    f"/src/{route_name}",
+                    headers={"Accept-Encoding": "gzip"},
+                )
+            except BaseException as exc:
+                raise AssertionError(
+                    f"{type(exc).__name__} escaped the /src route on {route_name!r}: {exc}"
+                ) from exc
+            assert status.startswith("200"), (
+                f"{route_name!r}: answered {status!r}, expected the file to be served"
+            )
+            answered = headers.get("Content-Type", "")
+            expected = precise.get(suffix, "text/plain; charset=utf-8")
+            assert answered == expected, (
+                f"{route_name!r}: suffix {suffix!r} answered {answered!r}, expected {expected!r}"
+            )
+            for bad in renderable:
+                assert not answered.lower().startswith(bad), (
+                    f"{route_name!r}: answered renderable {answered!r}"
+                )
+            assert "\r" not in answered and "\n" not in answered and "\x00" not in answered, (
+                f"{route_name!r}: answered a header-splitting type {answered!r}"
+            )
+            assert headers.get("Content-Encoding", "") in ("", "gzip"), (
+                f"{route_name!r}: answered Content-Encoding {headers.get('Content-Encoding')!r}"
+            )
+            assert decode_body(body, headers) == expected_body, (
+                f"{route_name!r}: the decoded body is not the file the name names"
+            )
+            assert ui._repo_file_type(suffix) == expected
+
+        _fuzz(
+            list(_REPO_FILE_ROUTE_SEEDS),
+            check,
+            iterations=300,
+            struct_tokens=tokens,
+            num_tokens=_NUM_TOKENS,
+            label="TestRepoFileRouteContentType.test_the_route_never_answers_a_renderable_type_on_either_arm",
+        )
+
+
 #: Failure-reason text as rebrew spells it: absolute project path plus
 #: ``:line``, a quote, or prose.  ``documents.relative_text`` rewrites
 #: every root occurrence to a project-relative spelling before serving.
