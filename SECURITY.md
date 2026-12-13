@@ -36,8 +36,9 @@ configured. A non-loopback bind requires BOTH `--allow-remote` and a token
 (`src/recoverage/cli.py`) refuses at startup with exit 1 (shared by `serve` and
 `recoverage config`) without the acknowledgement, and without the token even
 with it, so a remote `serve` cannot publish sources and binaries
-unauthenticated. The token has no length floor on either bind (the ops worker's
-32-byte floor has no dashboard equivalent), and a WSGI host mounting
+unauthenticated. A configured dashboard token must hold at least 32 bytes on
+either bind (`config.MIN_TOKEN_BYTES`, `src/recoverage/config.py`, shared with
+the ops worker), and a WSGI host mounting
 `recoverage.webapp.app` bypasses this gate entirely (see below). A
 loopback bind remains unauthenticated unless a token is configured. HTTP file routes serve configured target source roots and binaries
 only within the project, plus the fixed `<project>/src` and `<project>/original`

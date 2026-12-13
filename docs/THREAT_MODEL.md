@@ -3,8 +3,8 @@
 Scope: the `recoverage` package as shipped (`src/recoverage/`) and the way it is
 started (`recoverage serve` and the sibling commands). Every claim below carries
 a file reference so a later pass can re-verify it. Coverage authority and
-source/refresh boundaries reviewed: 2026-10-16. Last reviewed: 2026-11-09
-Thirteenth pass at HEAD `4592d39` (2026-11-09): the changes between `7621257` and HEAD were re-checked against the model below. `f267142` replaced the four unlocked process-wide security globals with a single `_SECURITY_POLICY` tuple published under `_SECURITY_LOCK` (`src/recoverage/server.py`) and read through `_security_snapshot`; `cors_enabled` and `allowed_hosts` are now functions over that snapshot (`src/recoverage/server.py`), so the boundary-8 "without a lock" claim is retired. `7ce74d4` extended `config.validate_token` to refuse non-ASCII and invisible characters via `_HIDDEN_WHITESPACE`/`_carries_hidden` (`src/recoverage/config.py`), closing the partial-credential class `validate_bind` already covered. `4592d39` bounded `/src` and `/original` reads: `ui._serve_repo_file` now reads via `ui._REPO_MAX_COMPRESS`/`_REPO_MIN_COMPRESS` and `ui.load_dll` reuses those bounds (`src/recoverage/ui.py`), retiring the unbounded-read gap on that route. `bc254c0` made `backup.drill_restore` converge on a rerun (`backup._is_converged_drill`, `backup._drill_into`, `src/recoverage/backup.py`) instead of refusing, and `ece8fa8` moved the stored-status fold to `rebrew.coverage_toml.canonical_fn_status` (`src/recoverage/potato.py`), with `canonical_status` in `src/recoverage/server.py`. `a2a36cb` aligned out-of-bounds/oversize API errors with documented codes (`src/recoverage/api.py`). The twelfth pass at HEAD `7621257` (2026-11-09): the changes between
+source/refresh boundaries reviewed: 2026-10-16. Last reviewed: 2026-12-13
+Fourteenth pass at HEAD `511807e0` (2026-12-13): the changes between `4592d39` and HEAD were re-checked against the model below. `2764420` put the dashboard token under the ops worker's 32-byte floor (`config.validate_token`, `config.MIN_TOKEN_BYTES`, `src/recoverage/config.py`), retiring the "no dashboard equivalent" claim in `SECURITY.md` and unmitigated 18 below (the WSGI-mount and empty-token arms stay). `34dc80f` added the ops server's opt-in OTLP/HTTP trace export (`--otlp-endpoint`, `RECOVERAGE_OTLP_ENDPOINT`, `src/recoverage/ops.py`, rebrew's `REBREW_OTLP_ALLOW_HTTP` for plain http), named at the ops entries below. `1d668ea` made `/api/health` answer `degraded` for a started-then-dead DB watcher whether or not an SSE client is connected (`src/recoverage/api.py`), retiring unmitigated 13's silent-healthy claim. `3d611d3` made `disasm.binary_width_bits` honour ELF `EI_DATA` (`src/recoverage/disasm.py`) and made `backup` refuse Windows device names and trailing dot/space member names (`backup._is_windows_safe_member_name`, `src/recoverage/backup.py`). No entry point, trust boundary or mitigation below changed in a way that moves the risk ranking, so the risk ranking stands. Thirteenth pass at HEAD `4592d39` (2026-11-09): the changes between `7621257` and HEAD were re-checked against the model below. `f267142` replaced the four unlocked process-wide security globals with a single `_SECURITY_POLICY` tuple published under `_SECURITY_LOCK` (`src/recoverage/server.py`) and read through `_security_snapshot`; `cors_enabled` and `allowed_hosts` are now functions over that snapshot (`src/recoverage/server.py`), so the boundary-8 "without a lock" claim is retired. `7ce74d4` extended `config.validate_token` to refuse non-ASCII and invisible characters via `_HIDDEN_WHITESPACE`/`_carries_hidden` (`src/recoverage/config.py`), closing the partial-credential class `validate_bind` already covered. `4592d39` bounded `/src` and `/original` reads: `ui._serve_repo_file` now reads via `ui._REPO_MAX_COMPRESS`/`_REPO_MIN_COMPRESS` and `ui.load_dll` reuses those bounds (`src/recoverage/ui.py`), retiring the unbounded-read gap on that route. `bc254c0` made `backup.drill_restore` converge on a rerun (`backup._is_converged_drill`, `backup._drill_into`, `src/recoverage/backup.py`) instead of refusing, and `ece8fa8` moved the stored-status fold to `rebrew.coverage_toml.canonical_fn_status` (`src/recoverage/potato.py`), with `canonical_status` in `src/recoverage/server.py`. `a2a36cb` aligned out-of-bounds/oversize API errors with documented codes (`src/recoverage/api.py`). The twelfth pass at HEAD `7621257` (2026-11-09): the changes between
 `9ad3c37` and HEAD were re-checked against the model below. `backup`
 grew the two verify refusals at lines 935 and 962 (a listed coverage
 document carrying a sibling that is a directory, and a member declaring
@@ -88,7 +88,11 @@ so a caller cannot grow `_by_cache` by inventing a name. The unused
 `documents.cache_dir` (`src/recoverage/documents.py`, `7215596`) now ignores
 a Windows-shaped `XDG_CACHE_HOME` on POSIX (drive/UNC via
 `PureWindowsPath`), and `cli._open_and_reap` (`src/recoverage/cli.py`,
-`7215596`) passes `creationflags` only on Windows. `ops.call_command`
+`7215596`) passes `creationflags` only on Windows. `backup._is_windows_safe_member_name`
+(`src/recoverage/backup.py`, `3d611d3`) now refuses Windows device member
+names (any extension, any case) and names ending in a dot or space, which
+Win32 strips to the neighbouring member, at archive read (`_read_archive`).
+`ops.call_command`
 (`src/recoverage/ops.py`, `6ad6ca0`) refuses a TTY stdin instead of waiting
 for input, and `cli.check`/`cli.regen` (`src/recoverage/cli.py`, `6ad6ca0`)
 now emit their JSON to stdout before the failure envelope (`check`) and as
@@ -105,7 +109,8 @@ HEAD were re-checked against the model below. `cli._remote_bind_gate`
 `serve` and `recoverage config`) unless both `--allow-remote` and a token
 are present, so risk 1's CLI arm is closed, the WSGI-mount arm
 (`recoverage.app` without `configure_security`) is unchanged, and
-`--token` still has no length floor. `server.load_dll`
+`--token` then had no length floor (`2764420` closed that, see the
+fourteenth pass above). `server.load_dll`
 (`src/recoverage/server.py`, `85d6c24`, renamed from `_load_dll` by `feb4841`) now reads the binary in bounded
 `_DLL_READ_CHUNK` (1 MiB) chunks capped at `_MAX_DLL_SIZE + 1` through the
 opened descriptor, so a file grown between stat and read is never fully
@@ -379,7 +384,7 @@ this update does not claim to refresh every older file/line reference below.
 | 8 | Response `detail` fields carry raw exception and request text (filesystem paths, TOML parser messages, echoed user input) to the client | `src/recoverage/server.py`, `src/recoverage/api.py` | Tracebacks never reach a response body (`src/recoverage/server.py`); only the one-line exception class and a rebuild hint do |
 | 9 | Untrusted native binary is parsed in-process by capstone and by the DLL reader | `src/recoverage/server.py`, `src/recoverage/api.py` | `_MAX_DLL_SIZE` (512 MiB, `src/recoverage/server.py`) checked on `stat()` and enforced DURING the read: `server.load_dll` reads in `_DLL_READ_CHUNK` (1 MiB) chunks through the opened descriptor capped at `_MAX_DLL_SIZE + 1` (`src/recoverage/server.py`, `85d6c24`), so a file that grows between stat and read is never materialised past one byte over the cap. On the decode side, a negative VA, file offset or size is refused before a byte is sliced (`disasm._disassemble_loaded`, `src/recoverage/disasm.py:338`), so a negative index cannot count back from the end of the buffer into unrelated bytes, and the image width comes from a range-checked container header rather than a constant (unmitigated 10) |
 | 10 | No per-client identity: every action is attributable only to a shared token, and only to the socket peer | `src/recoverage/server.py` | Rejected-token and rejected-Host events are logged with the peer address (`src/recoverage/server.py`); regen start, replay, completion and failure are logged (`src/recoverage/api.py`) |
-| 11 | TWENTY-ONE `RECOVERAGE_*` environment variables are accepted under the prefix. Fifteen select the bind address, the token, the snapshot selection, the log level, the CORS allowlist and the transport bounds, so a compromised parent environment silently republishes the project; `RECOVERAGE_TOKEN=` (set but empty) reads as unset rather than rejected. SEVEN of the twenty-one belong to the ops worker rather than to the dashboard: `RECOVERAGE_OPS_TOKEN`, `RECOVERAGE_OPS_WORKSPACE`, `RECOVERAGE_OPS_FILESTORE`, `RECOVERAGE_OPS_CONCURRENCY`, `RECOVERAGE_OPS_ALLOWED_HOSTS`, `RECOVERAGE_OPS_PORT` and `RECOVERAGE_OPS_HOST` (`src/recoverage/ops.py`), which `ops serve` reads and nothing `serve` resolves. FOUR are read by nothing in either server and are accepted only so an operator or a tool that exported one can still run a command: `RECOVERAGE_FUZZ_SEED` and `RECOVERAGE_FUZZ_ITERATIONS` (the test suite), `RECOVERAGE_DEV_API` (the origin `web/vite.config.ts` proxies `/api`, `/files`, `/src` and `/original` to in `make web-dev`, which also accepts a `host:port` form that Vite parses), and `RECOVERAGE_BACKUP_DIR` (where `recoverage backup` writes, `src/recoverage/backup.py`). Membership in `config.KNOWN_VARS` (`src/recoverage/config.py`) is therefore NOT a claim that a name is a dashboard setting, and a reader who treats the set as the settings table will miscount the environment. A TWENTY-SECOND environment input, `XDG_CACHE_HOME`, selects where a copy of every parsed document is written, and it sits outside the set entirely: no startup validation, no banner line, and a parse cache in whatever directory the parent environment names | `src/recoverage/config.py`, `src/recoverage/cli.py`, `src/recoverage/backup.py`, `src/recoverage/ops.py`, `web/vite.config.ts` | Every value `serve` resolves is validated at startup before the listener binds, and an unrecognised `RECOVERAGE_*` name is a hard startup error (`config.check_unknown_vars`, `src/recoverage/config.py`); a SET-but-empty value is an error everywhere except `RECOVERAGE_TOKEN`, where it means "auth off" on purpose; the ops and tool knobs are validated by their own readers (`ops.serve_command` requires a token of at least `MIN_TOKEN_BYTES` and an existing `--workspace`, `src/recoverage/ops.py`) and by nothing `serve` resolves. `RECOVERAGE_BACKUP_DIR` was accepted by name but REFUSED by the same gate until `86ef853`, which is the one case where the set and the reader disagreed: a deployment whose crontab exported it had every command exit non-zero as a misspelling |
+| 11 | TWENTY-TWO `RECOVERAGE_*` environment variables are accepted under the prefix. Ten select the bind address, the token, the snapshot selection, the log level, the CORS allowlist and the transport bounds, so a compromised parent environment silently republishes the project; `RECOVERAGE_TOKEN=` (set but empty) reads as unset rather than rejected. EIGHT of the twenty-two belong to the ops worker rather than to the dashboard: `RECOVERAGE_OPS_TOKEN`, `RECOVERAGE_OPS_WORKSPACE`, `RECOVERAGE_OPS_FILESTORE`, `RECOVERAGE_OPS_CONCURRENCY`, `RECOVERAGE_OPS_ALLOWED_HOSTS`, `RECOVERAGE_OPS_PORT` and `RECOVERAGE_OPS_HOST` and `RECOVERAGE_OTLP_ENDPOINT`, the OTLP trace sink `ops serve` reads (`src/recoverage/ops.py`), which `ops serve` reads and nothing `serve` resolves. FOUR are read by nothing in either server and are accepted only so an operator or a tool that exported one can still run a command: `RECOVERAGE_FUZZ_SEED` and `RECOVERAGE_FUZZ_ITERATIONS` (the test suite), `RECOVERAGE_DEV_API` (the origin `web/vite.config.ts` proxies `/api`, `/files`, `/src` and `/original` to in `make web-dev`, which also accepts a `host:port` form that Vite parses), and `RECOVERAGE_BACKUP_DIR` (where `recoverage backup` writes, `src/recoverage/backup.py`). Membership in `config.KNOWN_VARS` (`src/recoverage/config.py`) is therefore NOT a claim that a name is a dashboard setting, and a reader who treats the set as the settings table will miscount the environment. An additional environment input outside the prefixed set, `XDG_CACHE_HOME`, selects where a copy of every parsed document is written, and it sits outside the set entirely: no startup validation, no banner line, and a parse cache in whatever directory the parent environment names | `src/recoverage/config.py`, `src/recoverage/cli.py`, `src/recoverage/backup.py`, `src/recoverage/ops.py`, `web/vite.config.ts` | Every value `serve` resolves is validated at startup before the listener binds, and an unrecognised `RECOVERAGE_*` name is a hard startup error (`config.check_unknown_vars`, `src/recoverage/config.py`); a SET-but-empty value is an error everywhere except `RECOVERAGE_TOKEN`, where it means "auth off" on purpose; the ops and tool knobs are validated by their own readers (`ops.serve_command` requires a token of at least `MIN_TOKEN_BYTES` and an existing `--workspace`, `src/recoverage/ops.py`) and by nothing `serve` resolves. `RECOVERAGE_BACKUP_DIR` was accepted by name but REFUSED by the same gate until `86ef853`, which is the one case where the set and the reader disagreed: a deployment whose crontab exported it had every command exit non-zero as a misspelling |
 | 12 | **An offline restore WRITES the selected portable read path from a file the operator supplies, and that file is a tar whose names and sizes the holder chooses.** `recoverage restore` replaces every coverage document the archive names, which is the same path `/api/targets`, `/data`, `/stats` and the Potato map all read, and the dashboard serves the result with no indication that the bytes arrived from an archive rather than from `rebrew coverage export --output <directory>` | `src/recoverage/backup.py` (`restore_backup`, `_read_archive`), `src/recoverage/cli.py` (`restore`), `src/recoverage/backup.py` (`drill_restore`, `1bc9d11`) | Every refusal happens before the first write: the archive is verified in full, every member read, size and digest checked against `manifest.json`, a member absent from the manifest refused, a manifest naming no coverage document refused, and only then is each document replaced through a temp file and an atomic rename, so a restore either lands whole or leaves the previous documents exactly as they were. A member name must be a plain basename AND match the coverage glob (`Path(name).name != name`, `_is_coverage`), so a `../../etc/x` cannot escape the destination. A tar header's declared size is checked against `_MAX_MEMBER_BYTES`/`_MAX_ARCHIVE_BYTES` (1 GiB each) before any member bytes are read, a member that delivers more bytes than its header declares is refused, and a name appearing twice is refused rather than one being picked. The manifest itself is depth-bounded (`config.json_depth_exceeds`, `src/recoverage/config.py`) before `json.loads` allocates it. Since `4117251` `write_backup`/`restore_backup` also take a cross-process advisory lock (`backup._backup_file_lock`, `src/recoverage/backup.py`), and `cli.restore_drill` (`1bc9d11`) exercises the same path against a fresh drill directory rather than the live snapshot directory. The retained-edge prune now verifies before deleting (`155731d`) |
 | 13 | Portable backup archives copy exported reverse-engineering facts outside their snapshot directory, without encryption | `backup.write_backup`, `default_backup_dir`, `backup_dir_from_env` | File modes `0o600` and verified manifest; symlink document refusal (`backup._members`) and fail-closed `_require_outside_coverage_dir` (`OSError` → `BackupError`); archive retention prunes to `_RETENTION_COUNT` (30) stamped archives (`backup._prune_old_archives`), with a prune list or delete failure WARNING-logged rather than swallowed (`backup._prune_old_archives`); filesystem access remains a deployment control |
 
@@ -541,28 +546,36 @@ Non-network entry points:
   the same project/workspace gates without a socket or token. A TTY stdin is
   refused with exit 2 rather than waited on (`ops.call_command`,
   `src/recoverage/ops.py`). `ops serve` is
-  the token-gated HTTP worker (boundary 10).
+  the token-gated HTTP worker (boundary 10). Since `34dc80f` the same command
+  also carries an opt-in OTLP/HTTP trace export (`--otlp-endpoint` /
+  `RECOVERAGE_OTLP_ENDPOINT`, `src/recoverage/ops.py`, added to
+  `config.KNOWN_VARS`): rebrew's `telemetry.configure` validates the endpoint
+  before the listener binds, a non-loopback plain-`http` endpoint refuses
+  unless `REBREW_OTLP_ALLOW_HTTP=1`, and an endpoint carrying credentials
+  refuses outright. Export is off when the endpoint is empty; spans leaving
+  the process to the named collector are the egress at boundary 10.
   `recoverage config` prints every resolved setting including whether a token
   is set (`src/recoverage/cli.py`), so it reaches the same secret-presence question as
   `serve`. `open` grew a `--bind` of its own in `7d107a7`, validated by
   `config.validate_bind` (`src/recoverage/config.py`) and defaulted from
   `RECOVERAGE_BIND`, which makes the bound address an operator-supplied value on
   a second command rather than one only `serve` reads.
-- Environment: the fifteen `serve` settings `RECOVERAGE_PORT`, `RECOVERAGE_BIND`,
+- Environment: the ten `serve` settings `RECOVERAGE_PORT`, `RECOVERAGE_BIND`,
   `RECOVERAGE_ALLOW_REMOTE`, `RECOVERAGE_CORS`, `RECOVERAGE_CORS_ORIGIN`,
   `RECOVERAGE_TOKEN`, `RECOVERAGE_SNAPSHOTS`, `RECOVERAGE_LOG_LEVEL`,
   `RECOVERAGE_MAX_CONNECTIONS` and `RECOVERAGE_CLIENT_TIMEOUT`
-  (`src/recoverage/config.py`), plus the seven `RECOVERAGE_OPS_*` names the ops
+  (`src/recoverage/config.py`), plus the eight names the ops
   worker reads (`RECOVERAGE_OPS_TOKEN`, `RECOVERAGE_OPS_WORKSPACE`,
   `RECOVERAGE_OPS_FILESTORE`, `RECOVERAGE_OPS_CONCURRENCY`,
   `RECOVERAGE_OPS_ALLOWED_HOSTS`, `RECOVERAGE_OPS_PORT`,
-  `RECOVERAGE_OPS_HOST`, `src/recoverage/ops.py`), and the four names
+  `RECOVERAGE_OPS_HOST`, `src/recoverage/ops.py`, and `RECOVERAGE_OTLP_ENDPOINT`,
+  the telemetry sink `ops serve` reads), and the four names
   the prefix also accepts for a TOOL rather than for either server:
   `RECOVERAGE_FUZZ_SEED`, `RECOVERAGE_FUZZ_ITERATIONS`
   (`tests/test_fuzz.py`), `RECOVERAGE_DEV_API` (`web/vite.config.ts`, the
   `make web-dev` proxy target) and `RECOVERAGE_BACKUP_DIR`
   (`src/recoverage/backup.py`). `config.KNOWN_VARS` is the acceptance set for
-  all twenty-one and is deliberately larger than either settings set;
+  all twenty-two and is deliberately larger than either settings set;
   `config.check_unknown_vars` (`src/recoverage/config.py`) refuses anything
   else carrying the prefix.
   Flags win over the environment, values are validated before the listener
@@ -684,7 +697,9 @@ same Typer app (`src/recoverage/__main__.py`), and every command validates the
 performs. Since 4.2 that parse also reads a CONTAINER HEADER out of the target binary
 before it decodes anything: `disasm.binary_width_bits` (`src/recoverage/disasm.py`)
 reads the PE `e_lfanew` at a signed 32-bit file offset and the `Machine` field past
-the `PE\0\0` signature, or the ELF `e_machine` at `0x12`, over the first
+the `PE\0\0` signature, or the ELF `e_machine` at `0x12` in the encoding `EI_DATA`
+declares (since `3d611d3`, `src/recoverage/disasm.py`: a big-endian ELF is no
+longer read as little-endian), over the first
 `_CONTAINER_HEADER_BYTES` (4096) bytes. So `e_lfanew` is a second offset read out
 of the same attacker-shaped file as the bytes themselves: it is range-checked
 against the length of that 4096-byte buffer and the signature at the offset it
@@ -879,7 +894,15 @@ describe, not a wrong one.
     target is resolved by binary `sha256` through rebrew's project config,
     so a caller names a project and a digest rather than a target the config
     enumerates. An engine failure is answered with a fixed detail and the
-    cause is logged, never echoed (`src/recoverage/ops.py`). The trust
+    cause is logged, never echoed (`src/recoverage/ops.py`). Since `34dc80f`
+    this boundary also carries the opt-in OTLP/HTTP trace export
+    (`--otlp-endpoint` / `RECOVERAGE_OTLP_ENDPOINT`, `src/recoverage/ops.py`):
+    rebrew's `telemetry.configure` refuses a credential-carrying endpoint, a
+    malformed one, and a non-loopback plain-`http` one unless
+    `REBREW_OTLP_ALLOW_HTTP=1`, all before the listener binds; with an empty
+    endpoint export is off. A compromised parent environment naming a
+    collector is therefore an egress the dashboard listener does not have.
+    The trust
     boundary differs from boundary 1 in one respect that matters: this
     listener has no `--allow-remote` acknowledgement in front of it, so its
     remote posture is whatever `--host` was given. Its reply cap
@@ -1480,9 +1503,12 @@ generic STRIDE checklist. Each entry names the shipped fix in
     same: is the entry a fixed-size payload or a row, and does the cap answer
     the growth question the code actually has.
 13. Two daemon threads start before the listener binds and are never joined
-    (`src/recoverage/cli.py`). A failure in either is logged and the start continues,
-    so a server can be serving with a dead coverage watcher, which reads `healthy`
-    while no SSE client refreshes.
+    (`src/recoverage/cli.py`). A failure in either is logged and the start continues.
+    Since `1d668ea` a started-then-dead coverage watcher answers `degraded`
+    from `/api/health` whether or not an SSE client is connected
+    (`src/recoverage/api.py`, `watcher_alive` is `False` only after the poller
+    started), so the silent-healthy arm is closed; the threads are still
+    never joined, so a dead watcher is a visible degradation, not a restart.
 14. Portable-mode parse caches create an additional copy of exported facts
     outside the project. Live reads bypass that cache. New directories use mode
     0700, but existing permissions and shared XDG locations are not rechecked.
@@ -1510,11 +1536,13 @@ generic STRIDE checklist. Each entry names the shipped fix in
 18. The ops worker has no `--allow-remote` acknowledgement and no token
     rotation path: the remote posture is whatever `--host` was passed, the
     token lives for the process lifetime, and a leaked `RECOVERAGE_OPS_TOKEN`
-    is a standing capability until a restart. The 32-byte floor
-    (`src/recoverage/ops.py`) is the only credential-strength control on
-    either surface, and it is not applied to `--token`, though since
-    `d2523da` the dashboard's remote bind requires *a* token, just not a
-    long one.
+    is a standing capability until a restart. The 32-byte floor is shared:
+    `ops.MIN_TOKEN_BYTES` reads `config.MIN_TOKEN_BYTES` (`src/recoverage/ops.py`),
+    and since `2764420` `config.validate_token` refuses a shorter dashboard
+    token on either bind (`src/recoverage/config.py`), so the former
+    dashboard gap is closed. The remaining credential-strength gaps are the
+    empty value (auth off by design) and a token a WSGI host mounts without
+    `configure_security` ever reaching `validate_token`.
 
 ## Abuse cases
 
