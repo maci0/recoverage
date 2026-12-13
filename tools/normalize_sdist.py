@@ -142,7 +142,13 @@ def normalize_archive(path: Path, epoch: int) -> None:
     with tarfile.open(fileobj=io.BytesIO(raw_tar), mode="r:") as tar_in:
         for member in tar_in:
             handle = tar_in.extractfile(member) if member.isreg() else None
-            payload = handle.read() if handle is not None else None
+            # extractfile's handle is not closed by the tar's exit; close it
+            # per member so one descriptor per file does not linger to GC.
+            if handle is None:
+                payload = None
+            else:
+                with handle:
+                    payload = handle.read()
             rel = member.name.split("/", 1)[1] if "/" in member.name else member.name
             if _is_generated_sdist_member(rel):
                 continue

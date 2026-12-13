@@ -1038,7 +1038,14 @@ def _parse_toml(path: Path, data: bytes, digest: str) -> dict[str, Any]:
     try:
         # A text wrapper rather than bytes.decode: the universal-newline read
         # rebrew's own reader (Path.read_text) does, so both see one string.
-        text = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8").read()
+        # Detach promptly: the wrapper's destructor owns the BytesIO, and
+        # leaving it to GC keeps one reference cycle (and the document bytes)
+        # alive until the cyclic collector runs, per cold parse.
+        wrapper = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8")
+        try:
+            text = wrapper.read()
+        finally:
+            wrapper.detach()
     except UnicodeError as exc:
         raise CoverageTomlError(f"{path}: cannot read ({exc})") from exc
     try:
