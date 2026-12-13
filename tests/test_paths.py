@@ -1,6 +1,5 @@
 """Live workspace resolution and explicit portable snapshot selection."""
 
-import hashlib
 import os
 from pathlib import Path
 

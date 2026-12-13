@@ -1192,24 +1192,12 @@ def decode_query_value(raw: str) -> str:
         return raw
 
 
-#: The characters a reader types around a search term by accident.  Not
-#: ``str.strip``'s set: that removes every character Unicode calls whitespace,
-#: so a term made of a non-breaking space (U+00A0), a thin space or U+FEFF
-#: became the empty term and the search answered with every row instead of the
-#: rows whose name carries that space.  The SPA's ``format.trimSearch`` removes
-#: exactly this run, so both sides of one search drop the same characters.
-_ASCII_SPACE: Final = " \t\n\r\f\v"
-
-
-def strip_ascii_whitespace(value: str) -> str:
-    """*value* without its leading and trailing ASCII spaces.
-
-    ``str.strip`` is not that: it strips every code point ``str.isspace``
-    accepts, which on the search term silently changed the question being
-    asked.  Every character outside this run is part of the term, including
-    the Unicode spaces a symbol name can carry.
-    """
-    return value.strip(_ASCII_SPACE)
+#: The one trim every surface reads through: ``config.strip_ascii_whitespace``
+#: refuses Unicode whitespace (so a term made of a non-breaking space stays
+#: a term, not the empty one), and the SPA's ``format.trimSearch`` removes
+#: exactly the same ASCII run.  ``server.strip_ascii_whitespace`` below is
+#: the name those surfaces (and the tests pinning the rule) read it by.
+strip_ascii_whitespace = config.strip_ascii_whitespace
 
 
 #: Longest ``?search=`` either surface accepts.  A longer term is compared

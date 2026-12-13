@@ -981,10 +981,6 @@ _REPO_EXACT_TYPES = {
     ".toml": "application/toml; charset=utf-8",
 }
 
-#: Document suffixes outside :data:`_REPO_COMPRESSIBLE` that a browser renders
-#: with the type bottle would guess for them; served as text like the rest.
-_REPO_DOCUMENT_SUFFIXES = frozenset({".htm", ".svg", ".xht", ".xhtml"})
-
 
 def _repo_file_type(suffix: str) -> str:
     """The Content-Type for a served repo file, from the suffix alone.

@@ -1041,13 +1041,6 @@ def _validate_cells(path: Path, cells: Any, name: str, size: int) -> bool:
     return False
 
 
-def _check_sorted_cells(path: Path, cells: Any, name: str, size: int) -> None:
-    """Re-validate *cells* sorted and refuse an overlap, as ``_check_cells`` did."""
-    # The sorted copy cannot invert, so ``_validate_cells``'s True return
-    # is unreachable here; the loop itself is the same one spelling.
-    _validate_cells(path, sorted(cells, key=lambda c: (c.start, c.end)), name, size)
-
-
 def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
     """*snapshot* with every cell inside its section, else ``CoverageTomlError``.
 
@@ -1120,7 +1113,9 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
         # that would disagree with every lattice reader.
         if not _validate_cells(path, cells, name, size):
             continue
-        _check_sorted_cells(path, cells, name, size)
+        # Sorted copy cannot invert, so its True return is unreachable;
+        # the call re-validates order/overlap on the sorted spelling.
+        _validate_cells(path, sorted(cells, key=lambda c: (c.start, c.end)), name, size)
     return _canonicalise_cell_states(snapshot)
 
 

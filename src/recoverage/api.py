@@ -371,12 +371,6 @@ def _record_active_key(key: str) -> None:
         _REGEN_ACTIVE_KEYS[key] = now
 
 
-def _clear_active_key(key: str) -> None:
-    """Forget a run that has ended, completed or failed."""
-    with _REGEN_COMPLETED_KEYS_LOCK:
-        _REGEN_ACTIVE_KEYS.pop(key, None)
-
-
 def _regen_replayed(key: str) -> bool:
     """True when *key* already completed a regen inside the retention window."""
     now = clock.monotonic()
@@ -3951,7 +3945,8 @@ def handle_regen() -> bytes | HTTPResponse:
         # the run is over in every case, so a key left marked in flight would
         # answer every later request with 202 and no pipeline behind it.
         if key:
-            _clear_active_key(key)
+            with _REGEN_COMPLETED_KEYS_LOCK:
+                _REGEN_ACTIVE_KEYS.pop(key, None)
         _REGEN_LOCK.release()
 
 
