@@ -1154,6 +1154,39 @@ def _default_archive_path(directory: Path, now: float | None = None) -> Path:
     return directory / base
 
 
+def _document_token(db_dir: Path) -> tuple[tuple[str, int, int, int, int, int, int], ...]:
+    """``(name, ino, size, mtime_ns, ctime_ns, dev, mode)`` per document.
+
+    The identity a member read is pinned to: a rebuild that replaces a
+    document (rebrew writes a fresh inode every run) or rewrites one in
+    place moves at least one field, and a document added or removed moves
+    the tuple's shape. Used only to tell "the directory held still for the
+    whole read" from "it moved underneath it"; the bytes themselves are
+    still the cap-checked read in :func:`_members`. A document that cannot
+    be statted contributes no row here -- the read loop refuses it by name.
+    """
+    rows: list[tuple[str, int, int, int, int, int, int]] = []
+    for path in sorted(db_dir.glob(COVERAGE_GLOB), key=lambda p: p.name):
+        try:
+            info = path.lstat()
+        except OSError:
+            continue
+        if not stat.S_ISREG(info.st_mode):
+            continue
+        rows.append(
+            (
+                path.name,
+                info.st_ino,
+                info.st_size,
+                info.st_mtime_ns,
+                info.st_ctime_ns,
+                info.st_dev,
+                info.st_mode,
+            )
+        )
+    return tuple(rows)
+
+
 def _members(db_dir: Path) -> list[tuple[str, bytes]]:
     """``(name, bytes)`` for every coverage document in *db_dir*, name-sorted.
 
@@ -1163,7 +1196,23 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
     A scheduled job hitting a transient read error must fail loudly (and
     alert on the non-zero exit) rather than record a partial archive as
     the night's good backup.
+
+    One backup, one snapshot: the directory's document token
+    (:func:`_document_token`, names plus each file's stat identity) is
+    taken before the reads and again after them, and a directory that
+    moved in between -- a document replaced by a rebuild, one added, one
+    removed -- is refused rather than archived. Without the second read, a
+    backup overlapping an export archives half of one build and half of
+    the next, and a target added mid-read is missed altogether; both
+    verify cleanly (every member is a valid document, the manifest digests
+    the bytes read), so the gap is invisible until a restore serves a
+    mixed set. There is no snapshot pin for a portable directory -- the
+    reader's one-snapshot guarantee names in-memory sets
+    (:mod:`recoverage.documents`) -- so the refusal is the pin: the
+    scheduled job fails loud and the next run, against a settled
+    directory, archives the whole build.
     """
+    before = _document_token(db_dir)
     out: list[tuple[str, bytes]] = []
     seen: dict[str, str] = {}
     total = 0
@@ -1233,6 +1282,12 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
             )
         seen[key] = path.name
         out.append((path.name, data))
+    if _document_token(db_dir) != before:
+        raise BackupError(
+            "coverage documents changed while the backup was being read; "
+            "refusing to archive a mixture of two builds -- rerun against "
+            "a settled snapshot directory"
+        )
     return out
 
 
@@ -2978,7 +3033,21 @@ def _restore_backup(
         except OSError as exc:
             raise BackupError(f"cannot list coverage documents in {db_dir}: {exc}") from exc
         for path in stale:
-            if not path.is_file():
+            # ``lstat``, not ``is_file()``: that follows the link, so a
+            # dangling symlink (a stale name a rebuild's cleanup left
+            # behind) read as "not a regular document" and refused the
+            # restore before ``--force`` was even consulted -- and no
+            # amount of force could then clear it. The publish below moves
+            # a stale entry aside with ``replace``, which moves the link
+            # itself and never its target, so a symlink is removable here;
+            # a directory or special file would make that move a tree, so
+            # it stays a refusal (named before the force check, as a
+            # directory at a member name is).
+            try:
+                kind = path.lstat().st_mode
+            except OSError as exc:
+                raise BackupError(f"cannot stat {path}: {exc}") from exc
+            if not (stat.S_ISREG(kind) or stat.S_ISLNK(kind)):
                 raise BackupError(f"cannot restore over {path}: not a regular document")
     if stale and not force:
         listed = ", ".join(str(p) for p in stale)

@@ -1152,6 +1152,68 @@ class TestArchiveSizeBounds:
         with pytest.raises(BackupError, match="one member may hold"):
             backup._members(db_dir)
 
+    def test_a_rebuild_landing_mid_read_is_refused_not_archived_mixed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A rebuild replacing one document and adding another between the
+        member reads must refuse the whole backup, not archive a mixture.
+
+        Every member read here is a valid document and the manifest would
+        digest the bytes read, so a mixed archive verifies cleanly -- the
+        gap is invisible until a restore serves half of one build beside
+        half of the next, with the added target missed altogether. The
+        before/after document token is the file-level equivalent of the
+        reader's one-snapshot pin: the refusal, not a partial archive, is
+        what the scheduled job must record (non-zero exit, next run
+        against the settled directory archives the whole build).
+        """
+        db_dir = tmp_path / "db"
+        db_dir.mkdir()
+        for target in ("A", "B"):
+            write_coverage(db_dir, target, {})
+        rebuilt_b = (db_dir / "coverage-B.toml").read_bytes().replace(b"B", b"REBUILT", 1)
+        real_open = Path.open
+        fired = False
+
+        class _AfterRead:
+            """A read handle that lands the rebuild when its source closes."""
+
+            def __init__(self, handle: Any) -> None:
+                self._handle = handle
+
+            def read(self, size: int = -1) -> bytes:
+                return self._handle.read(size)
+
+            def __enter__(self) -> _AfterRead:
+                return self
+
+            def __exit__(self, *args: Any) -> None:
+                self._handle.close()
+                stage = db_dir / ".stage-b"
+                stage.write_bytes(rebuilt_b)
+                stage.replace(db_dir / "coverage-B.toml")
+                stage_c = db_dir / ".stage-c"
+                stage_c.write_bytes(b"c = 1\n")
+                stage_c.replace(db_dir / "coverage-C.toml")
+
+        def open_after_first(path: Path, *args: Any, **kwargs: Any) -> Any:
+            nonlocal fired
+            handle = real_open(path, *args, **kwargs)
+            # ``backup._members`` opens with the positional mode, exactly as
+            # the read loop does; only the first document's close lands the
+            # rebuild, between the two member reads.
+            if not fired and path.parent == db_dir and path.name == "coverage-A.toml":
+                fired = True
+                return _AfterRead(handle)
+            return handle
+
+        monkeypatch.setattr(Path, "open", open_after_first)
+        destination = tmp_path / "out.tar"
+        with pytest.raises(BackupError, match="changed while the backup was being read"):
+            write_backup(db_dir, destination)
+        assert fired, "the rebuild must land between the member reads"
+        assert not destination.exists()
+
     def test_manifest_bytes_do_not_count_against_the_payload_caps(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1657,6 +1719,40 @@ class TestRestoreBackup:
             restore_backup(archive, destination)
         assert (destination / "coverage-Z.toml").exists()
         assert not (destination / "coverage-A.toml").exists()
+
+    def test_a_dangling_symlink_stale_document_is_removable_with_force(
+        self, tmp_path: Path
+    ) -> None:
+        """A stale symlink is cleared by ``--force``, not a permanent refusal.
+
+        ``is_file()`` follows the link, so a dangling stale name read as
+        "not a regular document" before the force check -- and no force
+        could clear it, wedging every later restore. The publish moves a
+        stale entry aside with ``replace`` (the link itself, never its
+        target), so a symlink is removable; without force it still refuses
+        by name, and a directory at a stale name still refuses outright.
+        """
+        source = tmp_path / "source"
+        write_coverage(source, "A", {})
+        archive = tmp_path / "backup.tar"
+        write_backup(source, archive)
+        destination = tmp_path / "destination"
+        destination.mkdir()
+        stale = destination / "coverage-Z.toml"
+        try:
+            stale.symlink_to(tmp_path / "gone")
+        except OSError:
+            pytest.skip("symlinks unavailable (Windows without developer mode)")
+        with pytest.raises(BackupError, match="would be removed"):
+            restore_backup(archive, destination)
+        assert stale.is_symlink()
+        restore_backup(archive, destination, force=True)
+        assert not stale.exists() and not stale.is_symlink()
+        assert (destination / "coverage-A.toml").exists()
+        # A directory at a stale name is not a document ``--force`` may move.
+        (destination / "coverage-Y.toml").mkdir()
+        with pytest.raises(BackupError, match="cannot restore over"):
+            restore_backup(archive, destination, force=True)
 
     def test_a_corrupt_archive_writes_nothing_at_all(
         self, db: Path, archive: Path, tmp_path: Path

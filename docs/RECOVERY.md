@@ -57,7 +57,11 @@ Coverage documents in the destination that the archive does not hold are
 refused without `--force` and removed with it, so a restored directory is the
 archive's set rather than a merge with whatever a bad build or a deleted
 target left behind; files that are not coverage documents are untouched.
-Stop readers during restore. A handled write failure rolls earlier replacements
+Stop readers during restore. A backup whose source directory changes
+while its documents are being read (an export landing mid-read) is refused
+rather than archived as a mixture of two builds -- schedule exports and
+backups so they do not overlap, and let the non-zero exit alert rather
+than relaxing the refusal. A handled write failure rolls earlier replacements
 back; if rollback also fails, the error names the directory retaining the original
 files. A process or machine crash can leave a `.restore-*` directory behind;
 restore refuses while one is present; its `previous/` files are the only copy of
@@ -75,8 +79,12 @@ mode because only Rebrew can derive a fresh export from the original inputs.
 ## RPO and RTO
 
 RPO is the backup cadence: with the nightly schedule below, a portable export
-can be up to 24 hours old at restore time, plus whatever ``metadata.paths``
-inputs were copied into the snapshot between runs. The schedule is the only
+can be up to 24 hours old at restore time, plus any export written between
+runs that the next nightly backup has not reached yet. The
+``metadata.paths`` inputs a backup leaves out (canonical metadata, source,
+binaries) are outside the archive by design and have no RPO here at all --
+they are recovered from the Rebrew project, not replayed from a snapshot.
+The schedule is the only
 bound; there is no point-in-time recovery inside this package, so logical
 corruption (bad code writing bad data for hours) is recovered by restoring
 the oldest archive that predates it, not by replaying transactions. RTO is
