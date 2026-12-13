@@ -570,7 +570,7 @@ ensure-shellcheck:
 	@set -eu; \
 	if ! command -v shellcheck >/dev/null 2>&1; then \
 	  echo "ERROR: shellcheck not on PATH (required by 'make shell-lint')."; \
-	  echo "Install shellcheck $(SHELLCHECK_VERSION) (Debian/Ubuntu: apt install shellcheck, brew install shellcheck)."; \
+	  echo "Install shellcheck $(SHELLCHECK_VERSION) from the pinned release tarball (sha256 $(SHELLCHECK_SHA256)): download it from the shellcheck v$(SHELLCHECK_VERSION) GitHub release, or use a package manager only if it serves exactly $(SHELLCHECK_VERSION) (brew/apt may lag or lead the pin)."; \
 	  exit 1; \
 	fi; \
 	have=$$(shellcheck --version 2>/dev/null | awk 'NR==2 {print $$2}'); \
@@ -587,7 +587,7 @@ ensure-yamllint:
 	@set -eu; \
 	if ! command -v yamllint >/dev/null 2>&1; then \
 	  echo "ERROR: yamllint not on PATH (required by 'make yaml-lint')."; \
-	  echo "Install yamllint $(YAMLLINT_VERSION): uv tool install 'yamllint==$(YAMLLINT_VERSION)' (or brew install yamllint)."; \
+	  echo "Install yamllint $(YAMLLINT_VERSION) with its hashes: uv tool install 'yamllint==$(YAMLLINT_VERSION)' --require-hashes (brew/apt may serve a different version, which ensure-yamllint refuses)."; \
 	  exit 1; \
 	fi; \
 	have=$$(yamllint --version 2>/dev/null | awk '{print $$2}'); \

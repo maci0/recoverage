@@ -372,6 +372,7 @@ jobs:
       # case-sensitive directory instead of skipping the case.
       - name: Case-sensitive temp directory (macOS)
         if: runner.os == 'macOS'
+        shell: bash
         run: |
           hdiutil create -size 4g -type SPARSE -fs "Case-sensitive APFS" \
             -volname casetmp "$RUNNER_TEMP/casetmp"
@@ -428,10 +429,15 @@ jobs:
           $line = Get-Content Makefile | Where-Object { $_ -match '^TIDY_VERSION \?= ' } | Select-Object -First 1
           $ver = ($line -replace '^TIDY_VERSION \?= ', '').Trim()
           choco install tidy -y --no-progress --version $ver
-          $v = tidy -version 2>&1 | Out-String
+          $v = (tidy -version 2>&1 | Out-String).Trim()
           if ($v -notmatch "version $ver") {
-            Write-Error "ERROR: tidy $v is not HTML Tidy $ver; the validity arm needs exactly that tidy."
-            exit 1
+            # throw, not Write-Error: Write-Error only records, and under
+            # the runner's default $ErrorActionPreference=Continue the
+            # step would carry on past a refused tidy. throw names the
+            # version the gate refused and fails the step at the door,
+            # like the Linux/macOS arms above. Trim() above keeps the
+            # multi-line tidy banner out of the one-line message.
+            throw "ERROR: tidy $($v) is not HTML Tidy $ver; the validity arm needs exactly that tidy."
           }
       - name: Run the suite
         # The same command as `make test`, spelled out rather than delegated:
