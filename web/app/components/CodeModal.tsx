@@ -1,6 +1,5 @@
-import { createPortal, useEffect, useRef, useState } from "preact/compat";
-
-import type { ComponentChildren } from "preact";
+import { createPortal, type ComponentChildren } from "preact";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 import { HighlightedCode } from "@/components/HighlightedCode";
 import { Button } from "@/components/ui/button";

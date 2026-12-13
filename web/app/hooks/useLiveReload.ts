@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "preact/compat";
-import type { StateUpdater } from "preact/hooks";
+import { useCallback, useEffect, useRef, useState, type StateUpdater } from "preact/hooks";
 
 import { postRegen, newRegenKey } from "@/api";
 import { MSG } from "@/lib/format";

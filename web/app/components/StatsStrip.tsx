@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useRef } from "preact/compat";
+import { useRef } from "preact/hooks";
 
 import type { StatsPayload } from "@/api";
 import { Button } from "@/components/ui/button";

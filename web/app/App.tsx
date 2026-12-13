@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "preact/compat";
+import { useCallback, useEffect, useMemo, useRef, useState, type StateUpdater } from "preact/hooks";
 
 import type { ComponentChildren, TargetedKeyboardEvent } from "preact";
-import type { StateUpdater } from "preact/hooks";
 
 import { fetchTargets, type Section, type TargetInfo, type UnreadableDocument } from "@/api";
 import { CoverageMap, type CoverageMapProps } from "@/components/CoverageMap";

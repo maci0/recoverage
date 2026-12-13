@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/compat";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import { fetchArrayBufferSafe } from "@/api";
 import { encodeUrlValue } from "@/lib/format";

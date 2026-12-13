@@ -1,6 +1,5 @@
 import { cva, type VariantProps } from "class-variance-authority";
-import type { ComponentProps } from "preact";
-import { forwardRef } from "preact/compat";
+import type { ComponentProps, Ref } from "preact";
 
 import { cn } from "@/lib/cn";
 
@@ -47,16 +46,17 @@ export type ButtonProps = ComponentProps<"button"> &
     variant?: "secondary" | "primary" | "ghost";
     /** Rendered as the pressed control of its group. */
     active?: boolean;
+    /** The ref reaches the `<button>` itself: preact/jsx-runtime leaves
+     * `ref` in a function component's props (it extracts it only for host
+     * elements), so naming it here forwards it natively — no
+     * `preact/compat` `forwardRef` shim on the critical path. */
+    ref?: Ref<HTMLButtonElement>;
   };
 
-/** The ref reaches the `<button>` itself: a ref on a plain function component
- * is handed the component instance, which has no `focus()`, so the code
- * modal's move of focus to its Close button threw and focus stayed behind
- * the now-inert page. */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, active, variant, size, ...props }, ref) => (
+export function Button({ className, active, variant, size, ref, ...props }: ButtonProps) {
+  return (
     <button
-      ref={ref}
+      ref={ref ?? null}
       type="button"
       data-active={active === true ? "" : undefined}
       className={cn(
@@ -65,5 +65,5 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       )}
       {...props}
     />
-  ),
-);
+  );
+}

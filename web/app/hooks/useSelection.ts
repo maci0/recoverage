@@ -2,7 +2,7 @@
    `MSG.*PLACEHOLDER` below is a user-facing pane message from the shared MSG
    vocabulary ("(no disassembly for this block)"), not an unimplemented stub. */
 
-import { useEffect, useRef, useState } from "preact/compat";
+import { useEffect, useRef, useState } from "preact/hooks";
 
 import { fetchAsm, fetchBytesSlice, fetchFunction, fetchTextSafe, type FunctionDetail, type Section } from "@/api";
 import type { OriginalBinary } from "@/hooks/useOriginalBinary";

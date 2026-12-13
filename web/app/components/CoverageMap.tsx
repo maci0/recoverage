@@ -1,5 +1,5 @@
 import type { TargetedKeyboardEvent } from "preact";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/compat";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { Section } from "@/api";
 import { Button } from "@/components/ui/button";

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "preact/compat";
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 
 import { fetchData, fetchStats, type DataPayload, type SearchEntry, type Section, type StatsPayload } from "@/api";
 import { errorMessage } from "@/lib/format";

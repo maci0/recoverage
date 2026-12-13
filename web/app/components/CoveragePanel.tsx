@@ -1,4 +1,4 @@
-import { useState } from "preact/compat";
+import { useState } from "preact/hooks";
 
 import type { ComponentChildren, TargetedKeyboardEvent } from "preact";
 

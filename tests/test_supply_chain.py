@@ -3245,7 +3245,7 @@ class TestDeclaredFrontendDependencies:
     A devDependency nothing imports and no gate runs is installed on every
     contributor's machine and on every CI runner, and its own dependencies
     with it, for a build that never calls it. `lucide-react` sat there for
-    months: the tree uses preact/compat and imports no icon, so the only
+    months: the tree uses preact and imports no icon, so the only
     thing it did was drag `react` into the lockfile.
     """
 
@@ -3296,7 +3296,7 @@ class TestBundledThirdPartyAssets:
     #: list is the boundary, and the check below requires NOTICE to credit each
     #: entry with a license and a source.
     BUNDLED_LIBRARIES = (
-        "Preact (and preact/compat)",
+        "Preact",
         "highlight.js",
         "Tailwind CSS",
         "clsx, tailwind-merge, class-variance-authority",

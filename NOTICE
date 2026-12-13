@@ -13,11 +13,10 @@ wheel:
 Each grant below covers the code in the file(s) its entry names, under that
 entry's own license. Those grants are separate from the MIT license above.
 
-Preact (and preact/compat)
+Preact
   Upstream: https://github.com/preactjs/preact
   License: MIT, https://github.com/preactjs/preact/blob/main/LICENSE
-  Bundled into src/recoverage/assets/app.js. The components are written against
-  React's API and run on preact/compat.
+  Bundled into src/recoverage/assets/app.js.
 
 highlight.js (core, and the `c` and `x86asm` grammars)
   Upstream: https://highlightjs.org
