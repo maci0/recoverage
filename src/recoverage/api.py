@@ -2054,6 +2054,15 @@ def handle_api_health() -> bytes:
             reasons.append("the DB watcher is not running while event-stream clients are connected")
         else:
             reasons.append("the DB watcher is not running")
+    # A 5xx storm the RED counters already count: every other check above
+    # stays green through one (documents parse, watcher alive, no cap hit),
+    # so without this the probe reports healthy beside a failing API.
+    # Windowed on the last error, never the lifetime error_rate: a recovered
+    # server clears on the next probe past the window instead of degrading
+    # until restart over a storm it already stopped having.
+    if _metrics.REQUESTS.errors_recently():
+        reasons.append("recent request errors (see requests.error_rate)")
+
     connections = _metrics.CONNECTIONS.snapshot()
     if _metrics.CONNECTIONS.refused_recently():
         # Refusals are the same condition /api/events reports, at the wider

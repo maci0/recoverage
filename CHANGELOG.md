@@ -27,6 +27,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Browser error pages (router-rejected verbs, missing files, unhandled failures) are now lang-tagged, titled, landmarked documents in the reader's theme with a visible focus ring, instead of the web framework's default page, which announced in no language, carried no `main` landmark and printed the request path unescaped; `/api/*` keeps its JSON envelope unchanged.
 - The code viewer dialog is now a native modal dialog: the background is inert and Tab cycles inside it by platform guarantee, Escape closes through the one teardown, and focus returns to the opener, replacing the hand-rolled inert sweep and key trap that a missed cleanup could leave stranding keyboard focus behind the dashboard.
 - The recovery schedule in `docs/RECOVERY.md` now includes a monthly automated `restore-drill` cron line, so a restore is executed on a schedule rather than only when an operator remembers to run one.
+- `/api/health` now reports `degraded` while requests are failing: a 5xx
+  finished (or re-bucketed into 5xx by the error handler) inside the last
+  minute degrades the probe, joining the missing-document, watcher, cap and
+  locked-peer reasons, and the recovery past the window clears on the next
+  probe instead of reading the lifetime error rate forever. A missing or
+  unreadable packaged asset also logs its WARNING once per failure instead
+  of once per request, matching the health probe's own transition logging.
 - A serve that exits while its deferred browser opener is still probing the listener no longer opens a tab for a successor serve that later binds the same port in the same process: the opener reads a death signal set on every serve exit path, so a dead serve stays silent whichever listener answers.
 - The wheel check now reads the man page, the `LICENSE`/`NOTICE` license
   files and the `py.typed` marker off the built wheel itself, not only the

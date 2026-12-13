@@ -7885,6 +7885,40 @@ class TestIndexWarmup:
         # The page still renders: this arm degrades, it does not fail `/`.
         assert "body{}" in ui._build_index_payload().decode("utf-8")
 
+    def test_an_unreadable_asset_warns_once_per_failure_not_per_request(
+        self, monkeypatch: Any, tmp_path: Any, caplog: Any
+    ) -> None:
+        """A missing packaged asset is one defect, not one line per page load.
+
+        Every client repeats the same failing read; a WARNING per attempt is
+        the per-poll flood the health transition logging exists to stop.  The
+        repeat stays silent, a different error type for the same file logs
+        again (a new failure, not the same one), and serving the file clears
+        the memo so a later break warns again.
+        """
+        import recoverage.ui as ui
+
+        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        ui._UNREADABLE_ASSET_WARNED.clear()
+        try:
+            with caplog.at_level(logging.WARNING, logger="recoverage"):
+                for _ in range(3):
+                    ui._unreadable_asset("app.js", FileNotFoundError("gone"))
+                warnings = [r for r in caplog.records if "Static asset" in r.getMessage()]
+                assert len(warnings) == 1, [r.getMessage() for r in caplog.records]
+                ui._unreadable_asset("app.js", PermissionError("denied"))
+                warnings = [r for r in caplog.records if "Static asset" in r.getMessage()]
+                assert len(warnings) == 2
+                # A healed file that breaks again is a new transition.
+                # (_note_asset_served is what the success arms call; the
+                # file itself is not read here, so no handle outlives.)
+                ui._note_asset_served("app.js")
+                ui._unreadable_asset("app.js", FileNotFoundError("gone again"))
+                warnings = [r for r in caplog.records if "Static asset" in r.getMessage()]
+                assert len(warnings) == 3
+        finally:
+            ui._UNREADABLE_ASSET_WARNED.clear()
+
     def test_the_shell_inlines_the_bundle_byte_for_byte(self) -> None:
         """The served shell carries the built app.js unchanged.
 
@@ -8893,6 +8927,50 @@ class TestHealthLogging:
         degraded = [r for r in caplog.records if r.levelno >= logging.WARNING]
         assert len(degraded) == 1
         assert "no coverage-*.toml document" in degraded[0].getMessage()
+
+    def test_recent_5xx_degrades_health_and_recovers_with_the_window(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A 5xx degrades the probe; the lifetime rate alone cannot.
+
+        Every other health check stays green through a handler that 500s
+        (documents parse, watcher alive, no cap hit), so a monitor read
+        healthy beside a failing API.  The reason is windowed on the last
+        error: past the window the probe recovers even though the lifetime
+        error count still names the failure, with one transition line each
+        way.  The counter is placed directly, as TestHealthConnectionCap
+        places its refusal: the reclassify arm that stamps it is pinned in
+        test_metrics.py, and a real 500 here would need a project fixture
+        the health handler itself also reads.
+        """
+        import recoverage.api as api
+        import recoverage.metrics as metrics_mod
+
+        metrics_mod.REQUESTS.reset()
+        monkeypatch.setattr(api, "_health_reported", None)
+        now = [clock.monotonic()]
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+        try:
+            with caplog.at_level(logging.WARNING, logger="recoverage"):
+                _s, headers, body = wsgi_get("/api/health")
+                assert json.loads(decode_body(body, headers))["status"] == "healthy"
+                metrics_mod.REQUESTS.finish("/api/x", 500, 1.0)
+                _s, headers, body = wsgi_get("/api/health")
+                health = json.loads(decode_body(body, headers))
+                assert health["status"] == "degraded", health
+                assert health["requests"]["errors"] >= 1, health["requests"]
+                degraded = [r for r in caplog.records if "recent request errors" in r.getMessage()]
+                assert len(degraded) == 1, [r.getMessage() for r in caplog.records]
+                # Past the window the probe recovers; the lifetime counter
+                # still names the failure, which is the record, not a
+                # standing degradation.
+                now[0] += metrics_mod.ERROR_WINDOW_SECONDS + 1
+                _s, headers, body = wsgi_get("/api/health")
+                recovered = json.loads(decode_body(body, headers))
+                assert recovered["status"] == "healthy", recovered
+                assert recovered["requests"]["errors"] >= 1, recovered["requests"]
+        finally:
+            metrics_mod.REQUESTS.reset()
 
     def test_recovery_is_logged_and_ends_the_alert(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

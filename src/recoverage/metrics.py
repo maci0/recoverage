@@ -327,6 +327,11 @@ class RequestStats:
         self._in_flight = 0
         self._stale_claims = 0
         self._transport_rejected = 0
+        # Monotonic stamp of the last 5xx finish (or reclassify into 5xx),
+        # behind errors_recently(): the one scalar /api/health judges a
+        # CURRENT error storm by, where the lifetime error_rate above can
+        # only say a storm happened sometime.
+        self._last_error_at: float | None = None
         # The bounded window behind p50_ms / p95_ms; see LATENCY_WINDOW.
         self._recent_ms: deque[float] = deque(maxlen=LATENCY_WINDOW)
         self._by_route: dict[str, _RouteRow] = {}
@@ -376,6 +381,9 @@ class RequestStats:
             is_error = _is_error_status(status)
             if is_error:
                 self._errors += 1
+                stamp = _finite_instant(clock.monotonic())
+                if stamp is not None:
+                    self._last_error_at = stamp
             if slow:
                 self._slow += 1
             if timed and finite is not None:
@@ -439,9 +447,46 @@ class RequestStats:
                 del self._by_status[old]
             self._by_status[new] = self._by_status.get(new, 0) + 1
             self._errors = max(0, min(self._total, self._errors + delta))
+            if delta > 0:
+                # Re-bucketed INTO 5xx after the hook counted a 200: the
+                # error the error handler is about to answer is the most
+                # recent one, so stamp it here or errors_recently() names
+                # an older storm (or none) beside a live 500.
+                stamp = _finite_instant(clock.monotonic())
+                if stamp is not None:
+                    self._last_error_at = stamp
             row = self._by_route.get(route)
             if row is not None:
                 row.errors = max(0, row.errors + delta)
+
+    def errors_recently(self) -> bool:
+        """Whether a request finished 5xx (or was re-bucketed into 5xx) in
+        the last :data:`ERROR_WINDOW_SECONDS`.
+
+        The lifetime ``error_rate`` in :meth:`snapshot` says a storm
+        happened sometime; it cannot say whether one is happening now --
+        a storm that recovered still reads as its peak rate forever, and
+        one 500 on a quiet server reads as 100%.  ``/api/health`` judges
+        the CURRENT state off this stamp instead, the same shape
+        :meth:`ConnectionStats.refused_recently` uses for its cap: the
+        last error, inside the window, with the clock read judged the
+        same inconclusive way.
+        """
+        with self._lock:
+            last = self._last_error_at
+        if last is None:
+            return False
+        now = _finite_instant(clock.monotonic())
+        if now is None:
+            # A broken clock read decides nothing (see refused_recently):
+            # the lifetime counters still name the errors, but no window
+            # can be judged from a reading that names no instant.
+            return False
+        # ``0 <= elapsed``: a clock that stepped backwards names an error
+        # in its future, not its window -- admitting the negative delta
+        # read an error stamped an hour ahead as "just failed" for as
+        # long as the step lasted.
+        return 0.0 <= now - last <= ERROR_WINDOW_SECONDS
 
     def note_transport_rejection(self) -> None:
         """Record one request the HTTP transport refused before any route ran.
@@ -593,6 +638,7 @@ class RequestStats:
             self._max_ms = 0.0
             self._stale_claims = 0
             self._transport_rejected = 0
+            self._last_error_at = None
             self._recent_ms.clear()
             self._by_route.clear()
             self._by_status.clear()
@@ -913,6 +959,14 @@ AUTH = AuthStats()
 #: ``refused`` is a lifetime count, so judging it alone left one burst
 #: degrading every probe until restart.
 REFUSAL_WINDOW_SECONDS: Final = 60.0
+
+#: How long the most recent 5xx keeps ``/api/health`` degraded.  The lifetime
+#: ``error_rate`` cannot judge that: one 500 during startup reads as a 100%
+#: rate on a quiet server and a recovered server's rate never falls, so the
+#: window is taken off the stamp of the LAST error instead -- the same shape
+#: the connection refusal above uses.  A recovered server clears on the next
+#: probe past the window; a server still 500ing re-stamps every failure.
+ERROR_WINDOW_SECONDS: Final = 60.0
 
 
 #: Largest cap a snapshot can spell exactly.  ``/api/health`` ships ``max``

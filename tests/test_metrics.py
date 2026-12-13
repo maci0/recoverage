@@ -747,6 +747,49 @@ class TestStats:
         assert snap["by_status"] == {"4xx": 1}
         assert snap["total"] == 1
 
+    def test_errors_recently_tracks_the_last_5xx_window(self) -> None:
+        """The stamp, not the lifetime rate, judges the current storm.
+
+        A 5xx just finished reads recent; a 4xx does not stamp it; and once
+        the window passes the reading clears even though the lifetime
+        error count still names the failure -- the recovery a monitor
+        waits for.
+        """
+        assert not metrics.REQUESTS.errors_recently()
+        metrics.REQUESTS.finish("/x", 404, 1.0)
+        assert not metrics.REQUESTS.errors_recently()
+        metrics.REQUESTS.finish("/x", 500, 1.0)
+        assert metrics.REQUESTS.errors_recently()
+        now = clock.monotonic()
+        with patch.object(clock, "monotonic", return_value=now + metrics.ERROR_WINDOW_SECONDS + 1):
+            assert not metrics.REQUESTS.errors_recently()
+        # A backwards-stepped clock names the error in its future, not its
+        # window: inconclusive, never "just failed".
+        with patch.object(clock, "monotonic", return_value=now - 3600.0):
+            assert not metrics.REQUESTS.errors_recently()
+        # A broken clock decides nothing either.
+        with patch.object(clock, "monotonic", return_value=float("nan")):
+            assert not metrics.REQUESTS.errors_recently()
+
+    def test_reclassify_into_5xx_stamps_the_recent_error(self) -> None:
+        """Bottle counts the hook's 200 before the error handler answers.
+
+        The re-bucket into 5xx is the only record that request ever
+        failed, so it has to stamp the window too -- otherwise the one
+        500 storm that arrives exclusively through unhandled exceptions
+        (the path _reclassify_request exists for) never degrades health.
+        """
+        metrics.REQUESTS.finish("/api/x", 200, 5.0)
+        assert not metrics.REQUESTS.errors_recently()
+        metrics.REQUESTS.reclassify("/api/x", 200, 503)
+        assert metrics.REQUESTS.errors_recently()
+
+    def test_reset_clears_the_recent_error_stamp(self) -> None:
+        metrics.REQUESTS.finish("/x", 500, 1.0)
+        assert metrics.REQUESTS.errors_recently()
+        metrics.REQUESTS.reset()
+        assert not metrics.REQUESTS.errors_recently()
+
     def test_reclassify_within_error_bucket_keeps_one_error(self) -> None:
         metrics.REQUESTS.finish("/api/x", 500, 5.0)
         metrics.REQUESTS.reclassify("/api/x", 500, 503)
@@ -1193,6 +1236,12 @@ class TestProcessGrowthIsBounded:
         # the map holds at most one entry per filename however many rebuilds
         # stamp it -- no bound constant, the route table is the bound.
         "recoverage.ui._IDENTITY_ETAGS": ("serve_static_asset", "keys"),
+        # One warned-failure entry per (routed filename, error type): the
+        # route's closed filename set times the error spellings the read
+        # arms can raise -- the route table is the bound, as above.  A
+        # served asset clears its filename's entries, so the set also
+        # shrinks back to empty in healthy operation.
+        "recoverage.ui._UNREADABLE_ASSET_WARNED": ("serve_static_asset", "keys"),
         # The decided listener family per bind host, taken once per host at
         # startup and cleared whole at its cap: `serve` asks for the one host
         # it binds twice (the `--port 0` probe and the server class), and the
@@ -1229,6 +1278,7 @@ class TestProcessGrowthIsBounded:
         # Keyed on the route-matched `filename` (the route regex closes the
         # set) plus the file's own stat; the handler is the producer.
         "recoverage.ui._IDENTITY_ETAGS": "ui.serve_static_asset",
+        "recoverage.ui._UNREADABLE_ASSET_WARNED": "ui._unreadable_asset",
     }
 
     def _modules(self) -> list[ModuleType]:

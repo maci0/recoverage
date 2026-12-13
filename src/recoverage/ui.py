@@ -1044,6 +1044,16 @@ _STATIC_LOCK = threading.Lock()
 #: by the route's fixed filename set.
 _IDENTITY_ETAGS: dict[tuple[str, Any], str] = {}
 
+#: ``(filename, error type)`` already warned about in :func:`_unreadable_asset`.
+#: A missing packaged asset is a packaging defect, not a per-request event:
+#: every page load for every client repeats the same read and fail, and a
+#: WARNING per attempt is the per-poll log flood /api/health's transition
+#: logging exists to stop.  The closed route filename set bounds the map, and
+#: a NEW error type for the same file (a permission change, say) is a new
+#: failure and logs again.  Cleared under ``_STATIC_LOCK`` whenever an asset
+#: is served, so a healed file that breaks again logs again too.
+_UNREADABLE_ASSET_WARNED: set[tuple[str, str]] = set()
+
 _STATIC_TYPES = {
     ".js": "application/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
@@ -1083,15 +1093,36 @@ def _not_modified(etag: str, cache_control: str = CACHE_REVALIDATE) -> HTTPRespo
 
 
 def _unreadable_asset(filename: str, exc: OSError) -> HTTPResponse:
-    # Missing/unreadable asset: log it and let bottle produce the 404, don't 500.
-    _log.warning(
-        "Static asset %s unreadable: %s: %s",
-        _server._log_safe(filename),
-        type(exc).__name__,
-        _server._log_safe(str(exc)),
-        extra=_server.request_log_fields(404),
-    )
+    # Missing/unreadable asset: log it (once per failure, see
+    # _UNREADABLE_ASSET_WARNED) and let bottle produce the 404, don't 500.
+    key = (filename, type(exc).__name__)
+    with _STATIC_LOCK:
+        first = key not in _UNREADABLE_ASSET_WARNED
+        _UNREADABLE_ASSET_WARNED.add(key)
+    if first:
+        _log.warning(
+            "Static asset %s unreadable: %s: %s",
+            _server._log_safe(filename),
+            type(exc).__name__,
+            _server._log_safe(str(exc)),
+            extra=_server.request_log_fields(404),
+        )
     return static_file(filename, root=str(_assets_dir()))
+
+
+def _note_asset_served(filename: str) -> None:
+    """Forget which failures ``filename`` already warned about.
+
+    A served asset has healed: the next unreadable read is a NEW failure
+    after a working interval, and logging it again is one line per
+    transition, not one per request.  Called on the success arms of
+    :func:`serve_static_asset` only; the identity arm's ``HTTPResponse``
+    return is bottle's own 404/304 spelling, so it does not clear.
+    """
+    with _STATIC_LOCK:
+        _UNREADABLE_ASSET_WARNED.difference_update(
+            [key for key in _UNREADABLE_ASSET_WARNED if key[0] == filename]
+        )
 
 
 @app.get(
@@ -1197,6 +1228,8 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
             root=str(_assets_dir()),
             mimetype=_STATIC_TYPE_BY_NAME[filename],
         )
+        if not isinstance(raw, HTTPResponse):
+            _note_asset_served(filename)
         if isinstance(raw, HTTPResponse):
             raw.set_header("Cache-Control", CACHE_SHORT_LIVED)
             raw.set_header("ETag", etag)
@@ -1270,6 +1303,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
                         body, encoding, _asset_etag(filename, encoding, raw)
                     )
 
+    _note_asset_served(filename)
     body, encoding, etag = entry
     if _if_none_match_matches(_header("If-None-Match", ""), etag):
         return _not_modified(etag, CACHE_SHORT_LIVED)

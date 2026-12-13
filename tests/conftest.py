@@ -188,6 +188,24 @@ def _clean_regen_gate() -> None:
 
 
 @pytest.fixture(autouse=True)
+def _clean_request_counters() -> None:
+    """Zero the RED registry before each test.
+
+    `metrics.REQUESTS` is a process global, and the health probe now degrades
+    on a 5xx inside its recent-error window: without this reset a test that
+    answers one 500 (the unhandled-error contract cases do) degrades every
+    health probe for the next minute of wall clock, so a healthy verdict
+    asserted later in the file reads degraded in file order and passes
+    shuffled.  `reset()` leaves the in-flight gauge alone for the request
+    path's reason; no handler is running between tests, so the gauge is
+    already at its paired zero.
+    """
+    from recoverage import metrics
+
+    metrics.REQUESTS.reset()
+
+
+@pytest.fixture(autouse=True)
 def _no_db_watcher_left_running(request: pytest.FixtureRequest) -> Iterator[None]:
     """Fail a test that ends with the live-reload watcher thread still running.
 
