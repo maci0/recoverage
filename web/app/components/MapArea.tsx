@@ -146,7 +146,7 @@ export function MapArea({
         <p className="m-0 text-intro font-semibold text-text">No coverage available</p>
         <p className="m-0 max-w-empty">
           {portable
-            ? "Check the project configuration and target binaries, or the selected offline snapshots. Project input changes refresh the view automatically."
+            ? "Check the project configuration and target binaries, or the selected offline snapshots. Use Retry to re-read them."
             : "Check the project configuration and target binaries, or the selected offline snapshots. Project input changes refresh the view automatically. Use Regenerate to run the analysis now."}
         </p>
         <div className="flex flex-wrap gap-1.5">

@@ -8794,6 +8794,22 @@ class TestSpaLayoutAndFeedback:
         assert "copyGeneration.current += 1;" in empty_arm
         assert "gen === copyGeneration.current" in copy
 
+    def test_the_portable_empty_card_names_retry_not_the_live_watcher(self) -> None:
+        """Portable mode has no watcher: its empty card must name Retry.
+
+        The card's live arm promises "Project input changes refresh the view
+        automatically" and points at Regenerate, neither of which exists in
+        portable mode: the SSE watcher is never started there, and the
+        regenerate button is disabled. Copying the live sentence into the
+        portable arm left the reader waiting for an auto-refresh that never
+        comes, with no named way out; the card's own Retry button is the
+        path, so the sentence names it instead.
+        """
+        map_area = _web("components/MapArea.tsx")
+        portable_arm = map_area.split("{portable", 1)[1].split("}", 1)[0]
+        assert "Use Retry to re-read them." in portable_arm, portable_arm
+        assert "automatically" not in portable_arm.split(":", 1)[0], portable_arm
+
     def test_a_regen_failure_holds_like_a_regen_success(self) -> None:
         """The failure the reader waited minutes for must not expire unseen.
 

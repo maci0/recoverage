@@ -1508,7 +1508,10 @@ _PAGE_SRC = r"""<!DOCTYPE html>
       <table role="presentation" id="logo" border="0" cellpadding="0" cellspacing="0">
         <tr>
           <td><img src="{{MARK_ON_DARK_SVG}}" width="24" height="24" border="0" alt="" decoding="async"></td>
-          <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="{{spa_nav_url}}" aria-label="SPA dashboard"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>&nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>
+          <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="{{spa_nav_url}}" aria-label="SPA dashboard"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>
+          % if functions_nav_url:
+            &nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>
+          % end
           % if grid_nav_url:
             &nbsp;<a href="{{grid_nav_url}}" aria-label="Coverage grid"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Grid]</font></a>
           % end
@@ -4693,6 +4696,13 @@ def _render_potato_inner(
         # The criterion the list is narrowed by travels with the link into it,
         # so leaving for the grid and coming back does not quietly widen it.
         functions_nav_url += "&status=" + fs_url_quote(status_filter)
+    # The functions link is omitted on the list itself, as the grid link is
+    # omitted on the grid above: a link to the page already open reads as a
+    # control that does nothing, and the [Grid] link beside it is the way
+    # out. Blanking it here, after every reader of the built URL has taken
+    # its value, keeps the omission in this one place.
+    if view == "functions":
+        functions_nav_url = ""
 
     progress_bar_png_uri = _progress_svg(tuple(progress["segments"])) if progress else ""
 

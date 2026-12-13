@@ -2538,6 +2538,22 @@ def test_every_accesskey_is_listed_in_the_footer():
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
+def test_header_nav_never_links_to_the_page_already_open():
+    # The header offers the OTHER view: [Functions] on the grid, [Grid] on the
+    # list. A link to the view already open reads as a control that does
+    # nothing on the click, and the grid has carried the omission since the
+    # [Grid] link existed; the list kept its self-link, so the two arms sat
+    # side by side in one header reading as different rules for one choice.
+    target = require_target()
+    grid = render_potato_url(f"/potato?target={target}&section=.text")
+    assert "[Functions]" in grid
+    assert "[Grid]" not in grid
+    listed = render_potato_url(f"/potato?target={target}&section=.text&view=functions")
+    assert "[Grid]" in listed
+    assert "[Functions]" not in listed
+
+
+@pytest.mark.skipif(not HAS_DB, reason="No coverage document")
 def test_functions_nav_link_is_url_quoted():
     # The header [Functions] href is percent-encoded, so a target or section
     # holding "&" cannot append query parameters to it.  Every other href on
