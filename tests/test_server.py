@@ -8721,6 +8721,11 @@ class TestSpaLayoutAndFeedback:
             empty = empty_class + empty
             assert "py-12" not in empty, empty
         assert "border-t-2 border-border-strong" in empty, empty
+        # The class is a named constant now; the spellings ahead of the JSX
+        # use are the same constant the empty states render with.
+        assert "border-t-2 border-border-strong" in empty or "EMPTY_CARD_CLASS" in empty, empty
+        const = app.split("const EMPTY_CARD_CLASS", 1)[1].split(";", 1)[0]
+        assert "border-t-2 border-border-strong" in const, const
         broken = app.split("The coverage document could not be read", 1)[0].rsplit("<div", 1)[1]
         assert "border-t-2 border-st-fail" in broken, broken
         pending = app.split("function pending", 1)[1]

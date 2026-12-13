@@ -3990,6 +3990,15 @@ def handle_regen() -> bytes | HTTPResponse:
         # racing its own predecessor is absorbed rather than refused.
         if key and _regen_in_progress(key):
             return _regen_in_progress_response(key)
+        # The predecessor may also have FINISHED between the failed acquire
+        # and the re-read above: its run recorded the completed key and
+        # released the lock after this request's in-flight read saw nothing,
+        # so neither marker named it -- but the completed ledger now does.
+        # Answering 429 here ("already running", when nothing runs) sends the
+        # SPA to mint a NEW key and pay for a second full pipeline, the exact
+        # duplicate the ledger exists to absorb.  Replay the completed run.
+        if key and _regen_replayed(key):
+            return _regen_replay_response(key)
         _metrics.REGEN.reject()
         return json_err(
             429,

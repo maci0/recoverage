@@ -1037,17 +1037,29 @@ def test_inspect_bytes_matches_scalar_reference_on_every_lane() -> None:
                 assert got_text == "NaN", f"{name} {label}: want NaN got {got_text!r}"
                 continue
             if math.isinf(want_f):
-                # `reading` routes non-finite values through `Intl`, whose
-                # infinity glyph is locale spelling, not the ASCII word:
-                # en spells `∞`, some locales spell `Infinity`. The pair
+                # `reading` routes non-finite values through `Intl` (format.ts:
+                # "`0` and non-finite values still take the formatter"), whose
+                # infinity glyph is locale spelling, not `String()`'s ASCII
+                # word: en spells `∞`, some locales spell `Infinity`. The pair
                 # this pins is sign + glyph, the sibling `NaN` arm above
-                # (`NaN` is every locale's spelling).
+                # (`NaN` is every locale's spelling). Both formulations are
+                # kept: the glyph set plus its sign, and the sign-partitioned
+                # sets, judge the same signed glyph.
                 assert got_text in ("∞", "Infinity", "-∞", "-Infinity"), (
                     f"{name} {label}: want signed infinity glyph got {got_text!r}"
                 )
                 assert got_text.startswith("-") == (want_f < 0), (
                     f"{name} {label}: infinity lost its sign: want {want_f!r} got {got_text!r}"
                 )
+                assert (
+                    got_text in ("Infinity", "∞")
+                    if want_f > 0
+                    else got_text
+                    in (
+                        "-Infinity",
+                        "-∞",
+                    )
+                ), f"{name} {label}: want signed Infinity got {got_text!r}"
                 continue
             parsed = float(_plain_number(got_text))
             # ``maximumFractionDigits: 20`` floors a tiny magnitude to a

@@ -2357,6 +2357,85 @@ class TestRegenIdempotencyKey:
         assert not worker.is_alive()
         assert len(runs) == 1
 
+    def test_a_duplicate_that_loses_the_lock_to_a_finished_run_replays_it(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A same-key duplicate whose predecessor finished during its lock loss
+        replays the completed run instead of eating a 429.
+
+        The duplicate's first reads land while the predecessor is still being
+        claimed (no in-flight marker, no ledger entry); it then fails the
+        non-blocking acquire; by the re-read the predecessor has completed and
+        released.  The in-flight re-read alone sees nothing, because the
+        marker was cleared on completion.  Without the completed-ledger
+        re-read the duplicate is answered 429 -- ``already running``, when
+        nothing runs -- which the SPA reads as a failed regenerate, mints a
+        NEW key and pays for a second full pipeline: exactly the duplicate
+        this ledger exists to absorb.
+        """
+        import recoverage.api as api
+
+        runs, started, release = self._blocking_regen(monkeypatch)
+        first: list[Any] = []
+        worker = threading.Thread(target=lambda: first.append(self._post("click-1")))
+        worker.start()
+        assert started.wait(timeout=10), "first regen never reached run_regen"
+
+        # Force the duplicate's first two reads to miss both ledgers, as they
+        # do when it arrives in the same instant as its predecessor: read 1 is
+        # the pre-lock `_regen_replayed`, read 2 the pre-lock
+        # `_regen_in_progress`.  The in-lock re-read of the completed ledger
+        # in the failed-acquire arm is a third `_regen_replayed` call, which
+        # must see the real entry recorded when the predecessor completes.
+        real_replayed = api._regen_replayed
+        reads: list[str] = []
+
+        def replayed(key: str) -> bool:
+            reads.append(key)
+            return False if len(reads) <= 1 else real_replayed(key)
+
+        monkeypatch.setattr(api, "_regen_replayed", replayed)
+        monkeypatch.setattr(api, "_regen_in_progress", lambda key: False)
+        monkeypatch.setattr(
+            api,
+            "_regen_last_attempt",
+            api.clock.monotonic() - api._REGEN_COOLDOWN_SECONDS - 1,
+        )
+
+        # Hold the duplicate's lock loss open until the predecessor completes
+        # and releases: wrap the acquire to wait for completion first, so the
+        # failed-acquire arm runs strictly after the ledger write.
+        real_lock = api._REGEN_LOCK
+        completed = threading.Event()
+
+        def _release_and_signal() -> None:
+            release.set()
+            worker.join(timeout=10)
+            completed.set()
+
+        class _LateLock:
+            def acquire(self, blocking: bool = True, timeout: float = -1) -> bool:
+                if blocking is False:
+                    # Let the predecessor finish first, then report the lock
+                    # as held, exactly as a loss against a run that has just
+                    # ended looks from this side.
+                    threading.Thread(target=_release_and_signal, daemon=True).start()
+                    assert completed.wait(timeout=10), "predecessor never finished"
+                    return False
+                return real_lock.acquire(blocking=blocking, timeout=timeout)
+
+            def release(self) -> None:
+                real_lock.release()
+
+        monkeypatch.setattr(api, "_REGEN_LOCK", _LateLock())  # type: ignore[assignment]
+        status, headers, body = self._post("click-1")
+        assert status.startswith("200"), status
+        assert headers.get("Idempotent-Replay") == "true"
+        assert json.loads(decode_body(body, headers)) == {"ok": True}
+        assert len(runs) == 1
+        assert not worker.is_alive()
+        assert first[0][0].startswith("200")
+
     def test_a_failed_run_frees_the_key_for_a_real_retry(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
