@@ -1743,9 +1743,33 @@ class TestToolchainPins:
             ), f"the {name} job spells python3, whose interpreter the image picks"
             if re.search(r"^\s+python \S", text, re.MULTILINE):
                 bare_python += 1
-                assert "PYTHONHASHSEED" in text, (
-                    f"the {name} job starts a Python interpreter without the pinned seed"
-                )
+                # Scoped per step, not per job: the test job pins the seed on
+                # the suite step, and a per-job substring check passed the
+                # bare summarizer step in the same job unpinned beside it.
+                # A step carries it in its own env or the job has it at job
+                # level (the sbom job); a comment naming it is not a pin.
+                body_lines = [ln for ln in text.splitlines() if not ln.lstrip().startswith("#")]
+                code = "\n".join(body_lines)
+                stops = [
+                    m.start() for m in re.finditer(r"^\s+- (?:name:|uses:)", code, re.MULTILINE)
+                ]
+                steps = [
+                    code[start:end]
+                    for start, end in zip(
+                        stops,
+                        [*stops[1:], len(code)],
+                        strict=True,
+                    )
+                    if re.search(r"^\s+python \S", code[start:end], re.MULTILINE)
+                ]
+                assert steps, f"the {name} job's bare python step was not found to check"
+                for step in steps:
+                    assert (
+                        "PYTHONHASHSEED" in step or "PYTHONHASHSEED" in code.split("steps:", 1)[0]
+                    ), (
+                        f"the {name} job starts a Python interpreter without the "
+                        "pinned seed on that step or its job"
+                    )
         assert bare_python, "no bare `python ` step found; the hash-seed gate checked nothing"
         assert not re.search(r"^\s+python3\s", ci, re.MULTILINE), (
             "ci.yml runs `python3`, whose interpreter is the runner image's "
@@ -2157,6 +2181,43 @@ class TestPythonAnalysisIsEnforced:
         assert yamllint_recipe, "the Makefile no longer defines ensure-yamllint"
         assert "shellcheck" not in yamllint_recipe.group(1), (
             "ensure-yamllint still demands shellcheck"
+        )
+
+    def test_ci_installs_both_lint_pins_not_the_images(self) -> None:
+        """The lint job installs the Makefile pins; it does not inherit the image's.
+
+        yamllint already drifted past its pin on the image, so the job
+        installs it with uv. shellcheck matched only by the image's
+        accident: a fleet update that moved it would change what
+        `make shell-lint` accepts with no commit to review, and the
+        Makefile's own comment named the image as the pin source while
+        nothing held either literal against the other. Shellcheck is not
+        on PyPI, so the job fetches the release tarball and verifies it
+        against the sha256 the Makefile pins beside the version; a step
+        that dropped the verification fails here instead of linting with
+        whatever the mirror served.
+        """
+        makefile = _MAKEFILE.read_text(encoding="utf-8")
+        version = re.search(r"^SHELLCHECK_VERSION \?= (\S+)$", makefile, re.MULTILINE)
+        assert version, "the Makefile no longer pins SHELLCHECK_VERSION"
+        digest = re.search(r"^SHELLCHECK_SHA256 \?= ([0-9a-f]{64})$", makefile, re.MULTILINE)
+        assert digest, "the Makefile no longer pins SHELLCHECK_SHA256 as a sha256"
+        lint = _jobs()["lint"]
+        code = "\n".join(ln for ln in lint.splitlines() if not ln.lstrip().startswith("#"))
+        assert "SHELLCHECK_VERSION" in code and "SHELLCHECK_SHA256" in code, (
+            "the lint job no longer installs shellcheck at the Makefile pin"
+        )
+        assert "sha256sum -c" in code, (
+            "the lint job fetches shellcheck without verifying its sha256"
+        )
+        assert "YAMLLINT_VERSION" in code, (
+            "the lint job no longer installs yamllint at the Makefile pin"
+        )
+        assert code.index("SHELLCHECK_VERSION") < code.index("make shell-lint"), (
+            "shellcheck is installed after `make shell-lint` runs"
+        )
+        assert code.index("YAMLLINT_VERSION") < code.index("make yaml-lint"), (
+            "yamllint is installed after `make yaml-lint` runs"
         )
 
 

@@ -437,14 +437,18 @@ type-check: ensure-rebrew
 # "not found". Each target preflights only the tool it runs: it names one
 # missing tool and lints with the other absent.
 #
-# The versions are pinned here, the one place the tree writes them, and the
-# ubuntu-24.04 runner image is where CI gets them: a fleet update that
-# added or dropped a rule changed what these targets accept with no commit
-# to review (tests/test_supply_chain.py holds both literals against
-# ci.yml's image and these Makefile pins). 0.9.0 is what ubuntu-24.04
-# ships; bump it with the image, and say so in the same change. The image's
-# yamllint drifted past 1.33.0, so the lint job installs the pin with uv.
+# The versions are pinned here, the one place the tree writes them, and
+# CI installs both pins rather than inheriting the runner image's: a
+# fleet update that added or dropped a rule changed what these targets
+# accept with no commit to review. The image's yamllint drifted past
+# 1.33.0, so the lint job installs that pin with uv; shellcheck is not
+# on PyPI, so the lint job fetches the release tarball and verifies it
+# against SHELLCHECK_SHA256 below (the .linux.x86_64.tar.xz of the same
+# release; bump both together). Locally each target preflights only the
+# tool it runs and names its pin; ensure-shellcheck's override spells
+# the deliberate escape.
 SHELLCHECK_VERSION ?= 0.9.0
+SHELLCHECK_SHA256 ?= 1204070a34f12131db76b30d20044c26153a3772a1c7d2e51b1e57f2d5cb4105
 YAMLLINT_VERSION ?= 1.33.0
 
 ensure-shellcheck:

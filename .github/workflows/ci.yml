@@ -94,14 +94,34 @@ jobs:
       - run: make lint
       # ty checks production code, tooling, and the configured test modules.
       - run: make type-check
-      # shellcheck and yamllint ship on the runner image; they cover the two
-      # non-Python source sets ruff does not see (tools/*.sh, .github/*.yml).
-      - run: make shell-lint
-      # The image's yamllint moved past the Makefile pin (1.38.0 against
-      # 1.33.0); install the pinned one ahead of it, as ensure-yamllint says.
+      # shellcheck and yamllint cover the two non-Python source sets ruff
+      # does not see (tools/*.sh, .github/*.yml). Both are installed at the
+      # Makefile pin ahead of whatever the runner image ships, for the same
+      # reason the image is named at all: a fleet update that added or
+      # dropped a rule changed what these gates accept with no commit to
+      # review. yamllint already drifted past its pin on the image
+      # (1.38.0 against 1.33.0); shellcheck happens to match today, which
+      # is the image's accident, not a pin.
       - run: |
           uv tool install "yamllint==$(sed -n 's/^YAMLLINT_VERSION ?= //p' Makefile)"
           uv tool dir --bin >> "$GITHUB_PATH"
+      - run: |
+          set -euo pipefail
+          # shellcheck is not on PyPI, so it cannot ride the uv tool install
+          # above; fetch the release tarball and verify it against the
+          # sha256 the Makefile pins beside the version, so a bump moves
+          # both in one place and the gate refuses a mismatch rather than
+          # linting with whatever bytes the mirror served.
+          ver="$(sed -n 's/^SHELLCHECK_VERSION ?= //p' Makefile)"
+          url="https://github.com/koalaman/shellcheck/releases/download/v${ver}/shellcheck-v${ver}.linux.x86_64.tar.xz"
+          want="$(sed -n 's/^SHELLCHECK_SHA256 ?= //p' Makefile)"
+          tmp="$(mktemp -d)"
+          curl -fsSL --retry 3 -o "$tmp/sc.tar.xz" "$url"
+          echo "${want}  $tmp/sc.tar.xz" | sha256sum -c -
+          tar -xJf "$tmp/sc.tar.xz" -C "$tmp"
+          install -m 0755 "$tmp/shellcheck-v${ver}/shellcheck" "$HOME/.local/bin/shellcheck"
+          "$HOME/.local/bin/shellcheck" --version | sed -n 2p
+      - run: make shell-lint
       - run: make yaml-lint
       # The license half of the Python inventory: NOTICE and
       # tools/bundled_js_inventory.py cover what the wheel BUNDLES and
@@ -349,6 +369,12 @@ jobs:
       - name: Summarise suite time and skips
         if: always()
         shell: bash
+        # Same pin as the suite step above: this step starts a bare
+        # interpreter (not through make, which exports the seed), and the
+        # summarizer's output is read beside the suite's, so its set-order
+        # must be a function of the report alone.
+        env:
+          PYTHONHASHSEED: "0"
         # The summarizer is tools/summarize_pytest_junit.py, the same one
         # `make test` runs locally: two copies of the reduction (this heredoc
         # and a local one) would drift apart and describe different halves
