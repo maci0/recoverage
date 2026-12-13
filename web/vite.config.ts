@@ -90,7 +90,19 @@ function libBuild(entry: string, fileName: string) {
    constant it mirrors, and
    `tests/test_config.py::TestBindValidation::test_the_dev_proxy_target_matches_the_server_default`
    holds the two in step instead. */
-const devApi = process.env["RECOVERAGE_DEV_API"] ?? "http://127.0.0.1:8001";
+const devApiRaw = process.env["RECOVERAGE_DEV_API"] ?? "http://127.0.0.1:8001";
+/* A set-but-empty value (the unit-file / CI spelling of "not configured")
+   used to become an empty proxy goal: the dev server then failed every proxied
+   request with a connection error naming neither the variable nor the
+   remedy, and `make web-dev` looked like a dashboard bug. Refuse it here,
+   where the name is known, like every `RECOVERAGE_*` reader in Python.
+   Padded and whitespace-bearing values get the same refusal. */
+if (!devApiRaw.trim() || devApiRaw !== devApiRaw.trim() || /\s/u.test(devApiRaw)) {
+  throw new Error(
+    "RECOVERAGE_DEV_API: set but empty or whitespace-bearing; unset it to use the default, or give it an origin such as http://127.0.0.1:9000",
+  );
+}
+const devApi = devApiRaw;
 
 const devServer = {
   // Binds the IPv4 literal: the default `localhost` resolves to ::1 here,

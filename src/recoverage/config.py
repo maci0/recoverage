@@ -157,6 +157,13 @@ ENV_PREFIX: Final = "RECOVERAGE_"
 #:
 #: * the two fuzz knobs, read by the test suite (``tests/test_fuzz.py``, the
 #:   `fuzz` make target);
+#: * the ``RECOVERAGE_REQUIRE_*`` knobs, read by the test harness
+#:   (``tests/conftest.py``, ``tests/test_clispec.py``, ``tests/test_documents.py``,
+#:   ``tests/test_playwright.py``) so a gate run refuses a skip instead of
+#:   reporting it green. ``make test``/``make test-one``/``make test-browser``
+#:   and the CI test job export them in the same shell a developer then runs
+#:   ``recoverage`` from, so an unregistered name refused every command as a
+#:   misspelling until the shell was cleared;
 #: * ``RECOVERAGE_DEV_API``, the origin ``web/vite.config.ts`` proxies
 #:   ``/api``, ``/files``, ``/src``, ``/original`` and ``/highlight.js`` to in
 #:   the frontend dev loop (``make web-dev``; CONTRIBUTING.md documents it
@@ -195,6 +202,13 @@ KNOWN_VARS: Final[frozenset[str]] = frozenset(
         "RECOVERAGE_OPS_WORKSPACE",
         "RECOVERAGE_OTLP_ENDPOINT",
         "RECOVERAGE_PORT",
+        "RECOVERAGE_REQUIRE_BUN",
+        "RECOVERAGE_REQUIRE_CAPSTONE",
+        "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS",
+        "RECOVERAGE_REQUIRE_CONTRACT",
+        "RECOVERAGE_REQUIRE_DB",
+        "RECOVERAGE_REQUIRE_NODE",
+        "RECOVERAGE_REQUIRE_PLAYWRIGHT",
         "RECOVERAGE_TOKEN",
     }
 )

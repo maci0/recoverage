@@ -493,7 +493,8 @@ class TestManPage:
     """
 
     #: The names in `config.KNOWN_VARS` this page does NOT document: the test
-    #: suite's fuzz knobs and the frontend dev server's proxy target. They are
+    #: suite's fuzz knobs, its seven ``RECOVERAGE_REQUIRE_*`` gate switches,
+    #: and the frontend dev server's proxy target. They are
     #: in the set so a developer who exported one can still run a command, but
     #: none of them is a setting, and a man page is read by whoever installed
     #: the tool rather than by whoever runs the dev loop. They are named in
@@ -505,7 +506,18 @@ class TestManPage:
     #: documents it. That test class lists it as a temporary exception only
     #: until `.env.example` carries the line.)
     _NOT_A_SETTING = frozenset(
-        {"RECOVERAGE_DEV_API", "RECOVERAGE_FUZZ_ITERATIONS", "RECOVERAGE_FUZZ_SEED"}
+        {
+            "RECOVERAGE_DEV_API",
+            "RECOVERAGE_FUZZ_ITERATIONS",
+            "RECOVERAGE_FUZZ_SEED",
+            "RECOVERAGE_REQUIRE_BUN",
+            "RECOVERAGE_REQUIRE_CAPSTONE",
+            "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS",
+            "RECOVERAGE_REQUIRE_CONTRACT",
+            "RECOVERAGE_REQUIRE_DB",
+            "RECOVERAGE_REQUIRE_NODE",
+            "RECOVERAGE_REQUIRE_PLAYWRIGHT",
+        }
     )
 
     @staticmethod

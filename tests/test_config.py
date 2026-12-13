@@ -622,14 +622,39 @@ class TestUnknownVars:
         assert config.snapshot_override() is None
         assert config.port() == config.DEFAULT_PORT
 
+    def test_the_require_gate_knobs_are_accepted(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A `make test` shell must not refuse every `recoverage` command.
+
+        ``make test``/``test-one`` export ``RECOVERAGE_REQUIRE_*=1`` and the
+        CI test job too, in-process for pytest. A developer who runs
+        ``recoverage config`` or a backup from that same shell had every
+        command exit 2 naming the gate knob as a misspelling, which is the
+        ``RECOVERAGE_BACKUP_DIR`` failure exactly: a name the repo itself
+        exports read as a typo. The test harness reads them, no server does,
+        so they belong in KNOWN_VARS beside the fuzz knobs.
+        """
+        for name in (
+            "RECOVERAGE_REQUIRE_BUN",
+            "RECOVERAGE_REQUIRE_CAPSTONE",
+            "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS",
+            "RECOVERAGE_REQUIRE_CONTRACT",
+            "RECOVERAGE_REQUIRE_DB",
+            "RECOVERAGE_REQUIRE_NODE",
+            "RECOVERAGE_REQUIRE_PLAYWRIGHT",
+        ):
+            monkeypatch.setenv(name, "1")
+            assert name in config.KNOWN_VARS
+        config.check_unknown_vars()
+        assert config.port() == config.DEFAULT_PORT
+
     def test_no_server_reader_consumes_a_tool_knob(self) -> None:
         """Membership in KNOWN_VARS is not a claim that `serve` reads it.
 
-        The two fuzz knobs, the dev proxy target and the backup directory are
-        listed so exporting one does not refuse every command; none is a
-        `serve` setting, and a reader added later would make the startup banner
-        and `recoverage config` name a variable the CLI cannot resolve from a
-        flag.
+        The two fuzz knobs, the seven require knobs, the dev proxy target and
+        the backup directory are listed so exporting one does not refuse every
+        command; none is a `serve` setting, and a reader added later would make
+        the startup banner and `recoverage config` name a variable the CLI
+        cannot resolve from a flag.
         """
         from recoverage import cli
 
@@ -639,6 +664,13 @@ class TestUnknownVars:
             "RECOVERAGE_DEV_API",
             "RECOVERAGE_FUZZ_ITERATIONS",
             "RECOVERAGE_FUZZ_SEED",
+            "RECOVERAGE_REQUIRE_BUN",
+            "RECOVERAGE_REQUIRE_CAPSTONE",
+            "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS",
+            "RECOVERAGE_REQUIRE_CONTRACT",
+            "RECOVERAGE_REQUIRE_DB",
+            "RECOVERAGE_REQUIRE_NODE",
+            "RECOVERAGE_REQUIRE_PLAYWRIGHT",
         }
         assert not rendered.keys() & tool_knobs
 
@@ -1575,6 +1607,16 @@ class TestEnvExample:
 
     #: The names in ``config.KNOWN_VARS`` this file does NOT carry, and why.
     #:
+    #: The seven ``RECOVERAGE_REQUIRE_*`` knobs are the test harness's gate
+    #: switches (``make test``/``test-one``/``test-browser`` and the CI test job
+    #: export them, ``tests/conftest.py`` reads them at import). They are in
+    #: KNOWN_VARS so exporting one in a shell does not refuse every
+    #: ``recoverage`` command run from that shell as a misspelling, but no
+    #: subcommand reads one, so a line here would tell an operator to set a
+    #: variable deployment never consults. The man page omits the same names
+    #: (tests/test_build.py, ``_NOT_A_SETTING``), so the two artifacts cannot
+    #: drift apart.
+    #:
     #: ``RECOVERAGE_DEV_API`` is the frontend dev server's proxy target, which
     #: points a Vite dev server at a `serve` the same contributor is running. It
     #: is in KNOWN_VARS so exporting it does not refuse every command, but it
@@ -1588,7 +1630,18 @@ class TestEnvExample:
     #: `recoverage backup`, documented in the man page and in
     #: `docs/RECOVERY.md`, and it carries a line here like the rest (the
     #: previous exception was temporary until that line was added).
-    _NOT_A_SETTING = frozenset({"RECOVERAGE_DEV_API"})
+    _NOT_A_SETTING = frozenset(
+        {
+            "RECOVERAGE_DEV_API",
+            "RECOVERAGE_REQUIRE_BUN",
+            "RECOVERAGE_REQUIRE_CAPSTONE",
+            "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS",
+            "RECOVERAGE_REQUIRE_CONTRACT",
+            "RECOVERAGE_REQUIRE_DB",
+            "RECOVERAGE_REQUIRE_NODE",
+            "RECOVERAGE_REQUIRE_PLAYWRIGHT",
+        }
+    )
 
     @staticmethod
     def _documented() -> dict[str, str]:
