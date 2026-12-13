@@ -1629,6 +1629,11 @@ class TestBackupFreshness:
         (out / "coverage-20200101T000000.000000Z.tar").write_bytes(b"not a tar")
         result = runner.invoke(app, ["verify-backups", str(out)])
         assert result.exit_code == 1, result.output
+        # Exit 1 alone passes for any refusal (bad path, bad flag); the
+        # refusal must name the corrupt older archive, the one a
+        # newest-only check would have passed over.
+        assert "coverage-20200101T000000.000000Z.tar" in result.output, result.output
+        assert "not a readable backup" in result.output, result.output
 
     def test_a_corrupt_newest_archive_is_not_fresh(
         self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

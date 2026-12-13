@@ -532,8 +532,15 @@ class TestApiHealth:
         assert headers.get("X-Frame-Options") == "DENY"
 
     def test_health_content_type(self) -> None:
-        _, headers, _ = wsgi_get("/api/health")
-        assert "application/json" in headers.get("Content-Type", "")
+        status, headers, body = wsgi_get("/api/health")
+        assert status.startswith("200"), status
+        # Exact media type, not a substring: ``application/json-patch`` or a
+        # ``text/plain`` body mentioning json would clear ``in`` while a
+        # client keying on the header would refuse the payload. Parameters
+        # (charset) are allowed; the type itself must be exactly this.
+        media_type = headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+        assert media_type == "application/json", headers.get("Content-Type", "")
+        json.loads(decode_body(body, headers))
 
     def test_health_targets_count_counts_the_documents(self) -> None:
         """targets_count counts built targets and nothing else.

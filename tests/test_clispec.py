@@ -126,6 +126,11 @@ def test_text_stats_is_not_json(monkeypatch: pytest.MonkeyPatch, tmp_path: Path)
     monkeypatch.chdir(tmp_path)
     result = runner.invoke(app, ["-o", "text", "stats", "--json"])
     assert result.exit_code == 0, result.output
+    # ``-o text`` wins over ``--json``: the text table for GAME is rendered.
+    # Not-JSON alone would also pass on empty or garbage output, so the
+    # named target must appear in the text the command actually printed.
+    assert "GAME" in result.stdout, result.stdout
+    assert "Functions:" in result.stdout, result.stdout
     with pytest.raises(JSONDecodeError):
         json.loads(result.stdout)
 

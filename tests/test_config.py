@@ -172,6 +172,29 @@ class TestScalarParsing:
             config.token()
         assert "s3cret" not in str(excinfo.value)
 
+    def test_an_ops_token_may_carry_share_link_breakers_and_be_short(
+        self,
+    ) -> None:
+        """``share_link=False`` is the ops arm: bearer-header only.
+
+        The ops token never rides a cookie or ``?token=``, so ``;``/``+``/
+        ``%`` and a length under the dashboard floor are fine in it, while
+        the dashboard arm refuses both. If the flag were dropped at the
+        ops call site, a base64 ops token would be refused at startup;
+        pinning the helper directly catches that arm without a subprocess.
+        """
+        ops_token = "ab+/%=;,#"
+        assert (
+            config.validate_token(ops_token, "RECOVERAGE_OPS_TOKEN", share_link=False) == ops_token
+        )
+        with pytest.raises(config.ConfigError, match="share link"):
+            config.validate_token(ops_token, "RECOVERAGE_TOKEN")
+        with pytest.raises(config.ConfigError, match="at least"):
+            config.validate_token("short-but-clean", "RECOVERAGE_TOKEN")
+        # The whitespace/control floor still applies to the ops arm.
+        with pytest.raises(config.ConfigError, match="whitespace"):
+            config.validate_token("two words", "RECOVERAGE_OPS_TOKEN", share_link=False)
+
     def test_snapshot_override_naming_a_file_is_refused(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
