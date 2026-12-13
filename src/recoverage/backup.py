@@ -1849,7 +1849,13 @@ def _stamped_archives(directory: Path) -> list[tuple[datetime, str, Path]]:
             if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
                 continue
             entries.append((instant, entry.name, Path(entry.path)))
-    entries.sort(key=lambda entry: (entry[0], _archive_retry_number(entry[1])))
+    # The name is the final tiebreak: two spellings of one instant and
+    # retry number (`-02` and `-2`, both carved from a directory listing
+    # whose order no run controls) would otherwise order by scandir
+    # order, and `_newest_stamped_archive` returns the last entry -- so
+    # which file counts as newest, and which archive a freshness probe
+    # verifies, would differ between two runs of one directory.
+    entries.sort(key=lambda entry: (entry[0], _archive_retry_number(entry[1]), entry[1]))
     return entries
 
 

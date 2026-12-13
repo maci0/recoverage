@@ -28,6 +28,7 @@ export function useLiveReload({
   onNotice,
   onFailure,
   onDone,
+  nowMs = () => performance.now(),
 }: {
   enabled: boolean;
   onDbUpdated: () => void;
@@ -38,6 +39,10 @@ export function useLiveReload({
   onFailure?: ((text: string) => void) | undefined;
   /** A transient confirmation, which the shell clears on its own. */
   onDone: (text: string) => void;
+  /** The monotonic clock the cooldown reads, injected so a simulated run
+   * advances it by hand instead of waiting real seconds (the Python half's
+   * `recoverage.clock` seam, mirrored). Defaults to `performance.now`. */
+  nowMs?: () => number;
 }): LiveReload {
   const [busy, setBusy] = useState(false);
   // null, not 0: performance.now() counts from page load, so a first Reload
@@ -68,6 +73,12 @@ export function useLiveReload({
   onDoneRef.current = onDone;
   const onFailureRef = useRef(onFailure);
   onFailureRef.current = onFailure;
+  // The clock is read through a ref for the same reason: `reload` is minted
+  // once ([] deps), so a clock supplied after the first render must still be
+  // the one the cooldown reads, or a simulated run that swaps its clock in
+  // would keep reading the wall-clock default.
+  const nowMsRef = useRef(nowMs);
+  nowMsRef.current = nowMs;
   // Cleared on unmount: a regen POST outlives the component that minted it
   // (minutes behind a dashboard the reader can navigate away from), and its
   // continuation writes `busy`, the notice and the callbacks below. Without
@@ -155,7 +166,7 @@ export function useLiveReload({
     if (busyRef.current) {
       return;
     }
-    const now = performance.now();
+    const now = nowMsRef.current();
     const since = lastRegen.current === null ? Number.POSITIVE_INFINITY : now - lastRegen.current;
     if (since < REGEN_COOLDOWN_MS) {
       // Ceiled to whole seconds, floored at 1: a sub-second remainder
