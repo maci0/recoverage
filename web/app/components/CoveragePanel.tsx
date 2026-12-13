@@ -1,6 +1,6 @@
 import { useState } from "preact/compat";
 
-import type { ComponentChildren } from "preact";
+import type { ComponentChildren, TargetedKeyboardEvent } from "preact";
 
 import type { Cell, FunctionDetail, Section } from "@/api";
 import { CodeModal } from "@/components/CodeModal";
@@ -606,8 +606,17 @@ export function CoveragePanel({
   const inspector = inspectorText(panes.inspector);
   const inspectorEmpty = inspector === "";
 
+  function onPanelKeyDown(event: TargetedKeyboardEvent<HTMLElement>): void {
+    if (event.key !== "Escape" || modal !== null || onClose === undefined) {
+      return;
+    }
+    event.preventDefault();
+    onClose();
+  }
+
   return (
     <aside
+      onKeyDown={onPanelKeyDown}
       // From `xl` the panel is wide enough for one row of the Original Bytes
       // dump (offset, 16 bytes, the ASCII gutter: 78 mono columns). At 30rem
       // the gutter was cut off at its second character on a 1440px screen, and

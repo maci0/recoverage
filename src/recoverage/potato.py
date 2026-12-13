@@ -621,7 +621,10 @@ def _detail_rows(
         if val_fn:
             val = val_fn(k, v, val)
         rows.append(
-            f'<tr><th bgcolor="{PANEL_COLOR}" width="28%">'
+            # scope="row" is what relates this label cell to its value cell
+            # (WCAG 1.3.1): without it a screen reader announces a bare
+            # header with no row it heads.
+            f'<tr><th scope="row" bgcolor="{PANEL_COLOR}" width="28%">'
             f'<font size="2" color="{MUTED_COLOR}"><b>{_esc(k)}</b></font></th>'
             # dir="auto" reads the value's own first strong character, so a
             # symbol, module name or Ghidra label written right to left fills
@@ -1170,7 +1173,7 @@ def _format_data_inspector(raw_bytes: bytes | None) -> str:
 
     def _row(label: str, value: object) -> None:
         parts.append(
-            f'<tr><th bgcolor="{PANEL_COLOR}" width="35%">'
+            f'<tr><th scope="row" bgcolor="{PANEL_COLOR}" width="35%">'
             f'<font size="2" color="{MUTED_COLOR}"><b>{_esc(label)}</b></font></th>'
             f'<td bgcolor="{PANEL_COLOR}">'
             f'<font face="Courier New, monospace" size="2">{_esc(value)}</font></td></tr>'
@@ -1402,7 +1405,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
                them on the image clipped mid-word on narrow screens, because
                the text width is fixed while the image shrinks. -->
           <table role="presentation" id="progress-bar" width="100%" border="0" cellpadding="0" cellspacing="1"><tr>
-            <td align="center" height="14"><img src="{{progress_bar_png}}" width="100%" height="14" border="0" alt="" aria-hidden="true" decoding="async"><span role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{progress['coverage_pct_1dp']}}" aria-valuetext="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes, {{progress['matched_fn']}}/{{progress['total_fn']}} functions matched"></span></td>
+            <td align="center" height="14"><img src="{{progress_bar_png}}" width="100%" height="14" border="0" alt="" aria-hidden="true" decoding="async"><span role="progressbar" aria-label="Section coverage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{progress['coverage_pct_1dp']}}" aria-valuetext="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes, {{progress['matched_fn']}}/{{progress['total_fn']}} functions matched"></span></td>
           </tr><tr>
             <td align="center"><font face="{{MONO_FONT}}" size="2" color="{{TEXT_COLOR}}"><b>{{"{:,}".format(progress['sec_size'])}}</b> B &middot; <b>{{progress['matched_fn']}}/{{progress['total_fn']}}</b> functions matched &middot; <b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b> covered</font></td>
           </tr></table>
@@ -1541,7 +1544,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
   <tr>
     <td valign="top" width="100%">
       <table role="presentation" id="panel" width="100%" border="1" cellpadding="0" cellspacing="0" bgcolor="{{PANEL_COLOR}}" bordercolor="{{BORDER_COLOR}}">
-        <tr><td id="panel-header" bgcolor="{{RAISED_COLOR}}" cellpadding="8">&nbsp;<font color="{{MUTED_COLOR}}" size="2"><b>Block Details</b></font></td></tr>
+        <tr><td id="panel-header" bgcolor="{{RAISED_COLOR}}" cellpadding="8">&nbsp;<h2><font color="{{MUTED_COLOR}}" size="2"><b>Block Details</b></font></h2></td></tr>
         <tr><td height="1" bgcolor="{{BORDER_COLOR}}"></td></tr>
         <tr><td id="panel-content" bgcolor="{{PANEL_COLOR}}" cellpadding="14" valign="top">{{!panel_html}}</td></tr>
       </table>

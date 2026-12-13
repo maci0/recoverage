@@ -1067,7 +1067,11 @@ class TestSearchColumnGuards:
         # Both Potato list surfaces select through the one row predicate,
         # `_folded_row_matches`, which is where `folded_columns_match` now
         # lives: a source-text count on the two callers reads 0 since the
-        # extraction and would stay 0 however the predicate changed.
+        # extraction and would stay 0 however the predicate changed. The
+        # function-list path used to spell the three arms inline and the
+        # grid path now shares `_folded_row_matches`, so the count rides
+        # on that helper rather than on each caller spelling it twice.
+        assert inspect.getsource(potato._folded_row_matches).count("folded_columns_match") == 1
         assert "_folded_row_matches" in inspect.getsource(potato._search_functions)
         assert "_folded_row_matches" in inspect.getsource(potato._render_function_list)
         assert "folded_columns_match" in inspect.getsource(potato._folded_row_matches)
