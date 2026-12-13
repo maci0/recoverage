@@ -90,6 +90,7 @@ lazy from recoverage import __version__
 lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.config import parse_ascii_int, strip_sign
 lazy from recoverage.disasm import disassembly_available, get_disassembly
+lazy from recoverage.logging_setup import log_safe as _log_safe
 lazy from recoverage.reporting import (
     copy_json_value,
     coverage_pct,
@@ -2116,8 +2117,8 @@ def handle_potato() -> bytes | Any:
     except OSError, ValueError, KeyError, TypeError:
         _log.exception(
             "Potato mode render failed serving %s %s",
-            _metrics.log_safe(request.method),
-            _metrics.log_safe(request.path),
+            _log_safe(request.method),
+            _log_safe(request.path),
             extra=request_log_fields(500),
         )
         return HTTPResponse(
@@ -5076,11 +5077,11 @@ def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, 
         # problem somebody can fix.
         _log.debug(
             "Source file unreadable: %s: %s: %s",
-            _metrics.log_safe(str(c_path)),
+            _log_safe(str(c_path)),
             type(exc).__name__,
             # The message is the OS's rendering of a path the DOCUMENT named,
             # so it carries the same untrusted bytes the path does.
-            _metrics.log_safe(str(exc)),
+            _log_safe(str(exc)),
         )
         return None
     return text

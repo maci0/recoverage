@@ -76,6 +76,7 @@ lazy from recoverage.disasm import (
     get_capstone_md,
     get_disassembly,
 )
+lazy from recoverage.logging_setup import log_safe as _log_safe
 lazy from recoverage.regen import (
     RegenBusyError,
     RegenError,
@@ -434,7 +435,7 @@ def _regen_in_progress_response(key: str) -> HTTPResponse:
         key,
         extra=_metrics.log_fields(event="regen_in_progress", key=key),
     )
-    return _server._json_accepted(
+    return _server.json_accepted(
         {"ok": True, "in_progress": True},
         Idempotent_Replay="in-progress",
         Retry_After=str(_retry_after_seconds(_REGEN_COOLDOWN_SECONDS)),
@@ -660,7 +661,7 @@ def _data_cache_checkout(
     _log.warning(
         "Reclaimed a /data build claim for %r after %.0fs: the leader never "
         "released it, so this request is rebuilding the payload",
-        _metrics.log_safe(woke[0]),
+        _log_safe(woke[0]),
         _DATA_CACHE_BUILD_WAIT_SECONDS,
         extra={
             _metrics.LOG_FIELDS_ATTR: {
@@ -1635,7 +1636,7 @@ class _SSEStream:
         shown_s = _metrics.finite_elapsed_s(_clock_span(self._opened_at))
         _log.debug(
             "Event stream for %s ended after %s",
-            _metrics.log_safe(self._peer),
+            _log_safe(self._peer),
             f"{shown_s:.0f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
         )
 
@@ -1750,7 +1751,7 @@ def _events_refusal() -> HTTPResponse | None:
     _log.warning(
         "Refused /api/events from %s: %s",
         _server.peer_label(),
-        _metrics.log_safe(detail),
+        _log_safe(detail),
         extra=_server.request_log_fields(403),
     )
     return json_err(403, {"error": "Forbidden: cross-origin", "detail": detail})
@@ -1993,7 +1994,7 @@ def handle_api_health() -> bytes:
             reasons.append(
                 f"{len(broken)} unreadable coverage "
                 f"{'document' if len(broken) == 1 else 'documents'}: "
-                f"{_metrics.log_safe(', '.join(broken))}"
+                f"{_log_safe(', '.join(broken))}"
             )
     else:
         reasons.append(f"no coverage-*.toml document in {db.name}")
@@ -2123,7 +2124,7 @@ def handle_api_health() -> bytes:
             _log.warning(
                 "shell asset probe failed (%s: %s); reporting the shell degraded",
                 type(exc).__name__,
-                _metrics.log_safe(str(exc)),
+                _log_safe(str(exc)),
                 extra=_metrics.log_fields(
                     event="shell_probe_failed",
                     error=f"{type(exc).__name__}: {exc}",
@@ -2289,7 +2290,7 @@ def _log_targets_fallback(exc: Exception) -> None:
     is untrusted text and a line break in it would split the entry.
     """
     global _targets_fallback_reported
-    reason = f"{type(exc).__name__}: {_metrics.log_safe(str(exc))}"
+    reason = f"{type(exc).__name__}: {_log_safe(str(exc))}"
     with _TARGETS_LOG_LOCK:
         previous = _targets_fallback_reported
         if previous == reason:
@@ -2553,7 +2554,8 @@ def _build_data_raw(
     # ?section= payload.  Cells are the multi-MB part: omit siblings when
     # the client asked for one section (null, not []).
     data["sections"] = {
-        name: _server.section_row(snap.target, name, sec) for name, sec in snap.sections.items()
+        name: _server.section_wire_row(snap.target, name, sec)
+        for name, sec in snap.sections.items()
     }
 
     # Byte equality missed the NFC/NFD twin (the query in one form, the
@@ -3221,7 +3223,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
         _log.warning(
             "Reading the batch request body failed: %s: %s",
             type(exc).__name__,
-            _metrics.log_safe(str(exc)),
+            _log_safe(str(exc)),
             extra=_server.request_log_fields(400),
         )
         return [], _body_rejected(
@@ -4284,7 +4286,7 @@ def _regen_forbidden(reason: str, error: str, detail: str) -> HTTPResponse:
         "Refused POST /api/regen (%s) from %s: %s",
         reason,
         _server.peer_label(),
-        _metrics.log_safe(detail),
+        _log_safe(detail),
         extra=_server.request_log_fields(403, target="regen"),
     )
     # Counted as a rejection, not a failure: nothing ran, so a peer probing

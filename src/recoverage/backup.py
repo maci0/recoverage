@@ -84,6 +84,7 @@ from recoverage.config import RecoError, json_depth_exceeds
 lazy from recoverage import clock, metrics
 lazy from recoverage._paths import stat_identity
 lazy from recoverage.documents import COVERAGE_GLOB
+lazy from recoverage.logging_setup import log_safe as _log_safe
 
 __all__ = [
     "BACKUP_OVERDUE_HOURS",
@@ -1807,9 +1808,9 @@ def _require_outside_coverage_dir(db_dir: Path, destination: Path) -> None:
             "coverage directory %s: one deletion of that tree removes data and "
             "backup together — copy the archive off that tree to a separate "
             "volume or failure domain (see docs/RECOVERY.md)",
-            metrics.log_safe(str(destination)),
-            metrics.log_safe(str(parent)),
-            metrics.log_safe(str(db_dir)),
+            _log_safe(str(destination)),
+            _log_safe(str(parent)),
+            _log_safe(str(db_dir)),
             extra=metrics.log_fields(
                 event="backup_shares_failure_domain",
                 path=str(destination),

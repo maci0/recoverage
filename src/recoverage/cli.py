@@ -180,7 +180,7 @@ def _secho(message: str, **styles: Any) -> None:
     # and overwrites what was printed, so it takes the sanitizer like
     # every other control.  The sanitizer is a no-op on clean text, so
     # styled literals are untouched.
-    message = "".join(ch if ch in "\t\n" else metrics.terminal_safe(ch) for ch in message)
+    message = "".join(ch if ch in "\t\n" else _logging_setup.terminal_safe(ch) for ch in message)
     foreground = styles.get("fg")
     if isinstance(foreground, str) and foreground in RICH_STYLES:
         styles["fg"] = tuple(bytes.fromhex(RICH_STYLES[foreground].removeprefix("#")))
@@ -819,9 +819,9 @@ def _app_callback(
     # through the contextvar ``ops`` owns. Set on every invocation -- the
     # reset above runs through this callback, so a stale True from an
     # earlier in-process ``-o json`` run cannot envelope a text run.
-    from recoverage.ops import _ops_json_output
+    from recoverage.ops import set_ops_json_output
 
-    _ops_json_output.set(_output_choice.get() == "json")
+    set_ops_json_output(_output_choice.get() == "json")
     # After this invocation's own output choice is stored: the usage
     # hook envelopes from that choice, and a stale ``json`` from an
     # earlier in-process run must not envelope this run's refusal.
@@ -1169,7 +1169,7 @@ def _load_coverage_or_exit(
     a ``load_project_coverage`` fingerprint walk live), so a second read for
     the rows paid that walk twice per command for one build's data.
     """
-    from recoverage.metrics import log_safe as _log_safe
+    from recoverage.logging_setup import log_safe as _log_safe
     from recoverage.server import unreadable_rows
 
     _check_env_or_exit(json_output=json_output)
@@ -3334,7 +3334,7 @@ def stats(
             # cell as markup. The CSV and Markdown arms route the same value
             # through reporting.csv_safe / reporting.md_safe for the same
             # reason.
-            console.print(f"[bold cyan]{escape(metrics.terminal_safe(tid))}[/bold cyan]")
+            console.print(f"[bold cyan]{escape(_logging_setup.terminal_safe(tid))}[/bold cyan]")
 
             if data["summary"]:
                 s = data["summary"]
@@ -3367,7 +3367,7 @@ def stats(
             for sec_name, sec in data["sections"].items():
                 size, cells, exact, reloc, near_match, stub, coverage_pct = section_row(sec)
                 table.add_row(
-                    escape(metrics.terminal_safe(sec_name)),
+                    escape(_logging_setup.terminal_safe(sec_name)),
                     f"{size:,} B",
                     f"{cells:,}",
                     f"{exact:,}",
@@ -3859,7 +3859,7 @@ def check(
                 # a CI reader scans for PASS -- the same spelling the
                 # stats table applies to the same value.
                 _secho(
-                    f"SKIP: {metrics.terminal_safe(tid)} has no section {section}",
+                    f"SKIP: {_logging_setup.terminal_safe(tid)} has no section {section}",
                     fg=typer.colors.YELLOW,
                 )
             continue
@@ -3871,8 +3871,8 @@ def check(
             # in the output a CI reader scans, beside the real verdict --
             # the stats table sanitizes the same values for the same reason.
             _secho(
-                f"{verdict.status}: {metrics.terminal_safe(tid)} "
-                f"{metrics.terminal_safe(verdict.section)} {verdict.human}",
+                f"{verdict.status}: {_logging_setup.terminal_safe(tid)} "
+                f"{_logging_setup.terminal_safe(verdict.section)} {verdict.human}",
                 fg=_VERDICT_COLORS[verdict.status],
             )
 
@@ -3895,7 +3895,7 @@ def check(
         # stdout keeps the JSON.
         for tid in outcome.skipped_targets:
             _secho(
-                f"SKIP: {metrics.terminal_safe(tid)} has no section {section}",
+                f"SKIP: {_logging_setup.terminal_safe(tid)} has no section {section}",
                 fg=typer.colors.YELLOW,
                 err=True,
             )
@@ -4049,7 +4049,7 @@ def backup(
     table.add_column("Bytes", justify="right")
     table.add_column("SHA-256")
     for name, size, digest in info.members:
-        table.add_row(escape(metrics.terminal_safe(name)), f"{size:,}", digest[:16])
+        table.add_row(escape(_logging_setup.terminal_safe(name)), f"{size:,}", digest[:16])
     Console(
         no_color=True if _color_off() else None, highlight=False, theme=Theme(RICH_STYLES)
     ).print(table)
@@ -4060,7 +4060,7 @@ def backup(
         err=True,
     )
     if info.left_out:
-        from recoverage.metrics import log_safe as _log_safe
+        from recoverage.logging_setup import log_safe as _log_safe
 
         # Document-derived text: a path can carry a line break.
         lines = [f"  {_log_safe(' '.join(row))}" for row in info.left_out]
@@ -4160,7 +4160,7 @@ def verify(
     the portable snapshot directory.
     """
     from recoverage.backup import BackupError, verify_backup
-    from recoverage.metrics import log_safe as _log_safe
+    from recoverage.logging_setup import log_safe as _log_safe
 
     _use_utf8_stdout()
     _use_utf8_stderr()

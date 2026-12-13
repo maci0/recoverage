@@ -70,6 +70,7 @@ from recoverage import config as _config
 from recoverage.config import RecoError, json_depth_exceeds
 lazy from recoverage import metrics, reporting
 lazy from recoverage._paths import project_override
+lazy from recoverage.logging_setup import log_safe as _log_safe
 
 __all__ = [
     "COVERAGE_NOT_FOUND",
@@ -116,6 +117,7 @@ __all__ = [
     "parse_request",
     "project_root",
     "serve_command",
+    "set_ops_json_output",
 ]
 
 _log = logging.getLogger("recoverage")
@@ -135,6 +137,17 @@ EXIT_ERROR = 2
 _ops_json_output: contextvars.ContextVar[bool] = contextvars.ContextVar(
     "recoverage_ops_json_output", default=False
 )
+
+
+def set_ops_json_output(enabled: bool) -> None:
+    """Store the mounted root callback's -o json choice for this worker.
+
+    The public spelling of the contextvar write above: cli (which
+    imports this module at its mount, so the reverse edge would cycle)
+    calls this at parse time instead of reaching for the private var.
+    """
+    _ops_json_output.set(enabled)
+
 
 #: Largest request body accepted: the dispatch contract's ``max_request_bytes``
 #: and rebrew's HTTP intake bound.  A retained request carries its file manifest,
@@ -1255,7 +1268,7 @@ def coverage_map(
     config: WorkerConfig, request: MapRequest, trusted: Any = None
 ) -> Mapping[str, Any]:
     """Return the dashboard's section cells and their canonical statistics."""
-    from recoverage.server import bucket_row, cell_json, section_row
+    from recoverage.server import bucket_row, cell_json, section_wire_row
 
     root = project_root(config, request.project_dir)
     target = _target_name(request.rebrew_target) or _resolve_target(root, request.sha256)
@@ -1268,7 +1281,7 @@ def coverage_map(
         "target": target,
         "sections": {
             name: {
-                **section_row(target, name, sec),
+                **section_wire_row(target, name, sec),
                 "cells": [cell_json(cell) for cell in sec.cells],
             }
             for name, sec in snap.sections.items()
@@ -1629,8 +1642,8 @@ def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
     from recoverage.logging_setup import LOG_DATEFMT as _LOG_DATEFMT
     from recoverage.logging_setup import LOG_FORMAT as _LOG_FORMAT
     from recoverage.logging_setup import ClockStampedFilter as _ClockStampedFilter
+    from recoverage.logging_setup import StderrHandler as _OpsStderrHandler
     from recoverage.logging_setup import StructuredFormatter as _StructuredFormatter
-    from recoverage.logging_setup import _StderrHandler as _OpsStderrHandler
 
     _rebrew_request_id = rebrew_ops.request_id
 
@@ -1794,8 +1807,6 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
                 ),
             )
         elif exc.status >= 500:
-            from recoverage.metrics import log_safe as _log_safe
-
             _log.error(
                 "%s refused (%d): %s",
                 name,
@@ -1822,8 +1833,6 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
         # before one, the exception is a 400-class refusal naming its
         # cause; after one, it is the invalid-reply 500 as before.
         if "answer" not in locals():
-            from recoverage.metrics import log_safe as _log_safe
-
             _log.warning(
                 "%s refused invalid input (%s: %s)",
                 name,
@@ -1923,7 +1932,7 @@ def _ops_callback() -> None:
     already stored the invocation's choice by then, and this reset never
     runs -- the mounted envelope above is the proof.
     """
-    _ops_json_output.set(False)
+    set_ops_json_output(False)
 
 
 _WORKSPACE_HELP = "Directory every request project_dir must resolve inside"
@@ -2103,7 +2112,7 @@ def _ops_server_type(host: str = "127.0.0.1") -> type[Any]:
                             "could not set IPV6_V6ONLY=0 on the ops IPv6 listener (%s: %s); "
                             "the bind proceeds with the kernel default",
                             type(exc).__name__,
-                            metrics.log_safe(str(exc.strerror or exc)),
+                            _log_safe(str(exc.strerror or exc)),
                             extra=metrics.log_fields(
                                 event="ipv6_v6only_failed",
                                 error=f"{type(exc).__name__}: {exc}",

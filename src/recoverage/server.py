@@ -60,6 +60,8 @@ lazy from rebrew.workspace import (
 
 from recoverage import clock, config, metrics
 from recoverage.config import RecoError, parse_ascii_int
+from recoverage.logging_setup import LOG_FIELDS_ATTR as _LOG_FIELDS_ATTR
+from recoverage.logging_setup import log_safe as _ls_log_safe
 from recoverage.reporting import coverage_pct, truncate_text
 lazy from recoverage._paths import config_fingerprint, coverage_source, stat_identity
 lazy from recoverage._paths import project_dir as _project_dir
@@ -148,6 +150,7 @@ __all__ = [
     "header_present",
     "hex_addr",
     "is_plain_relative",
+    "json_accepted",
     "known_schema_versions",
     "library_keys",
     "load_dll",
@@ -168,6 +171,7 @@ __all__ = [
     "resolve_targets",
     "safe_etag",
     "section_key",
+    "section_wire_row",
     "select_static_variant",
     "set_auth_cookie",
     "startup_config",
@@ -2383,7 +2387,7 @@ _OTHER_BUCKET_STATES: frozenset[str] = frozenset(KNOWN_CELL_STATES - set(BUCKET_
 _SUMMARY_COUNTED_BUCKETS: tuple[str, ...] = ("exact", "reloc", "near_match", "stub", "padding")
 
 
-def section_row(target: str, name: str, sec: Any) -> dict[str, Any]:
+def section_wire_row(target: str, name: str, sec: Any) -> dict[str, Any]:
     """One section's wire row, as /data and the ops map reply spell it."""
     # The int fields take _plain like function_json's VA arm: a document int
     # past the digit limit raises out of the caller's json.dumps, taking
@@ -2642,7 +2646,7 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
         # ``_plain`` at this one mouth settles every figure (counts, byte
         # sums and the declared size alike) to its wire spelling: a byte
         # sum past ``json``'s digit bound serves as ``None`` here as in
-        # ``section_row``, so ``/stats``, ``/data`` and the CLI/ops
+        # ``section_wire_row``, so ``/stats``, ``/data`` and the CLI/ops
         # consumers of this dict never raise out of an encoder.
         return _plain(
             {
@@ -2714,7 +2718,7 @@ def section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str,
             # ten cells of 10**4299 bytes sum past the 4300 digits
             # ``json.dumps`` spells, so ``covered``/``total`` past that
             # bound are ``_plain``'s ``None`` here as they already are in
-            # ``section_row`` -- an unspellable figure serves as no
+            # ``section_wire_row`` -- an unspellable figure serves as no
             # figure on every consumer of this dict (``/stats``, the CLI,
             # the ops replies), never a ``ValueError`` out of the encoder.
             "covered_bytes": _plain(covered),
@@ -2923,8 +2927,8 @@ _log = logging.getLogger("recoverage")
 
 #: Alias so the request path's own spelling keeps one name while the
 #: definition lives in the leaf every level can import
-#: (:func:`recoverage.metrics.log_safe`).
-_log_safe = metrics.log_safe
+#: (:func:`recoverage.logging_setup.log_safe`).
+_log_safe = _ls_log_safe
 
 
 def peer_label() -> str:
@@ -2946,7 +2950,7 @@ def peer_label() -> str:
 #: The constant lives in ``metrics`` rather than here because the regen
 #: pipeline has a second writer that is not a request path and ``metrics`` is a
 #: leaf every module can import.
-LOG_FIELDS_ATTR = metrics.LOG_FIELDS_ATTR
+LOG_FIELDS_ATTR = _LOG_FIELDS_ATTR
 
 
 def request_log_fields(
@@ -5369,7 +5373,7 @@ def _json_ok(data: dict[str, Any] | list[Any] | bytes, **headers: str) -> bytes:
     return _compressed(body, "application/json", **headers)
 
 
-def _json_accepted(data: dict[str, Any], **headers: str) -> HTTPResponse:
+def json_accepted(data: dict[str, Any], **headers: str) -> HTTPResponse:
     """Return compressed JSON 202: accepted, the work is not done yet."""
     body = _json_bytes(data)
     accept_enc = _header("Accept-Encoding", "")

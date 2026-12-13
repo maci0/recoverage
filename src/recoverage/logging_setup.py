@@ -21,7 +21,7 @@ import math
 import sys
 from typing import IO, Any, override
 
-from recoverage import clock, metrics
+from recoverage import clock
 
 #: Log line layout, and the stamp it carries.  The date and numeric offset are
 #: load-bearing, not decoration: a bare "%H:%M:%S" cannot place a line on a
@@ -34,6 +34,53 @@ from recoverage import clock, metrics
 #: it; those read `recoverage.clock.monotonic()`.
 LOG_FORMAT = "%(asctime)s %(levelname)s [%(name)s] [rid=%(request_id)s] %(message)s"
 LOG_DATEFMT = "%Y-%m-%d %H:%M:%S%z"
+
+#: The ``extra=`` attribute :class:`StructuredFormatter` renders a record's
+#: named fields from. Named here, in the leaf that renders them, so the
+#: formatter does not reach into ``metrics`` for its own vocabulary and
+#: the field builders in ``metrics``/``server``/``api`` spell the one
+#: constant. ``metrics.LOG_FIELDS_ATTR`` re-exports this object.
+LOG_FIELDS_ATTR = "log_fields"
+
+# Control characters (C0, DEL, C1), the two Unicode line terminators, and
+# the invisible format/bidi controls, which would otherwise let a crafted
+# URL or header forge entries in the log (%0A in the path percent-decodes
+# to a raw newline; U+202E reorders the rendered line so a hostile value
+# reads as a different one). Each is replaced by its \xNN escape so the
+# offending request stays identifiable while remaining one plain line.
+# C1 and U+2028/U+2029 are in the table for the same reason as C0: every
+# consumer that breaks a log on \n breaks on them too, and a
+# percent-escaped %C2%85 (NEL) or %E2%80%A8 reaches ``log_safe`` decoded.
+# Ordinary non-ASCII text stays readable.
+_LOG_CONTROL_CHARS = (
+    {c: f"\\x{c:02x}" for c in range(32)}
+    | {127: "\\x7f"}
+    | {c: f"\\x{c:02x}" for c in range(0x80, 0xA0)}
+    | {0x2028: "\\x2028", 0x2029: "\\x2029"}
+    | {c: f"\\x{c:04x}" for c in range(0x200B, 0x2010)}
+    | {c: f"\\x{c:04x}" for c in range(0x202A, 0x202F)}
+    | {c: f"\\x{c:04x}" for c in range(0x2060, 0x2065)}
+    | {c: f"\\x{c:04x}" for c in range(0x2066, 0x2070)}
+    | {0xFEFF: "\\xfeff"}
+)
+
+
+def log_safe(value: str) -> str:
+    """Escape line-breaking control characters in untrusted text for the log.
+
+    The one spelling every level below ``server`` can reach: this leaf
+    owns :data:`LOG_FIELDS_ATTR` and the formatter that renders them, so
+    the log-field vocabulary and its escaping sit together, rather than
+    forcing ``documents``, ``cli`` and ``ops`` to reach into ``server``
+    (or ``metrics``, for a ``str.translate`` that belongs to rendering).
+    """
+    return value.translate(_LOG_CONTROL_CHARS)
+
+
+# Terminal text takes the same table: every C0/C1 control and the line
+# separators, which is exactly the set that clears a screen or splits a
+# log line. A separate name so a terminal caller reads as one.
+terminal_safe = log_safe
 
 
 class ClockStampedFilter(logging.Filter):
@@ -94,18 +141,16 @@ class StructuredFormatter(logging.Formatter):
         # The message itself, fields or not: args reaching here raw (a slot
         # path, a strerror) carry the same line terminators the fields do,
         # and a handler whose formatter is not this one is no excuse for the
-        # line to forge a second one. ``metrics.log_safe`` is the one spelling.
-        message = metrics.log_safe(message)
-        fields = getattr(record, metrics.LOG_FIELDS_ATTR, None)
+        # line to forge a second one. ``log_safe`` is the one spelling.
+        message = log_safe(message)
+        fields = getattr(record, LOG_FIELDS_ATTR, None)
         if not fields:
             return message
         try:
             items = sorted(fields.items(), key=lambda item: str(item[0]))
         except Exception:
             return message
-        rendered = " ".join(
-            f"{metrics.log_safe(str(key))}={_json_field(value)}" for key, value in items
-        )
+        rendered = " ".join(f"{log_safe(str(key))}={_json_field(value)}" for key, value in items)
         return f"{message} {rendered}"
 
 
@@ -237,10 +282,13 @@ StderrHandler = _StderrHandler
 
 __all__ = [
     "LOG_DATEFMT",
+    "LOG_FIELDS_ATTR",
     "LOG_FORMAT",
     "ClockStampedFilter",
     "StderrHandler",
     "StructuredFormatter",
     "_StderrHandler",
     "configure_root_logging",
+    "log_safe",
+    "terminal_safe",
 ]

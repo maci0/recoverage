@@ -24,6 +24,9 @@ lazy import threading
 lazy from heapq import nsmallest
 lazy from typing import Any, Final
 
+from recoverage.logging_setup import LOG_FIELDS_ATTR as _LOG_FIELDS_ATTR
+from recoverage.logging_setup import log_safe as _log_safe_def
+from recoverage.logging_setup import terminal_safe as _terminal_safe_def
 lazy from recoverage import clock
 
 # The package logger, NOT getLogger(__name__): see documents.py. Every module
@@ -67,6 +70,7 @@ __all__ = [
     "regen_log_fields",
     "route_label",
     "status_bucket",
+    "terminal_safe",
 ]
 
 _log = logging.getLogger("recoverage")
@@ -832,37 +836,14 @@ class RegenStats:
 #: database.
 REGEN = RegenStats()
 
-#: The ``extra=`` attribute :mod:`recoverage.server` renders a record's named
-#: fields from, named here so the regen lifecycle lines build their ``extra``
-#: against the same constant the request path does rather than spelling it.
-LOG_FIELDS_ATTR: Final = "log_fields"
-
-# Control characters (C0, DEL, C1), the two Unicode line terminators, and
-# the invisible format/bidi controls, which would otherwise let a crafted
-# URL or header forge entries in the log (%0A in the path percent-decodes
-# to a raw newline; U+202E reorders the rendered line so a hostile value
-# reads as a different one).  Each is replaced by its \xNN escape so the
-# offending request stays identifiable while remaining one plain line.
-# C1 and U+2028/U+2029 are in the table for the same reason as C0: every
-# consumer that breaks a log on \n breaks on them too, and a
-# percent-escaped %C2%85 (NEL) or %E2%80%A8 reaches ``log_safe`` decoded.
-# The bidi/format set (U+200B..U+200F, U+202A..U+202E, U+2060..U+2064,
-# U+2066..U+206F, U+FEFF) is escaped for the same reason the threat model
-# requires for document names: an echoed ``X-Request-ID`` (see
-# ``server._new_request_id``, whose only sanitizer is this table) or a
-# logged peer/host must not be able to make the operator read a spoofed
-# value.  Ordinary non-ASCII text stays readable.
-_LOG_CONTROL_CHARS = (
-    {c: f"\\x{c:02x}" for c in range(32)}
-    | {127: "\\x7f"}
-    | {c: f"\\x{c:02x}" for c in range(0x80, 0xA0)}
-    | {0x2028: "\\x2028", 0x2029: "\\x2029"}
-    | {c: f"\\x{c:04x}" for c in range(0x200B, 0x2010)}
-    | {c: f"\\x{c:04x}" for c in range(0x202A, 0x202F)}
-    | {c: f"\\x{c:04x}" for c in range(0x2060, 0x2065)}
-    | {c: f"\\x{c:04x}" for c in range(0x2066, 0x2070)}
-    | {0xFEFF: "\\xfeff"}
-)
+#: The ``extra=`` attribute the structured formatter renders a record's
+#: named fields from. Owned by :mod:`recoverage.logging_setup` (the leaf
+#: that renders them); re-exported here so the regen lifecycle lines build
+#: their ``extra`` against the same constant the request path does rather
+#: than spelling it. Keeping the definition in the formatter leaf removes
+#: the ``logging_setup -> metrics`` edge that only existed so the
+#: formatter could spell its own vocabulary.
+LOG_FIELDS_ATTR: Final = _LOG_FIELDS_ATTR
 
 
 def touch(cache: dict[Any, Any], key: Any) -> None:
@@ -895,22 +876,13 @@ def evict_oldest(cache: dict[Any, Any], max_size: int) -> None:
             cache.pop(old_key, None)
 
 
-def log_safe(value: str) -> str:
-    """Escape line-breaking control characters in untrusted text for the log.
-
-    The one spelling every level below ``server`` can reach: ``metrics``
-    already owns :data:`LOG_FIELDS_ATTR`, so the log-field vocabulary and
-    its escaping sit in the one leaf a transport module may import, rather
-    than forcing ``documents``, ``cli`` and ``ops`` to reach up into the
-    kernel for a ``str.translate``.
-    """
-    return value.translate(_LOG_CONTROL_CHARS)
-
-
-# Terminal text takes the same table: every C0/C1 control and the line
-# separators, which is exactly the set that clears a screen or splits a
-# log line.  A separate name so a terminal caller reads as one.
-terminal_safe = log_safe
+# Re-exported from :mod:`recoverage.logging_setup`, which owns the
+# escaping table: ``metrics.log_safe`` stays resolvable (the public
+# surface names it) to the identical function, so existing callers and
+# ``is`` checks keep working while new code imports from the leaf that
+# renders the log line.
+log_safe = _log_safe_def
+terminal_safe = _terminal_safe_def
 
 
 def log_fields(**fields: object) -> dict[str, dict[str, object]]:

@@ -73,6 +73,7 @@ lazy from rebrew.workspace import CONFIG_NAME
 
 lazy from recoverage import clock, metrics
 lazy from recoverage._paths import stat_identity
+lazy from recoverage.logging_setup import log_safe as _log_safe
 
 # The package logger, NOT getLogger(__name__): a filter is run only for the
 # records logged on the logger it is installed on, never for a child's, so
@@ -258,9 +259,9 @@ def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Patte
         # failure rather than discarding it silently.
         _log.debug(
             "stat failed for %s (%s: %s); patterns treated as uncached",
-            metrics.log_safe(str(root)),
+            _log_safe(str(root)),
             type(exc).__name__,
-            metrics.log_safe(str(exc.strerror or exc)),
+            _log_safe(str(exc.strerror or exc)),
         )
         fingerprint = None
     hit = _RELATIVE_CACHE
@@ -298,9 +299,9 @@ def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Patte
             # can never hit, rather than hitting spuriously.
             _log.debug(
                 "stat failed for %s (%s: %s); patterns treated as uncached",
-                metrics.log_safe(str(root)),
+                _log_safe(str(root)),
                 type(exc).__name__,
-                metrics.log_safe(str(exc.strerror or exc)),
+                _log_safe(str(exc.strerror or exc)),
             )
             fingerprint = None
         if fingerprint is not None and hit is not None and hit[0] == root and hit[1] == fingerprint:
@@ -639,8 +640,8 @@ def _unlink_quiet(path: Path, what: str) -> None:
         _log.debug(
             "coverage cache: cannot remove %s %r: %r",
             what,
-            metrics.log_safe(str(path)),
-            metrics.log_safe(str(exc.strerror or exc)),
+            _log_safe(str(path)),
+            _log_safe(str(exc.strerror or exc)),
         )
 
 
@@ -749,10 +750,10 @@ def _warn_fsync_failed_once(path: Path, exc: OSError, *, opening: bool = False) 
         "coverage cache: cannot %s directory %s%s (%s: %s); a slot rename "
         "may not survive a crash and the document will be re-parsed",
         "open" if opening else "fsync",
-        metrics.log_safe(str(path)),
+        _log_safe(str(path)),
         " to fsync" if opening else "",
         type(exc).__name__,
-        metrics.log_safe(str(exc.strerror or exc)),
+        _log_safe(str(exc.strerror or exc)),
         extra=metrics.log_fields(
             event="document_cache_fsync_failed",
             path=str(path),
@@ -775,9 +776,9 @@ def _warn_utime_failed_once(slot: Path, exc: OSError) -> None:
     _log.warning(
         "coverage cache: cannot record the read of slot %s (%s: %s); a "
         "read-only cache root will age slots out and re-parse documents",
-        metrics.log_safe(str(slot)),
+        _log_safe(str(slot)),
         type(exc).__name__,
-        metrics.log_safe(str(exc.strerror or exc)),
+        _log_safe(str(exc.strerror or exc)),
         extra=metrics.log_fields(
             event="document_cache_utime_failed",
             path=str(slot),
@@ -839,7 +840,7 @@ def _prune(root: Path) -> None:
         # abort it (and the write that triggered it).
         _log.debug(
             "coverage cache: cannot prune %r from a non-finite wall clock",
-            metrics.log_safe(str(root)),
+            _log_safe(str(root)),
         )
         return
     try:
@@ -851,7 +852,7 @@ def _prune(root: Path) -> None:
         # is necessary, not sufficient, for the conversion below.
         _log.debug(
             "coverage cache: cannot prune %r from a wall clock it cannot convert",
-            metrics.log_safe(str(root)),
+            _log_safe(str(root)),
         )
         return
     # ``scandir`` rather than ``iterdir`` + ``Path.stat``: the latter builds
@@ -879,8 +880,8 @@ def _prune(root: Path) -> None:
     except OSError as exc:
         _log.warning(
             "coverage cache: cannot list %r to prune it: %r",
-            metrics.log_safe(str(root)),
-            metrics.log_safe(str(exc.strerror or exc)),
+            _log_safe(str(root)),
+            _log_safe(str(exc.strerror or exc)),
             extra=metrics.log_fields(event="coverage_cache_prune_failed", error=type(exc).__name__),
         )
         return
@@ -903,8 +904,8 @@ def _prune(root: Path) -> None:
             except OSError as exc:
                 _log.warning(
                     "coverage cache: cannot stat %r while pruning: %r",
-                    metrics.log_safe(entry.path),
-                    metrics.log_safe(str(exc.strerror or exc)),
+                    _log_safe(entry.path),
+                    _log_safe(str(exc.strerror or exc)),
                     extra=metrics.log_fields(
                         event="coverage_cache_prune_failed", error=type(exc).__name__
                     ),
@@ -1121,7 +1122,7 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
                 "coverage cache: cannot write under %r (%s); documents will be "
                 "parsed on every start",
                 str(root),
-                metrics.log_safe(str(exc.strerror or exc)),
+                _log_safe(str(exc.strerror or exc)),
                 extra=metrics.log_fields(
                     event="document_cache_write_failed",
                     path=str(root),
@@ -1506,8 +1507,8 @@ def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
             # is parsed instead, and its own error, if any, is the one reported.
             _log.warning(
                 "coverage cache: discarding the cached parse of %r: %r",
-                metrics.log_safe(str(path)),
-                metrics.log_safe(str(exc)),
+                _log_safe(str(path)),
+                _log_safe(str(exc)),
                 extra=metrics.log_fields(
                     event="document_cache_discarded",
                     path=str(path),

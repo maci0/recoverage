@@ -47,6 +47,7 @@ from recoverage.server import (
 )
 lazy import recoverage.metrics as _metrics
 lazy import recoverage.server as _server
+lazy from recoverage.logging_setup import log_safe as _log_safe
 
 #: ``(cwd, resolver, roots)`` memo for :func:`_repo_tree_root`.  ``find_root``
 #: walks the parents of the cwd stat-ing ``rebrew-project.toml`` at every
@@ -295,9 +296,9 @@ def _read_index_payload() -> bytes:
         # untrusted text as far as the line-safety guarantee goes.
         _log.warning(
             "style.css unreadable at %s; dashboard SPA will render unstyled (%s: %s)",
-            _metrics.log_safe(str(assets / "style.css")),
+            _log_safe(str(assets / "style.css")),
             type(exc).__name__,
-            _metrics.log_safe(str(exc)),
+            _log_safe(str(exc)),
             extra=_metrics.log_fields(
                 event="spa_shell_degraded",
                 asset="style.css",
@@ -315,9 +316,9 @@ def _read_index_payload() -> bytes:
         # and WHY, and "app.js missing" is true of all three failure modes.
         _log.warning(
             "app.js unreadable at %s; dashboard SPA will not function (%s: %s)",
-            _metrics.log_safe(str(assets / "app.js")),
+            _log_safe(str(assets / "app.js")),
             type(exc).__name__,
-            _metrics.log_safe(str(exc)),
+            _log_safe(str(exc)),
             extra=_metrics.log_fields(
                 event="spa_shell_degraded",
                 asset="app.js",
@@ -775,10 +776,10 @@ def _repo_file_forbidden(reason: str, filepath: str) -> HTTPResponse:
     """
     _log.warning(
         "Refused %s %s: %s (peer %s)",
-        _metrics.log_safe(request.method),
-        _metrics.log_safe(filepath),
+        _log_safe(request.method),
+        _log_safe(filepath),
         reason,
-        _metrics.log_safe(request.environ.get("REMOTE_ADDR", "") or "unknown"),
+        _log_safe(request.environ.get("REMOTE_ADDR", "") or "unknown"),
         extra=_server.request_log_fields(403),
     )
     return _server.json_err(
@@ -992,7 +993,7 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
             404,
             {
                 "error": "Not found",
-                "detail": f"no such file: {_metrics.log_safe(filepath)}",
+                "detail": f"no such file: {_log_safe(filepath)}",
             },
         )
 
@@ -1045,9 +1046,9 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
             # compressed arm below names the same unreadability.
             _log.debug(
                 "Repo file %s: no ETag computed (%s: %s); serving without a validator",
-                _metrics.log_safe(str(candidate)),
+                _log_safe(str(candidate)),
                 type(exc).__name__,
-                _metrics.log_safe(str(exc)),
+                _log_safe(str(exc)),
             )
             etag = False
         return static_file(
@@ -1096,9 +1097,9 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
         # file already missing at entry took the JSON arm at the top.
         _log.debug(
             "Repo file %s unreadable: %s: %s",
-            _metrics.log_safe(str(candidate)),
+            _log_safe(str(candidate)),
             type(exc).__name__,
-            _metrics.log_safe(str(exc)),
+            _log_safe(str(exc)),
         )
         return _uncompressed()
     etag = _repo_file_etag(candidate, raw, accept_encoding, variant_key=variant_key)
@@ -1307,9 +1308,9 @@ def _unreadable_asset(filename: str, exc: OSError) -> HTTPResponse:
     if first:
         _log.warning(
             "Static asset %s unreadable: %s: %s",
-            _metrics.log_safe(filename),
+            _log_safe(filename),
             type(exc).__name__,
-            _metrics.log_safe(str(exc)),
+            _log_safe(str(exc)),
             extra=_server.request_log_fields(404),
         )
     return static_file(filename, root=str(assets_dir()))
