@@ -151,62 +151,12 @@ def _finite_clock_read(value: object) -> bool:
         return False
 
 
-def _regen_elapsed_s(elapsed: float) -> float | None:
-    """*elapsed* if it can be quoted, else ``None`` (decides nothing).
-
-    A broken ``clock.monotonic()`` read (non-finite or negative) is already
-    refused by ``RegenStats.finish`` through ``metrics._finite_duration``
-    (on the millisecond spelling), so the health snapshot reads
-    ``last_duration_ms: None``; quoting ``nan``/``inf``/a negative in the
-    lifecycle prose would let the log line read as a measured duration
-    beside a counter that refused it.
-
-    Refused through ``metrics._finite_duration`` itself, so the prose and
-    the counter share one verdict: that helper refuses every shape the
-    counter refuses (a string, ``None``, a bool, an int past float range)
-    where ``math.isfinite`` alone raised on those shapes out of the regen
-    lifecycle tail — after the run, inside the ``finally``-adjacent log
-    line, stranding ``REGEN.in_flight`` at 1.  A surviving int is read as
-    the float the counter stores anyway.
-    """
-    # Scale through the counter's own refusal (on the millisecond spelling
-    # it files), then hand back the seconds form the log line quotes: a
-    # value the counter refuses in milliseconds (``1e308`` s scales to
-    # ``inf`` ms) decides nothing here either.  The multiply cannot raise
-    # past the ``float()`` guard: a surviving int converts, and a float
-    # multiply saturates to ``inf`` instead of raising.
-    if isinstance(elapsed, bool) or not isinstance(elapsed, (int, float)):
-        return None
-    try:
-        seconds = float(elapsed)
-    except OverflowError:
-        return None
-    return seconds if _metrics._finite_duration(seconds * 1000.0) is not None else None
-
-
-def _regen_elapsed_ms(elapsed: float) -> float:
-    """*elapsed* in milliseconds, or ``nan`` when the clock read decides nothing.
-
-    Every ``REGEN.finish`` arm scaled seconds itself: beside a float that
-    saturates to ``inf`` and is refused by ``_finite_duration``, that
-    multiply RAISES ``OverflowError`` on an int past float range
-    (``10**400`` s from a patched clock), before ``finish`` could close
-    ``in_flight`` -- stranding the gauge at 1 and replacing the JSON
-    verdict with an exception out of the regen tail, while
-    ``_regen_elapsed_s`` at the same sites already refused the same
-    value. One spelling through the quote guard's own refusal, so the
-    counter and the prose share one verdict and neither reads as measured.
-    """
-    shown = _regen_elapsed_s(elapsed)
-    return shown * 1000.0 if shown is not None else float("nan")
-
-
 def _clock_span(started_at: float) -> float:
     """Seconds since *started_at* on the clock seam, NaN when it decides nothing.
 
     ``clock.monotonic() - started_at`` raises ``OverflowError`` when a
     patched clock returns an int past float range (``10**400 - 0.0``
-    converts the float operand) — before ``_regen_elapsed_s`` could
+    converts the float operand) — before ``metrics.finite_elapsed_s`` could
     refuse the read and before ``REGEN.finish`` could close
     ``in_flight``.  Every regen arm and the SSE close read their span
     here, so the subtraction itself is guarded at the one place rather
@@ -1663,7 +1613,7 @@ class _SSEStream:
         # so this could not strand the slot; it still must not raise.  The
         # subtraction goes through _clock_span, which guards it at the one
         # place every regen arm shares.
-        shown_s = _regen_elapsed_s(_clock_span(self._opened_at))
+        shown_s = _metrics.finite_elapsed_s(_clock_span(self._opened_at))
         _log.debug(
             "Event stream for %s ended after %s",
             _server._log_safe(self._peer),
@@ -3972,14 +3922,14 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # as a traceback.
         if e.precondition:
             elapsed = _clock_span(started_at)
-            shown = _regen_elapsed_s(elapsed)
+            shown = _metrics.finite_elapsed_s(elapsed)
             _log.warning(
                 "Regen refused after %s: %s",
                 f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
                 e,
                 extra=_metrics.regen_log_fields("rejected", elapsed),
             )
-            _metrics.REGEN.finish(None, _regen_elapsed_ms(elapsed))
+            _metrics.REGEN.finish(None, _metrics.finite_elapsed_ms(elapsed))
             if isinstance(e, RegenBusyError):
                 # Another process holds the project's regen lock: the same
                 # busy answer the in-process lock gives, with a fixed detail
@@ -4031,8 +3981,8 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # record, then let the exception through: it is the server's exit, not
         # this handler's to swallow.
         elapsed = _clock_span(started_at)
-        _metrics.REGEN.finish(False, _regen_elapsed_ms(elapsed))
-        shown = _regen_elapsed_s(elapsed)
+        _metrics.REGEN.finish(False, _metrics.finite_elapsed_ms(elapsed))
+        shown = _metrics.finite_elapsed_s(elapsed)
         _log.error(
             "Regen interrupted after %s: %s",
             f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
@@ -4050,7 +4000,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # numbers as current.  Both outcomes go through the same tail.
         _clear_derived_caches_logged("after regen")
     elapsed = _clock_span(started_at)
-    _metrics.REGEN.finish(True, _regen_elapsed_ms(elapsed))
+    _metrics.REGEN.finish(True, _metrics.finite_elapsed_ms(elapsed))
     # The ledger write sits between the log line and the answer, and the log
     # line is what an operator reads to find out whether the pipeline finished:
     # a `ok` line with no key behind it is a rebuild whose retry will run
@@ -4059,7 +4009,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
     # recorded by every run this one logs as completed.
     if key:
         _record_completed_key(key)
-    shown = _regen_elapsed_s(elapsed)
+    shown = _metrics.finite_elapsed_s(elapsed)
     _log.info(
         "Regen completed successfully in %s",
         f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
@@ -4112,7 +4062,7 @@ def _regen_failed(started_at: float, reason: str, *args: object) -> None:
     the operator has a class name and no way to find the line that raised it.
     """
     elapsed = _clock_span(started_at)
-    shown = _regen_elapsed_s(elapsed)
+    shown = _metrics.finite_elapsed_s(elapsed)
     _log.error(
         "Regen failed after "
         + (f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)")
@@ -4122,4 +4072,4 @@ def _regen_failed(started_at: float, reason: str, *args: object) -> None:
         exc_info=True,
         extra=_metrics.regen_log_fields("failed", elapsed),
     )
-    _metrics.REGEN.finish(False, _regen_elapsed_ms(elapsed))
+    _metrics.REGEN.finish(False, _metrics.finite_elapsed_ms(elapsed))

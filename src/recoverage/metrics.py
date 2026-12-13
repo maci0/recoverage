@@ -199,6 +199,40 @@ def _finite_instant(value: float) -> float | None:
         return None
 
 
+def finite_elapsed_s(elapsed: object) -> float | None:
+    """*elapsed* seconds if it can be quoted, else ``None`` (decides nothing).
+
+    One spelling for every regen lifecycle arm (``api`` and the ``serve
+    --regen`` startup wrapper in ``cli``): a broken ``clock.monotonic()``
+    read (non-finite, negative, or an int past float range) must neither
+    raise in the seconds-to-milliseconds scale nor read as a measured
+    duration beside a counter that refused it.  Refused through
+    :func:`_finite_duration` on the millisecond spelling the counter
+    files, so prose and counter share one verdict; a surviving int is
+    read as the float the counter stores anyway.
+    """
+    if isinstance(elapsed, bool) or not isinstance(elapsed, int | float):
+        return None
+    try:
+        seconds = float(elapsed)
+    except OverflowError:
+        return None
+    return seconds if _finite_duration(seconds * 1000.0) is not None else None
+
+
+def finite_elapsed_ms(elapsed: object) -> float:
+    """*elapsed* in milliseconds, or ``nan`` when the clock read decides nothing.
+
+    ``elapsed * 1000.0`` raises ``OverflowError`` on an int past float
+    range (``10**400`` s from a patched clock) before ``REGEN.finish``
+    could close ``in_flight``, stranding the gauge at 1 — so the scale
+    goes through :func:`finite_elapsed_s`'s refusal, and ``finish`` files
+    the ``nan`` as ``last_duration_ms: None``, never as measured.
+    """
+    shown = finite_elapsed_s(elapsed)
+    return shown * 1000.0 if shown is not None else float("nan")
+
+
 def _quantile(samples: deque[float], fraction: float) -> float:
     """Quantile of an unsorted window without sorting it.
 

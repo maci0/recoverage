@@ -869,7 +869,7 @@ class _PublishedOverwriteError(Exception):
 _REPLACED_SENTINEL = Path("/nonexistent/.replaced")
 
 
-def _stage_verified_candidate(directory: Path, blob: bytes, members: list[dict[str, Any]]) -> Path:
+def _stage_verified_candidate(directory: Path, blob: bytes) -> Path:
     """Write *blob* to a staging file in *directory* and verify it there.
 
     The explicit-slot replacement in :func:`_write_backup` verifies the
@@ -1533,9 +1533,7 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                     # the slot always holds the newest *verified*
                     # archive and never a half-published one.
                     previous = destination.read_bytes()
-                    staging = _stage_verified_candidate(
-                        destination.parent, blob, manifest["members"]
-                    )
+                    staging = _stage_verified_candidate(destination.parent, blob)
                     try:
                         _atomic_write(destination, staging.read_bytes(), overwrite=True)
                     finally:

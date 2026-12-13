@@ -2801,26 +2801,6 @@ def _search_match_label(
     folded_fns = folded_row_columns(coverage, coverage.functions)
     folded_vas = folded_va_columns(coverage, coverage.functions) if match_hex else None
 
-    # Hoisted verbatim: the folded columns are fixed for this call, and
-    # the decimal arm only runs when match_decimal holds, so binding its
-    # lookup once here spells the same tests with one id() per row.
-    # The hex arm is guarded by ``match_hex`` the same way: a needle no
-    # hex address can hold would otherwise pay one ``_va_matches_folded``
-    # call per row to learn the ``None`` answer every row shares
-    # (``folded_vas`` is None exactly when ``match_hex`` is False).
-    def _fn_row_matches(fn: Any) -> bool:
-        cols = folded_fns[id(fn)]
-        return (
-            folded_columns_match(cols, needle)
-            or (match_decimal and folded_decimal_match(cols, needle))
-            or (
-                match_hex
-                and _va_matches_folded(
-                    folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
-                )
-            )
-        )
-
     # Count rows without materializing them, and collect names only while the
     # uncapped disclosure cannot trigger: past the cap the label needs just
     # the two totals, so a match set several times the cap pays no list of
@@ -2829,30 +2809,16 @@ def _search_match_label(
     fn_count = 0
     fn_names: set[str] = set()
     for fn in coverage.functions:
-        if _fn_row_matches(fn):
+        if _folded_row_matches(fn, folded_fns, folded_vas, needle, match_decimal, match_hex):
             fn_count += 1
             if fn_count <= _SEARCH_ROW_LIMIT:
                 fn_names.add(fn.name)
     folded_gls = folded_row_columns(coverage, coverage.globals)
     folded_gl_vas = folded_va_columns(coverage, coverage.globals) if match_hex else None
-
-    def _gl_row_matches(gl: Any) -> bool:
-        cols = folded_gls[id(gl)]
-        return (
-            folded_columns_match(cols, needle)
-            or (match_decimal and folded_decimal_match(cols, needle))
-            or (
-                match_hex
-                and _va_matches_folded(
-                    folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
-                )
-            )
-        )
-
     gl_count = 0
     gl_names: set[str] = set()
     for gl in coverage.globals:
-        if _gl_row_matches(gl):
+        if _folded_row_matches(gl, folded_gls, folded_gl_vas, needle, match_decimal, match_hex):
             gl_count += 1
             if gl_count <= _SEARCH_ROW_LIMIT:
                 gl_names.add(gl.name)

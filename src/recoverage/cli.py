@@ -22,7 +22,7 @@ import webbrowser
 from collections.abc import Callable, Generator, Mapping
 from decimal import Decimal
 from pathlib import Path
-from typing import IO, Any, NamedTuple, NoReturn, cast, override
+from typing import IO, Any, NamedTuple, NoReturn, override
 from urllib.parse import urlsplit
 
 import typer
@@ -1110,8 +1110,8 @@ def _serve_regen(root: Path) -> None:
         # raise out of the log either.  Logging stays where ``api``'s arms
         # keep it — after the run, before the verdict — so the two entry
         # points read alike.
-        metrics.REGEN.finish(False, _regen_elapsed_ms(elapsed))
-        shown_s = _finite_elapsed_s(elapsed)
+        metrics.REGEN.finish(False, metrics.finite_elapsed_ms(elapsed))
+        shown_s = metrics.finite_elapsed_s(elapsed)
         _log.error(
             "Regen failed after %s: serve --regen did not complete",
             f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
@@ -1125,8 +1125,8 @@ def _serve_regen(root: Path) -> None:
         # would answer regen.in_flight: 1 for the rest of this server's life.
         # Same arm api.handle_regen carries; close first, then re-raise.
         elapsed = clock.monotonic() - started_at
-        metrics.REGEN.finish(False, _regen_elapsed_ms(elapsed))
-        shown_s = _finite_elapsed_s(elapsed)
+        metrics.REGEN.finish(False, metrics.finite_elapsed_ms(elapsed))
+        shown_s = metrics.finite_elapsed_s(elapsed)
         _log.error(
             "Regen interrupted after %s: %s",
             f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
@@ -1136,8 +1136,8 @@ def _serve_regen(root: Path) -> None:
         raise
     else:
         elapsed = clock.monotonic() - started_at
-        metrics.REGEN.finish(True, _regen_elapsed_ms(elapsed))
-        shown_s = _finite_elapsed_s(elapsed)
+        metrics.REGEN.finish(True, metrics.finite_elapsed_ms(elapsed))
+        shown_s = metrics.finite_elapsed_s(elapsed)
         _log.info(
             "Regen completed successfully in %s",
             f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
@@ -1146,42 +1146,6 @@ def _serve_regen(root: Path) -> None:
 
 
 # ── Browser opener ─────────────────────────────────────────────────
-
-
-def _finite_elapsed_s(elapsed: object) -> float | None:
-    """*elapsed* seconds if it can be quoted, else ``None`` (decides nothing).
-
-    The ``serve --regen`` arms quote the run's elapsed beside closing
-    ``REGEN``; a broken ``clock.monotonic()`` read (non-finite, negative,
-    or an int past float range) must neither raise in the seconds-to-
-    milliseconds scale nor read as a measured duration beside a counter
-    that refused it.  Refused through ``metrics._finite_duration`` so the
-    prose and the counter share one verdict — the same guard ``api``'s
-    regen arms apply — and a surviving int is read as the float the
-    counter stores anyway.  The millisecond spelling scales through the
-    same refusal: a value finite in seconds but infinite in milliseconds
-    decides nothing here either.
-    """
-    if isinstance(elapsed, bool) or not isinstance(elapsed, int | float):
-        return None
-    try:
-        seconds = float(elapsed)
-    except OverflowError:
-        return None
-    return seconds if metrics._finite_duration(seconds * 1000.0) is not None else None
-
-
-def _regen_elapsed_ms(elapsed: object) -> float:
-    """*elapsed* in milliseconds, or ``nan`` when the clock read decides nothing.
-
-    ``elapsed * 1000.0`` raises ``OverflowError`` on an int past float
-    range (``10**400`` s from a patched clock) before ``REGEN.finish``
-    could close ``in_flight``, stranding the gauge at 1 — so the scale
-    goes through :func:`_finite_elapsed_s`'s refusal, and ``finish``
-    files the ``nan`` as ``last_duration_ms: None``, never as measured.
-    """
-    shown = _finite_elapsed_s(elapsed)
-    return shown * 1000.0 if shown is not None else float("nan")
 
 
 # Openers exit in well under a second; the bound only guards a wedged one.
@@ -3090,10 +3054,7 @@ def check(
     ):
         stats = [(tid, _get_stats(snapshots, tid, json_output=json_output)) for tid in targets]
 
-    # ``gate`` annotates the threshold ``float``; its comparison reads an
-    # exact Decimal through ``_threshold_rational``, so cast here rather
-    # than widening that signature from this module.
-    outcome = gate(stats, min_coverage=cast("float", exact_threshold), section=section)
+    outcome = gate(stats, min_coverage=exact_threshold, section=section)
     skipped = set(outcome.skipped_targets)
     by_target: dict[str, list[Verdict]] = {}
     for verdict in outcome.verdicts:

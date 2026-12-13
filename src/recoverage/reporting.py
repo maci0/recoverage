@@ -19,15 +19,22 @@ import json
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
+from fractions import Fraction
 from types import MappingProxyType
 from typing import Any
 lazy import csv
 lazy import io
 lazy import math
-lazy from decimal import Decimal
-lazy from fractions import Fraction
 
 from rebrew.utils import floor_pct
+
+#: A gate threshold as exact as its caller spelled it: a float from the
+#: CLI parser, an int/Decimal/Fraction from the ops/client
+#: path.  _threshold_rational reads every member exactly, so callers
+#: pass the value they hold instead of casting it to float (which
+#: collapsed 57.500000000000000001 to 57.5 at the call site).
+MinCoverage = float | int | Decimal | Fraction
 
 #: Per-section values the table, CSV and Markdown renders all print, in the
 #: order they print them.  ONE list: `stats`, `export --format csv` and
@@ -773,7 +780,7 @@ class GateOutcome:
     """
 
     passed: bool
-    min_coverage: float
+    min_coverage: MinCoverage
     verdicts: tuple[Verdict, ...]
     checked: int
     compared: int
@@ -927,7 +934,7 @@ def _meets_threshold(covered: int, total: int, threshold: Fraction | None) -> bo
     )
 
 
-def _coverage_meets(covered: int, total: int, min_coverage: float) -> bool:
+def _coverage_meets(covered: int, total: int, min_coverage: MinCoverage) -> bool:
     """True when *covered* of *total* meets *min_coverage* percent, exactly.
 
     Float division first loses the verdict on the exact boundary: 23 of 40
@@ -947,7 +954,7 @@ def _coverage_meets(covered: int, total: int, min_coverage: float) -> bool:
 def section_verdict(
     untracked: bool,
     section_requested: bool,
-    min_coverage: float,
+    min_coverage: MinCoverage,
     *,
     target: str,
     section: str,
@@ -1071,7 +1078,7 @@ def section_verdict(
 def gate(
     stats: Iterable[tuple[str, Mapping[str, Any]]],
     *,
-    min_coverage: float,
+    min_coverage: MinCoverage,
     section: str | None = None,
     covered_key: str = "covered_bytes",
     zero_is_untracked: bool = True,
