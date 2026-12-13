@@ -900,7 +900,15 @@ export function dateTime(stamp: string): string {
  * the calendar does not have comes back carrying different fields here
  * exactly as it would in the stamp's own offset. `setUTCFullYear` after
  * `Date.UTC` undoes that constructor's 0-99 -> 1900s year mapping, so a
- * stamp in year 1 is judged in year 1. */
+ * stamp in year 1 is judged in year 1. Building at year 2000 (a leap year)
+ * rather than at the literal year is what keeps that undo honest for the
+ * one year the 1900 mapping gets leapness wrong: 1900 is not a leap year
+ * but year 0 is, so `Date.UTC(0, 1, 29)` already carried the day into
+ * March 1900 before `setUTCFullYear(0)` could rescue it, and a real
+ * `0000-02-29` leap day read as a day the calendar does not have. At 2000
+ * a February 29th survives construction and `setUTCFullYear` then rolls
+ * it into March 1st exactly when the literal year is not a leap year, so
+ * the field comparison below still refuses the impossible ones. */
 function calendarFieldsExist(stamp: string): boolean {
   const year = stampField(stamp, 0) * 100 + stampField(stamp, 2);
   const month = stampField(stamp, 5);
@@ -908,7 +916,7 @@ function calendarFieldsExist(stamp: string): boolean {
   const hour = stamp.length >= 16 ? stampField(stamp, 11) : 0;
   const minute = stamp.length >= 16 ? stampField(stamp, 14) : 0;
   const second = stamp.length >= 19 && stamp[16] === ":" ? stampField(stamp, 17) : 0;
-  const reread = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  const reread = new Date(Date.UTC(2000, month - 1, day, hour, minute, second));
   reread.setUTCFullYear(year);
   return (
     reread.getUTCFullYear() === year &&

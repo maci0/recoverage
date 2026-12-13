@@ -7740,6 +7740,10 @@ class TestSpaRefusesAWallTimeTheReadersZoneCannotPlace:
         "2026-01-01T24:00:00+00:00",
         "2026-02-29T12:00:00+05:00",
         "2026-01-01T24:00:00Z",
+        # The non-leap twin of the year-0 leap day above: judged at a
+        # leap-year stand-in and rolled into March by `setUTCFullYear`,
+        # so the construction change must not launder it into existing.
+        "0100-02-29T00:00:00Z",
     )
 
     #: Offset stamps whose fields DO exist, leap day included, in every
@@ -7748,6 +7752,11 @@ class TestSpaRefusesAWallTimeTheReadersZoneCannotPlace:
         "2024-02-29T12:00:00+05:00",
         "2026-03-01T00:30:00+05:00",
         "0001-01-01T00:00:00+00:00",
+        # Year 0 is a leap year (divisible by 400) but 1900, the year
+        # `Date.UTC` maps a 0-99 literal onto, is not: building the
+        # existence check at the literal year carried this real leap day
+        # into March before `setUTCFullYear` could judge it in year 0.
+        "0000-02-29T00:00:00Z",
     )
 
     def _render(self, stamp: str, zone: str) -> str:

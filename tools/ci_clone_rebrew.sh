@@ -271,6 +271,49 @@ case "${LOCK_TIMEOUT_SECONDS}" in
     exit 1
     ;;
 esac
+# The poll counter below counts `sleep 1`s, which is elapsed time only
+# while each sleep actually takes a second: a suspended laptop or a
+# stopped (SIGSTOP) waiter resumes with the counter still counting the
+# polls it made, so the "900s" bound stretched to however long the
+# suspend lasted and the job burned its CI timeout instead of the named
+# refusal. The wall-clock deadline is the second bound: either one
+# refusing ends the wait, so a forward clock step can only refuse early
+# (the fail-safe direction for a lock wait) and a backward step leaves
+# the counter's bound untouched. `date +%s` is available on every host
+# this helper runs on (POSIX hosts and the CI runners); a host without
+# it keeps the counter alone rather than guessing an epoch.
+lock_deadline_epoch=""
+lock_start_epoch="$(date +%s 2>/dev/null || printf '')"
+case "${lock_start_epoch}" in
+  ''|*[!0-9]*)
+    lock_start_epoch=""
+    ;;
+  *)
+    lock_deadline_epoch=$((lock_start_epoch + LOCK_TIMEOUT_SECONDS))
+    ;;
+esac
+# True once either bound has passed. The epoch arm re-reads the clock on
+# every poll, so a step that lands mid-wait is seen at the next poll; an
+# unreadable clock (empty) decides nothing and the counter alone binds.
+lock_wait_timed_out() {
+  if [ "${lock_waited}" -ge "${LOCK_TIMEOUT_SECONDS}" ]; then
+    return 0
+  fi
+  if [ -n "${lock_deadline_epoch}" ]; then
+    local now_epoch
+    now_epoch="$(date +%s 2>/dev/null || printf '')"
+    case "${now_epoch}" in
+      ''|*[!0-9]*)
+        ;;
+      *)
+        if [ "${now_epoch}" -ge "${lock_deadline_epoch}" ]; then
+          return 0
+        fi
+        ;;
+    esac
+  fi
+  return 1
+}
 # Serialize the steal under a second mkdir mutex, held across the whole
 # read-pid / rename-aside / verify / remove-or-restore sequence AND across
 # every `mkdir LOCK_DIR` attempt. The rename-aside claim alone was not
@@ -305,13 +348,13 @@ esac
 # mkdir, never a check-then-mv.
 lock_waited=0
 while :; do
-  if [ "${lock_waited}" -ge "${LOCK_TIMEOUT_SECONDS}" ]; then
+  if lock_wait_timed_out; then
     echo "refusing to clone ${dest}: timed out after ${LOCK_TIMEOUT_SECONDS}s waiting for the clone lock ${LOCK_DIR} (holder pid: $(cat -- "${LOCK_DIR}/pid" 2>/dev/null || echo unknown)); refusing an unbounded wait that decides nothing" >&2
     exit 1
   fi
   # Take the steal mutex (stealing it from a dead holder the same way).
   while ! mkdir -- "${STEAL_LOCK_DIR}" 2>/dev/null; do
-    if [ "${lock_waited}" -ge "${LOCK_TIMEOUT_SECONDS}" ]; then
+    if lock_wait_timed_out; then
       echo "refusing to clone ${dest}: timed out after ${LOCK_TIMEOUT_SECONDS}s waiting for the steal mutex ${STEAL_LOCK_DIR} (holder pid: $(cat -- "${STEAL_LOCK_DIR}/pid" 2>/dev/null || echo unknown)); refusing an unbounded wait that decides nothing" >&2
       exit 1
     fi
