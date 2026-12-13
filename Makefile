@@ -403,7 +403,15 @@ test: ensure-rebrew ensure-bun ensure-node
 # Without -rs pytest reports only "1 skipped", so the promise was invisible and
 # the run ended in make's bare "Error 5" with nothing above it to explain.
 test-one: ensure-rebrew ensure-bun ensure-node
-	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short
+	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short --junitxml=test-results/test-one.xml; \
+	status=$$?; \
+	$(UV_RUN) python tools/summarize_pytest_junit.py test-results/test-one.xml; \
+	summary_status=$$?; \
+	if [ $$status -eq 0 ] && [ $$summary_status -ne 0 ]; then \
+	  echo "ERROR: pytest passed but its JUnit report was missing or refused, so the run kept no per-test times to check; failing instead of passing on an unrecorded suite."; \
+	  exit $$summary_status; \
+	fi; \
+	exit $$status
 
 # The browser tests need the playwright extra (not in the dev extra), the
 # chromium build that extra pins, and a server on the port BASE_URL names.

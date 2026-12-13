@@ -694,6 +694,19 @@ def test_decomp_dev_export_real_project(tmp_path: Path) -> None:
         Path(),
     )
     if not (retained / "original/bench.exe").is_file():
+        if retained != Path():
+            # The retained directory is present but its binary is not: a
+            # partial fixture. Skipping here would merge the real-project
+            # decomp.dev verdict as passed when the comparison never reached
+            # its input -- the same refusal test_ops_retained.py makes for
+            # the retained-vs-live comparison. A wholly absent fixture
+            # still skips: CI carries none by design.
+            pytest.fail(
+                "retained rebrew-test-projects fixture is incomplete: "
+                f"{retained} has no original/bench.exe; restore the "
+                "retained fixture or the decomp.dev real-project check "
+                "has not run"
+            )
         pytest.skip(
             "retained rebrew-test-projects fixture is unavailable; "
             "clone it beside this tree (a sibling rebrew-test-projects/bench-rebrew) "

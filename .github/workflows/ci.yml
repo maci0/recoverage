@@ -683,6 +683,15 @@ jobs:
       # GITHUB_TOKEN, so the step is skipped there — the red job would
       # otherwise read as a broken build on code whose artifact is
       # deliberately not attested, and the upload above stays readable.
+      # The skip says so on the run instead of passing silently: a reader
+      # of a fork PR run must see that no provenance was minted for the
+      # artifact it downloaded, not infer it from an absent step.
+      - name: Report skipped attestation (fork pull request)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork
+        run: |
+          echo "::warning::SLSA attestation skipped: fork pull request" \
+            "gets a read-only token and cannot mint provenance for" \
+            "recoverage-dist (dist/*); the artifact above is unattested"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork
         with:
@@ -890,7 +899,14 @@ jobs:
       # SLSA provenance for the SBOMs: they are security artifacts a scanner
       # consumes, so their origin is as worth attesting as the wheel's.
       # Skipped on a fork pull request for the same reason as the build
-      # job's attestation: the token there cannot mint one.
+      # job's attestation: the token there cannot mint one. The skip says
+      # so on the run, as there, instead of passing silently.
+      - name: Report skipped attestation (fork pull request)
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork
+        run: |
+          echo "::warning::SLSA attestation skipped: fork pull request" \
+            "gets a read-only token and cannot mint provenance for the" \
+            "SBOM artifacts; they are unattested"
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork
         with:

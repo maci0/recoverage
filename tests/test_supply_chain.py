@@ -1350,6 +1350,16 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "the retained-fixture skip in test_ops.py no longer names its fix, so "
             "the real-project check runs nowhere while reading as covered"
         )
+        # A present-but-incomplete fixture must refuse, not skip, in
+        # test_ops.py too: test_ops_retained.py already fails that case, so
+        # a bare skip here merged the decomp.dev verdict as passed on a
+        # partial fixture while the sibling comparison refused it.
+        ops_tests = (_ROOT / "tests" / "test_ops.py").read_text(encoding="utf-8")
+        assert "fixture is incomplete" in ops_tests and "if retained != Path():" in ops_tests, (
+            "the retained-fixture guard in test_ops.py no longer refuses a "
+            "present-but-incomplete fixture, so a partial sibling fixture "
+            "reads as covered on the decomp.dev check while running nowhere"
+        )
         for path in sorted(_ROOT.glob("tests/test_*.py")):
             if path.name in ("test_playwright.py", "test_supply_chain.py", "conftest.py"):
                 # playwright's skips name their fix; this file spells the bare form to hunt it.
@@ -4488,6 +4498,30 @@ class TestArtifactProvenanceIsAttested:
         assert guards == steps, (
             "an attestation step lost its fork pull-request guard, so a fork PR "
             "cannot mint provenance and its job reads red on a passing build"
+        )
+
+    def test_the_skipped_attestation_says_so_on_the_run(self) -> None:
+        """A skipped attestation prints that no provenance was minted.
+
+        The fork guard above keeps a fork PR from reddening on a token
+        that cannot mint; without a report step beside it, the run reads
+        green with no line saying the uploaded artifact is unattested, so
+        a reader of the fork run cannot tell "attested" from "never
+        attempted". Each attest step needs its complement: the exact
+        negation, gated to the fork case, printing the skip and why.
+        """
+        ci = _CI_YML.read_text(encoding="utf-8")
+        steps = ci.count("actions/attest@")
+        reports = ci.count("Report skipped attestation (fork pull request)")
+        conditions = ci.count(
+            "if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork"
+        )
+        warnings = ci.count("SLSA attestation skipped:")
+        assert steps == 2, "the attestation steps moved; re-scope this report count"
+        assert reports == steps and conditions == steps and warnings == steps, (
+            "an attestation skip no longer reports itself on the run, so a "
+            "fork pull request uploads an unattested artifact behind a "
+            "green job that never says provenance was not minted"
         )
 
 
