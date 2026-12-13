@@ -1998,3 +1998,75 @@ def test_section_function_name_count_memo_skips_the_cell_walk():
     assert section.cells.iterations == 1, (
         f"function-name memo miss: cells re-walked {section.cells.iterations}x"
     )
+
+
+def test_cell_offset_is_the_module_helper_not_a_per_cell_closure():
+    """``cells_json``/``cell_json`` resolve offsets through ``_cell_offset``.
+
+    A WORK COUNTER, not a clock: the nested ``_offset`` closure was rebuilt
+    on every ``cell_json`` call, and hoisting it to the module helper measured
+    the cold 40,000-cell ``/data`` build about a quarter faster (no gate
+    holds that figure).  Patching the module name counts the calls the
+    builders actually make: a re-nested closure resolves no module name and
+    reads zero here, while the hostile-cell equivalence below keeps the
+    spelling honest either way.
+    """
+    from recoverage.server import Cell
+
+    calls = 0
+    real = _server._cell_offset
+
+    def counting(value: object) -> object:
+        nonlocal calls
+        calls += 1
+        return real(value)  # type: ignore[arg-type]
+
+    cells = [
+        Cell(
+            start=i * 4,
+            end=i * 4 + 4,
+            span=1 if i % 10 else 2,
+            state="exact",
+            functions=(f"fn_{i}",) if i % 3 == 0 else (),
+            label="",
+            parent_function="",
+        )
+        for i in range(64)
+    ]
+    _server._cell_offset = counting  # type: ignore[method-assign]
+    try:
+        via_cells = _server.cells_json(cells)
+        via_cell = json.dumps(
+            [_server.cell_json(c) for c in cells], ensure_ascii=False, separators=(",", ":")
+        )
+    finally:
+        _server._cell_offset = real  # type: ignore[method-assign]
+    assert calls > 0, "the probe never saw an offset, so it cannot see a closure"
+    expected_calls = sum(2 + (0 if c.span == 1 else 1) for c in cells) * 2
+    assert calls == expected_calls, f"offset resolutions {calls}x, expected {expected_calls}x"
+    assert via_cells == via_cell
+
+    hostile = [
+        Cell(
+            start=10**5000,
+            end=1,
+            span=1,
+            state="exact",
+            functions=(),
+            label="",
+            parent_function="",
+        ),
+        Cell(
+            start=0,
+            end=4,
+            span="x",  # type: ignore[arg-type]
+            state="bad",
+            functions=("a\ud800b",),
+            label="l\ud800",
+            parent_function="p",
+        ),
+        Cell(start=0, end=4, span=2, state="é", functions=(), label="", parent_function=""),
+    ]
+    assert _server.cells_json(hostile) == json.dumps(
+        [_server.cell_json(c) for c in hostile], ensure_ascii=False, separators=(",", ":")
+    )
