@@ -5679,6 +5679,22 @@ class TestSpaPanelRetryAfterAFailedFetch:
         assert hook.count("MSG.ASM_FAILED(errorMessage(error))") == 2
         assert "return MSG.ASM_FAILED(errorMessage(error));" in hook
 
+    def test_a_failed_highlighter_load_retries_in_the_pane(self) -> None:
+        """The highlighter chunk failing left plain text with no way onward.
+
+        `MSG.HIGHLIGHT_FAILED` is rendered inside `HighlightedCode`, below
+        the pane messages the panel's Retry keys on, so a settled failure
+        stranded the reader on this block until they re-selected another
+        one and came back. The failure line now carries its own Retry,
+        which re-runs the load effect (the loader's memo lives only while
+        a load is in flight, so the retry re-asks rather than replaying
+        the settled rejection).
+        """
+        pane = _web("components/HighlightedCode.tsx")
+        assert 'aria-label="Retry loading the syntax highlighter"' in pane
+        assert "setAttempt((n) => n + 1)" in pane
+        assert "[attempt, language, plain, text]" in pane
+
 
 class TestSpaStatusChipInk:
     """The panel's status chip inks the canonical status the server sends.
@@ -10480,7 +10496,7 @@ class TestSpaFirstPaint:
         for marker in (
             "No coverage available",
             (
-                'No coverage data for <span className="font-mono">{target}</span>\n'
+                'No coverage data for <span className="font-mono" dir="auto">{target}</span>\n'
                 "        </p>\n"
                 '        <p className="m-0 max-w-empty">'
             ),
@@ -10957,12 +10973,22 @@ class TestSpaPaneFetchPriority:
         assert "requestIdleCallback" in hook
         app = _web("App.tsx")
         assert "coverage.ensureSearchIndex();" in app
-        assert "the function index could not be loaded; use Retry above." in app
+        assert "the function index could not be loaded." in app
+        assert "use Retry above" not in app
         assert "coverage.searchIndexState" in app
         # The failure also joins the shell's failure line, whose Retry
         # re-reads the index, so a typed query can retry in place instead
-        # of dead-ending at retyping.
+        # of dead-ending at retyping. The open list carries the same retry
+        # in its head, because the shell line sits below the topbar under
+        # the list itself: naming a control the reader cannot reach while
+        # the list is open left the typed query with no way onward except
+        # closing the list and hunting below the bar for it.
         assert "coverage.searchIndexError" in app
+        results = _web("components/SearchResults.tsx")
+        assert 'aria-label="Retry loading the function index"' in results
+        assert "onRetry" in results
+        assert 'coverage.searchIndexState === "failed"' in app
+        assert "() => coverage.ensureSearchIndex()" in app
         assert "setSearchIndexError(errorMessage(error))" in hook
         assert "(the function index could not be loaded)" in app
 

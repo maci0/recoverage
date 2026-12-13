@@ -928,7 +928,7 @@ export function App() {
     }
     if (!indexReady) {
       if (coverage.searchIndexState === "failed") {
-        return `Searching for "${isolate(query)}": the function index could not be loaded; use Retry above.`;
+        return `Searching for "${isolate(query)}": the function index could not be loaded.`;
       }
       return `Searching for "${isolate(query)}": loading the function index…`;
     }
@@ -941,12 +941,9 @@ export function App() {
     })} for "${isolate(query)}"${searchHint(matchedNames.size, sectionMatches, active?.name ?? null, resultsOpen)}`;
   }, [active?.name, coverage.searchIndexState, indexReady, matchedNames, query, resultsOpen, sectionMatches]);
 
-  /** The match count the field shows at its end, or null with no term typed or
-   * before the index has arrived (the status line says it is loading). */
+  /** The match count at the field's end, or null with no term or no index yet. */
   const matchCount =
-    query === "" || !indexReady || matchedNames === null
-      ? null
-      : `${count(matchedNames.size)} ${plural(matchedNames.size, { one: "match", other: "matches" })}`;
+    query === "" || !indexReady || matchedNames === null ? null : `${count(matchedNames.size)} ${plural(matchedNames.size, { one: "match", other: "matches" })}`;
 
   /** The section an address falls in, for a search result's own row. Every
    * section is a candidate, so this reads the same ranges `jumpToAddress`
@@ -1528,6 +1525,7 @@ export function App() {
                   setActiveResult(null);
                   jumpToAddress(result.va);
                 }}
+                onRetry={coverage.searchIndexState === "failed" ? () => coverage.ensureSearchIndex() : undefined}
               />
             )}
           </div>

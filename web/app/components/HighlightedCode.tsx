@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "preact/compat";
 
 import type { ComponentChildren } from "preact";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { MSG } from "@/lib/format";
 import { highlightCode, loadHighlighter, type HighlightLanguage } from "@/lib/highlight";
@@ -67,6 +68,10 @@ export function HighlightedCode({
 }: HighlightedCodeProps): ComponentChildren {
   const [highlighter, setHighlighter] = useState<Highlighter | null>(null);
   const [failed, setFailed] = useState(false);
+  // Bumped by the failure line's Retry: re-running the effect re-asks
+  // `loadHighlighter`, whose memo lives only while a load is in flight, so
+  // the retry is a fresh request rather than the settled failure.
+  const [attempt, setAttempt] = useState(0);
 
   // Only a pane with text asks for the highlighter, and only the first pane
   // does any work: `loadHighlighter` memoises the in-flight load, so opening a
@@ -118,7 +123,11 @@ export function HighlightedCode({
     // the pane shows the wrong grammar (or a stale failure line) until the
     // text itself changes. The `live` guard already drops the superseded
     // effect's completion, so a late load for the old language cannot land.
-  }, [language, plain, text]);
+    // `attempt` is the failure line's Retry: it re-runs this effect with the
+    // same text, which is the only in-pane way back from a failed load —
+    // re-selecting another block and returning also re-ran it, at the cost
+    // of leaving the block being read.
+  }, [attempt, language, plain, text]);
 
   // A search keystroke re-renders the shell, and the panel is a child of it.
   // Re-running `highlight` on a multi-thousand-line pane for text that did
@@ -182,8 +191,18 @@ export function HighlightedCode({
        * reaching the pane is told the same thing the line shows. `role=status`
        * announces it without taking focus. */}
       {failed && !plain && (
-        <span role="status" className="mt-2 block font-mono text-micro text-text-muted">
-          {MSG.HIGHLIGHT_FAILED}
+        <span role="status" className="mt-2 flex flex-wrap items-center gap-2 font-mono text-micro text-text-muted">
+          <span className="min-w-0">{MSG.HIGHLIGHT_FAILED}</span>
+          <Button
+            size="sm"
+            aria-label="Retry loading the syntax highlighter"
+            title="Retry loading the syntax highlighter"
+            onClick={() => {
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Retry
+          </Button>
         </span>
       )}
     </pre>

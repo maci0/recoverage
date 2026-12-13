@@ -3,6 +3,7 @@ import { useEffect } from "preact/compat";
 import type { ComponentChildren } from "preact";
 
 import type { SearchEntry } from "@/api";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { count, hex, isolate, plural, toVa } from "@/lib/format";
 
@@ -35,6 +36,11 @@ export type SearchResultsProps = {
    * the row's position so it is stable across a re-render. */
   optionId: (index: number) => string;
   onPick: (result: SearchResult) => void;
+  /** Re-run the failed index read, shown beside the head while that read is
+   * the failure being reported. The shell's failure line carries the same
+   * retry, but it sits below the topbar under this list, so a reader with
+   * the list open could not reach the control the head named. */
+  onRetry?: (() => void) | undefined;
 };
 
 /** The matches a live search found, as a list the reader can pick from.
@@ -46,7 +52,7 @@ export type SearchResultsProps = {
  * address so it reads in the same order the map does, and capped by
  * `SEARCH_RESULT_LIMIT` in the shell. */
 export function SearchResults(props: SearchResultsProps): ComponentChildren {
-  const { status, results, total, section, activeIndex, listId, optionId, onPick } = props;
+  const { status, results, total, section, activeIndex, listId, optionId, onPick, onRetry } = props;
   // A count, read as one: `total` arrives from the shell as a set size, but
   // the subtraction itself claims nothing else — a non-finite total (NaN, or
   // Infinity from a caller that summed spellings) would spell "NaN/Infinity
@@ -100,8 +106,22 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
     // from `lg`, where the field is 20rem: a decompiled name and its symbol
     // were both truncated to a few letters at that width.
     <div className="search-results absolute top-full start-0 z-30 mt-1 w-full min-w-72 max-w-form overflow-hidden rounded-hair border border-border bg-surface shadow-lift lg:w-form">
-      <p className="m-0 border-0 border-b border-border px-3 py-2 text-micro text-text-muted" aria-hidden="true">
-        {status}
+      <p className="m-0 flex items-center gap-2 border-0 border-b border-border px-3 py-2 text-micro text-text-muted" aria-hidden="true">
+        <span className="min-w-0">{status}</span>
+        {onRetry === undefined ? null : (
+          <Button
+            size="sm"
+            className="ms-auto"
+            aria-label="Retry loading the function index"
+            title="Retry loading the function index"
+            // Keep combobox focus, as a row pick does: taking focus blurs
+            // the field and closes this list before the click lands.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onRetry}
+          >
+            Retry
+          </Button>
+        )}
       </p>
       {/* A listbox, not an ordered list of buttons: the search box is the
           combobox that owns it, the arrow keys move the option through
