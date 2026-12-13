@@ -812,6 +812,9 @@ export function App() {
         deferredJump.current = address;
         setSection(unloaded);
         coverage.ensureCells(unloaded);
+        // Name the wait: the tab switch alone reads as a jump that landed
+        // nowhere. Every other load here announces itself.
+        flash(MSG.JUMP_LOADING_SECTION(unloaded));
         return;
       }
       deferredJump.current = null;
@@ -1004,10 +1007,8 @@ export function App() {
       // the dimming on the map all clear together.
       if (query !== "") {
         event.preventDefault();
-        setQuery("");
       }
-      setResultsOpen(false);
-      setActiveResult(null);
+      clearSearch();
       return;
     }
     // The list's own navigation, which the combobox role promises and which a
@@ -1119,6 +1120,16 @@ export function App() {
     jumpToAddress(toVa(entry.va));
   };
 
+  // Reset a typed search: the term, the open list and the picked row go
+  // together. The field Clear, Escape, the map dim caption and the results
+  // head all read this one reset, so the spellings of clear-the-search
+  // cannot drift apart.
+  const clearSearch = (): void => {
+    setQuery("");
+    setResultsOpen(false);
+    setActiveResult(null);
+  };
+
   const toggleFilter = (key: string): void => {
     setFilters((current) => {
       if (key === "all") {
@@ -1138,9 +1149,7 @@ export function App() {
     writeStored(TARGET_KEY, next);
     // A query belongs to the binary it was typed for: keeping it would dim the
     // whole new map against a name that does not exist there.
-    setQuery("");
-    setResultsOpen(false);
-    setActiveResult(null);
+    clearSearch();
     setSelectedIndex(null);
     setTarget(next);
     // Confirmation that the switch happened: the map area replaces itself with
@@ -1490,9 +1499,7 @@ export function App() {
                     aria-label="Clear search"
                     title="Clear search"
                     onClick={() => {
-                      setQuery("");
-                      setResultsOpen(false);
-                      setActiveResult(null);
+                      clearSearch();
                       searchInputRef.current?.focus();
                     }}
                   >
@@ -1526,6 +1533,7 @@ export function App() {
                   jumpToAddress(result.va);
                 }}
                 onRetry={coverage.searchIndexState === "failed" ? () => coverage.ensureSearchIndex() : undefined}
+                onClear={clearSearch}
               />
             )}
           </div>
@@ -1720,11 +1728,7 @@ export function App() {
               theme={theme}
               onSelect={onGridSelect}
               onClearFilters={() => toggleFilter("all")}
-              onClearSearch={() => {
-                setQuery("");
-                setResultsOpen(false);
-                setActiveResult(null);
-              }}
+              onClearSearch={clearSearch}
               onGridReady={(focus) => {
                 gridFocus.current = focus;
               }}

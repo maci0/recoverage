@@ -1451,6 +1451,8 @@ export const MSG = {
   FETCH_FAILED: (url: string) => `(failed to load: ${url})`,
   JUMP_NO_BLOCK: (address: string) =>
     `No block covers ${address} in this target, so there is nothing to select.`,
+  JUMP_LOADING_SECTION: (section: string) =>
+    `Loading ${isolate(section)} to reach that address…`,
   NO_DECL: "(no declaration found)",
   DETAIL_UNAVAILABLE: "(the detail view did not load; use Retry above)",
 } as const;

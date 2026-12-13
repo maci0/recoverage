@@ -41,6 +41,16 @@ export type SearchResultsProps = {
    * retry, but it sits below the topbar under this list, so a reader with
    * the list open could not reach the control the head named. */
   onRetry?: (() => void) | undefined;
+  /** Clear the typed term, shown beside the head while the list is open.
+   * The head's guidance names this action ("…— press Escape or Clear
+   * search to go back" on the zero-match arm), but the only Clear in the
+   * topbar is the field's own `×`, hidden behind the open list it sits
+   * under, and Escape is a keyboard habit a pointer reader has no reason
+   * to reach for in a list with no visible way out: the guidance named an
+   * action that was not where it was read. The shell routes it to the
+   * same reset its Clear button and Escape run, so the three spellings of
+   * "clear the search" cannot drift apart. */
+  onClear?: (() => void) | undefined;
 };
 
 /** The matches a live search found, as a list the reader can pick from.
@@ -52,7 +62,7 @@ export type SearchResultsProps = {
  * address so it reads in the same order the map does, and capped by
  * `SEARCH_RESULT_LIMIT` in the shell. */
 export function SearchResults(props: SearchResultsProps): ComponentChildren {
-  const { status, results, total, section, activeIndex, listId, optionId, onPick, onRetry } = props;
+  const { status, results, total, section, activeIndex, listId, optionId, onPick, onRetry, onClear } = props;
   // A count, read as one: `total` arrives from the shell as a set size, but
   // the subtraction itself claims nothing else — a non-finite total (NaN, or
   // Infinity from a caller that summed spellings) would spell "NaN/Infinity
@@ -108,6 +118,23 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
     <div className="search-results absolute top-full start-0 z-30 mt-1 w-full min-w-72 max-w-form overflow-hidden rounded-hair border border-border bg-surface shadow-lift lg:w-form">
       <p className="m-0 flex items-center gap-2 border-0 border-b border-border px-3 py-2 text-micro text-text-muted" aria-hidden="true">
         <span className="min-w-0">{status}</span>
+        {/* The way back out of the list the head's guidance names, in the head
+            itself: beside Retry when the index failed (the status names the
+            retry there too, so the two offered actions read as one pair),
+            alone otherwise. Same focus rule as Retry: blurring the field
+            would close this list before the click could clear it. */}
+        {onClear === undefined ? null : (
+          <Button
+            size="sm"
+            className={onRetry === undefined ? "ms-auto" : undefined}
+            aria-label="Clear search"
+            title="Clear search"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={onClear}
+          >
+            Clear search
+          </Button>
+        )}
         {onRetry === undefined ? null : (
           // The visible label leads the accessible name (WCAG 2.5.3):
           // "Retry" first, the reason after it, so a voice-control user

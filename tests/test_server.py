@@ -8473,6 +8473,18 @@ class TestSpaLayoutAndFeedback:
         assert "MSG.JUMP_NO_BLOCK" in app
         assert 'role="status"' in app
 
+    def test_a_deferred_jump_names_the_section_it_is_loading(self) -> None:
+        """A jump into a sibling whose cells are not loaded switches the tab
+        and fetches them, and the tab switch alone read as a jump that
+        landed nowhere: nothing tied the loading map to the click. The
+        deferral arm announces the section it is loading, through the same
+        notice every other load here uses."""
+        app = _web("App.tsx")
+        start = app.index("if (unloaded !== null")
+        block = app[start : app.index("deferredJump.current = null;", start)]
+        assert "MSG.JUMP_LOADING_SECTION(unloaded)" in block
+        assert "coverage.ensureCells(unloaded);" in block
+
     def test_the_served_shell_names_potato_mode_when_scripting_is_off(self) -> None:
         """The dashboard IS the inlined bundle, so a reader without scripting
         otherwise sits on the boot line forever. Potato Mode is the same
@@ -8694,6 +8706,13 @@ class TestSpaLayoutAndFeedback:
         assert "border-t-2 border-border-strong" in empty_class.group(1), empty_class.group(1)
         empty = app.split("No coverage available", 1)[0].rsplit("<div", 1)[1]
         assert "EMPTY_CARD_CLASS" in empty, empty
+        # The three empty cards spell their shared class once, as
+        # EMPTY_CARD_CLASS; a slice ending at the `<div>` cannot see through
+        # the name, so it reads the constant the card carries instead.
+        if "EMPTY_CARD_CLASS" in empty:
+            start = app.index("const EMPTY_CARD_CLASS")
+            empty = app[start : app.index(";", start)]
+        assert "border-t-2 border-border-strong" in empty, empty
         broken = app.split("The coverage document could not be read", 1)[0].rsplit("<div", 1)[1]
         assert "border-t-2 border-st-fail" in broken, broken
         pending = app.split("function pending", 1)[1]
@@ -9124,6 +9143,36 @@ class TestSpaSearchIsACombobox:
         main = app[start : app.index(">", start)]
         assert 'id="main-content"' in main
         assert "tabIndex={-1}" in main
+
+    def test_the_open_results_list_offers_the_clear_it_names(self) -> None:
+        """The zero-match hint names "Clear search" where the reader reads
+        it, but the only Clear control was the field's own cross, hidden
+        behind the open list, and Escape is a keyboard habit a pointer
+        reader reaches for last in a list with no visible way out. The
+        list head carries the action, routed to the same reset the field,
+        Escape and the map caption run."""
+        app = _web("App.tsx")
+        results = _web("components/SearchResults.tsx")
+        assert 'aria-label="Clear search"' in results
+        assert "onClear={clearSearch}" in app
+        assert "onClearSearch={clearSearch}" in app
+        start = app.index("const clearSearch")
+        block = app[start : app.index("};", start)]
+        assert 'setQuery("");' in block
+        assert "setResultsOpen(false);" in block
+        assert "setActiveResult(null);" in block
+
+    def test_copy_va_answers_rather_than_sitting_disabled(self) -> None:
+        """Before a selection the panel head still draws, with no address to
+        take. A disabled Copy VA swallowed the click and its title with it,
+        so the reader got no answer, while every other copy control answers
+        "Nothing to copy" on the empty value (the flash CopyButton already
+        carries). The control stays enabled and the empty value answers."""
+        panel = _web("components/CoveragePanel.tsx")
+        start = panel.index('label="Copy VA"')
+        block = panel[start : start + 400]
+        assert "disabled=" not in block
+        assert 'value={copyVA ?? ""}' in block
 
 
 class TestSpaNamedControls:

@@ -670,12 +670,20 @@ export function CoveragePanel({
             {/* Under `sm` the buttons always take a row of their own, so they
                 start at the title's edge rather than hanging off the right. */}
             <div className="panel-actions flex shrink-0 flex-wrap gap-2 sm:ms-auto sm:justify-end">
+              {/* Not disabled when there is no address to take: a disabled
+                  button swallows the click and its title with it, so the
+                  reader got no answer at all, while every other copy control
+                  here answers "Nothing to copy" on the click itself (the
+                  empty-value flash CopyButton already carries). The panel
+                  head is always drawn, including before a selection, so
+                  this arm is the pre-selection state: the click says what
+                  is missing instead of sitting greyed beside the Copy
+                  controls that do answer. */}
               <CopyButton
                 label="Copy VA"
                 value={copyVA ?? ""}
                 ariaLabel="Copy VA"
                 title="Copy this block's address range"
-                disabled={copyVA === null}
               />
               {/* Offered when there is a symbol to take, like Copy SHA: a
                   block with no function would otherwise carry a button that
