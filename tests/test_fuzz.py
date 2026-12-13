@@ -9384,3 +9384,255 @@ class TestFsUrlQuote:
             num_tokens=self._TOKENS,
             label="TestFsUrlQuote.test_a_filesystem_name_never_raises_and_round_trips_by_byte",
         )
+
+
+# ── Potato code panes: raw source/binary text through the highlighter ───────
+#
+# The query campaigns above start past the file read.  ``potato._highlight_c``
+# and ``potato._highlight_asm`` are fed the project's own source files and
+# capstone's disassembly of an arbitrary binary -- both attacker-shaped bytes
+# turned into HTML with hand-built ``<a href>``/``<font>`` markup around them.
+# A token the lexer frames differently than the escaper expects, or an
+# address-shaped substring inside a string literal, is an XSS or a broken-link
+# bug that no status code can show.  The oracles are pair assertions across
+# that trust boundary: strip the renderer's own tags and unescape, and the
+# source text must come back verbatim; every href the renderer minted must
+# name the pane's target and an address the input actually carried.
+
+_CODE_PANE_SEEDS: tuple[bytes, ...] = (
+    b'int main(void) { return "ok"; } // <tag> & "quoted"',
+    b'#include "x.h"\n/* <script>alert(1)</script> */\nstatic const char *s = "<b>&amp;";',
+    b'char *p = "0xdeadbeef"; unsigned long a = 0x401000;',
+    b"0x401000  mov eax, dword ptr [0xdeadbeef]",
+    b"0x00401000  call <init>  ; 0x12345678 in a comment",
+    b'0x"quoted"  jmp 0x<bad> & <font color="#000000">forged</font>',
+    b"plain line with 0xcafebabe and <html>&entities;",
+    b"",
+    b"\xff\xfe binary-ish \x00 nul",
+)
+_CODE_PANE_TOKENS: tuple[bytes, ...] = (
+    b"0x401000",
+    b"0xdeadbeef",
+    b"0x",
+    b"0XABCDEF12",
+    b"0x<injected>",
+    b'<a href="x">',
+    b"</a>",
+    b'<font color="#000000">',
+    b"</font>",
+    b"<script>",
+    b"&amp;",
+    b"&lt;tag&gt;",
+    b'"',
+    b"'",
+    b"<img src=x onerror=alert(1)>",
+    b"\\x00",
+    b"\x00",
+    b"\r\n",
+    b"\n",
+    b"  ",
+    b"mov eax, ",
+    b"int ",
+    b"return ",
+    b";",
+    b"/*",
+    b"*/",
+    b"//",
+)
+
+_FONT_TAG = re.compile(r'<font color="#[0-9a-f]{6}">')
+_ASM_LINK = re.compile(
+    r'<a href="\?target=(?P<target>[^"]*)&search=(?P<search>[^"]*)"'
+    r' title="Jump to address (?P<title>[^"]*)">'
+    r'(?:<font color="#[0-9a-f]{6}">)?(?P<text>[^<]*)(?:</font>)?</a>'
+)
+
+
+class TestCodePaneHighlighter:
+    """Raw file text through _highlight_c/_highlight_asm never breaks out."""
+
+    def test_highlighted_panes_carry_no_unescaped_source(self) -> None:
+        def check(data: bytes) -> None:
+            text = data.decode("utf-8", "surrogateescape")
+            target = "T&x=<y>"
+
+            def tags_and_links_stripped(rendered: str) -> str:
+                # Splice each link's visible text back in still-escaped, so
+                # the single unescape below cannot double-decode a source
+                # "&amp;" the renderer correctly produced.
+                stripped = _ASM_LINK.sub(lambda m: m.group("text"), rendered)
+                stripped = _FONT_TAG.sub("", stripped).replace("</font>", "")
+                return html.unescape(stripped)
+
+            c_out = potato._highlight_c(text)
+            # Pygments normalizes CR/CRLF line endings to LF in its tokens;
+            # that spelling change is the lexer's, not lost source, so both
+            # sides read splitlines-joined before the pair is compared.
+            assert "\n".join(
+                html.unescape(_FONT_TAG.sub("", c_out).replace("</font>", "")).splitlines()
+            ) == "\n".join(text.splitlines()), f"C pane lost or altered source: {text!r}"
+
+            asm_out = potato._highlight_asm(text, target)
+            assert tags_and_links_stripped(asm_out) == "\n".join(text.splitlines()), (
+                f"asm pane lost or altered source: {text!r}"
+            )
+            for match in _ASM_LINK.finditer(asm_out):
+                assert match.group("target") == srv.fs_url_quote(target), (
+                    f"link escaped its target: {match.group(0)!r}"
+                )
+                # unquote reads UTF-8 with replacement, so a surrogateescape
+                # byte in the address comes back as U+FFFD there while the
+                # title/text keep the surrogate; compare through the same
+                # filesystem-byte spelling the href was quoted from.
+                search = unquote(match.group("search"), errors="surrogateescape")
+                assert (
+                    search
+                    == html.unescape(match.group("title"))
+                    == html.unescape(match.group("text"))
+                ), f"link text/title/search disagree: {match.group(0)!r}"
+                assert search in text, f"link minted for text not in the pane: {search!r}"
+            # No raw markup from the input survives: every '<' in the output
+            # opens one of the renderer's own three tag shapes.
+            residue = _ASM_LINK.sub("", asm_out)
+            residue = _FONT_TAG.sub("", residue).replace("</font>", "")
+            assert "<" not in residue and ">" not in residue, (
+                f"unescaped markup survived the asm pane: {asm_out!r}"
+            )
+            c_residue = _FONT_TAG.sub("", c_out).replace("</font>", "")
+            assert "<" not in c_residue and ">" not in c_residue, (
+                f"unescaped markup survived the C pane: {c_out!r}"
+            )
+
+        _fuzz(
+            list(_CODE_PANE_SEEDS),
+            check,
+            iterations=300,
+            struct_tokens=_CODE_PANE_TOKENS,
+            num_tokens=_CODE_PANE_TOKENS,
+            label="TestCodePaneHighlighter.test_highlighted_panes_carry_no_unescaped_source",
+        )
+
+
+# ── backup manifest digests: JSON inside an untrusted tar ───────────────────
+#
+# ``backup._manifest_digests`` is the idempotency scan's read of a candidate
+# archive: it opens the tar, pulls ``manifest.json`` and parses it before
+# ``verify_backup`` ever runs its full check.  ``TestBackupArchiveBytes`` asks
+# that a mutated archive raises only ``BackupError`` through verify/restore;
+# this campaign asks the pair question for the digest scan itself: whatever
+# map it returns must be exactly the well-typed entries its own independent
+# parse of the same bytes admits, and every other shape must come back
+# ``None`` -- never a partial map, never an exception.  A scan that answered
+# a name with the wrong digest would point verify at bytes the manifest
+# never vouched for.
+
+_MANIFEST_SEEDS: tuple[bytes, ...] = (
+    b'{"format": 1, "members": [{"name": "coverage-A.toml", "sha256": "' + b"a" * 64 + b'"}]}',
+    b'{"format": 1, "members": []}',
+    b'{"format": 2, "members": [{"name": "x", "sha256": "y"}]}',
+    b'{"format": 1, "members": [{"name": "x", "sha256": 1}]}',
+    b'{"format": 1, "members": [{"name": "x", "sha256": "y"}, {"name": "x", "sha256": "z"}]}',
+    b'{"members": [{"name": "x"}]}',
+    b"[]",
+    b"not json at all",
+    b"",
+    b"\xff\xfe{}",
+)
+_MANIFEST_TOKENS: tuple[bytes, ...] = (
+    b'"format": 1',
+    b'"format": 2',
+    b'"format": "1"',
+    b'"format": true',
+    b'"format": 1.0',
+    b'"members": []',
+    b'"members": {}',
+    b'"members": null',
+    b'"name": "coverage-A.toml"',
+    b'"name": "../escape.toml"',
+    b'"name": 7',
+    b'"name": null',
+    b'"sha256": "' + b"b" * 64 + b'"',
+    b'"sha256": ""',
+    b'"sha256": 0',
+    b'"sha256": null',
+    b'"sha256": ["x"]',
+    b'"extra": {"deep": [1, 2, 3]}',
+    b",",
+    b"[",
+    b"]",
+    b"{",
+    b"}",
+    b'"',
+    b"\\u0000",
+    b"\x00",
+    b"1e999",
+    b"NaN",
+)
+
+
+class TestManifestDigestScan:
+    """_manifest_digests returns its oracle's map or None, never a raise."""
+
+    def test_a_manipulated_manifest_never_answers_wrong_digests(self, tmp_path: Path) -> None:
+        import tarfile
+
+        from recoverage import backup
+        from recoverage.config import json_depth_exceeds
+
+        archive = tmp_path / "candidate.tar"
+
+        def oracle(raw: bytes) -> dict[str, str] | None:
+            if json_depth_exceeds(raw):
+                return None
+            try:
+                manifest = json.loads(raw.decode("utf-8"))
+            except Exception:
+                return None
+            if not isinstance(manifest, dict) or manifest.get("format") != backup.FORMAT_VERSION:
+                return None
+            entries = manifest.get("members")
+            if not isinstance(entries, list):
+                return None
+            have: dict[str, str] = {}
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    return None
+                name = entry.get("name")
+                digest = entry.get("sha256")
+                if not isinstance(name, str) or not isinstance(digest, str) or name in have:
+                    return None
+                have[name] = digest
+            return have
+
+        def check(data: bytes) -> None:
+            # Half the rounds tar the payload as the manifest member; the
+            # other half hand the scanner raw bytes that are not a tar at
+            # all, which must read the same as an unreadable manifest.
+            tarred = sum(data) % 2 == 0
+            if tarred:
+                with tarfile.open(archive, "w") as tar:
+                    info = tarfile.TarInfo(backup.MANIFEST_NAME)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+            else:
+                _rewrite_file_bytes(archive, data)
+            try:
+                got = backup._manifest_digests(archive)
+            except BaseException as exc:
+                raise AssertionError(
+                    f"_manifest_digests raised {type(exc).__name__}: {exc} for {data!r}"
+                ) from exc
+            if not tarred:
+                assert got is None, f"non-tar bytes answered digests {got!r}"
+                return
+            want = oracle(data)
+            assert got == want, f"manifest digests {got!r} != independent {want!r} for {data!r}"
+
+        _fuzz(
+            list(_MANIFEST_SEEDS),
+            check,
+            iterations=300,
+            struct_tokens=_MANIFEST_TOKENS,
+            num_tokens=_MANIFEST_TOKENS,
+            label="TestManifestDigestScan.test_a_manipulated_manifest_never_answers_wrong_digests",
+        )
