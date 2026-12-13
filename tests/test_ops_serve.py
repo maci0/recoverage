@@ -344,6 +344,59 @@ def test_serve_refuses_a_short_token_and_a_missing_workspace(tmp_path: Path) -> 
         assert result.returncode == ops.EXIT_ERROR, result.stderr
 
 
+def test_serve_shutdown_continues_cleanup_after_a_drain_failure(
+    tmp_path: Path, monkeypatch: Any, caplog: Any
+) -> None:
+    """A failing drain must not skip close/telemetry/signal restore."""
+    import logging
+
+    from typer.testing import CliRunner
+
+    workspace, store = tmp_path / "workspace", tmp_path / "store"
+    workspace.mkdir()
+    store.mkdir()
+    calls: list[str] = []
+
+    class FakeServer:
+        server_port = 0
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def serve_forever(self) -> None:
+            return None
+
+        def drain(self, timeout: float) -> int:
+            calls.append("drain")
+            raise RuntimeError("simulated drain failure")
+
+        def server_close(self) -> None:
+            calls.append("server_close")
+
+        def request_stop(self) -> None:
+            calls.append("request_stop")
+
+    monkeypatch.setattr(ops, "_ops_server_type", lambda: FakeServer)
+    monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", secrets.token_hex(20))
+    monkeypatch.delenv("RECOVERAGE_OTLP_ENDPOINT", raising=False)
+    with caplog.at_level(logging.WARNING, logger="recoverage"):
+        result = CliRunner().invoke(
+            ops.app,
+            [
+                "serve",
+                "--port",
+                "0",
+                "--workspace",
+                str(workspace),
+                "--filestore",
+                str(store),
+            ],
+        )
+    assert calls == ["drain", "server_close"], calls
+    assert isinstance(result.exception, RuntimeError)
+    assert "simulated drain failure" in caplog.text
+
+
 def test_serve_refuses_a_padded_token(tmp_path: Path) -> None:
     for token in (" " + "t" * 40, "t" * 40 + " ", "t" * 20 + " " + "t" * 19):
         result = subprocess.run(

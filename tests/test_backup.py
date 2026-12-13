@@ -633,6 +633,55 @@ class TestWriteBackup:
                     thread.join(timeout=30)
 
 
+class TestStageVerifiedCandidateErrors:
+    """A staging failure names its cause instead of discarding it."""
+
+    def test_exhausted_staging_retries_chain_the_last_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def always_fail(candidate: Path, blob: bytes) -> None:
+            raise BackupError("simulated staging disk full")
+
+        monkeypatch.setattr(backup, "_atomic_write", always_fail)
+        with pytest.raises(BackupError, match="simulated staging disk full") as caught:
+            backup._stage_verified_candidate(tmp_path, b"blob")
+        assert isinstance(caught.value.__cause__, BackupError)
+
+    def test_failed_verify_chains_cause_and_survives_cleanup_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        def write_ok(candidate: Path, blob: bytes) -> None:
+            candidate.write_bytes(blob)
+
+        def fail_verify(candidate: Path) -> None:
+            raise BackupError("simulated verify failure")
+
+        def refusing_unlink(self: Path, missing_ok: bool = False) -> None:
+            raise OSError("simulated cleanup refusal")
+
+        monkeypatch.setattr(backup, "_atomic_write", write_ok)
+        monkeypatch.setattr(backup, "_verify_backup_unlocked", fail_verify)
+        monkeypatch.setattr(Path, "unlink", refusing_unlink)
+        with (
+            caplog.at_level(logging.WARNING, logger="recoverage"),
+            pytest.raises(BackupError, match="simulated verify failure") as caught,
+        ):
+            backup._stage_verified_candidate(tmp_path, b"blob")
+        assert isinstance(caught.value.__cause__, BackupError)
+        assert "cannot remove staged candidate" in caplog.text
+        assert "simulated cleanup refusal" in caplog.text
+
+    def test_unreadable_manifest_is_logged_not_silent(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        archive = tmp_path / "candidate.tar"
+        archive.write_bytes(b"not a tar at all")
+        with caplog.at_level(logging.DEBUG, logger="recoverage"):
+            assert backup._manifest_digests(archive) is None
+        assert "manifest" in caplog.text
+        assert "unreadable" in caplog.text
+
+
 class TestVerifyBackup:
     """Restore runs this first, so every refusal is made before a write."""
 

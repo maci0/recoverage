@@ -589,7 +589,13 @@ def _manifest_digests(path: Path) -> dict[str, str] | None:
             if len(raw) > member.size or json_depth_exceeds(raw):
                 return None
             manifest: Any = json.loads(raw.decode("utf-8"))
-    except BackupError, OSError, ValueError, tarfile.TarError, RecursionError, KeyError:
+    except (BackupError, OSError, ValueError, tarfile.TarError, RecursionError, KeyError) as exc:
+        _log.debug(
+            "backup: manifest of %r unreadable (%s: %s); treating it as no identical archive",
+            str(path),
+            type(exc).__name__,
+            exc,
+        )
         return None
     if not isinstance(manifest, dict) or manifest.get("format") != FORMAT_VERSION:
         return None
@@ -900,23 +906,43 @@ def _stage_verified_candidate(directory: Path, blob: bytes) -> Path:
     published slot is verified again after publication.
     """
     directory.mkdir(parents=True, exist_ok=True)
+    last_error: BackupError | None = None
     for attempt in range(1000):
         candidate = directory / f".candidate-{os.getpid()}-{threading.get_ident()}-{attempt}.tar"
         try:
             _atomic_write(candidate, blob)
             break
-        except BackupError:
+        except BackupError as exc:
+            last_error = exc
             continue
     else:
-        raise BackupError(f"cannot stage a backup candidate in {directory}")
+        raise BackupError(
+            f"cannot stage a backup candidate in {directory}: {last_error}"
+        ) from last_error
     try:
         _verify_backup_unlocked(candidate)
-    except BackupError:
-        candidate.unlink(missing_ok=True)
+    except BackupError as exc:
+        try:
+            candidate.unlink(missing_ok=True)
+        except OSError as cleanup_exc:
+            _log.warning(
+                "backup: cannot remove staged candidate %r after a failed "
+                "verification (%s: %s); it remains beside the previous archive "
+                "and must not be trusted as the new backup",
+                str(candidate),
+                type(cleanup_exc).__name__,
+                cleanup_exc,
+                extra=metrics.log_fields(
+                    event="backup_cleanup_failed",
+                    path=str(candidate),
+                    archive=candidate.name,
+                    error=f"{type(cleanup_exc).__name__}: {cleanup_exc}",
+                ),
+            )
         raise BackupError(
-            f"staged backup candidate {candidate} failed verification; "
+            f"staged backup candidate {candidate} failed verification ({exc}); "
             "the previous archive is unchanged"
-        ) from None
+        ) from exc
     return candidate
 
 
@@ -933,15 +959,18 @@ def _verify_published_backup(
     """
     try:
         info = _verify_backup_unlocked(destination)
-    except BackupError:
+    except BackupError as exc:
         _atomic_write(destination, previous, overwrite=True)
         _log.warning(
-            "backup: replacement at %r failed verification; restored the previous verified archive",
+            "backup: replacement at %r failed verification (%s); "
+            "restored the previous verified archive",
             str(destination),
+            exc,
             extra=metrics.log_fields(
                 event="backup_verify_failed_restored_previous",
                 path=str(destination),
                 archive=destination.name,
+                error=f"{type(exc).__name__}: {exc}",
             ),
         )
         raise

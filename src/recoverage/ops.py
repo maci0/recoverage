@@ -1938,8 +1938,36 @@ def serve_command(
         # started is the one that must bound the wait. Close after it, so a
         # call still in flight at the timeout is joined only once the drain
         # has named it, never as the wait's first step.
-        left = server.drain(DRAIN_TIMEOUT_SECONDS)
-        server.server_close()
+        # Every step runs even when an earlier one raises: a drain that
+        # fails must not skip ``server_close`` (leaking the listening socket
+        # and its request threads), skip ``stop_telemetry``, or leave the
+        # stop handlers installed.  Failures are logged and the first one
+        # re-raised after the rest ran, so cleanup cannot strand resources
+        # and the error is never swallowed.
+        cleanup_error: BaseException | None = None
+
+        def _step(name: str, fn: Callable[[], Any]) -> Any:
+            nonlocal cleanup_error
+            try:
+                return fn()
+            except BaseException as exc:
+                if cleanup_error is None:
+                    cleanup_error = exc
+                _log.warning(
+                    "Ops server shutdown step %s failed (%s: %s); continuing cleanup",
+                    name,
+                    type(exc).__name__,
+                    exc,
+                    extra=metrics.log_fields(
+                        event="ops_shutdown_cleanup_failed",
+                        step=name,
+                        error=f"{type(exc).__name__}: {exc}",
+                    ),
+                )
+                return None
+
+        left = _step("drain", lambda: server.drain(DRAIN_TIMEOUT_SECONDS))
+        _step("server_close", server.server_close)
         if left:
             _log.warning(
                 "Ops server shutdown: %d request(s) still active after %gs drain timeout",
@@ -1951,6 +1979,8 @@ def serve_command(
                     drain_timeout_s=DRAIN_TIMEOUT_SECONDS,
                 ),
             )
-        stop_telemetry()
+        _step("stop_telemetry", stop_telemetry)
         for _restore in _restores:
-            _restore()
+            _step("restore_signal_handler", _restore)
+        if cleanup_error is not None:
+            raise cleanup_error
