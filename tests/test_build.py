@@ -498,6 +498,23 @@ class TestSdistContents:
                 "`make build`, the documented reproducible build"
             )
 
+    def test_local_env_files_are_excluded_from_the_sdist(self) -> None:
+        """A checkout carrying a local env file would publish builder-local
+        values: uv, Bun and Vite load them by discovery, and
+        `recursive-include web *` sweeps `web/.env*` in with the sources.
+        The tracked `.env.example` is the template, not a secret, and the
+        global exclude would take it too, so it is re-included explicitly."""
+        rules = self._rules()
+        assert "global-exclude .env" in rules, (
+            "MANIFEST.in does not exclude a root .env from the sdist"
+        )
+        assert "global-exclude .env.*" in rules, (
+            "MANIFEST.in does not exclude .env.* files (e.g. web/.env.local) from the sdist"
+        )
+        assert "include .env.example" in rules, (
+            "the global env excludes dropped the tracked .env.example template"
+        )
+
     def test_the_suite_is_more_than_its_own_fixtures(self) -> None:
         """`prune tests` is only worth having while the default sdist would
         pick up test modules the archive cannot run. A suite reduced to a
@@ -1532,6 +1549,19 @@ class TestReproducibleBuild:
         )
         stdlib_line = next(ln for ln in _MAKEFILE.splitlines() if ln.startswith("UV_STDLIB ="))
         assert "--no-env-file" in stdlib_line, "UV_STDLIB no longer refuses a project env file"
+        uv_run_line = next(ln for ln in _MAKEFILE.splitlines() if ln.startswith("UV_RUN ="))
+        assert "--no-env-file" in uv_run_line, (
+            "UV_RUN no longer refuses a project env file, so a local env file "
+            "steers every recipe that runs through it"
+        )
+        # `uv export` has no --no-env-file flag (both build and export reject
+        # it); its hermeticity is UV_HERMETIC_ENV unsetting UV_ENV_FILE and
+        # UV_NO_ENV_FILE, which the recipe already carries. Spelling the flag
+        # there fails the recipe outright, so assert its absence too.
+        assert "--no-env-file" not in sbom_recipe, (
+            "python-sbom spells --no-env-file on `uv export`, which rejects "
+            "the flag and fails the recipe"
+        )
 
     def test_every_uv_and_bun_invocation_pins_the_checked_in_config(self) -> None:
         """A per-user uv/bun config must not steer installs or the build.
@@ -1721,6 +1751,15 @@ class TestReproducibleBuild:
             "bundler that honors it embeds the wall clock instead of the commit"
         )
         assert "bun run build:web" in recipe, "the bundle recipe no longer builds the bundle"
+        # The dev proxy target is read by web/vite.config.ts at config load
+        # and an empty value is a startup refusal there, so the production
+        # build must not inherit it: web-build unsets it for both bun calls,
+        # while web-dev (the dev loop) keeps the ambient value.
+        for call in ("bun install", "bun run build:web"):
+            assert f"env -u RECOVERAGE_DEV_API {call}" in recipe, (
+                f"web-build runs {call!r} without unsetting RECOVERAGE_DEV_API, "
+                "so an ambient dev-proxy value changes or rejects the bundle"
+            )
 
     def test_every_bun_install_reads_the_in_tree_cache(self) -> None:
         """Every `bun install` in the Makefile uses web-build's cache.

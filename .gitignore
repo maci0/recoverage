@@ -1,3 +1,10 @@
+# Local environment files: uv, Bun and Vite load these by discovery, so an
+# untracked one left in the tree steers installs and builds. The tracked
+# .env.example stays versioned (it carries no values).
+.env
+.env.*
+!.env.example
+
 # Virtual environments
 .venv/
 

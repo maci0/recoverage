@@ -74,7 +74,7 @@ UV_SYNC_FLAGS ?= --locked --extra dev
 # (measured). `[tool.uv]` resolution is unaffected: `--config-file`
 # replaces uv.toml discovery, not the project manifest.
 UV_HERMETIC_ENV = env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV -u UV_PROJECT_ENVIRONMENT -u UV_ENV_FILE -u UV_NO_ENV_FILE -u UV_FROZEN -u UV_LOCKED -u UV_NO_CACHE -u UV_OFFLINE -u UV_ISOLATED -u UV_NO_PROJECT -u UV_MANAGED_PYTHON -u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS -u UV_NO_DEFAULT_GROUPS -u UV_NO_DEV -u UV_INDEX_STRATEGY -u UV_INSECURE_HOST -u UV_PRERELEASE -u UV_RESOLUTION -u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES
-UV_RUN = $(UV_HERMETIC_ENV) uv run --frozen --extra dev --config-file uv.toml
+UV_RUN = $(UV_HERMETIC_ENV) uv run --frozen --extra dev --no-env-file --config-file uv.toml
 UV_SYNC = $(UV_HERMETIC_ENV) bash .github/actions/uv-sync/uv_sync.sh
 
 # Stdlib-only inventory tools need no project environment or dependency sync.
@@ -370,8 +370,8 @@ web-build: ensure-bun ensure-node
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache" UV_CACHE_DIR="$(CURDIR)/.uv-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache" "$(CURDIR)/.uv-cache"; \
 	umask 022; \
-	bun install --frozen-lockfile --ignore-scripts; \
-	bun run build:web
+	env -u RECOVERAGE_DEV_API bun install --frozen-lockfile --ignore-scripts; \
+	env -u RECOVERAGE_DEV_API bun run build:web
 
 # The frontend edit loop. CONTRIBUTING describes it, but as prose the
 # contributor has to reassemble: `bun install` on its own, then `bun run
@@ -762,7 +762,7 @@ python-sbom: ensure-uv warn-uv-version
 	@$(SET_STRICT) \
 	export LC_ALL=C TZ=UTC; \
 	umask 022; \
-	$(UV_HERMETIC_ENV) uv export --frozen --no-env-file --config-file uv.toml --python $(PYTHON_VERSION) --all-extras --format requirements-txt --hashes; \
+	$(UV_HERMETIC_ENV) uv export --frozen --config-file uv.toml --python $(PYTHON_VERSION) --all-extras --format requirements-txt --hashes; \
 	ref=$$(sed -n 's/^REBREW_REF="$${REBREW_REF:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \
 	sha=$$(sed -n 's/^REBREW_SHA="$${REBREW_SHA:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \
 	if [ -z "$$ref" ] || [ -z "$$sha" ]; then \

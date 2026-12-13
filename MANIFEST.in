@@ -40,6 +40,15 @@ include tools/check_wheel_assets.py
 include tools/normalize_sdist.py
 recursive-include web *
 
+# Local env files are build-host state: uv/Bun/Vite load them by discovery,
+# so a checkout carrying one would embed builder-local values in the sdist.
+# `recursive-include web *` above would otherwise sweep web/.env* in too. The
+# tracked template re-includes after the excludes: MANIFEST.in rules apply in
+# order, so an earlier include loses to a later global-exclude.
+global-exclude .env
+global-exclude .env.*
+include .env.example
+
 # distutils' default sdist picks up tests/test_*.py and nothing else from
 # tests/, so the archive carried sixteen modules whose conftest.py and
 # coverage_fixture.py were absent: a suite that fails on collection, and
