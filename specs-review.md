@@ -53,19 +53,30 @@ Review the following:
 2. Threat model versus the code
    - Every "Mitigation in code" cell names a mechanism that exists: the named
      constant, the guard, the header, the cache eviction. Open the cited code.
+     A `file.py:<line>` citation in a mitigation cell is a line number like
+     any other (item 1): it must still cover the named symbol, and where the
+     same symbol is cited from several rows, the rows must agree with each
+     other (`rg -n '<symbol>' src/recoverage/<file>.py` settles the one true
+     line; two different lines for one symbol means at least one row drifted).
    - Every mitigation present in the code for a ranked risk appears in its row.
      A security control added since the last pass with no row is a missing
      row, not a missing control. Search for the control's header, constant,
-     or guard name over the Python sources (for example `rg -l 'Sec-Fetch-Site'` in
-     `src/recoverage/api.py`); the search proves a
-     control exists, not where, so re-prove the file on each pass rather than
-     trusting any example above.
+     or guard name over the Python sources (for example `rg -n 'Sec-Fetch-Site'`
+     over `src/recoverage/`; the read happens in `api.py`, the string also
+     appears in comments, so open the hit before naming the file); the search
+     proves a control exists, not where, so re-prove the file on each pass
+     rather than trusting any example above.
    - The ranking is a judgement, so only flag a rank that is falsified: a risk
      table that still ranks unauthenticated remote reads below a risk the code
      has since bounded. Do not reshuffle ranks on taste.
-   - "Last reviewed: `<date>`" and the owner/cadence paragraph must be true. A
-     spec whose date is older than the newest commit touching its subject has
-     not been reviewed since that change; say so rather than implying coverage.
+   - "Last reviewed: `<date>`" must be true, and the owner/cadence paragraph
+     must match what the repository states: `docs/THREAT_MODEL.md` records
+     "Owner and review cadence: not stated in the repository.", so a date
+     line beside that sentence claims a pass happened without claiming anyone
+     owns the next one — flag a cadence the file itself then contradicts, not
+     the absence the file declares. A spec whose date is older than the
+     newest commit touching its subject has not been reviewed since that
+     change; say so rather than implying coverage.
 
 3. Design descriptions versus the code
    - Every mechanism `docs/DESIGN.md`, `docs/REFERENCE.md` or `docs/RECOVERY.md`
@@ -175,12 +186,16 @@ Instructions:
   claims to describe. If you did not check it, drop it.
 - Default to fixing the document when the code is right. Change code only when
   a spec states a decision the implementation plainly violates and the spec is
-  the intent, and then correct the spec's wording in the same pass.
+  the intent, and then correct the spec's wording in the same pass. A
+  `file.py:<line>` citation never justifies a code change: restate it against
+  the current line or drop the line number (item 1), whatever the code does.
 - Keep edits small and local: correct the row, the sentence, or the citation.
   Never restructure a spec, never renumber the risk table, and never delete a
   risk row to make a review shorter. A document that would need more than ten
-  local edits to match the code is not this pass's work: list the remaining
-  stale lines in the output format and leave the rest untouched.
+  local edits to match the code is not this pass's work: under auto-fix those
+  edits are this prompt's findings for the next pass, not edits to make now;
+  leave the rest untouched and do not let the ten-edit ceiling become a
+  reason to split one document's correction across passes silently.
 - If available, use: `rg` for every symbol, constant, and reference lookup,
   `ast-grep` for structural checks over the Python sources, and the project's
   own gates (`make test`, `make lint`) to confirm a behaviour a
