@@ -3780,7 +3780,7 @@ def _coverage_map(
         # for both instead of one per dictionary.
         _st_entry = _state_words.get(state)
         if _st_entry is None:
-            _word = _STATE_WORD.get(state.lower(), state.upper())
+            _word = _STATE_WORD.get(state.casefold(), state.upper())
             _st_entry = (_word, _esc_clean(_word))
             _state_words[state] = _st_entry
         st_word, word_clean = _st_entry
@@ -4258,10 +4258,12 @@ def _render_function_list(
             # up to 500 rows, so both are resolved once per distinct status:
             # the miss subsurface below is the old expression verbatim.
             # `st` is never None here, so _status_ink.get() returns exactly
-            # what STATE_INK.get(st.lower(), TEXT_COLOR) did per row.
+            # what STATE_INK.get(st.casefold(), TEXT_COLOR) did per row: the
+            # casefold is the fold documents canonicalizes cell states by,
+            # so a spelling that fold accepts cannot miss the ink here.
             verdict = _status_ink.get(st)
             if verdict is None:
-                verdict = (STATE_INK.get(st.lower(), TEXT_COLOR), st.upper())
+                verdict = (STATE_INK.get(st.casefold(), TEXT_COLOR), st.upper())
                 _status_ink[st] = verdict
             color, st_upper = verdict
             name_link = link_prefix + fs_url_quote(name)
@@ -5220,8 +5222,8 @@ def _render_panel(
             "has_cell": True,
             "idx": idx,
             "cell_range": (f"{hex_addr(sec_va + _start)} .. {hex_addr(sec_va + _end)}"),
-            "state_label": _STATE_WORD.get(state.lower(), state.upper()),
-            "state_color": STATE_INK.get(state.lower(), TEXT_COLOR),
+            "state_label": _STATE_WORD.get(state.casefold(), state.upper()),
+            "state_color": STATE_INK.get(state.casefold(), TEXT_COLOR),
             "funcs": funcs,
             "cell_label": cell.get("label", ""),
             "parent_function": parent_function,

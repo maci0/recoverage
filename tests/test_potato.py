@@ -5523,6 +5523,30 @@ class TestCellStateVocabularyCoverage:
         assert COLORS["verified"] == COLORS["exact"]
         assert COLORS["verified"] != COLORS["none"]
 
+    def test_a_casefold_only_spelling_takes_the_canonical_ink(self) -> None:
+        """The panel fold is casefold, the fold documents canonicalizes by.
+
+        ``ſtub`` (long s) and ``mißing_size`` fold to ``stub`` /
+        ``missing_size`` under casefold but not under lower, so a
+        ``lower`` lookup painted them the muted fallback while the
+        canonical spelling took the state's own ink.
+        """
+        from recoverage.potato import STATE_INK, _render_panel
+
+        for exotic, canonical in (("ſtub", "stub"), ("mißing_size", "missing_size")):
+            html = _render_panel(
+                None,  # ty: ignore[invalid-argument-type]
+                [{"state": exotic, "start": 0, "end": 1, "functions": []}],
+                "0",
+                "GAME",
+                ".text",
+                {},
+                {"va": 0},
+                set(),
+                "",
+            )
+            assert f'color="{STATE_INK[canonical]}"' in html, exotic
+
     def test_problem_states_are_distinguishable_from_none(self) -> None:
         from recoverage.potato import COLORS
 

@@ -164,7 +164,7 @@ def run_biome(paths: list[Path], *, potato: bool = False, expected: str | None =
     ):
         return 0
     print(f"Biome did not report {expected} for the canary {paths[0]}:", file=sys.stderr)
-    print(stderr.decode(errors="replace"), file=sys.stderr)
+    print(stderr.decode("utf-8", errors="replace"), file=sys.stderr)
     return 1 if process.returncode in (0, 1) else RUNNER_UNAVAILABLE
 
 
