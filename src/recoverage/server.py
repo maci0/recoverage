@@ -20,6 +20,7 @@ from datetime import UTC, datetime, timedelta
 from operator import attrgetter, itemgetter
 from types import MappingProxyType
 from typing import Any, Final, Literal, NamedTuple, cast, get_args, override
+lazy import base64
 lazy import gzip
 lazy import hashlib
 lazy import hmac
@@ -120,6 +121,7 @@ __all__ = [
     "coverage_snapshots",
     "coverage_version",
     "csp_for_path",
+    "dashboard_csp",
     "db_target_ids",
     "db_unavailable_err",
     "decode_query_value",
@@ -160,6 +162,7 @@ __all__ = [
     "peer_label",
     "query_param",
     "read_request_body",
+    "register_script_hash",
     "request_is_https",
     "request_log_fields",
     "resolve_targets",
@@ -6286,14 +6289,28 @@ def _log_request() -> None:
 
 
 # Content-Security-Policy for the dashboard.  The SPA inlines its built bundle
-# into the HTML shell and uses inline styles, so 'unsafe-inline' is required
-# for scripts/styles; everything else is same-origin (the bundle and the assets,
-# fetch/EventSource to /api/*) or data: images (grid sprites, SVG badges).
-# The policy still pins the useful gates: no plugins, no base-element hijack,
-# no framing, no off-host exfil from any future injection sink.
+# into the HTML shell, so ``script-src`` names that bundle by its CSP hash
+# rather than ``'unsafe-inline'``: an injected inline script then does not
+# run, which is the difference between a markup slip anywhere rendering
+# source-derived text and one executing with the dashboard's authority (it
+# can read every ``/api/*`` response, and the auth cookie rides along).
+# The hash is registered by ``recoverage.ui`` (the one module that inlines
+# the bundle; ``server`` sits below it and cannot import it) through
+# :func:`register_script_hash`, keyed on the exact bytes spliced into the
+# shell, and is a function of those bytes alone, so a rebuilt bundle moves
+# it with the bundle.  Until the first shell build registers one -- a
+# mounted app that has not served ``/`` yet -- the policy names no inline
+# script at all: fail closed, and the first ``/`` response carries the hash
+# its own handler just registered (the ``after_request`` hook runs after
+# the handler).  Inline STYLES remain, because the shell inlines its
+# stylesheet and the SPA sets styles from code; everything else is
+# same-origin (the bundle and the assets, fetch/EventSource to ``/api/*``)
+# or ``data:`` images (grid sprites, SVG badges).  The policy still pins the
+# useful gates: no plugins, no base-element hijack, no framing, no off-host
+# exfil from any future injection sink.
 _CSP = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline'; "
+    "script-src 'self' {script_hash}; "
     "style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; "
     "connect-src 'self'; "
@@ -6325,6 +6342,46 @@ _REPO_FILE_PREFIXES: tuple[str, ...] = ("/src/", "/original/", "/files/")
 _INERT_CSP = "default-src 'none'; sandbox; base-uri 'none'; form-action 'none'"
 
 
+#: The CSP ``'sha256-…'`` sources for the shell's inline scripts, registered
+#: by the module that builds the shell (``recoverage.ui``).  ``""`` until the
+#: first shell build: the policy then names no inline script (fail closed,
+#: see ``_CSP``).
+_SCRIPT_HASH = ""
+
+
+def register_script_hash(scripts: str | Collection[str]) -> None:
+    """Register the CSP hashes of the exact inline-script texts in the shell.
+
+    Each *scripts* entry is one ``<script>`` element's text content -- the
+    hand-written boot/theme shells in the template and the inlined bundle,
+    each after ``ui``'s breakout escape -- because the hash must name the
+    bytes the browser hashes, not the asset files'.  A re-register of the
+    same texts is a no-op in effect (the digests are a function of them),
+    so concurrent shell builds cannot leave the policy naming a script
+    that is not the one being served.  Registration REPLACES the set: a
+    rebuild that dropped a shell script must drop its hash with it, or the
+    policy would keep trusting a script the shell no longer holds.
+    """
+    global _SCRIPT_HASH
+    texts = (scripts,) if isinstance(scripts, str) else scripts
+    _SCRIPT_HASH = " ".join(
+        "'sha256-"
+        + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode("ascii")
+        + "'"
+        for text in texts
+    )
+
+
+def dashboard_csp() -> str:
+    """The dashboard policy with the registered bundle hash substituted.
+
+    Built per call from the one ``_CSP`` template (a string build the
+    ``after_request`` hook already exceeds with its header writes), so the
+    hash can never be a second, divergent copy of the policy.
+    """
+    return _CSP.replace("{script_hash}", _SCRIPT_HASH).replace("  ", " ").strip()
+
+
 def csp_for_path(path: str) -> str:
     """The Content-Security-Policy *path* is answered under.
 
@@ -6333,7 +6390,7 @@ def csp_for_path(path: str) -> str:
     """
     if path.startswith(_REPO_FILE_PREFIXES):
         return _INERT_CSP
-    return _CSP
+    return dashboard_csp()
 
 
 def _merge_vary(origin: str) -> None:

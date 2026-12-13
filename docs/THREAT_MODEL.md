@@ -2218,10 +2218,16 @@ generic STRIDE checklist. Each entry names the shipped fix in
     selected, and a negative VA renders at an address capstone's unsigned
     `insn.address` cannot hold (`cb3f032`). A fourth such value would reach a
     different reader, so the refusal belongs there rather than in a caller.
-11. `CSP` allows `'unsafe-inline'` for scripts and styles
-    (`src/recoverage/server.py`), which the inlined SPA shell requires, so an
-    injection sink in the shell would execute. No such sink is known; the
-    policy is the weak link if one appears.
+11. `CSP` allows `'unsafe-inline'` for styles (`src/recoverage/server.py`),
+    which the inlined SPA shell requires; scripts are named by hash instead:
+    `script-src 'self'` plus a `'sha256-…'` source per inline script the
+    shell serves, registered by `ui._read_index_payload` through
+    `server.register_script_hash` and recomputed from the exact spliced
+    bytes on every shell build, so an injection sink in the shell would
+    render as inert markup rather than execute (`test_csp_hashes_the_served_inline_scripts`
+    pins every served script's hash into the policy of the same response).
+    The residual is style injection only, which cannot read `/api/*` by
+    itself.
 12. Count-capped but not byte-capped: `ui._STATIC_CACHE` (`src/recoverage/ui.py`,
     `_STATIC_CACHE` declaration) is capped at `_STATIC_CACHE_MAX` 128 entries since
     `51d80643` (`src/recoverage/ui.py:1163`), evicted oldest-first under `_STATIC_LOCK`

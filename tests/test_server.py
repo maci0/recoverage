@@ -3409,16 +3409,38 @@ class TestSecurityHeaders:
         assert "default-src 'self'" in csp
         assert "object-src 'none'" in csp
         assert "base-uri 'none'" in csp
-        # The SPA inlines its built bundle; the policy must allow that.
-        assert "script-src 'self' 'unsafe-inline'" in csp
+        # The SPA inlines its built bundle; the policy names it by hash
+        # (style-src keeps 'unsafe-inline' for the inlined sheet).
+        script_src = csp.split("script-src ", 1)[1].split(";", 1)[0]
+        assert "'unsafe-inline'" not in script_src
 
-    def test_csp_allows_spa_inline_script_and_self_connect(self) -> None:
+    def test_csp_hashes_the_served_inline_scripts(self) -> None:
+        """``script-src`` names the shell's inline scripts by their hashes.
+
+        ``'unsafe-inline'`` would run ANY injected inline script with the
+        dashboard's authority; a hash runs only the scripts the shell
+        actually serves.  The pin is end-to-end: every ``<script>`` body in
+        the served ``/`` document -- the template's boot blocks and the
+        inlined bundle -- must hash to a source in the policy that same
+        response carries, and no ``'unsafe-inline'`` may appear in
+        ``script-src`` (``style-src`` keeps its own, for the inlined sheet).
+        """
+        import base64
+        import hashlib
+        import re
+
         from conftest import wsgi_get
 
-        _, headers, _ = wsgi_get("/")
+        _, headers, body = wsgi_get("/")
         csp = headers.get("Content-Security-Policy", "")
-        assert "'unsafe-inline'" in csp
+        script_src = csp.split("script-src ", 1)[1].split(";", 1)[0]
+        assert "'unsafe-inline'" not in script_src
         assert "connect-src 'self'" in csp
+        scripts = re.findall(rb"<script>(.*?)</script>", body, flags=re.DOTALL)
+        assert scripts, "the shell served no inline script to hash"
+        for script in scripts:
+            digest = base64.b64encode(hashlib.sha256(script).digest()).decode("ascii")
+            assert f"'sha256-{digest}'" in script_src, script[:80]
 
     @pytest.mark.parametrize(
         "path",
@@ -3444,11 +3466,10 @@ class TestSecurityHeaders:
         """
         from conftest import wsgi_get
 
-        from recoverage.server import _CSP
-
         _, headers, _ = wsgi_get(path)
         csp = headers.get("Content-Security-Policy", "")
-        assert csp != _CSP
+        assert "connect-src" not in csp
+        assert "script-src 'self'" not in csp
         assert "default-src 'none'" in csp
         assert "sandbox" in csp
         assert "script-src" not in csp

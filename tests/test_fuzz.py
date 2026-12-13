@@ -7801,15 +7801,15 @@ class TestCSPForPath:
                 raise AssertionError(
                     f"csp_for_path raised {type(exc).__name__}: {exc} for {path!r}"
                 ) from exc
-            assert policy in (srv._CSP, srv._INERT_CSP), (
+            assert policy in (srv.dashboard_csp(), srv._INERT_CSP), (
                 f"{path!r}: answered a policy the module does not hold: {policy!r}"
             )
             if path.startswith(srv._REPO_FILE_PREFIXES):
                 assert policy == srv._INERT_CSP, f"{path!r}: not inert"
             else:
-                assert policy == srv._CSP, f"{path!r}: not the dashboard policy"
+                assert policy == srv.dashboard_csp(), f"{path!r}: not the dashboard policy"
             for document in ("/", "/index.html", "/potato", "/api/health", "/app.js"):
-                assert srv.csp_for_path(document) == srv._CSP, (
+                assert srv.csp_for_path(document) == srv.dashboard_csp(), (
                     f"dashboard document {document!r} left the owning policy"
                 )
 

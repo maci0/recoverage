@@ -901,6 +901,13 @@ class _QuietTimeoutRequestHandler(WSGIRequestHandler):
         """
         shortmsg = self.responses.get(code, ("???", "???"))[0]
         reason = message if message is not None else shortmsg
+        # The reason rides the status line (``send_response`` below writes it
+        # verbatim).  The stdlib parser builds it from ``%r`` spellings and
+        # digit-checked tokens today, so no CR/LF can reach it -- but that
+        # is the stdlib's property, not this one's, and a reason carrying
+        # one is a response-splitting forgery against every later line.
+        # Strip the line terminators here so the guarantee is local.
+        reason = reason.replace("\r", " ").replace("\n", " ")
         self.log_error("code %d, message %s", code, reason)
         body = _transport_error_body(code, reason)
         self.send_response(code, reason)

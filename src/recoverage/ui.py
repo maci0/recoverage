@@ -38,6 +38,7 @@ from recoverage.server import (
     compress_payload,
     compress_static_bodies,
     compress_static_variants,
+    register_script_hash,
     request,
     response,
     safe_etag,
@@ -334,8 +335,26 @@ def _read_index_payload() -> bytes:
     # comments themselves and survive by name.
     html = _SHELL_COMMENT.sub("", html)
     minified_css = rcssmin.cssmin(css)
-    html = html.replace("<!-- INJECT_CSS -->", f"<style>{minified_css}</style>")
-    html = html.replace("<!-- INJECT_JS -->", f"<script>{js.strip()}</script>")
+    # Breakout escapes for the two inlined blocks.  A ``</script`` in a
+    # bundle string/comment would close the element early and turn the
+    # remainder into markup; spelled ``<\/script`` it is the same JS string
+    # (``\/`` is ``/``) and the same regex literal, and outside a string or
+    # comment that byte sequence cannot occur in valid JS at all, so the
+    # escape changes nothing the bundle meant.  The CSS arm is the same
+    # spelling for ``</style`` (a CSS string escape ``\/`` is ``/`` too).
+    # Neither fires on the committed bundle today -- ``make check-bundle-clean``
+    # rebuilds it byte-for-byte -- but the splice must not depend on that.
+    safe_css = re.sub(r"</style", r"<\\/style", minified_css, flags=re.IGNORECASE)
+    safe_js = re.sub(r"</script", r"<\\/script", js.strip(), flags=re.IGNORECASE)
+    html = html.replace("<!-- INJECT_CSS -->", f"<style>{safe_css}</style>")
+    html = html.replace("<!-- INJECT_JS -->", f"<script>{safe_js}</script>")
+    # The CSP hashes name the bytes actually spliced (post-escape), so the
+    # policy and the shell cannot drift: see server.register_script_hash.
+    # Every inline ``<script>`` in the finished shell is hashed -- the
+    # template's own boot/theme/watchdog blocks as well as the bundle --
+    # because a hash that named only the bundle would block the template
+    # scripts the shell cannot boot without.
+    register_script_hash(re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL))
     encoded = html.encode("utf-8")
     # A template revised to drop a placeholder inlines nothing for that
     # bundle (no sibling read failed, so the arms above said nothing) and
