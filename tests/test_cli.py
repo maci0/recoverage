@@ -2247,6 +2247,23 @@ class TestJsonErrorEnvelope:
             assert error["kind"] == "failure"
             assert result.stdout == ""
 
+    def test_a_parse_error_is_an_envelope_in_json_mode(self) -> None:
+        """A bad flag never reaches a command, so only the click hook can
+        envelope it; the vendored classes it patches are typer's, not
+        click's (see TestTyperPrivateClickBinding in test_supply_chain)."""
+        result = runner.invoke(app, ["--json", "stats", "--bogus-flag"])
+        assert result.exit_code == 2
+        error = _error_body(result)
+        assert error["kind"] == "usage"
+        assert "--bogus-flag" in error["message"]
+        assert result.stdout == ""
+
+    def test_a_parse_error_stays_human_in_text_mode(self) -> None:
+        result = runner.invoke(app, ["stats", "--bogus-flag"])
+        assert result.exit_code == 2
+        assert "No such option: --bogus-flag" in result.output
+        assert '"error"' not in result.output
+
 
 class TestHelpMarkup:
     """`--help` is rendered through Rich, so a reStructuredText spelling in a

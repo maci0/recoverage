@@ -48,7 +48,10 @@ dependencies = [
     # format-3 metadata reader without a local checkout or registry placeholder.
     "rebrew @ https://github.com/maci0/rebrew/archive/refs/tags/v6.148.2.tar.gz#sha256=95f1940186cea29f84577de32cd9371248f07b77d88f8ed2bcc885624ae92604",
     "rich>=15.0.0,<16",
-    "typer>=0.27.2,<1",
+    # Floor is the first release whose exceptions live in the vendored
+    # typer._click namespace cli._install_click_error_hook patches;
+    # below it the hook imports the public click classes and never fires.
+    "typer>=0.29.3,<1",
     "zstandard>=0.22,<1",
 ]
 

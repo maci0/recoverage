@@ -292,7 +292,15 @@ def _dumps(payload: Any) -> str:
 
 
 def _install_click_error_hook() -> None:
-    """JSON mode turns Click errors into the stderr envelope. Text mode stays human."""
+    """JSON mode turns Click errors into the stderr envelope. Text mode stays human.
+
+    The classes are typer's vendored ``_click`` copies, not the public
+    ``click`` ones: they are distinct classes (`issubclass` is False both
+    ways), so patching public ``click`` would patch classes typer never
+    raises. ``_click`` is a private namespace, so a typer release that
+    moves it must fail here loudly rather than install a hook that never
+    fires; the floor in pyproject.toml holds the release that provides it.
+    """
     from typer import rich_utils
     from typer._click.exceptions import ClickException
     from typer._click.exceptions import UsageError as ClickUsageError

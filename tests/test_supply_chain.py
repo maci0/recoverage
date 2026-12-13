@@ -4754,3 +4754,39 @@ class TestUvSyncRetries:
         ).stdout.splitlines()
         assert f"bash .github/actions/uv-sync/uv_sync.sh {sync}" in commands
         assert not [line for line in commands if line.startswith("uv sync")], commands
+
+
+class TestTyperPrivateClickBinding:
+    """cli._install_click_error_hook patches typer vendored _click classes.
+
+    Those are distinct from public click ones, so the hook only fires on
+    the vendored pair. That pair lives under a private namespace, so the
+    coupling must fail loudly: a typer bump that moves _click must break
+    an import here, and the declared floor must stay at or above the
+    first release that provides the vendored namespace.
+    """
+
+    def test_the_floor_names_the_vendored_click_release(self) -> None:
+        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        floors = [req for req in manifest["project"]["dependencies"] if req.startswith("typer")]
+        assert len(floors) == 1, f"typer is declared {len(floors)} times: {floors}"
+        match = re.search(r">=([0-9][^,;\s]*)", floors[0].replace(" ", ""))
+        assert match, f"typer carries no floor to hold: {floors[0]!r}"
+        from packaging.version import Version
+
+        assert Version(match.group(1)) >= Version("0.29.3"), (
+            f"typer floor {match.group(1)!r} resolves below the vendored-_click "
+            "release the error hook patches; raise it with the bump that keeps it"
+        )
+
+    def test_the_vendored_classes_are_not_the_public_click_ones(self) -> None:
+        # `click` itself is never imported here: it is a transitive-only
+        # package, and declaring the distinction needs no direct dependency.
+        # The vendored pair names its own modules, which is the claim.
+        from typer._click.exceptions import ClickException as VendoredClick
+        from typer._click.exceptions import UsageError as VendoredUsage
+
+        assert VendoredClick.__module__ == "typer._click.exceptions"
+        assert VendoredUsage.__module__ == "typer._click.exceptions"
+        assert issubclass(VendoredUsage, VendoredClick)
+        assert VendoredClick.__mro__[1].__module__ == "typer.exceptions"
