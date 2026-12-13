@@ -21,6 +21,44 @@ REBREW_SHA="${REBREW_SHA:-619d6ee516f72056746b7908f4378ccbf974d4ed}"
 REBREW_URL="${REBREW_URL:-https://github.com/maci0/rebrew.git}"
 dest="${1:-../rebrew}"
 
+# These three reach git as argv (the clone URL/branch, the checkout target).
+# A value from the environment or `make REBREW_REF=...` must not become a git
+# option or a non-https transport: an `--upload-pack=...` branch value, an
+# ssh URL whose host starts with `-oProxyCommand` (CVE-2017-8386 class), or
+# an `ext::` URL executes a command at clone time, before the SHA check
+# below can refuse anything. So the URL is https-only with no leading dash
+# and no whitespace, the ref is a plain ref name, and the SHA is 40 hex.
+case "$REBREW_REF" in
+  -*|''|*[!A-Za-z0-9._/-]*)
+    printf 'error: REBREW_REF %s is not a plain ref name\n' "$REBREW_REF" >&2
+    exit 2
+    ;;
+esac
+case "$REBREW_SHA" in
+  *[!0-9a-f]*)
+    printf 'error: REBREW_SHA %s is not a hex commit\n' "$REBREW_SHA" >&2
+    exit 2
+    ;;
+esac
+if [ "${#REBREW_SHA}" -ne 40 ]; then
+  printf 'error: REBREW_SHA %s is not a 40-hex commit\n' "$REBREW_SHA" >&2
+  exit 2
+fi
+case "$REBREW_URL" in
+  https://github.com/*|https://gitlab.com/*|https://bitbucket.org/*)
+    ;;
+  *)
+    printf 'error: REBREW_URL %s is not an allowed https host\n' "$REBREW_URL" >&2
+    exit 2
+    ;;
+esac
+case "$REBREW_URL" in
+  -*|*[\'\"[:space:]]*|*@*)
+    printf 'error: REBREW_URL %s carries an option, whitespace or userinfo\n' "$REBREW_URL" >&2
+    exit 2
+    ;;
+esac
+
 # Refuse anything but a rebrew destination: this script rm -rf's dest first.
 if [ "$(basename "${dest}")" != "rebrew" ]; then
   echo "refusing dest whose basename is not 'rebrew': ${dest}" >&2
