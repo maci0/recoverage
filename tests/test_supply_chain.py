@@ -2962,6 +2962,38 @@ if not TYPE_CHECKING:
             "a floor alone lets a major into a consumer's install unreviewed"
         )
 
+    def test_no_declared_floor_names_a_prerelease(self) -> None:
+        """A bounded range can still name a pre-release as its floor.
+
+        `bottle>=0.13,<1` resolves stable releases only, but
+        `bottle>=0.14.0b1,<1` is the door a re-lock walks through: a
+        specifier carrying a pre-release lets the resolver take
+        pre-releases of the next minor, so the manifest a wheel consumer
+        installs can name a beta nobody reviewed here. The build group
+        already holds this (`test_every_source_build_takes_a_hash_pinned_backend`);
+        the runtime and extra requirements are what a consumer's installer
+        reads, so they take the same stable-floor rule. `Version` judges
+        the bound, not the specifier text, so `>=2.0.0b0` and a `==` pin on
+        a beta both fail.
+        """
+        from packaging.requirements import Requirement
+        from packaging.version import Version
+
+        manifest = _project_toml()
+        declared: list[str] = list(manifest["project"]["dependencies"])
+        for extra in manifest["project"].get("optional-dependencies", {}).values():
+            declared.extend(extra)
+        prerelease = [
+            spec
+            for spec in declared
+            if Requirement(spec).url is None
+            and any(Version(bound.version).is_prerelease for bound in Requirement(spec).specifier)
+        ]
+        assert not prerelease, (
+            f"declared requirements with a pre-release bound: {prerelease}; "
+            "a manifest consumers install takes stable releases only"
+        )
+
     def test_every_locked_artifact_carries_a_hash(self) -> None:
         """Every sdist and wheel in uv.lock is pinned by a sha256.
 
@@ -4664,6 +4696,41 @@ class TestBrandSourceProvenance:
             "brand-source.json disagrees with the copy roots: "
             f"unrecorded={sorted(on_disk - recorded)} "
             f"recorded-but-absent={sorted(recorded - on_disk)}"
+        )
+
+    def test_the_shipped_attribution_names_the_recorded_origin(self) -> None:
+        """NOTICE and the sdist carry the record the copies ship under.
+
+        `status_colors.py` ships as a module and the tokens and icons are
+        compiled into the shipped browser assets, so the copies are in the
+        distribution whether or not anyone records where they came from.
+        `brand-source.json` held the upstream and digests only in the repo:
+        a wheel consumer got the copied code with no trace back to its
+        origin, and an sdist packager got an attribution naming a record
+        the archive did not contain. NOTICE therefore names the repository
+        and the recorded commit, and MANIFEST.in ships the record beside
+        the code it describes; either dropped, the shipped copies are
+        unattributed third-party code again.
+        """
+        record = self._record()
+        notice = (_ROOT / "NOTICE").read_text(encoding="utf-8")
+        assert record["repository"] in notice, (
+            "NOTICE does not name the brand-copy upstream repository the "
+            "record holds; the shipped copies have no traceable origin"
+        )
+        assert record["commit"] in notice, (
+            "NOTICE does not name the recorded brand-copy commit; a re-copy "
+            "that updated brand-source.json left the shipped attribution stale"
+        )
+        for rel in record["files"]:
+            assert rel in notice, (
+                f"NOTICE does not name the shipped brand copy {rel}; "
+                "its grant cannot be traced from the distribution"
+            )
+        manifest_in = (_ROOT / "MANIFEST.in").read_text(encoding="utf-8")
+        assert re.search(r"(?m)^include brand-source\.json$", manifest_in), (
+            "MANIFEST.in does not ship brand-source.json, so the sdist carries "
+            "the attribution without the record it points at"
         )
 
 

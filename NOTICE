@@ -44,6 +44,17 @@ clsx, tailwind-merge, class-variance-authority
   License: MIT
   Bundled into src/recoverage/assets/app.js.
 
+relumea design tokens and icons
+  Upstream: relumea/ai.relumea.brand, commit
+            36c575575f9186181664f73e320680af9c828246, as recorded with a
+            per-file sha256 in brand-source.json (shipped in the sdist).
+  Copied verbatim into this tree as web/app/system/tokens.css,
+  web/app/system/icons/Icon.tsx, web/app/system/icons/paths.ts and
+  src/recoverage/status_colors.py; the tokens and icons are compiled into
+  src/recoverage/assets/style.css and src/recoverage/assets/app.js. The
+  grant for the copies is the upstream repository's; this entry records
+  where the shipped copies came from so a consumer can trace them.
+
 Archivo
   Copyright: Omnibus-Type (https://www.omnibus-type.com)
   Upstream: https://github.com/Omnibus-Type/Archivo

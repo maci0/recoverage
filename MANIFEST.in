@@ -38,6 +38,14 @@ prune src/recoverage.egg-info
 # is the only copy a packager who never clones the repo receives.
 include SECURITY.md
 
+# The relumea-brand copies ship in the wheel (status_colors.py as a module,
+# the tokens and icons compiled into the browser assets) and NOTICE names
+# their upstream, but the per-file digests and pinned commit it points at
+# live in brand-source.json. Without it in the archive a packager who never
+# clones the repo receives the attribution with nothing behind it to audit
+# the copies against.
+include brand-source.json
+
 # setuptools writes a one-line `setup.cfg` (`[egg_info]\ntag_date = 0`) into
 # the sdist root AFTER MANIFEST.in has been read, so no `exclude` rule here
 # can reach it -- the same write-after-read timing that puts SOURCES.txt in
