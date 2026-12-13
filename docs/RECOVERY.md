@@ -15,7 +15,7 @@ own version control and backups. `recoverage backup` never backs up that project
 | Portable `coverage-<target>.toml` exports | Explicit snapshot directory | Verified `recoverage backup` / `restore` |
 | Original binary and source tree named in `metadata.paths` (`originalDll`, `sourceRoot`) | Owning project (rebrew writes them as project-relative paths and copies neither into the export; the server resolves them against the project) | **Not archived.** `backup` names each one it left out (`Left out` on stderr, `left_out` in `--json`). Back them up through the project |
 | Parse caches and in-process memos | Recoverage | Rebuilt on demand |
-| Retained ops inputs: staged files, the selected binary, and any temp snapshot a call builds under the ops workspace | `RECOVERAGE_OPS_FILESTORE` / `RECOVERAGE_OPS_WORKSPACE` (`recoverage ops call`/`serve`) | Not covered by `recoverage backup`; the backend that staged them must re-supply unavailable inputs. Keyed objects are checked against the request's SHA-256: missing or mismatched objects refuse the call rather than yielding empty coverage. The backend's retained manifest remains the record. |
+| Retained ops inputs: staged files, the selected binary, and any temp snapshot a call builds under the ops workspace | `RECOVERAGE_OPS_FILESTORE` / `RECOVERAGE_OPS_WORKSPACE` (`recoverage ops call`/`serve`) | Not covered by `recoverage backup`; back the filestore directory up with the backend that staged it (it is re-suppliable only while that backend retains the objects). Keyed objects are checked against the request's SHA-256: missing or mismatched objects refuse the call rather than yielding empty coverage. The backend's retained manifest remains the record. |
 | Retention prune (`_RETENTION_COUNT`) | `recoverage backup` | Deletes archives past 30 only after the new archive verifies **and every retained survivor verifies**. A prune that deletes against an unverified survivor discards the recovery point for logical corruption discovered later; it skips instead and the freshness monitor surfaces the corruption |
 
 The ops workspace holds scratch: a retained snapshot is a temp directory
@@ -23,7 +23,9 @@ under it, removed when the call returns. Its loss mid-call aborts the call
 rather than corrupting a served document. The filestore is the backend's
 object store, keyed by retained keys and hashed on read; treat it as
 ephemeral input, never as the record; the record is the backend's own
-retained manifest. Neither directory is archived by `recoverage backup`,
+retained manifest. Neither directory is archived by `recoverage backup`;
+back the filestore up with its backend and copy it off-host with the
+backup archive,
 and neither needs to be for a restore to be honest: a restore that
 claimed them would be claiming bytes it never read.
 
@@ -98,7 +100,7 @@ Nothing in this repo provisions that copy; the operator arranges it.
 CRON_TZ=UTC
 17 3 * * * RECOVERAGE_SNAPSHOTS=/srv/snapshots RECOVERAGE_BACKUP_DIR=/srv/backups recoverage backup --json >> /var/log/recoverage-backup.log 2>&1
 42 4 * * 0 recoverage verify-backups /srv/backups >> /var/log/recoverage-backup.log 2>&1
-42 5 1 * * recoverage restore-drill /srv/backups/coverage-<newest>.tar --into /srv/drill-check >> /var/log/recoverage-backup.log 2>&1
+42 5 1 * * recoverage restore-drill "$(ls -t /srv/backups/coverage-*.tar | head -n 1)" --into /srv/drill-check >> /var/log/recoverage-backup.log 2>&1
 ```
 
 A schedule that instead writes one explicit archive
@@ -116,6 +118,10 @@ use the stamped schedule above when the retained set is the
 logical-corruption recovery point. Do not mix both schedules in one
 directory expecting `check-backup` to verify both: with a stamped archive
 present, the explicit fallback never runs and the slot ages unchecked.
+`verify-backups` covers both shapes now (every stamped archive, then
+every regular unstamped `*.tar`), so the weekly re-proof fails on a
+corrupt slot beside a healthy stamped set even though the freshness
+monitor's age verdict still reads the stamped arm.
 
 The archive is verified before success is reported. On hosts whose cron lacks
 `CRON_TZ`, configure the daemon’s time zone explicitly. Archive timestamps use UTC.

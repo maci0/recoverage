@@ -3459,7 +3459,10 @@ def verify_backups(
     ),
     no_color: bool = _no_color_option(),
 ) -> None:
-    """Verify every stamped archive in DIRECTORY, not only the newest.
+    """Verify every archive in DIRECTORY, not only the newest.
+
+    Every stamped archive and every regular unstamped ``*.tar`` (the
+    explicit ``--to`` rolling slot) is verified, in that order.
 
     The periodic re-proof a drill runs against the whole retention set:
     A corrupt older archive -- the one a logical-corruption restore would reach

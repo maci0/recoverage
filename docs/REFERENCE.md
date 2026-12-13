@@ -345,11 +345,13 @@ recoverage verify /srv/backups/nightly.tar --json
 
 ### `recoverage verify-backups`
 
-Verify every stamped archive in a backup directory. A corrupt older
-archive, the one a logical-corruption restore would reach for, fails here
-with its name rather than at that restore. Exits 1 naming the first archive that fails;
-exits 0 only when every stamped archive in the directory is one a restore
-could load. Writes nothing and needs no `RECOVERAGE_SNAPSHOTS`.
+Verify every archive in a backup directory: every stamped archive and
+every regular unstamped `*.tar` (an explicit `--to` rolling slot). A
+corrupt older archive, the one a logical-corruption restore would reach
+for, fails here with its name rather than at that restore. Exits 1
+naming the first archive that fails; exits 0 only when every archive in
+the directory is one a restore could load. Writes nothing and needs no
+`RECOVERAGE_SNAPSHOTS`.
 
 ```bash
 recoverage verify-backups /srv/backups

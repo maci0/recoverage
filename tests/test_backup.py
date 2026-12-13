@@ -484,6 +484,25 @@ class TestWriteBackup:
         monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_003_600.123456)
         check_backup_freshness(out)
 
+    def test_a_retry_past_the_freshness_bound_publishes_fresh(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A retry days later must not exit green over a stale archive.
+
+        Converging on the identical newest archive returns success
+        without publishing; past the overdue bound the freshness
+        monitor refuses that archive, so the retry would read green
+        while no fresh backup exists.  It publishes fresh instead.
+        """
+        out = tmp_path / "out"
+        out.mkdir()
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.123456)
+        first = write_backup(db, out).path
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.123456 + 49 * 3600)
+        second = write_backup(db, out).path
+        assert second != first
+        check_backup_freshness(out)
+
     def test_a_retry_after_retention_pruned_its_archive_keeps_every_recovery_point(
         self, db: Path, tmp_path: Path
     ) -> None:
@@ -1887,6 +1906,31 @@ class TestBackupFreshness:
             out / "coverage-20260101T000000.000000Z.tar",
         ], "verify_all_backups must return every stamped archive, oldest first"
         (out / "coverage-20200101T000000.000000Z.tar").write_bytes(b"not a tar")
+        with pytest.raises(BackupError, match="not a readable backup"):
+            verify_all_backups(out)
+
+    def test_verify_all_covers_an_explicit_only_directory(self, db: Path, tmp_path: Path) -> None:
+        """A ``--to nightly.tar`` schedule has no stamped name to list: the
+        weekly re-proof must cover it rather than refuse the directory."""
+        out = tmp_path / "backups"
+        out.mkdir()
+        slot = out / "nightly.tar"
+        write_backup(db, slot)
+        assert verify_all_backups(out) == [slot]
+        slot.write_bytes(b"not a tar")
+        with pytest.raises(BackupError, match="not a readable backup"):
+            verify_all_backups(out)
+
+    def test_verify_all_covers_a_corrupt_slot_beside_stamped_archives(
+        self, db: Path, tmp_path: Path
+    ) -> None:
+        """A corrupt rolling slot must not hide behind a healthy stamped set."""
+        out = tmp_path / "backups"
+        out.mkdir()
+        slot = out / "nightly.tar"
+        write_backup(db, slot)
+        write_backup(db, out)
+        slot.write_bytes(b"not a tar")
         with pytest.raises(BackupError, match="not a readable backup"):
             verify_all_backups(out)
 

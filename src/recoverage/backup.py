@@ -1534,8 +1534,22 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                 {entry["name"]: entry["sha256"] for entry in manifest["members"]},
             )
             newest = _newest_stamped_archive(destination.parent)
+            # Converge only while the identical archive is still inside
+            # the freshness bound a monitor would accept: an identical
+            # retry days later that returns the stale archive exits 0
+            # while ``check-backup`` refuses it as overdue, so the
+            # schedule reads green over a backup no monitor accepts.
+            # Past the bound it falls through and publishes fresh
+            # (subject to the capacity refusal below).
             if found is not None and newest == found:
-                return replace(_verify_backup_unlocked(found), left_out=left_out)
+                found_instant = _archive_stamp_instant(found.name)
+                clamped = _epoch_plus(now)
+                fresh = (
+                    found_instant is not None
+                    and 0 <= _age_hours(clamped, found_instant) <= BACKUP_OVERDUE_HOURS
+                )
+                if fresh:
+                    return replace(_verify_backup_unlocked(found), left_out=left_out)
         # An identical archive exists but is no longer the newest, or
         # retention already pruned it (found is None): fall through and
         # publish fresh below capacity -- unless at capacity, where the
@@ -2493,6 +2507,13 @@ def verify_all_backups(directory: Path) -> list[Path]:
     restore that reaches for it (``docs/RECOVERY.md``: "restoring the
     oldest archive that predates it"), after the next backup's prune can
     delete the good archives around it.
+
+    An explicit-``--to`` schedule writes no stamped name, so a directory
+    holding only unstamped ``*.tar`` archives verifies those instead
+    (each regular one must verify); a directory holding both verifies
+    both, so a corrupt rolling slot cannot hide behind a healthy
+    stamped set.  A directory with neither keeps the stamped refusal
+    that names it.
     """
     if not directory.is_dir():
         raise _no_backup_dir(directory)
@@ -2505,11 +2526,26 @@ def verify_all_backups(directory: Path) -> list[Path]:
             stamped = _stamped_archives(directory)
         except OSError as exc:
             raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
-        if not stamped:
+        unstamped: list[Path] = []
+        try:
+            for entry in os.scandir(directory):
+                if not entry.name.endswith(_ARCHIVE_SUFFIX):
+                    continue
+                if _archive_stamp_instant(entry.name) is not None:
+                    continue
+                if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                    continue
+                unstamped.append(Path(entry.path))
+        except OSError as exc:
+            raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
+        unstamped.sort(key=lambda p: p.name)
+        if not stamped and not unstamped:
             raise _no_stamped_backup(directory)
         for _instant, _name, archive in stamped:
             _verify_backup_unlocked(archive)
-        return [archive for _instant, _name, archive in stamped]
+        for archive in unstamped:
+            _verify_backup_unlocked(archive)
+        return [archive for _instant, _name, archive in stamped] + unstamped
 
 
 def drill_restore(archive: Path, drill_dir: Path) -> list[Path]:

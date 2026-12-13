@@ -143,7 +143,7 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
     ),
     _command(
         "verify-backups",
-        "Verify every stamped backup archive in a directory, without restoring.",
+        "Verify every backup archive in a directory, without restoring.",
         "read_only",
     ),
     _command(
