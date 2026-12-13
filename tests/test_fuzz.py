@@ -11313,3 +11313,196 @@ class TestOpsWireEncoder:
             num_tokens=_NUM_TOKENS,
             label="TestOpsWireEncoder.test_plain_decimals_spells_or_refuses",
         )
+
+
+# ── the portable snapshot's `originalDll`: a document-named binary path ─
+#
+# `server.find_dll_path` resolves a target's binary from two sources.  The
+# live arm (`[targets.<id>].binary` in rebrew-project.toml) is fuzzed end to
+# end: TestProjectConfigDocument drives every spelling through a real config
+# and asserts containment plus the forgery log line.  The PORTABLE arm reads
+# `paths.originalDll` out of the coverage DOCUMENT -- the file a portable
+# export carries, which is untrusted input in exactly the way a request is
+# -- and folds it before joining it onto the project root
+# (`\` -> `/`, one leading `/` stripped).  That arm had only enumerated
+# cases (tests/test_target_files.py): a name the snapshot could carry
+# INSIDE the tree (a `binaries/` sibling of the named binary), a leading
+# `//` UNC spelling, a drive-relative `C:...`, an embedded NUL, a symlink
+# planted at the named location -- and, crucially, the non-string shapes
+# a document can carry (``originalDll = 7``, ``true``, a table), which
+# tomllib hands back as int/bool/dict and the fold's
+# ``isinstance(binary, str)`` arm refuses.
+#
+# The oracle is a pair assertion across the trust boundary: a document
+# that names a binary INSIDE the project tree is served (200, its own
+# bytes, through /files/<target>/binary AND through find_dll_path itself),
+# and a document that names anything else -- outside the tree, a symlink
+# out of it, a sibling target's binary -- never serves those bytes on
+# either surface.  Status alone cannot show WHICH file a 200 served.
+_ORIGINAL_DLL_TOKENS = (
+    b"binaries/game.exe",
+    b"binaries\\game.exe",
+    b"binaries\\other.exe",
+    b"binaries/nested/game.exe",
+    b"/binaries/game.exe",
+    b"//binaries/game.exe",
+    b"../outside.exe",
+    b"binaries/../binaries/game.exe",
+    b"binaries/../../outside.exe",
+    b"C:game.exe",
+    b"C:\\game.exe",
+    b"game.exe",
+    b"link.exe",
+    b"binaries/link.exe",
+    b".",
+    b"..",
+    b"",
+    b"\x00",
+    b"binaries/game.exe\x00",
+    b"7",
+    b"true",
+    b"1.5",
+    b'["binaries/game.exe"]',
+    b"{ nested = true }",
+    "café.exe".encode(),
+    b"binaries/%2e%2e/game.exe",
+)
+
+
+class TestPortableOriginalDll:
+    """``paths.originalDll`` in a portable document names the served binary."""
+
+    _BINARY = b"portable game binary"
+    _OTHER = b"portable OTHER binary"
+    _SECRET = b"TOP-SECRET-PORTABLE-ORIGINALDLL"
+    _DOC_ROUND: ClassVar[int] = 0
+
+    def _project(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+        root = tmp_path / "project"
+        (root / "binaries" / "nested").mkdir(parents=True)
+        (root / "binaries" / "game.exe").write_bytes(self._BINARY)
+        (root / "binaries" / "other.exe").write_bytes(self._OTHER)
+        (root / "binaries" / "nested" / "game.exe").write_bytes(b"nested binary")
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "outside.exe").write_bytes(self._SECRET)
+        (tmp_path / "outside.exe").write_bytes(self._SECRET)
+        (root / "binaries" / "link.exe").symlink_to(outside / "outside.exe")
+        snapshots = root / "exports"
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(snapshots))
+        monkeypatch.setattr(srv, "_project_dir", lambda: root)
+        return root, snapshots
+
+    def _write_doc(self, snapshots: Path, paths: dict[str, Any]) -> None:
+        # A rewritten document is published atomically and its mtime is
+        # bumped past the previous round's, never left to share its tick:
+        # the documents reader memoizes on (mtime_ns, size, inode,
+        # ctime_ns), so a same-size rewrite inside one tick would serve
+        # the PREVIOUS round's originalDll -- a harness artefact that
+        # reads as a containment escape.  Monotonic mtimes make every
+        # round read its own document.  The counter is a class attribute
+        # bumped by one per write, so no directory listing is needed and
+        # rounds never collide however fast they run.
+        type(self)._DOC_ROUND += 1
+        write_coverage(snapshots, "game", {}, paths=paths)
+        doc = snapshots / "coverage-game.toml"
+        stamp = 1_700_000_000_000_000_000 + type(self)._DOC_ROUND * 1_000_000_000
+        os.utime(doc, ns=(stamp, stamp))
+        srv.clear_target_cache()
+
+    def test_original_dll_never_serves_outside_the_project_tree(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        root, snapshots = self._project(tmp_path, monkeypatch)
+        root_resolved = root.resolve()
+        # The bytes each in-tree binary carries.  A 200 is licensed only
+        # when it serves exactly these, and find_dll_path only when it
+        # names a path under the root -- containment is the contract a
+        # portable document can break; naming a nonexistent in-tree path
+        # (the mutated "/bXinaries/game.exe") is refused by the read
+        # below, not by this resolver, so the oracle does not demand it.
+        inside = frozenset({self._BINARY, self._OTHER, b"nested binary"})
+
+        def check_route(data: bytes) -> None:
+            text = data.decode("latin-1")
+            self._write_doc(snapshots, {"originalDll": text})
+            status, _headers, body = wsgi_request("GET", "/files/game/binary")
+            code = int(status.split()[0])
+            assert code in (200, 403, 404, 503), f"{text!r}: {status}"
+            assert self._SECRET not in body, f"{text!r}: served a binary outside the tree"
+            assert b"Traceback" not in body, f"{text!r}: {status} leaked a traceback"
+            if code == 200:
+                assert body in inside, (
+                    f"{text!r}: 200 served bytes no in-tree binary holds: {body[:60]!r}"
+                )
+
+        def check_path(data: bytes) -> None:
+            text = data.decode("latin-1")
+            self._write_doc(snapshots, {"originalDll": text})
+            try:
+                resolved = srv.find_dll_path("game")
+            except Exception as exc:
+                raise AssertionError(
+                    f"{text!r}: find_dll_path raised {type(exc).__name__}: {exc}"
+                ) from exc
+            if resolved is not None:
+                # Containment is the contract: a spelling that stays
+                # under the root may name a path this tree does not
+                # hold (a mutated "/bXinaries/game.exe"); the read
+                # below refuses it, and /binary answers 404 for it.
+                # What must never happen is naming a path outside.
+                assert resolved.is_relative_to(root_resolved), (
+                    f"{text!r}: named {resolved} outside {root_resolved}"
+                )
+                if resolved.is_file():
+                    assert resolved.read_bytes() in inside, (
+                        f"{text!r}: named {resolved}, whose bytes no in-tree binary holds"
+                    )
+
+        tokens: tuple[bytes, ...] = (*_ORIGINAL_DLL_TOKENS, b'"')
+        _fuzz(
+            [b"binaries/game.exe", b"binaries\\game.exe", b"/binaries/game.exe"],
+            check_route,
+            iterations=120,
+            struct_tokens=tokens,
+            num_tokens=tokens,
+            label="TestPortableOriginalDll.test_original_dll_never_serves_outside_the_project_tree_route",
+        )
+        _fuzz(
+            [b"binaries/game.exe", b"binaries\\game.exe", b"/binaries/game.exe"],
+            check_path,
+            iterations=120,
+            struct_tokens=tokens,
+            num_tokens=tokens,
+            label="TestPortableOriginalDll.test_original_dll_never_serves_outside_the_project_tree_path",
+        )
+
+    def test_a_non_string_original_dll_is_refused_not_joined(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The typed arm the byte routes cannot spell: ``originalDll`` as an
+        int / bool / float / list / table in the document.  Each must refuse
+        (None from find_dll_path, a 404 from /binary) -- never raise into the
+        ``str`` fold, never be stringified into a path."""
+        _root, snapshots = self._project(tmp_path, monkeypatch)
+        for value in (7, True, 1.5, ["binaries/game.exe"], {"nested": True}):
+            self._write_doc(snapshots, {"originalDll": value})
+            assert srv.find_dll_path("game") is None, f"{value!r}: named a binary"
+            status, _headers, body = wsgi_request("GET", "/files/game/binary")
+            assert status.startswith("404"), (value, status)
+            assert self._SECRET not in body and self._BINARY not in body
+
+    def test_a_legitimate_original_dll_is_still_served(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Pair assertion: the containment campaign must not be satisfied by
+        a resolver that refuses everything.  A document naming an in-tree
+        binary -- POSIX, Windows-spelled, or one leading slash -- serves
+        that binary's own bytes on both surfaces."""
+        root, snapshots = self._project(tmp_path, monkeypatch)
+        for spelling in ("binaries/game.exe", "binaries\\game.exe", "/binaries/game.exe"):
+            self._write_doc(snapshots, {"originalDll": spelling})
+            assert srv.find_dll_path("game") == (root / "binaries" / "game.exe").resolve(), spelling
+            status, _headers, body = wsgi_request("GET", "/files/game/binary")
+            assert status.startswith("200"), (spelling, status)
+            assert body == self._BINARY, (spelling, body[:60])
