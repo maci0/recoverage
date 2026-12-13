@@ -2582,6 +2582,43 @@ class TestJsonErrorEnvelope:
         assert "No such option: --bogus-flag" in result.output
         assert '"error"' not in result.output
 
+    def test_a_flag_token_after_a_value_option_is_its_missing_argument(
+        self, monkeypatch: Any
+    ) -> None:
+        """``stats --target --json`` bound the target ``--json`` (click hands
+        the next token to a value option whatever it spells), so the run
+        answered its project error for a flag the caller meant as a flag.
+        The group callback names the missing argument instead, in the
+        parser's own usage shape."""
+        monkeypatch.setattr(sys, "argv", ["recoverage", "stats", "--target", "--no-color"])
+        result = runner.invoke(app, ["stats", "--target", "--no-color"])
+        assert result.exit_code == 2
+        assert "Option '--target' requires an argument." in result.stderr
+        assert "Usage: recoverage stats" in result.stderr
+
+    def test_a_swallowed_flag_is_an_envelope_in_json_mode(self, monkeypatch: Any) -> None:
+        """The same swallow beside a global ``-o json`` is the ``usage``
+        envelope, not prose with a JSON request."""
+        monkeypatch.setattr(
+            sys, "argv", ["recoverage", "-o", "json", "stats", "--target", "--json"]
+        )
+        result = runner.invoke(app, ["-o", "json", "stats", "--target", "--json"])
+        assert result.exit_code == 2
+        error = _error_body(result)
+        assert error["kind"] == "usage"
+        assert error["message"] == "Option '--target' requires an argument."
+        assert result.stdout == ""
+
+    def test_a_negative_value_after_a_value_option_still_reaches_its_validator(
+        self,
+    ) -> None:
+        """``--min-coverage -5`` is a value, not a flag: the scan must not
+        eat it, and the range validator (not the missing-argument arm)
+        answers."""
+        result = runner.invoke(app, ["check", "--min-coverage", "-5"])
+        assert result.exit_code == 2
+        assert "requires an argument" not in result.stderr
+
     def test_a_missing_option_argument_keeps_its_usage_line(self, monkeypatch: Any) -> None:
         """`stats --target` with no value raised BadOptionUsage with no ctx.
 
@@ -4437,6 +4474,51 @@ class TestBrokenPipe:
         with pytest.raises(SystemExit) as excinfo:
             cli.main()
         assert excinfo.value.code == 1
+
+    def test_main_reports_a_runner_swallowed_broken_pipe(
+        self, monkeypatch: Any, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A real ``app()`` never raises the pipe error out: typer's
+        standalone runner converts it to ``SystemExit(1)`` under its
+        flush-pacifying ``sys.stdout``, so the direct arm never saw the
+        console case and ``recoverage schema | head`` exited 1 in silence.
+        ``main`` reads the wrapper swap back and reports the truncation
+        on stderr, exit 1."""
+        from typer._click.utils import PacifyFlushWrapper
+
+        import recoverage.cli as cli
+
+        def boom() -> None:
+            sys.stdout = PacifyFlushWrapper(io.StringIO())
+            raise SystemExit(1)
+
+        monkeypatch.setattr(cli, "app", boom)
+        monkeypatch.setattr(sys, "argv", ["recoverage", "schema"])
+        with pytest.raises(SystemExit) as excinfo:
+            cli.main()
+        assert excinfo.value.code == 1
+        captured = capsys.readouterr()
+        assert "output pipe closed (broken pipe)" in captured.err
+        assert captured.out == ""
+
+    def test_main_does_not_report_a_plain_exit_1_as_a_broken_pipe(
+        self, monkeypatch: Any, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """A command's own exit 1 (no pipe was closed) keeps its silence:
+        the flush of the untouched stdout succeeds, so no truncation line
+        is added beside the command's own report."""
+        import recoverage.cli as cli
+
+        def boom() -> None:
+            raise SystemExit(1)
+
+        monkeypatch.setattr(cli, "app", boom)
+        monkeypatch.setattr(sys, "argv", ["recoverage", "stats"])
+        with pytest.raises(SystemExit) as excinfo:
+            cli.main()
+        assert excinfo.value.code == 1
+        captured = capsys.readouterr()
+        assert "output pipe closed" not in captured.err
 
 
 def test_export_md_rows_match_the_header() -> None:

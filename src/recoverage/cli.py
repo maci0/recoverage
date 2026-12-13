@@ -654,6 +654,120 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit
 
 
+#: Options that take a value, long and short, across this CLI and the ops
+#: group.  The missing-argument scan below reads the same inventory the
+#: ``--help`` tables are built from; a new value option joins this set in
+#: the same change, or the scan cannot see its swallowed flag.
+_VALUE_OPTIONS = frozenset(
+    {
+        "--output",
+        "--port",
+        "--bind",
+        "--cors-origin",
+        "--token",
+        "--log-level",
+        "--target",
+        "--format",
+        "--min-coverage",
+        "--section",
+        "--to",
+        "--max-age-hours",
+        "--into",
+        "--workspace",
+        "--filestore",
+        "--host",
+        "--concurrency",
+        "--allowed-hosts",
+        "--otlp-endpoint",
+    }
+)
+_VALUE_SHORTS = frozenset("otmsp")
+#: Short flags that take no value; a cluster holding one never ends an
+#: option's value, and a value short stops the walk either way.
+_FLAG_SHORTS = frozenset("hVf")
+
+
+def _is_flag_token(tok: str) -> bool:
+    """Whether *tok* reads as a flag rather than an option's value.
+
+    A long token (``--json``, ``--bogus``, a mistyped flag alike) or a
+    letter short (``-o``, ``-h``, ``-x``) is flag intent; a negative
+    number (``-5``), a lone ``-`` and any other token stay values, so
+    ``--min-coverage -5`` still reaches its range validator.
+    """
+    if tok == "--":
+        return True
+    if tok.startswith("--"):
+        return len(tok) > 2
+    return tok.startswith("-") and len(tok) > 1 and tok[1].isalpha()
+
+
+def _missing_option_value() -> str | None:
+    """The value option argv leaves without its argument, as spelled.
+
+    Click hands the next token to a value option even when that token is
+    the following flag (``stats --target --json`` binds the target
+    ``--json``), so the missing-argument error that a trailing
+    ``--target`` gets never fires mid-argv and the next stage answers a
+    stranger's error (no project, unknown target) for a flag the caller
+    meant as a flag.  Scanning the effective argv for a value option
+    directly followed by a flag token names it here instead.  Attached
+    values (``--target=GAME``, ``-tGAME``) and values after ``--``
+    are untouched.
+    """
+    argv = _effective_argv()
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok == "--":
+            return None
+        spelled: str | None = None
+        if tok in _VALUE_OPTIONS:
+            spelled = tok
+        elif tok.startswith("--"):
+            spelled = None
+        elif tok.startswith("-") and len(tok) > 1 and tok != "-":
+            body = tok[1:]
+            pos = 0
+            while pos < len(body):
+                ch = body[pos]
+                if ch in _FLAG_SHORTS:
+                    pos += 1
+                    continue
+                if ch in _VALUE_SHORTS:
+                    if pos == len(body) - 1:
+                        spelled = "-" + ch
+                    break
+                break
+        if spelled is not None:
+            if i + 1 >= len(argv) or _is_flag_token(argv[i + 1]):
+                return spelled
+            i += 2
+            continue
+        i += 1
+    return None
+
+
+def _reject_missing_option_value() -> None:
+    """Raise click's missing-argument usage error for a swallowed flag.
+
+    Raised from the group callback, which runs after parsing but before
+    any subcommand body, so the error renders through the same hooks as
+    the parser's own (usage panel in text, ``usage`` envelope in JSON)
+    and no body has read the swallowed value yet.
+    """
+    spelled = _missing_option_value()
+    if spelled is None:
+        return
+    from typer._click.exceptions import BadOptionUsage
+
+    raise BadOptionUsage(
+        spelled,
+        f"Option '{spelled}' requires an argument.",
+        ctx=_usage_context_for_argv(),
+    )
+
+
 @app.callback()
 def _app_callback(
     no_color: bool = _no_color_option(),
@@ -703,6 +817,10 @@ def _app_callback(
     from recoverage.ops import _ops_json_output
 
     _ops_json_output.set(_output_choice.get() == "json")
+    # After this invocation's own output choice is stored: the usage
+    # hook envelopes from that choice, and a stale ``json`` from an
+    # earlier in-process run must not envelope this run's refusal.
+    _reject_missing_option_value()
 
 
 # ── Helpers ────────────────────────────────────────────────────────
@@ -4366,6 +4484,66 @@ def _argv_with_default_command(argv: list[str]) -> list[str]:
     return [*argv, "serve"]
 
 
+_rich_pipe_closed = contextvars.ContextVar("_rich_pipe_closed", default=False)
+
+
+def _arm_rich_pipe_report() -> Any:
+    """Note a Rich ``on_broken_pipe`` exit so ``main`` can report it.
+
+    Rich's help renderer handles a closed pipe itself: it points stdout at
+    ``/dev/null`` and exits 1, which erases every other mark the report
+    below looks for.  Wrapping the method (and restoring it afterwards)
+    records that the exit was a truncation; the original still runs, so the
+    devnull redirect and the exit are unchanged.
+    """
+    with contextlib.suppress(Exception):
+        from rich.console import Console
+
+        original = Console.on_broken_pipe
+        if getattr(original, "_recoverage_hook", False):
+            return None
+
+        def noted(self: Any, _orig: Any = original) -> Any:
+            _rich_pipe_closed.set(True)
+            return _orig(self)
+
+        noted._recoverage_hook = True  # ty: ignore[missing-attribute]
+        Console.on_broken_pipe = noted
+        return original
+    return None
+
+
+def _stdout_pipe_closed(saved: Any) -> bool:
+    """Whether the original stdout stream behind ``app()`` hit a closed pipe.
+
+    Typer's standalone runner converts a ``BrokenPipeError`` raised while a
+    command writes into a silent ``SystemExit(1)`` and swaps ``sys.stdout``
+    for its flush-pacifying wrapper, so the ``except BrokenPipeError`` arm
+    below never sees the console case (only a caller that raises straight
+    out of ``app()`` reaches it).  Three marks survive that conversion: the
+    Rich hook above, the swapped-in wrapper (which only the runner's
+    closed-pipe arm installs), and a flush of the saved original stream,
+    whose buffer still holds the write the pipe refused.  A healthy stream
+    flushes clean, so a command that exits 1 for its own reason never reads
+    as truncated.
+    """
+    if _rich_pipe_closed.get():
+        return True
+    current = sys.stdout
+    if current is not saved and type(current).__name__ == "PacifyFlushWrapper":
+        return True
+    flush = getattr(saved, "flush", None)
+    if flush is None:
+        return False
+    try:
+        flush()
+    except BrokenPipeError:
+        return True
+    except OSError, ValueError:
+        return False
+    return False
+
+
 def main() -> None:
     """The ``recoverage`` console script: default the subcommand, then run it.
 
@@ -4376,8 +4554,30 @@ def main() -> None:
     """
     sys.argv = _argv_with_default_command(sys.argv)
     token = _invoked_argv.set(tuple(sys.argv[1:]))
+    saved_stdout = sys.stdout
+    rich_original = _arm_rich_pipe_report()
     try:
         app()
+    except SystemExit as exc:
+        # Typer's runner already turned a closed-pipe write into this exit
+        # (see _stdout_pipe_closed); report the truncation the same way the
+        # direct BrokenPipeError arm below does, instead of a silent 1.
+        if exc.code != 1 or not _stdout_pipe_closed(saved_stdout):
+            raise
+        with contextlib.suppress(OSError, ValueError):
+            if _json_on(False) or _argv_requests_json():
+                _write_error("failure", "output pipe closed (broken pipe)", "")
+            else:
+                sys.stderr.write("recoverage: output pipe closed (broken pipe)\n")
+        with contextlib.suppress(OSError, ValueError):
+            fd = os.open(os.devnull, os.O_WRONLY)
+            try:
+                target = saved_stdout.fileno()
+                os.dup2(fd, target)
+            finally:
+                with contextlib.suppress(OSError):
+                    os.close(fd)
+        raise SystemExit(1) from None
     except BrokenPipeError:
         # Downstream closed the pipe early (e.g. `recoverage export | head`):
         # the interpreter flushes stdout at exit and would print a spurious
@@ -4409,4 +4609,10 @@ def main() -> None:
                     os.close(fd)
         raise SystemExit(1) from None
     finally:
+        if rich_original is not None:
+            with contextlib.suppress(Exception):
+                from rich.console import Console
+
+                Console.on_broken_pipe = rich_original
+        _rich_pipe_closed.set(False)
         _invoked_argv.reset(token)
