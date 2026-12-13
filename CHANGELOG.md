@@ -54,6 +54,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   unreadable packaged asset also logs its WARNING once per failure instead
   of once per request, matching the health probe's own transition logging.
 - A serve that exits while its deferred browser opener is still probing the listener no longer opens a tab for a successor serve that later binds the same port in the same process: the opener reads a death signal set on every serve exit path, so a dead serve stays silent whichever listener answers.
+- The deferred browser opener no longer burns its once-latch on a launch that never took: a failed opener (a headless box) and a cancellation landing after the claim both release the latch, so a retry of the same serve's opener launches again instead of finding the claim held by a tab that was never opened; a successful launch still suppresses duplicate openers.
 - The wheel check now reads the man page, the `LICENSE`/`NOTICE` license
   files and the `py.typed` marker off the built wheel itself, not only the
   bundle assets, so a wheel that dropped any of them fails the build

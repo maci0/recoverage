@@ -1481,6 +1481,18 @@ class _OnceLatch:
             self._claimed = True
             return True
 
+    def release(self) -> None:
+        """Give an untaken launch back, so a retry can take it again.
+
+        The mirror of a failed launch releasing its URL claim: a claim
+        whose opener never ran (cancelled after claiming, or launched
+        into a headless box and reported failure) names no launched tab,
+        so holding it would suppress every later retry of this serve's
+        deferred opener while the URL arm beside it retries for real.
+        """
+        with self._lock:
+            self._claimed = False
+
 
 def _open_when_listening(
     url: str,
@@ -1550,8 +1562,10 @@ def _open_when_listening(
         if not opened.claim():
             return
         if cancelled is not None and cancelled.is_set():
+            opened.release()
             return
-        open_browser(url)
+        if not open_browser(url):
+            opened.release()
         return
     if not _claim_opened_url(url):
         return

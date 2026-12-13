@@ -1260,6 +1260,54 @@ class TestOpenAndReap:
         cli._open_when_listening(url, None, cli._OnceLatch())
         assert opened == [url, url], opened
 
+    def test_a_failed_launch_does_not_burn_the_latch(self, monkeypatch: Any) -> None:
+        """A retry of a launch that reported failure launches again.
+
+        The latch names a launched tab; one whose opener failed (a
+        headless box) launched nothing, so holding the claim suppressed
+        every later retry of this serve's deferred opener, while the
+        per-URL arm beside it released its claim and retried for real.
+        A cancelled-after-claim execution releases the same way.  A
+        successful launch still holds the latch against duplicates.
+        """
+        import threading
+
+        import recoverage.cli as cli
+
+        url = "http://127.0.0.1:8001"
+        opened: list[str] = []
+
+        def flaky(candidate: str) -> bool:
+            opened.append(candidate)
+            return len(opened) >= 2
+
+        monkeypatch.setattr(cli, "_listening", lambda candidates, port: True)
+        monkeypatch.setattr(cli, "open_browser", flaky)
+        latch = cli._OnceLatch()
+        cli._open_when_listening(url, None, latch)
+        cli._open_when_listening(url, None, latch)
+        assert opened == [url, url], opened
+        cli._open_when_listening(url, None, latch)
+        assert opened == [url, url], opened
+
+        launched: list[str] = []
+        monkeypatch.setattr(
+            cli, "open_browser", lambda candidate: launched.append(candidate) or True
+        )
+        cancelled = threading.Event()
+        latch2 = cli._OnceLatch()
+        claim = latch2.claim
+
+        def claim_then_cancel() -> bool:
+            cancelled.set()
+            return claim()
+
+        latch2.claim = claim_then_cancel  # type: ignore[method-assign]
+        cli._open_when_listening(url, cancelled, latch2)
+        assert launched == [], launched
+        cli._open_when_listening(url, threading.Event(), latch2)
+        assert launched == [url], launched
+
     def test_detach_flags_match_the_platform(self, monkeypatch: Any) -> None:
         """Openers detach everywhere, by the mechanism each platform has.
 
