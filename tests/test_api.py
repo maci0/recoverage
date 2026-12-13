@@ -1023,8 +1023,11 @@ class TestApiTargets:
         status, headers, body = wsgi_get("/api/targets")
         assert status.startswith("200")
         data = json.loads(decode_body(body, headers))
-        assert "targets" in data
-        assert isinstance(data["targets"], list)
+        # Exact list, not presence: [] cleared "in" + isinstance and a
+        # merge that dropped every snapshot read as an empty dropdown.
+        assert data["targets"] == [{"id": "FAKEDLL", "name": "FAKEDLL"}]
+        assert data["unreadable"] == []
+        assert data["portable"] is True
 
     def test_targets_revalidates_instead_of_resending(self) -> None:
         """The one request the SPA cannot avoid revalidates.
@@ -1133,8 +1136,10 @@ class TestApiFunctions:
         status, headers, body = wsgi_get(f"/api/targets/{target}/functions")
         assert status.startswith("200")
         data = json.loads(decode_body(body, headers))
-        assert "functions" in data
-        assert "total" in data
+        # Default is va ASC (api sort_field="va"): presence alone passed
+        # on an empty page or a total naming rows never returned.
+        assert [fn["name"] for fn in data["functions"]] == ["_func_a", "_func_b", "_func_c"]
+        assert data["total"] == 3
 
     def test_valid_sort_field(self) -> None:
         """A whitelisted sort field orders the payload it returns.
@@ -2585,7 +2590,8 @@ class TestLastVerify:
         assert status.startswith("200")
         data = json.loads(decode_body(body, headers))
         assert data["last_verify"]["byte_delta"] == 0
-        assert "verified_at" in data["last_verify"]
+        # Exact stamp: "in" passed on any string a broken reader served.
+        assert data["last_verify"]["verified_at"] == "2026-01-01T00:00:00+00:00"
 
     def test_function_detail_accepts_decimal_va(self) -> None:
         """The /functions list emits va as a decimal int — taking that value
@@ -7212,8 +7218,25 @@ class TestKnownSchemaContract:
         status, _, body = wsgi_get(f"/api/targets/{target}/stats")
         assert status.startswith("200")
         stats = json.loads(decode_body(body, {}))
-        assert stats["summary"]
-        assert "functions_by_status" in stats
+        # Exact summary over the shared fixture (3 functions: EXACT,
+        # RELOC, STUB; .text covered = every cell but the one `none`
+        # = 112 bytes against the declared 0x1000 size): truthiness
+        # passed on any non-empty wrong blob.
+        assert stats["summary"] == {
+            "totalFunctions": 3,
+            "matchedFunctions": 2,
+            "exactMatches": 1,
+            "relocMatches": 1,
+            "nearMatchCount": 0,
+            "stubCount": 1,
+            "coveredBytes": 112,
+            "paddingBytes": 16,
+            "dataBytes": 16,
+            "thunkBytes": 16,
+            "coveragePercent": 2.73,
+            "textSize": 4096,
+        }
+        assert stats["functions_by_status"] == {"EXACT": 1, "RELOC": 1, "STUB": 1}
 
 
 class TestServedCellsComeFromTheSnapshot:

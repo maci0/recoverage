@@ -552,6 +552,32 @@ class TestBindValidation:
         with pytest.raises(config.ConfigError, match=re.escape("--bind: '127.0.0.1 '")):
             config.validate_bind("127.0.0.1 ", "--bind")
 
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("0.0.0.0", True),
+            ("::", True),
+            ("127.0.0.1", False),
+            ("::1", False),
+            ("0.0.0.1", False),
+            ("localhost", False),
+            ("999.0.0.0", False),
+            ("", False),
+        ],
+    )
+    def test_bind_names_every_interface_by_value(self, raw: str, expected: bool) -> None:
+        """The opener probe and the remote-bind gate ask by value, not literal.
+
+        ``bind_names_every_interface`` exists so neither consumer keeps a
+        hand table of unspecified spellings: ``"::"`` spelled the IPv4-only
+        table ``False`` and handed the browser an unconnectable unspecified
+        URL. No indirect test named ``"::"`` against the helper (the
+        serve-config tests exercise numbers around ``0.0.0.0`` only), so
+        that revert passed the suite. A hostname answers False by design:
+        whether it resolves to unspecified is unknowable without resolving.
+        """
+        assert config.bind_names_every_interface(raw) is expected
+
 
 class TestHelpTextRendersTheConstants:
     def test_serve_help_advertises_the_current_defaults(self) -> None:

@@ -803,9 +803,13 @@ class TestStageVerifiedCandidateErrors:
             raise BackupError("simulated staging disk full")
 
         monkeypatch.setattr(backup, "_atomic_write", always_fail)
-        with pytest.raises(BackupError, match="simulated staging disk full") as caught:
+        with pytest.raises(BackupError, match="cannot stage a backup candidate") as caught:
             backup._stage_verified_candidate(tmp_path, b"blob")
+        # Exact cause, not type: any BackupError (e.g. a fresh one raised
+        # without `from last_error`) cleared isinstance while discarding
+        # the simulated disk-full that names the real failure.
         assert isinstance(caught.value.__cause__, BackupError)
+        assert str(caught.value.__cause__) == "simulated staging disk full"
 
     def test_failed_verify_chains_cause_and_survives_cleanup_failure(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -828,6 +832,7 @@ class TestStageVerifiedCandidateErrors:
         ):
             backup._stage_verified_candidate(tmp_path, b"blob")
         assert isinstance(caught.value.__cause__, BackupError)
+        assert str(caught.value.__cause__) == "simulated verify failure"
         assert "cannot remove staged candidate" in caplog.text
         assert "simulated cleanup refusal" in caplog.text
 
