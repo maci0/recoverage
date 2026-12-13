@@ -1193,12 +1193,16 @@ def gate(
             # the named one earned.  Case stays significant, as there.
             # The stored spelling keys the verdict, so the document's own
             # name is what the reply prints.
-            wanted = unicodedata.normalize("NFC", section)
+            # ASCII section names (every PE section) are NFC fixed points,
+            # so the per-name normalize runs only on the non-ASCII arm the
+            # join exists for -- the same spelling server.section_key uses.
+            wanted = section if section.isascii() else unicodedata.normalize("NFC", section)
             stored = next(
                 (
                     name
                     for name in sections
-                    if name == wanted or unicodedata.normalize("NFC", name) == wanted
+                    if name == wanted
+                    or (not name.isascii() and unicodedata.normalize("NFC", name) == wanted)
                 ),
                 None,
             )

@@ -1348,8 +1348,14 @@ def _canonicalise_cell_states(snapshot: CoverageSnapshot) -> CoverageSnapshot:
     ``dataclasses.replace`` chain, never a hand-copied section.
     """
     canonical = _CELL_STATE_CANONICAL
+    # The vocabulary spelling is its own canonical form (the map is a
+    # bijection onto itself), so membership answers the common path and the
+    # strip+casefold fold runs only on a miss.  The fold per cell was the
+    # whole cost of this walk over a 40k-cell section on every load, for a
+    # comparison the dict lookup already decided.
     needs_rebuild = any(
-        canonical.get(cell.state.strip().casefold(), cell.state) != cell.state
+        cell.state not in canonical
+        and canonical.get(cell.state.strip().casefold(), cell.state) != cell.state
         for section in snapshot.sections.values()
         for cell in section.cells
     )
@@ -1357,12 +1363,13 @@ def _canonicalise_cell_states(snapshot: CoverageSnapshot) -> CoverageSnapshot:
         return snapshot
     sections: dict[str, Section] = {}
     for name, section in snapshot.sections.items():
-        cells = tuple(
-            cell
-            if canonical.get(cell.state.strip().casefold(), cell.state) == cell.state
-            else replace(cell, state=canonical[cell.state.strip().casefold()])
-            for cell in section.cells
-        )
+        rebuilt: list[Any] = []
+        for cell in section.cells:
+            if cell.state in canonical:
+                rebuilt.append(cell)
+            else:
+                rebuilt.append(replace(cell, state=canonical[cell.state.strip().casefold()]))
+        cells = tuple(rebuilt)
         sections[name] = section if cells == section.cells else replace(section, cells=cells)
     return replace(snapshot, sections=MappingProxyType(sections))
 
