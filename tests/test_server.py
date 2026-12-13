@@ -430,6 +430,15 @@ class TestStaticVariantSelection:
         assert select_static_variant(tied, "br, zstd", b"identity") == (tied["zstd"], "zstd")
         assert select_static_variant(tied, "gzip, br", b"identity") == (tied["br"], "br")
 
+    def test_nbsp_padded_encoding_token_selects_nothing(self) -> None:
+        """``str.strip()`` removed U+00A0, so an NBSP-padded ``gzip`` used to
+        select gzip. HTTP optional whitespace is SP/HTAB; an NBSP is part
+        of the token, which then names no supported encoding."""
+        from recoverage.server import accepted_encodings
+
+        assert accepted_encodings("\u00a0gzip\u00a0") == frozenset()
+        assert accepted_encodings(" gzip ") == frozenset({"gzip"})
+
     @pytest.mark.parametrize("header", ["", "identity", "deflate", "*"])
     def test_nothing_accepted_returns_the_identity_body(self, header: str) -> None:
         """An empty encoding name is the caller's signal to set no header."""
@@ -2855,6 +2864,15 @@ class TestStaticAssetRevalidation:
         assert body == b""
         assert headers_304["Etag"] == etag
         assert headers_304["Vary"] == "Accept-Encoding"
+
+    def test_nbsp_padded_etag_does_not_match(self) -> None:
+        """``str.strip()`` removed U+00A0, so an NBSP-padded validator used
+        to match and answer 304. Only SP/HTAB padding is optional
+        whitespace; the NBSP is part of the validator, which then differs."""
+        from recoverage.server import _if_none_match_matches
+
+        assert not _if_none_match_matches('\u00a0"abc"\u00a0', '"abc"')
+        assert _if_none_match_matches(' "abc" ', '"abc"')
 
     def test_weak_validator_still_matches(self) -> None:
         from conftest import wsgi_get

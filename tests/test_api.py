@@ -225,6 +225,26 @@ class TestRegenOriginValidation:
         # 429 and the accepted-path assertion below fails on the shared state.
         monkeypatch.setattr(api, "_regen_last_attempt", None)
 
+    def test_regen_nbsp_padded_fetch_site_is_not_the_definitive_answer(self) -> None:
+        """``str.strip()`` removes U+00A0, so an NBSP-padded ``cross-site``
+        previously read as the browser's definitive cross-origin answer and
+        refused the POST. No browser sends that spelling (HTTP optional
+        whitespace is SP/HTAB), so the gate must apply the same ASCII trim
+        every query parameter takes and let it through."""
+        # The wire spelling: a WSGI server decodes header bytes as latin-1,
+        # so UTF-8 NBSP bytes arrive as U+00C2 U+00A0 and bottle's re-decode
+        # restores the NBSP the handler then trims.
+        wire = "\u00a0cross-site\u00a0".encode("utf-8").decode("latin-1")
+        status, _headers, _body = wsgi_post(
+            "/api/regen",
+            headers={
+                "HTTP_HOST": "127.0.0.1:8001",
+                "HTTP_ORIGIN": "http://127.0.0.1:8001",
+                "HTTP_SEC_FETCH_SITE": wire,
+            },
+        )
+        assert status.startswith("200"), status
+
     def test_remote_addr_external_rejected(self) -> None:
         """Non-localhost REMOTE_ADDR should be rejected with 403."""
         status, headers, body = wsgi_request("POST", "/api/regen", remote_addr="192.168.1.100")
@@ -1967,6 +1987,28 @@ class TestRegenIdempotencyKey:
     def _post(self, key: str | None = None) -> tuple[str, dict[str, str], bytes]:
         headers = {"Idempotency-Key": key} if key else None
         return wsgi_request("POST", "/api/regen", headers, remote_addr="127.0.0.1")
+
+    def test_nbsp_padded_key_is_not_the_trimmed_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """``str.strip()`` removed U+00A0, so an NBSP-padded key used to mint
+        and replay under the trimmed spelling -- a different operation's
+        ledger entry. Only ASCII padding is trimmed, so the padding stays
+        in place and falls outside the key alphabet: malformed, not a
+        second run under the plain key."""
+        runs = self._counting_regen(monkeypatch)
+        import recoverage.api as api
+
+        assert_regen_accepted(self._post("click-1"))
+        api._regen_last_attempt = 0.0
+        # Wire spelling (see the Fetch-Site test): UTF-8 NBSP bytes read as
+        # latin-1 by the server, restored to NBSP by bottle's re-decode.
+        wire = "\u00a0click-1\u00a0".encode("utf-8").decode("latin-1")
+        status, _headers, _body = self._post(wire)
+        # Not trimmed into ``click-1``: an NBSP is outside the key alphabet,
+        # so the padded spelling is malformed outright and mints nothing.
+        assert status.startswith("400"), status
+        assert len(runs) == 1
+        assert "click-1" in api._REGEN_COMPLETED_KEYS
+        assert "\u00a0click-1\u00a0" not in api._REGEN_COMPLETED_KEYS
 
     def test_retry_with_a_completed_key_does_not_rerun(
         self, monkeypatch: pytest.MonkeyPatch
@@ -3872,6 +3914,21 @@ class TestBatchFunctionLookup:
             data = json.loads(decode_body(body, headers))
             assert data["code"] == "unsupported_media_type"
             assert content_type in data["detail"]
+
+    def test_batch_rejects_nbsp_padded_json_content_type(self) -> None:
+        """``str.strip()`` removed U+00A0, so an NBSP-padded JSON media type
+        used to pass the 415 gate. HTTP optional whitespace is SP/HTAB; the
+        NBSP is part of the media type, which then is not JSON. The wire
+        spelling (UTF-8 bytes read as latin-1, restored by bottle) is what
+        a real server hands the handler."""
+        target = require_target()
+        wire = "\u00a0application/json\u00a0".encode("utf-8").decode("latin-1")
+        status, _headers, _body = wsgi_post(
+            f"/api/targets/{target}/functions",
+            headers={"Content-Type": wire},
+            body=json.dumps({"vas": ["0x10001000"]}),
+        )
+        assert status.startswith("415"), status
 
     def test_batch_accepts_json_content_type_variants(self) -> None:
         """A charset parameter and a +json structured suffix are both JSON;

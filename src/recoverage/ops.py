@@ -2028,7 +2028,7 @@ def serve_command(
         )
         raise typer.Exit(EXIT_ERROR)
 
-    endpoint = otlp_endpoint.strip()
+    endpoint = _config.strip_ascii_whitespace(otlp_endpoint)
     try:
         stop_telemetry = (
             telemetry.configure(endpoint, OTEL_SERVICE_NAME, __version__)

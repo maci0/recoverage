@@ -3033,7 +3033,14 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
     rebrew's parse_va_candidates, which reads an all-digit string as decimal
     first, so the same digits name different VAs in the two endpoints.
     """
-    media_type = _header("Content-Type", "").split(";", 1)[0].strip().lower()
+    # ASCII trim only (`strip_ascii_whitespace`), never ``str.strip()``:
+    # an NBSP-padded media type is not the JSON media type, and trimming
+    # Unicode spaces would admit a spelling no HTTP peer sends (RFC 9110
+    # optional whitespace is SP/HTAB) -- the same rule every query
+    # parameter here already takes.
+    media_type = _server.strip_ascii_whitespace(
+        _header("Content-Type", "").split(";", 1)[0]
+    ).lower()
     # A missing Content-Type is not a refusal: non-browser clients and the
     # WSGI test harness may omit it, and the body is still parsed below.  A
     # declared type that is not JSON is a 415 — the bytes were never going to
@@ -3768,7 +3775,13 @@ def handle_regen() -> bytes | HTTPResponse:
         # Origin.  Browsers attach Sec-Fetch-Site to every request they make,
         # and only they ever send "cross-site": treat that as a definitive
         # cross-origin POST and reject it.
-        fetch_site = _header("Sec-Fetch-Site", "").strip().lower()
+        # ASCII trim only, never ``str.strip()``: ``str.strip()`` also
+        # removes U+00A0/U+3000, so an NBSP-padded ``cross-site`` read as
+        # the definitive cross-origin answer here while no browser sends
+        # that spelling -- the gate would refuse a value its own
+        # vocabulary never produced, and admit the same padding on a
+        # non-browser client the trim was meant to look through.
+        fetch_site = _server.strip_ascii_whitespace(_header("Sec-Fetch-Site", "")).lower()
         if fetch_site == "cross-site":
             return _regen_forbidden(
                 "cross-site request",
@@ -3781,7 +3794,10 @@ def handle_regen() -> bytes | HTTPResponse:
     # from the ledger here, BEFORE the cooldown below, because the retry lands
     # seconds after the first run — inside the cooldown window, where the
     # throttle would 429 the very request it is meant to dedup.
-    key = _header("Idempotency-Key", "").strip()
+    # ASCII trim only, never ``str.strip()``: an NBSP-padded key is not
+    # the key the blank-padded retry carries, and ``str.strip()`` would
+    # trim the padding into a different operation's ledger entry.
+    key = _server.strip_ascii_whitespace(_header("Idempotency-Key", ""))
     if key and not _REGEN_KEY_RE.fullmatch(key):
         return _json_err(
             400,

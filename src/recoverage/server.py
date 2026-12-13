@@ -1920,14 +1920,16 @@ def _if_none_match_matches(raw: str, etag: str) -> bool:
     (``W/"..."``) matched weakly.  Every ETag-bearing surface answers
     revalidation through here, so the accepted spellings cannot drift.
     """
+    # ASCII trim only, never ``str.strip()``: HTTP optional whitespace is
+    # SP/HTAB, so an NBSP-padded validator is not the validator it names.
     for item in raw.split(","):
-        cand = item.strip()
+        cand = strip_ascii_whitespace(item)
         if cand == "*":
             return True
         if cand == etag:
             return True
         # Strip the weak prefix W/ per RFC 9110.
-        if cand.startswith("W/") and cand[2:].strip() == etag:
+        if cand.startswith("W/") and strip_ascii_whitespace(cand[2:]) == etag:
             return True
     return False
 
@@ -3546,12 +3548,16 @@ def accepted_encodings(accept_encoding: str) -> frozenset[str]:
         # whatever its q-value, so parsing its parameters cannot reach the
         # output. Supported tokens take the same strip/lower/parse path as
         # before, element for element.
+        # ASCII trim only, never ``str.strip()``: HTTP optional whitespace
+        # is SP/HTAB, so an NBSP-padded token is not the encoding it names
+        # and must not select it -- the same rule every query parameter
+        # takes.
         head, sep, rest = t.partition(";")
-        name = head.strip().lower()
+        name = strip_ascii_whitespace(head).lower()
         if not name or name == "*" or name not in _SUPPORTED_ENCODING_SET:
             continue
         q = 1.0
-        params = [p.strip().lower() for p in rest.split(";")] if sep else []
+        params = [strip_ascii_whitespace(p).lower() for p in rest.split(";")] if sep else []
         for param in params:
             if param.startswith("q="):
                 # The value is an ASCII qvalue, spelled out and parsed, not
