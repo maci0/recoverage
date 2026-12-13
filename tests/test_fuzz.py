@@ -47,7 +47,13 @@ tests enumerate:
   ``va``/``size``/``fileOffset``, are the sample under analysis rather than
   something this build wrote, and a wrong answer there renders plausible
   instructions at addresses the reader never asked for, over bytes they never
-  selected.
+  selected;
+* two parsers no request campaign reaches at the SET level: the
+  ``Accept-Encoding`` header the accepted set is read from (the winner-only
+  check cannot see a codec admitted at ``q=0``, so the set the precompressed
+  cache keys on is judged against a restated grammar), and the
+  percent-encoding of a filename or target id the filesystem spelled
+  (``fs_url_quote``, where a raise took ``/potato`` down at render time).
 
 No coverage-guided fuzzer is available offline, so the harness is a seeded
 mutation engine: a hand-written corpus of real-shaped seeds (the spellings the
@@ -85,7 +91,7 @@ from http.cookies import CookieError, SimpleCookie
 from itertools import pairwise
 from pathlib import Path, PurePath
 from typing import Any, ClassVar
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, unquote_to_bytes, urlsplit
 
 import pytest
 import typer
@@ -1278,6 +1284,107 @@ class TestAcceptEncoding:
         assert _best_encoding("*") == ""
         assert _best_encoding("*;q=1") == ""
         assert _best_encoding("*;q=0") == ""
+
+    def test_accepted_set_matches_an_independent_parse(self) -> None:
+        """``accepted_encodings`` judged against a restated RFC 9110 parse,
+        not against ``_best_encoding``'s winner alone.
+
+        The winner-only check cannot see the failures that matter here: a
+        token admitted at ``q=0`` (the client refused that codec and is
+        handed it anyway), a duplicate spelling reviving an exclusion, an
+        invalid q spelling (``q=abc``, a non-ASCII digit, ``q=1.5``) reading
+        as acceptable instead of refused, or ``*`` expanding.  ``_best_encoding``
+        returns ``""`` or one name, so an over-admitted set whose extra member
+        loses the preference order is invisible to it — yet the precompressed
+        path (``static_variant_key``, ``select_static_variant``) selects over
+        the whole accepted set, so the set itself is the contract.  The oracle
+        below is written from the grammar (token ``;`` params, lower q wins,
+        an unparseable q refuses the token), independently of the module's
+        spelling, and the cache key is pinned to the same set: two clients
+        must never share a key while accepting different encodings.
+        """
+        qvalue = re.compile(r"(?:0(?:\.[0-9]{1,3})?|1(?:\.0{1,3})?)")
+
+        def oracle(header: str) -> frozenset[str]:
+            candidates: dict[str, float] = {}
+            for token in header.split(","):
+                head, sep, rest = token.partition(";")
+                name = head.strip().lower()
+                if not name or name == "*" or name not in srv.SUPPORTED_ENCODINGS:
+                    continue
+                q = 1.0
+                if sep:
+                    for param in (p.strip().lower() for p in rest.split(";")):
+                        if param.startswith("q="):
+                            spelling = param[2:]
+                            q = min(q, float(spelling) if qvalue.fullmatch(spelling) else 0.0)
+                candidates[name] = min(candidates.get(name, 1.0), q)
+            return frozenset(
+                name for name in srv.SUPPORTED_ENCODINGS if candidates.get(name, 0.0) > 0
+            )
+
+        def check(data: bytes) -> None:
+            header = data.decode("latin-1")
+            try:
+                accepted = srv.accepted_encodings(header)
+            except BaseException as exc:
+                raise AssertionError(
+                    f"accepted_encodings raised {type(exc).__name__}: {exc} for {header!r}"
+                ) from exc
+            expected = oracle(header)
+            assert accepted == expected, (
+                f"{header!r}: accepted {sorted(accepted)}, grammar admits {sorted(expected)}"
+            )
+            assert isinstance(accepted, frozenset), f"{header!r}: {type(accepted).__name__}"
+            # The dynamic winner is the first preference the set admits, and
+            # a refused codec is never the winner.
+            assert _best_encoding(header) == next(
+                (name for name in srv.SUPPORTED_ENCODINGS if name in accepted), ""
+            ), f"{header!r}: winner disagrees with its accepted set"
+            # The precompressed cache key names exactly this set, in the one
+            # fixed spelling: it re-parses to the same set and is one of the
+            # eight subset spellings, so key-sharing is set-sharing.
+            key = srv.static_variant_key(header)
+            assert srv.accepted_encodings(key) == accepted, (
+                f"{header!r}: cache key {key!r} re-parses to a different set"
+            )
+            spellings = {
+                ", ".join(
+                    name
+                    for index, name in enumerate(srv.SUPPORTED_ENCODINGS)
+                    if mask & (1 << index)
+                )
+                for mask in range(1 << len(srv.SUPPORTED_ENCODINGS))
+            }
+            assert key in spellings, f"{header!r}: key {key!r} is not a subset spelling"
+
+        _fuzz(
+            ACCEPT_ENCODING_SEEDS,
+            check,
+            iterations=400,
+            struct_tokens=(
+                b"gzip",
+                b"br",
+                b"zstd",
+                b"deflate",
+                b"*",
+                b";q=0",
+                b";q=1",
+                b";q=0.5",
+                b";q=1.000",
+                b";q=",
+                b";Q=0",
+                b";q=0;q=1",
+                b",",
+                b";",
+                b" ",
+                b"not-gzip",
+                "gzip;q=\u0661".encode(),
+                b"\xff",
+            ),
+            num_tokens=(b"0", b"1", b"0.5", b"1.5", b"abc", b"NaN", b"", b"00.0"),
+            label="TestAcceptEncoding.test_accepted_set_matches_an_independent_parse",
+        )
 
 
 class TestResponseCompression:
@@ -9185,4 +9292,95 @@ class TestGraphemeTruncation:
             struct_tokens=_GRAPHEME_TOKENS,
             num_tokens=_GRAPHEME_TOKENS,
             label="TestGraphemeTruncation.test_a_cut_never_splits_a_cluster_either_surface_counts",
+        )
+
+
+class TestFsUrlQuote:
+    """``server.fs_url_quote`` — a filename is not a byte string, on either side.
+
+    The value quoted here is a target id or a filename, and both arrive from
+    the filesystem or a document rather than from a client: a coverage file
+    named ``coverage-GAME\\xff.toml`` reaches Python holding U+DCFF through
+    ``os.fsdecode``'s surrogateescape.  ``urllib.parse.quote`` encodes a
+    ``str`` through UTF-8, so it raised ``UnicodeEncodeError`` on that value
+    inside ``potato._build_url`` — every rendered link embeds the target id —
+    and one such file answered ``/potato`` with a 500.  The write side quotes
+    the name's own bytes (``fs_text_bytes``) so the escape is the inverse of
+    the reader's ``os.fsdecode``; a value that DECODES quotes byte-for-byte
+    as ``quote`` always did, which is what keeps every URL this package
+    already builds unchanged.
+
+    The campaign decodes its bytes with ``surrogateescape``, so the raw-byte
+    spellings a filesystem actually holds (``\\xff``, ``\\x80``) arrive as the
+    U+DC80..U+DCFF values the production names carry, alongside the decodable
+    text a document spells.  The assertions are the pair across the trust
+    boundary: never raises on a filesystem name, one escape per held byte
+    (``unquote_to_bytes`` recovers ``fs_text_bytes`` exactly), and the plain
+    ``quote`` spelling preserved for every value a document can hold.
+    """
+
+    _SEEDS: ClassVar[list[bytes]] = [
+        b"GAME",
+        b"a b.c",
+        "démo".encode(),
+        b"GAME\xff",
+        b"GAME\x80",
+        b"\x80\x9f",
+        b"100%_x.c",
+        b"a#b?.c",
+        b"a/b",
+        b"",
+        b"a" * 200,
+    ]
+
+    _TOKENS: ClassVar[tuple[bytes, ...]] = (
+        b"GAME",
+        b"\xff",
+        b"\x80",
+        b"\x9f",
+        "é".encode(),
+        b"%",
+        b" ",
+        b"#",
+        b"?",
+        b"/",
+        b"\\",
+        b"..",
+        b"\x00",
+    )
+
+    def test_a_filesystem_name_never_raises_and_round_trips_by_byte(self) -> None:
+        def check(data: bytes) -> None:
+            text = data.decode("utf-8", "surrogateescape")
+            try:
+                quoted = srv.fs_url_quote(text)
+            except BaseException as exc:
+                raise AssertionError(
+                    f"fs_url_quote raised {type(exc).__name__}: {exc} for {text!r}"
+                ) from exc
+            held = srv.fs_text_bytes(text)
+            assert quoted == quote(held), (
+                f"{text!r}: quoted to {quoted!r}, the name's bytes spell {quote(held)!r}"
+            )
+            assert unquote_to_bytes(quoted) == held, (
+                f"{text!r}: {quoted!r} does not recover the bytes the filesystem holds"
+            )
+            try:
+                text.encode("utf-8")
+            except UnicodeEncodeError:
+                # Outside the filesystem's own spelling (a surrogate no name
+                # arrives as): only the byte round-trip above is owed.
+                return
+            # A decodable value is byte-for-byte the old spelling, and the
+            # reader every route runs recovers the text from it.
+            assert quoted == quote(text), f"{text!r}: decodable spelling changed"
+            assert unquote(quoted) == text, f"{text!r}: {quoted!r} does not decode back"
+
+        _fuzz(
+            list(self._SEEDS),
+            check,
+            iterations=400,
+            struct_tokens=self._TOKENS,
+            num_tokens=self._TOKENS,
+            label="TestFsUrlQuote.test_a_filesystem_name_never_raises_and_round_trips_by_byte",
         )
