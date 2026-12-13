@@ -72,7 +72,12 @@ and archives its portable coverage documents. Live project metadata, history and
 verification evidence belong to Rebrew's canonical stores; backup/restore never
 write those stores. Preserve historical exports with
 `rebrew coverage import-history --snapshots <directory>` before retiring them.
-Keep configured inventory files even if they live under `db/`.
+Keep configured inventory files even if they live under `db/`. An explicit
+`backup --to` destination is a rolling slot: a repeat run replaces it only
+after the new archive is staged, verified and atomically published, restoring
+the previous verified bytes if post-publication verification fails; stamped
+default archives are never overwritten (`backup._stage_verified_candidate` /
+`_verify_published_backup`, `src/recoverage/backup.py`).
 
 Members are written `0o600` and every member's size and sha256 are recorded in
 the archive's `manifest.json`, which `recoverage restore` re-checks in full
@@ -89,10 +94,15 @@ authentication, because it is a local command and the holder of the filesystem
 is the trust. It refuses to overwrite a document whose bytes differ unless
 `--force` is given, and `--force` overrides that check and no other. A restore
 leaves no marker in the served
-output, so a rollback and a rebuild are indistinguishable to a reader. Backup
-prune failures (`src/recoverage/backup.py`) are WARNING-logged; the restore
-itself is not logged through the package's logger. Since `4117251`
-`write_backup`/`restore_backup` also take a cross-process advisory lock
+output, so a rollback and a rebuild are indistinguishable to a reader of the
+served pages. A completed restore (and a no-op repeat) does log at INFO
+through the package's logger since `75eb49f2` (`backup._restore_backup`,
+`src/recoverage/backup.py`, event `backup_restored` naming the archive, the
+destination and the document count), and backup prune failures are
+WARNING-logged; neither records an operator identity, and no restore counter
+appears in `/api/health`, so a deployment that needs attribution keeps its own
+audit trail. Since `4117251` `write_backup`/`restore_backup` also take a
+cross-process advisory lock
 (`backup._backup_file_lock`, `src/recoverage/backup.py`), so a cron retry
 and a CLI run over the same directory converge instead of interleaving.
 `recoverage restore-drill ARCHIVE --into DIR` (`src/recoverage/cli.py`,
