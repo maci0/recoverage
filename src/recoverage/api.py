@@ -38,6 +38,7 @@ from recoverage.server import (
     _format_hex_dump,
     _get_targets_config,
     _header,
+    _json_bytes,
     _json_ok,
     _json_ok_precompressed,
     _peer_is_loopback,
@@ -3427,7 +3428,7 @@ def handle_api_functions_batch(target: str) -> bytes | HTTPResponse:
             if found is not None:
                 results.append(_server.global_json(found))
 
-        return _json_ok(json.dumps(results).encode("utf-8"), Cache_Control=CACHE_NO_STORE)
+        return _json_ok(_json_bytes(results), Cache_Control=CACHE_NO_STORE)
 
 
 @app.get("/api/targets/<target>/functions/<va>")
@@ -3486,7 +3487,7 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
                     paths=coverage.paths,
                     project_dir=_project_dir(),
                 )
-                body = json.dumps(fn_json).encode("utf-8")
+                body = _json_bytes(fn_json)
                 # A store edit that landed during the build must not be
                 # filed under the fresh token: the next reader computes
                 # that token and would be handed this pre-edit body.
@@ -3505,9 +3506,7 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
                 if cached is not None:
                     _metrics.touch(_FUNCTION_CACHE, key)
             if cached is None:
-                cached = _store_function_body(
-                    key, json.dumps(_server.global_json(found_gl)).encode("utf-8")
-                )
+                cached = _store_function_body(key, _json_bytes(_server.global_json(found_gl)))
             return _json_ok(cached, **headers)
 
         return json_err(

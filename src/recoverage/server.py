@@ -5314,6 +5314,25 @@ def _compressed(body: bytes, content_type: str, **headers: str) -> bytes:
     return _finalized(response, body, content_type, encoding, **headers)
 
 
+def _json_bytes(data: dict[str, Any] | list[Any]) -> bytes:
+    """*data* as compact UTF-8 JSON, the one spelling every JSON route sends.
+
+    ``separators=(",", ":")`` and ``ensure_ascii=False`` are the spellings
+    :func:`cells_json` and ``api._dumps_with_cells`` already use for the
+    ``/data`` payload: the default separators spell a space after every
+    colon and comma, and the default ASCII escaping spells every non-ASCII
+    code point as a six-byte ``\\uXXXX`` escape (twelve for an astral one),
+    which on a function list carrying firmware symbol names is wire weight
+    compression only partly recovers.  Values reach here already plain-ed
+    by their builders (:func:`_plain` at the snapshot projections), so a
+    lone surrogate or a non-finite float cannot arrive unstripped; the
+    compact spelling is why they must not: ``ensure_ascii=False`` emits a
+    surrogate literally and the strict encode would raise where the
+    escaped default survived it.
+    """
+    return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
 def _json_ok(data: dict[str, Any] | list[Any] | bytes, **headers: str) -> bytes:
     """Return compressed JSON 200.
 
@@ -5321,13 +5340,13 @@ def _json_ok(data: dict[str, Any] | list[Any] | bytes, **headers: str) -> bytes:
     arrives as an :class:`HTTPResponse` from the caller: the one the regen
     route needs is "your retry names the run happening right now" (202).
     """
-    body = data if isinstance(data, bytes) else json.dumps(data).encode("utf-8")
+    body = data if isinstance(data, bytes) else _json_bytes(data)
     return _compressed(body, "application/json", **headers)
 
 
 def _json_accepted(data: dict[str, Any], **headers: str) -> HTTPResponse:
     """Return compressed JSON 202: accepted, the work is not done yet."""
-    body = json.dumps(data).encode("utf-8")
+    body = _json_bytes(data)
     accept_enc = _header("Accept-Encoding", "")
     body, encoding = compress_payload(body, accept_enc)
     resp = HTTPResponse(status=202)
