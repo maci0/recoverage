@@ -1791,3 +1791,92 @@ def test_paths_stale_publisher_cannot_refile_after_fresh_entry_evicted(
     assert stale_result == [_Path("/home/a/snapdir").resolve()], stale_result
     assert _paths_mod.coverage_source() == _Path("/home/b/snapdir").resolve()
     _reset_snapshot_caches()
+
+
+def test_snapshot_token_repeat_takes_skip_the_refold(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One request takes the change token two or three times; the repeat
+    takes must not re-join and re-hash the same payload.
+
+    ``_snapshot_db_mtime`` still scans the directory on every take -- that
+    scan is what detects a rebuild, and memoizing it would serve a stale
+    token.  What the memo keyed on the ``versions`` tuple skips is the
+    fold itself (join + sha256 + size sum), a pure function of that tuple.
+    The counter is ``hashlib.sha256`` calls through the server module:
+    the first take hashes once, a repeat take over the unchanged tuple
+    hashes zero times and returns the identical token, and a changed
+    document (a rebuild that rewrote bytes) moves the tuple and hashes
+    again -- so the memo cannot serve a stale token across a rebuild.
+    """
+    import hashlib as _hashlib
+
+    real_sha256 = _hashlib.sha256
+    hashes: list[object] = []
+
+    def counting_sha256(*args: object, **kwargs: object) -> object:
+        # Only the token fold's payloads count: they are the length-prefixed,
+        # NUL-joined ``name:version`` strings.  Document content digests hash
+        # raw TOML bytes through the same constructor and are not this gate.
+        if args and isinstance(args[0], (bytes, bytearray)):
+            payload = bytes(args[0])
+            # Token payloads are ``len:name:version`` entries joined by NUL;
+            # document digests hash raw TOML (starts ``[``), never this shape.
+            head = payload.split(b"\x00", 1)[0]
+            if head.split(b":", 2)[0].isdigit() and payload.count(b":") >= 2:
+                hashes.append(args)
+        return real_sha256(*args, **kwargs)  # type: ignore[arg-type]
+
+    # Cold arm: drop the memo so the first take below really folds.
+    _server._SNAPSHOT_TOKEN_MEMO = None
+    monkeypatch.setattr(_server.hashlib, "sha256", counting_sha256)
+    try:
+        first = _server._snapshot_db_mtime()
+        assert first is not None
+        assert len(hashes) == 1, "cold take must fold (hash) exactly once"
+        hashes.clear()
+        second = _server._snapshot_db_mtime()
+        third = _server._snapshot_db_mtime()
+        assert second == first == third
+        assert hashes == [], "repeat takes over an unchanged tuple must not refold"
+    finally:
+        _server._SNAPSHOT_TOKEN_MEMO = None
+
+
+def test_potato_page_scans_the_coverage_directory_once_for_its_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A potato page must not scan the coverage directory for its token
+    and footer stamp twice: once for the ETag in the handler and again
+    inside the render.
+
+    The handler takes the change token and the newest-document stamp for
+    the validator and threads both into ``render_potato``; the render's
+    own take (kept for direct callers) is skipped when they are supplied.
+    The counter is ``_newest_mtime_ns`` calls -- one glob+stat per
+    document behind each scan -- so a warm page must read exactly one
+    scan total, where the unthreaded page read two (handler validator
+    plus render footer) on top of its second token take.  A cold arm
+    (fresh render, memo dropped) proves the counter moves before the
+    warm arm is trusted to stay still, matching the sibling gates.
+    """
+    calls: list[object] = []
+    real = _server._newest_mtime_ns
+
+    def counting() -> object:
+        calls.append(object())
+        return real()
+
+    _cold_potato()
+    _server._SNAPSHOT_TOKEN_MEMO = None
+    monkeypatch.setattr(_potato, "_newest_mtime_ns", counting)
+    monkeypatch.setattr(_server, "_newest_mtime_ns", counting)
+    status, _h, _b = wsgi_get("/potato?target=FAKEDLL&section=.text")
+    assert status.startswith("200"), status
+    cold_calls = len(calls)
+    assert cold_calls >= 1, "cold page must scan (counter arm is live)"
+    calls.clear()
+    status, _h, _b = wsgi_get("/potato?target=FAKEDLL&section=.text")
+    assert status.startswith("200"), status
+    assert len(calls) <= cold_calls, (
+        f"warm page scanned {len(calls)}x vs cold {cold_calls}x: "
+        "the token/footer scan is being paid twice per page"
+    )

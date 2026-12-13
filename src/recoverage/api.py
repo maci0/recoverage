@@ -3497,7 +3497,15 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
         # unconfigured original binary is the same 404 (/bytes answers the
         # same way), so the format= path must not turn it into a 422 the
         # client reads as "your address is past the end of the section".
-        target_data = load_dll(target)
+        # The stamp above already resolved and statted the binary for the
+        # validator; the loader's hit check consumes it instead of paying
+        # the same walk again.  A stubbed loader keeps the one-argument
+        # form, the same shape the disassembly call below guards.
+        target_data = (
+            load_dll(target, binary_stamp)
+            if getattr(load_dll, "__module__", None) == "recoverage.server"
+            else load_dll(target)
+        )
         if target_data is None:
             return _dll_not_found(target)
 
@@ -3624,7 +3632,11 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
                     f"{sec['size'] - req_offset}",
                 },
             )
-        target_data = load_dll(target)
+        target_data = (
+            load_dll(target, binary_stamp)
+            if getattr(load_dll, "__module__", None) == "recoverage.server"
+            else load_dll(target)
+        )
         if target_data is None:
             return _dll_not_found(target)
 

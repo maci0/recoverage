@@ -5344,7 +5344,7 @@ class TestDbUnavailableContract:
 
         from recoverage import potato as potato_mod
 
-        def unreadable(url: Any) -> str:
+        def unreadable(url: Any, *args: Any) -> str:
             raise CoverageTomlError("synthetic unreadable document")
 
         monkeypatch.setattr(potato_mod, "render_potato", unreadable)
@@ -5357,7 +5357,7 @@ class TestDbUnavailableContract:
         assert line.log_fields["path"] == "/potato"
         assert line.log_fields["status"] == 503
 
-        def broken(url: Any) -> str:
+        def broken(url: Any, *args: Any) -> str:
             raise ValueError("synthetic render failure")
 
         monkeypatch.setattr(potato_mod, "render_potato", broken)

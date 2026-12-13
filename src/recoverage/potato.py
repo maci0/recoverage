@@ -1773,12 +1773,24 @@ _RENDER_ERROR_BODY = (
 )
 
 
-def render_potato(parsed_url: ParseResult) -> str:
+def render_potato(
+    parsed_url: ParseResult,
+    snap: tuple[int, int] | None = None,
+    mtime_ns: int | None = None,
+) -> str:
     """Render the Potato Mode page for *parsed_url*'s query string.
 
     Raises the 503 page from :func:`_db_unavailable_page` when the coverage
     documents cannot be read; the route below does not catch it, so it leaves
     the route as a response rather than a render error.
+
+    *snap* and *mtime_ns* are the route's just-taken change token and
+    newest-document stamp, threaded in so one page does not scan the
+    coverage directory twice for the same facts (once for the ETag, once
+    here).  They are taken with the same before-the-read ordering below,
+    so every memo this render publishes keys and rechecks exactly as it
+    did when it took them itself; ``None`` keeps the take-here default
+    every direct caller gets.
     """
     qs = parse_qs(
         parsed_url.query,
@@ -1821,7 +1833,8 @@ def render_potato(parsed_url: ParseResult) -> str:
     # new fingerprint while the rows are the old build's, so the stale payload
     # is cached under the new key and served until the next rebuild.  Same order
     # api.handle_api_stats and api.handle_api_data use.
-    snap = _snapshot_db_mtime()
+    if snap is None:
+        snap = _snapshot_db_mtime()
     try:
         # The target default is resolved BEFORE the snapshot, and both come from
         # the same read: the SPA prefers ?target=, then a localStorage choice,
@@ -1869,6 +1882,7 @@ def render_potato(parsed_url: ParseResult) -> str:
         section,
         targets=targets,
         snap=snap,
+        mtime_ns=mtime_ns,
         active_filters=active_filters,
         idx_str=idx_str,
         search_query=search_query,
@@ -1916,9 +1930,16 @@ def handle_potato() -> bytes | Any:
         # Redact token from ETag input so query-string ETag doesn't leak it.
         if "token=" in qs:
             qs = "&".join(p for p in qs.split("&") if not p.startswith("token="))
+        # Taken once and threaded into the render below: the token and the
+        # newest mtime are the ETag's inputs and the render's memo key and
+        # footer stamp, and rescanning the coverage directory for the
+        # second copy paid a glob+stat per document a page that had just
+        # paid it for the validator.
+        snap = _snapshot_db_mtime()
+        newest_ns = _newest_mtime_ns()
         etag = _etag_or_304(
-            _snapshot_db_mtime(),
-            _newest_mtime_ns(),
+            snap,
+            newest_ns,
             tuple(binary_stamp(t) for t in db_target_ids()),
             qs,
         )
@@ -1928,7 +1949,7 @@ def handle_potato() -> bytes | Any:
         # the strict encode raised — a 500 on the page that was otherwise
         # renderable, over the same value every digest in this package already
         # reads as a value rather than an error.
-        body = fs_text_bytes(render_potato(urlparse(request.url)))
+        body = fs_text_bytes(render_potato(urlparse(request.url), snap, newest_ns))
         # Every other DB-derived response carries an explicit cache policy;
         # /potato was the one surface sent with none, which leaves the browser
         # free to apply heuristic freshness and a shared cache free to store
@@ -2099,7 +2120,7 @@ def _load_section_data(
     return sections, data
 
 
-def _db_updated_stamp() -> tuple[str, str]:
+def _db_updated_stamp(mtime_ns: int | None = None) -> tuple[str, str]:
     """``(label, iso)`` for the newest document mtime, from ONE directory scan.
 
     The two renderings are the same instant read twice, and the read behind
@@ -2109,7 +2130,8 @@ def _db_updated_stamp() -> tuple[str, str]:
     markup is already the expensive part also paid two directory scans it had
     no reason to repeat.
     """
-    mtime_ns = _newest_mtime_ns()
+    if mtime_ns is None:
+        mtime_ns = _newest_mtime_ns()
     if mtime_ns is None:
         return "", ""
     # Both arms from their field-formatters, not ``strftime``: a C runtime
@@ -4314,6 +4336,7 @@ def _render_potato_inner(
     page_str: str,
     *,
     snap: tuple[int, int] | None,
+    mtime_ns: int | None = None,
 ) -> str:
     # *targets* came from render_potato, from the same read that produced
     # *coverage*: calling resolve_targets() again would answer the same list and
@@ -4490,7 +4513,7 @@ def _render_potato_inner(
     # of the coverage directory, and a rebuild landing between two of them
     # filed the visible label and the `<time datetime>` attribute under
     # different builds.
-    db_mtime_str, db_mtime_iso = _db_updated_stamp()
+    db_mtime_str, db_mtime_iso = _db_updated_stamp(mtime_ns)
 
     rendered = _PAGE_TPL.render(
         BG_COLOR=BG_COLOR,

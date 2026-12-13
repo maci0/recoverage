@@ -1555,6 +1555,18 @@ def _coverage_file_stats() -> tuple[tuple[str, int, int], ...]:
     return tuple(entries)
 
 
+#: Last ``(source, versions)`` pair folded by :func:`_snapshot_db_mtime` and
+#: its token.  One request takes the token two or three times (potato's
+#: handler and render, the function list's publish re-check), and each take
+#: re-joined every document name/version and re-hashed the payload for the
+#: same answer.  The memo is keyed on the ``versions`` tuple itself, which
+#: every call still reads fresh (the directory scan that detects a rebuild),
+#: so an unchanged tuple proves the folded value cannot differ -- the join,
+#: the hash and the size sum are pure functions of it -- and a changed tuple
+#: misses and refolds.  Nothing about what moves the token changes.
+_SNAPSHOT_TOKEN_MEMO: tuple[Path, tuple[tuple[str, str, int], ...], tuple[int, int]] | None = None
+
+
 def _snapshot_db_mtime() -> tuple[int, int] | None:
     """Return (fingerprint, total size) of the coverage documents, or None.
 
@@ -1582,9 +1594,14 @@ def _snapshot_db_mtime() -> tuple[int, int] | None:
     EVERY coverage-derived cache key and ETag must be built on this snapshot,
     not raw ``st_mtime`` on one file.
     """
-    entries = _documents_guard(lambda: versions(coverage_source()))
+    global _SNAPSHOT_TOKEN_MEMO
+    source = coverage_source()
+    entries = _documents_guard(lambda: versions(source))
     if not entries:
         return None
+    memo = _SNAPSHOT_TOKEN_MEMO
+    if memo is not None and memo[0] == source and memo[1] == entries:
+        return memo[2]
     # The name is length-prefixed, so a target id carrying a colon or a NUL
     # cannot shift where the version starts or an entry ends.
     payload = "\0".join(f"{len(name)}:{name}:{version}" for name, version, _size in entries)
@@ -1593,7 +1610,9 @@ def _snapshot_db_mtime() -> tuple[int, int] | None:
     # strict encode raised, so one such file in the coverage directory turned
     # every endpoint that keys on this token into a 500.
     digest = hashlib.sha256(fs_text_bytes(payload)).digest()
-    return int.from_bytes(digest[:8], "big"), sum(size for _n, _v, size in entries)
+    token = (int.from_bytes(digest[:8], "big"), sum(size for _n, _v, size in entries))
+    _SNAPSHOT_TOKEN_MEMO = (source, entries, token)
+    return token
 
 
 #: Nanoseconds in a second, and in a microsecond: the two constants the
@@ -3171,8 +3190,18 @@ def _cache_dll_unavailable(
     return None
 
 
-def load_dll(target: str) -> bytes | None:
+def load_dll(
+    target: str, stamp_hint: tuple[int, int, int, int, int] | None = None, /
+) -> bytes | None:
     """Load DLL bytes for a target into DLL_DATA (thread-safe).
+
+    *stamp_hint* is a stamp the caller has just taken for its own validator
+    (``/asm`` and ``/bytes`` both stamp before loading).  The cache-hit check
+    below consumes it directly instead of resolving the binary path a second
+    time to re-stat it; a hint of ``None`` keeps today's resolve-and-stat.
+    The hint decides nothing else: on a miss the loader still resolves the
+    path and stamps it afresh, and the install still re-reads the stamp under
+    the lock, so a rebuild straddling the hint cannot file stale bytes.
 
     Why no outer check: reading DLL_DATA[target] outside the lock races with
     dict resize triggered by __setitem__ in another thread.  The GIL protects
@@ -3195,7 +3224,11 @@ def load_dll(target: str) -> bytes | None:
         _snapshot_db_mtime() if config.snapshot_override() is not None else None,
     )
     dll_path = _find_dll_path(target)
-    stamp = _binary_stamp_at(dll_path)
+    #: The stamp the hit check below judges, and the one a miss installs
+    #: under.  ``_binary_stamp_at`` stats twice (here and under the lock at
+    #: install), which is the loader's own straddle defence and stays: the
+    #: hint replaces only this pre-lock stat, never the install re-read.
+    stamp = stamp_hint if stamp_hint is not None else _binary_stamp_at(dll_path)
     with DLL_LOCK:
         if _DLL_CONFIG_MTIME is None:
             _DLL_CONFIG_MTIME = config_fp
