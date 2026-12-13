@@ -21,6 +21,10 @@ export type Coverage = {
   statsError: string | null;
   /** Re-run the /stats read after it failed, without refetching the cells. */
   retryStats: () => void;
+  /** The search index's failure, or null: the shell's failure line joins
+   * this to `error` so its Retry re-reads the index (and the cells) rather
+   * than leaving a typed query's only retry at retyping. */
+  searchIndexError: string | null;
   loading: boolean;
   error: string | null;
   /** A section whose cells could not be fetched, with the reason. */
@@ -59,6 +63,10 @@ export function useCoverage(target: string, section: string): Coverage {
   const [searchIndexState, setSearchIndexState] = useState<
     "ready" | "loading" | "failed" | "pending"
   >("pending");
+  // The failed index read's own cause, beside its state: the shell's
+  // failure line names it and its Retry re-reads it, so a typed query
+  // never dead-ends at "type to retry" while the reader is looking at it.
+  const [searchIndexError, setSearchIndexError] = useState<string | null>(null);
   const searchIndexFlight = useRef<AbortController | null>(null);
   const [paths, setPaths] = useState<{ sourceRoot?: string; originalDll?: string }>({});
   // The request the last settled /data load answered, as `requestKey` spells
@@ -158,6 +166,7 @@ export function useCoverage(target: string, section: string): Coverage {
     if (payload.search_index !== undefined && token === reloadTokenRef.current) {
       setSearchIndex(payload.search_index);
       setSearchIndexState("ready");
+      setSearchIndexError(null);
       indexed.current = { target, token };
     }
     setPaths(payload.paths ?? {});
@@ -277,6 +286,7 @@ export function useCoverage(target: string, section: string): Coverage {
     searchIndexFlight.current?.abort();
     searchIndexFlight.current = null;
     setSearchIndexState("pending");
+    setSearchIndexError(null);
     setSections({});
     setSearchIndex({});
     setPaths({});
@@ -429,10 +439,11 @@ export function useCoverage(target: string, section: string): Coverage {
         if (!control.signal.aborted && token === reloadTokenRef.current) {
           merge(payload, "", token);
         }
-        // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the failure is the search status line itself, which names the index as failed and stays retryable on the next focus or keystroke
-      } catch {
+        // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the failure is the shell's failure line itself (named there, with its Retry), and stays retryable on the next focus or keystroke too
+      } catch (error: unknown) {
         if (!control.signal.aborted && token === reloadTokenRef.current) {
           setSearchIndexState("failed");
+          setSearchIndexError(errorMessage(error));
         }
       } finally {
         if (searchIndexFlight.current === control) {
@@ -490,6 +501,7 @@ export function useCoverage(target: string, section: string): Coverage {
     searchIndexFlight.current?.abort();
     searchIndexFlight.current = null;
     setSearchIndexState("pending");
+    setSearchIndexError(null);
     // The numbers a rebuild is about to replace are dropped with the cells, so
     // the strip never states a coverage figure for a map it is no longer over.
     setStats(null);
@@ -526,6 +538,7 @@ export function useCoverage(target: string, section: string): Coverage {
     stats,
     statsError,
     retryStats,
+    searchIndexError,
     loading,
     error: loadError,
     cellError,

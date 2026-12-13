@@ -435,12 +435,16 @@ export function useSelection({
           if (isCurrentSelection()) {
             setPanes((current) => ({ ...current, asm }));
           }
-          // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the pane falls back to its placeholder and says so on the console
+          // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the pane names the failure (and its cause) and says so on the console; an abort is superseded work the epoch guard declines
         } catch (error: unknown) {
           if (isCurrentSelection()) {
             // oxlint-disable-next-line eslint/no-console -- a pane that never resolves is worth a console trace
             console.warn("recoverage: assembly fetch failed", error);
-            setPanes((current) => ({ ...current, asm: MSG.ASM_PLACEHOLDER }));
+            // A failed fetch is not "no disassembly for this block": the
+            // placeholder would claim a settled fact about the block and
+            // leave the reader no Retry, so the pane states the failure
+            // (whose `Error: ` prefix puts Retry beside it) instead.
+            setPanes((current) => ({ ...current, asm: MSG.ASM_FAILED(errorMessage(error)) }));
           }
         }
         return;
@@ -519,11 +523,20 @@ export function useSelection({
         // document int past 2**53 already rounded at `JSON.parse`, and an
         // unsafe spelling asks for a window nobody chose (`fetchAsm`
         // refuses it either way; the guard here keeps the verdict local).
+        // A failed disassembly names its failure in the pane (whose Retry
+        // re-runs this selection) rather than settling as "no disassembly
+        // for this block", which claims a settled fact and offers no Retry.
+        const disasm = async (): Promise<string> => {
+          try {
+            return await fetchAsm(target, address, size, section, signal);
+            // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the failure is rendered in the pane, not swallowed
+          } catch (error: unknown) {
+            return MSG.ASM_FAILED(errorMessage(error));
+          }
+        };
         const asm =
           Number.isSafeInteger(size) && size > 0
-            ? fetchAsm(target, address, size, section, signal).catch(
-                (): string => MSG.ASM_PLACEHOLDER,
-              )
+            ? disasm()
             : Promise.resolve(MSG.ASM_PLACEHOLDER);
         const source = await fetchTextSafe(sourceUrl, signal);
         if (!isCurrentSelection()) {

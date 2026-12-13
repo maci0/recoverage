@@ -5513,6 +5513,25 @@ class TestSpaPanelRetryAfterAFailedFetch:
         assert "reloadToken: number" in hook
         assert "[cellIndex, cells, section, target, reloadToken]" in hook
 
+    def test_a_failed_disassembly_read_is_a_failure_not_an_absence(self) -> None:
+        """A failed disassembly fetch must not settle as "no disassembly".
+
+        The resting placeholder claims a settled fact about the block, so a
+        network or refusal failure spelled with it sent the reader past the
+        panel's Retry with no signal the fetch had failed. Both assembly
+        arms now render the failure (its `Error: ` prefix is what puts
+        Retry beside it), while a block that settled with none keeps the
+        placeholder and no Retry.
+        """
+        fmt = _web("lib/format.ts")
+        assert "ASM_FAILED: (detail: string) => `Error: could not load" in fmt
+        assert "the disassembly: ${detail}`" in fmt
+        hook = _web("hooks/useSelection.ts")
+        # The undocumented arm awaits the fetch in a catch; the documented
+        # arm's loader returns the failure instead of rejecting.
+        assert hook.count("MSG.ASM_FAILED(errorMessage(error))") == 2
+        assert "return MSG.ASM_FAILED(errorMessage(error));" in hook
+
 
 class TestSpaStatusChipInk:
     """The panel's status chip inks the canonical status the server sends.
@@ -9557,6 +9576,7 @@ for (const failed of [false, true]) {
   const setCellError = () => { publications.push('cellError'); };
   const setStats = () => {};
   const setSearchIndexState = () => {};
+  const setSearchIndexError = () => {};
   const searchIndexFlight = { current: null };
   const setSections = () => {};
   // A state setter schedules a render; it does not update the render's ref here.
@@ -9639,6 +9659,7 @@ for (const failed of [false, true]) {
   const setStats = value => { publications.push(value === null ? 'clearStats' : 'stats'); };
   const setStatsError = value => { publications.push(value === null ? 'clearError' : 'error'); };
   const setSearchIndexState = () => {};
+  const setSearchIndexError = () => {};
   const searchIndexFlight = { current: null };
   const setSections = () => {};
   const setReloadToken = () => {};
@@ -10653,8 +10674,14 @@ class TestSpaPaneFetchPriority:
         assert "requestIdleCallback" in hook
         app = _web("App.tsx")
         assert "coverage.ensureSearchIndex();" in app
-        assert "the function index could not be loaded; type to retry." in app
+        assert "the function index could not be loaded; use Retry above." in app
         assert "coverage.searchIndexState" in app
+        # The failure also joins the shell's failure line, whose Retry
+        # re-reads the index, so a typed query can retry in place instead
+        # of dead-ending at retyping.
+        assert "coverage.searchIndexError" in app
+        assert "setSearchIndexError(errorMessage(error))" in hook
+        assert "(the function index could not be loaded)" in app
 
 
 class TestSpaFetchDeadline:

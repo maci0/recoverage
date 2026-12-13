@@ -912,7 +912,7 @@ export function App() {
     }
     if (!indexReady) {
       if (coverage.searchIndexState === "failed") {
-        return `Searching for "${isolate(query)}": the function index could not be loaded; type to retry.`;
+        return `Searching for "${isolate(query)}": the function index could not be loaded; use Retry above.`;
       }
       return `Searching for "${isolate(query)}": loading the function index…`;
     }
@@ -1262,7 +1262,7 @@ export function App() {
    * switch and a lazy cell load both replace the canvas with no focusable
    * element, so without this the only signal that anything happened is the
    * pixels changing. */
-  const failure = loadError ?? coverage.error;
+  const failure = loadError ?? coverage.error ?? (coverage.searchIndexError === null ? null : `${coverage.searchIndexError} (the function index could not be loaded)`);
   const mapStatus = describeMapArea(
     noTargets,
     unreadable.length > 0,

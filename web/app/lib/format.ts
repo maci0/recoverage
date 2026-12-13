@@ -1274,6 +1274,13 @@ export const MSG = {
   UNDOCUMENTED_BLOCK: "(undocumented block)",
   ASM_PLACEHOLDER:
     "(no disassembly for this block — the Original Bytes below still hold its bytes)",
+  // The disassembly fetch itself failed (network, a refused request, an
+  // invalid body), as distinct from a block that settled with none to
+  // show: the resting message above claims the block HAS no disassembly,
+  // so a failure spelled with it sent the reader past a retryable miss.
+  // It starts with `Error: ` so the panel's failure test puts Retry beside
+  // it, and it carries the cause the way the detail failure does.
+  ASM_FAILED: (detail: string) => `Error: could not load the disassembly: ${detail}`,
   DATA_SECTION_NO_ASM: "(data section: no disassembly)",
   BYTES_FAILED: "(byte range falls outside the original binary)",
   BYTES_BSS: "(uninitialized data: no bytes in the file)",
