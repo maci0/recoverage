@@ -182,9 +182,10 @@ def binary_width_bits(data: bytes) -> int:
     keeps the panel rendering what it always rendered instead of raising on a
     route that is contracted to answer.
 
-    Every field is read little-endian, which is what PE/COFF and both x86 ELF
-    variants specify; nothing here depends on the HOST's byte order, because
-    the offsets and the widths are explicit rather than cast from a struct.
+    PE fields are read little-endian; ELF reads ``e_machine`` in the byte
+    order its own EI_DATA byte declares.  Nothing depends on the HOST's byte
+    order, because offsets and widths are explicit rather than cast from a
+    struct.
 
     The default-width floor is LABELLED, not silent: every fallback arm logs
     once per distinct header (through the fallback helper), so a verdict

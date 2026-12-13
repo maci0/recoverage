@@ -603,7 +603,7 @@ else in the query string is ignored.
 | `/api/targets/<target>/data` | `cells` | `1` | `0` omits every section's `cells` (the index-only request), `1` includes them | any other value |
 | `/api/targets/<target>/functions` | `status` | no filter | rebrew's function-status vocabulary, matched case-sensitively | any other value |
 | `/api/targets/<target>/functions` | `search` | no filter | up to 500 graphemes | anything longer |
-| `/api/targets/<target>/functions` | `sort` | `va` | `va`, `name`, `size`, `status`, `symbol`, `module`, `similarity`, `global`, `global_address`, each optionally suffixed `:asc` or `:desc` | an unknown column or direction |
+| `/api/targets/<target>/functions` | `sort` | `va` | `va`, `name`, `size`, `status`, `symbol`, `module`, each optionally suffixed `:asc` or `:desc` | an unknown column or direction |
 | `/api/targets/<target>/functions` | `limit` | `50` | clamped to 1..500 | unparseable (400) |
 | `/api/targets/<target>/functions` | `offset` | `0` | clamped to 0..10000000 | unparseable (400) |
 | `/api/targets/<target>/asm` | `va` | required | hex with or without `0x`, or a decimal address | unparseable (400) or outside the section (422) |

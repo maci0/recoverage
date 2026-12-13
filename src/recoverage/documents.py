@@ -1777,7 +1777,7 @@ def target_key(target: str) -> str:
     the target picker still shows what the config wrote and what the file is
     called.  Kept here beside the fold on spellings because ``documents``
     cannot import ``server`` (the level order the import-graph test pins
-    forbids it); ``TestTargetIdentityIsOneFold`` holds the two together.
+    forbids it); ``TestTargetIdentityFoldsCase`` holds the two together.
     """
     return unicodedata.normalize("NFC", target).casefold()
 

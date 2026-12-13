@@ -488,7 +488,7 @@ accepted spelling. A bare column, an empty `?sort=` and an absent parameter are
 still the default. Columns are matched case-sensitively; the direction is not.
 
 Do: read the accepted columns from the 400's `detail`, or from the table in
-the README, and spell the direction `:asc` or `:desc`. A client passing
+[REFERENCE.md](REFERENCE.md), and spell the direction `:asc` or `:desc`. A client passing
 `?sort=` through from a user-supplied field name has to check it first.
 
 ### `?index=` on `/api/targets/<target>/data` takes `0`, `1` or nothing
