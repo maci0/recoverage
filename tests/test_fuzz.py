@@ -10084,3 +10084,218 @@ class TestSnapshotFromHostileDocument:
             num_tokens=_NUM_TOKENS,
             label="TestSnapshotFromHostileDocument.test_a_hostile_document_never_escapes_or_serves_a_broken_snapshot",
         )
+
+
+#: A repo-file filename: the extension is the ONE part of a project-tree
+#: path the content-type arm judges, and a hostile ``src/``/``original/``
+#: tree chooses it freely.  Seeds are suffixes browsers render as documents
+#: (must stay inert), precise-type arms (must keep their type), double
+#: extensions and control bytes.
+_REPO_FILE_SUFFIX_SEEDS: tuple[bytes, ...] = (
+    b"payload.html",
+    b"payload.HTML",
+    b"payload.htm",
+    b"payload.shtml",
+    b"payload.xhtml",
+    b"payload.svg",
+    b"payload.xml",
+    b"payload.hta",
+    b"payload.php",
+    b"payload.js",
+    b"payload.JS",
+    b"payload.json",
+    b"payload.css",
+    b"payload.c",
+    b"payload.html.js",
+    b"payload.js.html",
+    b"payload.",
+    b"payload",
+    b".html",
+    b"payload.HTML\n",
+    b"payload.html\x00",
+    b"payload.j\x00s",
+    b"payload.\xff\xfe",
+)
+
+_REPO_FILE_SUFFIX_TOKENS: tuple[bytes, ...] = (
+    b".html",
+    b".htm",
+    b".shtml",
+    b".xhtml",
+    b".svg",
+    b".xml",
+    b".hta",
+    b".php",
+    b".js",
+    b".json",
+    b".css",
+    b".csv",
+    b".map",
+    b".toml",
+    b".HTML",
+    b".",
+    b"..",
+    b"/",
+    b"\\",
+    b"\x00",
+    b"\n",
+    b"\r\n",
+    b"payload",
+)
+
+
+class TestRepoFileContentType:
+    """A hostile repo-file name never earns a document content type.
+
+    ``ui._serve_repo_file`` answers both arms with
+    ``ui._repo_file_type(candidate.suffix.lower())`` -- the one place a
+    project tree chooses a header a browser interprets.  Outside the
+    precise table in ``_REPO_EXACT_TYPES`` the answer is inert
+    ``text/plain``; no ``.html``/``.svg``/``.xml``/``.xhtml`` entry exists
+    on purpose.  The oracle restates that table, requires the inert
+    default outside it, and forbids header-splitting bytes in any answer.
+    """
+
+    _PRECISE: ClassVar[dict[str, str]] = {
+        ".css": "text/css; charset=utf-8",
+        ".csv": "text/csv; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".json": "application/json; charset=utf-8",
+        ".map": "application/json; charset=utf-8",
+        ".toml": "application/toml; charset=utf-8",
+    }
+
+    _RENDERABLE: ClassVar[tuple[str, ...]] = (
+        "text/html",
+        "application/xhtml+xml",
+        "image/svg+xml",
+        "text/xml",
+        "application/xml",
+        "application/hta",
+        "application/x-httpd-php",
+    )
+
+    def test_a_repo_file_suffix_never_answers_a_renderable_document_type(self) -> None:
+        from recoverage import ui
+
+        def check(data: bytes) -> None:
+            try:
+                name = data.decode("utf-8")
+            except UnicodeError:
+                return
+            suffix = PurePath(name).suffix.lower()
+            try:
+                answered = ui._repo_file_type(suffix)
+            except BaseException as exc:
+                raise AssertionError(
+                    f"{type(exc).__name__} escaped _repo_file_type on {data[:120]!r}: {exc}"
+                ) from exc
+            expected = self._PRECISE.get(suffix, "text/plain; charset=utf-8")
+            assert answered == expected, (
+                f"{data[:120]!r}: suffix {suffix!r} answered {answered!r}, expected {expected!r}"
+            )
+            if suffix not in self._PRECISE:
+                for renderable in self._RENDERABLE:
+                    assert not answered.lower().startswith(renderable), (
+                        f"{data[:120]!r}: suffix {suffix!r} answered renderable {answered!r}"
+                    )
+            assert "\r" not in answered and "\n" not in answered and "\x00" not in answered, (
+                f"{data[:120]!r}: suffix {suffix!r} answered a header-splitting type {answered!r}"
+            )
+
+        _fuzz(
+            list(_REPO_FILE_SUFFIX_SEEDS),
+            check,
+            iterations=300,
+            struct_tokens=_REPO_FILE_SUFFIX_TOKENS,
+            label="TestRepoFileContentType.test_a_repo_file_suffix_never_answers_a_renderable_document_type",
+        )
+
+
+#: Failure-reason text as rebrew spells it: absolute project path plus
+#: ``:line``, a quote, or prose.  ``documents.relative_text`` rewrites
+#: every root occurrence to a project-relative spelling before serving.
+_RELATIVE_TEXT_ROOT = "/tmp/reco-fuzz-proj"
+
+_RELATIVE_TEXT_SEEDS: tuple[bytes, ...] = (
+    b"/tmp/reco-fuzz-proj/src/fn.c:2: parse error",
+    b"/tmp/reco-fuzz-proj",
+    b"/tmp/reco-fuzz-proj-other/src/fn.c:2",
+    b"see /tmp/reco-fuzz-proj/db/coverage-A.toml and /tmp/reco-fuzz-proj/src/fn.c:9 here",
+    b'"/tmp/reco-fuzz-proj/src/fn.c:2"',
+    b"/tmp/reco-fuzz-proj/../secret:1",
+    b"/tmp/reco-fuzz-proj/src/a:b:c",
+    b"/tmp/reco-fuzz-projx/src/fn.c",
+    b"no project path in this reason",
+    b"/tmp/reco-fuzz-proj/src/fn.c:",
+    b"/tmp/reco-fuzz-proj/src/with space.c:3 and\ttab",
+    b"/tmp/reco-fuzz-proj/src/fn.c:2\nsecond line /tmp/reco-fuzz-proj/x:1",
+)
+
+
+class TestRelativeTextRedaction:
+    """Absolute project paths never survive ``relative_text`` into a payload.
+
+    Pair assertion across the trust boundary: output may not contain a
+    root spelling present in the input at a boundary the rewrite owns,
+    and text naming no project path comes back byte-identical.  A
+    spelling that is only a prefix of a longer component
+    (``/tmp/reco-fuzz-projx``) is a different directory and survives.
+    """
+
+    def test_no_absolute_root_survives_and_unaffected_text_is_unchanged(self) -> None:
+        from recoverage.documents import relative_text
+
+        root = Path(_RELATIVE_TEXT_ROOT)
+        spellings = {str(root), str(root.resolve())}
+
+        def _survives_at_boundary(out: str, spelling: str) -> bool:
+            start = 0
+            while (i := out.find(spelling, start)) != -1:
+                after = out[i + len(spelling) : i + len(spelling) + 1]
+                if not (after.isalnum() or after in ("_", "-")):
+                    return True
+                start = i + 1
+            return False
+
+        def check(data: bytes) -> None:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeError:
+                return
+            try:
+                out = relative_text(text, root)
+            except BaseException as exc:
+                raise AssertionError(
+                    f"{type(exc).__name__} escaped relative_text on {data[:120]!r}: {exc}"
+                ) from exc
+            for spelling in spellings:
+                if spelling in text:
+                    assert not _survives_at_boundary(out, spelling), (
+                        f"{data[:120]!r}: root spelling {spelling!r} survived as {out[:120]!r}"
+                    )
+            if not any(s in text for s in spellings):
+                assert out == text, (
+                    f"{data[:120]!r}: text naming no project path was rewritten to {out[:120]!r}"
+                )
+
+        _fuzz(
+            list(_RELATIVE_TEXT_SEEDS),
+            check,
+            iterations=300,
+            struct_tokens=(
+                _RELATIVE_TEXT_ROOT.encode(),
+                b"/src/fn.c:2",
+                b"/db/coverage-A.toml",
+                b":2",
+                b'"',
+                b" ",
+                b"\n",
+                b"/other",
+                b"x",
+                b"-other",
+                b"/../",
+                b"../",
+            ),
+            label="TestRelativeTextRedaction.test_no_absolute_root_survives_and_unaffected_text_is_unchanged",
+        )

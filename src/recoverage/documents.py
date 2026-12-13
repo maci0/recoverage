@@ -1407,10 +1407,24 @@ def relative_text(text: str, root: Path) -> str:
     # occurs still goes through the same substitutions in the same order.
     if not any(spelling in text for spelling, _child, _root in patterns):
         return text
-    for _spelling, child, whole in patterns:
-        text = child.sub(lambda match: match.group(1).replace(os.sep, "/"), text)
-        text = whole.sub(".", text)
-    return text
+    # One pass per spelling is not enough: a child match consumes the
+    # separator after the root, so a second absolute spelling abutting
+    # the first (``<root>/<root>/`` -- a path quoted inside a path, which
+    # a hostile document's failure reason can spell) survives the pass
+    # that rewrote its neighbour, still absolute in the served payload.
+    # Repeat until a whole pass changes nothing: every rewrite strictly
+    # shortens the text (a child group replaces root + separator, the
+    # whole-root arm replaces the spelling with ``.``), so the loop
+    # terminates, and on ordinary reasons the second pass is the no-op
+    # check that ends it.
+    while True:
+        rewritten = text
+        for _spelling, child, whole in patterns:
+            rewritten = child.sub(lambda match: match.group(1).replace(os.sep, "/"), rewritten)
+            rewritten = whole.sub(".", rewritten)
+        if rewritten == text:
+            return text
+        text = rewritten
 
 
 def load_all(db_dir: Path) -> Mapping[str, CoverageSnapshot]:
