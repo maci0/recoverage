@@ -1323,6 +1323,36 @@ class TestReproducibleBuild:
             "follow the calling shell's"
         )
 
+    def test_the_stdlib_runner_pins_its_interpreter(self) -> None:
+        """`UV_STDLIB` names the pinned interpreter, not whatever uv finds.
+
+        `uv run --no-project` discovers `.python-version`, but an ambient
+        `UV_PYTHON` in the caller's environment overrides that discovery, so
+        the stdlib-only inventory tools (`vendor-manifest`, `browser-sbom`,
+        `browser-sbom-spdx`) ran under the shell's interpreter rather than
+        the pinned one the sbom job's `setup-python` step installs. The
+        explicit `--python $(PYTHON_VERSION)` flag wins over the environment,
+        and `ensure-uv` on each target names a missing uv instead of leaving
+        `uv: not found` as the diagnosis.
+        """
+        definition = re.search(r"^UV_STDLIB[^\n]*$", _MAKEFILE, re.MULTILINE)
+        assert definition, "UV_STDLIB is gone, so the stdlib-only tools have no runner"
+        assert "--no-project" in definition.group(0), (
+            "UV_STDLIB no longer runs without the project environment, so the "
+            "stdlib-only tools resolve uv.lock (and the rebrew path dependency)"
+        )
+        assert "--python $(PYTHON_VERSION)" in definition.group(0), (
+            "UV_STDLIB does not pin its interpreter, so an ambient UV_PYTHON "
+            "selects a different Python than .python-version names"
+        )
+        for target in ("vendor-manifest", "browser-sbom", "browser-sbom-spdx"):
+            rule = re.search(rf"^{target}:[^\n]*$", _MAKEFILE, re.MULTILINE)
+            assert rule, f"the {target} target is gone"
+            assert "ensure-uv" in rule.group(0), (
+                f"{target} runs uv without the ensure-uv preflight, so a missing "
+                "uv surfaces as `uv: not found` naming neither the tool nor the pin"
+            )
+
     def test_the_setup_recipe_refuses_an_unpinned_uv(self) -> None:
         """`warn-uv-version` exits 1 on any uv but the pinned one.
 

@@ -53,7 +53,14 @@ UV_RUN := uv run --frozen --extra dev
 UV_SYNC := bash .github/actions/uv-sync/uv_sync.sh
 
 # Stdlib-only inventory tools need no project environment or dependency sync.
-UV_STDLIB := uv run --no-project
+# `--python $(PYTHON_VERSION)` spells the interpreter the `.python-version`
+# file (read below) pins: without it, `--no-project` relies on uv discovering
+# that file, and an ambient UV_PYTHON in the caller's environment overrides
+# the discovery, so the same recipe ran under whatever interpreter the shell
+# happened to carry. Deferred (`=`, not `:=`) because PYTHON_VERSION is read
+# further down; every recipe using this runs through `ensure-uv` so a missing
+# uv is named by the preflight, not by `uv: not found`.
+UV_STDLIB = uv run --no-project --python $(PYTHON_VERSION)
 PYTHON := python
 
 # The hash seed every Python process in this tree starts with.  CPython
@@ -624,7 +631,7 @@ regen-oxlint: ensure-rebrew ensure-bun
 # file, so it pins the same locale/timezone and umask 'build' and 'web-build' do:
 # a non-C locale or a restrictive umask regenerated the manifest with bytes no
 # CI run ever byte-compared.
-vendor-manifest:
+vendor-manifest: ensure-uv
 	@$(SET_STRICT) \
 	export LC_ALL=C TZ=UTC; \
 	umask 022; \
@@ -670,7 +677,7 @@ payload-budget: ensure-rebrew
 # made the target unreachable on exactly the checkout the job runs on: a
 # Windows contributor bootstraps through uv and has no ../rebrew beside the
 # tree, so `make browser-sbom` refused to print an inventory of bun.lock.
-browser-sbom:
+browser-sbom: ensure-uv
 	@$(SET_STRICT) \
 	export LC_ALL=C TZ=UTC; \
 	umask 022; \
@@ -682,7 +689,7 @@ browser-sbom:
 # recoverage-browser-spdx. SOURCE_DATE_EPOCH is exported for the same reason
 # `build` does: the document carries a `created` stamp, and an artifact that
 # differs between two runs of one commit cannot be diffed.
-browser-sbom-spdx:
+browser-sbom-spdx: ensure-uv
 	@$(SET_STRICT) \
 	export SOURCE_DATE_EPOCH="$(SOURCE_DATE_EPOCH)" LC_ALL=C TZ=UTC; \
 	umask 022; \
