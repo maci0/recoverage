@@ -1206,6 +1206,68 @@ def _is_listening(url: str) -> bool:
 #: probes rather than assuming, so this only has to clear the startup banner.
 _BROWSER_OPEN_DELAY_SECONDS = 0.5
 
+#: How long an opened tab's URL is remembered so a duplicate execution
+#: (a retried `recoverage open`, a timer replay past its latch, a
+#: double-clicked entrypoint) converges to one tab instead of stacking
+#: them. Bounded on both axes like the regen key ledger
+#: (`api._REGEN_KEY_TTL_SECONDS`): the entry only has to outlive a
+#: caller's retry horizon, and the count cap keeps a caller that opens
+#: a fresh URL per attempt from pinning memory. Keyed by URL, never
+#: process-global-forever: a later serve in this process serves a new
+#: URL (its own port), and the same URL after the window opens again.
+_OPENED_URL_TTL_SECONDS = 600.0
+_OPENED_URL_MAX_ENTRIES = 128
+_OPENED_URLS: dict[str, float] = {}
+_OPENED_URLS_LOCK = threading.Lock()
+
+
+def _evict_oldest(ledger: dict[str, float], cap: int) -> None:
+    """Drop the oldest entries until *ledger* holds fewer than *cap*.
+
+    Local copy of the server kernel's helper (`server._evict_oldest`): the
+    claim below runs before `server` is imported at module load (PEP 810
+    lazy imports defer it), so spelling the three lines here keeps the
+    latch free of a cross-module read at import time. The eviction order
+    is insertion order, which is claim order.
+    """
+    while len(ledger) >= cap:
+        ledger.pop(next(iter(ledger)))
+
+
+def _claim_opened_url(url: str) -> bool:
+    """Claim *url*'s single launch inside the retention window.
+
+    True when this caller wins the claim and must launch; False when the
+    URL was already claimed inside the window and this execution is a
+    duplicate that must launch nothing a second time. The claim
+    precedes the launch (check-and-set under one lock) because the
+    launch is the side effect being deduplicated: a claim taken after
+    it would let two racing executions both pass the check. A claim
+    whose launch then fails is released by the caller, so a retry of a
+    failed launch retries for real — the regen ledger's rule.
+    """
+    now = clock.monotonic()
+    with _OPENED_URLS_LOCK:
+        expired = [
+            claimed
+            for claimed, stamp in _OPENED_URLS.items()
+            if not math.isfinite(stamp) or now - stamp >= _OPENED_URL_TTL_SECONDS
+        ]
+        for claimed in expired:
+            del _OPENED_URLS[claimed]
+        if url in _OPENED_URLS:
+            return False
+        _evict_oldest(_OPENED_URLS, _OPENED_URL_MAX_ENTRIES)
+        _OPENED_URLS[url] = now
+        return True
+
+
+def _release_opened_url(url: str) -> None:
+    """Forget *url*'s claim, so a retry of a failed launch can relaunch."""
+    with _OPENED_URLS_LOCK:
+        _OPENED_URLS.pop(url, None)
+
+
 #: The port a URL with no explicit one names, for the opener's probe: the
 #: opener builds `http://host/` URLs, so http and nothing else.
 _DEFAULT_HTTP_PORT = 80
@@ -1297,10 +1359,13 @@ def _open_when_listening(
     to one tab instead of two.  The claim precedes the launch because the
     launch itself is the side effect being deduplicated; a claim taken
     after it would still let two racing callbacks both pass the check.
-    When *opened* is None a fresh latch is used, which keeps direct
-    callers (tests, ``recoverage open`` is not deferred) single-shot by
-    construction rather than by a process-global set that would wrongly
-    suppress a later serve's tab in the same process.
+    When *opened* is None the per-URL claim (`_claim_opened_url`) is the
+    latch instead: a fresh latch per call deduplicated nothing, so a
+    retried `recoverage open` (which defers through here when nothing is
+    listening yet) stacked a tab per retry. The URL claim is bounded by
+    its retention window, so a later serve in this process on a new port
+    still opens, and the same URL after the window opens again — the
+    per-serve latch's guarantee at a wider, retry-shaped horizon.
     """
     candidates, port = _probe_candidates(url)
     host = candidates[0]
@@ -1321,12 +1386,23 @@ def _open_when_listening(
         return
     # Claim the single launch before making it: the claim is one locked
     # check-and-set, so two concurrent executions cannot both win it.
-    latch = opened if opened is not None else _OnceLatch()
-    if not latch.claim():
+    # A caller-supplied latch is one serve's; with none, the per-URL claim
+    # is the latch, so a duplicate execution with no latch to share (a
+    # retried `open`, a replayed deferral) still converges to one tab.
+    if opened is not None:
+        if not opened.claim():
+            return
+        if cancelled is not None and cancelled.is_set():
+            return
+        open_browser(url)
+        return
+    if not _claim_opened_url(url):
         return
     if cancelled is not None and cancelled.is_set():
+        _release_opened_url(url)
         return
-    open_browser(url)
+    if not open_browser(url):
+        _release_opened_url(url)
 
 
 def _windows_detach_flags() -> int:
@@ -3600,18 +3676,33 @@ def open_cmd(
     # treated a non-empty stdout as success read a headless container entrypoint
     # as an opened dashboard.
     _secho(f"Opening {url}", err=True)
-    # A warning, not a refusal: the reader may be about to start the server,
-    # and the tab then loads on its first retry. Without it, a typo'd port or
-    # a dashboard that is not running opened a tab that could only fail, under
-    # an exit 0.
+    # A deferred probe, not a refusal: the reader may be about to start the
+    # server, and the tab then loads on its first retry. Without it, a
+    # typo'd port or a dashboard that is not running opened a tab that could
+    # only fail, under an exit 0. The probe waits: a tab handed to the
+    # browser before the listener accepts resolves to a connection-refused
+    # page the reader must reload by hand. `_open_when_listening` also
+    # dedupes by URL (see `_OPENED_URLS`): a retry of this command inside
+    # the retention window finds the tab this process already opened and
+    # launches nothing a second time.
     if not _is_listening(url):
         _secho(
             f"warning: nothing is listening at {url} yet; start the dashboard with "
-            "'recoverage serve'.",
+            "'recoverage serve'. It will open when the server is ready.",
             fg=typer.colors.YELLOW,
             err=True,
         )
+        _open_when_listening(url)
+        return
+    # The URL claim is the dedup for a retried `open`: a second execution
+    # inside the retention window finds the tab this process already
+    # opened and launches nothing. The claim precedes the launch for the
+    # same reason `_open_when_listening` claims before it launches, and a
+    # failed launch releases it, so a retry of a failure retries for real.
+    if not _claim_opened_url(url):
+        return
     if not open_browser(url):
+        _release_opened_url(url)
         message = (
             f"no browser available to open {url}. Open the URL by hand, "
             "or check that a desktop opener (xdg-open, open) is installed."

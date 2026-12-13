@@ -160,8 +160,10 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
         "open",
         "Open the running dashboard in a browser. With -o json or --json,"
         " usage refusals are the stderr error envelope; a successful open"
-        " still writes prose to stderr and nothing to stdout.",
-        "non_idempotent",
+        " still writes prose to stderr and nothing to stdout."
+        " A retry inside the retention window launches no second tab"
+        " for the same URL.",
+        "idempotent",
     ),
     _command(
         "config",

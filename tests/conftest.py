@@ -185,6 +185,13 @@ def _clean_regen_gate() -> None:
     with api._REGEN_COMPLETED_KEYS_LOCK:
         api._REGEN_COMPLETED_KEYS.clear()
         api._REGEN_ACTIVE_KEYS.clear()
+    # The opened-tab ledger is the same shape: a claim filed by one `open`
+    # test would make the next test's first `open` for the same URL a
+    # duplicate that launches nothing, failing in file order only.
+    from recoverage import cli
+
+    with cli._OPENED_URLS_LOCK:
+        cli._OPENED_URLS.clear()
 
 
 @pytest.fixture(autouse=True)

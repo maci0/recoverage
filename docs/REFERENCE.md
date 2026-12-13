@@ -411,8 +411,10 @@ that interface, because loopback is a socket that bind never reached. A port of
 the banner that run printed holds.
 
 When nothing accepts a connection at that address, `open` warns on stderr and
-opens the tab anyway, since a dashboard about to start serves it on the first
-reload; the exit code stays 0.
+defers the tab until a listener answers (the same probe `serve`'s opener
+waits on), so a dashboard about to start serves it without a hand reload;
+the exit code stays 0. Re-running `open` for the same URL inside the
+retention window launches no second tab; a failed launch retries for real.
 
 ### `recoverage schema`
 

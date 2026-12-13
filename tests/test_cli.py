@@ -2636,12 +2636,18 @@ class TestServePortRange:
         assert "not in the range" in result.output
 
 
+def _listening_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Answer `open` probe at once so it takes its immediate-launch arm."""
+    monkeypatch.setattr("recoverage.cli._is_listening", lambda _url: True)
+
+
 class TestOpenPort:
     """`open` targets the port `serve` would use, so the env reaches it too."""
 
     def test_env_port_is_the_default(self, monkeypatch: Any) -> None:
         opened: list[str] = []
         monkeypatch.setenv("RECOVERAGE_PORT", "9100")
+        _listening_open(monkeypatch)
         monkeypatch.setattr("recoverage.cli.open_browser", lambda url: opened.append(url) or True)
         result = runner.invoke(app, ["open"])
         assert result.exit_code == 0
@@ -2650,6 +2656,7 @@ class TestOpenPort:
     def test_flag_beats_env(self, monkeypatch: Any) -> None:
         opened: list[str] = []
         monkeypatch.setenv("RECOVERAGE_PORT", "9100")
+        _listening_open(monkeypatch)
         monkeypatch.setattr("recoverage.cli.open_browser", lambda url: opened.append(url) or True)
         result = runner.invoke(app, ["open", "--port", "9200"])
         assert result.exit_code == 0
@@ -2710,12 +2717,14 @@ class TestOpenPort:
         thing it gets.
         """
         monkeypatch.setattr("recoverage.cli.open_browser", lambda url: False)
+        _listening_open(monkeypatch)
         result = runner.invoke(app, ["open"])
         assert result.exit_code == 1
         assert "no browser available" in result.stderr
 
     def test_no_browser_failure_is_a_json_envelope_in_json_mode(self, monkeypatch: Any) -> None:
         monkeypatch.setattr("recoverage.cli.open_browser", lambda url: False)
+        _listening_open(monkeypatch)
         result = runner.invoke(app, ["open", "--json"])
         assert result.exit_code == 1
         assert result.stdout == ""
@@ -2755,6 +2764,9 @@ class TestOpenPort:
         ``export`` reserves stdout for the rows.
         """
         for launched in (True, False):
+            with cli._OPENED_URLS_LOCK:
+                cli._OPENED_URLS.clear()
+            _listening_open(monkeypatch)
             monkeypatch.setattr("recoverage.cli.open_browser", lambda url, ok=launched: ok)
             result = runner.invoke(app, ["open"])
             assert result.exit_code == (0 if launched else 1)
@@ -2799,6 +2811,7 @@ class TestDashboardUrl:
         opened: list[str] = []
         monkeypatch.setenv("RECOVERAGE_BIND", "10.0.0.5")
         monkeypatch.setenv("RECOVERAGE_PORT", "9100")
+        _listening_open(monkeypatch)
         monkeypatch.setattr("recoverage.cli.open_browser", lambda url: opened.append(url) or True)
         result = runner.invoke(app, ["open"])
         assert result.exit_code == 0
@@ -2807,6 +2820,7 @@ class TestDashboardUrl:
     def test_open_bind_flag_beats_the_environment(self, monkeypatch: Any) -> None:
         opened: list[str] = []
         monkeypatch.setenv("RECOVERAGE_BIND", "10.0.0.5")
+        _listening_open(monkeypatch)
         monkeypatch.setattr("recoverage.cli.open_browser", lambda url: opened.append(url) or True)
         result = runner.invoke(app, ["open", "--bind", "127.0.0.1"])
         assert result.exit_code == 0
@@ -4252,11 +4266,50 @@ class TestOpenWarnsWithoutAListener:
             port = probe.getsockname()[1]
         opened: list[str] = []
         monkeypatch.setattr("recoverage.cli.open_browser", lambda url: opened.append(url) or True)
+        # The deferred probe must not burn its whole listen window here:
+        # shorten it so the warning arm syncs and returns.
+        monkeypatch.setattr("recoverage.cli._OPEN_LISTEN_WAIT_SECONDS", 0.05)
         result = runner.invoke(app, ["open", "--port", str(port)])
         assert result.exit_code == 0
-        assert opened == [f"http://127.0.0.1:{port}"]
+        # Nothing is listening, so no tab is handed to the browser now;
+        # the deferred opener holds it until a listener answers (or its
+        # window lapses), which is the `serve` opener's own contract.
+        assert opened == []
         assert f"nothing is listening at http://127.0.0.1:{port}" in result.stderr
         assert "recoverage serve" in result.stderr
+
+    def test_a_closed_port_opens_once_the_listener_answers(self, monkeypatch: Any) -> None:
+        """A retry of `open` before the server binds still opens its tab.
+
+        The warning arm defers through `_open_when_listening`'s probe
+        rather than launching into a refused connection: once the
+        dashboard binds, the held tab lands instead of the reader
+        retyping the URL from the banner. Driven through the deferral
+        directly, not through `CliRunner` in a thread: the runner owns
+        the process streams for the duration of the invoke, and a
+        late-binding thread would write to them after they close.
+        """
+        import threading
+
+        from recoverage import cli
+
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        opened: list[str] = []
+        monkeypatch.setattr("recoverage.cli.open_browser", lambda url: opened.append(url) or True)
+        monkeypatch.setattr("recoverage.cli._OPEN_LISTEN_WAIT_SECONDS", 2.0)
+        server = socket.socket()
+        thread = threading.Thread(
+            target=cli._open_when_listening, args=(f"http://127.0.0.1:{port}",)
+        )
+        thread.start()
+        server.bind(("127.0.0.1", port))
+        server.listen(1)
+        thread.join(timeout=5)
+        assert not thread.is_alive(), "the deferred opener never released the tab"
+        server.close()
+        assert opened == [f"http://127.0.0.1:{port}"]
 
     def test_a_listening_port_opens_quietly(self, monkeypatch: Any) -> None:
         with socket.socket() as listener:
@@ -4267,6 +4320,55 @@ class TestOpenWarnsWithoutAListener:
             result = runner.invoke(app, ["open", "--port", str(port)])
         assert result.exit_code == 0
         assert "nothing is listening" not in result.stderr
+
+    def test_running_open_twice_opens_one_tab(self, monkeypatch: Any) -> None:
+        """A second `open` for the same URL launches nothing a second time.
+
+        `open` is the retry-shaped surface: a script or entrypoint that
+        loses the first answer re-runs the command, and the browser
+        launch is the side effect the repeat must not duplicate. The
+        claim is per URL inside its retention window, so the second run
+        converges to the one-run state; a fresh URL still opens, and a
+        failed launch releases its claim so its retry retries for real.
+        """
+        from recoverage import cli
+
+        opened: list[str] = []
+        monkeypatch.setattr("recoverage.cli.open_browser", lambda url: opened.append(url) or True)
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            port = listener.getsockname()[1]
+            first = runner.invoke(app, ["open", "--port", str(port)])
+            second = runner.invoke(app, ["open", "--port", str(port)])
+        assert first.exit_code == 0, first.output
+        assert second.exit_code == 0, second.output
+        assert opened == [f"http://127.0.0.1:{port}"], opened
+        # A different URL is a different operation and still opens.
+        other_url = "http://127.0.0.1:9/unrelated"
+        assert cli._claim_opened_url(other_url) is True
+        assert cli._claim_opened_url(other_url) is False
+        # A failed launch releases its claim: the retry relaunches.
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            failed_port = listener.getsockname()[1]
+            monkeypatch.setattr("recoverage.cli.open_browser", lambda _url: False)
+            failed = runner.invoke(app, ["open", "--port", str(failed_port)])
+            assert failed.exit_code == 1, failed.output
+            relaunched: list[str] = []
+            monkeypatch.setattr(
+                "recoverage.cli.open_browser", lambda url: relaunched.append(url) or True
+            )
+            retry = runner.invoke(app, ["open", "--port", str(failed_port)])
+            assert retry.exit_code == 0, retry.output
+            assert relaunched == [f"http://127.0.0.1:{failed_port}"]
+        # The ledger is bounded: an entry past its window claims again.
+        monkeypatch.setattr(
+            "recoverage.cli.clock.monotonic",
+            lambda: cli._OPENED_URLS[f"http://127.0.0.1:{port}"] + cli._OPENED_URL_TTL_SECONDS,
+        )
+        assert cli._claim_opened_url(f"http://127.0.0.1:{port}") is True
 
 
 def test_retry_after_collapses_a_broken_clock_reading_to_the_floor() -> None:
