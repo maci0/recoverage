@@ -31,6 +31,23 @@ lazy from pathlib import Path
 #: the wheel: the package directory plus the directory name itself.
 ASSET_PREFIX = "recoverage/assets/"
 
+#: Members outside the bundle that the wheel must carry for its install to be
+#: complete, and that no asset check was reading: the man page a system
+#: prefix is promised (`[tool.setuptools.data-files]`'s `share/man/man1`, in
+#: the wheel's `.data/data/` tree), the license files PEP 639 names
+#: (`license-files`), and the PEP 561 marker. Each is spelled out by a
+#: different pyproject table and carried by a different MANIFEST.in rule, so
+#: a member can stop being packaged while every config-string check still
+#: passes -- the same gap this checker exists to close for the bundle.
+#: Matched as suffixes, because the versioned `.dist-info`/`.data` directory
+#: names carry the release: `recoverage-11.3.0.dist-info/licenses/LICENSE`.
+REQUIRED_SUFFIXES = (
+    "recoverage/py.typed",
+    ".data/data/share/man/man1/recoverage.1",
+    ".dist-info/licenses/LICENSE",
+    ".dist-info/licenses/NOTICE",
+)
+
 
 def wheel_assets(path: Path) -> set[str]:
     """Return the bundle file names a wheel carries.
@@ -82,6 +99,15 @@ def check(wheel: Path, declared: set[str]) -> list[str]:
         reasons.append(
             f"{wheel}: does not ship {sorted(declared - carried)}, which the server reads by name"
         )
+    with zipfile.ZipFile(wheel) as archive:
+        names = archive.namelist()
+    for suffix in REQUIRED_SUFFIXES:
+        if suffix.startswith("recoverage/"):
+            present = suffix in names
+        else:
+            present = any(name.endswith(suffix) for name in names)
+        if not present:
+            reasons.append(f"{wheel}: does not ship a member ending {suffix!r}")
     return reasons
 
 

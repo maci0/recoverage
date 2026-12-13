@@ -68,11 +68,16 @@ def _is_generated_sdist_member(rel: str) -> bool:
 
     `setup.cfg` only at the root: a package shipping its own `setup.cfg`
     data file deeper in the tree is not metadata. `SOURCES.txt` only under
-    an `.egg-info` directory, the one place setuptools writes it.
+    an `.egg-info` directory, the one place setuptools writes it, and that
+    directory's own entry: stripping the file alone left an empty
+    `.egg-info` directory behind in every normalized sdist, the generated
+    tree the prune in MANIFEST.in was meant to keep out.
     """
     if rel == "setup.cfg":
         return True
     parts = rel.split("/")
+    if parts[-1].endswith(".egg-info"):
+        return True
     return len(parts) >= 2 and parts[-1] == "SOURCES.txt" and parts[-2].endswith(".egg-info")
 
 

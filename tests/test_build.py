@@ -118,10 +118,21 @@ def _declared_assets() -> set[str]:
 
 
 def _build_wheel(path: Path, members: list[str]) -> None:
-    """A wheel whose only members are the named bundle assets."""
+    """A wheel carrying the named bundle assets plus every required member.
+
+    ``check`` also refuses a wheel missing the man page, the license files
+    or the PEP 561 marker, so a fixture wheel that holds only assets would
+    fail on those here rather than on the asset rule under test. The
+    required members are written under the synthetic wheel's own
+    `recoverage-0.0.0` dist-info spelling, the shape a real build ships.
+    """
     with zipfile.ZipFile(path, "w") as archive:
         for member in members:
             archive.writestr(f"recoverage/assets/{member}", b"")
+        archive.writestr("recoverage/py.typed", b"")
+        archive.writestr("recoverage-0.0.0.data/data/share/man/man1/recoverage.1", b"")
+        archive.writestr("recoverage-0.0.0.dist-info/licenses/LICENSE", b"")
+        archive.writestr("recoverage-0.0.0.dist-info/licenses/NOTICE", b"")
 
 
 def _build_sdist(
@@ -240,6 +251,10 @@ class TestShippedAssetsReachTheWheel:
                 # fails a wheel that ships every declared asset.
                 archive.writestr(f"{module.ASSET_PREFIX}", b"")
                 archive.writestr("recoverage/other/stray.js", b"")
+                archive.writestr("recoverage/py.typed", b"")
+                archive.writestr("recoverage-0.0.0.data/data/share/man/man1/recoverage.1", b"")
+                archive.writestr("recoverage-0.0.0.dist-info/licenses/LICENSE", b"")
+                archive.writestr("recoverage-0.0.0.dist-info/licenses/NOTICE", b"")
             assert module.check(wheel, declared) == [], (
                 "a nested member or one outside the asset prefix was read as a "
                 "top-level bundle asset"
@@ -286,6 +301,10 @@ class TestShippedAssetsReachTheWheel:
                 for name in sorted(declared):
                     archive.writestr(f"{module.ASSET_PREFIX}{name}", b"")
                 archive.writestr(f"{module.ASSET_PREFIX}app.js", b"")
+                archive.writestr("recoverage/py.typed", b"")
+                archive.writestr("recoverage-0.0.0.data/data/share/man/man1/recoverage.1", b"")
+                archive.writestr("recoverage-0.0.0.dist-info/licenses/LICENSE", b"")
+                archive.writestr("recoverage-0.0.0.dist-info/licenses/NOTICE", b"")
             reasons = module.check(wheel, declared)
             assert len(reasons) == 1
             assert "app.js" in reasons[0]
@@ -307,6 +326,42 @@ class TestShippedAssetsReachTheWheel:
             missing = module.check(Path(td) / "gone.whl", declared)
             assert len(missing) == 1
             assert "cannot be read as a wheel" in missing[0]
+
+    def test_a_wheel_missing_a_required_member_is_named(self) -> None:
+        """The man page, the license files and the PEP 561 marker ship
+        outside the bundle directory, each under its own pyproject table,
+        so a wheel holding every asset but none of them passed the asset
+        check while a system install landed with no man page and no
+        license a packager could name. The required suffixes are the
+        checker's copy of those tables; this pins them to pyproject so the
+        two cannot drift apart silently."""
+        module = _wheel_assets_checker()
+        declared = _declared_assets()
+        manifest = _pyproject()
+        data_files = manifest["tool"]["setuptools"]["data-files"]
+        assert data_files.get("share/man/man1") == ["man/recoverage.1"], (
+            f"the man page installs nowhere: {data_files}"
+        )
+        assert set(manifest["project"]["license-files"]) == {"LICENSE", "NOTICE"}, (
+            "license-files changed, so the checker's required members must follow it"
+        )
+        with _scratch_dir() as td:
+            wheel = Path(td) / "recoverage-0.0.0-py3-none-any.whl"
+            _build_wheel(wheel, sorted(declared))
+            with zipfile.ZipFile(wheel) as archive:
+                names = set(archive.namelist())
+            for suffix in module.REQUIRED_SUFFIXES:
+                present = suffix in names or any(name.endswith(suffix) for name in names)
+                assert present, f"fixture wheel omits required member {suffix!r}"
+            bare = Path(td) / "bare.whl"
+            with zipfile.ZipFile(bare, "w") as archive:
+                for name in sorted(declared):
+                    archive.writestr(f"recoverage/assets/{name}", b"")
+                archive.writestr("recoverage-0.0.0.data/data/share/man/man1/recoverage.1", b"")
+            reasons = module.check(bare, declared)
+            assert len(reasons) == 3, reasons
+            joined = " ".join(reasons)
+            assert "py.typed" in joined and "LICENSE" in joined and "NOTICE" in joined
 
     def test_the_build_recipe_checks_the_wheel_it_just_built(self) -> None:
         """The check is a package directory listing until the recipe runs it
@@ -1882,6 +1937,7 @@ class TestReproducibleBuild:
             members.append(
                 (f"{_ROOT_NAME}/src/recoverage.egg-info/SOURCES.txt", b"pyproject.toml\n")
             )
+            members.append((f"{_ROOT_NAME}/src/recoverage.egg-info", None))
             members.append((f"{_ROOT_NAME}/src/recovery/setup.cfg", b"shipped\n"))
             with tarfile.open(archive, "w:gz") as out_tar:
                 for name, body in members:
@@ -1901,6 +1957,9 @@ class TestReproducibleBuild:
             )
             assert not any(n.endswith("SOURCES.txt") for n in names), (
                 "generated SOURCES.txt shipped in the sdist"
+            )
+            assert not any(n.endswith(".egg-info") for n in names), (
+                "generated egg-info directory shipped in the sdist"
             )
             assert f"{_ROOT_NAME}/src/recovery/setup.cfg" in names, (
                 "a nested setup.cfg data file was stripped"
