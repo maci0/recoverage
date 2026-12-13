@@ -947,6 +947,24 @@ class TestConfigureSecurityValidatesLikeTheCli:
         server.configure_security(allowed_hosts={"LOCALHOST", "[::1]", "Example.COM"})
         assert server.allowed_hosts() == frozenset({"localhost", "::1", "example.com"})
 
+    def test_allowed_hosts_accepts_the_unicode_idn_spelling(self) -> None:
+        """An IDN host spelled in Unicode and its punycode twin are one entry.
+
+        A browser sends ``Host: xn--mnchen-3ya.de``; an operator writes
+        ``münchen.de`` (in either case).  ``_hostname_of`` folds the latter
+        to the punycode the request path compares against, so refusing the
+        Unicode spelling (as the old ``hostname != host.lower()`` check did)
+        left a dashboard whose operator believed its own host was allowed
+        refusing every request, while the CORS peer
+        (``normalize_origin``/``_host_key``) already accepted it.
+        """
+        from recoverage import server
+
+        server.configure_security(allowed_hosts={"münchen.de"})
+        assert server.allowed_hosts() == frozenset({"xn--mnchen-3ya.de"})
+        server.configure_security(allowed_hosts={"MÜNCHEN.DE", "xn--mnchen-3ya.de"})
+        assert server.allowed_hosts() == frozenset({"xn--mnchen-3ya.de"})
+
 
 class TestServeResolution:
     """The flags-over-environment merge `serve` starts from."""

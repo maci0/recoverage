@@ -657,6 +657,26 @@ class TestProjectConfinement:
         assert "RECOVERAGE_OPS_WORKSPACE" in result.output
         assert '"passed"' not in result.stdout
 
+    def test_a_workspace_named_with_a_unicode_space_is_not_padding(self, project: Path) -> None:
+        """A directory whose name opens with U+00A0 is a name, not padding.
+
+        The padded-spelling refusal trims only the ASCII whitespace run
+        (``config.strip_ascii_whitespace``), so a workspace directory
+        legitimately named ``<NBSP>ws`` resolves whole instead of being
+        refused as whitespace-bearing by a bare ``str.strip()``.
+        """
+        inside = project.parent / "\u00a0ws"
+        inside.mkdir()
+        body = json.dumps(_gate(project, min_coverage=0))
+        result = runner.invoke(
+            app,
+            ["ops", "call", "recoverage.coverage_gate", "--workspace", str(inside)],
+            input=body,
+        )
+        assert result.exit_code == 2  # the project is outside the workspace, not a bad value
+        assert "whitespace-bearing" not in result.output
+        assert "inside" in result.output
+
     def test_a_bad_log_level_is_a_startup_refusal(
         self, project: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

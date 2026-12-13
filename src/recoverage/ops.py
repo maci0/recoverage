@@ -391,7 +391,13 @@ def _existing_dir(value: Path | None, env_name: str, flag: str) -> Path | None:
                 "(unset it, or give it an absolute path to an existing directory)"
             )
         return None
-    if str(value).strip() != str(value) or not str(value).strip():
+    text = str(value)
+    # ASCII-only trim, the config convention: a bare ``str.strip()`` also
+    # removes Unicode spaces (U+00A0, U+2000-U+200A, U+3000), so a directory
+    # whose name legitimately starts or ends with one was refused as
+    # "whitespace-bearing" while the dashboard's path readers
+    # (``config.strip_ascii_whitespace``) take the same spelling whole.
+    if _config.strip_ascii_whitespace(text) != text or not _config.strip_ascii_whitespace(text):
         _refuse(
             f"{flag} (or {env_name}): set but empty or whitespace-bearing "
             "(unset it, or give it an absolute path to an existing directory)"

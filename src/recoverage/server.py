@@ -404,7 +404,19 @@ def configure_security(
                 hosts.add(bare.lower())
                 continue
             hostname = _hostname_of(host)
-            if not hostname or hostname != host.lower():
+            # The entry must be the bare hostname and nothing else: a
+            # scheme or port the operator pasted is still RECOVERABLE by
+            # _hostname_of (it extracts a hostname), so compare against
+            # the entry with its case folded, not against the reduced
+            # hostname alone, the same reduction cors_allowed_origins
+            # takes above.  Only the case fold is forgiven here: an IDN
+            # spelled in Unicode (münchen.de) and its punycode twin are
+            # one host, and _hostname_of yields the punycode a browser
+            # sends in Host, so the fold is hostname == _host_key of the
+            # lowered entry -- forgiving case without forgiving a scheme
+            # or port the extraction would otherwise drop silently.
+            lowered_host = host.lower()
+            if not hostname or hostname != _host_key(lowered_host):
                 raise ConfigError(
                     f"allowed_hosts: {host!r} is not a hostname a "
                     "Host header could carry (pass the bare hostname, "
