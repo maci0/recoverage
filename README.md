@@ -233,7 +233,7 @@ the process listing). Validation, signals and service examples are under
 | `RECOVERAGE_OPS_ALLOWED_HOSTS` | unset | comma-separated exact additional HTTP `Host` authorities `recoverage ops serve` accepts; read by `ops.py`, not by `serve` |
 | `RECOVERAGE_OPS_HOST` | `127.0.0.1` | address `recoverage ops serve` binds to; loopback by default; read by `ops.py`, not by `serve` |
 | `RECOVERAGE_OPS_PORT` | unset (required by `ops serve`) | TCP port `recoverage ops serve` binds to; integer `0`-`65535` (`0` picks a free port); read by `ops.py`, not by `serve` |
-| `RECOVERAGE_OTLP_ENDPOINT` | unset (export off) | OTLP/HTTP collector base URL for `recoverage ops serve` trace export; `http(s)` URL without credentials; read by `ops.py`, not by `serve` (see `docs/REFERENCE.md`) |
+| `RECOVERAGE_OTLP_ENDPOINT` | unset (export off) | OTLP/HTTP collector base URL for `recoverage ops serve` trace export; `http(s)` URL without credentials (plain `http` to a host other than `localhost`/`127.0.0.1`/`::1` also needs `REBREW_OTLP_ALLOW_HTTP=1`); read by `ops.py`, not by `serve` (see `docs/REFERENCE.md`) |
 
 `.env.example` carries the same surface in a copy-pasteable form, commented
 out, each variable with its stock value and a note on what it accepts. It is

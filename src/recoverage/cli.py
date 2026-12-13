@@ -2881,8 +2881,8 @@ def serve(
         None,
         "--log-level",
         metavar="LEVEL",
-        help=f"Log threshold (default: {logging.getLevelName(config.DEFAULT_LOG_LEVEL)}; any name "
-        "or number logging knows, e.g. DEBUG, INFO, WARN, WARNING, ERROR, CRITICAL; "
+        help=f"Log threshold (default: {logging.getLevelName(config.DEFAULT_LOG_LEVEL)}; one of "
+        "NOTSET, DEBUG, INFO, WARN, WARNING, ERROR, FATAL, CRITICAL, or 0, 10, 20, 30, 40, 50; "
         "env: RECOVERAGE_LOG_LEVEL)",
     ),
     no_color: bool = _no_color_option(),

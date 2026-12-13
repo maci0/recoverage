@@ -347,9 +347,9 @@ which keeps the token out of the process listing).
 An empty value turns auth off; one carrying whitespace is refused.
 .TP
 .BI \-\-log\-level " LEVEL"
-Log threshold: any level name (case-insensitive) or number
-.B logging
-knows, such as DEBUG, INFO, WARN, WARNING, ERROR or CRITICAL (env:
+Log threshold: one of NOTSET, DEBUG, INFO, WARN, WARNING, ERROR, FATAL or
+CRITICAL (case-insensitive), or one of the numbers 0, 10, 20, 30, 40 or 50;
+any other number is refused at startup (env:
 .BR RECOVERAGE_LOG_LEVEL ).
 .SH "OTHER SUBCOMMAND OPTIONS"
 .TP
@@ -504,6 +504,8 @@ Default for
 the OTLP/HTTP collector base URL (http or https, no credentials) that receives one server span per request, named
 .I POST /<op>
 and continuing the caller's traceparent. Unset leaves export off; set-but-empty is a startup error.
+Plain http to a host other than localhost, 127.0.0.1 or ::1 also needs
+.BR REBREW_OTLP_ALLOW_HTTP=1 .
 .TP
 .B RECOVERAGE_OPS_ALLOWED_HOSTS
 Default for

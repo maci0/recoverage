@@ -53,7 +53,7 @@ this command with its default settings.
 | `--regen` | off | Refresh the live project view before starting |
 | `--cors` / `--no-cors` | off | Enable CORS processing (allowlisted origins only; the wildcard is never emitted) |
 | `--cors-origin` | none | Origin URL allowed to read the API cross-origin (repeatable; without it `--cors` allows no cross-origin reads) |
-| `--log-level` | `INFO` | Log threshold: any `logging` level name (case-insensitive) or number it knows, such as `DEBUG`, `INFO`, `WARN`, `WARNING`, `ERROR`, `CRITICAL` |
+| `--log-level` | `INFO` | Log threshold: one of `NOTSET`, `DEBUG`, `INFO`, `WARN`, `WARNING`, `ERROR`, `FATAL`, `CRITICAL` (case-insensitive), or one of the numbers `0`, `10`, `20`, `30`, `40`, `50`; any other number is refused at startup |
 
 #### Environment
 
