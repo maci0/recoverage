@@ -117,11 +117,18 @@ def _project_lock(root: Path) -> Generator[None]:
                     # Closing the descriptor below releases the flock in
                     # any case; a failed explicit unlock must not replace
                     # the pipeline's own outcome or go unrecorded.
+                    from recoverage import metrics as _metrics
+
                     _log.warning(
                         "regen lock unlock for %s failed (%s: %s); the close below releases it",
                         str(lock_path),
                         type(exc).__name__,
                         exc,
+                        extra=_metrics.log_fields(
+                            event="regen_lock_unlock_failed",
+                            path=str(lock_path),
+                            error=f"{type(exc).__name__}: {exc}",
+                        ),
                     )
         else:
             import msvcrt

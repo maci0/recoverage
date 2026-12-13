@@ -811,7 +811,17 @@ class Timer(threading.Thread):
         try:
             self._function(*self._args, **self._kwargs)
         except Exception:
+            # No ``metrics.log_fields`` here: this leaf sits below ``metrics``
+            # in the import graph (``metrics`` reads this clock for its
+            # windows), so the fields are spelled as the helper spells them --
+            # the same ``log_<key>`` attribute names the formatter renders --
+            # rather than importing upward and closing a cycle.  Renaming a
+            # field means renaming it in ``metrics.log_fields`` too.
             _LOG.exception(
                 "timer callback %s failed; the deferred work did not run",
                 getattr(self._function, "__name__", repr(self._function)),
+                extra={
+                    "log_event": "timer_callback_failed",
+                    "log_callback": getattr(self._function, "__name__", repr(self._function)),
+                },
             )

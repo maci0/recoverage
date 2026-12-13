@@ -1686,6 +1686,10 @@ def _live_input_stats(source: Path) -> tuple[tuple[str, int, int], ...]:
                 _log_safe(str(source)),
                 type(exc).__name__,
                 _log_safe(str(exc)),
+                extra=metrics.log_fields(
+                    event="live_input_stats_recheck_failed",
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
             )
             still_current = _live_stats_memo is None or _live_stats_memo[0] is view
         if still_current:
@@ -1724,6 +1728,11 @@ def _coverage_file_stats() -> tuple[tuple[str, int, int], ...]:
                 _log_safe(path.name),
                 type(exc).__name__,
                 _log_safe(str(exc)),
+                extra=metrics.log_fields(
+                    event="coverage_file_stat_failed",
+                    path=path.name,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
             )
             continue
         entries.append((path.name, st.st_mtime_ns, st.st_size))
@@ -3435,7 +3444,11 @@ def _cache_dll_unavailable(
     # only the thread that records a fresh verdict reaches this line (the
     # once-only semantics), while a log handler's I/O no longer stalls
     # every concurrent load_dll caller queued on DLL_LOCK.
-    _log.warning(warning, *(_log_safe(a) if isinstance(a, str) else a for a in args))
+    _log.warning(
+        warning,
+        *(_log_safe(a) if isinstance(a, str) else a for a in args),
+        extra=metrics.log_fields(event="dll_unavailable", target=target),
+    )
     return None
 
 

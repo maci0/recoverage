@@ -1681,6 +1681,9 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
     under the workspace (a retained snapshot's scratch copy) is written relative
     to it.
     """
+    from recoverage import clock as _clock
+
+    started = _clock.monotonic()
     try:
         answer = _answer(config, name, body)
         try:
@@ -1766,6 +1769,27 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
             extra=metrics.log_fields(event="ops_reply_too_large", op=name, reply_bytes=len(reply)),
         )
         return 500, error_body(ENGINE_ERROR, f"reply exceeds {MAX_REPLY_BYTES} bytes", 500)
+    # The success arm's one line: an operator answering "did this op run, how
+    # long did it take, how big was the reply" from stderr alone had no
+    # signal at all -- every refusal logged, every success was silent, so a
+    # healthy ``ops call`` run was indistinguishable from a hung one until
+    # stdout flushed.  ``ops serve`` gets the twin line from rebrew's
+    # ``OpsHandler.log_request``; this is its ``call`` counterpart, on the
+    # same attached handler the refusal lines use.
+    elapsed_ms = (_clock.monotonic() - started) * 1000.0
+    _log.info(
+        "%s ok (200) in %.1fms (%d bytes)",
+        name,
+        elapsed_ms,
+        len(reply),
+        extra=metrics.log_fields(
+            event="ops_ok",
+            op=name,
+            status=200,
+            duration_ms=round(elapsed_ms, 1),
+            reply_bytes=len(reply),
+        ),
+    )
     return 200, reply
 
 

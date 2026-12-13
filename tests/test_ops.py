@@ -314,6 +314,29 @@ class TestTargetResolution:
         assert body["status"] == 500
         assert "unreadable" in body["detail"]
 
+    def test_a_success_is_logged_with_duration(self, project: Path) -> None:
+        """A 200 ``ops call`` logs once on stderr: op, status, and how long it took.
+
+        Every refusal already logged; a success was silent, so an operator
+        could not tell a healthy ``ops call`` run from a hung one, nor time
+        it, from stderr alone (`ops serve` answers this from rebrew's access
+        line).  `ops call` attaches its own handler with propagate off, so
+        the line is pinned the way `test_call_dispatch_failure_is_a_stamped_stderr_line`
+        pins the refusal arm: rendered on stderr, structured fields present,
+        stdout carrying the reply alone.
+        """
+        result = runner.invoke(
+            app,
+            ["ops", "call", "recoverage.coverage_gate"],
+            input=json.dumps(_gate(project, min_coverage=0)),
+        )
+        assert result.exit_code == 0
+        assert '"passed": true' in result.stdout
+        assert "recoverage.coverage_gate ok (200)" in result.stderr
+        assert "event=" in result.stderr
+        assert "ops_ok" in result.stderr
+        assert "duration_ms" in result.stderr
+
     def test_a_server_refusal_is_logged(
         self, project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
