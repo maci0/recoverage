@@ -196,6 +196,111 @@ def test_remote_bind_needs_the_allow_remote_ack(tmp_path: Path, monkeypatch: Any
     assert result.exit_code == 2
     assert "RECOVERAGE_ALLOW_REMOTE" in result.output
     assert "serving recoverage ops" not in result.output
+    assert "Traceback" not in result.output
+
+
+def test_serve_refuses_a_malformed_allow_remote(tmp_path: Path, monkeypatch: Any) -> None:
+    """A garbage ``RECOVERAGE_ALLOW_REMOTE`` is a startup refusal, not a traceback.
+
+    The value was read only on the non-loopback arm, so a remote bind hit
+    an uncaught ``ConfigError`` traceback and a loopback bind silently
+    ignored the operator's value. Both arms now read it through the
+    dashboard gate and refuse with exit 2 before binding.
+    """
+    from typer.testing import CliRunner
+
+    workspace, store = tmp_path / "workspace", tmp_path / "store"
+    workspace.mkdir()
+    store.mkdir()
+    monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", secrets.token_hex(20))
+    monkeypatch.setenv("RECOVERAGE_ALLOW_REMOTE", "garbage")
+    for host in ("0.0.0.0", "127.0.0.1"):
+        result = CliRunner().invoke(
+            ops.app,
+            [
+                "serve",
+                "--port",
+                "0",
+                "--host",
+                host,
+                "--workspace",
+                str(workspace),
+                "--filestore",
+                str(store),
+            ],
+        )
+        assert result.exit_code == 2, (host, result.output)
+        assert "RECOVERAGE_ALLOW_REMOTE" in result.output
+        assert "Traceback" not in result.output
+        assert "serving recoverage ops" not in result.output
+
+
+def test_serve_refuses_a_set_but_empty_snapshots(tmp_path: Path, monkeypatch: Any) -> None:
+    """``ops serve`` validates ``RECOVERAGE_SNAPSHOTS`` like ``ops call`` does.
+
+    The serving path never read it (an op's explicit project wins), so
+    only ``ops call`` refused a set-but-empty value at startup; serve
+    started and left the malformed value to surface per request.
+    """
+    from typer.testing import CliRunner
+
+    workspace, store = tmp_path / "workspace", tmp_path / "store"
+    workspace.mkdir()
+    store.mkdir()
+    monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", secrets.token_hex(20))
+    monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", "")
+    result = CliRunner().invoke(
+        ops.app,
+        [
+            "serve",
+            "--port",
+            "0",
+            "--workspace",
+            str(workspace),
+            "--filestore",
+            str(store),
+        ],
+    )
+    assert result.exit_code == 2
+    assert "RECOVERAGE_SNAPSHOTS" in result.output
+    assert "Traceback" not in result.output
+    assert "serving recoverage ops" not in result.output
+
+
+def test_serve_refuses_set_but_empty_envvar_settings(tmp_path: Path, monkeypatch: Any) -> None:
+    """Typer drops a set-but-empty envvar; serve reads it directly instead.
+
+    ``RECOVERAGE_OPS_HOST=''`` bound loopback, ``RECOVERAGE_OPS_PORT=''``
+    and ``RECOVERAGE_OPS_CONCURRENCY=''`` read as unset (missing/default),
+    and ``RECOVERAGE_OPS_FILESTORE=''`` read as no store -- each the
+    silent-default spelling the dashboard readers refuse for their own
+    settings. Every arm is refused before binding, naming its variable.
+    """
+    from typer.testing import CliRunner
+
+    workspace, store = tmp_path / "workspace", tmp_path / "store"
+    workspace.mkdir()
+    store.mkdir()
+    monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", secrets.token_hex(20))
+    cases = (
+        ("RECOVERAGE_OPS_HOST", "set but empty"),
+        ("RECOVERAGE_OPS_PORT", "not an integer"),
+        ("RECOVERAGE_OPS_CONCURRENCY", "not an integer"),
+        ("RECOVERAGE_OPS_FILESTORE", "set but empty"),
+    )
+    for name, needle in cases:
+        monkeypatch.setenv(name, "")
+        args = ["serve", "--workspace", str(workspace), "--filestore", str(store)]
+        if name != "RECOVERAGE_OPS_PORT":
+            args += ["--port", "0"]
+        if name == "RECOVERAGE_OPS_FILESTORE":
+            args = ["serve", "--port", "0", "--workspace", str(workspace)]
+        result = CliRunner().invoke(ops.app, args)
+        assert result.exit_code == 2, (name, result.output)
+        assert needle in result.output, (name, result.output)
+        assert "Traceback" not in result.output
+        assert "serving recoverage ops" not in result.output
+        monkeypatch.delenv(name)
 
 
 @retained_unsupported_on_windows

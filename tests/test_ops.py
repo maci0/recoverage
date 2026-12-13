@@ -505,6 +505,22 @@ class TestProjectConfinement:
         reply = _reply(_gate(project, min_coverage=0), "--workspace", str(project.parent))
         assert reply["passed"] is True
 
+    def test_a_set_but_empty_workspace_variable_is_a_startup_refusal(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Typer drops a set-but-empty envvar, reading as no workspace.
+
+        ``RECOVERAGE_OPS_WORKSPACE=''`` therefore trusted any project
+        path a request named instead of refusing the malformed value;
+        ``ops call`` reads it directly now, like ``ops serve``.
+        """
+        monkeypatch.setenv("RECOVERAGE_OPS_WORKSPACE", "")
+        body = json.dumps(_gate(project, min_coverage=0))
+        result = runner.invoke(app, ["ops", "call", "recoverage.coverage_gate"], input=body)
+        assert result.exit_code == 2
+        assert "RECOVERAGE_OPS_WORKSPACE" in result.output
+        assert '"passed"' not in result.stdout
+
 
 class TestRequests:
     def test_call_dispatch_failure_is_a_stamped_stderr_line(

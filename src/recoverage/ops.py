@@ -310,9 +310,52 @@ class WorkerConfig:
     filestore: Path | None = None
 
 
-def _existing_dir(value: Path | None, flag: str) -> Path | None:
+def _flag_or_env(name: str, value: str | None) -> str | None:
+    """An envvar-backed flag's resolved value, or None for "not supplied".
+
+    Typer/click drops a set-but-empty ``RECOVERAGE_*`` variable for a
+    ``str`` option with no default, so ``port``/``concurrency`` above read
+    as unset (and were refused/refused-to-default) rather than as the
+    malformed empty the dashboard's readers refuse. Worse, for ``host``
+    and ``allowed_hosts``/``otlp_endpoint`` (options with a string
+    default) the empty value is dropped in favour of that default, so
+    ``RECOVERAGE_OPS_HOST=""`` silently bound loopback while the unit
+    file believed it had named an address. Read the environment directly
+    when the flag is absent, so the empty/padded spelling reaches the
+    same validation a flag value does. An explicit flag wins, as before.
+    """
+    if value is not None:
+        return value
+    return os.environ.get(name)
+
+
+def _existing_dir(value: Path | None, env_name: str, flag: str) -> Path | None:
     if value is None:
+        # Typer/click drops a set-but-empty envvar for a ``Path`` option,
+        # reading as unset: an empty workspace then reads as "no
+        # workspace" (serve refuses it as missing, call trusts any
+        # project path) and an empty filestore as no store, instead of
+        # the startup refusal the dashboard's path readers give a
+        # set-but-empty value. Read it directly so it is refused here,
+        # naming the variable.
+        raw = os.environ.get(env_name)
+        if raw is not None:
+            typer.secho(
+                f"Error: {env_name}: set but empty or whitespace-bearing "
+                "(unset it, or give it an absolute path to an existing directory)",
+                fg=typer.colors.RED,
+                err=True,
+            )
+            raise typer.Exit(EXIT_ERROR)
         return None
+    if str(value).strip() != str(value) or not str(value).strip():
+        typer.secho(
+            f"Error: {flag} (or {env_name}): set but empty or whitespace-bearing "
+            "(unset it, or give it an absolute path to an existing directory)",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(EXIT_ERROR)
     if not value.is_absolute() or not value.is_dir():
         typer.secho(
             f"Error: {flag} must be an absolute path to an existing directory: {value}",
@@ -1642,8 +1685,8 @@ def call_command(
         sys.stderr.write(f"error: {exc}\n")
         raise typer.Exit(EXIT_ERROR) from None
     config = WorkerConfig(
-        workspace=_existing_dir(workspace, "--workspace"),
-        filestore=_existing_dir(filestore, "--filestore"),
+        workspace=_existing_dir(workspace, "RECOVERAGE_OPS_WORKSPACE", "--workspace"),
+        filestore=_existing_dir(filestore, "RECOVERAGE_OPS_FILESTORE", "--filestore"),
     )
     body = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
     # The worker's own ERROR refusal (a 500 the reply envelope already
@@ -1755,8 +1798,8 @@ def serve_command(
     port: str | None = typer.Option(
         None, "--port", envvar=PORT_ENV, help="TCP port; 0 picks a free one"
     ),
-    host: str = typer.Option(
-        "127.0.0.1", "--host", envvar=HOST_ENV, help="Address to bind (loopback by default)"
+    host: str | None = typer.Option(
+        None, "--host", envvar=HOST_ENV, help="Address to bind (loopback by default)"
     ),
     workspace: Path | None = typer.Option(
         None, "--workspace", envvar="RECOVERAGE_OPS_WORKSPACE", help=_WORKSPACE_HELP + " (required)"
@@ -1810,10 +1853,16 @@ def serve_command(
     # just because it never went through the dashboard's env check.
     try:
         _config.check_unknown_vars()
+        # ``ops call`` checks the snapshot override too (see there): a
+        # set-but-empty/padded ``RECOVERAGE_SNAPSHOTS`` here was silently
+        # accepted at startup and only surfaced as a per-request failure
+        # (or not at all, since an op's explicit project wins).
+        _config.check_snapshot_override()
     except _config.ConfigError as exc:
         typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_ERROR) from None
 
+    port = _flag_or_env(PORT_ENV, port)
     if port is None:
         typer.secho(
             f"Error: serve needs --port (or {PORT_ENV})",
@@ -1831,6 +1880,7 @@ def serve_command(
         )
         raise typer.Exit(EXIT_ERROR) from None
 
+    concurrency = _flag_or_env("RECOVERAGE_OPS_CONCURRENCY", concurrency)
     if concurrency is None:
         resolved_concurrency = DEFAULT_CONCURRENCY
     else:
@@ -1864,6 +1914,13 @@ def serve_command(
     # The port range is config.MIN/MAX_PORT, not a restated 0-65535: a
     # second spelling of the range is a second answer to "what ports are
     # legal" that drifts from config.port()'s.
+    # ``host`` is None only when neither the flag nor the environment
+    # named an address, so the loopback default applies there and a
+    # set-but-empty environment value reaches validate_bind as the
+    # malformed empty it is (see ``_flag_or_env``).
+    host = _flag_or_env(HOST_ENV, host)
+    if host is None:
+        host = "127.0.0.1"
     try:
         host = validate_bind(host, "--host")
         if not _config.MIN_PORT <= resolved_port <= _config.MAX_PORT:
@@ -1900,8 +1957,8 @@ def serve_command(
         )
         raise typer.Exit(EXIT_ERROR)
     worker = WorkerConfig(
-        workspace=_existing_dir(workspace, "--workspace"),
-        filestore=_existing_dir(filestore, "--filestore"),
+        workspace=_existing_dir(workspace, "RECOVERAGE_OPS_WORKSPACE", "--workspace"),
+        filestore=_existing_dir(filestore, "RECOVERAGE_OPS_FILESTORE", "--filestore"),
     )
     # A non-loopback bind exposes the bearer-token ops API to the network over
     # plaintext HTTP (the token rides the wire). The dashboard's serve refuses
@@ -1912,7 +1969,16 @@ def serve_command(
     # (`::1`) is loopback and the unspecified addresses are not.
     from recoverage.server import LOOPBACK_HOSTS
 
-    if host not in LOOPBACK_HOSTS and not _config.allow_remote():
+    # Read the acknowledgment eagerly, not only on a non-loopback bind:
+    # a malformed ``RECOVERAGE_ALLOW_REMOTE`` was a raw traceback on the
+    # remote arm and silently ignored on the loopback arm, where the
+    # operator's deployment believed the value was applied.
+    try:
+        allow_remote = _config.allow_remote()
+    except _config.ConfigError as exc:
+        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(EXIT_ERROR) from None
+    if host not in LOOPBACK_HOSTS and not allow_remote:
         typer.secho(
             f"Error: --host {host} exposes the token-authenticated ops API to every "
             "reachable host on the network over plaintext HTTP. Pass "
