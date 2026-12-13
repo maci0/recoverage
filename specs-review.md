@@ -19,7 +19,12 @@ them, and a user story whose criteria the code no longer satisfies reads as a
 promise. This review owns what the documents claim about behaviour;
 `agentrules-review.md` owns what the rule files, README, and changelog tell an
 agent to type, so file paths, commands, flags, dependency floors, and the
-changelog's version alignment are that prompt's subject, not this one.
+changelog's version alignment are that prompt's subject, not this one. The
+bundled `threat-review` owns the threat model as a living security-owner
+document (attack surface, trust boundaries, missing mitigations); this prompt
+owns only whether `docs/THREAT_MODEL.md`'s stated mitigations and rankings
+still match the code, so a mitigation the code has dropped is fixed here and a
+new surface the model must inventory is handed to `threat-review`.
 
 First decide if this review applies. Look for at least two of: `docs/DESIGN.md`,
 `docs/THREAT_MODEL.md`, `docs/USER_STORIES.md`, `docs/DESIGN_PRINCIPLES.md`,
@@ -169,12 +174,16 @@ Instructions:
   Makefile targets are the wrapped, locked invocations, so prefer them when a
   spec names a bare one. A behaviour only asserted by a passing test is
   behaviour the spec may cite; a behaviour with neither is a finding.
-  There is no gauntlet binary or loader source in this repository to check a
-  prompt's dispatch against; if the runner is still absent on the next pass,
-  treat the prompt set as unverified rather than registered.
+  For a prompt's dispatch, do not edit `*-review.md` files here
+  (`prompt-review` owns them): if `gauntlet` is on `PATH`, `gauntlet --list`
+  settles whether a prompt is dispatchable and under which name and
+  `gauntlet --show-prompt <name>` prints the composed text; where it is
+  absent, say the prompt set is unverified rather than registered. Never
+  install it.
 - Do not edit `tools/oxlint/anti-slop/` (vendored upstream) or a generated
   asset. Do not delete any `*-review.md` file; editing an existing prompt for
-  the bounded corrections above is permitted in auto-fix.
+  the bounded corrections above is permitted in auto-fix, except this set's
+  own prompt files (`prompt-review` owns them).
 
 For each finding include:
 - File and line of the stale claim
