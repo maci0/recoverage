@@ -92,8 +92,23 @@ def _is_generated_sdist_member(rel: str) -> bool:
 #: accepts superscripts, which ``int()`` then refuses with a ValueError traceback
 #: instead of the refusal below.  Same rule as ``config._ASCII_INT`` and
 #: ``server.parse_ascii_int``; spelled out here because this script is stdlib
-#: only and imports neither.
-_ASCII_EPOCH = re.compile(r"\A[0-9]+\Z")
+#: only and imports neither.  A leading ``-`` is admitted (and a ``+`` refused,
+#: as before) so a pre-1970 commit stamp corroborates the range check in
+#: ``main`` instead of dying on the spelling test: ``bundled_js_inventory``'s
+#: parser admits the sign and the full ``datetime`` range, and the two tools
+#: must not disagree on whether the same ``SOURCE_DATE_EPOCH`` is a timestamp.
+#: tarfile writes a negative member mtime fine (the pre-epoch arm of the
+#: zero-padded-stamp test proves it), so the range, not the sign, is the
+#: refusal here.
+_ASCII_EPOCH = re.compile(r"\A-?[0-9]+\Z")
+
+#: The seconds either side of the epoch range ``datetime`` spans.  A stamp
+#: outside it is the same refusal as one that is not a number: a value past
+#: the top decays to the double that holds it once tarfile writes it back as
+#: a float, and one below the floor names no calendar instant at all.  Same
+#: bounds ``bundled_js_inventory`` refuses by.
+_MIN_EPOCH = -62_135_596_800  # 0001-01-01T00:00:00Z
+_MAX_EPOCH = 253_402_300_799  # 9999-12-31T23:59:59Z
 
 
 def normalized(member: tarfile.TarInfo, epoch: int) -> tarfile.TarInfo:
@@ -226,13 +241,19 @@ def main(argv: list[str]) -> int:
     except ValueError:  # more digits than CPython's int() accepts
         _refuse(raw)
         return 2
-    if epoch > 253_402_300_799:  # 9999-12-31T23:59:59Z, datetime's maximum
+    if not _MIN_EPOCH <= epoch <= _MAX_EPOCH:
         # tarfile writes an mtime past that span back as a float, so the
         # pinned seconds decay to the double that holds them and two
         # builds of one commit stop hashing alike -- the reproducibility
         # this script exists to provide.  Refuse it like the non-numeric
         # spellings rather than ship an archive whose stamp is a rounding.
-        print(f"SOURCE_DATE_EPOCH={raw!r} is past the representable date range.", file=sys.stderr)
+        # The floor is the same refusal a pre-1970 value used to meet at the
+        # spelling test: one below the floor names no instant ``datetime``
+        # spans, and admitting it here would stamp members with a second no
+        # reader can name back.
+        print(
+            f"SOURCE_DATE_EPOCH={raw!r} is outside the representable date range.", file=sys.stderr
+        )
         return 2
 
     roots = [Path(arg) for arg in argv[1:]] or [Path("dist")]

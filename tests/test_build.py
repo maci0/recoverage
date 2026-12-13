@@ -2424,7 +2424,6 @@ class TestReproducibleBuild:
             "abc",
             "17.5",
             "1_700_000_000",  # int() reads this as 1700000000
-            "-1",
             " 1700000000",  # str.strip is not applied here
             # Arabic-Indic digits, which int() reads as 1700000000 too. Spelled
             # as escapes so the lint rule that flags confusable characters does
@@ -2451,6 +2450,41 @@ class TestReproducibleBuild:
                 mp.setenv("SOURCE_DATE_EPOCH", raw)
                 assert normalize.main(["normalize_sdist.py", td]) == 2
             assert archive.read_bytes() == before, "a refused run still rewrote the archive"
+
+    @pytest.mark.parametrize(
+        ("raw", "accepted"),
+        [
+            ("-1", True),  # 1969-12-31T23:59:59Z: inside datetime's range
+            ("-62135596800", True),  # 0001-01-01T00:00:00Z, the floor
+            ("-62135596801", False),  # one second below the floor
+            ("253402300800", False),  # one second past 9999-12-31T23:59:59Z
+        ],
+    )
+    def test_a_signed_stamp_is_judged_by_range_not_spelling(self, raw: str, accepted: bool) -> None:
+        """A pre-1970 stamp is a timestamp; only the range refuses it.
+
+        The spelling test used to refuse every ``-`` outright, so ``-1``
+        died as "not a Unix timestamp" while ``bundled_js_inventory``'s
+        parser (sign admitted, full ``datetime`` range) rendered it, and
+        the two tools disagreed on whether one ``SOURCE_DATE_EPOCH`` was a
+        stamp.  The range both tools share is now the refusal here too:
+        tarfile writes a negative member mtime fine (the zero-padded arm
+        beside this one proves it renders), so a second inside the range
+        normalizes and one outside refuses without rewriting.
+        """
+        normalize = _normalizer()
+        with _scratch_dir() as td:
+            archive = Path(td) / "run.tar.gz"
+            _build_sdist(archive, 1_600_000_000, 1000)
+            before = archive.read_bytes()
+            with pytest.MonkeyPatch.context() as mp:
+                mp.setenv("SOURCE_DATE_EPOCH", raw)
+                assert (normalize.main(["normalize_sdist.py", td]) == 0) is accepted
+            if not accepted:
+                assert archive.read_bytes() == before, "a refused run still rewrote the archive"
+            else:
+                with tarfile.open(archive, "r:gz") as tar:
+                    assert all(m.mtime == int(raw) for m in tar), "the archive was not stamped"
 
     @pytest.mark.parametrize(
         ("raw", "expected"),

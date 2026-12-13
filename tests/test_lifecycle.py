@@ -457,6 +457,19 @@ class TestWaitEventFiniteBounds:
         preset.set()
         assert clock.wait_event(preset, big, quantum=quantum) is True  # type: ignore[arg-type]
 
+    def test_the_reachable_span_is_a_calendar_year_in_every_year(self) -> None:
+        """`_MAX_SPAN_SECONDS` is one Julian year, not 365 days.
+
+        365 days is one day short of a calendar year in three years out
+        of four (a leap year has 366), so a span of exactly one year --
+        the wait this cap exists to bound -- read expired in an ordinary
+        year and as a real wait in a leap year, with nothing in the
+        caller naming the difference.  The cap is 365.25 mean solar days
+        (31_557_600 s), past every calendar year it guards.
+        """
+        assert clock._MAX_SPAN_SECONDS == 365.25 * 86_400.0
+        assert clock._MAX_SPAN_SECONDS >= 366 * 86_400.0 - 86_400.0
+
     def test_a_fraction_deadline_expires_instead_of_parking_past_it(self) -> None:
         """A Fraction/Decimal deadline takes the float slice like a float does.
 

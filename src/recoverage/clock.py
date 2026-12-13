@@ -96,11 +96,16 @@ _MAX_PARK_SECONDS = 86_400.0
 #: float resolution long before that, so the wait never ends and the
 #: callback never fires -- a parked thread nobody can join, where the
 #: ``inf`` spelling of the same span collapses to an immediate fire.  One
-#: year is already far past every wait this package schedules (the longest
-#: is a multi-minute regen follower); a span past a year of slices is no
-#: wait any caller here can observe ending, so it reads expired on every
-#: arm -- the same collapse a saturated ``inf`` deadline already gets.
-_MAX_SPAN_SECONDS = 365 * 86_400.0
+#: Julian year (365.25 mean solar days = 31_557_600 s) is already far past
+#: every wait this package schedules (the longest is a multi-minute regen
+#: follower); a span past a year of slices is no wait any caller here can
+#: observe ending, so it reads expired on every arm -- the same collapse a
+#: saturated ``inf`` deadline already gets.  The quarter day is not
+#: pedantry: ``365 * 86_400`` is one day short of a calendar year in three
+#: years out of four (a leap year has 366 days), so a span of exactly one
+#: year read as expired in an ordinary year and as a real wait in a leap
+#: year, with nothing in the caller naming the difference.
+_MAX_SPAN_SECONDS = 31_557_600.0  # one Julian year, 365.25 * 86_400
 
 
 def replace_with_retry(source: Path, target: Path) -> None:

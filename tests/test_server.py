@@ -7571,6 +7571,43 @@ class TestSpaRefusesAWallTimeTheReadersZoneCannotPlace:
                 rendered = self._render(stamp, zone)
                 assert rendered != stamp, f"{zone}: a real offset stamp was refused ({rendered!r})"
 
+    #: A bare day carrying an offset. `Date` refuses this spelling outright
+    #: (Invalid Date in every engine checked: bun/JavaScriptCore and Node/V8),
+    #: so it used to echo raw while the same instant spelled
+    #: `2026-01-15T00:00:00+05:00` rendered -- a valid instant refused for its
+    #: spelling alone. The rewrite inserts the midnight the day names.
+    DAY_ONLY_WITH_OFFSET: ClassVar[tuple[str, ...]] = (
+        "2026-01-15+05:00",
+        "2026-01-15+0500",
+        "2026-01-15-05:00",
+        "2024-02-29Z",  # a real leap day, at UTC midnight
+    )
+
+    def test_a_day_only_stamp_with_an_offset_is_rendered(self) -> None:
+        for zone in ("Europe/Warsaw", "America/New_York", "UTC"):
+            for stamp in self.DAY_ONLY_WITH_OFFSET:
+                rendered = self._render(stamp, zone)
+                assert rendered != stamp, (
+                    f"{zone}: day-only offset stamp {stamp} echoed raw instead of rendering"
+                )
+
+    def test_an_impossible_day_only_offset_stamp_is_still_refused(self) -> None:
+        """The rewrite must not launder the impossible day it repairs.
+
+        `2026-02-30+05:00` rewritten to `2026-02-30T00:00:00+05:00` is the
+        offset-arm impossible stamp ``calendarFieldsExist`` already refuses,
+        so the day-only spelling refuses with it rather than rendering as
+        March 2nd. A seconds-bearing offset (`+05:00:30`) parses in no
+        engine either way and stays raw, which is the honest answer for a
+        spelling nobody reads.
+        """
+        for zone in ("Europe/Warsaw", "America/New_York", "UTC"):
+            for stamp in ("2026-02-30+05:00", "2026-02-29+05:00", "2026-01-15+05:00:30"):
+                rendered = self._render(stamp, zone)
+                assert rendered == stamp, (
+                    f"{zone}: impossible day-only offset stamp {stamp} rendered as {rendered!r}"
+                )
+
 
 class TestSpaCountsAgreeWithTheReadersLocale:
     """A count the reader's locale does not write is a wrong count.

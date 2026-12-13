@@ -642,6 +642,17 @@ export function secondsLabel(amount: number): string {
  * the raw string. */
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/u;
 
+/** A bare calendar day carrying an offset, `YYYY-MM-DD` plus `Z` or a numeric
+ * UTC offset (`+HH:MM`, `+HHMM`, with optional offset seconds). `Date`
+ * refuses this shape outright ("Invalid Date" in every engine checked), so
+ * `dateTime` would echo a valid instant raw, where the same instant spelled
+ * with a `T00:00:00` renders. The rewrite inserts that midnight between the
+ * day and the offset, the instant the day-plus-offset names. A SPURIOUS
+ * seconds-bearing offset (`+05:00:30`) does not parse either way and stays
+ * raw, which is honest: no engine reads it. */
+const DATE_ONLY_WITH_OFFSET =
+  /^(?<day>\d{4}-\d{2}-\d{2})(?<offset>Z|[+-]\d{2}:?\d{2}(?::?\d{2})?)$/u;
+
 /** A stamp carrying NO UTC offset: `YYYY-MM-DD`, with an optional `T`/` `
  * separated `HH:MM`, optional seconds and optional fractional seconds — the
  * whole set of shapes `Date` reads as a wall clock reading in the READER's
@@ -743,7 +754,15 @@ const LOCALE_DATE_TIME = new Intl.DateTimeFormat(undefined, {
 });
 
 export function dateTime(stamp: string): string {
-  const anchored = DATE_ONLY.test(stamp) ? `${stamp}T00:00:00` : stamp;
+  const dayWithOffset = DATE_ONLY_WITH_OFFSET.exec(stamp);
+  let anchored = stamp;
+  if (DATE_ONLY.test(stamp)) {
+    anchored = `${stamp}T00:00:00`;
+  } else if (dayWithOffset !== null) {
+    // SAFETY: both groups are declared non-optional in DATE_ONLY_WITH_OFFSET,
+    // so a match always carries them (the NAIVE_STAMP invariant below).
+    anchored = `${dayWithOffset.groups?.["day"] as string}T00:00:00${dayWithOffset.groups?.["offset"] as string}`;
+  }
   const parsed = new Date(anchored);
   if (Number.isNaN(parsed.getTime())) {
     return stamp;
