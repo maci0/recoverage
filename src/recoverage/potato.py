@@ -37,6 +37,7 @@ from recoverage.server import (
     _attach_row_documentation,
     _compressed,
     _format_hex_dump,
+    _log_db_unavailable,
     _newest_mtime_ns,
     app,
     binary_stamp,
@@ -86,7 +87,6 @@ from recoverage.server import (
 lazy import recoverage.metrics as _metrics
 lazy import recoverage.reporting as _reporting
 lazy from recoverage import __version__
-lazy from recoverage._paths import coverage_source
 lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.config import parse_ascii_int, strip_sign
 lazy from recoverage.disasm import disassembly_available, get_disassembly
@@ -1993,19 +1993,7 @@ def render_potato(
         # document and a broken project file all land here, and the operator
         # cannot tell them apart from the path alone.  Mirrors
         # server.db_unavailable_err, which logs the same pair for the API.
-        _log.warning(
-            "Potato mode: coverage unavailable at %s: %s: %s",
-            # Both values are as untrusted as a request path: the directory
-            # comes from RECOVERAGE_SNAPSHOTS or the working directory, and the cause
-            # quotes a document the reader rejected.  This line mirrors
-            # server.db_unavailable_err, which escapes both for the same
-            # reason: a name carrying a newline would split the one entry an
-            # operator reads to find the broken document.
-            _metrics.log_safe(str(coverage_source())),
-            type(exc).__name__,
-            _metrics.log_safe(str(exc)),
-            extra=request_log_fields(503, route="/potato"),
-        )
+        _log_db_unavailable(exc, method=request.method, path=request.path, route="/potato")
         # Signal failure, not a 200 page: monitoring and scripts must see the
         # outage (same contract as the API's 503 db_unavailable).
         raise _db_unavailable_page(unreadable_documents()) from None
@@ -2108,20 +2096,13 @@ def handle_potato() -> bytes | Any:
             Vary="Accept-Encoding",
         )
 
-    except CoverageTomlError:
-        # A directory whose documents cannot be read is the same
-        # db_unavailable condition render_potato's load guard reports as
-        # 503 — not an application bug.  One contract (and one page) for
-        # both surfaces.  The line names the request and carries the request
-        # fields, exactly as server.db_unavailable_err does for the API:
-        # a Potato failure reaching only the log with no path is a line an
-        # operator cannot pivot from a /potato 503 on.
-        _log.exception(
-            "Potato mode coverage read failed serving %s %s",
-            _metrics.log_safe(request.method),
-            _metrics.log_safe(request.path),
-            extra=request_log_fields(503),
-        )
+    except CoverageTomlError as exc:
+        # Transition-logged like every other 503 (server._log_db_unavailable):
+        # a broken document fails every /potato render with the same cause, so
+        # a per-request WARNING (or a per-request traceback) floods the log for
+        # the whole outage.  First failure at WARNING with the cause, repeats
+        # at DEBUG, one INFO recovery line when coverage reads again.
+        _log_db_unavailable(exc, method=request.method, path=request.path, route="/potato")
         return _db_unavailable_page(unreadable_documents())
     # json.JSONDecodeError needs no entry: it subclasses ValueError.
     except OSError, ValueError, KeyError, TypeError:

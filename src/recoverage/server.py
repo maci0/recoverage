@@ -2075,6 +2075,7 @@ def coverage_for(target: str) -> CoverageSnapshot:
     snapshots, _unreadable, _versions = _documents_guard(lambda: snapshot_set(coverage_source()))
     snapshot = snapshots.get(target)
     if snapshot is not None:
+        _note_db_readable()
         return snapshot
     # Only the miss path pays for the failure list: it is read off the same
     # state the snapshots came from, so building it on every hit (the
@@ -2089,6 +2090,7 @@ def coverage_for(target: str) -> CoverageSnapshot:
         None,
     )
     if snapshot is not None:
+        _note_db_readable()
         return snapshot
     failed = next(
         (row for row in failures if target_key(row["target"]) == wanted),
@@ -5845,7 +5847,7 @@ def _finish_request() -> None:
     _REQUEST_TLS.counted = (route, status)
     duration_ok = metrics.finite_duration(duration_ms) is not None
     if status >= 500:
-        level, template = logging.WARNING, "%s %s -> %d in %s"
+        level, template = logging.ERROR, "%s %s -> %d in %s"
     elif timed and duration_ok and duration_ms >= metrics.SLOW_REQUEST_MS:
         level, template = logging.WARNING, "Slow request: %s %s -> %d in %s"
     # `_log_safe` is two `str.translate` calls over the control-character
@@ -6276,6 +6278,63 @@ def _reject_broken_project_config() -> None:
 app.add_hook("before_request", _reject_broken_project_config)
 
 
+_db_unavailable_lock = threading.Lock()
+_db_unavailable_open = False
+
+
+def _log_db_unavailable(
+    exc: Exception, *, method: str, path: str, route: str | None = None
+) -> None:
+    """Log a coverage-unreadable 503 on transition only, never per request.
+
+    A broken document makes every snapshot read fail with the same cause, so
+    logging at WARNING on every request floods the log for as long as it
+    stays broken -- the same per-probe flood ``api._log_health_status``
+    exists to stop for /api/health, and the same degraded-not-failed shape
+    as ``api._log_targets_fallback``.  The first failure of an outage logs at
+    WARNING; repeats are DEBUG (still correlatable by request id); the first
+    success after the outage logs one INFO recovery line.  ``_note_db_readable``
+    clears the outage from the success paths.
+    """
+    global _db_unavailable_open
+    with _db_unavailable_lock:
+        was_open = _db_unavailable_open
+        if not was_open:
+            _db_unavailable_open = True
+    extra = request_log_fields(503, route=route) if route is not None else request_log_fields(503)
+    if was_open:
+        _log.debug(
+            "Coverage unavailable serving %s %s (outage already logged): %s: %s",
+            _log_safe(method),
+            _log_safe(path),
+            type(exc).__name__,
+            _log_safe(str(exc)),
+            extra=extra,
+        )
+    else:
+        _log.warning(
+            "Coverage unavailable serving %s %s: %s: %s",
+            _log_safe(method),
+            _log_safe(path),
+            type(exc).__name__,
+            _log_safe(str(exc)),
+            extra=extra,
+        )
+
+
+def _note_db_readable() -> None:
+    """Close a logged coverage outage; one INFO line on the transition out."""
+    global _db_unavailable_open
+    with _db_unavailable_lock:
+        was_open = _db_unavailable_open
+        _db_unavailable_open = False
+    if was_open:
+        _log.info(
+            "Coverage readable again",
+            extra={LOG_FIELDS_ATTR: {"event": "db_unavailable_recovered", "status": 503}},
+        )
+
+
 def db_unavailable_err(exc: Exception) -> HTTPResponse:
     """JSON 503 for unreadable coverage, logged so the failure is visible.
 
@@ -6288,18 +6347,7 @@ def db_unavailable_err(exc: Exception) -> HTTPResponse:
     unauthenticated unless the operator passed --token, and --allow-remote puts
     it on a network.  Potato Mode's 503 page carries the same hint.
     """
-    _log.warning(
-        "Coverage unavailable serving %s %s: %s: %s",
-        _log_safe(request.method),
-        _log_safe(request.path),
-        type(exc).__name__,
-        # The cause comes from a document on disk, which is as untrusted as a
-        # request path: a malformed file whose error text carries a newline
-        # would otherwise split this one line into two, and the split is
-        # exactly what an operator is reading to find the broken document.
-        _log_safe(str(exc)),
-        extra=request_log_fields(503),
-    )
+    _log_db_unavailable(exc, method=request.method, path=request.path)
     return json_err(
         503,
         {

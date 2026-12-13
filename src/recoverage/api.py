@@ -840,7 +840,9 @@ def _function_total(
             if cached is not None:
                 _metrics.touch(_LIST_TOTAL_CACHE, key)
         if cached is not None:
+            _metrics.CACHES.hit(_metrics.FUNCTION_LIST_CACHE)
             return cached
+        _metrics.CACHES.miss(_metrics.FUNCTION_LIST_CACHE)
     total = len(rows)
     # The watermark re-check every other coverage-derived memo publishes
     # through: a rebuild that committed after the caller took its token moved
@@ -3475,6 +3477,10 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
                 cached = _FUNCTION_CACHE.get(key)
                 if cached is not None:
                     _metrics.touch(_FUNCTION_CACHE, key)
+            if cached is not None:
+                _metrics.CACHES.hit(_metrics.FUNCTION_CACHE)
+            else:
+                _metrics.CACHES.miss(_metrics.FUNCTION_CACHE)
             if cached is None:
                 fn_json = _server.function_json(found_fn)
                 # Attach the last `rebrew verify -o` record for this function.
@@ -3505,6 +3511,10 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
                 cached = _FUNCTION_CACHE.get(key)
                 if cached is not None:
                     _metrics.touch(_FUNCTION_CACHE, key)
+            if cached is not None:
+                _metrics.CACHES.hit(_metrics.FUNCTION_CACHE)
+            else:
+                _metrics.CACHES.miss(_metrics.FUNCTION_CACHE)
             if cached is None:
                 cached = _store_function_body(key, _json_bytes(_server.global_json(found_gl)))
             return _json_ok(cached, **headers)

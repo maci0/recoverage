@@ -4907,6 +4907,7 @@ class TestErrorResponseShape:
             raise CoverageTomlError("coverage-GAME.toml: malformed TOML (torn file)")
 
         monkeypatch.setattr(server_mod, "load_all", _boom)
+        server_mod._db_unavailable_open = False
         api._clear_stats_cache()
         with caplog.at_level(_logging.WARNING, logger="recoverage"):
             status, headers, body = wsgi_get(f"/api/targets/{target}/stats")

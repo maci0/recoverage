@@ -37,6 +37,8 @@ __all__ = [
     "DISASSEMBLY_CACHE",
     "DOCUMENT_CACHE",
     "ERROR_WINDOW_SECONDS",
+    "FUNCTION_CACHE",
+    "FUNCTION_LIST_CACHE",
     "LATENCY_WINDOW",
     "LOG_FIELDS_ATTR",
     "MS_DIGITS",
@@ -970,6 +972,12 @@ DOCUMENT_CACHE: Final = "document"
 #: The per-slice disassembly memo (`disasm._disassemble_loaded`): a hit is a
 #: slice the memo already held, a miss a fresh capstone decode.
 DISASSEMBLY_CACHE: Final = "disassembly"
+#: The function-detail body memo (`api._FUNCTION_CACHE`): a hit is a cell
+#: click served without rebuilding the row, a miss a fresh encode.
+FUNCTION_CACHE: Final = "function"
+#: The paginated-list total memo (`api._LIST_TOTAL_CACHE`): a hit is a count
+#: read from the memo, a miss a fresh walk of the filtered rows.
+FUNCTION_LIST_CACHE: Final = "function_list"
 #: Potato Mode's per-snapshot memos (`potato._GRID_CACHE`,
 #: `potato._SECTION_DATA_CACHE`, `potato._POTATO_STATS_CACHE`,
 #: `potato._PARENT_INDEX`, `potato._COVERAGE_MAP_CACHE`): a hit is a render a
@@ -984,6 +992,8 @@ CACHE_NAMES: Final = frozenset(
         REVALIDATION_CACHE,
         DOCUMENT_CACHE,
         DISASSEMBLY_CACHE,
+        FUNCTION_CACHE,
+        FUNCTION_LIST_CACHE,
         POTATO_CACHE,
     }
 )

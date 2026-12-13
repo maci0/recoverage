@@ -16,7 +16,7 @@ from collections.abc import Callable, Generator, Iterator
 from contextlib import AbstractContextManager as ContextManager
 from pathlib import Path
 from types import ModuleType
-from typing import Any, ClassVar, cast
+from typing import Any, ClassVar, cast, override
 from unittest.mock import patch
 
 import pytest
@@ -210,10 +210,9 @@ class TestRequestId:
         lines = [
             r
             for r in caplog.records
-            if r.levelno == logging.WARNING
-            and " /api/targets/FAKEDLL/stats -> 503" in r.getMessage()
+            if r.levelno == logging.ERROR and " /api/targets/FAKEDLL/stats -> 503" in r.getMessage()
         ]
-        assert lines, "the 5xx left no WARNING line at the default level"
+        assert lines, "the 5xx left no ERROR line at the default level"
         assert cast("str", getattr(lines[0], "request_id", ""))
 
     def test_every_module_logs_on_the_package_logger(self) -> None:
@@ -426,6 +425,74 @@ class TestCacheCounters:
         wsgi_get("/api/targets/FAKEDLL/stats")
         row = _health()["caches"][metrics.STATS_CACHE]
         assert row == {"hits": 1, "misses": 1}, row
+
+    def test_the_function_detail_memo_is_counted_both_ways(self) -> None:
+        """The caches block names the function-detail memo too.
+
+        A cell click that got slower is either a fresh encode or a memo that
+        stopped being consulted; until the memo was counted both read as one
+        slow route in the RED figures and nothing separated them.
+        """
+        metrics.CACHES.reset()
+        # First read may be a hit from an earlier test's warm memo; clear the
+        # memo itself so the miss is deterministic, then assert both arms.
+        _api._FUNCTION_CACHE.clear()
+        metrics.CACHES.reset()
+        status, _headers, _body = wsgi_get("/api/targets/FAKEDLL/functions/0x10001000")
+        assert status.startswith("200"), status
+        wsgi_get("/api/targets/FAKEDLL/functions/0x10001000")
+        row = _health()["caches"][metrics.FUNCTION_CACHE]
+        assert row == {"hits": 1, "misses": 1}, row
+
+    def test_the_function_list_total_memo_is_counted_both_ways(self) -> None:
+        metrics.CACHES.reset()
+        _api._LIST_TOTAL_CACHE.clear()
+        metrics.CACHES.reset()
+        wsgi_get("/api/targets/FAKEDLL/functions")
+        wsgi_get("/api/targets/FAKEDLL/functions")
+        row = _health()["caches"][metrics.FUNCTION_LIST_CACHE]
+        assert row == {"hits": 1, "misses": 1}, row
+
+    def test_a_repeated_coverage_outage_logs_once_at_warning(self) -> None:
+        """A broken document logs once per outage, not once per request.
+
+        The 503 tail used to WARNING on every request, so one unreadable
+        document flooded the log for as long as it stayed broken -- the same
+        per-probe flood the health transition logger exists to stop.  The
+        first failure logs, repeats are DEBUG, recovery logs once at INFO.
+        """
+        import logging as _logging
+
+        server._db_unavailable_open = False  # type: ignore[attr-defined]
+        records: list[_logging.LogRecord] = []
+
+        class _Sink(_logging.Handler):
+            @override
+            def emit(self, record: _logging.LogRecord) -> None:
+                records.append(record)
+
+        sink = _Sink(level=_logging.DEBUG)
+        logger = _logging.getLogger("recoverage")
+        logger.addHandler(sink)
+        old_level = logger.level
+        logger.setLevel(_logging.DEBUG)
+        try:
+            exc = server.CoverageDocumentError("broken fixture document")
+            server._log_db_unavailable(exc, method="GET", path="/api/targets/X/data")  # type: ignore[attr-defined]
+            server._log_db_unavailable(exc, method="GET", path="/api/targets/X/data")  # type: ignore[attr-defined]
+            server._note_db_readable()  # type: ignore[attr-defined]
+            server._note_db_readable()  # type: ignore[attr-defined]
+        finally:
+            logger.removeHandler(sink)
+            logger.setLevel(old_level)
+            server._db_unavailable_open = False  # type: ignore[attr-defined]
+        warnings = [r for r in records if r.levelno == _logging.WARNING]
+        debugs = [r for r in records if r.levelno == _logging.DEBUG]
+        infos = [r for r in records if r.levelno == _logging.INFO]
+        assert len(warnings) == 1, [r.getMessage() for r in records]
+        assert len(debugs) == 1, [r.getMessage() for r in records]
+        assert len(infos) == 1, [r.getMessage() for r in records]
+        assert "already logged" in debugs[0].getMessage()
 
     def test_an_unregistered_cache_name_is_never_admitted(self) -> None:
         """`_by_cache` is keyed by a closed vocabulary, not by caller data.

@@ -5371,6 +5371,11 @@ class TestDbUnavailableContract:
             pytest.skip("the filesystem refuses a line break in a name")
         directory = self._point_at_empty_dir(tmp_path, monkeypatch, "d\nb")
         directory.mkdir()
+        # The 503 tail logs on transition only; start this test with the
+        # outage closed so its first failure is the one that logs.
+        from recoverage import server as _server
+
+        _server._db_unavailable_open = False
         # A document whose target id (and so whose parse error) carries a break.
         (directory / "coverage-BR\nOKEN.toml").write_text("[sections.text\n", encoding="utf-8")
 
@@ -5380,7 +5385,7 @@ class TestDbUnavailableContract:
         ):
             render_potato_url("/potato")
         assert excinfo.value.status_code == 503
-        lines = [r for r in caplog.records if "coverage unavailable" in r.message]
+        lines = [r for r in caplog.records if "Coverage unavailable serving" in r.message]
         assert lines, [r.message for r in caplog.records]
         for record in lines:
             assert "\ndb" not in record.message
@@ -5407,10 +5412,13 @@ class TestDbUnavailableContract:
             raise CoverageTomlError("synthetic unreadable document")
 
         monkeypatch.setattr(potato_mod, "render_potato", unreadable)
-        with caplog.at_level("ERROR", logger="recoverage"):
+        from recoverage import server as _server
+
+        _server._db_unavailable_open = False
+        with caplog.at_level("DEBUG", logger="recoverage"):
             status, _, _ = wsgi_get("/potato?target=FAKEDLL")
         assert status.startswith("503")
-        line = next(r for r in caplog.records if "coverage read failed" in r.message)
+        line = next(r for r in caplog.records if "Coverage unavailable serving" in r.message)
         assert "/potato" in line.message
         assert line.log_fields["method"] == "GET"
         assert line.log_fields["path"] == "/potato"
