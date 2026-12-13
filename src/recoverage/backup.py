@@ -1105,12 +1105,46 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
         _fsync_dir(path.parent)
         return
     except BaseException:
+        # Cleanup must not mask the failure that brought us here, but a
+        # failed unlink is not silent either: a partial destination left
+        # under its final name is read by every later run as "already
+        # exists" (the hazard dst_partial exists to prevent), and a
+        # stranded temp accumulates in the backup directory.  Log both
+        # before re-raising, mirroring the success-path temp unlink below.
         if dst_partial:
-            with contextlib.suppress(OSError):
+            try:
                 path.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                _log.warning(
+                    "backup: cannot remove partial archive %r after a failed "
+                    "write: %r; it remains under its final name and every "
+                    "later run will refuse it as already existing",
+                    str(path),
+                    str(exc),
+                    extra=metrics.log_fields(
+                        event="backup_cleanup_failed",
+                        path=str(path),
+                        error=f"{type(exc).__name__}: {exc}",
+                    ),
+                )
         if tmp is not None:
-            with contextlib.suppress(OSError):
+            try:
                 tmp.unlink()
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                _log.warning(
+                    "backup: cannot remove temp file %r after a failed write: %r",
+                    str(tmp),
+                    str(exc),
+                    extra=metrics.log_fields(
+                        event="backup_cleanup_failed",
+                        path=str(tmp),
+                        error=f"{type(exc).__name__}: {exc}",
+                    ),
+                )
         raise
     if tmp is None:
         return

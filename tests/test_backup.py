@@ -448,6 +448,27 @@ class TestWriteBackup:
         assert not destination.exists()
         assert not list(tmp_path.glob("*.tmp"))
 
+    def test_failed_write_cleanup_unlink_failure_is_logged_not_silent(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A refused temp unlink on the error path warns; the cause still raises."""
+
+        def disk_full(fd: int) -> None:
+            raise OSError("disk full")
+
+        def refusing_unlink(self: Path, missing_ok: bool = False) -> None:
+            raise OSError("simulated cleanup refusal")
+
+        monkeypatch.setattr(backup.os, "fsync", disk_full)
+        monkeypatch.setattr(Path, "unlink", refusing_unlink)
+        with (
+            caplog.at_level(logging.WARNING, logger="recoverage"),
+            pytest.raises(OSError, match="disk full"),
+        ):
+            backup._atomic_write(tmp_path / "snap.tar", b"complete archive bytes")
+        assert "cannot remove temp file" in caplog.text
+        assert "simulated cleanup refusal" in caplog.text
+
     def test_a_retry_of_identical_bytes_returns_the_existing_archive(
         self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
