@@ -1154,41 +1154,10 @@ def _chunks_match(fh: Any, blob: bytes) -> bool:
     return offset == len(blob)
 
 
-def _same_bytes(path: Path, blob: bytes) -> bool:
-    """Whether *path* already holds exactly *blob*, compared chunk-wise.
-
-    A convergent repeat at an explicit path only asks whether the
-    existing archive is the one this attempt would have written, so
-    loading the whole existing archive beside ``blob`` (itself the
-    whole archive) doubled the peak for a yes/no answer.  Chunked
-    comparison keeps one chunk live; a size mismatch short-circuits
-    before any read.
-    """
-    try:
-        info = path.lstat()
-        # A non-regular path (FIFO, device, symlink) is never the archive
-        # this attempt would have written: answering from its stat size
-        # alone risks a blocking open on a FIFO whose size matches, and a
-        # followed symlink would verify somebody else's file as ours.
-        if not stat.S_ISREG(info.st_mode) or info.st_size != len(blob):
-            return False
-    except OSError:
-        return False
-    # A concurrent prune can unlink *path* between the stat and the open
-    # (this check runs outside the archive-directory lock): the file that
-    # stood there is gone, so it is not identical -- answering False is the
-    # same verdict the stat guard gives, not a read failure.
-    try:
-        with path.open("rb") as fh:
-            return _chunks_match(fh, blob)
-    except OSError:
-        return False
-
-
 def _bytes_equal(path: Path, blob: bytes) -> bool:
     """Whether *path* holds exactly *blob*, raising OSError on a read failure.
 
-    The chunked sibling of :func:`_same_bytes` for callers that must refuse
+    For callers that must refuse
     an unreadable existing file rather than treat it as merely different:
     a restore that reads a clash as "differs, overwrite under --force"
     would rewrite a file it could not read. One chunk stays live, so a
@@ -1294,9 +1263,9 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                 return replace(_verify_backup_unlocked(found), left_out=left_out)
     # Built only here, past the identical-archive return above: a retry
     # whose documents have not changed previously paid to copy every
-    # member through a TarFile into a blob it discarded unread.  The blob
-    # is compared byte-for-byte only against an explicit destination
-    # below, which is the one read that needs it before the write.
+    # member through a TarFile into a blob it discarded unread.  An
+    # explicit-destination repeat is judged by member digests below, never
+    # by these bytes (``created`` differs per attempt).
     blob = _tar_bytes(members, manifest)
     # The stamped-default probe above ran outside the archive-directory
     # lock, and this process holds only its own coverage directory's file
@@ -1308,8 +1277,8 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     # (innermost, the order the prune below uses), bounded by the probe's
     # own suffix range; an explicit destination keeps the fail-if-exists
     # refusal, since its name was chosen, not probed.
-    # Held for explicit destinations too: its identical-bytes re-read below
-    # otherwise races a concurrent prune unlinking between the exists
+    # Held for explicit destinations too: its identical-digests re-read
+    # below otherwise races a concurrent prune unlinking between the exists
     # check and the read, and a reader of the just-published archive is
     # owed the same list-then-open exclusion verify_backup takes.
     publish_lock = _archive_dir_lock(destination.parent)
@@ -1320,16 +1289,27 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                 _atomic_write(destination, blob)
                 break
             except BackupError:
-                # A repeat at an explicit path holds identical bytes: its retry
-                # converged, so verify the existing archive instead of refusing.
-                try:
-                    identical = destination.is_file() and _same_bytes(destination, blob)
-                except OSError as exc:
-                    raise BackupError(
-                        f"cannot read existing backup {destination} to check a repeat: {exc}"
-                    ) from exc
+                # A repeat at an explicit path over identical documents
+                # converged: verify the existing archive instead of refusing.
+                # Identity is the member digests, not the archive bytes --
+                # the manifest's ``created`` stamp is minted per attempt, so
+                # a byte compare refuses every real retry whose clock moved
+                # (only a frozen clock converges), exactly the cron-redelivery
+                # case the stamped path already converges.  The digest read
+                # cannot smuggle a corrupt archive past verification: the
+                # caller re-reads and checks every member below.
+                identical = False
+                if destination.is_file():
+                    try:
+                        identical = _manifest_digests(destination) == {
+                            entry["name"]: entry["sha256"] for entry in manifest["members"]
+                        }
+                    except OSError as exc:
+                        raise BackupError(
+                            f"cannot read existing backup {destination} to check a repeat: {exc}"
+                        ) from exc
                 if identical:
-                    return replace(verify_backup(destination), left_out=left_out)
+                    return replace(_verify_backup_unlocked(destination), left_out=left_out)
                 if not stamped_default:
                     raise
                 destination = _default_archive_path(destination.parent, now)

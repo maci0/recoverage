@@ -333,6 +333,9 @@ class TestWriteBackup:
     def test_a_repeat_write_to_an_explicit_path_is_refused(self, db: Path, tmp_path: Path) -> None:
         path = tmp_path / "snap.tar"
         write_backup(db, path)
+        # Changed documents: the name was chosen, not probed, so the repeat
+        # must refuse rather than replace the earlier backup.
+        (db / "coverage-extra.toml").write_text("extra = true\n")
         with pytest.raises(BackupError, match="already exists"):
             write_backup(db, path)
 
