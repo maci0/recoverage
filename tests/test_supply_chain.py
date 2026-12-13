@@ -2805,7 +2805,11 @@ class TestNpmLockfile:
                 code = line.split("#", 1)[0] if "bun install" not in line else line
                 if not install.search(code):
                     continue
-                assert "--ignore-scripts" in code and "--frozen-lockfile" in code and ("--registry=https://registry.npmjs.org/" in code or source != "Makefile"), (
+                frozen = "--ignore-scripts" in code and "--frozen-lockfile" in code
+                registry_ok = (
+                    "--registry=https://registry.npmjs.org/" in code or source != "Makefile"
+                )
+                assert frozen and registry_ok, (
                     f"{source} installs without the frozen lockfile and ignored scripts: "
                     f"{line.strip()!r}"
                 )

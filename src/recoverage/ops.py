@@ -397,7 +397,8 @@ def _existing_dir(value: Path | None, env_name: str, flag: str) -> Path | None:
     # whose name legitimately starts or ends with one was refused as
     # "whitespace-bearing" while the dashboard's path readers
     # (``config.strip_ascii_whitespace``) take the same spelling whole.
-    if _config.strip_ascii_whitespace(text) != text or not _config.strip_ascii_whitespace(text):
+    stripped = _config.strip_ascii_whitespace(text)
+    if stripped != text or not stripped:
         _refuse(
             f"{flag} (or {env_name}): set but empty or whitespace-bearing "
             "(unset it, or give it an absolute path to an existing directory)"
@@ -2292,9 +2293,9 @@ def serve_command(
     # refusal the dashboard's list readers give it.
     hosts_raw = _flag_or_env("RECOVERAGE_OPS_ALLOWED_HOSTS", allowed_hosts)
     hosts = frozenset(
-        _config.strip_ascii_whitespace(item).casefold()
+        name.casefold()
         for item in (hosts_raw or "").split(",")
-        if _config.strip_ascii_whitespace(item)
+        if (name := _config.strip_ascii_whitespace(item))
     )
     if hosts_raw is not None and not hosts:
         _refuse("RECOVERAGE_OPS_ALLOWED_HOSTS: set but empty (unset it, or name at least one host)")

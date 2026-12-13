@@ -2066,11 +2066,13 @@ class TestReproducibleBuild:
         the install reads the same bytes CI and a clean checkout read. A
         target that installs without it reads $HOME's cache instead: a
         local file outside the tree, whose contents no lockfile describes."""
+        install_flags = (
+            "bun install --frozen-lockfile --ignore-scripts --no-env-file "
+            "--registry=https://registry.npmjs.org/"
+        )
         for target in ("web-build", "web-dev", "web-lint", "typecheck-web", "regen-oxlint"):
             recipe = _MAKEFILE.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
-            assert "bun install --frozen-lockfile --ignore-scripts --no-env-file --registry=https://registry.npmjs.org/" in recipe, (
-                f"{target} no longer installs with the frozen lockfile"
-            )
+            assert install_flags in recipe, f"{target} no longer installs with the frozen lockfile"
             assert 'BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"' in recipe, (
                 f"{target} installs without the in-tree .bun-cache web-build pins"
             )

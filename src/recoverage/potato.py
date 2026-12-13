@@ -385,9 +385,9 @@ def _parse_filters(filter_str: str) -> set[str]:
     around one of those spaces activated a pill the writer never named --
     the same question-changing trim the search term's rule exists to stop.
     """
-    return {
-        strip_ascii_whitespace(f) for f in filter_str.split(",") if strip_ascii_whitespace(f)
-    } & set(FILTER_STATES)
+    return {name for f in filter_str.split(",") if (name := strip_ascii_whitespace(f))} & set(
+        FILTER_STATES
+    )
 
 
 # Struct format tuples for Data Inspector: (min_bytes, label, struct_format)
