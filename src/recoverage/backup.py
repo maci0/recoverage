@@ -266,13 +266,27 @@ def _backup_file_locks(*dirs: Path) -> Generator[None]:
 @contextlib.contextmanager
 def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
     """The one flock acquisition behind :func:`_backup_file_lock`."""
-    db_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        db_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        # A path that is a file, or sits under one, or cannot be created:
+        # the caller reports this as a backup failure naming the directory,
+        # never as a bare traceback out of the lock acquisition.
+        raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
+    if not db_dir.is_dir():
+        raise BackupError(f"cannot use {db_dir} as a backup directory: not a directory")
     lock_path = db_dir / _BACKUP_LOCK_NAME
     if os.name == "posix":
         import fcntl
 
         while True:
-            handle = lock_path.open("a+")
+            try:
+                handle = lock_path.open("a+")
+            except OSError as exc:
+                # An unwritable or root-owned directory: the same
+                # caller-visible failure as the mkdir above, not a
+                # traceback out of the acquisition.
+                raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
                 held = os.fstat(handle.fileno())
@@ -298,7 +312,10 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
 
     import msvcrt
 
-    handle = lock_path.open("a+")
+    try:
+        handle = lock_path.open("a+")
+    except OSError as exc:
+        raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
     try:
         while True:
             try:
