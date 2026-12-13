@@ -30,7 +30,7 @@ lazy from rebrew.utils import floor_pct
 lazy from rich.theme import Theme
 
 from recoverage import clock, config, metrics
-from recoverage import logging_setup as _logging_setup
+from recoverage import logfmt as _logging_setup
 from recoverage._paths import coverage_source
 from recoverage.config import parse_ascii_int
 from recoverage.documents import COVERAGE_GLOB, snapshot_set
@@ -46,7 +46,7 @@ from recoverage.reporting import (
 )
 from recoverage.status_colors import RICH_STYLES
 
-# The log shape lives in the leaf (see logging_setup's docstring for why);
+# The log shape lives in the leaf (see logfmt's docstring for why);
 # these assignments keep the names reachable -- and defined -- here, where
 # `serve`, the ops callback and the tests have always read them.
 LOG_FORMAT = _logging_setup.LOG_FORMAT
@@ -2232,7 +2232,7 @@ def _configure_logging(level: int) -> None:
     """Route the root logger to stderr at *level* (delegates to the leaf).
 
     The handler, formatter, filter and layout live in
-    :mod:`recoverage.logging_setup`, beside ``clock``/``metrics``, so the ops
+    :mod:`recoverage.logfmt`, beside ``clock``/``metrics``, so the ops
     worker renders the same lines without importing this module (the edge that
     made the package graph cyclic).  Kept under this name because ``serve``,
     the ops-logging callback and the tests reach it here.

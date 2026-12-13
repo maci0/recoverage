@@ -10,8 +10,9 @@ spelling, and fixing one copy left the other stale. Re-exporting here keeps
 ``tests/public_surface.txt``) resolving to the objects ``cli`` and ``ops``
 actually import from ``logging_setup``.
 
-``configure_root_logging`` stays on ``logging_setup`` only; it is not
-re-exported here, so nothing reads this module as a second setup entry point.
+``configure_root_logging`` also resolves here to the identical function, so
+readers reaching for it through either spelling drive the one setup entry
+point in ``logging_setup`` rather than a second copy.
 """
 
 from __future__ import annotations
@@ -23,6 +24,8 @@ LOG_FORMAT = _logging_setup.LOG_FORMAT
 ClockStampedFilter = _logging_setup.ClockStampedFilter
 StructuredFormatter = _logging_setup.StructuredFormatter
 StderrHandler = _logging_setup._StderrHandler
+_StderrHandler = _logging_setup._StderrHandler
+configure_root_logging = _logging_setup.configure_root_logging
 
 __all__ = [
     "LOG_DATEFMT",
@@ -30,4 +33,6 @@ __all__ = [
     "ClockStampedFilter",
     "StderrHandler",
     "StructuredFormatter",
+    "_StderrHandler",
+    "configure_root_logging",
 ]

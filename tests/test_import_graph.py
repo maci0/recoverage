@@ -52,7 +52,6 @@ _LEVELS: dict[str, int] = {
     "backup": 1,
     "server": 2,
     "reporting": 0,
-    "logfmt": 0,
     "disasm": 3,
     "api": 4,
     "potato": 4,

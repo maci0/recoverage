@@ -1,16 +1,15 @@
-"""The one logging shape every process in this package writes.
+"""The one log shape every process writes.
 
-The CLI (``serve``) and the ops worker (``ops call``/``ops serve``) are two
-transports that read the same log fields, stamp from the same clock, and must
-render byte-identical lines for the same record, so the formatter, filter,
-handler and layout live here rather than in either of them. A leaf beside
-``clock`` and ``metrics`` (which it reads): it imports ``clock`` for the stamp
-and ``metrics`` for the log-fields attribute name, and nothing above it, so
-``cli`` and ``ops`` both import it instead of one reaching up into the other
-for log rendering -- the edge that made the package graph cyclic.
-
-``cli`` re-exports every name here, so ``recoverage.cli.LOG_FORMAT`` and its
-siblings keep the spelling existing callers and tests read.
+Layout, stamp filter, structured formatter, quiet-once-spent stderr
+handler and ``configure_root_logging`` live here, so the CLI and the ops
+worker render byte-identical lines through one set of classes.
+:mod:`recoverage.logfmt` binds those identical objects under the
+compatibility spelling, so ``logging_setup.StructuredFormatter is
+logfmt.StructuredFormatter`` and a handler installed through either
+spelling is the same type ``configure_root_logging`` replaces on a
+second call.  Two definitions of the same classes meant ``isinstance``
+checks in one module missed handlers the other installed, stacking
+duplicate handlers.
 """
 
 from __future__ import annotations
@@ -188,3 +187,21 @@ def configure_root_logging(level: int) -> None:
             root.removeHandler(previous)
     root.addHandler(handler)
     root.setLevel(level)
+
+
+#: Public alias. The class is defined as ``_StderrHandler`` (its historical
+#: spelling in this module); ``StderrHandler`` is the name ``logfmt`` has
+#: always published and readers of either spelling must get the one type,
+#: or ``configure_root_logging``'s replace-on-second-call misses handlers
+#: installed through the other.
+StderrHandler = _StderrHandler
+
+__all__ = [
+    "LOG_DATEFMT",
+    "LOG_FORMAT",
+    "ClockStampedFilter",
+    "StderrHandler",
+    "StructuredFormatter",
+    "_StderrHandler",
+    "configure_root_logging",
+]
