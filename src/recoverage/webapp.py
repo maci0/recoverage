@@ -44,7 +44,7 @@ import recoverage.potato as _potato  # mounts /potato on server.app
 import recoverage.ui  # noqa: F401  # mounts /files, /src, /original and static routes
 from recoverage.config import RecoError
 from recoverage.metrics import log_safe as _log_safe
-from recoverage.server import _json_err, app, request
+from recoverage.server import _html_error, _json_err, app, request
 
 __all__ = ["RecoError", "app"]
 
@@ -214,7 +214,18 @@ def _unmatched_route(path: str) -> Any:
 # failure uses; browser paths keep the HTML page.
 def _api_error(status: int, error: Any) -> Any:
     if not request.path.startswith("/api/"):
-        return app.default_error_handler(error)
+        # A browser path, so the answer is the accessible HTML page, not
+        # Bottle's default: that page names no language, carries no <main>
+        # landmark and prints the path unescaped (server._html_error).
+        if status == 405:
+            allow = _allowed_methods(request.path)
+            detail = (
+                f"{_log_safe(request.method)} is not allowed on "
+                f"{_log_safe(request.path)}; allowed: {', '.join(allow) or 'none'}"
+            )
+        else:
+            detail = f"no such endpoint: {_log_safe(request.path)}"
+        return _html_error(status, detail)
     return _method_not_allowed() if status == 405 else _not_found()
 
 

@@ -8458,6 +8458,15 @@ class TestSpaNamedControls:
         assert "<h2 id={titleId}" in modal
         assert "<span id={titleId}" not in modal
 
+    def test_the_code_dialog_is_native_not_hand_rolled(self) -> None:
+        """A native dialog owns the trap; the div spelling approximated it
+        with inert sweeps and document keydown listeners (2.1.2 / 2.4.3)."""
+        modal = _web("components/CodeModal.tsx")
+        assert "<dialog" in modal and "showModal()" in modal
+        code = modal.split("export type CodeModalProps", 1)[-1]
+        assert 'role="dialog"' not in code
+        assert ".inert = true" not in modal
+
     def test_the_search_and_target_fields_grow_past_one_line(self) -> None:
         """Neither field is fixed-height: `h-8` clips wrapped text and a
         two-line accessible name at large text sizes (WCAG 1.4.4 / 1.4.10).

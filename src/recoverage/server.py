@@ -8,6 +8,7 @@ Project ``db_dir`` settings have no role in either mode.
 
 from __future__ import annotations
 
+import html
 import importlib.util
 import itertools
 import logging
@@ -4896,6 +4897,69 @@ def _json_err(status: int, data: dict[str, Any], **headers: str) -> HTTPResponse
     return resp
 
 
+#: Reason spellings for the browser-facing error page.  Keyed by status, so
+#: the heading is one of these literals and never request text; the request
+#: path rides only in the (escaped) detail line below.
+HTML_ERROR_TITLES: dict[int, str] = {
+    400: "Bad request",
+    401: "Access token required",
+    403: "Forbidden",
+    404: "Not found",
+    405: "Method not allowed",
+    500: "Internal server error",
+}
+
+
+def _html_error(status: int, detail: str = "") -> bytes:
+    """The browser error page for a status Bottle would answer as HTML.
+
+    Bottle's default page names no language (3.1.1), carries no ``<main>``
+    landmark (1.3.1), ignores the OS theme, and prints the request path
+    unescaped -- so the one page a reader lands on for a bad link or a
+    failed route announced in the wrong voice, with no landmark to jump to
+    and no focus ring on its only link.  This page spells the same facts
+    the JSON envelope carries for ``/api/*`` (status, title, detail) in a
+    document that is lang-tagged, titled, landmarked and themed like the
+    401 page below, which it mirrors: ``light-dark()`` pairs copied from
+    the relumea tokens, no external asset behind the auth gate.
+
+    Returns the body bytes and finalizes the thread-local ``response``
+    (the ``_compressed`` spelling), never a fresh ``HTTPResponse``: an
+    error handler runs inside Bottle's ``_cast``, after ``after_request``
+    has stamped the security headers on that response, and ``apply`` on a
+    fresh response replaces its header list wholesale -- the CSP, framing
+    and request-id headers would be wiped (``TestSecurityHeaders`` pins
+    the inert policy on exactly these paths).
+    """
+    title = HTML_ERROR_TITLES.get(status, "Error")
+    detail_text = html.escape(_log_safe(detail))
+    detail_markup = f'<p class="muted">{detail_text}</p>' if detail_text else ""
+    body = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<meta name="color-scheme" content="light dark">'
+        f"<title>recoverage · {status} {title}</title>"
+        "<style>"
+        ":root{color-scheme:light dark}"
+        "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem;"
+        "box-sizing:border-box;background:light-dark(#fafafa,#0b0b0c);"
+        "color:light-dark(#0a0a0b,#ededef);"
+        "font:1rem/1.55 Archivo,Arial,Helvetica Neue,Liberation Sans,sans-serif}"
+        "main{max-width:32rem;text-align:center}"
+        "h1{margin:0 0 .25rem;font-size:1.375rem;line-height:1.14}"
+        ".muted{margin:0;color:light-dark(#55585f,#a3a3ab)}"
+        "a{color:light-dark(#0f7a42,#3fbf7a)}"
+        "a:focus-visible{outline:2px solid light-dark(#0f7a42,#3fbf7a);outline-offset:2px}"
+        "</style></head><body><main>"
+        f"<h1>{status} {title}</h1>{detail_markup}"
+        '<p><a href="/">open the dashboard</a></p>'
+        "</main></body></html>"
+    ).encode()
+    response.status = status
+    _finalized(response, body, "text/html; charset=utf-8", "", Cache_Control="no-store")
+    return body
+
+
 # ── Token auth ─────────────────────────────────────────────────────
 
 # Optional token auth for the dashboard (--token): when set, every request
@@ -5630,7 +5694,7 @@ def _db_unavailable_err(exc: Exception) -> HTTPResponse:
 
 
 @app.error(500)
-def _handle_unexpected_error(error: Any) -> HTTPResponse:
+def _handle_unexpected_error(error: Any) -> Any:
     """Keep every surface's error contract when a handler raises unexpectedly.
 
     Snapshot loading already returns 503 JSON, but a document that turns out to
@@ -5671,7 +5735,11 @@ def _handle_unexpected_error(error: Any) -> HTTPResponse:
                 "detail": "the server log names the cause",
             },
         )
-    return app.default_error_handler(error)
+    # A browser path gets the accessible page, not Bottle's default, which
+    # names no language and carries no <main> (server._html_error).  The
+    # detail stays generic here: the traceback text is log material, and a
+    # browser page carrying it would leak internals the JSON arm withholds.
+    return _html_error(500, "the server log names the cause")
 
 
 @app.hook("before_request")

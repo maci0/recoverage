@@ -1,4 +1,4 @@
-import { createPortal, useCallback, useEffect, useRef, useState } from "preact/compat";
+import { createPortal, useEffect, useRef, useState } from "preact/compat";
 
 import type { ComponentChildren } from "preact";
 
@@ -10,13 +10,19 @@ import type { HighlightLanguage } from "@/lib/highlight";
 
 /** The expanded code viewer.
  *
- * Rendered into `document.body` rather than into the panel, because the modal
- * makes the page behind it `inert` and a dialog inside an inert region could
- * not be focused. `inert` is what actually contains focus — it removes the
- * background from the tab order and the accessibility tree, which a hand-rolled
- * Tab handler can only approximate. The trap below is the wrap that `inert`
- * alone does not do: the browser cycles the dialog's own controls and, with
- * no native dialog, never re-enters the first one by itself. */
+ * A native `<dialog>` opened with `showModal()`, not a `<div role="dialog">`
+ * with hand-rolled inert/trap/Escape: the platform dialog is what
+ * guarantees the background is inert and unfocusable, Tab cycles inside
+ * the modal, Escape fires `cancel` instead of reaching the map or search
+ * behind it, and focus returns on close (WCAG 2.1.1 / 2.1.2 / 2.4.3).
+ * The div spelling needed three document listeners, a generation-guarded
+ * focus save and a region sweep to approximate that, and a missed cleanup
+ * (unmount while open) left the whole page inert with no keyboard path
+ * back.  The restore below stays because `showModal` returns focus to the
+ * element that had it only when the dialog was opened from a focused
+ * element in the same document order the browser recorded; naming the
+ * opener explicitly keeps the Playwright-pinned semantics on every path,
+ * including a reopen that supersedes a pending close. */
 
 export type CodeModalProps = {
   open: boolean;
@@ -38,7 +44,7 @@ export function CodeModal({
   onClose,
 }: CodeModalProps): ComponentChildren {
   const closeRef = useRef<HTMLButtonElement | null>(null);
-  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [titleId] = useState(() => {
     dialogSeq += 1;
     return `code-modal-title-${dialogSeq}`;
@@ -50,86 +56,17 @@ export function CodeModal({
   // and a superseded close restores nothing.
   const lastFocused = useRef<{ generation: number; element: HTMLElement | null } | null>(null);
   const openGeneration = useRef(0);
-  // Escape is one listener for the life of the component, not one per open:
-  // `addEventListener` and `removeEventListener` match on the function
-  // identity, so a handler rebuilt on each open left the previous one attached
-  // and every reopen stacked another.
+  // The latest close callback for the lifetime `cancel`/`close` listeners:
+  // `addEventListener` matches on function identity, so a handler rebuilt
+  // per render would stack instead of replace.
   const latestClose = useRef(onClose);
   latestClose.current = onClose;
-  // The modal is the one focus container while it is open: the page behind it
-  // is `inert`, so Tab cannot leave the page, but without this handler it
-  // cycles through the dialog's own controls and then wraps back to the
-  // first one with no way out except Escape. The trap is the keydown that
-  // keeps Tab on the last focusable in the dialog — it wraps to the first
-  // (or, with Shift, to the last) instead of escaping the dialog (WCAG 2.1.2).
-  const onTrapTab = useCallback((event: KeyboardEvent): void => {
-    if (event.key !== "Tab") {
-      return;
-    }
-    const dialog = dialogRef.current;
-    if (dialog === null) {
-      return;
-    }
-    // The trap only needs the first and last visible controls. Reading
-    // `offsetParent` (a forced layout) on every match per Tab press bought
-    // the middle entries nothing reads; stop at both ends instead — a
-    // control that is neither end cannot change the wrap.
-    const candidates = dialog.querySelectorAll<HTMLElement>(
-      'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-    );
-    const { activeElement } = document;
-    let first: HTMLElement | undefined = undefined;
-    for (const element of candidates) {
-      if (element.offsetParent !== null || element === activeElement) {
-        first = element;
-        break;
-      }
-    }
-    let last: HTMLElement | undefined = undefined;
-    for (let index = candidates.length - 1; index >= 0; index -= 1) {
-      const element = candidates[index];
-      if (element !== undefined && (element.offsetParent !== null || element === activeElement)) {
-        last = element;
-        break;
-      }
-    }
-    if (first === undefined || last === undefined) {
-      event.preventDefault();
-      return;
-    }
-    const active = activeElement;
-    if (event.shiftKey && (active === first || active === dialog)) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && active === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }, []);
-  const onEscape = useCallback((event: KeyboardEvent): void => {
-    if (event.key === "Escape") {
-      // Escape closes the dialog, and the page behind it is inert, so the
-      // event must not also reach the map or the search field behind it:
-      // the map's Escape clears the selected block and the search's clears
-      // the query, so a dialog Escape that bubbled through would take
-      // those down as well (WCAG 2.1.2).
-      event.preventDefault();
-      event.stopPropagation();
-      latestClose.current();
-    }
-  }, []);
 
   useEffect(() => {
-    // Closed: nothing to install, and nothing to tear down here — the open
-    // run's cleanup below already cleared `inert` and restored focus when
-    // `open` flipped false (or on unmount). The old closed arm re-queried
-    // the regions and re-cleared them on every close (and once on mount,
-    // before any open), a second DOM walk and inert loop over work the
-    // cleanup had just done in the same commit.
-    if (!open) {
+    const dialog = dialogRef.current;
+    if (!open || dialog === null) {
       return;
     }
-    const regions = document.querySelectorAll(".skip-link, .topbar, #main-content");
     openGeneration.current += 1;
     const generation = openGeneration.current;
     lastFocused.current = {
@@ -137,29 +74,20 @@ export function CodeModal({
       element:
         document.activeElement instanceof HTMLElement ? document.activeElement : null,
     };
-    for (const region of regions) {
-      // SAFETY: as above: the page regions this dashboard renders are elements.
-      (region as HTMLElement).inert = true;
+    if (!dialog.open) {
+      dialog.showModal();
     }
     closeRef.current?.focus();
-    document.addEventListener("keydown", onEscape);
-    document.addEventListener("keydown", onTrapTab);
-    return () => {
-      document.removeEventListener("keydown", onEscape);
-      document.removeEventListener("keydown", onTrapTab);
-      // Unmounting while open (the panel is unmounted when the target or the
-      // section changes under a dialog) used to leave the page regions inert,
-      // and an inert page is a page no keyboard user can reach at all.
-      for (const region of regions) {
-        // SAFETY: as above: the page regions this dashboard renders are elements.
-        (region as HTMLElement).inert = false;
-      }
-      // Focus returns to where THIS open took it from — but only if this is
-      // still the newest generation (no reopen has superseded this cleanup)
-      // and the saved element is not inside a dialog this cleanup is
-      // tearing down (a reopen's focus save taken from inside this dialog):
-      // restoring an older element over a live dialog would pull focus out
-      // of it.
+    const onCancel = (event: Event): void => {
+      // Escape: stop the native close from racing the React state flip, and
+      // keep the key from also reaching the map/search behind the modal
+      // (their Escapes clear the selection/query).  The close arm below
+      // runs the single teardown.
+      event.preventDefault();
+      event.stopPropagation();
+      latestClose.current();
+    };
+    const onCloseEvent = (): void => {
       if (lastFocused.current?.generation === generation && generation === openGeneration.current) {
         const saved = lastFocused.current.element;
         if (saved !== null && !saved.closest("dialog")) {
@@ -168,18 +96,29 @@ export function CodeModal({
         lastFocused.current = null;
       }
     };
-  }, [onEscape, onTrapTab, open]);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.addEventListener("close", onCloseEvent);
+    return () => {
+      dialog.removeEventListener("cancel", onCancel);
+      dialog.removeEventListener("close", onCloseEvent);
+      // Unmounting while open (the panel unmounts when the target or the
+      // section changes under a dialog) must not leave a modal dialog up:
+      // `close()` fires the close arm, which restores focus if this
+      // generation still owns it.
+      if (dialog.open) {
+        dialog.close();
+      }
+    };
+  }, [open]);
 
   if (!open) {
     return null;
   }
 
   return createPortal(
-    <div
+    <dialog
       ref={dialogRef}
-      className="modal fixed inset-0 z-40 flex items-center justify-center bg-scrim p-4 sm:p-6"
-      role="dialog"
-      aria-modal="true"
+      className="modal m-auto max-h-full w-full max-w-shell overflow-hidden rounded-hair border border-border bg-surface p-0 shadow-lift backdrop:bg-scrim"
       aria-labelledby={titleId}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
@@ -187,7 +126,7 @@ export function CodeModal({
         }
       }}
     >
-      <div className="modal-content flex max-h-full w-full max-w-shell flex-col overflow-hidden rounded-hair border border-border bg-surface shadow-lift">
+      <div className="flex max-h-full flex-col">
         <div className="modal-header flex items-center gap-3 border-b border-border bg-raised px-4 py-3">
           {/* An h2, not a span: the dialog is the page's top-level heading
               while open, and a span leaves heading navigation (WCAG 1.3.1)
@@ -204,8 +143,8 @@ export function CodeModal({
             </Button>
           </div>
         </div>
-        {/* The body is the scroll container no other control reaches, so it is
-            focusable and names itself: the long disassembly it holds cannot be
+        {/* The body is the scroll container no other control reaches, so it
+            is focusable and names itself: the long disassembly it holds cannot be
             scrolled from the keyboard otherwise (WCAG 2.1.1). The pane inside
             hands the region over to it rather than declaring a second,
             identically named one over the same content. */}
@@ -223,7 +162,7 @@ export function CodeModal({
           />
         </div>
       </div>
-    </div>,
+    </dialog>,
     document.body,
   );
 }

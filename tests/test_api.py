@@ -7566,7 +7566,57 @@ class TestUnhandledErrorContract:
         status, headers, body = wsgi_get("/")
         assert status.startswith("500")
         assert "text/html" in headers.get("Content-Type", "")
-        assert b"Internal Server Error" in decode_body(body, headers)
+        assert b"Internal server error" in decode_body(body, headers)
+        # The browser 500 is a document a screen reader lands on, so it
+        # carries the language, title and landmark Bottle's default page
+        # lacks (WCAG 3.1.1 / 2.4.2 / 1.3.1), and no traceback text.
+        page = decode_body(body, headers)
+        assert b'<html lang="en">' in page
+        assert b"<title>recoverage" in page
+        assert b"<main>" in page and b"<h1>500 Internal server error</h1>" in page
+        assert b"broken asset" not in page and b"Traceback" not in page
+
+
+class TestBrowserErrorPage:
+    """Browser paths get an accessible HTML error page, never Bottle's default.
+
+    Bottle's default 404/405/500 page names no language, carries no
+    ``<main>`` landmark, ignores the OS theme and prints the request path
+    unescaped.  The router-rejected verbs (TRACE, FOO, ...) are the ones
+    that reach it, because the catch-all route answers the listed verbs
+    itself; ``/api/*`` keeps the JSON envelope either way.
+    """
+
+    def test_router_rejected_verb_gets_lang_main_title_page(self) -> None:
+        status, headers, body = wsgi_request("TRACE", "/")
+        assert status.startswith("405")
+        assert "text/html" in headers.get("Content-Type", "")
+        page = decode_body(body, headers)
+        assert b'<html lang="en">' in page
+        assert b"<title>recoverage" in page
+        assert b"<main>" in page and b"<h1>405 Method not allowed</h1>" in page
+        assert b"TRACE is not allowed on /" in page
+        assert b"Error: 405" not in page  # Bottle's default heading, gone
+
+    def test_unknown_verb_on_unknown_path_is_html_405_not_bottle_default(self) -> None:
+        status, headers, body = wsgi_request("FOO", "/nope")
+        assert status.startswith("405")
+        page = decode_body(body, headers)
+        assert b'<html lang="en">' in page and b"<main>" in page
+
+    def test_html_error_escapes_the_path(self) -> None:
+        """The path is attacker text: a ``<script>`` spelling must arrive
+        as text, not markup, on the page built from it."""
+        import recoverage.server as server_mod
+
+        page = server_mod._html_error(404, "no such endpoint: /<script>alert(1)</script>")
+        assert b"<script>alert" not in page
+        assert b"&lt;script&gt;" in page
+
+    def test_html_error_is_never_cached(self) -> None:
+        status, headers, _ = wsgi_request("TRACE", "/")
+        assert status.startswith("405")
+        assert headers.get("Cache-Control") == "no-store"
 
 
 class TestSectionStatsMemo:

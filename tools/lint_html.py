@@ -22,7 +22,7 @@ lazy from _serve_harness import (
 )
 
 lazy from recoverage.potato import _RENDER_ERROR_BODY, _db_unavailable_page, _no_data_page
-lazy from recoverage.server import _UNAUTHORIZED_HTML
+lazy from recoverage.server import _UNAUTHORIZED_HTML, _html_error
 
 REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 #: The Biome JS launcher, run under node explicitly. ``node_modules/.bin/biome``
@@ -246,6 +246,11 @@ def main() -> int:
                     ),
                 ),
                 ("potato-500.html", _RENDER_ERROR_BODY),
+                (
+                    "browser-405.html",
+                    _html_error(405, "TRACE is not allowed on /; allowed: GET, HEAD").decode(),
+                ),
+                ("browser-500.html", _html_error(500, "the server log names the cause").decode()),
                 ("potato-no-data.html", _no_data_page("SOME_TARGET", None)),
                 ("potato-no-data-unreadable.html", _no_data_page("SOME_TARGET", "<bad>")),
             ):

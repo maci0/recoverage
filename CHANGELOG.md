@@ -24,6 +24,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Browser error pages (router-rejected verbs, missing files, unhandled failures) are now lang-tagged, titled, landmarked documents in the reader's theme with a visible focus ring, instead of the web framework's default page, which announced in no language, carried no `main` landmark and printed the request path unescaped; `/api/*` keeps its JSON envelope unchanged.
+- The code viewer dialog is now a native modal dialog: the background is inert and Tab cycles inside it by platform guarantee, Escape closes through the one teardown, and focus returns to the opener, replacing the hand-rolled inert sweep and key trap that a missed cleanup could leave stranding keyboard focus behind the dashboard.
 - A serve that exits while its deferred browser opener is still probing the listener no longer opens a tab for a successor serve that later binds the same port in the same process: the opener reads a death signal set on every serve exit path, so a dead serve stays silent whichever listener answers.
 - The wheel check now reads the man page, the `LICENSE`/`NOTICE` license
   files and the `py.typed` marker off the built wheel itself, not only the
