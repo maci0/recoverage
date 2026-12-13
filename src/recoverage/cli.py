@@ -1210,7 +1210,35 @@ def dashboard_url(bind: str, port: int) -> str:
     return f"http://[{bind}]:{port}" if ":" in bind else f"http://{bind}:{port}"
 
 
-def _open_when_listening(url: str, cancelled: threading.Event | None = None) -> None:
+class _OnceLatch:
+    """A claim-once latch: exactly one caller wins, ever, under any race.
+
+    The claim and the check are one critical section because the launch it
+    guards is the side effect being deduplicated: checking a flag and
+    setting it in two steps lets two concurrent executions both pass the
+    check and both launch.  One latch per logical operation (one per
+    ``serve``), never process-global, so a later operation in the same
+    process claims its own launch instead of being suppressed by the last.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._claimed = False
+
+    def claim(self) -> bool:
+        """Take the single launch if it is still unclaimed."""
+        with self._lock:
+            if self._claimed:
+                return False
+            self._claimed = True
+            return True
+
+
+def _open_when_listening(
+    url: str,
+    cancelled: threading.Event | None = None,
+    opened: _OnceLatch | None = None,
+) -> None:
     """Open *url* only once something is accepting on the address it names.
 
     ``Timer.cancel`` sets the timer's event and returns; it does not wait, so a
@@ -1233,6 +1261,17 @@ def _open_when_listening(url: str, cancelled: threading.Event | None = None) -> 
     serve's own death signal, set in its ``finally`` beside the timer cancel
     and checked on every poll, so a dead serve never opens, whichever
     listener later answers.
+
+    *opened* is the once-only latch for this serve: claimed before the
+    opener runs, so a duplicate execution of this callback (a timer
+    replayed, a second thread racing the first past the probe) converges
+    to one tab instead of two.  The claim precedes the launch because the
+    launch itself is the side effect being deduplicated; a claim taken
+    after it would still let two racing callbacks both pass the check.
+    When *opened* is None a fresh latch is used, which keeps direct
+    callers (tests, ``recoverage open`` is not deferred) single-shot by
+    construction rather than by a process-global set that would wrongly
+    suppress a later serve's tab in the same process.
     """
     candidates, port = _probe_candidates(url)
     host = candidates[0]
@@ -1249,6 +1288,13 @@ def _open_when_listening(url: str, cancelled: threading.Event | None = None) -> 
     # The listener answered, but this serve may have died while the probe
     # connected: the second check is what keeps a successor's listener from
     # releasing a tab this serve no longer owns.
+    if cancelled is not None and cancelled.is_set():
+        return
+    # Claim the single launch before making it: the claim is one locked
+    # check-and-set, so two concurrent executions cannot both win it.
+    latch = opened if opened is not None else _OnceLatch()
+    if not latch.claim():
+        return
     if cancelled is not None and cancelled.is_set():
         return
     open_browser(url)
@@ -2160,6 +2206,11 @@ def serve(
     # already-running opener is parked in reads it each poll, so a serve
     # that died mid-probe cannot open a tab for a successor's listener.
     browser_cancelled = threading.Event()
+    # Once-only latch for this serve's deferred tab: a duplicate execution
+    # of the timer callback converges to one launch (see
+    # _open_when_listening).  Per-serve, never process-global, so a second
+    # serve() in one process still opens its own tab.
+    browser_opened = _OnceLatch()
     # Armed under a guard the serve try below cannot provide: the try opens
     # only after _stop_on_sigterm, so a failure there (a serve run off the
     # main thread, where signal.signal refuses) escaped with this timer
@@ -2178,7 +2229,7 @@ def serve(
             browser_timer = clock.Timer(
                 _BROWSER_OPEN_DELAY_SECONDS,
                 _open_when_listening,
-                args=(url, browser_cancelled),
+                args=(url, browser_cancelled, browser_opened),
             )
             browser_timer.start()
         restore_stop_handler = _stop_on_sigterm()

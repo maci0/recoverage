@@ -1058,6 +1058,36 @@ class TestOpenAndReap:
         assert not thread.is_alive(), "the probe ignored this serve's death signal"
         assert opened == [], "a dead serve opened a tab for its successor"
 
+    def test_a_duplicate_execution_opens_one_tab(self, monkeypatch: Any) -> None:
+        """Running the deferred opener twice for one serve opens once.
+
+        The browser launch is the side effect; a replayed timer callback
+        or two threads racing past the probe must converge to the one-run
+        state instead of stacking tabs.  The latch is per serve, so a
+        fresh latch (a second serve in this process) still opens.
+        """
+        import threading
+
+        import recoverage.cli as cli
+
+        opened: list[str] = []
+        monkeypatch.setattr(cli, "_listening", lambda candidates, port: True)
+        monkeypatch.setattr(cli, "open_browser", lambda url: opened.append(url) or True)
+        latch = cli._OnceLatch()
+        url = "http://127.0.0.1:8001"
+        threads = [
+            threading.Thread(target=cli._open_when_listening, args=(url, None, latch))
+            for _ in range(5)
+        ]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=2)
+        cli._open_when_listening(url, None, latch)
+        assert opened == [url], opened
+        cli._open_when_listening(url, None, cli._OnceLatch())
+        assert opened == [url, url], opened
+
     def test_detach_flags_match_the_platform(self, monkeypatch: Any) -> None:
         """Openers detach everywhere, by the mechanism each platform has.
 
