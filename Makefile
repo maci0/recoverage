@@ -87,7 +87,7 @@ UV_SYNC_FLAGS ?= --locked --extra dev
 # whose index-url redirected the PEP 517 backend fetch under `uv build`
 # (measured). `[tool.uv]` resolution is unaffected: `--config-file`
 # replaces uv.toml discovery, not the project manifest.
-UV_HERMETIC_ENV = env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV -u UV_INDEX -u UV_DEFAULT_INDEX -u UV_INDEX_URL -u UV_EXTRA_INDEX_URL -u UV_FIND_LINKS -u UV_NO_INDEX -u UV_PROJECT_ENVIRONMENT -u UV_ENV_FILE -u UV_NO_ENV_FILE -u UV_FROZEN -u UV_LOCKED -u UV_NO_CACHE -u UV_OFFLINE -u UV_ISOLATED -u UV_NO_PROJECT -u UV_MANAGED_PYTHON -u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS -u UV_NO_DEFAULT_GROUPS -u UV_NO_DEV -u UV_INDEX_STRATEGY -u UV_INSECURE_HOST -u UV_PRERELEASE -u UV_RESOLUTION -u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES -u UV_KEYRING_PROVIDER -u UV_NO_SOURCES -u UV_NO_SOURCES_PACKAGE -u UV_NO_BUILD_ISOLATION -u UV_NO_BUILD_ISOLATION_PACKAGE -u UV_NO_BUILD -u UV_NO_BUILD_PACKAGE -u UV_NO_BINARY -u UV_NO_BINARY_PACKAGE -u UV_MALWARE_CHECK -u UV_SYSTEM_CERTS -u UV_EXCLUDE_NEWER -u UV_EXCLUDE_NEWER_PACKAGE -u UV_FORK_STRATEGY -u UV_LINK_MODE -u UV_COMPILE_BYTECODE -u UV_NO_EDITABLE -u UV_NO_EDITABLE_PACKAGE -u UV_NO_INSTALL_PROJECT -u UV_NO_INSTALL_WORKSPACE -u UV_NO_INSTALL_LOCAL -u UV_NO_INSTALL_PACKAGE -u UV_NO_PROGRESS -u UV_WORKING_DIR -u UV_PROJECT -u UV_NO_CONFIG -u UV_CACHE_DIR
+UV_HERMETIC_ENV = env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV -u UV_INDEX -u UV_DEFAULT_INDEX -u UV_INDEX_URL -u UV_EXTRA_INDEX_URL -u UV_FIND_LINKS -u UV_NO_INDEX -u UV_PROJECT_ENVIRONMENT -u UV_ENV_FILE -u UV_NO_ENV_FILE -u UV_FROZEN -u UV_LOCKED -u UV_NO_CACHE -u UV_OFFLINE -u UV_ISOLATED -u UV_NO_PROJECT -u UV_MANAGED_PYTHON -u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS -u UV_NO_DEFAULT_GROUPS -u UV_NO_DEV -u UV_INDEX_STRATEGY -u UV_INSECURE_HOST -u UV_PRERELEASE -u UV_RESOLUTION -u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES -u UV_KEYRING_PROVIDER -u UV_NO_SOURCES -u UV_NO_SOURCES_PACKAGE -u UV_NO_BUILD_ISOLATION -u UV_NO_BUILD_ISOLATION_PACKAGE -u UV_NO_BUILD -u UV_NO_BUILD_PACKAGE -u UV_NO_BINARY -u UV_NO_BINARY_PACKAGE -u UV_MALWARE_CHECK -u UV_SYSTEM_CERTS -u UV_EXCLUDE_NEWER -u UV_EXCLUDE_NEWER_PACKAGE -u UV_FORK_STRATEGY -u UV_LINK_MODE -u UV_COMPILE_BYTECODE -u UV_NO_EDITABLE -u UV_NO_EDITABLE_PACKAGE -u UV_NO_INSTALL_PROJECT -u UV_NO_INSTALL_WORKSPACE -u UV_NO_INSTALL_LOCAL -u UV_NO_INSTALL_PACKAGE -u UV_NO_PROGRESS -u UV_WORKING_DIR -u UV_PROJECT -u UV_NO_CONFIG -u UV_CACHE_DIR -u UV_REQUIRE_HASHES -u UV_NO_VERIFY_HASHES -u UV_BUILD_CONSTRAINT -u UV_NO_GROUP -u UV_PYTHON_PREFERENCE -u UV_SYSTEM_PYTHON -u UV_EXCLUDE -u UV_UPGRADE -u UV_NATIVE_TLS -u UV_GIT_LFS -u UV_PYTHON_DOWNLOADS_JSON_URL -u UV_PYTHON_INSTALL_MIRROR -u UV_CONCURRENT_DOWNLOADS -u UV_CONCURRENT_BUILDS -u UV_CONCURRENT_INSTALLS -u UV_HTTP_RETRIES -u UV_HTTP_TIMEOUT
 UV_RUN = $(UV_HERMETIC_ENV) uv run --frozen --extra dev --no-env-file --config-file uv.toml
 UV_SYNC = $(UV_HERMETIC_ENV) bash .github/actions/uv-sync/uv_sync.sh
 
@@ -393,7 +393,7 @@ web-build: ensure-bun ensure-node
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache" UV_CACHE_DIR="$(CURDIR)/.uv-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache" "$(CURDIR)/.uv-cache"; \
 	umask 022; \
-	env -u RECOVERAGE_DEV_API bun install --frozen-lockfile --ignore-scripts --no-env-file; \
+	env -u RECOVERAGE_DEV_API bun install --frozen-lockfile --ignore-scripts --no-env-file --registry=https://registry.npmjs.org/; \
 	env -u RECOVERAGE_DEV_API bun run --no-env-file build:web
 
 # The frontend edit loop. CONTRIBUTING describes it, but as prose the
@@ -407,7 +407,7 @@ web-dev: ensure-bun
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	bun install --frozen-lockfile --ignore-scripts --no-env-file; \
+	bun install --frozen-lockfile --ignore-scripts --no-env-file --registry=https://registry.npmjs.org/; \
 	bun run --no-env-file dev:web
 
 # Match CI's invocation so a local pass and a CI pass mean the same thing.
@@ -628,7 +628,7 @@ web-lint: ensure-bun ensure-node ensure-rebrew
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	bun install --frozen-lockfile --ignore-scripts --no-env-file; \
+	bun install --frozen-lockfile --ignore-scripts --no-env-file --registry=https://registry.npmjs.org/; \
 	bun run --no-env-file lint
 
 # The TypeScript gate. web/tsconfig.json is strict plus noUncheckedIndexedAccess,
@@ -641,7 +641,7 @@ typecheck-web: ensure-bun
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	bun install --frozen-lockfile --ignore-scripts --no-env-file; \
+	bun install --frozen-lockfile --ignore-scripts --no-env-file --registry=https://registry.npmjs.org/; \
 	bun run --no-env-file typecheck:web
 
 # The bun the bundle is built with builds a committed artifact, so a different
@@ -751,7 +751,7 @@ regen-oxlint: ensure-rebrew ensure-bun
 	export LC_ALL=C TZ=UTC BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
 	umask 022; \
-	bun install --frozen-lockfile --ignore-scripts --no-env-file; \
+	bun install --frozen-lockfile --ignore-scripts --no-env-file --registry=https://registry.npmjs.org/; \
 	$(UV_RUN) python tools/flatten_rikalabs_strict.py
 
 # The other generated record a re-vendor leaves stale, for the vendored plugin

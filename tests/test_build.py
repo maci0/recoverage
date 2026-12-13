@@ -1692,6 +1692,23 @@ class TestReproducibleBuild:
         "UV_PROJECT",
         "UV_NO_CONFIG",
         "UV_CACHE_DIR",
+        "UV_REQUIRE_HASHES",
+        "UV_NO_VERIFY_HASHES",
+        "UV_BUILD_CONSTRAINT",
+        "UV_NO_GROUP",
+        "UV_PYTHON_PREFERENCE",
+        "UV_SYSTEM_PYTHON",
+        "UV_EXCLUDE",
+        "UV_UPGRADE",
+        "UV_NATIVE_TLS",
+        "UV_GIT_LFS",
+        "UV_PYTHON_DOWNLOADS_JSON_URL",
+        "UV_PYTHON_INSTALL_MIRROR",
+        "UV_CONCURRENT_DOWNLOADS",
+        "UV_CONCURRENT_BUILDS",
+        "UV_CONCURRENT_INSTALLS",
+        "UV_HTTP_RETRIES",
+        "UV_HTTP_TIMEOUT",
     )
 
     def test_every_uv_invocation_blanks_the_ambient_environment(self) -> None:
@@ -2031,7 +2048,7 @@ class TestReproducibleBuild:
         local file outside the tree, whose contents no lockfile describes."""
         for target in ("web-build", "web-dev", "web-lint", "typecheck-web", "regen-oxlint"):
             recipe = _MAKEFILE.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
-            assert "bun install --frozen-lockfile --ignore-scripts --no-env-file" in recipe, (
+            assert "bun install --frozen-lockfile --ignore-scripts --no-env-file --registry=https://registry.npmjs.org/" in recipe, (
                 f"{target} no longer installs with the frozen lockfile"
             )
             assert 'BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"' in recipe, (

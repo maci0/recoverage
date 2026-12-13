@@ -53,6 +53,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
+          lfs: false
       - name: Set up uv
         id: setup-uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -207,6 +208,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
+          lfs: false
       - name: Set up uv
         id: setup-uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -328,6 +330,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
+          lfs: false
       - name: Record job start for step timing
         shell: bash
         run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
@@ -596,6 +599,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
+          lfs: false
       - name: Set up uv
         id: setup-uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -833,6 +837,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
+          lfs: false
       - name: Set up uv
         id: setup-uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -924,6 +929,7 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
+          lfs: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # uv runs every install, lint and test in this workflow, so an

@@ -974,6 +974,10 @@ class TestActionsArePinned:
                 assert any("persist-credentials: false" in b for b in block), (
                     f"{path.relative_to(_ROOT)}: a checkout keeps the job token in .git/config"
                 )
+                assert any("lfs: false" in b for b in block), (
+                    f"{path.relative_to(_ROOT)}: a checkout without lfs: false can "
+                    "fetch LFS smudge filters a later .gitattributes could add"
+                )
                 checkouts += 1
         # Every workflow that checks the tree out is covered above; a count
         # proves the pattern still finds those steps rather than skipping them.
@@ -2801,7 +2805,7 @@ class TestNpmLockfile:
                 code = line.split("#", 1)[0] if "bun install" not in line else line
                 if not install.search(code):
                     continue
-                assert "--ignore-scripts" in code and "--frozen-lockfile" in code, (
+                assert "--ignore-scripts" in code and "--frozen-lockfile" in code and ("--registry=https://registry.npmjs.org/" in code or source != "Makefile"), (
                     f"{source} installs without the frozen lockfile and ignored scripts: "
                     f"{line.strip()!r}"
                 )
@@ -5765,7 +5769,13 @@ class TestUvSyncRetries:
             "-u UV_NO_EDITABLE_PACKAGE -u UV_NO_INSTALL_PROJECT "
             "-u UV_NO_INSTALL_WORKSPACE -u UV_NO_INSTALL_LOCAL "
             "-u UV_NO_INSTALL_PACKAGE -u UV_NO_PROGRESS -u UV_WORKING_DIR "
-            "-u UV_PROJECT -u UV_NO_CONFIG -u UV_CACHE_DIR"
+            "-u UV_PROJECT -u UV_NO_CONFIG -u UV_CACHE_DIR -u UV_REQUIRE_HASHES "
+            "-u UV_NO_VERIFY_HASHES -u UV_BUILD_CONSTRAINT -u UV_NO_GROUP "
+            "-u UV_PYTHON_PREFERENCE -u UV_SYSTEM_PYTHON -u UV_EXCLUDE "
+            "-u UV_UPGRADE -u UV_NATIVE_TLS -u UV_GIT_LFS "
+            "-u UV_PYTHON_DOWNLOADS_JSON_URL -u UV_PYTHON_INSTALL_MIRROR "
+            "-u UV_CONCURRENT_DOWNLOADS -u UV_CONCURRENT_BUILDS "
+            "-u UV_CONCURRENT_INSTALLS -u UV_HTTP_RETRIES -u UV_HTTP_TIMEOUT"
         )
         assert f"{hermetic} bash .github/actions/uv-sync/uv_sync.sh {sync}" in commands
         assert not [line for line in commands if line.startswith("uv sync")], commands
