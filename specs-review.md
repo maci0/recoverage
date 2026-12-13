@@ -97,7 +97,7 @@ Review the following:
      match the constant or measured value. `ui._TCP_CWND_BUDGET` and its
      docstring in `src/recoverage/ui.py` are the authority for the shell
      budget: call the helper (`_check_payload_budget`) or read the named
-     constant rather than re-deriving a size by hand. Cache sizes are spelled as `_*_CACHE_MAX`/`_*_MAX` bounds across `api.py`, `server.py`, `potato.py`, `disasm.py` and `cli.py` (the `_evict_oldest`-trimmed dicts, e.g. `_DATA_CACHE_MAX` in `api.py`, `_FUNCTION_STORE_CACHE_MAX` in `server.py`, `_GRID_CACHE_MAX` in `potato.py`, `_WIDTH_MEMO_MAX` in `disasm.py`) plus `_CACHE_MAX_SLOTS` in `documents.py` and `ui._STATIC_CACHE`, which has no count constant but is structurally bounded: one newest-stamp entry per (file, encoding), so the closed asset set times the served encoding sets; re-derive the current list (`rg '_CACHE_MAX|_CACHE_MAX_SLOTS|_MAX_ENTRIES|_MEMO_MAX|_BUCKET_MAX|_INDEX_MAX|_PARENT_INDEX_MAX' src/recoverage/`) before checking a number a spec quotes, and check it against the file that owns the cache, not against a restated table.
+     constant rather than re-deriving a size by hand. Cache sizes are spelled as `_*_CACHE_MAX`/`_*_MAX` bounds across `api.py`, `server.py`, `potato.py`, `disasm.py` and `cli.py` (the `metrics.evict_oldest`-trimmed dicts, e.g. `_DATA_CACHE_MAX` in `api.py`, `_FUNCTION_STORE_CACHE_MAX` in `server.py`, `_GRID_CACHE_MAX` in `potato.py`, `_WIDTH_MEMO_MAX` in `disasm.py`) plus `_CACHE_MAX_SLOTS` in `documents.py` and `ui._STATIC_CACHE`, which has no count constant but is structurally bounded: one newest-stamp entry per (file, accepted-encoding key) left after the per-filename stale purge, keyed on `(filename, variant_key, stat)`, so the closed route set times the `static_variant_key` spellings the handler serves; re-derive the current list (`rg '_CACHE_MAX|_CACHE_MAX_SLOTS|_MAX_ENTRIES|_MEMO_MAX|_BUCKET_MAX|_INDEX_MAX|_PARENT_INDEX_MAX' src/recoverage/`) before checking a number a spec quotes, and check it against the file that owns the cache, not against a restated table.
 
 4. Cross-document contradictions
    - The same fact stated in two documents with two values is a finding, and the
@@ -205,15 +205,17 @@ Instructions:
   spec names a bare one. A behaviour only asserted by a passing test is
   behaviour the spec may cite; a behaviour with neither is a finding.
   For a prompt's dispatch, do not edit `*-review.md` files here
-  (`prompt-review` owns them): if `gauntlet` is on `PATH`, `gauntlet --list`
+  (`prompt-review` owns fixes to them; the runner containment rule
+  forbids editing them in most runs and permits it only for that
+  review): if `gauntlet` is on `PATH`, `gauntlet --list`
   settles whether a prompt is dispatchable and under which name and
   `gauntlet --show-prompt <name>` prints the composed text; where it is
   absent, say the prompt set is unverified rather than registered. Never
   install it.
 - Do not edit `tools/oxlint/anti-slop/` (vendored upstream) or a generated
-  asset. Do not delete any `*-review.md` file; editing an existing prompt for
-  the bounded corrections above is permitted in auto-fix, except this set's
-  own prompt files (`prompt-review` owns them). `docs/REFERENCE.md` and `docs/RECOVERY.md` are edited here only for behavioural truth; a flag, setting, or command spelling in either is `agentrules-review.md`'s fix.
+  asset. Do not create, edit, or delete any `*-review.md` file here; fixes
+  to prompt files belong to `prompt-review`, and the runner containment
+  rule forbids editing them except in that review. `docs/REFERENCE.md` and `docs/RECOVERY.md` are edited here only for behavioural truth; a flag, setting, or command spelling in either is `agentrules-review.md`'s fix.
 
 For each finding include:
 - File and line of the stale claim
