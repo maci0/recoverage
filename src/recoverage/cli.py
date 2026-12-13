@@ -3385,6 +3385,7 @@ def export(
     output_format: ExportFormat = typer.Option(
         ExportFormat.json,
         "--format",
+        "-f",
         help="Output format (choose json, csv, or md)",
     ),
     json_flag: bool = typer.Option(
