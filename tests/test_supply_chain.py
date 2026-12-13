@@ -73,7 +73,12 @@ _SIBLING_ACTION = _ROOT / ".github" / "actions" / "sibling-rebrew" / "action.yml
 _CLI_ONLY = {
     "ty": "the type gate invokes it as `ty check`, never imports it",
     "ruff": "the lint gate invokes it as `python -m ruff`, never imports it",
-    "pytest-playwright": "a pytest plugin, loaded by entry point, that only supplies fixtures",
+    "pytest-playwright": (
+        "a pytest plugin, loaded by entry point, that supplies the `page` "
+        "fixture every test in tests/test_playwright.py takes (and the page "
+        "assertion via playwright's own expect); without it that file "
+        "collects and runs nothing"
+    ),
 }
 
 # The same for devDependencies, which reach the build without an import: a bin
@@ -3029,6 +3034,49 @@ if not TYPE_CHECKING:
                 "its exemption has outlived the dependency"
             )
             assert reason.strip(), f"_CLI_ONLY[{dist!r}] needs the reason it is exempt"
+
+    def test_a_fixture_the_suite_takes_is_supplied_by_a_declared_plugin(self) -> None:
+        """A test fixture that no declared package supplies is a fixture the
+        gate cannot run.
+
+        `tests/test_playwright.py` takes a `page` parameter on nearly every
+        test and defines no fixture of that name; the plugin that supplies it
+        is loaded by entry point, so it is invisible to the import scan above
+        and was exempted on the strength of the reason alone. An exemption
+        that only restates "it supplies fixtures" survives the plugin being
+        dropped, renamed, or left uninstalled while the browser lane quietly
+        collects nothing. So the claim is checked the way the import claim
+        is: the fixture name is recovered from the test signatures, the
+        providing distribution is named in the exemption's reason, and that
+        distribution is still declared.
+        """
+        pw_tests = (_ROOT / "tests" / "test_playwright.py").read_text(encoding="utf-8")
+        defs = re.findall(r"^def (test_\w+)\(([^)]*)\)", pw_tests, re.MULTILINE)
+        assert defs, "the browser lane has no tests to supply a `page` to"
+        taken = {
+            arg.split(":")[0].strip()
+            for _name, params in defs
+            for arg in params.split(",")
+            if arg.strip()
+        }
+        assert "page" in taken, (
+            "test_playwright.py no longer takes a `page` fixture, so the "
+            "pytest-playwright exemption needs re-reading before it is kept"
+        )
+        conftest = (_ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
+        assert not re.search(r"def page\(", conftest), (
+            "conftest.py now defines `page` itself, so pytest-playwright is "
+            "no longer the supplier the exemption names"
+        )
+        reason = _CLI_ONLY["pytest-playwright"]
+        assert "`page`" in reason, (
+            "the pytest-playwright exemption does not name the `page` fixture "
+            "it claims to supply; say which fixture, or the claim is unverifiable"
+        )
+        assert "pytest-playwright" in _declared_distributions(), (
+            "pytest-playwright is no longer declared, so the `page` fixture "
+            "the browser lane takes has no declared supplier"
+        )
 
     def test_every_third_party_import_is_declared(self) -> None:
         """No import reaches a package the manifest does not name.
