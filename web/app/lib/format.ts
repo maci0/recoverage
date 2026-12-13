@@ -1144,6 +1144,44 @@ export function isolate(documentText: string): string {
   return `${FSI}${documentText}${PDI}`;
 }
 
+/** Whether the page's computed direction is right-to-left. A horizontal
+ * arrow walk (tablist, grid) reverses under RTL: the visual next item sits
+ * to the left (ARIA Authoring Practices, WCAG 2.1.1). Read from the
+ * element the walk operates on; a stubbed host without a style reads LTR. */
+export function isRtl(element: Element | null): boolean {
+  const target = element ?? document.documentElement;
+  return window.getComputedStyle?.(target).direction === "rtl";
+}
+
+type TabStep = (at: number, last: number) => number;
+
+function wrapTab(at: number, last: number): number {
+  const tabs = last + 1;
+  return ((at % tabs) + tabs) % tabs;
+}
+
+/** The section tab row's navigation keys. Home/End are the row's ends in
+ * either direction; the horizontal arrows wrap through `wrapTab` (a bare
+ * ``%`` keeps the dividend's sign, so a miss at -1 indexed from the end). */
+const SECTION_TAB_STEP: ReadonlyMap<string, TabStep> = new Map<string, TabStep>([
+  ["ArrowRight", (at, last) => wrapTab(at + 1, last)],
+  ["ArrowLeft", (at, last) => wrapTab(at - 1, last)],
+  ["Home", () => 0],
+  ["End", (_at, last) => last],
+]);
+
+/** The next tab index for *key* at *at*, or null when the row does not own
+ * the key. Under RTL the horizontal arrows swap: the visual next tab sits
+ * to the left (ARIA Authoring Practices tablist, WCAG 2.1.1). */
+export function sectionTabNext(key: string, at: number, last: number, rtl: boolean): number | null {
+  let effective = key;
+  if (rtl) {
+    if (effective === "ArrowRight") effective = "ArrowLeft";
+    else if (effective === "ArrowLeft") effective = "ArrowRight";
+  }
+  return SECTION_TAB_STEP.get(effective)?.(at, last) ?? null;
+}
+
 const HEX_DIGITS = /^[0-9a-fA-F]+$/u;
 
 /** VAs cross the API boundary as hex strings ("0x10001000") or plain numbers

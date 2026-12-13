@@ -12,7 +12,7 @@ import {
   type Geometry,
   type Packed,
 } from "@/grid/pack";
-import { count, foldCellName, hex, isolate } from "@/lib/format";
+import { count, foldCellName, hex, isolate, isRtl } from "@/lib/format";
 import { MARK_CLASS, PALETTE_VARS, STATE_LABEL, dimSummary, isDimmed, type Mark } from "@/states";
 
 /** Rows PageUp/PageDown walk at once: a screenful of the lattice, so crossing
@@ -23,13 +23,13 @@ const PAGE_ROWS = 10;
  * navigation key. Home and End are the lattice's own ends; PageUp/PageDown
  * move by screenfuls of rows, the pace the arrow keys cannot reach on a
  * section with tens of thousands of cells. */
-function stepFor(key: string, index: number, cols: number, last: number): number | null {
+function stepFor(key: string, index: number, cols: number, last: number, rtl = false): number | null {
   switch (key) {
     case "ArrowRight": {
-      return index + 1;
+      return rtl ? index - 1 : index + 1;
     }
     case "ArrowLeft": {
-      return index - 1;
+      return rtl ? index + 1 : index - 1;
     }
     case "ArrowDown": {
       return index + cols;
@@ -752,7 +752,7 @@ export function CoverageMap({
       paint();
       return;
     }
-    const target = stepFor(event.key, index, cols, last);
+    const target = stepFor(event.key, index, cols, last, isRtl(wrapRef.current));
     if (target === null) {
       return;
     }

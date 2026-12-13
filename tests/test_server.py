@@ -8749,6 +8749,36 @@ class TestSpaSearchIsACombobox:
         assert "cols * PAGE_ROWS" in grid
         assert "Page Up and Page Down jump ten rows" in grid
 
+    def test_rtl_reverses_the_horizontal_arrows(self) -> None:
+        """WCAG 2.1.1 under a right-to-left page: the visual next cell/tab
+        is to the left, so ArrowRight/ArrowLeft swap meanings (ARIA APG
+        tablist/grid pattern). Both handlers read the computed
+        `direction`; an LTR-only walk moved the cursor the wrong way on
+        an RTL host with the status line naming the wrong block."""
+        fmt = _web("lib/format.ts")
+        assert "export function isRtl(element: Element | null): boolean" in fmt
+        assert 'direction === "rtl"' in fmt
+        assert "export function sectionTabNext(" in fmt
+        assert 'effective === "ArrowRight") effective = "ArrowLeft"' in fmt
+        app = _web("App.tsx")
+        handler = app[app.index("const onSectionTabKeyDown") : app.index("const onSectionTabKeyDown") + 900]
+        assert "sectionTabNext(key, at" in handler
+        assert "isRtl(null)" in handler
+        grid = _web("components/CoverageMap.tsx")
+        assert "rtl ? index - 1 : index + 1" in grid
+        assert "rtl ? index + 1 : index - 1" in grid
+        assert "isRtl(wrapRef.current)" in grid
+
+    def test_asm_link_carries_a_width_floor(self) -> None:
+        """WCAG 2.5.8: the inline disassembly address buttons carried only
+        `min-height: 24px`; a short address's box is its text width, so
+        the width floor was the only dimension left under 24px."""
+        css = _web("index.css")
+        at = css.index(".asm-link {")
+        block = css[at : css.index("}", at)]
+        assert "min-height: 24px" in block, block
+        assert "min-width: 24px" in block, block
+
     def test_an_option_is_not_a_tab_stop(self) -> None:
         """The list used to be buttons, so Tab walked twenty of them after the
         field and the reader could not get past them; the option rows are not

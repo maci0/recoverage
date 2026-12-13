@@ -305,6 +305,8 @@
     display: inline-flex;
     align-items: center;
     min-height: 24px;
+    min-width: 24px;
+    justify-content: center;
     vertical-align: middle;
   }
 

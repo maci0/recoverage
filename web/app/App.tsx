@@ -22,6 +22,8 @@ import {
   foldForSearch,
   hex,
   isolate,
+  isRtl,
+  sectionTabNext,
   listJoin, plural,
   toVa,
   trimSearch,
@@ -124,26 +126,6 @@ function sortedSectionNames(
   }
   return names;
 }
-
-/** One navigation key of the section tab row, mapped to the index it moves
- * to. A key the row does not own is absent, which is how the handler tells a
- * navigation key from a key it should leave alone. Steps wrap through
- * ``((at % n) + n) % n`` rather than a bare ``%``: JS ``%`` keeps the
- * dividend's sign, so a negative ``at`` (``indexOf`` miss, -1) indexed from
- * the end instead of to the start. */
-type SectionTabStep = (at: number, last: number) => number;
-
-function wrapTabIndex(at: number, last: number): number {
-  const tabs = last + 1;
-  return ((at % tabs) + tabs) % tabs;
-}
-
-const SECTION_TAB_STEP = new Map<string, SectionTabStep>([
-  ["ArrowRight", (at, last) => wrapTabIndex(at + 1, last)],
-  ["ArrowLeft", (at, last) => wrapTabIndex(at - 1, last)],
-  ["Home", () => 0],
-  ["End", (_at, last) => last],
-]);
 
 type Theme = "dark" | "light";
 
@@ -606,9 +588,9 @@ export function App() {
       return;
     }
     const at = names.indexOf(name);
-    const last = names.length - 1;
-    const next = SECTION_TAB_STEP.get(event.key)?.(at, last);
-    if (next === undefined) {
+    const { key } = event;
+    const next = sectionTabNext(key, at, names.length - 1, isRtl(null));
+    if (next === null) {
       return;
     }
     const chosen = names[next];
