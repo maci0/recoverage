@@ -355,8 +355,20 @@ def configure_security(
     plus a round-trip) is likewise refused rather than stored: storing it
     verbatim would leave CORS on with an allowlist one entry short of what
     the caller wrote, which is the dropped-entry failure the CLI's own
-    validation exists to prevent.  Both raise ``config.ConfigError`` naming
-    the offending value class, never the token itself.
+    validation exists to prevent.  An ``allowed_hosts`` entry that no
+    ``Host`` header could yield (see ``_hostname_of``) is refused the same
+    way and for the same reason: ``_log_request`` compares the request's
+    hostname against this set, so an entry spelling a scheme, a port, an
+    empty string, or any character a browser never sends in a Host header
+    would never match while reading as if it did — the operator believes
+    the dashboard refuses other hosts and it refuses every host, including
+    its own.  Entries are normalized to the lowercased hostname
+    ``_hostname_of`` yields (``LOCALHOST`` and ``localhost`` are one
+    entry), except a bare IPv6 literal (``::1``), which ``_hostname_of``
+    cannot read without brackets but which is in ``LOOPBACK_HOSTS`` and
+    therefore a spelling every existing caller passes.  Both refusals raise
+    ``config.ConfigError`` naming the offending value class, never the
+    token itself.
     """
     from recoverage.config import ConfigError, validate_token
 
@@ -374,6 +386,30 @@ def configure_security(
                 "browser could send (scheme://host[:port])"
             )
         normalized.append(candidate)
+    normalized_hosts: frozenset[str] | None = None
+    if allowed_hosts is not None:
+        hosts: set[str] = set()
+        for host in allowed_hosts:
+            bare = host[1:-1] if host.startswith("[") and host.endswith("]") else host
+            try:
+                ipaddress.ip_address(bare)
+            except ValueError:
+                is_ip_literal = False
+            else:
+                is_ip_literal = ":" in bare
+            if is_ip_literal:
+                hosts.add(bare.lower())
+                continue
+            hostname = _hostname_of(host)
+            if not hostname or hostname != host.lower():
+                raise ConfigError(
+                    f"allowed_hosts: {host!r} is not a hostname a "
+                    "Host header could carry (pass the bare hostname, "
+                    "lowercase, with no scheme or port; LOOPBACK_HOSTS "
+                    "spells IPv6 loopback ::1)"
+                )
+            hosts.add(hostname)
+        normalized_hosts = frozenset(hosts)
     global _SECURITY_POLICY
     # Only normalized origins reach storage: an unparsable stored value
     # would match every unparsable request Origin and echo itself back as
@@ -383,7 +419,7 @@ def configure_security(
         cors_enabled,
         tuple(normalized),
         auth_token,
-        None if allowed_hosts is None else frozenset(allowed_hosts),
+        normalized_hosts,
     )
     with _SECURITY_LOCK:
         _SECURITY_POLICY = policy

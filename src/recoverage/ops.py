@@ -190,10 +190,19 @@ _ALLOWED_HOST = re.compile(
 
 
 class OpsError(RecoError):
-    """A refusal: a detail safe to show, a stable code, and an HTTP status."""
+    """A refusal: a detail safe to show, a stable code, and an HTTP status.
+
+    ``detail`` is the same text ``str(error)`` carries, stored as an
+    attribute so a consumer embedding this SDK can branch on the code and
+    render the detail without parsing the exception's ``args``.  The
+    ``_dispatch`` envelope reads it from here rather than from ``args[0]``,
+    so the stored text and the shown text cannot drift when a subclass
+    prefixes its message (see ``SourceRefusedError``).
+    """
 
     def __init__(self, detail: str, *, code: str = ENGINE_ERROR, status: int = 500) -> None:
         super().__init__(detail)
+        self.detail = detail
         self.code = code
         self.status = status
 
@@ -225,6 +234,7 @@ class SourceRefusedError(OpsError):
         super().__init__(
             f"a source cannot be read for coverage: {reason}", code=SOURCE_REFUSED, status=422
         )
+        self.reason = reason
         self.location: tuple[str, int | None] | None = None
         if root is None or source is None:
             return
@@ -1519,7 +1529,7 @@ def dispatch_json(config: WorkerConfig, name: str, request: Mapping[str, Any]) -
         return exc.status, {
             "error": exc.code,
             "code": exc.code,
-            "detail": str(exc),
+            "detail": exc.detail,
             "status": exc.status,
         }
     except TypeError, ValueError, RecursionError:

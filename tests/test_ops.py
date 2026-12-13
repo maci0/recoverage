@@ -1024,6 +1024,30 @@ class TestMetricsCountsStayInRange:
         assert stats.snapshot()["max"] == 2
 
 
+class TestOpsErrorDetail:
+    """OpsError.detail is the stored message; SourceRefused keeps .reason beside it."""
+
+    def test_detail_mirrors_the_message_for_every_subclass(self) -> None:
+        from recoverage.ops import ConflictError, InvalidRequestError, NotFoundError, OpsError
+
+        for exc in [
+            OpsError("boom"),
+            InvalidRequestError("bad"),
+            NotFoundError("no", code="target-not-found"),
+            ConflictError("stale"),
+        ]:
+            assert exc.detail == str(exc)
+            assert exc.code and exc.status
+
+    def test_source_refused_keeps_reason_beside_prefixed_detail(self) -> None:
+        from recoverage.ops import SourceRefusedError
+
+        exc = SourceRefusedError("missing header")
+        assert exc.reason == "missing header"
+        assert exc.detail == "a source cannot be read for coverage: missing header"
+        assert str(exc) == exc.detail
+
+
 class TestDispatchContract:
     """What recoverage serves against the backend's pinned dispatch contract."""
 

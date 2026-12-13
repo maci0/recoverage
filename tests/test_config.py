@@ -919,6 +919,30 @@ class TestConfigureSecurityValidatesLikeTheCli:
         assert server.cors_allowed_origins() == ("http://localhost:5173",)
         assert server._auth_token_matches("s3cret-0123456789abcdef0123456789")
 
+    @pytest.mark.parametrize(
+        "allowed_hosts",
+        [
+            ("BAD HOST",),
+            ("",),
+            ("https://evil.example",),
+            ("evil.example:99999",),
+            ("evil.example:8001",),
+        ],
+    )
+    def test_refuses_allowed_hosts_no_host_header_could_yield(
+        self, allowed_hosts: tuple[str]
+    ) -> None:
+        from recoverage import server
+
+        with pytest.raises(config.ConfigError, match="allowed_hosts"):
+            server.configure_security(allowed_hosts=allowed_hosts)
+
+    def test_stores_normalized_allowed_hosts(self) -> None:
+        from recoverage import server
+
+        server.configure_security(allowed_hosts={"LOCALHOST", "[::1]", "Example.COM"})
+        assert server.allowed_hosts() == frozenset({"localhost", "::1", "example.com"})
+
 
 class TestServeResolution:
     """The flags-over-environment merge `serve` starts from."""
