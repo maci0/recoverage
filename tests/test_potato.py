@@ -5942,16 +5942,60 @@ class TestPageIdentityMatchesTheSpa:
         Potato Mode is the page a link to a coverage document points at when
         the reader has no JavaScript, so it carries the same identity the
         shell does: the chrome colour is this page's own ground (the dark
-        ``--color-bg``), and the share image is the mark already inlined for
-        the tab icon, so neither view invents a preview the other lacks."""
+        ``--color-bg``), and the share image is the shell's own card
+        (``/og-image.svg``: mark and wordmark on the token ground), so
+        neither view invents a preview the other lacks. Naming the 32px
+        tab icon instead previewed a shared link as a favicon scaled up,
+        which is the generic default the shell's card exists to replace;
+        the tab icon stays the inlined mark, because this page is served
+        inline rather than from a static file."""
         from recoverage import potato
 
         assert '<meta name="theme-color" content="{{BG_COLOR}}">' in potato._PAGE_SRC
         assert potato.BG_COLOR.lower() == _dark_token("bg")
-        assert '<meta property="og:image" content="{{R_LOGO_SVG}}">' in potato._PAGE_SRC
+        assert '<meta property="og:image" content="/og-image.svg">' in potato._PAGE_SRC
+        assert '<meta property="og:image" content="{{R_LOGO_SVG}}">' not in potato._PAGE_SRC
+        assert '<meta name="twitter:card" content="summary_large_image">' in potato._PAGE_SRC
         assert (
             '<meta property="og:title" content="recoverage \u00b7 Potato Mode">' in potato._PAGE_SRC
         )
+
+    def test_the_fallback_pages_carry_the_product_identity(self) -> None:
+        """A 503/500/no-data tab is still a recoverage tab.
+
+        The served page carries the tab icon, the chrome colour and the
+        mark; the three fallback documents carried none of them, so the
+        one page a reader lands on when the product is broken was the
+        generic centred-page-with-no-face every app ships -- the same
+        drift ``server._html_error`` was given its identity to close.
+        The mark is the dark-ground drawing the pane headings use,
+        because these pages are painted on ``BG_COLOR`` in one scheme.
+        """
+        from recoverage import potato
+
+        documents = (
+            potato._RENDER_ERROR_BODY,
+            potato._no_data_page("NONEXISTENT", None),
+            potato._db_unavailable_page(()).body,
+        )
+        for document in documents:
+            body = document if isinstance(document, str) else bytes(document).decode("utf-8")
+            assert f'<meta name="theme-color" content="{potato.BG_COLOR}">' in body
+            assert f'<link rel="icon" href="{potato.R_LOGO_SVG}">' in body
+            assert potato.MARK_ON_DARK_SVG in body
+            assert body.index(potato.MARK_ON_DARK_SVG) < body.index("<h1>")
+
+    def test_the_footer_closes_on_the_mark_not_a_stock_badge(self) -> None:
+        """The footer's third cell was the ``HTML5`` badge every retro
+        template page ends on: a stock glyph that says what the markup
+        language is instead of whose page it is. The mark the topbar
+        already draws closes the footer, because the product's own motif
+        is the only decoration either surface earned."""
+        from recoverage import potato
+
+        footer = potato._PAGE_SRC.split('id="footer"', 1)[1]
+        assert ">HTML5<" not in footer
+        assert '<img src="{{MARK_ON_DARK_SVG}}"' in footer
 
     def test_the_shared_logo_is_the_spa_favicon(self) -> None:
         """R_LOGO_SVG is the same drawing, not a lookalike."""

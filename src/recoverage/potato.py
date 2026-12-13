@@ -242,10 +242,21 @@ _FALLBACK_PAGE_STYLE = (
 #: viewport, with *title* interpolated and escaped here, so no caller can
 #: forget it (a target id is document input, and one spelling ``</title>``
 #: would close the element and inject markup into the fallback page).
+#:
+#: It also carries the product identity the served page carries, for the
+#: same reason ``server._html_error`` does: the tab icon and the chrome
+#: colour tint this page's ground instead of the browser's guess, so a
+#: 503/500/no-data tab is recognizably recoverage rather than the generic
+#: centred page every app ships. Both names resolve at call time, the
+#: constants live below this function, because the bytes are built when a
+#: page is rendered rather than when the module loads.
 def _fallback_head(title: str) -> str:
     return (
         '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<meta name="color-scheme" content="dark">'
+        f'<meta name="theme-color" content="{BG_COLOR}">'
+        f'<link rel="icon" href="{R_LOGO_SVG}">'
         f"<title>recoverage · {_esc(title)}</title>{_FALLBACK_PAGE_STYLE}</head>"
     )
 
@@ -569,6 +580,13 @@ _LEGEND_ROWS: tuple[tuple[tuple[str, str, str], ...], ...] = tuple(
     tuple((DOT_PNGS[key], label, MONO_FONT) for key, label in LEGEND_ITEMS[i : i + 2])
     for i in range(0, len(LEGEND_ITEMS), 2)
 )
+
+#: The mark a fallback page shows above its heading: the same dark-ground
+#: drawing ``_section_heading`` puts beside every pane title, sized for a
+#: page whose only other content is one heading and one paragraph. Built
+#: here, after ``MARK_ON_DARK_SVG``, because ``_fallback_head`` sits above
+#: that constant in the module and the fallback bodies are built below it.
+_FALLBACK_MARK = f'<img src="{MARK_ON_DARK_SVG}" width="32" height="32" alt="" decoding="async">'
 
 
 # ── HTML Helpers ────────────────────────────────────────────────────────────────────────
@@ -1400,7 +1418,7 @@ def _build_url(
 # caption nor a header row.
 _PAGE_SRC = r"""<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>recoverage · Potato Mode</title><style>a:focus,a:focus-visible{outline:2px solid {{ACCENT_COLOR}};outline-offset:2px}input:focus,select:focus{outline:2px solid {{ACCENT_COLOR}};outline-offset:1px}input,select{min-height:24px}a{display:inline-flex;align-items:center;min-height:24px}#grid a{display:block;height:{{CELL_H_PX}}px}#grid #sel a{height:calc({{CELL_H_PX}}px - 2px)}@media (forced-colors:active){a{forced-color-adjust:auto}#grid a{outline:1px solid ButtonText;outline-offset:-1px}#grid #sel a{outline:2px solid Highlight;outline-offset:-2px}input,select{min-height:24px}}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}}</style><meta name="description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="theme-color" content="{{BG_COLOR}}"><meta property="og:type" content="website"><meta property="og:title" content="recoverage · Potato Mode"><meta property="og:description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="twitter:card" content="summary"><!-- The relumea mark the topbar below and the SPA's assets/favicon.svg draw. An emoji in a data URI was this link's first spelling, so a browser tab showed a desktop-computer glyph on one view of the product and the logo on the other. The share card's image is that mark too, spelled as a data URI here because this page is served inline rather than from a static file. --><link rel="icon" href="{{R_LOGO_SVG}}"><meta property="og:image" content="{{R_LOGO_SVG}}"></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>recoverage · Potato Mode</title><style>a:focus,a:focus-visible{outline:2px solid {{ACCENT_COLOR}};outline-offset:2px}input:focus,select:focus{outline:2px solid {{ACCENT_COLOR}};outline-offset:1px}input,select{min-height:24px}a{display:inline-flex;align-items:center;min-height:24px}#grid a{display:block;height:{{CELL_H_PX}}px}#grid #sel a{height:calc({{CELL_H_PX}}px - 2px)}@media (forced-colors:active){a{forced-color-adjust:auto}#grid a{outline:1px solid ButtonText;outline-offset:-1px}#grid #sel a{outline:2px solid Highlight;outline-offset:-2px}input,select{min-height:24px}}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}}</style><meta name="description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="theme-color" content="{{BG_COLOR}}"><meta property="og:type" content="website"><meta property="og:title" content="recoverage · Potato Mode"><meta property="og:description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="twitter:card" content="summary_large_image"><!-- The relumea mark the topbar below and the SPA's assets/favicon.svg draw. An emoji in a data URI was this link's first spelling, so a browser tab showed a desktop-computer glyph on one view of the product and the logo on the other. The tab icon is that mark as a data URI here because this page is served inline rather than from a static file; the share image is the shell's own card (``assets/og-image.svg``, mark and wordmark on the token ground), because the 32px tab icon scaled up previewed a shared link as a favicon instead of as this product, which is the reason the shell stopped naming it too. --><link rel="icon" href="{{R_LOGO_SVG}}"><meta property="og:image" content="/og-image.svg"></head>
 <body bgcolor="{{BG_COLOR}}" text="{{TEXT_COLOR}}" link="{{TEXT_COLOR}}" vlink="{{TEXT_COLOR}}" alink="{{ACCENT_COLOR}}">
 <font face="{{SANS_FONT}}">
 <main>
@@ -1612,7 +1630,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
 % end
 </font></td>
 <td align="center"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">{{!shortcuts_html}}</font></td>
-<td valign="bottom"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">HTML5</font></td>
+<td align="right"><img src="{{MARK_ON_DARK_SVG}}" width="16" height="16" border="0" alt="" decoding="async"></td>
 </tr></table>
 </td></tr></table>
 </main>
@@ -1783,7 +1801,7 @@ def _db_unavailable_page(broken: Sequence[Mapping[str, str]]) -> HTTPResponse:
         status=503,
         body=(
             _fallback_head("coverage unavailable")
-            + f"<body><main><h1>Coverage unavailable</h1>{cause}"
+            + f"<body><main>{_FALLBACK_MARK}<h1>Coverage unavailable</h1>{cause}"
             '<a href="/potato">retry Potato Mode</a> or '
             '<a href="/">open the dashboard</a>.</p></main></body></html>'
         ),
@@ -1815,7 +1833,7 @@ def _no_data_page(target: str, error: str | None) -> str:
         )
     return (
         _fallback_head(f"no data for {_SURROGATE_RE.sub('\ufffd', target)}")
-        + f"<body><main><h1>No data for target {_esc_strict(target)}</h1>"
+        + f"<body><main>{_FALLBACK_MARK}<h1>No data for target {_esc_strict(target)}</h1>"
         f'<p>{cause} a built target from <a href="/potato">Potato Mode</a> or '
         '<a href="/">the dashboard</a>.</p></main></body></html>'
     )
@@ -1828,7 +1846,8 @@ def _no_data_page(target: str, error: str | None) -> str:
 #: nothing to navigate (WCAG 1.3.1 / 2.4.2 / 3.1.1).  The detail itself belongs
 #: in the log line, never in the body.
 _RENDER_ERROR_BODY = (
-    _fallback_head("internal server error") + "<body><main><h1>Internal server error</h1>"
+    _fallback_head("internal server error")
+    + f"<body><main>{_FALLBACK_MARK}<h1>Internal server error</h1>"
     "<p>Potato Mode could not render this page. The server log carries the "
     'detail; <a href="/potato">retry</a> or <a href="/">open the SPA</a>.</p>'
     "</main></body></html>"
