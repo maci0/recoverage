@@ -1435,9 +1435,13 @@ class TestInstallExampleNamesEveryNewerRelease:
     """
 
     #: The version the install example's wheel URL pins, and the release the
-    #: installation prose names as the example's version.
+    #: installation prose names as the example's version. The URL carries the
+    #: wheel's `#sha256=` fragment: a bare URL installs whatever bytes the
+    #: host serves, so an unpinned example is a supply-chain hole in the one
+    #: install path a consumer runs verbatim.
     _EXAMPLE_RE = re.compile(
-        r"releases/download/v(?P<url>\d+\.\d+\.\d+)/recoverage-(?P<file>\d+\.\d+\.\d+)-py3-none-any\.whl"
+        r"releases/download/v(?P<url>\d+\.\d+\.\d+)/recoverage-"
+        r"(?P<file>\d+\.\d+\.\d+)-py3-none-any\.whl#sha256=(?P<digest>[0-9a-f]{64})"
     )
     _PROSE_RE = re.compile(r"example installs (?:the )?(?P<version>\d+\.\d+\.\d+) wheel")
 
@@ -1456,6 +1460,22 @@ class TestInstallExampleNamesEveryNewerRelease:
             f"URL pins v{match.group('url')}"
         )
         return match.group("url")
+
+    def test_the_install_example_verifies_the_wheel_bytes_by_hash(self) -> None:
+        """The pinned wheel URL carries its sha256, as every other URL this
+        tree fetches (Rebrew, setuptools, python-flirt) does.
+
+        `uv pip install <url>#sha256=<digest>` refuses bytes that do not
+        match; without the fragment the same command executes whatever
+        the release asset holds at fetch time, including a replaced
+        asset. The gate can fail: a bare wheel URL matches the pattern
+        minus the fragment and so fails to match at all here.
+        """
+        example = self._example_version()
+        match = self._EXAMPLE_RE.search(_README_TEXT)
+        assert match and match.group("digest"), (
+            f"README.md's v{example} install example pins no sha256 fragment"
+        )
 
     def test_every_release_newer_than_the_example_is_named_in_the_installation_section(
         self,
