@@ -631,6 +631,13 @@ export function CoveragePanel({
         hiddenWhenStacked && "max-lg:hidden",
       )}
       id="panel"
+      style={{
+        // JS-driven because the bar's height is measured, not a token:
+        // `matchMedia` mirrors the `lg:sticky` breakpoint, so the margin
+        // applies exactly where the bar sticks.
+        // oxlint-disable-next-line shadcn/no-inline-styles -- the margin is the measured topbar height plus a gap; no class or token can name a runtime measurement
+        scrollMarginTop: window.matchMedia?.("(min-width: 64rem)").matches === true ? "calc(var(--topbar-h, 0px) + 0.5rem)" : undefined,
+      }}
       // With nothing selected there is no title to name the panel by, and an
       // `aria-labelledby` naming a missing id names nothing.
       aria-labelledby={selected ? "panel-title" : undefined}

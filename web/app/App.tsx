@@ -1136,6 +1136,12 @@ export function App() {
     setActiveResult(null);
     setSelectedIndex(null);
     setTarget(next);
+    // Confirmation that the switch happened: the map area replaces itself with
+    // a loading sentence, but a sighted reader who picked from the dropdown
+    // had only the dropdown's own text to confirm it, and a slow load left
+    // the old map's replacement ambiguous. The transient notice names the
+    // target now loading; the map's own live region says when it lands.
+    flash(`Loading ${isolate(next)}.`);
   };
 
   /** Where a selection on a narrow viewport leaves the reader.
@@ -1404,7 +1410,7 @@ export function App() {
                   className="min-h-8 w-full min-w-0 rounded-control border border-control-line bg-surface ps-8 pe-2 text-data text-text hover:border-control-line-hover data-filled:pe-32"
                   // With a term typed, `data-filled` widens the end padding so
                   // the text stays clear of the count and Clear drawn there.
-                  data-filled={trimmedQuery === "" ? undefined : ""}
+                  data-filled={query === "" ? undefined : ""}
                   placeholder="Function name or address"
                   value={query}
                   // The editable-combobox pattern (ARIA 1.2): the field owns the
@@ -1464,7 +1470,7 @@ export function App() {
                     {matchCount}
                   </span>
                 )}
-                {trimmedQuery !== "" && (
+                {query !== "" && (
                   <Button
                     className="absolute inset-y-0 end-0 min-h-8 min-w-8"
                     variant="ghost"
