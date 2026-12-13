@@ -756,6 +756,36 @@ class TestHealthDbMtime:
         assert len(degraded) == 1, [r.getMessage() for r in caplog.records]
         assert "staleness bound" in degraded[0].getMessage()
 
+    def test_future_stamped_coverage_degrades_health(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A newest document stamped in the future is untrusted, not fresh.
+
+        ``age < 0`` never exceeds the bound, so a build host whose clock ran
+        ahead (or a restored tree stamped ahead of this host) read healthy
+        until this clock caught up — a day-ahead stamp bought a day of
+        "fresh" over however old the data really was. The backup monitor
+        refuses its archives for the same reading; the coverage probe names
+        it too, with the lead time ceiled so the figure never rounds down
+        across the verdict it is quoted against.
+        """
+        import recoverage.api as api
+
+        monkeypatch.setattr(api, "_health_reported", None)
+        directory = self._point_at(tmp_path, monkeypatch)
+        doc = directory / "coverage-FRESH.toml"
+        future_s = clock.wall_time() + 48 * 3600.0
+        os.utime(doc, ns=(int(future_s * 1e9), int(future_s * 1e9)))
+
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            status, headers, body = wsgi_get("/api/health")
+        assert status.startswith("200")
+        payload = json.loads(decode_body(body, headers))
+        assert payload["status"] == "degraded"
+        degraded = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert len(degraded) == 1, [r.getMessage() for r in caplog.records]
+        assert "in the future" in degraded[0].getMessage()
+
     def test_current_coverage_stays_healthy(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

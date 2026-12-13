@@ -1972,7 +1972,25 @@ def handle_api_health() -> bytes:
             # verdict this probe exists to avoid. ``inf`` already compares
             # past any finite bound; ``-inf`` is a clock that cannot be
             # trusted either, not evidence of a future-dated document.
-            if not math.isfinite(age_hours) or age_hours > max_age_hours:
+            #
+            # A future mtime is the same untrusted reading from the other
+            # side: clock skew between the build host and the serving host,
+            # a restored tree stamped by a clock ahead of this one, or
+            # ``touch`` with a future date all make the age negative, and
+            # ``0.0 > bound`` is False for every bound, so the probe called
+            # such coverage healthy until the clock caught up — an hour
+            # ahead stays "fresh" for an hour past however old the data
+            # really is, and a day ahead for a day. :mod:`recoverage.backup`'s
+            # freshness monitor refuses its archives for exactly this
+            # reason; the coverage probe now names the same fault instead
+            # of reading it as fresh.
+            if math.isfinite(age_hours) and age_hours < 0:
+                shown_future = math.ceil(-age_hours * 10) / 10
+                reasons.append(
+                    f"coverage is stamped {shown_future:.1f}h in the future; "
+                    "the serving clock or the newest document cannot be trusted"
+                )
+            elif not math.isfinite(age_hours) or age_hours > max_age_hours:
                 # `.1f` rounds to nearest, so 24.04h renders "24.0h old,
                 # past the 24h bound" -- a figure that looks un-stale beside
                 # its own verdict.  Ceil the rendered step, so the number
