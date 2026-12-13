@@ -20,8 +20,18 @@ runs:
       # into it.
       env:
         UV_SYNC_ARGS: ${{ inputs.args }}
+        # A caller may select its interpreter through UV_PYTHON (the test
+        # job's matrix does); uv_sync.sh would unset it, so carry the value
+        # aside and restore it for the sync below. Unset stays unset, so a
+        # caller that never exported it keeps the .python-version default.
+        UV_SYNC_CALLER_PYTHON: ${{ env.UV_PYTHON }}
       run: |
         set -euo pipefail
+        case "$UV_SYNC_CALLER_PYTHON" in
+          "") ;;
+          *) export UV_PYTHON="$UV_SYNC_CALLER_PYTHON" ;;
+        esac
+        unset UV_SYNC_CALLER_PYTHON
         # Word-split deliberately: the args are flag spellings the caller
         # controls ("--locked --extra dev"), with no spaces or globs inside
         # one flag, and the unquoted expansion is the portable spelling --

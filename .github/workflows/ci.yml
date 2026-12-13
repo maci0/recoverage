@@ -126,10 +126,14 @@ jobs:
           # copy of it to drift.
           pyyaml_ver="$(sed -n '/^name = "pyyaml"$/,/^$/p' uv.lock \
             | sed -n 's/^version = "\(.*\)"$/\1/p')"
-          # First manylinux x86_64 wheel in the block is cp315 non-t;
-          # uv.lock lists cp315 before cp315t.
+          # Name the non-t wheel, do not take the first manylinux leg: uv.lock
+          # lists the cp315t (free-threaded) wheel beside cp315 and the order
+          # is the lock exporter's, so a re-export can put the t-wheel first
+          # and `head -1` on the bare tag would pin its hash for the GIL
+          # interpreter this job installs. Naming cp315-cp315 reads empty if
+          # the lock ever drops that leg, and the guard below refuses.
           pyyaml_want="$(sed -n '/^name = "pyyaml"$/,/^$/p' uv.lock \
-            | grep 'manylinux2014_x86_64' | head -n 1 \
+            | grep 'cp315-cp315-manylinux2014_x86_64' | head -n 1 \
             | sed -n 's/.*sha256:\([0-9a-f]*\)".*/\1/p')"
           if [ -z "$ver" ] || [ -z "$url" ] || [ -z "$want" ] \
             || [ -z "$pspec_ver" ] || [ -z "$pspec_url" ] \
@@ -166,7 +170,15 @@ jobs:
           curl -fsSL --retry 3 -o "$tmp/sc.tar.xz" "$url"
           echo "${want}  $tmp/sc.tar.xz" | sha256sum -c -
           tar -xJf "$tmp/sc.tar.xz" -C "$tmp"
+          # `install -d` first: a bare install to $HOME/.local/bin fails when
+          # the directory does not exist yet (a minimal or self-hosted runner
+          # image), after the verified download, with an error naming a path
+          # rather than the pin. The GITHUB_PATH append covers the read side:
+          # `make shell-lint` looks shellcheck up on PATH, and the version
+          # print below proves the bytes, not that a later step can reach them.
+          install -d "$HOME/.local/bin"
           install -m 0755 "$tmp/shellcheck-v${ver}/shellcheck" "$HOME/.local/bin/shellcheck"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/shellcheck" --version | sed -n 2p
       - run: make shell-lint
       - run: make yaml-lint
@@ -484,6 +496,7 @@ jobs:
         with:
           name: test-results-${{ matrix.os }}-${{ matrix.python-version }}
           path: test-results/pytest.xml
+          overwrite: true
           # `warn`, and the summary step above already failed this job when
           # the suite passed but left no report: a missing file here is a
           # cancelled/setup-failed run, which must not fail a second time
@@ -691,6 +704,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: recoverage-dist
+          overwrite: true
           path: dist/*
           # A build that produced nothing is a broken build, not a warning:
           # upload-artifact defaults to `warn` and the job would go green with
@@ -894,6 +908,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: recoverage-python-sbom
+          overwrite: true
           path: recoverage-python-sbom.txt
           # A missing or empty export is a broken inventory, not a warning:
           # upload-artifact defaults to `warn` and would leave the job green
@@ -903,6 +918,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: recoverage-browser-sbom
+          overwrite: true
           path: recoverage-browser-sbom.txt
           # Same reason as the Python inventory: warn would leave the job green
           # with no artifact, and the browser half is the half nothing else
@@ -912,6 +928,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: recoverage-browser-spdx
+          overwrite: true
           path: recoverage-browser-spdx.json
           # Same reason as the two above: the machine-readable half of the
           # browser inventory is what a scanner consumes, so an absent upload

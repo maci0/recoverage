@@ -2405,6 +2405,26 @@ class TestPythonAnalysisIsEnforced:
         assert code.count("sha256sum -c") >= 3, (
             "the lint job fetches yamllint without verifying its sha256"
         )
+        # The shellcheck install target directory and the PATH reach are
+        # part of the install, not decoration: `install -m` to a missing
+        # ~/.local/bin dies after the verified download, and a shellcheck
+        # `make shell-lint` cannot find on PATH is a gate that never runs.
+        assert 'install -d "$HOME/.local/bin"' in code, (
+            "the lint job installs shellcheck into a directory it never creates; "
+            "a runner without ~/.local/bin fails the job after the download"
+        )
+        assert 'echo "$HOME/.local/bin" >> "$GITHUB_PATH"' in code, (
+            "the lint job installs shellcheck off PATH; `make shell-lint` "
+            "looks it up there and the verified --version line proves only bytes"
+        )
+        # The pyyaml hash names its wheel: the bare manylinux tag lists the
+        # free-threaded cp315t leg beside cp315 in exporter order, and
+        # `head -1` on the tag pins whichever the lock happened to list
+        # first for the GIL interpreter the job installs.
+        assert "cp315-cp315-manylinux2014_x86_64" in code, (
+            "the lint job pins pyyaml by bare manylinux tag; the first leg "
+            "in uv.lock order can be the free-threaded wheel"
+        )
         assert code.index("SHELLCHECK_VERSION") < code.index("make shell-lint"), (
             "shellcheck is installed after `make shell-lint` runs"
         )
@@ -4617,6 +4637,24 @@ class TestArtifactProvenanceIsAttested:
                 continue
             assert path in attested, f"{name} is uploaded but actions/attest does not name {path!r}"
 
+    def test_every_uploaded_artifact_replaces_its_prior_attempt(self) -> None:
+        """``overwrite: true`` on every upload, so a re-run can finish.
+
+        upload-artifact names are immutable within one workflow run: a
+        re-run of failed jobs re-uploads under the same fixed name and
+        409s without it, reddening a leg whose build or suite result is
+        already decided. Dropping the key from any one upload brings the
+        false red back for that artifact alone.
+        """
+        ci = _CI_YML.read_text(encoding="utf-8")
+        uploads = ci.count("actions/upload-artifact@")
+        allowed = ci.count("overwrite: true")
+        assert uploads, "ci.yml uploads no artifact; this check would pass vacuously"
+        assert allowed == uploads, (
+            f"{uploads} upload-artifact steps but {allowed} `overwrite: true`; "
+            "a re-run of failed jobs 409s on the upload that lacks it"
+        )
+
     def test_the_artifact_jobs_wait_for_the_suite(self) -> None:
         """Build and sbom upload attested artifacts, so both wait for `test`.
 
@@ -5311,6 +5349,16 @@ class TestUvSyncRetries:
     def test_the_action_runs_the_script(self) -> None:
         action = (self.SCRIPT.parent / "action.yml").read_text(encoding="utf-8")
         assert "UV_SYNC_ARGS: ${{ inputs.args }}" in action
+        # A caller-selected interpreter (the test job's matrix UV_PYTHON)
+        # is carried aside before the script unsets it and restored for
+        # the sync: the script's unset protects against an ambient value,
+        # and without the carry the matrix leg synced .python-version's
+        # interpreter while the suite ran the matrix one.
+        assert "UV_SYNC_CALLER_PYTHON: ${{ env.UV_PYTHON }}" in action, (
+            "the uv-sync action does not carry the caller's UV_PYTHON past "
+            "uv_sync.sh's unset; the matrix syncs the wrong interpreter"
+        )
+        assert 'export UV_PYTHON="$UV_SYNC_CALLER_PYTHON"' in action
         # Word-split, not an array: the portable spelling (see action.yml).
         assert 'bash "${GITHUB_ACTION_PATH}/uv_sync.sh" $UV_SYNC_ARGS' in action
         assert "sync_args" not in action
@@ -5321,6 +5369,31 @@ class TestUvSyncRetries:
         text = _CI_YML.read_text(encoding="utf-8")
         assert not re.search(r"(?m)^\s*(- )?run: uv sync\b", text), "a sync without retries"
         assert "uses: ./.github/actions/uv-sync" in text
+
+    @pytest.mark.skipif(shutil.which("make") is None, reason="make not on PATH")
+    def test_the_browser_preflight_reads_the_suites_port(self) -> None:
+        """test-browser port comes from urlsplit, not an authority sed.
+
+        tests/test_playwright.py resolves BASE_URL through urllib's
+        urlsplit port; an authority sed yields no port for an IPv6
+        literal, so `BASE_URL=http://[::1]:8001 make test-browser`
+        refused a server the suite would probe.
+        """
+        commands = "\n".join(
+            subprocess.run(
+                ["make", "-n", "test-browser"],
+                cwd=_ROOT,
+                capture_output=True,
+                text=True,
+                timeout=60,
+                check=True,
+            ).stdout.splitlines()
+        )
+        assert "urlsplit(" in commands, (
+            "the test-browser preflight no longer reads BASE_URL's port "
+            "through urlsplit; an authority sed misreads IPv6 literals"
+        )
+        assert "://[^/:]*:" not in commands
 
     @pytest.mark.skipif(shutil.which("make") is None, reason="make not on PATH")
     @pytest.mark.parametrize(

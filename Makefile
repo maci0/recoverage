@@ -432,9 +432,16 @@ test-one: ensure-rebrew ensure-bun ensure-node
 # default is a per-user cache under $HOME, so a contributor's browser-test
 # pass could silently run a chromium some other project (or a stale
 # playwright version) left there, and no target ever removed it.
+# The preflight probes 127.0.0.1:<port> from BASE_URL. The port is read
+# with urlsplit -- the same resolution tests/test_playwright.py makes --
+# because an authority sed yields no port for an IPv6 literal
+# (`http://[::1]:8001` read its inner colon). The probe stays loopback-only:
+# BASE_URL is the operator's own local server (the test file's default is
+# http://localhost:8787), and a remote BASE_URL is pointed at by running
+# the suite directly, as the file's own skip message says.
 test-browser: ensure-rebrew
 	@$(SET_STRICT) \
-	port=$$(printf '%s' "$${BASE_URL:-http://localhost:8787}" | sed -n 's|.*://[^/:]*:\([0-9][0-9]*\).*|\1|p'); \
+	port=$$( $(UV_RUN) python -c "import os,sys; from urllib.parse import urlsplit; u=urlsplit(os.environ.get('BASE_URL','http://localhost:8787')); sys.stdout.write(str(u.port or ''))" 2>/dev/null ); \
 	if [ -z "$$port" ]; then \
 	  echo "ERROR: BASE_URL=$${BASE_URL:-http://localhost:8787} names no port, so the preflight cannot tell which server to probe."; \
 	  echo "Name one explicitly, e.g. BASE_URL=http://localhost:8787 make test-browser (serve defaults to 8001)."; \
