@@ -8317,6 +8317,16 @@ class TestSpaBidirectionalText:
         app = _web("App.tsx")
         assert "Loading ${isolate(active.name)}" in app
         assert "Could not load the {isolate(active.name)} map" in app
+        # The reader's own query is document-shaped text too (an RTL or
+        # mixed-direction term reorders against the English around it), so
+        # every sentence that quotes it isolates it the same way.
+        assert "${isolate(query)}" in app
+        assert "${isolate(trimmedQuery)}" in app
+        assert "${isolate(first)}" in app
+        # The announced filter list is prose a reader hears, so it orders by
+        # locale collation; the `filter=` URL keeps the code-unit sort, as
+        # that is a set the reader never reads.
+        assert "toSorted((a, b) => a.localeCompare(b))" in app
 
     def test_the_map_announces_the_isolated_name(self) -> None:
         """The `role="status"` paragraph is where a screen reader hears the

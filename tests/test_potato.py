@@ -2572,6 +2572,21 @@ class TestDbUpdatedLabel:
         assert _db_updated_label(minimum_ns) == "0001-01-01 00:00 UTC"
         assert _db_updated_iso(minimum_ns) == "0001-01-01T00:00:00+00:00"
 
+    def test_the_stamp_pair_agrees_at_the_clamped_minimum(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``_db_updated_stamp`` renders through the field-formatters, so the
+        label it returns pads the year-1 extreme exactly as ``_db_updated_iso``
+        beside it does — the ``strftime`` arm it replaced is the one spelling
+        a C runtime that leaves ``%Y`` unpadded disagrees on."""
+        import recoverage.potato as _potato
+
+        monkeypatch.setattr(_potato, "_newest_mtime_ns", lambda: -62_135_596_800 * 10**9)
+        assert _potato._db_updated_stamp() == (
+            "0001-01-01 00:00 UTC",
+            "0001-01-01T00:00:00+00:00",
+        )
+
     def test_label_truncates_rather_than_rounds_the_minute(self) -> None:
         """A rebuild in the last microsecond of a minute is stamped with the
         minute it landed in, not the one it has not reached.  A float-second

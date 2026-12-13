@@ -2113,11 +2113,12 @@ def _db_updated_stamp() -> tuple[str, str]:
     mtime_ns = _newest_mtime_ns()
     if mtime_ns is None:
         return "", ""
-    instant = mtime_ns_to_utc(mtime_ns)
-    return (
-        instant.strftime("%Y-%m-%d %H:%M UTC"),
-        instant.replace(second=0, microsecond=0).isoformat(),
-    )
+    # Both arms from their field-formatters, not ``strftime``: a C runtime
+    # that does not zero-pad ``%Y`` (Windows) would spell the clamped
+    # year-1 extreme unpadded here while ``_db_updated_label`` beside it
+    # (and the ISO arm) pad, so the visible label and the footer's
+    # machine-readable instant would name different years for one stamp.
+    return (_db_updated_label(mtime_ns), _db_updated_iso(mtime_ns))
 
 
 def _db_updated_label(mtime_ns: int | None) -> str:

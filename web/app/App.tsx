@@ -912,17 +912,17 @@ export function App() {
     }
     if (!indexReady) {
       if (coverage.searchIndexState === "failed") {
-        return `Searching for "${query}": the function index could not be loaded; type to retry.`;
+        return `Searching for "${isolate(query)}": the function index could not be loaded; type to retry.`;
       }
-      return `Searching for "${query}": loading the function index…`;
+      return `Searching for "${isolate(query)}": loading the function index…`;
     }
     if (matchedNames === null) {
-      return `Searching for "${query}": loading the function index…`;
+      return `Searching for "${isolate(query)}": loading the function index…`;
     }
     return `${count(matchedNames.size)} ${plural(matchedNames.size, {
       one: "match",
       other: "matches",
-    })} for "${query}"${searchHint(matchedNames.size, sectionMatches, active?.name ?? null, resultsOpen)}`;
+    })} for "${isolate(query)}"${searchHint(matchedNames.size, sectionMatches, active?.name ?? null, resultsOpen)}`;
   }, [active?.name, coverage.searchIndexState, indexReady, matchedNames, query, resultsOpen, sectionMatches]);
 
   /** The match count the field shows at its end, or null with no term typed or
@@ -1052,7 +1052,7 @@ export function App() {
       // keypress with no effect beside a line that has not counted the matches
       // yet.
       if (trimmedQuery !== "") {
-        flash(`The function index is still loading; press Enter again for "${trimmedQuery}".`);
+        flash(`The function index is still loading; press Enter again for "${isolate(trimmedQuery)}".`);
       }
       return;
     }
@@ -1111,7 +1111,7 @@ export function App() {
     }
     const entry = coverage.searchIndex[first];
     if (entry === undefined) {
-      flash(`"${first}" is not at an address this map can select.`);
+      flash(`"${isolate(first)}" is not at an address this map can select.`);
       return;
     }
     jumpToAddress(toVa(entry.va));
@@ -2078,7 +2078,7 @@ function describeMapArea(
     return `${isolate(active.name)} holds no coverage blocks.`;
   }
   const filtered =
-    filters.size > 0 ? ` Filtered by ${[...filters].toSorted().join(", ")}.` : "";
+    filters.size > 0 ? ` Filtered by ${[...filters].toSorted((a, b) => a.localeCompare(b)).join(", ")}.` : "";
   return `${isolate(active.name)} map, ${count(active.cells.length)} ${plural(
     active.cells.length,
     { one: "block", other: "blocks" },
