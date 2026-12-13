@@ -785,6 +785,28 @@ class TestStructuredFormatter:
         good = server.request_log_fields(200, 5.0)[server.LOG_FIELDS_ATTR]
         assert good["duration_ms"] == 5.0
 
+    def test_an_untrusted_arg_cannot_forge_a_second_log_line(self) -> None:
+        """A slot path or strerror carrying LF reaching the formatter raw
+        used to split one WARNING into two lines, the second reading as a
+        fresh record.  The formatter escapes the whole rendered message,
+        so the guarantee holds for every caller, not only the ones that
+        remember to escape each argument."""
+        import logging as _logging
+
+        formatter = cli.StructuredFormatter()
+
+        def record(message: str, args: tuple[object, ...]) -> _logging.LogRecord:
+            rec = _logging.LogRecord(
+                "recoverage", _logging.WARNING, __file__, 1, message, args, None
+            )
+            rec.__dict__.update(cli.metrics.log_fields(event="e\nx", path="/tmp/a\nFORGED"))
+            return rec
+
+        rendered = formatter.format(record("slot %s (%s)", ("/tmp/x\nFORGED", "bad\r\nFORGED2")))
+        assert "\nFORGED" not in rendered
+        assert rendered.count("\n") == 0
+        assert 'event="e\\nx"' in rendered
+
 
 # ── Export command (actual CLI) ───────────────────────────────────
 

@@ -116,8 +116,10 @@ def copy_json_value(value: Any) -> Any:
 
 
 #: Leading characters spreadsheets (Excel, LibreOffice) interpret as formulas
-#: or control sequences when a CSV cell starts with them.
-_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+#: or control sequences when a CSV cell starts with them. ``|`` opens a
+#: command in Excel's DDE pipes and ``%`` percent-decoding feeds the same
+#: parser on some builds, so both join the classic four (OWASP CWE-1236).
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "|", "%", "\t", "\r")
 
 #: Leading characters a spreadsheet parser strips before deciding a cell is
 #: a formula: the whitespace ``str.lstrip()`` removes with no argument
@@ -593,6 +595,8 @@ def csv_safe(value: Any) -> Any:
             "+",
             "-",
             "@",
+            "|",
+            "%",
         ):
             return f"'{value}"
     return value

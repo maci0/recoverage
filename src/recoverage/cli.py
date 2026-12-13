@@ -137,6 +137,14 @@ def _color_off() -> bool:
 
 
 def _secho(message: str, **styles: Any) -> None:
+    # ESC and C1 bytes in document text drive the operator's terminal
+    # (clear screen, OSC title/clipboard); tab, LF and CR keep their
+    # structural use (the multi-line refusal above).  The sanitizer is a
+    # no-op on clean text, so styled literals are untouched.
+    message = "".join(
+        ch if ch in "\t\n\r" or metrics.terminal_safe(ch) != ch else metrics.terminal_safe(ch)
+        for ch in message
+    )
     foreground = styles.get("fg")
     if isinstance(foreground, str) and foreground in RICH_STYLES:
         styles["fg"] = tuple(bytes.fromhex(RICH_STYLES[foreground].removeprefix("#")))
@@ -2758,7 +2766,7 @@ def stats(
             # cell as markup. The CSV and Markdown arms route the same value
             # through reporting.csv_safe / reporting.md_safe for the same
             # reason.
-            console.print(f"[bold cyan]{escape(tid)}[/bold cyan]")
+            console.print(f"[bold cyan]{escape(metrics.terminal_safe(tid))}[/bold cyan]")
 
             if data["summary"]:
                 s = data["summary"]
@@ -2791,7 +2799,7 @@ def stats(
             for sec_name, sec in data["sections"].items():
                 size, cells, exact, reloc, near_match, stub, coverage_pct = section_row(sec)
                 table.add_row(
-                    escape(sec_name),
+                    escape(metrics.terminal_safe(sec_name)),
                     f"{size:,} B",
                     f"{cells:,}",
                     f"{exact:,}",
@@ -3431,7 +3439,7 @@ def backup(
     table.add_column("Bytes", justify="right")
     table.add_column("SHA-256")
     for name, size, digest in info.members:
-        table.add_row(escape(name), f"{size:,}", digest[:16])
+        table.add_row(escape(metrics.terminal_safe(name)), f"{size:,}", digest[:16])
     Console(
         no_color=True if _color_off() else None, highlight=False, theme=Theme(RICH_STYLES)
     ).print(table)

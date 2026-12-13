@@ -91,10 +91,18 @@ class StructuredFormatter(logging.Formatter):
     @override
     def formatMessage(self, record: logging.LogRecord) -> str:
         message = super().formatMessage(record)
+        # The message itself, fields or not: args reaching here raw (a slot
+        # path, a strerror) carry the same line terminators the fields do,
+        # and a handler whose formatter is not this one is no excuse for the
+        # line to forge a second one. ``metrics.log_safe`` is the one spelling.
+        message = metrics.log_safe(message)
         fields = getattr(record, metrics.LOG_FIELDS_ATTR, None)
         if not fields:
             return message
-        rendered = " ".join(f"{key}={json.dumps(value)}" for key, value in sorted(fields.items()))
+        rendered = " ".join(
+            f"{metrics.log_safe(str(key))}={json.dumps(value)}"
+            for key, value in sorted(fields.items())
+        )
         return f"{message} {rendered}"
 
 

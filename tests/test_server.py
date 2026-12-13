@@ -666,6 +666,22 @@ class TestDbEtag:
         assert srv._safe_etag(1, "T", "a|b") != srv._safe_etag(1, "T", "a", "b")
         assert srv._safe_etag(1, "T", "a") != srv._safe_etag(1, "T", "a", None)
 
+    def test_part_types_do_not_collide(self) -> None:
+        """``None`` and its spelling, and a flag and its number, are
+        different requests that used to share one strong validator.
+
+        ``/data`` passes the section filter as ``None`` (no filter) or the
+        string a request named, so ``?section=None`` collided with the
+        section-less request; the ``index``/``cells`` flags are bools whose
+        ``str()`` spells ``True``/``1`` apart only by luck of length."""
+        import recoverage.server as srv
+
+        assert srv._safe_etag(1, "T", None, True, True) != srv._safe_etag(
+            1, "T", "None", True, True
+        )
+        assert srv._safe_etag(1, "T", True) != srv._safe_etag(1, "T", 1)
+        assert srv._safe_etag(1, "T", 1) == srv._safe_etag(1, "T", 1)
+
     def test_a_filename_outside_utf8_still_yields_a_token(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

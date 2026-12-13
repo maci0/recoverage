@@ -583,6 +583,22 @@ def fs_url_quote(text: str) -> str:
 _ETAG_PART_SEP = "\0"
 
 
+def _etag_part_tag(part: object) -> str:
+    """The one-letter type tag :func:`_safe_etag` folds in front of each part.
+
+    ``bool`` before ``int``: ``True`` is an ``int`` instance, and the flags
+    ``/data`` passes (``index``/``cells``) must not read as the numbers
+    ``1``/``0`` a search term or a VA could spell in the same position.
+    """
+    if part is None:
+        return "n"
+    if isinstance(part, bool):
+        return "b"
+    if isinstance(part, int):
+        return "t"
+    return "s"
+
+
 def _safe_etag(*parts: object) -> str:
     """Deterministic ETag from arbitrary parts.
 
@@ -606,8 +622,20 @@ def _safe_etag(*parts: object) -> str:
     part with its own length makes the encoding injective, so a validator
     names exactly one response and a 304 is only ever the answer to the
     request that earned it.
+
+    Each part is also TYPE-TAGGED.  ``str(None)`` is ``"None"`` and
+    ``str(True)`` lengths differ from ``str(1)``, so an untagged fold
+    collided a section named ``None`` (``?section=None``) with the
+    section-less request that passed ``None`` (``/data`` passes both
+    spellings in one position): two different payloads shared one strong
+    validator, and a client holding the first was answered 304 for the
+    second.  The tag is one character (``n``/``t``/``b``/``s``) folded into
+    the length prefix, so equal tags spell equal types and the encoding
+    stays injective across types.
     """
-    payload = _ETAG_PART_SEP.join(f"{len(text)}:{text}" for text in (str(p) for p in parts))
+    payload = _ETAG_PART_SEP.join(
+        f"{_etag_part_tag(part)}{len(text)}:{text}" for part in parts for text in (str(part),)
+    )
     digest = hashlib.sha256(fs_text_bytes(payload)).hexdigest()[:32]
     return f'"{digest}"'
 
