@@ -100,6 +100,26 @@ class TestWriteBackup:
         assert info.path.name.startswith("coverage-19700101T000000")
         assert info.created.startswith("1970-01-01T00:00:00")
 
+    def test_a_clamped_clock_stamps_a_name_its_own_reader_accepts(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A pre-1970 frozen clock clamps to year 1, and that stamp must round-trip.
+
+        The writer spells the year from its fields and the reader demands an
+        exact fixed width, so the clamped extreme (which is the pre-1970
+        arm's answer on every host) is where an unpadded platform ``%Y``
+        shows: a host whose C runtime does not zero-pad ``%Y`` wrote
+        ``1`` for year 1, and its own freshness/prune reader then refused the
+        name for its width — a backup invisible to the scans that govern it.
+        """
+        for frozen in (-(10**12), 253_402_300_799):
+            monkeypatch.setattr(backup.clock, "wall_time", lambda f=frozen: float(f))
+            info = write_backup(db, tmp_path)
+            assert backup._archive_stamp_instant(info.path.name) is not None
+            assert backup._created_is_instant(info.created)
+            assert backup._manifest_created_dt(info.created) is not None
+            assert backup._newest_stamped_archive(tmp_path) == info.path
+
     def test_backup_attempts_directory_sync_where_supported(
         self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

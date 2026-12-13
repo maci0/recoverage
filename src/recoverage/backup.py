@@ -751,13 +751,36 @@ def _stamp(now: float | None = None) -> str:
     against each other.  ``sorted()`` over the directory is the "newest backup"
     every runbook step assumes, and fixed width is what makes it the same
     order.
+
+    The fields are formatted arithmetically, not with ``strftime``: the C
+    runtime's ``%Y`` is not zero-padded on every host this package runs on
+    (Windows does not pad a year below 1000), and the clamped extremes a bad
+    RTC produces are year 1, so an unpadded year would write a name its own
+    reader refuses for its width — a backup the freshness and prune scans
+    cannot see.
     """
-    return _instant(now).strftime("%Y%m%dT%H%M%S.%fZ")
+    instant = _instant(now)
+    return (
+        f"{instant.year:04d}{instant.month:02d}{instant.day:02d}"
+        f"T{instant.hour:02d}{instant.minute:02d}{instant.second:02d}"
+        f".{instant.microsecond:06d}Z"
+    )
 
 
 def _created_stamp(now: float | None = None) -> str:
-    """The manifest's ``created`` field: the same instant, ISO-8601."""
-    return _instant(now).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    """The manifest's ``created`` field: the same instant, ISO-8601.
+
+    Formatted from the fields for the same reason :func:`_stamp` is: a
+    platform ``strftime`` that does not zero-pad ``%Y`` would write a
+    ``created`` its own verifier refuses, so a backup taken under a
+    pre-1000 (clamped) clock would not verify on the host that wrote it.
+    """
+    instant = _instant(now)
+    return (
+        f"{instant.year:04d}-{instant.month:02d}-{instant.day:02d}"
+        f"T{instant.hour:02d}:{instant.minute:02d}:{instant.second:02d}"
+        f".{instant.microsecond:06d}Z"
+    )
 
 
 def _created_is_instant(value: Any) -> bool:

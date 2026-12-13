@@ -1864,6 +1864,7 @@ def handle_api_health() -> bytes:
     documents = _server._coverage_file_stats()
     mtime_ns = max((mtime for _name, mtime, _size in documents), default=None)
     stamp: datetime | None = None
+    _mtime_seconds: float | None = None
     if mtime_ns is not None:
         # Seconds since the epoch (UTC) plus the same instant spelled out with
         # an explicit zone, so a client never has to assume the host's TZ.
@@ -1924,7 +1925,12 @@ def handle_api_health() -> bytes:
             )
     else:
         reasons.append(f"no coverage-*.toml document in {db}")
-    if mtime_ns is not None and stamp is not None and _config.snapshot_override() is not None:
+    if (
+        mtime_ns is not None
+        and stamp is not None
+        and _mtime_seconds is not None
+        and _config.snapshot_override() is not None
+    ):
         # The one fault every other signal here stays quiet through: the
         # documents parse, every route answers 200, the caches hit and no
         # counter moves, so a regen that stopped running days ago reads
@@ -1947,7 +1953,16 @@ def handle_api_health() -> bytes:
         # means.
         max_age_hours = _config.DEFAULT_MAX_DB_AGE_HOURS
         if max_age_hours > 0:
-            age_hours = (clock.wall_time() - stamp.timestamp()) / 3600.0
+            # The age is taken from the same integer parts as ``db.mtime``
+            # above, not ``stamp.timestamp()``: that float rounds the last
+            # microsecond of a second up to the NEXT whole second at the far
+            # end of datetime's range (9999-12-31T23:59:59.999999 ->
+            # 253402300800.0), so the staleness verdict would be measured from
+            # an instant one second past the stamp this same response renders
+            # as ``mtime_utc`` — the age reported and the instant reported
+            # would be two different reads, the exact disagreement the
+            # ``db.mtime`` derivation exists to prevent.
+            age_hours = (clock.wall_time() - _mtime_seconds) / 3600.0
             # ``NaN > bound`` is False, so a non-finite read (broken clock)
             # would read as fresh coverage and gate as healthy -- the one
             # verdict this probe exists to avoid. ``inf`` already compares

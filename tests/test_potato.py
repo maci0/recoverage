@@ -2545,6 +2545,19 @@ class TestDbUpdatedLabel:
         """
         assert _db_updated_label(253_402_300_800 * 1_000_000_000) == "9999-12-31 23:59 UTC"
 
+    def test_label_pads_the_clamped_minimum_year(self) -> None:
+        """The pre-1970 extreme pads its year like every other year.
+
+        ``_db_updated_iso`` pads via ``isoformat()`` on every platform; a label
+        built with the C runtime's ``%Y`` does not pad below year 1000 on a
+        host that leaves ``%Y`` unpadded (Windows), so the visible label and
+        the footer's machine-readable instant would name different years for
+        the clamped minimum a bad RTC produces.
+        """
+        minimum_ns = -62_135_596_800 * 1_000_000_000
+        assert _db_updated_label(minimum_ns) == "0001-01-01 00:00 UTC"
+        assert _db_updated_iso(minimum_ns) == "0001-01-01T00:00:00+00:00"
+
     def test_label_truncates_rather_than_rounds_the_minute(self) -> None:
         """A rebuild in the last microsecond of a minute is stamped with the
         minute it landed in, not the one it has not reached.  A float-second

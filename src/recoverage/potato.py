@@ -2143,7 +2143,15 @@ def _db_updated_label(mtime_ns: int | None) -> str:
     """
     if mtime_ns is None:
         return ""
-    return mtime_ns_to_utc(mtime_ns).strftime("%Y-%m-%d %H:%M UTC")
+    instant = mtime_ns_to_utc(mtime_ns)
+    # Formatted from the fields, not ``strftime``: a C runtime that does not
+    # zero-pad ``%Y`` (Windows) would render the clamped year-1 extreme as
+    # "1-01-01 ..." while ``_db_updated_iso`` beside it pads, so the label and
+    # the machine-readable instant would disagree on the same footer.
+    return (
+        f"{instant.year:04d}-{instant.month:02d}-{instant.day:02d} "
+        f"{instant.hour:02d}:{instant.minute:02d} UTC"
+    )
 
 
 def _db_updated_iso(mtime_ns: int | None) -> str:
