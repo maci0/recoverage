@@ -486,7 +486,9 @@ def _unlink_quiet(path: Path, what: str) -> None:
     try:
         path.unlink(missing_ok=True)
     except OSError as exc:
-        _log.debug("coverage cache: cannot remove %s %s: %s", what, path, exc.strerror or exc)
+        _log.debug(
+            "coverage cache: cannot remove %s %r: %r", what, str(path), str(exc.strerror or exc)
+        )
 
 
 def _unlink_if_unchanged(path: Path, what: str, *, ino: int, mtime_ns: int, size: int) -> bool:
@@ -571,7 +573,7 @@ def _warn_fsync_failed_once(path: Path, exc: OSError, *, opening: bool = False) 
         "coverage cache: cannot %s directory %s%s (%s: %s); a slot rename "
         "may not survive a crash and the document will be re-parsed",
         "open" if opening else "fsync",
-        path,
+        metrics.log_safe(str(path)),
         " to fsync" if opening else "",
         type(exc).__name__,
         exc.strerror or exc,
@@ -619,7 +621,7 @@ def _prune(root: Path) -> None:
         # escape a maintenance sweep whose whole contract is best-effort
         # deletion: a frozen or bad wall clock must skip the prune, not
         # abort it (and the write that triggered it).
-        _log.debug("coverage cache: cannot prune %s from a non-finite wall clock", root)
+        _log.debug("coverage cache: cannot prune %r from a non-finite wall clock", str(root))
         return
     try:
         seconds, remainder = divmod(now, 1.0)
@@ -628,7 +630,7 @@ def _prune(root: Path) -> None:
         # ``math.isfinite`` accepts a ``Decimal`` clock, but ``divmod``
         # against a float raises TypeError on one: the finite check above
         # is necessary, not sufficient, for the conversion below.
-        _log.debug("coverage cache: cannot prune %s from a wall clock it cannot convert", root)
+        _log.debug("coverage cache: cannot prune %r from a wall clock it cannot convert", str(root))
         return
     # ``scandir`` rather than ``iterdir`` + ``Path.stat``: the latter builds
     # a ``Path`` and re-joins the name per entry, and this sweep runs on
@@ -651,7 +653,9 @@ def _prune(root: Path) -> None:
     try:
         scan = os.scandir(root)
     except OSError as exc:
-        _log.warning("coverage cache: cannot list %s to prune it: %s", root, exc.strerror or exc)
+        _log.warning(
+            "coverage cache: cannot list %r to prune it: %r", str(root), str(exc.strerror or exc)
+        )
         return
     with scan:
         for entry in scan:
@@ -671,9 +675,9 @@ def _prune(root: Path) -> None:
                 continue
             except OSError as exc:
                 _log.warning(
-                    "coverage cache: cannot stat %s while pruning: %s",
+                    "coverage cache: cannot stat %r while pruning: %r",
                     entry.path,
-                    exc.strerror or exc,
+                    str(exc.strerror or exc),
                 )
                 continue
             if is_tmp:
@@ -750,7 +754,7 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
         # reader's strict counterparts refuse. `allow_nan=False` raises
         # ValueError for those, and the document parses uncached instead of
         # the write failing the load that triggered it.
-        _log.debug("coverage cache: %s holds a value JSON cannot carry, not cached", path)
+        _log.debug("coverage cache: %r holds a value JSON cannot carry, not cached", str(path))
         return
     tmp_name: str | None = None
     try:
@@ -796,10 +800,10 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
             _WRITE_WARNED = True
         if not already_warned:
             _log.warning(
-                "coverage cache: cannot write under %s (%s); documents will be "
+                "coverage cache: cannot write under %r (%s); documents will be "
                 "parsed on every start",
-                root,
-                exc.strerror or exc,
+                str(root),
+                metrics.log_safe(str(exc.strerror or exc)),
                 extra=metrics.log_fields(
                     event="document_cache_write_failed",
                     path=str(root),

@@ -1137,6 +1137,18 @@ class TestRestoreBackup:
         written = restore_backup(archive, fresh)
         assert written and written[0].parent == fresh
 
+    def test_a_successful_restore_writes_an_audit_line(
+        self, db: Path, archive: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        import logging as _logging
+
+        for document in db.glob("coverage-*.toml"):
+            document.unlink()
+        with caplog.at_level(_logging.INFO, logger="recoverage"):
+            restore_backup(archive, db)
+        fields = [r.__dict__.get("log_fields", {}) for r in caplog.records]
+        assert any(f.get("event") == "backup_restored" for f in fields), fields
+
     def test_restoring_what_is_already_there_is_a_no_op(self, db: Path, archive: Path) -> None:
         before = {
             p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in db.glob("coverage-*.toml")

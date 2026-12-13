@@ -2526,7 +2526,7 @@ def _restore_backup(
             # of the pre-restore documents the killed run had moved.
             _log.warning(
                 "Discarding interrupted-restore staging %r under --force: "
-                "its previous/ originals are replaced by %s",
+                "its previous/ originals are replaced by %r",
                 str(leftover),
                 str(archive),
                 extra=metrics.log_fields(
@@ -2631,6 +2631,14 @@ def _restore_backup(
     # The check runs for every member before any write, so a partial
     # match still publishes the differing members atomically below.
     if len(unchanged) == len(existing) and not stale:
+        _log.info(
+            "backup: restore of %r into %r is a no-op (already restored)",
+            str(archive),
+            str(db_dir),
+            extra=metrics.log_fields(
+                event="backup_restored", path=str(db_dir), documents=len(existing)
+            ),
+        )
         return list(existing.values())
     try:
         db_dir.mkdir(parents=True, exist_ok=True)
@@ -2716,4 +2724,11 @@ def _restore_backup(
             # restore, and the next restore refuses on a leftover
             # whose ``previous/`` the crash also discarded.
             _fsync_dir(db_dir)
+    _log.info(
+        "backup: restored %r into %r (%d document(s))",
+        str(archive),
+        str(db_dir),
+        len(written),
+        extra=metrics.log_fields(event="backup_restored", path=str(db_dir), documents=len(written)),
+    )
     return written

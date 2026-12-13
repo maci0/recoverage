@@ -858,11 +858,15 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
     suffix = candidate.suffix.lower()
 
     def _uncompressed() -> HTTPResponse:
-        # A text or document suffix keeps the type the compressed arm sends;
-        # bottle's guess would serve .html/.svg as a renderable document.
-        if suffix in _REPO_COMPRESSIBLE or suffix in _REPO_DOCUMENT_SUFFIXES:
-            return static_file(filepath, root=str(root), mimetype=_repo_file_type(suffix))
-        return static_file(filepath, root=str(root))
+        # Every arm names its type: bottle's default guesses from the HOST's
+        # mime database, so an unlisted suffix arrived as whatever that host
+        # thinks it is — `.shtml` as text/html, `.hta` as application/hta,
+        # `.php` as application/x-httpd-php — a document/script type for a
+        # file this route serves inertly, and one a project tree plants.
+        # `_repo_file_type` is the one answer: text/plain except the handful
+        # with a narrower inert type, so no suffix this route serves can be
+        # guessed into a renderable document by the host.
+        return static_file(filepath, root=str(root), mimetype=_repo_file_type(suffix))
 
     accept_encoding = _header("Accept-Encoding", "")
     # Parsed once: ``static_variant_key`` re-parses the header, and the

@@ -7218,6 +7218,23 @@ class TestRepoFileCompression:
             assert status.startswith("200"), name
             assert headers["Content-Type"].startswith("text/plain"), name
 
+    def test_an_unlisted_suffix_is_never_host_guessed_as_a_document(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        # Bottle default-guesses the type from the host mime database: .shtml
+        # as text/html, .hta as application/hta, .php as script. An unlisted
+        # suffix must arrive inert on every arm, never as the host's guess.
+        src = self._project(tmp_path, monkeypatch)
+        payload = b"<script>alert(1)</script>" * 40
+        for name in ("x.shtml", "x.hta", "x.php", "x.mhtml", "x.phtml"):
+            (src / name).write_bytes(payload)
+        for name in ("x.shtml", "x.hta", "x.php", "x.mhtml", "x.phtml"):
+            for headers in ({}, _ACCEPT_ALL_ENCODINGS):
+                status, resp_headers, _body = wsgi_get(f"/src/demo/{name}", headers)
+                assert status.startswith("200"), name
+                ctype = resp_headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+                assert ctype == "text/plain", (name, headers, ctype)
+
     def test_a_suffix_with_a_narrower_type_gets_it(self) -> None:
         """`.json` is not text/plain, and the pane still gets the precise type."""
         from recoverage.ui import _repo_file_type
