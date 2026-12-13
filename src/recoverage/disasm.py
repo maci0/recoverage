@@ -17,7 +17,7 @@ from typing import Any, override
 
 from recoverage import metrics
 from recoverage.config import RecoError
-from recoverage.server import binary_stamp, hex_addr, load_dll
+from recoverage.server import _evict_oldest, binary_stamp, hex_addr, load_dll
 
 _log = logging.getLogger("recoverage")
 
@@ -233,9 +233,7 @@ def _target_width_bits(data: bytes) -> int:
         cached = _WIDTH_MEMO.get(header)
         if cached is not None:
             return cached
-        if len(_WIDTH_MEMO) >= _WIDTH_MEMO_MAX:
-            for _ in range(len(_WIDTH_MEMO) - _WIDTH_MEMO_MAX + 1):
-                del _WIDTH_MEMO[next(iter(_WIDTH_MEMO))]
+        _evict_oldest(_WIDTH_MEMO, _WIDTH_MEMO_MAX)
         _WIDTH_MEMO[header] = width
     return width
 

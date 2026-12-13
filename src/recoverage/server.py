@@ -3076,10 +3076,10 @@ def _cache_dll_unavailable(
             return None
         # Bound the memo: drop the oldest entries past _DLL_DATA_MAX so a
         # large but legitimate target set cannot grow it without limit.
+        # ``target not in DLL_DATA`` is the loop guard, so the oldest key
+        # can never be *target* here.
         while len(DLL_DATA) >= _DLL_DATA_MAX and target not in DLL_DATA:
             oldest = next(iter(DLL_DATA))
-            if oldest == target:
-                break
             del DLL_DATA[oldest]
             _DLL_STAMPS.pop(oldest, None)
         DLL_DATA[target] = None
@@ -3229,8 +3229,6 @@ def load_dll(target: str) -> bytes | None:
             return data
         while len(DLL_DATA) >= _DLL_DATA_MAX and target not in DLL_DATA:
             oldest = next(iter(DLL_DATA))
-            if oldest == target:
-                break
             del DLL_DATA[oldest]
             _DLL_STAMPS.pop(oldest, None)
         DLL_DATA[target] = data
