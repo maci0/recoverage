@@ -1458,18 +1458,11 @@ def _serve_regen(root: Path) -> None:
     started_at = clock.monotonic()
 
     def _elapsed() -> float:
-        # ``monotonic() - started_at`` raises ``OverflowError`` when a
-        # patched clock hands back an int past float range beside a
-        # float start (``10**400 - 0.0``), before ``finite_elapsed_*``
-        # could refuse the read and before ``finish`` could close
-        # ``in_flight`` -- a gauge stranded at 1 and the wrapper's
-        # ``typer.Exit`` replaced by the overflow.  ``api._clock_span``
-        # guards the same subtraction for the endpoint's arms; this
-        # wrapper reads its span here so all three arms close the gauge.
-        try:
-            return clock.monotonic() - started_at
-        except OverflowError, TypeError, ValueError:
-            return float("nan")
+        # ``clock.clock_span`` guards the subtraction the way
+        # ``api._clock_span`` does for the endpoint's arms: a patched
+        # clock past float range must reach ``finite_elapsed_*`` as
+        # ``nan``, never raise before ``finish`` closes the gauge.
+        return clock.clock_span(started_at)
 
     metrics.REGEN.start()
     _log.info("Regen started from serve --regen", extra=metrics.regen_log_fields("started"))
@@ -2689,14 +2682,6 @@ def _stop_on_sigterm() -> Callable[[], None]:
     signums = [getattr(signal, name) for name in ("SIGTERM", "SIGBREAK") if hasattr(signal, name)]
     if not signums:
         return lambda: None
-
-    def raise_interrupt(signum: int, frame: object) -> None:
-        # While serve's cleanup tail runs the stop is already being
-        # honoured by this exit: consume the trip without raising (see
-        # _defer_signals for the cross-thread delivery this covers).
-        if _STOP_DEFERRED.is_set():
-            return
-        raise KeyboardInterrupt
 
     # One handler and one mutable cell PER SIGNUM. A cell shared across
     # signums is overwritten by the second install arm (SIGBREAK's getsig-

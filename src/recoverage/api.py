@@ -165,21 +165,8 @@ def _finite_clock_read(value: object) -> bool:
 
 
 def _clock_span(started_at: float) -> float:
-    """Seconds since *started_at* on the clock seam, NaN when it decides nothing.
-
-    ``clock.monotonic() - started_at`` raises ``OverflowError`` when a
-    patched clock returns an int past float range (``10**400 - 0.0``
-    converts the float operand) — before ``metrics.finite_elapsed_s`` could
-    refuse the read and before ``REGEN.finish`` could close
-    ``in_flight``.  Every regen arm and the SSE close read their span
-    here, so the subtraction itself is guarded at the one place rather
-    than at each caller: a refusal is a NaN the guards already refuse,
-    never a measured duration and never an exception out of a lifecycle
-    tail."""
-    try:
-        return clock.monotonic() - started_at
-    except OverflowError, TypeError, ValueError:
-        return float("nan")
+    """``clock.clock_span`` under this module's name (see ``clock``)."""
+    return clock.clock_span(started_at)
 
 
 # ── Cache invalidation ─────────────────────────────────────────────

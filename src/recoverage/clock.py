@@ -59,6 +59,7 @@ lazy import time
 
 __all__ = [
     "Timer",
+    "clock_span",
     "join_thread",
     "monotonic",
     "poll",
@@ -142,6 +143,23 @@ _REAL_MONOTONIC = monotonic
 def wall_time() -> float:
     """Seconds since the Unix epoch; carries no ordering guarantee."""
     return time.time()
+
+
+def clock_span(started_at: float) -> float:
+    """Seconds since *started_at* on this seam, ``nan`` when it decides nothing.
+
+    ``monotonic() - started_at`` raises ``OverflowError`` when a patched
+    clock returns an int past float range (``10**400 - 0.0`` converts the
+    float operand) — before a caller's ``finite_elapsed_*`` refusal and
+    before a metrics ``finish`` could close its gauge.  Guarding the
+    subtraction at this one seam keeps every lifecycle arm's refusal a
+    ``nan`` the guards already refuse, never an exception or a measured
+    duration beside a refused counter.
+    """
+    try:
+        return monotonic() - started_at
+    except OverflowError, TypeError, ValueError:
+        return float("nan")
 
 
 def sleep(seconds: float) -> None:
