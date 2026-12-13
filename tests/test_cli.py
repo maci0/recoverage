@@ -3223,6 +3223,42 @@ class TestBrowserOpenerSelection:
         with pytest.raises(RuntimeError, match="driver exploded"):
             cli._webbrowser_open("http://127.0.0.1:8001/")
 
+    def test_wedged_webbrowser_workers_are_capped(self, monkeypatch: Any, caplog: Any) -> None:
+        """Abandoned wedged workers must not accumulate without bound.
+
+        A driver stuck in a C call cannot be killed, so each timeout
+        strands its daemon worker — and the closure holding its URL —
+        for the process's life.  Past ``_BROWSER_WEDGED_MAX`` live
+        wedged workers the opener spawns nothing more, and a worker
+        discards itself when the wedged call finally returns.
+        """
+        import logging
+        import threading
+
+        release = threading.Event()
+        spawned: list[threading.Thread] = []
+
+        def wedged(url: str) -> bool:
+            spawned.append(threading.current_thread())
+            release.wait(timeout=30)
+            return True
+
+        monkeypatch.setattr(cli.webbrowser, "open", wedged)
+        monkeypatch.setattr(cli, "_BROWSER_OPEN_TIMEOUT_SECONDS", 0.05)
+        monkeypatch.setattr(cli, "_BROWSER_WEDGED_MAX", 2)
+        try:
+            assert cli._webbrowser_open("http://127.0.0.1:8001/") is False
+            assert cli._webbrowser_open("http://127.0.0.1:8001/") is False
+            with caplog.at_level(logging.WARNING, logger="recoverage"):
+                assert cli._webbrowser_open("http://127.0.0.1:8001/") is False
+            assert len(spawned) == 2
+            assert "refusing to strand another thread" in caplog.text
+        finally:
+            release.set()
+            for thread in spawned:
+                thread.join(timeout=5)
+        assert cli._wedged_worker_count() == 0
+
     def test_posix_opener_passes_no_creationflags(self, monkeypatch: Any) -> None:
         """Popen raises ValueError for non-zero creationflags off Windows, so
         passing it unconditionally would crash open_browser on every POSIX host."""

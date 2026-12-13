@@ -1140,6 +1140,12 @@ class TestProcessGrowthIsBounded:
         # claims are pruned on the next claim and the oldest claim is evicted
         # past the count cap, the regen ledger's own two bounds.
         "recoverage.cli._OPENED_URLS": ("_OPENED_URL_MAX_ENTRIES", "count"),
+        # Abandoned wedged `webbrowser.open` workers, registered on the
+        # timeout arm and discarded by the worker itself when the wedged
+        # call finally returns: `_webbrowser_open` refuses to spawn past
+        # `_BROWSER_WEDGED_MAX` live entries, so the set holds at most the
+        # cap's worth of parked threads however often a caller retries.
+        "recoverage.cli._WEDGED_WORKERS": ("_BROWSER_WEDGED_MAX", "count"),
         # The /data single-flight claim. A live leader's claim is never
         # dropped on size — that would run a second build beside it — so the
         # size cap is checked only at registration: a claimant that finds the

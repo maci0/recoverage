@@ -1354,6 +1354,33 @@ def _serve_regen(root: Path) -> None:
 # Openers exit in well under a second; the bound only guards a wedged one.
 _BROWSER_OPEN_TIMEOUT_SECONDS = 10
 
+#: Cap on abandoned wedged workers (see :func:`_webbrowser_open`).  A driver
+#: stuck in a C call cannot be killed, so each abandonment strands its daemon
+#: thread — and the closure holding its URL and outcome — for the life of the
+#: process.  Without a bound, a caller that retries the open (an embedding
+#: loop, a user re-clicking through a dead X session) accumulates one parked
+#: thread per attempt forever.  Past the cap the opener refuses to spawn:
+#: the driver has already wedged ``_BROWSER_WEDGED_MAX`` times, and one more
+#: parked thread proves nothing the warning at the cap does not say.  The
+#: count is small because a healthy driver never reaches it and a wedged one
+#: is answered by the timeout warning on every attempt regardless.
+_BROWSER_WEDGED_MAX = 4
+
+#: Abandoned wedged workers still parked in ``webbrowser.open``.  A worker
+#: discards itself when the call finally returns, and every entry prunes
+#: finished workers, so the set holds only threads still wedged.
+_WEDGED_WORKERS: set[threading.Thread] = set()
+_WEDGED_WORKERS_LOCK = threading.Lock()
+
+
+def _wedged_worker_count() -> int:
+    """Live abandoned workers, pruning the ones that returned since."""
+    with _WEDGED_WORKERS_LOCK:
+        _WEDGED_WORKERS.difference_update(
+            {worker for worker in _WEDGED_WORKERS if not worker.is_alive()}
+        )
+        return len(_WEDGED_WORKERS)
+
 
 def _webbrowser_open(url: str) -> bool:
     """``webbrowser.open`` bounded by :data:`_BROWSER_OPEN_TIMEOUT_SECONDS`.
@@ -1369,10 +1396,31 @@ def _webbrowser_open(url: str) -> bool:
     a daemon thread because a driver stuck in a C call cannot be killed;
     abandoning it bounds the caller's wait, which is the observable
     contract, and the process exit reaps the thread.
+
+    Abandonment is bounded, though: the timed-out worker is registered in
+    :data:`_WEDGED_WORKERS` and discarded when the call finally returns, and
+    past :data:`_BROWSER_WEDGED_MAX` live wedged workers the opener spawns
+    nothing more — a retry loop against a permanently wedged driver
+    otherwise strands one thread per attempt for the process's life.
     """
+    if _wedged_worker_count() >= _BROWSER_WEDGED_MAX:
+        _log.warning(
+            "webbrowser.open(%s) not attempted: %d wedged browser workers are "
+            "still parked; refusing to strand another thread",
+            url,
+            _BROWSER_WEDGED_MAX,
+            extra=metrics.log_fields(
+                event="browser_opener_wedged_cap",
+                opener="webbrowser",
+                url=url,
+                wedged=_BROWSER_WEDGED_MAX,
+            ),
+        )
+        return False
     done = threading.Event()
     outcome: dict[str, bool] = {}
     failure: dict[str, BaseException] = {}
+    worker: threading.Thread
 
     def _run() -> None:
         try:
@@ -1381,9 +1429,14 @@ def _webbrowser_open(url: str) -> bool:
             failure["exc"] = exc
         finally:
             done.set()
+            with _WEDGED_WORKERS_LOCK:
+                _WEDGED_WORKERS.discard(worker)
 
-    threading.Thread(target=_run, daemon=True, name="recoverage-webbrowser-open").start()
+    worker = threading.Thread(target=_run, daemon=True, name="recoverage-webbrowser-open")
+    worker.start()
     if not clock.wait_event(done, clock.monotonic() + _BROWSER_OPEN_TIMEOUT_SECONDS):
+        with _WEDGED_WORKERS_LOCK:
+            _WEDGED_WORKERS.add(worker)
         _log.warning(
             "webbrowser.open(%s) did not return within %.1fs; no browser was launched",
             url,
