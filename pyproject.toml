@@ -433,6 +433,16 @@ select = [
     # tree before being written here.
     "D402", "D405", "D406", "D408", "D410", "D411", "D412", "D413", "D414",
     "D415", "D416", "D418", "D419",
+    # The last stable, non-vacuous codes with no findings on the whole tree
+    # (measured by running every ruff code over src/, tests/ and tools/
+    # against the select above): the dashed-section-underline and
+    # underline-length shapes that finish the D405-D419 section layout,
+    # and the package/nested-class docstring-presence pair. D417 stays off
+    # with the presence half above: it is undocumented-param, not layout.
+    # Every other unselected code either fires, is preview/removed, or has
+    # no `.pyi` (PYI), no Django (DJ), no Airflow (AIR) or no `requests`
+    # (S113) surface here to judge.
+    "D407", "D409", "D104", "D106",
 ]
 # `ignore` is the one severity-downgrade list here, and the reason each entry
 # is in it is held by `recorded` in

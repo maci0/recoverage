@@ -57,15 +57,14 @@ const NOTICE_PAUSE_MS = 20_000;
  * `aria-activedescendant` names. One derivation, so the field and the list
  * cannot spell the same row two different ways (an `aria-activedescendant`
  * pointing at nothing names nothing). */
+const searchResultOptionId = (index: number): string => `search-result-${index}`;
+
 /** Locale collator for the announced filter list (see `describeMapArea`):
  * `localeCompare` without options builds a collator per comparison and
  * defaults to sensitivity "variant", where base sensitivity (SearchResults'
  * `BY_NAME_COLLATOR`) folds case/accents, so the same labels ordered two
  * ways in one announcement and one ranking. */
 const BY_LABEL_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
-
-const searchResultOptionId = (index: number): string =>
-  `search-result-${index}`;
 
 /** Sections in PE load order (ascending VA), which puts `.text` first instead
  * of leaving the section that carries the work at the end of an alphabetical

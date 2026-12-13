@@ -10823,7 +10823,7 @@ class TestSpaFirstPaint:
         assert "extendTailwindMerge" not in merger, "the merger is back in cn.ts"
         assert 'from "tailwind-merge"' not in merger
         button = _web("components/ui/button.tsx")
-        assert 'rounded: {' in button and 'chip: "rounded-chip"' in button, (
+        assert "rounded: {" in button and 'chip: "rounded-chip"' in button, (
             "the Button recipe lost its rounded axis"
         )
         app = _web("App.tsx")

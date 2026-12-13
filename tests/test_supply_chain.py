@@ -2275,6 +2275,10 @@ class TestPythonAnalysisIsEnforced:
             "D416",
             "D418",
             "D419",
+            "D407",
+            "D409",
+            "D104",
+            "D106",
         ):
             assert code in selected, (
                 f"{code} is not selected in [tool.ruff.lint]; it ran clean when it "
