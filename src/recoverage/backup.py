@@ -905,6 +905,7 @@ def _stage_verified_candidate(directory: Path, blob: bytes) -> Path:
     published slot is verified again after publication.
     """
     directory.mkdir(parents=True, exist_ok=True)
+    _sweep_stale_candidates(directory)
     last_error: BackupError | None = None
     for attempt in range(1000):
         candidate = directory / f".candidate-{os.getpid()}-{threading.get_ident()}-{attempt}.tar"
@@ -943,6 +944,41 @@ def _stage_verified_candidate(directory: Path, blob: bytes) -> Path:
             "the previous archive is unchanged"
         ) from exc
     return candidate
+
+
+def _sweep_stale_candidates(directory: Path) -> None:
+    """Remove `.candidate-*` staging files a killed writer left behind.
+
+    Callers hold `_archive_dir_lock` on this directory for the whole
+    stage/publish window, so no live stager owns a candidate here while
+    this runs. A candidate whose writer was killed between `_atomic_write`
+    and the caller's `finally` unlink would otherwise sit beside the
+    archives forever, one full archive copy per killed run. Best-effort:
+    a failed removal warns and names the file; it must not block the
+    write the sweep precedes.
+    """
+    with os.scandir(directory) as entries:
+        stale = [
+            Path(entry.path)
+            for entry in entries
+            if entry.name.startswith(".candidate-") and entry.name.endswith(_ARCHIVE_SUFFIX)
+        ]
+    for path in stale:
+        try:
+            path.unlink()
+        except OSError as exc:
+            _log.warning(
+                "backup: cannot remove stale staging file %r (%s: %s); remove it by hand",
+                str(path),
+                type(exc).__name__,
+                exc,
+                extra=metrics.log_fields(
+                    event="backup_cleanup_failed",
+                    path=str(path),
+                    archive=path.name,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+            )
 
 
 def _verify_published_backup(

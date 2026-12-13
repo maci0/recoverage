@@ -751,6 +751,22 @@ class TestStageVerifiedCandidateErrors:
         assert "cannot remove staged candidate" in caplog.text
         assert "simulated cleanup refusal" in caplog.text
 
+    def test_stale_staging_files_from_killed_writers_are_swept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # A writer killed between the candidate write and the caller's
+        # unlink leaves a full archive copy beside the backups; the next
+        # staged write (under the archive-directory lock) removes it.
+        stale = tmp_path / ".candidate-999999-123-0.tar"
+        stale.write_bytes(b"orphaned archive")
+        unrelated = tmp_path / "coverage-20260101T000000Z.tar"
+        unrelated.write_bytes(b"a real backup")
+        monkeypatch.setattr(backup, "_verify_backup_unlocked", lambda p: None)
+        monkeypatch.setattr(backup, "_atomic_write", lambda p, b: p.write_bytes(b))
+        backup._stage_verified_candidate(tmp_path, b"blob")
+        assert not stale.exists()
+        assert unrelated.exists()
+
     def test_unreadable_manifest_is_logged_not_silent(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
