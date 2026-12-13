@@ -4,7 +4,7 @@ The rules behind the coverage dashboard.
 
 How the dashboard is built is [DESIGN.md](DESIGN.md); the requirements these
 principles serve are [USER_STORIES.md](USER_STORIES.md). Last verified against
-the code: 2026-12-12.
+the code: 2026-12-13.
 
 ## 1. A Lightweight Frontend and a Minimal Backend
 The UI is built to be as light and fast as possible. The frontend is one built bundle, Preact (through `preact/compat`) with Tailwind CSS 4 over a CSS-variable token layer, compiled by Vite into `assets/app.js` and `assets/style.css` and inlined into the shell (the highlighter is a second bundle, `assets/highlight.js`, fetched on first code pane because the IIFE dashboard bundle cannot code-split); Preact rather than React is most of why it is small. The backend uses the minimal Bottle framework to serve data. The goal is uncompromising speed and low maintenance overhead.
