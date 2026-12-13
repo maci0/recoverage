@@ -1372,7 +1372,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
       <table role="presentation" id="logo" border="0" cellpadding="0" cellspacing="0">
         <tr>
           <td><img src="{{MARK_ON_DARK_SVG}}" width="24" height="24" border="0" alt="" decoding="async"></td>
-          <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="/"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>&nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>
+          <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="{{spa_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>&nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>
           % if grid_nav_url:
             &nbsp;<a href="{{grid_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Grid]</font></a>
           % end
@@ -4466,6 +4466,19 @@ def _render_potato_inner(
     # the map. The label states where the link goes rather than repeating the
     # link beside it ("[Functions]" the way "[SPA]" names its destination).
     grid_nav_url = functions_nav_url if view == "functions" else None
+    # The [SPA] header link carries the same view back: a bare "/" dropped the
+    # reader on the SPA's default target and section, so the way back from a
+    # Potato search or a filtered grid lost the place they had come from.
+    spa_nav_url = "/"
+    spa_params = [f"target={fs_url_quote(target)}", f"section={fs_url_quote(section)}"]
+    if search_query:
+        # The SPA reads its query from ?q=, not Potato's ?search=: the round
+        # trip above already translates the name in that direction.
+        spa_params.append(f"q={fs_url_quote(search_query)}")
+    if active_filters:
+        # The SPA reads repeated ?filter= params, not Potato's comma join.
+        spa_params.extend(f"filter={fs_url_quote(state)}" for state in sorted(active_filters))
+    spa_nav_url += "?" + "&".join(spa_params)
     functions_nav_url += "&view=functions"
     if status_filter:
         # The criterion the list is narrowed by travels with the link into it,
@@ -4500,6 +4513,7 @@ def _render_potato_inner(
         target=target,
         section=section,
         functions_nav_url=functions_nav_url,
+        spa_nav_url=spa_nav_url,
         grid_nav_url=grid_nav_url,
         view=view,
         active_filters=active_filters,

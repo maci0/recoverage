@@ -1267,11 +1267,13 @@ export const MSG = {
   HIGHLIGHT_FAILED: "(syntax highlighting unavailable: the highlighter failed to load)",
   ERROR_PREFIX: "Error: ",
   SELECT_FUNCTION: "(select a function)",
-  NO_C_SOURCE: "(no C implementation for this function yet)",
+  NO_C_SOURCE:
+    "(no C implementation for this function yet — the Assembly and Original Bytes below still hold its code)",
   NO_DOCS: "No documentation recorded in metadata",
-  NO_C_FOR_BLOCK: "(no C implementation)",
+  NO_C_FOR_BLOCK: "(no C implementation — the Assembly and Original Bytes below still hold this block's code)",
   UNDOCUMENTED_BLOCK: "(undocumented block)",
-  ASM_PLACEHOLDER: "(no disassembly for this block)",
+  ASM_PLACEHOLDER:
+    "(no disassembly for this block — the Original Bytes below still hold its bytes)",
   DATA_SECTION_NO_ASM: "(data section: no disassembly)",
   BYTES_FAILED: "(byte range falls outside the original binary)",
   BYTES_BSS: "(uninitialized data: no bytes in the file)",
