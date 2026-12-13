@@ -2535,6 +2535,35 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         assert "Access token required" in page
         assert "?token=YOUR_TOKEN" in page
 
+    def test_the_page_carries_the_product_mark_and_tab_icon(self) -> None:
+        """The lockout page is recognised before it is read.
+
+        It is the one page a locked-out operator sees, served before any
+        stylesheet, so identity has to be inline: the relumea mark over the
+        wordmark (the same centred mark `html_error` draws) and the favicon
+        link every other surface carries. Both ride `_UNGATED_ASSETS`, so
+        naming them here cannot 401. Without them this page named the
+        product only in an `<h1>` \u2014 the stock lockout any other dashboard
+        ships, with the browser's default tab icon beside it."""
+        from recoverage.server import _UNGATED_ASSETS
+
+        page = self._page()
+        assert '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
+        assert "/favicon.svg" in _UNGATED_ASSETS
+        assert (
+            '<svg class="mark" width="32" height="32" viewBox="0 0 24 24" aria-hidden="true">'
+            in page
+        )
+        # The mark's three inks are token pairs (ink, unlit, lit/accent):
+        # the colour test above pins every pair on the page to the token
+        # layer, so these spellings are the ones that layer publishes.
+        for spelling in (
+            ".i{fill:light-dark(#0a0a0b,#ededef)}",
+            ".u{fill:light-dark(#d5d8de,#3a3a42)}",
+            ".a{fill:light-dark(#0f7a42,#3fbf7a)}",
+        ):
+            assert spelling in page, spelling
+
     def test_the_page_bench_box_keeps_the_hairline_corner(self) -> None:
         """The code pane is the bench the SPA draws, not a stock card.
 

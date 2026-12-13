@@ -5520,11 +5520,15 @@ def html_error(status: int, detail: str = "") -> bytes:
 # operator sees.  It carries its own <style>, because the stylesheet sits
 # behind the same gate: each colour is a `light-dark()` pair copied from the
 # relumea tokens the SPA reads (web/app/system/tokens.css: bg, surface, border,
-# text, text-muted), so it follows the OS theme like the dashboard.  The faces
-# are the brand woff2 files, which `_UNGATED_ASSETS` serves without the token,
-# over the stacks Potato Mode names (potato.SANS_FONT, MONO_FONT).
-# TestUnauthorizedPageMatchesTheTokenLayer holds the values against that file,
-# and tools/lint_html.py checks the rendered page with Biome.
+# text, text-muted, accent, border-strong), so it follows the OS theme like
+# the dashboard.  The faces are the brand woff2 files, which
+# `_UNGATED_ASSETS` serves without the token, over the stacks Potato Mode
+# names (potato.SANS_FONT, MONO_FONT).  The relumea mark and the favicon link
+# ride the same ungated set: without them this page was the one surface in
+# the product with no logo and no tab icon — a stock centred lockout any
+# other dashboard could have shipped — while `html_error` below already
+# carried both.  TestUnauthorizedPageMatchesTheTokenLayer holds the values
+# against that file, and tools/lint_html.py checks the rendered page with Biome.
 _UNAUTHORIZED_HTML = (
     b'<!doctype html><html lang="en"><head><meta charset="utf-8">'
     b'<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -5538,6 +5542,7 @@ _UNAUTHORIZED_HTML = (
     b'<meta property="og:description" content="This recoverage dashboard needs an access token.">'
     b'<meta property="og:image" content="/og-image.svg">'
     b'<meta name="twitter:card" content="summary">'
+    b'<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
     b"<style>"
     b":root{color-scheme:light dark}"
     b'@font-face{font-family:Archivo;src:url("/archivo.woff2") format("woff2");'
@@ -5549,6 +5554,10 @@ _UNAUTHORIZED_HTML = (
     b"color:light-dark(#0a0a0b,#ededef);"
     b"font:1rem/1.55 Archivo,Arial,Helvetica Neue,Liberation Sans,sans-serif}"
     b"main{max-width:32rem;text-align:center}"
+    b".mark{display:block;margin:0 auto .75rem}"
+    b".i{fill:light-dark(#0a0a0b,#ededef)}"
+    b".u{fill:light-dark(#d5d8de,#3a3a42)}"
+    b".a{fill:light-dark(#0f7a42,#3fbf7a)}"
     b"h1{margin:0 0 .25rem;font-size:1.375rem;line-height:1.14}"
     b".muted{margin:0;color:light-dark(#55585f,#a3a3ab)}"
     b".small{font-size:.75rem}"
@@ -5557,6 +5566,17 @@ _UNAUTHORIZED_HTML = (
     b"pre{display:inline-block;margin:0;padding:.5rem .75rem;border-radius:1px;"
     b"border:1px solid light-dark(#e7e8ec,#28282e);background:light-dark(#ffffff,#131316)}"
     b"</style></head><body><main>"
+    b'<svg class="mark" width="32" height="32" viewBox="0 0 24 24" aria-hidden="true">'
+    b'<rect class="i" x="1.5" y="1.5" width="6" height="6" rx="1.5"/>'
+    b'<rect class="i" x="9" y="1.5" width="6" height="6" rx="1.5"/>'
+    b'<rect class="a" x="16.5" y="1.5" width="6" height="6" rx="1.5"/>'
+    b'<rect class="i" x="1.5" y="9" width="6" height="6" rx="1.5"/>'
+    b'<rect class="u" x="9" y="9" width="6" height="6" rx="1.5"/>'
+    b'<rect class="u" x="16.5" y="9" width="6" height="6" rx="1.5"/>'
+    b'<rect class="i" x="1.5" y="16.5" width="6" height="6" rx="1.5"/>'
+    b'<rect class="u" x="9" y="16.5" width="6" height="6" rx="1.5"/>'
+    b'<rect class="u" x="16.5" y="16.5" width="6" height="6" rx="1.5"/>'
+    b"</svg>"
     b"<h1>recoverage</h1>"
     b'<p class="muted">Access token required</p>'
     b"<p>This dashboard was started with <code>--token</code>."
