@@ -693,6 +693,72 @@ class TestUpgradeGuideCoversEveryMajor:
             "has no section for it"
         )
 
+    def test_every_pending_breaking_entry_has_an_upgrade_note(self) -> None:
+        """One guide subsection per staged breaking entry, not per release.
+
+        The check above only asks that an Unreleased section exists, so a
+        later breaking entry could ship with no before/after note of its
+        own while an earlier entry's subsection satisfied the gate. The
+        count is the contract: every entry under Unreleased `Breaking`
+        gets its own `###` subsection in the guide's Unreleased section.
+        """
+        if "### Breaking" not in _unreleased():
+            return
+        uncovered = _uncovered_breaking(_unreleased(), _upgrade_guide())
+        assert uncovered == 0, (
+            f"docs/UPGRADING.md [Unreleased] leaves {uncovered} staged Breaking "
+            "entr" + ("y" if uncovered == 1 else "ies") + " without its own note; "
+            "each Breaking entry needs a before/after subsection"
+        )
+
+    def test_the_count_gate_fires_on_an_unwritten_entry(self) -> None:
+        """A guard nothing has seen fail is not known to work.
+
+        Driven through the same parsers the count gate above reads: two
+        Breaking entries against one guide subsection must be reported,
+        and the matched pair must not.
+        """
+        breaking = "\n\n### Breaking\n\n- one break.\n- another break.\n"
+        one_note = "## [Unreleased]\n\n### one break\n\nBefore: x.\n"
+        two_notes = one_note + "\n### another break\n\nBefore: y.\n"
+        assert _uncovered_breaking(breaking, one_note) == 1
+        assert _uncovered_breaking(breaking, two_notes) == 0
+        assert _uncovered_breaking("\n\n### Fixed\n\n- a fix.\n", one_note) == 0
+
+
+def _breaking_entries(body: str) -> tuple[str, ...]:
+    """The `- ` entries under a `### Breaking` group in *body*.
+
+    A group with no Breaking heading, or an empty one, yields nothing: the
+    next `###` ends it, as it ends every group above.
+    """
+    if "### Breaking" not in body:
+        return ()
+    group = body.split("### Breaking", 1)[1].split("\n### ", 1)[0]
+    return tuple(line for line in group.splitlines() if line.startswith("- "))
+
+
+def _guide_unreleased_subsections(guide: str) -> tuple[str, ...]:
+    """The `###` subsection titles in the guide's `[Unreleased]` section."""
+    if "## [Unreleased]" not in guide:
+        return ()
+    section = guide.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
+    return tuple(_GROUP_HEADING_RE.findall(section))
+
+
+def _uncovered_breaking(changelog_body: str, guide: str) -> int:
+    """Staged Breaking entries with no upgrade note of their own.
+
+    The difference between the entry count and the subsection count,
+    floored at zero: a guide carrying extra notes (a subsection split
+    for readability) is not a break. Exposed as a function of its two
+    texts so the self-test above drives the same arithmetic the gate
+    reads, rather than a second implementation of it.
+    """
+    return max(
+        0, len(_breaking_entries(changelog_body)) - len(_guide_unreleased_subsections(guide))
+    )
+
 
 @functools.cache
 def _upgrade_guide_sections() -> tuple[str, ...]:

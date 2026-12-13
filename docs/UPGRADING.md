@@ -100,6 +100,33 @@ typer never raises, so JSON-mode parse errors went un-enveloped.
 
 Do: upgrade `typer` to at least 0.29.3, or let the resolver take it.
 
+### A missing repo file answers the JSON 404 envelope
+
+Before: a missing file on `/src/<path>`, `/original/<path>` or
+`/files/<target>/source/<path>` answered the web framework's HTML error
+page.
+
+After: it answers the `{"error", "code", "detail"}` JSON 404 envelope
+with `Cache-Control: no-store`, as every other failure on those routes
+already did.
+
+Do: key "not found" on the envelope (status 404, `code` `not-found`)
+rather than on the HTML body. A file that exists is served as before.
+
+### `ops serve` refuses a present-but-empty allowed-hosts or OTLP endpoint
+
+Before: `RECOVERAGE_OPS_ALLOWED_HOSTS=""` silently allowed no extra
+hosts and `RECOVERAGE_OTLP_ENDPOINT=""` silently left trace export
+off; both read the same as unset.
+
+After: either variable set but empty (or only whitespace/commas, for
+allowed hosts) exits at startup naming the variable. Unset still
+leaves the allowed-hosts list empty and OTLP export off.
+
+Do: unset the variable, or give it a value. The `--allowed-hosts` and
+`--otlp-endpoint` flags carry the same refusal when handed an empty
+value.
+
 ### `backup.verify_archive_command` is removed
 
 Before: `recoverage.backup.verify_archive_command(archive)` verified a
