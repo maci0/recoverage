@@ -299,22 +299,10 @@ _BOOL_SPELLINGS: Final[str] = ", ".join(sorted(_TRUE_VALUES | _FALSE_VALUES))
 _ASCII_INT: Final = re.compile(r"\A[+-]?[0-9]+\Z")
 
 
-#: The digits every integer a request may spell is written in.  ``int()``
-#: accepts any Unicode Nd digit, so ``?size=٤٠٩٦`` served a
-#: 4096-byte slice and ``?page=1_0`` opened page 10: spellings no client sends
-#: and no response documents, drawn from a repertoire the operator's locale
-#: picks.  ASCII only, the same rule ``_ASCII_INT`` holds every
-#: ``RECOVERAGE_*`` integer to, so one number means one thing at both edges.
-_ASCII_DIGITS: Final = "0123456789"
-_ASCII_HEX_DIGITS: Final = "0123456789abcdef"
-#: The same alphabets as membership sets, both cases spelled for hex:
-#: :func:`parse_ascii_int` tests every character against one, and the
-#: per-character ``c.lower()`` the string form forced allocated a string
-#: per character on the batch-VA path (500 VAs per request). The decimal
-#: arm reads ``isascii`` + ``isdigit`` in C instead; both sets stay, the
-#: digit one for the non-decimal bases the decimal arm does not take.
-_ASCII_DIGIT_SET: Final = frozenset(_ASCII_DIGITS)
-_ASCII_HEX_DIGIT_SET: Final = frozenset(_ASCII_HEX_DIGITS + "ABCDEF")
+#: The decimal digits as a membership set for the non-decimal arm of
+#: :func:`parse_ascii_int`, the one arm whose test is per-character; the
+#: decimal and hex arms read ``isascii`` + ``isdigit``/``isalnum`` in C.
+_ASCII_DIGIT_SET: Final = frozenset("0123456789")
 
 
 def strip_sign(text: str) -> tuple[int, str]:
@@ -407,13 +395,6 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
 #: a Python ``ord`` per character; the ranges are code points, so the
 #: class answers exactly the per-character predicate it replaced.
 _CONTROL_CHAR_RE: Final = re.compile(r"[\x00-\x1f\x7f-\x9f]")
-
-#: The IPv6 scope delimiter.  It is named as a constant of its own because it
-#: is the one character the bind floor cannot judge from the set below: a
-#: link-local literal holds it, so it may not sit in that set, and every other
-#: address is refused for carrying it.  Private, like the rest of the floor:
-#: only :func:`validate_bind` reads it.
-_PERCENT_SIGN: Final = "%"
 
 #: Characters no IPv4 literal and no hostname can carry, so a value holding one
 #: is a mistyped or misquoted address rather than an unresolvable one.  The
@@ -640,7 +621,7 @@ def validate_bind(value: str, name: str = "RECOVERAGE_BIND") -> str:
     state, and refusing it would turn a deployment that works minutes later
     into a startup error.  So the check is structural — every character in
     :data:`_NOT_IN_AN_ADDRESS` is one no IPv4 literal and no hostname holds,
-    :data:`_PERCENT_SIGN` is one only a link-local IPv6 literal may carry,
+    ``%`` is one only a link-local IPv6 literal may carry,
     and what is left the resolver answers or it does not, in the listener's
     own words.
 
@@ -672,7 +653,7 @@ def validate_bind(value: str, name: str = "RECOVERAGE_BIND") -> str:
                 f"{name}: {value!r} is not an interface address "
                 "(drop the port; it belongs to RECOVERAGE_PORT/--port)"
             ) from None
-    elif _PERCENT_SIGN in value:
+    elif "%" in value:
         # An IPv6 literal keeps its percent sign (a link-local zone, which
         # :class:`IPv6Address` above accepted); anywhere else it is an
         # interface spec — ``0.0.0.0%eth0`` — or the escaped tail of a URL

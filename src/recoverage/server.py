@@ -2410,22 +2410,12 @@ def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int] | None:
 
 
 _MAX_DLL_SIZE = 512 * 1024 * 1024  # 512 MiB — reject unreasonably large binaries
-#: One mebibyte, the unit the DLL-refusal log line sizes files in.  Named so
-#: the ceiling in that line is one division rather than a second spelling of
-#: the shift: ``file_size >> 20`` floors, so a 512 MiB-plus-one-byte file
-#: logged as "512 MiB exceeds 512 MiB limit".
-_DLL_MIB = 1024 * 1024
-
-
-def _ceil_mib(size: int) -> int:
-    """*size* in whole mebibytes, rounded UP: any part of an MiB counts."""
-    return -(-size // _DLL_MIB)
-
-
 #: Chunk size for the bounded binary read in :func:`load_dll`: the total
 #: read is capped at ``_MAX_DLL_SIZE + 1``, so the reader never materialises
 #: more than one byte past the cap, whatever the file does between the stat
-#: and the read.
+#: and the read.  The DLL-refusal log lines also size files in MiB through
+#: the same unit: ``size >> 20`` floors, so a 512 MiB-plus-one-byte file
+#: would log as "512 MiB exceeds 512 MiB limit"; the ceil form is inline.
 _DLL_READ_CHUNK = 1024 * 1024
 # Bound DLL_DATA entries: only configured targets are valid keys
 # (resolve_targets), so entries for unknown targets are dropped, and the
@@ -3127,8 +3117,8 @@ def load_dll(target: str) -> bytes | None:
                 dll_path,
                 "DLL %s (%d MiB) exceeds %d MiB limit, skipping",
                 str(dll_path),
-                _ceil_mib(file_size),
-                _ceil_mib(_MAX_DLL_SIZE),
+                -(-file_size // _DLL_READ_CHUNK),
+                -(-_MAX_DLL_SIZE // _DLL_READ_CHUNK),
             )
         # The stat above bounds nothing the read can return — the file may
         # be replaced or grown between the two — so the read itself is
@@ -3154,8 +3144,8 @@ def load_dll(target: str) -> bytes | None:
                 dll_path,
                 "DLL %s (%d MiB) exceeds %d MiB limit after read, skipping",
                 str(dll_path),
-                _ceil_mib(len(data)),
-                _ceil_mib(_MAX_DLL_SIZE),
+                -(-len(data) // _DLL_READ_CHUNK),
+                -(-_MAX_DLL_SIZE // _DLL_READ_CHUNK),
             )
     except OSError as exc:
         _log.warning(

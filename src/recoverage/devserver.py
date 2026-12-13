@@ -108,7 +108,6 @@ _REFUSAL_WIRE: bytes = (
     + f"Content-Length: {len(_REFUSAL_BODY)}\r\n\r\n".encode("ascii")
     + _REFUSAL_BODY
 )
-_REFUSAL_RESPONSE = _REFUSAL_WIRE
 
 #: Deadline on the refusal write itself.  The refused socket never reaches
 #: a handler, so it carries no per-connection deadline: an unbounded

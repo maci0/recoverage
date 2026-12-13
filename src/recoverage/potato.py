@@ -1037,12 +1037,6 @@ def _is_continuation(char: str, previous: str = "") -> bool:
     return False
 
 
-#: The five characters ``html.escape`` rewrites.  A text carrying none of
-#: them escapes to itself, which is the fast arm the grid's per-cell title
-#: takes (see ``_coverage_map``).
-_ESC_SPECIALS = ("&", "<", ">", '"', "'")
-
-
 def _esc_clean(s: str) -> bool:
     """Whether *s* carries none of ``html.escape``'s five specials.
 
@@ -1066,22 +1060,11 @@ def _esc(text: object) -> str:
 
 _MAX_RAW_READ = 1 << 20  # 1 MiB — more than any plausible function or data cell
 
-#: The most bytes the panel's disassembly pane is built from, and the same
-#: bound api.py's /asm serves ``?size=`` at (``_MAX_SLICE_SIZE``).  The size
-#: reaching here is the document's own ``size`` column, and this is the one
-#: path that took it unbounded: capstone expands a byte range into a Python
-#: object per instruction, so a document declaring a size of 10**9 turns one
-#: ?idx= request into tens of millions of objects on a handler thread.  The
-#: sibling sink for the same value (_get_raw_bytes above) clamps to
-#: _MAX_RAW_READ for the same reason.  server.MAX_SLICE_SIZE, the one bound
-#: both surfaces read: a route module may not import its sibling, so a
-#: re-spelled literal here is the only way this drift can happen.
-_MAX_ASM_READ = MAX_SLICE_SIZE
-
-# Sort key standing in for a section row with no VA, so sections without one
-# land after every real address. Above the 64-bit VA ceiling, and an int so the
-# key list stays one comparable type.
-_SECTION_VA_MAX = 1 << 64
+# The panel's disassembly pane reads at most server.MAX_SLICE_SIZE bytes,
+# the same bound api.py's /asm serves ``?size=`` at: the size reaching here
+# is the document's own ``size`` column, and capstone expands a byte range
+# into a Python object per instruction, so a document declaring 10**9
+# turned one ?idx= request into tens of millions of objects.
 
 
 def _get_raw_bytes(file_offset: int, size: int, target: str) -> bytes | None:
@@ -2025,7 +2008,7 @@ def _load_section_data(
     sections = dict(
         sorted(
             sections.items(),
-            key=lambda kv: kv[1]["va"] if type(kv[1]["va"]) is int else _SECTION_VA_MAX,
+            key=lambda kv: kv[1]["va"] if type(kv[1]["va"]) is int else 1 << 64,
         )
     )
 
@@ -4827,7 +4810,7 @@ def _panel_function_detail(
             and asm_size > 0
         ):
             asm_text = get_disassembly(
-                asm_va, min(asm_size, _MAX_ASM_READ), asm_file_offset, target
+                asm_va, min(asm_size, MAX_SLICE_SIZE), asm_file_offset, target
             )
             if asm_text:
                 ctx["asm_heading"] = _section_heading("Assembly")

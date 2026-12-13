@@ -11148,7 +11148,6 @@ class TestMethodProbeTracksLateRoutes:
         from recoverage.server import app
 
         before = webapp._method_probe()
-        before_count = webapp._METHOD_PROBE_ROUTE_COUNT
         before_routes = webapp._METHOD_PROBE_ROUTES
 
         @app.route("/late-probe-fixture", method="GET")
@@ -11173,7 +11172,6 @@ class TestMethodProbeTracksLateRoutes:
             # tests in this process see the production route set.
             webapp._method_probe()
             assert before_routes == webapp._METHOD_PROBE_ROUTES
-            assert before_count == webapp._METHOD_PROBE_ROUTE_COUNT
 
     def test_a_route_swapped_at_the_same_count_rebuilds_the_probe(self) -> None:
         """Remove-then-add keeps the length; the tuple compare notices.
@@ -11215,7 +11213,7 @@ class TestMethodProbeTracksLateRoutes:
             assert baseline == webapp._METHOD_PROBE_ROUTES
 
 
-class TestMethodProbeCountIsTakenBeforeTheBuild:
+class TestMethodProbeSnapshotIsTakenBeforeTheBuild:
     """A registration during the probe build must not be filed under it."""
 
     def test_a_route_registered_during_the_build_joins_the_next_probe(
@@ -11232,11 +11230,11 @@ class TestMethodProbeCountIsTakenBeforeTheBuild:
             return built
 
         webapp._METHOD_PROBE = None
-        webapp._METHOD_PROBE_ROUTE_COUNT = -1
+        webapp._METHOD_PROBE_ROUTES = ()
         monkeypatch.setattr(webapp, "_build_method_probe", registering_build)
         try:
             webapp._method_probe()
-            assert len(app.routes) != webapp._METHOD_PROBE_ROUTE_COUNT
+            assert len(webapp._METHOD_PROBE_ROUTES) != len(app.routes)
             monkeypatch.undo()
             target, _args = webapp._method_probe().match(
                 {"REQUEST_METHOD": "GET", "PATH_INFO": "/probe-race-fixture"}
@@ -11246,7 +11244,7 @@ class TestMethodProbeCountIsTakenBeforeTheBuild:
             monkeypatch.undo()
             app.routes.remove(app.routes[-1])
             webapp._METHOD_PROBE = None
-            webapp._METHOD_PROBE_ROUTE_COUNT = -1
+            webapp._METHOD_PROBE_ROUTES = ()
             webapp._method_probe()
 
     def test_concurrent_cold_readers_build_the_probe_once(
@@ -11256,7 +11254,7 @@ class TestMethodProbeCountIsTakenBeforeTheBuild:
 
         The fast path takes no lock, so N threads arriving on a cold probe
         each saw the miss and each rebuilt it: the build walks every route,
-        and the three globals were published unlocked, so a slower stale
+        and the two globals were published unlocked, so a slower stale
         build could publish last over a fresher one.  The rebuild is
         serialized (double-checked under ``_METHOD_PROBE_LOCK``): one build
         serves the herd, and every reader leaves holding the probe the
@@ -11279,7 +11277,6 @@ class TestMethodProbeCountIsTakenBeforeTheBuild:
 
         webapp._METHOD_PROBE = None
         webapp._METHOD_PROBE_ROUTES = ()
-        webapp._METHOD_PROBE_ROUTE_COUNT = -1
         monkeypatch.setattr(webapp, "_build_method_probe", counting_build)
         barrier = threading.Barrier(8)
 
@@ -11299,15 +11296,14 @@ class TestMethodProbeCountIsTakenBeforeTheBuild:
             monkeypatch.undo()
             webapp._METHOD_PROBE = None
             webapp._METHOD_PROBE_ROUTES = ()
-            webapp._METHOD_PROBE_ROUTE_COUNT = -1
             webapp._method_probe()
 
 
 class TestMethodProbePublicationIsAtomic:
-    """The probe triple is published and read as one critical section.
+    """The probe pair is published and read as one critical section.
 
-    ``_METHOD_PROBE`` / ``_METHOD_PROBE_ROUTES`` / ``_METHOD_PROBE_ROUTE_COUNT``
-    are three globals a reader must see consistently. Unlocked, a reader
+    ``_METHOD_PROBE`` / ``_METHOD_PROBE_ROUTES``
+    are two globals a reader must see consistently. Unlocked, a reader
     could read the probe before a concurrent rebuild and the route tuple
     after it, pass the freshness comparison on the NEW tuple and return
     the OLD probe -- answering 404/405 for a route the real router serves.
@@ -11341,7 +11337,7 @@ class TestMethodProbePublicationIsAtomic:
             if builds == 1:
                 # Hold the builder inside the build (lock held) while the
                 # reader thread enters _method_probe; the reader must
-                # block on the lock, not observe a half-published triple.
+                # block on the lock, not observe a half-published pair.
                 parked.set()
                 assert release.wait(timeout=10)
                 app.route("/atomic-fixture", method="GET")(lambda: "ok")
@@ -11350,7 +11346,6 @@ class TestMethodProbePublicationIsAtomic:
         monkeypatch.setattr(webapp, "_build_method_probe", parking_build)
         webapp._METHOD_PROBE = None
         webapp._METHOD_PROBE_ROUTES = ()
-        webapp._METHOD_PROBE_ROUTE_COUNT = -1
         result: dict[str, object] = {}
 
         def reader() -> None:
@@ -11385,7 +11380,6 @@ class TestMethodProbePublicationIsAtomic:
                 app.routes.remove(app.routes[-1])
             webapp._METHOD_PROBE = None
             webapp._METHOD_PROBE_ROUTES = ()
-            webapp._METHOD_PROBE_ROUTE_COUNT = -1
             webapp._method_probe()
 
 
