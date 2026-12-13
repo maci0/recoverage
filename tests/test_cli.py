@@ -183,6 +183,51 @@ class TestColorOptOut:
         assert result.exit_code == 2, result.output
         assert "\x1b[" not in result.stderr
 
+    @pytest.mark.parametrize(
+        "argv",
+        [
+            ["--no-color", "--help"],
+            ["--help"],
+            ["stats", "--no-color", "--help"],
+            ["--no-color", "stats", "--help"],
+            ["stats", "--help"],
+            ["--no-color", "--bogus"],
+            ["--bogus"],
+            ["stats", "--no-color", "--bogus"],
+            ["--no-color", "stats", "--bogus"],
+            ["stats", "--bogus"],
+            ["--no-color", "bogus"],
+            ["bogus"],
+        ],
+    )
+    def test_help_and_usage_errors_honor_the_opt_out(
+        self, argv: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """--help and usage errors render before any callback runs.
+
+        Click validates every option before a callback, and Typer's
+        Rich help/usage renderer reads its terminal switch at module
+        load, so the command body's own opt-out cannot reach either:
+        without the argv scan at import, ``--no-color --help`` and
+        ``--no-color --bogus`` answered colored under FORCE_COLOR
+        while the verdicts beside them honored the flag.  Driven
+        through a real interpreter: CliRunner passes argv explicitly
+        and the scan reads sys.argv, as a console script would.
+        """
+        import subprocess
+
+        monkeypatch.setenv("FORCE_COLOR", "1")
+        monkeypatch.delenv("_TYPER_FORCE_DISABLE_TERMINAL", raising=False)
+        asked = "--no-color" in argv
+        completed = subprocess.run(
+            [sys.executable, "-m", "recoverage", *argv],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        assert ("\x1b[" in (completed.stdout + completed.stderr)) is not asked
+
     @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
     def test_stats_table_honors_the_opt_out(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """`stats` renders through Rich, which detects NO_COLOR and TERM=dumb
@@ -1187,14 +1232,17 @@ class TestCheckCommand:
             app, ["check", "--min-coverage", "50", "--section", "NONEXISTENT", "--json"]
         )
         assert result.exit_code == 1
-        lines = result.output.splitlines()
+        # stdout is the one verdict document; the SKIP note and the error
+        # envelope are stderr lines, the envelope last.
+        payload = json.loads(result.stdout)
+        assert "results" in payload and payload["results"] == []
+        assert payload["skipped_targets"]
+        lines = result.stderr.splitlines()
         assert any("has no section NONEXISTENT" in line for line in lines)
-        # The per-target SKIP note shares the stream with the JSON error object,
-        # so the payload is the last line, not the whole output.
-        payload = json.loads(lines[-1])
-        assert payload["error"]["message"] == "no sections matched; nothing was checked"
-        assert payload["error"]["kind"] == "failure"
-        assert "results" not in payload
+        error = json.loads(lines[-1])
+        assert error["error"]["message"] == "no sections matched; nothing was checked"
+        assert error["error"]["kind"] == "failure"
+        assert "results" not in error
 
     def test_check_skips_untracked_sections(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

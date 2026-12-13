@@ -166,6 +166,33 @@ def _no_color_option() -> Any:
     )
 
 
+def _argv_requests_no_color() -> bool:
+    """Whether raw argv names ``--no-color`` before any callback runs.
+
+    Click validates every option before it runs a callback, and Typer's
+    Rich help/usage renderer builds its console when the module loads,
+    so a parse-time callback (``_no_color_callback``) is too late for
+    either: ``recoverage --no-color --bogus`` answered with the colored
+    usage block and ``recoverage --no-color --help`` with the colored
+    help, while the command body's own lines honored the flag.
+    Reading the intent from argv at import time — the same pre-parse
+    scan ``_argv_requests_json`` runs for the error envelope — and
+    setting Typer's own disable-terminal switch before the renderer
+    reads it is what reaches those two surfaces.  ``NO_COLOR`` and
+    ``TERM=dumb`` need no scan: Rich already honors both.
+    """
+    return "--no-color" in sys.argv[1:]
+
+
+if _argv_requests_no_color():
+    # Typer reads _TYPER_FORCE_DISABLE_TERMINAL once, when its Rich
+    # console helper loads, and forces that console non-terminal (no
+    # colour) from it.  Set it only for a run that asked, and only when
+    # the operator has not set it herself: her value names her terminal,
+    # and the flag is this run's opt-out, not a rewrite of her env.
+    os.environ.setdefault("_TYPER_FORCE_DISABLE_TERMINAL", "1")
+
+
 _OUTPUT_CHOICES = frozenset({"auto", "text", "json"})
 _output_choice: contextvars.ContextVar[str] = contextvars.ContextVar(
     "recoverage_output", default="auto"
@@ -3243,13 +3270,14 @@ def check(
         if tid in skipped:
             # A per-section verdict, so it belongs on stdout with the
             # PASS/FAIL lines: `check 2>/dev/null` must not drop the sections
-            # it declined to gate.  Under --json, stdout is the machine
-            # channel, so the note moves to stderr.
-            _secho(
-                f"SKIP: {tid} has no section {section}",
-                fg=typer.colors.YELLOW,
-                err=json_output,
-            )
+            # it declined to gate.  Under --json the note is spelled
+            # beside the document below (stderr, last line the error
+            # envelope when the run fails), so it is not repeated here.
+            if not json_output:
+                _secho(
+                    f"SKIP: {tid} has no section {section}",
+                    fg=typer.colors.YELLOW,
+                )
             continue
         if json_output:
             continue
@@ -3270,6 +3298,14 @@ def check(
         # belongs in it too -- otherwise a pass with one target never
         # gated reads identically to a pass over every target.
         document["skipped_targets"] = list(outcome.skipped_targets)
+        # The per-target SKIPs spell the skipped sections on stderr.
+        # stdout carries the one JSON document and nothing else, and
+        # stderr's last line still comes from _fail when the run fails
+        # (the reason covers the all-skipped case), so a reader who
+        # empties stderr keeps the envelope and a reader who empties
+        # stdout keeps the JSON.
+        for tid in outcome.skipped_targets:
+            _secho(f"SKIP: {tid} has no section {section}", fg=typer.colors.YELLOW, err=True)
         typer.echo(_dumps(document))
     if outcome.reason is not None:
         _fail(
