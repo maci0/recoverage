@@ -3521,6 +3521,22 @@ def load_dll(
         config_fingerprint(_project_dir()),
         _snapshot_db_mtime() if config.snapshot_override() is not None else None,
     )
+    if stamp_hint is not None:
+        # Warm hit on the caller's own fresh stamp: the filed entry is
+        # current under the same fingerprint and stamp checks the locked
+        # path below applies, so resolving the binary path again (two
+        # ``Path.resolve()`` walks in live mode, a snapshot load in
+        # portable mode) would only re-derive a path the hit never reads.
+        # A miss falls through to the resolve below unchanged: the hint
+        # decides the hit, never the install.
+        with DLL_LOCK:
+            if (
+                _DLL_CONFIG_MTIME is not None
+                and config_fp == _DLL_CONFIG_MTIME
+                and target in DLL_DATA
+                and _stamp_current(target, stamp_hint)
+            ):
+                return DLL_DATA[target]
     dll_path = find_dll_path(target)
     #: The stamp the hit check below judges, and the one a miss installs
     #: under.  ``_binary_stamp_at`` stats twice (here and under the lock at
