@@ -173,6 +173,210 @@ _REFUSAL_WIRE: bytes = (
 #: not reading, which has already been refused.
 _REFUSAL_SEND_TIMEOUT_SECONDS = 5.0
 
+#: Longest single real-time park a socket slice asks while its deadline is
+#: read from the injected clock.  A ``settimeout`` deadline is real time
+#: the patched clock cannot shorten or drive, so a replayed run parked on
+#: real seconds wherever a peer stalled; a slice re-reads
+#: ``clock.monotonic`` between parks, so advancing the patched clock ends
+#: the wait at the same simulated instant in every run.
+_SOCKET_SLICE_SECONDS = 0.05
+
+#: Largest real park one socket op asks for, and how the unbounded arm
+#: parks under a real clock: a day, ``clock``'s own slice, far past every
+#: configured deadline (30 s at most) and inside every platform's range.
+_MAX_SOCKET_PARK = 86_400.0
+
+
+def _socket_deadline(span: float) -> float:
+    """``clock.monotonic() + span``, collapsed like ``clock``'s bounded waits.
+
+    A non-positive or NaN span is already expired, a non-finite one never
+    expires, and a read the patched clock refuses reads expired too, so no
+    helper here raises out of a wait whose whole contract is bounding one.
+    """
+    try:
+        value = float(span)
+    except OverflowError, TypeError, ValueError, ArithmeticError:
+        return float("-inf")
+    if not value > 0.0:
+        return float("-inf")
+    if value in (float("inf"), float("-inf")):
+        return float("inf")
+    try:
+        deadline = float(clock.monotonic()) + value
+    except OverflowError, TypeError, ValueError, ArithmeticError:
+        return float("-inf")
+    if deadline in (float("inf"), float("-inf")) or not deadline > float("-inf"):
+        return float("-inf")
+    return deadline
+
+
+def _socket_slice(deadline: float) -> float | None:
+    """Real seconds to park for the next slice, or None when the wait is over.
+
+    A real clock advances on its own, so the whole remaining bound parks
+    in one op, exactly as a bare ``settimeout`` did; a patched clock
+    advances only when the simulation moves it, so each park is at most
+    ``_SOCKET_SLICE_SECONDS`` and the next read notices the simulated
+    deadline.  Already expired (or unnameable) answers None: the wait is
+    over however the peer stands.
+    """
+    try:
+        remaining = deadline - float(clock.monotonic())
+    except OverflowError, TypeError, ValueError, ArithmeticError:
+        return None
+    if not remaining > 0:
+        return None
+    if clock.monotonic is clock._REAL_MONOTONIC:
+        return min(remaining, _MAX_SOCKET_PARK)
+    return min(remaining, _SOCKET_SLICE_SECONDS, _MAX_SOCKET_PARK)
+
+
+class _DeadlineReader:
+    """Buffered socket reader whose per-read deadline runs on ``clock``.
+
+    Installed as ``rfile`` only under a patched clock, where a bare
+    ``settimeout(span)`` parks a read for real seconds the simulation
+    never meant to spend and cannot shorten: the sliced fills below
+    re-read ``clock.monotonic`` between parks, so advancing the patched
+    clock ends the read at the same simulated instant in every run.
+    Under the real clock the handler keeps the stdlib buffered reader
+    and its whole-span ``settimeout`` exactly as before.
+
+    The deadline is per operation, as a socket timeout always was: each
+    ``read``/``readline`` takes a fresh span (``span``, set by the
+    handler beside its ``settimeout`` calls) from its entry reading.
+    A slice expiry mid-read raises nothing: the fill loops until data,
+    EOF or the deadline, and bytes already buffered are never lost to
+    a slice, which a timed-out makefile reader cannot promise.
+    """
+
+    def __init__(self, sock: Any, span: float) -> None:
+        self._sock = sock
+        self._buf = bytearray()
+        self._eof = False
+        self.span = span
+
+    def readable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return False
+
+    def close(self) -> None:
+        # The handler's wfile and shutdown own the socket; closing the
+        # underlying socket here would close it under the writer.
+        pass
+
+    @property
+    def closed(self) -> bool:
+        return False
+
+    def _fill(self, deadline: float) -> bool:
+        """Buffer one recv, or raise TimeoutError past *deadline*.  False at EOF."""
+        if self._eof:
+            return False
+        while True:
+            park = _socket_slice(deadline)
+            if park is None:
+                raise TimeoutError("timed out")
+            self._sock.settimeout(park)
+            try:
+                chunk = self._sock.recv(65536)
+            except TimeoutError:
+                continue
+            if not chunk:
+                self._eof = True
+                return False
+            self._buf += chunk
+            return True
+
+    def readline(self, limit: int = -1) -> bytes:
+        deadline = _socket_deadline(self.span)
+        while True:
+            newline = self._buf.find(b"\n")
+            if newline >= 0:
+                end = newline + 1
+                if 0 < limit < end:
+                    end = limit
+                line = bytes(self._buf[:end])
+                del self._buf[:end]
+                return line
+            if limit > 0 and len(self._buf) >= limit:
+                line = bytes(self._buf[:limit])
+                del self._buf[:limit]
+                return line
+            if self._eof:
+                line = bytes(self._buf)
+                self._buf.clear()
+                return line
+            self._fill(deadline)
+
+    def read(self, size: int = -1) -> bytes:
+        if size == 0:
+            return b""
+        if size < 0:
+            deadline = _socket_deadline(self.span)
+            while not self._eof:
+                self._fill(deadline)
+            out = bytes(self._buf)
+            self._buf.clear()
+            return out
+        deadline = _socket_deadline(self.span)
+        while len(self._buf) < size and not self._eof:
+            self._fill(deadline)
+        out = bytes(self._buf[:size])
+        del self._buf[:size]
+        return out
+
+    def read1(self, size: int = -1) -> bytes:
+        if self._buf:
+            take = len(self._buf) if size < 0 else min(size, len(self._buf))
+            out = bytes(self._buf[:take])
+            del self._buf[:take]
+            return out
+        if self._eof:
+            return b""
+        self._fill(_socket_deadline(self.span))
+        take = len(self._buf) if size < 0 else min(size, len(self._buf))
+        out = bytes(self._buf[:take])
+        del self._buf[:take]
+        return out
+
+    def readinto(self, buffer: Any) -> int:
+        data = self.read(len(buffer))
+        buffer[: len(data)] = data
+        return len(data)
+
+
+def _send_all_deadlined(request: Any, data: bytes, span: float) -> None:
+    """``sendall`` bounded by *span* on the injected clock, not real time.
+
+    The socket timeout is only the park slice: under a real clock the
+    whole remaining bound parks in one ``sendall`` exactly as a bare
+    ``settimeout(span); sendall`` did, and under a patched clock each
+    park is at most ``_SOCKET_SLICE_SECONDS`` so advancing the clock
+    abandons a write to a peer that never reads at the simulated
+    deadline.  A socket with no ``send`` (a test fake) takes the bare
+    ``sendall`` under the first slice's timeout, and its ``settimeout``
+    records that slice, never the caller's span.
+    """
+    deadline = _socket_deadline(span)
+    view = memoryview(data)
+    while view:
+        park = _socket_slice(deadline)
+        if park is None:
+            raise TimeoutError("timed out")
+        request.settimeout(park)
+        send = getattr(request, "send", None)
+        if send is None:
+            request.sendall(view.tobytes())
+            return
+        sent = send(view)
+        if not isinstance(sent, int) or sent <= 0:
+            raise TimeoutError("timed out")
+        view = view[sent:]
+
 
 def configure_transport(*, max_connections: int, client_timeout_seconds: int) -> None:
     """Install the admission cap and the per-connection deadline.
@@ -695,8 +899,7 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         # turned away.  The previous timeout is not restored: the socket
         # is shut down immediately below and serves no request.
         try:
-            request.settimeout(_REFUSAL_SEND_TIMEOUT_SECONDS)
-            request.sendall(_REFUSAL_WIRE)
+            _send_all_deadlined(request, _REFUSAL_WIRE, _REFUSAL_SEND_TIMEOUT_SECONDS)
         except OSError as exc:
             _log.debug(
                 "Refusal 503 to %s could not be sent (%s: %s); the connection "
@@ -1109,6 +1312,13 @@ class _KeepAliveRequestHandler(_QuietTimeoutRequestHandler):
         # read per connection instead of one per request on a keep-alive
         # loop that serves the shell, the bundle and every poll in turn.
         request_timeout = _transport()[1]
+        # Under a patched clock the stdlib reader's whole-span settimeout
+        # parks for real seconds the simulation cannot shorten, and a
+        # slice timeout poisons it permanently; the deadline reader
+        # slices instead and keeps its buffered bytes.  Under the real
+        # clock both are the stdlib reader, unchanged.
+        if clock.monotonic is not clock._REAL_MONOTONIC:
+            self.rfile = _DeadlineReader(self.connection, request_timeout)
         self.raw_requestline = self.rfile.readline(_MAX_REQUEST_LINE + 1)
         while self.raw_requestline:
             if len(self.raw_requestline) > _MAX_REQUEST_LINE:
@@ -1122,10 +1332,14 @@ class _KeepAliveRequestHandler(_QuietTimeoutRequestHandler):
             # The request is in flight now, so the full per-connection
             # deadline applies to its reads and writes again.
             self.connection.settimeout(request_timeout)
+            if isinstance(self.rfile, _DeadlineReader):
+                self.rfile.span = request_timeout
             self._run_wsgi()
             if self.close_connection:
                 return
             self.connection.settimeout(_KEEPALIVE_IDLE_SECONDS)
+            if isinstance(self.rfile, _DeadlineReader):
+                self.rfile.span = _KEEPALIVE_IDLE_SECONDS
             self.raw_requestline = self.rfile.readline(_MAX_REQUEST_LINE + 1)
 
     def _run_wsgi(self) -> None:

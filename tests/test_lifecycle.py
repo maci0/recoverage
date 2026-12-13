@@ -1623,6 +1623,123 @@ class TestListenerReuseOption:
         assert ds._ThreadingWSGIServer6.allow_reuse_address is expected
 
 
+class TestPatchedClockSocketDeadline:
+    """Socket reads end on the injected clock, not on real seconds.
+
+    A bare ``settimeout(span)`` parks a stalled read for real seconds a
+    simulation driven by a patched ``clock.monotonic`` cannot shorten:
+    the same seed spent however long the wall clock decided.  Under a
+    patched clock the handler reads through ``_DeadlineReader``, whose
+    slices re-read the clock, so advancing the clock past the span ends
+    a read no peer completes -- and a slow-drip peer that sends inside
+    its simulated span still completes.
+    """
+
+    def test_a_patched_clock_expires_a_stalled_request_line(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import threading
+        import time
+        from wsgiref.simple_server import make_server
+
+        from recoverage import clock
+
+        now = [1000.0]
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+
+        def app(environ: Any, start_response: Any) -> list[bytes]:
+            start_response("200 OK", [("Content-Length", "2")])
+            return [b"OK"]
+
+        server = make_server(
+            "127.0.0.1",
+            0,
+            app,
+            server_class=devserver._ThreadingWSGIServer,
+            handler_class=devserver._KeepAliveRequestHandler,
+        )
+        thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.01), daemon=True
+        )
+        thread.start()
+
+        def advance() -> None:
+            # Simulated time passes faster than real: +5s per 10ms, past
+            # the handler's 120s default span within ~0.25s real.
+            for _ in range(40):
+                now[0] += 5.0
+                time.sleep(0.01)
+
+        try:
+            with socket.create_connection(server.server_address, timeout=5) as client:
+                client.sendall(b"GET /partial-no-newline")
+                threading.Thread(target=advance, daemon=True).start()
+                client.settimeout(10)
+                try:
+                    closed = client.recv(1024) == b""
+                except TimeoutError, ConnectionError, OSError:
+                    closed = True
+                assert closed, "server kept a stalled request line past its simulated deadline"
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        assert not thread.is_alive()
+
+    def test_a_slow_drip_inside_the_span_completes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        import threading
+        import time
+        from wsgiref.simple_server import make_server
+
+        from recoverage import clock
+
+        now = [2000.0]
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+        seen: list[str] = []
+
+        def app(environ: Any, start_response: Any) -> list[bytes]:
+            seen.append(environ["PATH_INFO"])
+            start_response("200 OK", [("Content-Length", "2")])
+            return [b"OK"]
+
+        server = make_server(
+            "127.0.0.1",
+            0,
+            app,
+            server_class=devserver._ThreadingWSGIServer,
+            handler_class=devserver._KeepAliveRequestHandler,
+        )
+        thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.01), daemon=True
+        )
+        thread.start()
+
+        def advance_slowly() -> None:
+            # +0.25s simulated per 50ms real: the drip's 0.35s real
+            # arrival is ~1.75s simulated, inside the configured span.
+            while True:
+                now[0] += 0.25
+                time.sleep(0.05)
+
+        try:
+            threading.Thread(target=advance_slowly, daemon=True).start()
+            with socket.create_connection(server.server_address, timeout=5) as client:
+                client.sendall(b"GET /par")
+                time.sleep(0.35)
+                client.sendall(b"tial HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                reply = bytearray()
+                client.settimeout(10)
+                while part := client.recv(65536):
+                    reply.extend(part)
+            assert seen == ["/partial"]
+            assert b"200" in reply
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+        assert not thread.is_alive()
+
+
 class TestClientConnectionDeadline:
     """Every accepted client connection's handler thread must have a release
     deadline.

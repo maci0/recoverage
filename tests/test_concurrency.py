@@ -2529,9 +2529,46 @@ class TestRefusalWriteIsBounded:
 
         monkeypatch.setattr(server, "shutdown_request", lambda _req: seen.__setitem__("down", True))
         server._refuse_connection(FakeSocket(), ("203.0.113.7", 51000))
-        assert seen["timeout"] == devserver._REFUSAL_SEND_TIMEOUT_SECONDS
+        # The socket carries the refusal bound (less the time the
+        # deadline read itself took) as its timeout under the real
+        # clock, where a slice is the whole remaining span; under a
+        # patched clock it would be one slice of it.
+        assert seen["timeout"] == pytest.approx(devserver._REFUSAL_SEND_TIMEOUT_SECONDS)
         assert seen["sent"].startswith(b"HTTP/1.1 503 Service Unavailable")
         assert seen["down"] is True
+
+    def test_under_a_patched_clock_the_deadline_ends_the_write(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A patched clock ends a stalled refusal write at the simulated deadline.
+
+        The fake peer never reads and its ``send`` always times out in
+        real time; only advancing the patched clock past the refusal
+        bound ends the write, and it ends as a ``TimeoutError`` the
+        refusal arm already handles, without real seconds passing.
+        """
+        from recoverage import clock, devserver
+
+        now = [100.0]
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+        sent: dict[str, Any] = {}
+
+        class StalledSocket:
+            def settimeout(self, value: float) -> None:
+                sent["timeout"] = value
+
+            def send(self, data: bytes) -> int:
+                now[0] += 10.0
+                raise TimeoutError("timed out")
+
+            def sendall(self, data: bytes) -> None:  # pragma: no cover - must not be used
+                raise AssertionError("sendall bypassed the deadline")
+
+        server = object.__new__(devserver._ThreadingWSGIServer)
+        monkeypatch.setattr(server, "shutdown_request", lambda _req: sent.__setitem__("down", True))
+        server._refuse_connection(StalledSocket(), ("203.0.113.7", 51000))
+        assert sent["down"] is True
+        assert sent["timeout"] <= devserver._SOCKET_SLICE_SECONDS
 
 
 class TestCountlessMemoWarning:
