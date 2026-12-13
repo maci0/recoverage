@@ -5274,7 +5274,12 @@ def _render_panel(
                 owner_label = f"View of {gl_data['backing']}"
             gl_data["owner"] = ", ".join(gl_data["owners"]) or owner_label
             gl_data["users"] = ", ".join(gl_data["referenced_in"]) or "(n/a)"
-            gl_data["declarations"] = ", ".join(gl_data["declared_in"]) or "(n/a)"
+            # ``files`` is declaration provenance, so it backs Declarations
+            # when a producer left ``declared_in`` empty -- the SPA's global
+            # panel spells the same fallback (CoveragePanel.tsx).
+            gl_data["declarations"] = (
+                ", ".join(gl_data["declared_in"]) or ", ".join(gl_data["files"]) or "(n/a)"
+            )
             ctx["gl_detail_rows"] = _detail_rows(
                 gl_data,
                 skip_fields={
