@@ -2803,6 +2803,24 @@ class TestBundledThirdPartyAssets:
             assert "License:" in entry.group(0), f"NOTICE names {library} without its license"
             assert "Upstream:" in entry.group(0), f"NOTICE names {library} without its source"
 
+    def test_the_shipped_fonts_carry_the_ofl_text_and_copyright(self) -> None:
+        """OFL condition 2: each copy of the Font Software contains the
+        copyright notice and the license. NOTICE ships in the wheel via
+        license-files, so the full OFL text and both font copyrights live
+        there; a bare URL to openfontlicense.org is neither."""
+        notice = (_ROOT / "NOTICE").read_text(encoding="utf-8")
+        assert "SIL Open Font License 1.1" in notice and "PREAMBLE" in notice, (
+            "NOTICE names the OFL without its text; condition 2 requires the license"
+            " beside each copy"
+        )
+        assert "Permission is hereby granted, free of charge" in notice, (
+            "NOTICE OFL text is truncated before the permission clause"
+        )
+        for holder in ("Omnibus-Type", "JetBrains"):
+            assert holder in notice, (
+                f"NOTICE carries no copyright holder for a shipped font: {holder}"
+            )
+
     def test_the_bundled_libraries_are_the_frontend_dependencies(self) -> None:
         """The credit list must cover what package.json actually ships.
 

@@ -52,6 +52,30 @@ _EXECUTABLE_PATHS = frozenset({".github/actions/uv-sync/uv_sync.sh"})
 #: the level to whatever the toolchain defaults to.
 GZIP_LEVEL = 9
 
+
+#: Members setuptools writes into the sdist AFTER MANIFEST.in is read, so no
+#: `exclude`/`prune` rule there can reach them: the one-line generated
+#: `setup.cfg` (`[egg_info]\ntag_date = 0`) at the archive root, and the
+#: `src/<pkg>.egg-info/SOURCES.txt` listing under the pruned egg-info dir.
+#: Both are generated build metadata a rebuild regenerates, and shipping
+#: them puts a second, stale file list in an archive that already carries
+#: the same facts in PKG-INFO/pyproject.toml. Stripped here, where the
+#: archive is already rewritten member by member; `MANIFEST.in` names the
+#: same two paths so the rule that cannot reach them is stated next to the
+#: prune that does.
+def _is_generated_sdist_member(rel: str) -> bool:
+    """Whether *rel* (member path below the sdist root) is generated metadata.
+
+    `setup.cfg` only at the root: a package shipping its own `setup.cfg`
+    data file deeper in the tree is not metadata. `SOURCES.txt` only under
+    an `.egg-info` directory, the one place setuptools writes it.
+    """
+    if rel == "setup.cfg":
+        return True
+    parts = rel.split("/")
+    return len(parts) >= 2 and parts[-1] == "SOURCES.txt" and parts[-2].endswith(".egg-info")
+
+
 #: A Unix timestamp is an ASCII decimal run.  ``str.isdigit`` is not that test:
 #: it accepts every Unicode decimal digit, so a value mangled by a non-ASCII
 #: locale pastes as ``int()`` parses it (an Arabic-Indic run silently becomes a
@@ -110,6 +134,9 @@ def normalize_archive(path: Path, epoch: int) -> None:
         for member in tar_in:
             handle = tar_in.extractfile(member) if member.isreg() else None
             payload = handle.read() if handle is not None else None
+            rel = member.name.split("/", 1)[1] if "/" in member.name else member.name
+            if _is_generated_sdist_member(rel):
+                continue
             members.append((member, payload))
     # Refuse a verdict over no cases: an archive holding no members, or
     # none with a regular-file payload, normalizes to an equally empty

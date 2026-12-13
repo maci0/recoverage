@@ -397,6 +397,15 @@ class TestSdistContents:
             "an upstream changelog has nothing to summarize"
         )
 
+    def test_the_security_policy_ships_in_the_sdist(self) -> None:
+        """A downstream packager takes the supported-versions / reporting
+        policy from the archive it unpacks; without it the sdist carries
+        code with no statement of which release line gets fixes."""
+        assert "include SECURITY.md" in self._rules(), (
+            "the sdist carries the code and no security policy, so a packager "
+            "has nothing to name for vulnerability reporting"
+        )
+
     def test_the_generated_egg_info_is_pruned(self) -> None:
         """setuptools writes it into the tree it builds from and the default
         sdist ships it: a second PKG-INFO, the unpacked requirements, build
@@ -1851,6 +1860,51 @@ class TestReproducibleBuild:
             normalize.normalize_archive(archive, EPOCH)
             assert archive.read_bytes() == first
             assert [p.name for p in Path(td).iterdir()] == ["run.tar.gz"]
+
+    def test_the_normalized_sdist_strips_generated_metadata(self) -> None:
+        """setuptools writes setup.cfg and egg-info/SOURCES.txt after
+        MANIFEST.in is read, so no prune reaches them; the normalizer is
+        the rewrite that can. A member deeper than the root named
+        setup.cfg is package data, not metadata, and stays."""
+        normalize = _normalizer()
+        with _scratch_dir() as td:
+            archive = Path(td) / "recoverage-1.6.0.tar.gz"
+            _build_sdist(archive, EPOCH, 1000)
+            # Append the two generated members plus a non-generated namesake.
+            raw = gzip.decompress(archive.read_bytes())
+
+            members = []
+            with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as src_tar:
+                for m in src_tar:
+                    h = src_tar.extractfile(m) if m.isreg() else None
+                    members.append((m.name, h.read() if h else None))
+            members.append((f"{_ROOT_NAME}/setup.cfg", b"[egg_info]\ntag_date = 0\n"))
+            members.append(
+                (f"{_ROOT_NAME}/src/recoverage.egg-info/SOURCES.txt", b"pyproject.toml\n")
+            )
+            members.append((f"{_ROOT_NAME}/src/recovery/setup.cfg", b"shipped\n"))
+            with tarfile.open(archive, "w:gz") as out_tar:
+                for name, body in members:
+                    info = tarfile.TarInfo(name)
+                    if body is None:
+                        info.type = tarfile.DIRTYPE
+                    else:
+                        info.size = len(body)
+                        out_tar.addfile(info, io.BytesIO(body))
+                        continue
+                    out_tar.addfile(info)
+            normalize.normalize_archive(archive, EPOCH)
+            with tarfile.open(archive) as check_tar:
+                names = {m.name for m in check_tar.getmembers()}
+            assert f"{_ROOT_NAME}/setup.cfg" not in names, (
+                "generated setup.cfg shipped in the sdist"
+            )
+            assert not any(n.endswith("SOURCES.txt") for n in names), (
+                "generated SOURCES.txt shipped in the sdist"
+            )
+            assert f"{_ROOT_NAME}/src/recovery/setup.cfg" in names, (
+                "a nested setup.cfg data file was stripped"
+            )
 
     def test_normalized_members_carry_the_stamp_and_no_owner(self) -> None:
         normalize = _normalizer()

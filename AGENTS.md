@@ -639,7 +639,7 @@ Required (`[project].dependencies`; `uv.lock` pins the resolved set):
 - `zstandard>=0.22,<1` (Zstandard compression)
 
 Optional extras:
-- `capstone>=5.0,<6` (disassembly)
+- `capstone>=5.0.9,<6` (disassembly; floor matches rebrew's own capstone floor, which the extra's resolver intersection already enforced)
 - `pygments>=2.21.0,<3` (Potato Mode syntax highlighting)
 - `playwright` (browser tests: `playwright>=1.62,<2`, `pytest-playwright>=0.9.0,<1`; `tests/test_playwright.py` is excluded from the default `addopts`)
 

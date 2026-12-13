@@ -809,7 +809,7 @@ build = [
 requires-dist = [
     { name = "bottle", specifier = ">=0.13,<1" },
     { name = "brotli", specifier = ">=1.1,<2" },
-    { name = "capstone", marker = "extra == 'capstone'", specifier = ">=5.0,<6" },
+    { name = "capstone", marker = "extra == 'capstone'", specifier = ">=5.0.9,<6" },
     { name = "packaging", marker = "extra == 'dev'", specifier = ">=26.3,<27" },
     { name = "playwright", marker = "extra == 'playwright'", specifier = ">=1.62,<2" },
     { name = "pygments", marker = "extra == 'pygments'", specifier = ">=2.21.0,<3" },

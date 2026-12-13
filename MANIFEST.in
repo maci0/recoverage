@@ -30,7 +30,20 @@ include CHANGELOG.md
 # and the unpacked requirements, in an archive that already carries the same
 # facts at its root. It is gitignored here, so it is a leftover of whichever
 # build ran last, not part of what this commit contains, and the wheel build
-# regenerates it, so pruning it costs a rebuild nothing. SOURCES.txt is the one
-# member that stays: setuptools writes it after this file is read, so no
-# exclusion rule here can reach it.
+# regenerates it, so pruning it costs a rebuild nothing.
 prune src/recoverage.egg-info
+
+# A downstream packager takes the supported-versions / reporting policy from
+# the archive it unpacks, the same reason CHANGELOG.md ships above: the sdist
+# is the only copy a packager who never clones the repo receives.
+include SECURITY.md
+
+# setuptools writes a one-line `setup.cfg` (`[egg_info]\ntag_date = 0`) into
+# the sdist root AFTER MANIFEST.in has been read, so no `exclude` rule here
+# can reach it -- the same write-after-read timing that puts SOURCES.txt in
+# the archive below. Both are generated build metadata, and the normalizer
+# (`tools/normalize_sdist.py`) strips this file from the published archive.
+# They are named here so the rule that cannot reach them is written down
+# next to the prune above rather than rediscovered as a leak:
+#   exclude setup.cfg
+#   exclude src/recoverage.egg-info/SOURCES.txt
