@@ -1244,7 +1244,7 @@ def _serve_regen(root: Path) -> None:
         metrics.REGEN.finish(True, metrics.finite_elapsed_ms(elapsed))
         shown_s = metrics.finite_elapsed_s(elapsed)
         _log.info(
-            "Regen completed successfully in %s",
+            "Regen completed in %s",
             f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
             extra=metrics.regen_log_fields("ok", elapsed),
         )

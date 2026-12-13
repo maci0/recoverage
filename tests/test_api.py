@@ -6578,12 +6578,10 @@ class TestRegenMetrics:
             assert_regen_accepted(self._post())
         regen = self._health_regen()
         assert regen["last_duration_ms"] % 3000.0 == 0.0
-        assert any("Regen completed successfully in" in r.getMessage() for r in caplog.records)
+        assert any("Regen completed in" in r.getMessage() for r in caplog.records)
         # The counter says how many runs failed; the fields say which run and
         # how long it took, so the two can be pivoted between.
-        done = next(
-            r for r in caplog.records if "Regen completed successfully in" in r.getMessage()
-        )
+        done = next(r for r in caplog.records if "Regen completed in" in r.getMessage())
         fields = getattr(done, _server.LOG_FIELDS_ATTR)
         assert fields["event"] == "regen"
         assert fields["outcome"] == "ok"

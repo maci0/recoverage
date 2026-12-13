@@ -3200,7 +3200,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
             },
         )
 
-    def invalid_va(entry: Any, detail: str) -> HTTPResponse:
+    def invalid_va(detail: str) -> HTTPResponse:
         # Static headline, like every other `error` label in the envelope
         # (`_target_not_found` and siblings): the rejected value is
         # caller-supplied input and belongs in `detail`, never in `error`,
@@ -3213,12 +3213,12 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
     va_ints: list[int] = []
     for entry in vas:
         if isinstance(entry, bool):
-            return [], invalid_va(entry, "VAs must be hex strings or integers")
+            return [], invalid_va("VAs must be hex strings or integers")
         if isinstance(entry, int):
             if entry < 0:
-                return [], invalid_va(entry, "VAs must be non-negative")
+                return [], invalid_va("VAs must be non-negative")
             if entry > VA_MAX:
-                return [], invalid_va(entry, f"VA out of range (max 0x{VA_MAX:x})")
+                return [], invalid_va(f"VA out of range (max 0x{VA_MAX:x})")
             va_ints.append(entry)
         elif isinstance(entry, str):
             try:
@@ -3231,19 +3231,17 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
                     raise ValueError("empty VA")
                 parsed_va = _config.parse_ascii_int(s, 16)
             except ValueError:
-                return [], invalid_va(
-                    entry, f"unparseable VA {entry!r}; expected hex like 0x10001000"
-                )
+                return [], invalid_va(f"unparseable VA {entry!r}; expected hex like 0x10001000")
             # Range-checked outside the parse arm, so a well-formed VA past the
             # address space gets the same "VA out of range" answer the integer
             # arm gives it.  Raising it inside the try answered "unparseable VA
             # '0x1'0000000000000000'; expected hex like 0x10001000" for a string
             # that parsed perfectly, naming the format as the fault.
             if parsed_va > VA_MAX:
-                return [], invalid_va(entry, f"VA out of range (max 0x{VA_MAX:x})")
+                return [], invalid_va(f"VA out of range (max 0x{VA_MAX:x})")
             va_ints.append(parsed_va)
         else:
-            return [], invalid_va(entry, "VAs must be hex strings or integers")
+            return [], invalid_va("VAs must be hex strings or integers")
 
     # Preserve input order; duplicate VAs collapse to a single result.
     return list(dict.fromkeys(va_ints)), None
@@ -4145,7 +4143,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         _record_completed_key(key)
     shown = _metrics.finite_elapsed_s(elapsed)
     _log.info(
-        "Regen completed successfully in %s",
+        "Regen completed in %s",
         f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
         extra=_metrics.regen_log_fields("ok", elapsed),
     )
