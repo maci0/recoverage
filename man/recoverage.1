@@ -285,10 +285,12 @@ Interface to bind to (default: 127.0.0.1; use 0.0.0.0 for the LAN; env:
 An IPv6 literal such as ::1 is accepted.
 .TP
 .B \-\-allow\-remote
-Required with
-.BR "\-\-bind 0.0.0.0" :
-acknowledges that the unauthenticated API, including raw binary bytes, is
-exposed on the network (env:
+Required with a non-loopback
+.BR \-\-bind :
+acknowledges that the API, including raw binary bytes, is exposed on the
+network; a remote bind also requires
+.BR \-\-token
+(env:
 .BR RECOVERAGE_ALLOW_REMOTE ).
 Set with a loopback
 .BR \-\-bind ,
@@ -323,20 +325,24 @@ An origin that is not
 is refused at startup rather than dropped.
 .TP
 .BI \-\-token " TOKEN"
-Require this bearer token for every request, as
+Require this bearer token for every request except CORS preflights and
+GET/HEAD of the two packaged fonts, as
 .BR "Authorization: Bearer <token>" ,
 as
 .BR "?token=" ,
 or by opening the dashboard as
 .BI /?token= TOKEN
+or
+.BI /potato?token= TOKEN
 to set the browser cookie (env:
 .BR RECOVERAGE_TOKEN ,
 which keeps the token out of the process listing).
+An empty value turns auth off; one carrying whitespace is refused.
 .TP
 .BI \-\-log\-level " LEVEL"
-Log threshold: any name or number
+Log threshold: any level name (case-insensitive) or number
 .B logging
-knows, such as DEBUG, INFO, WARN, ERROR or CRITICAL (env:
+knows, such as DEBUG, INFO, WARN, WARNING, ERROR or CRITICAL (env:
 .BR RECOVERAGE_LOG_LEVEL ).
 .SH "OTHER SUBCOMMAND OPTIONS"
 .TP
@@ -538,6 +544,10 @@ no build has written; for
 .BR open ,
 no browser could be launched; for a non-loopback bind without
 .BR \-\-allow\-remote ,
+or with
+.B \-\-allow\-remote
+but without
+.BR \-\-token ,
 the bind was refused.
 .TP
 .B 2

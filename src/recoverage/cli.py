@@ -1921,9 +1921,9 @@ def serve(
     allow_remote: bool | None = typer.Option(
         None,
         "--allow-remote/--no-allow-remote",
-        help="Required with --bind 0.0.0.0: acknowledge that the unauthenticated "
-        "API (including raw binary bytes) is exposed on the network "
-        "(env: RECOVERAGE_ALLOW_REMOTE)",
+        help="Required with a non-loopback --bind: acknowledge that the API "
+        "(including raw binary bytes) is exposed on the network; a remote bind "
+        "also requires --token (env: RECOVERAGE_ALLOW_REMOTE)",
     ),
     no_open: bool = typer.Option(False, "--no-open", help="Do not open a browser automatically"),
     regen: bool = typer.Option(
@@ -1983,7 +1983,8 @@ def serve(
     setting but the token) a non-empty string.
 
     Exits 2 for any of those, before the listener binds. Exits 1 when --bind
-    names a non-loopback address without --allow-remote (the refusal and the
+    names a non-loopback address without --allow-remote, or with
+    --allow-remote but without --token (the refusal and the
     firewall warning go to stderr) or when the port is already taken, and 0 on
     Ctrl+C. recoverage config runs the same checks and ends the same way, so a
     deployment can preflight this configuration. It reads the environment

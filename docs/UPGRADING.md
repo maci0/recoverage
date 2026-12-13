@@ -455,7 +455,8 @@ is the empty table set the SQLite reader answered from. The 503
 Do: run `rebrew coverage build` once after upgrading, then point `RECOVERAGE_DB` at
 the directory. A value that exists and is not a directory used to resolve to a
 path no `coverage-*.toml` glob could match, serving an empty target list that
-reads as a healthy zero; the next major makes that a startup error instead.
+reads as a healthy zero; 8.0.0 removed `RECOVERAGE_DB` and made an existing
+non-directory a startup error (see the [8.0.0](#800) section above).
 
 Two served values change with the storage:
 `/api/targets/<target>/data`'s `db_version` is the document's own format

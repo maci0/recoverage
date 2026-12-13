@@ -48,12 +48,12 @@ this command with its default settings.
 | `--port` | `8001` | HTTP port to serve on; `0` binds a free port and prints the one it got |
 | `--bind` | `127.0.0.1` | Interface to bind to (use `0.0.0.0` for LAN access) |
 | `--allow-remote` / `--no-allow-remote` | off | Required with a non-loopback `--bind`: acknowledge the API is reachable on the network; a remote bind also requires `--token` |
-| `--token` | off | Require this token except for CORS preflights and GET/HEAD of the two packaged fonts, as described under [network hosting](#hosting-it-on-a-network) (`Authorization: Bearer`, `?token=`, or open `/?token=<token>` or `/potato?token=<token>` to set the browser cookie) |
+| `--token` | off | Require this token except for CORS preflights and GET/HEAD of the two packaged fonts, as described under [network hosting](#hosting-it-on-a-network) (`Authorization: Bearer`, `?token=`, or open `/?token=<token>` or `/potato?token=<token>` to set the browser cookie). An empty value turns auth off; one carrying whitespace is refused |
 | `--no-open` | off | Don't auto-open the browser |
 | `--regen` | off | Refresh the live project view before starting |
 | `--cors` / `--no-cors` | off | Enable CORS processing (allowlisted origins only; the wildcard is never emitted) |
 | `--cors-origin` | none | Origin URL allowed to read the API cross-origin (repeatable; without it `--cors` allows no cross-origin reads) |
-| `--log-level` | `INFO` | Log threshold: `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` (case-insensitive) |
+| `--log-level` | `INFO` | Log threshold: any `logging` level name (case-insensitive) or number it knows, such as `DEBUG`, `INFO`, `WARN`, `WARNING`, `ERROR`, `CRITICAL` |
 
 #### Environment
 

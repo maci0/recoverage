@@ -10,7 +10,7 @@ Needs [uv](https://docs.astral.sh/uv/) 0.13.10 exactly (`UV_VERSION` in the
 any other version). The interpreter is pinned in `.python-version`
 (3.15.2); uv downloads it if necessary.
 
-`make test` and `make test-one` additionally require bun (the version in
+`make test` and `make test-one` also require bun (the version in
 `package.json`'s `packageManager`) and Node.js on `PATH`: they set
 `RECOVERAGE_REQUIRE_BUN=1` / `RECOVERAGE_REQUIRE_NODE=1`, so the bun- and
 node-driven proofs fail with "bun/node not on PATH; install … and re-run"
