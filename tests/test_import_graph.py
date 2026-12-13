@@ -52,6 +52,7 @@ _LEVELS: dict[str, int] = {
     "backup": 1,
     "server": 2,
     "reporting": 0,
+    "logfmt": 0,
     "disasm": 3,
     "api": 4,
     "potato": 4,
@@ -427,6 +428,44 @@ def test_every_recoerror_subclass_is_a_package_export() -> None:
         f"{sorted(subclasses - set(recoverage.__all__))}"
     )
     assert set(recoverage.__all__) == set(recoverage._LAZY_ORIGINS) | {"__version__"}
+
+
+def test_coverage_document_error_bridges_recoerror_and_rebrew() -> None:
+    """A broken coverage document is catchable as ``RecoError`` AND as rebrew's error.
+
+    The README promises a single ``except RecoError`` handles any recoverage
+    failure, but the data path raised rebrew's ``CoverageTomlError`` (a
+    ``RebrewError``, not a ``RecoError``), so that handler missed the main
+    failure. ``CoverageDocumentError`` multiply-inherits both, so neither
+    handler changes meaning.
+    """
+    from rebrew.coverage.toml import CoverageTomlError
+
+    import recoverage
+
+    err = recoverage.CoverageDocumentError("coverage-GAME.toml: malformed TOML")
+    assert isinstance(err, recoverage.RecoError)
+    assert isinstance(err, CoverageTomlError)
+
+
+def test_parse_and_render_refusals_are_recoerrors_and_valueerrors() -> None:
+    """``parse_ascii_int``/``render_export`` refusals keep the ``ValueError`` catch.
+
+    Both raised a bare ``ValueError`` — the one refusal shape the single
+    ``except RecoError`` promise missed. They now raise ``ConfigError``
+    (a ``ValueError``), so existing ``except ValueError`` handlers keep
+    working and ``except RecoError`` catches them too.
+    """
+    import recoverage
+    from recoverage.config import parse_ascii_int
+    from recoverage.reporting import render_export
+
+    with pytest.raises(recoverage.ConfigError):
+        parse_ascii_int("1_0")
+    with pytest.raises(ValueError, match="not an ASCII"):
+        parse_ascii_int("١٢٣")
+    with pytest.raises(recoverage.RecoError):
+        render_export("bogus", [])
 
 
 def test_no_import_cycles() -> None:

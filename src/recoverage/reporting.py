@@ -29,6 +29,8 @@ lazy import math
 
 from rebrew.utils import floor_pct
 
+from recoverage.config import ConfigError
+
 #: A gate threshold as exact as its caller spelled it: a float from the
 #: CLI parser, an int/Decimal/Fraction from the ops/client
 #: path.  _threshold_rational reads every member exactly, so callers
@@ -764,7 +766,7 @@ def render_export(output_format: str, stats: Iterable[Mapping[str, Any]]) -> str
         return csv_text(stats)
     if output_format == "md":
         return markdown_text(stats)
-    raise ValueError(f"unknown export format: {output_format}")
+    raise ConfigError(f"unknown export format: {output_format}")
 
 
 class VerdictStatus(enum.StrEnum):

@@ -158,7 +158,9 @@ configure_security(allowed_hosts=LOOPBACK_HOSTS)  # fail-fast: raises RecoError;
 
 Every error this package raises derives from `RecoError`
 (`recoverage.config.RecoError`), and every subclass is importable from the
-top level: `ConfigError`, `RegenError` and its subclass `RegenBusyError`,
+top level: `ConfigError`, `CoverageDocumentError` (also rebrew's
+`CoverageTomlError`, so either handler catches a broken coverage document),
+`RegenError` and its subclass `RegenBusyError`,
 `BackupError`, `CapstoneUnavailableError`, `OpsError` (with `InvalidRequestError`,
 `NotFoundError`, `SourceRefusedError`, `ConflictError`), `RequestBodyError`
 (with `RequestBodyTooLargeError`, `RequestBodyMalformedError`),

@@ -352,7 +352,8 @@ def strip_sign(text: str) -> tuple[int, str]:
 
 
 def parse_ascii_int(text: str, base: int = 10) -> int:
-    """*text* as an integer written in *base* with ASCII digits, else ValueError.
+    """*text* as an integer in *base* with ASCII digits, else :class:`ConfigError`
+    (a ``ValueError``).
 
     The one integer parse for every request-supplied number: ``?size=``,
     ``?offset=``, ``?limit=``, the batch VA list, and Potato Mode's ``?page=``
@@ -380,7 +381,7 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
             # there as before, which every caller reads as ValueError.
             digits = text.lstrip("0")
             return int(digits) if digits else 0
-        raise ValueError(f"not an ASCII base-{base} integer: {text!r}")
+        raise ConfigError(f"not an ASCII base-{base} integer: {text!r}")
     # Only a non-decimal base reaches here. The hex set for base 16 and
     # the digit set for every other base keep the accepted spellings
     # exactly as they were: a base past 10 other than 16 still rejects
@@ -417,9 +418,9 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
                 return int(digits, 16)
             except ValueError:
                 pass
-        raise ValueError(f"not an ASCII base-{base} integer: {text!r}")
+        raise ConfigError(f"not an ASCII base-{base} integer: {text!r}")
     if not text or any(c not in _ASCII_DIGIT_SET for c in text):
-        raise ValueError(f"not an ASCII base-{base} integer: {text!r}")
+        raise ConfigError(f"not an ASCII base-{base} integer: {text!r}")
     return int(text, base)
 
 

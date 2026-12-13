@@ -35,6 +35,10 @@ Module map (dependencies point one way, left to right):
   prints, shared by the CLI and the ops so every surface prints the same
   numbers (no in-package deps; a leaf the route modules read directly, never
   through ``server``)
+- ``logfmt``      — the one stderr log rendering (``LOG_FORMAT``,
+  ``StructuredFormatter``, ``ClockStampedFilter``, ``StderrHandler``) shared
+  by the CLI and the ops worker (imports clock+metrics; ``cli`` re-exports
+  its names)
 - ``potato``      — server-side HTML renderer (imports server+disasm+_paths)
 - ``ui``          — SPA/static routes (imports server; /potato is mounted by
   potato)
@@ -86,6 +90,7 @@ if TYPE_CHECKING:
     from recoverage.regen import RegenBusyError, RegenError
     from recoverage.server import (
         LOOPBACK_HOSTS,
+        CoverageDocumentError,
         RequestBodyError,
         RequestBodyMalformedError,
         RequestBodyTooLargeError,
@@ -126,6 +131,7 @@ _LAZY_ORIGINS: dict[str, str] = {
     "RequestBodyError": "recoverage.server",
     "RequestBodyMalformedError": "recoverage.server",
     "RequestBodyTooLargeError": "recoverage.server",
+    "CoverageDocumentError": "recoverage.server",
     "LOOPBACK_HOSTS": "recoverage.server",
     "allowed_hosts": "recoverage.server",
     "configure_security": "recoverage.server",
@@ -182,6 +188,7 @@ __all__ = [
     "CapstoneUnavailableError",
     "ConfigError",
     "ConflictError",
+    "CoverageDocumentError",
     "InvalidRequestError",
     "MissingAssetError",
     "NotFoundError",

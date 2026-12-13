@@ -67,6 +67,21 @@ lazy from recoverage.documents import section_key as _documents_section_key
 lazy from recoverage.documents import target_key as _documents_target_key
 
 
+class CoverageDocumentError(RecoError, CoverageTomlError):
+    """A coverage document could not be read, parsed or validated.
+
+    The one error a library consumer catches for a broken coverage
+    document: it is both a :class:`RecoError` (so the documented single
+    ``except RecoError`` holds on the data path, where rebrew's own
+    ``CoverageTomlError`` — a ``RebrewError``, not a ``RecoError`` —
+    used to escape) and rebrew's ``CoverageTomlError`` (so existing
+    handlers for that class keep working).  Raised by the readers in
+    this module where a per-document failure becomes the answer; the
+    portable/live document loaders in :mod:`recoverage.documents` keep
+    raising rebrew's class for their own skipped-document rows.
+    """
+
+
 def _documents_guard[T](call: Callable[[], T]) -> T:
     """Run one ``documents`` read, turning an escaping ``ValueError`` into 503.
 
@@ -84,7 +99,7 @@ def _documents_guard[T](call: Callable[[], T]) -> T:
     try:
         return call()
     except ValueError as exc:
-        raise CoverageTomlError(f"coverage documents are unreadable: {exc}") from exc
+        raise CoverageDocumentError(f"coverage documents are unreadable: {exc}") from exc
 
 
 # Thread-local compressor — python-zstandard gives ZstdCompressor instances NO
@@ -1717,7 +1732,7 @@ def coverage_snapshots() -> Mapping[str, CoverageSnapshot]:
     """
     snapshots = _documents_guard(lambda: load_all(coverage_source()))
     if not snapshots:
-        raise CoverageTomlError(
+        raise CoverageDocumentError(
             f"{coverage_source()}: no readable coverage targets; "
             "inspect project inputs or offline snapshots"
         )
@@ -1823,7 +1838,7 @@ def coverage_for(target: str) -> CoverageSnapshot:
     failures = _unreadable_rows(unreadable_rows)
     failed = next((row for row in failures if row["target"] == target), None)
     if failed is not None:
-        raise CoverageTomlError(f"{target}: {failed['error']}")
+        raise CoverageDocumentError(f"{target}: {failed['error']}")
     wanted = target_key(target)
     snapshot = next(
         (snap for tid, snap in snapshots.items() if target_key(tid) == wanted),
@@ -1836,7 +1851,7 @@ def coverage_for(target: str) -> CoverageSnapshot:
         None,
     )
     if failed is not None:
-        raise CoverageTomlError(f"{target}: {failed['error']}")
+        raise CoverageDocumentError(f"{target}: {failed['error']}")
     return CoverageSnapshot(
         target=target,
         version=0,

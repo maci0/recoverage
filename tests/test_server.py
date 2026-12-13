@@ -4929,7 +4929,7 @@ class TestUnreadableDocumentIsNotAnEmptyTarget:
         assert headers.get("Content-Type", "").startswith("application/json")
         payload = json.loads(body)
         assert payload["code"] == "db_unavailable"
-        assert "CoverageTomlError" in payload["detail"]
+        assert "CoverageDocumentError" in payload["detail"]
 
     def test_one_broken_document_beside_a_good_one_still_serves(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
