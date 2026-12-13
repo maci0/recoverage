@@ -116,8 +116,16 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
     // from `lg`, where the field is 20rem: a decompiled name and its symbol
     // were both truncated to a few letters at that width.
     <div className="search-results absolute top-full start-0 z-30 mt-1 w-full min-w-72 max-w-form overflow-hidden rounded-hair border border-border bg-surface shadow-lift lg:w-form">
-      <p className="m-0 flex items-center gap-2 border-0 border-b border-border px-3 py-2 text-micro text-text-muted" aria-hidden="true">
-        <span className="min-w-0">{status}</span>
+      <p className="m-0 flex items-center gap-2 border-0 border-b border-border px-3 py-2 text-micro text-text-muted">
+        {/* `aria-hidden`: the shell's persistent live region carries this
+            sentence to assistive technology; the visible span is sighted
+            only, so the status reads once rather than twice. It stays on
+            this span alone: the Clear/Retry controls below are focusable,
+            and `aria-hidden` on an ancestor hiding focusable content is a
+            WCAG 4.1.2 barrier (the pattern StatsStrip already keeps). */}
+        <span className="min-w-0" aria-hidden="true">
+          {status}
+        </span>
         {/* The way back out of the list the head's guidance names, in the head
             itself: beside Retry when the index failed (the status names the
             retry there too, so the two offered actions read as one pair),

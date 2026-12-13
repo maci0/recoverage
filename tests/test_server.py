@@ -9523,6 +9523,22 @@ class TestSpaNamedControls:
         assert 'aria-live="polite"' in code
         assert 'aria-busy="true"' in code
 
+    def test_the_search_head_hides_only_its_duplicate_status_text(self) -> None:
+        """The head carries focusable Clear/Retry controls beside the status
+        sentence the shell's live region already announces. `aria-hidden` on
+        the head `<p>` hid those buttons from assistive technology while
+        they stayed in the tab order (WCAG 4.1.2); hiding only the visible
+        duplicate span — the StatsStrip pattern — keeps one announcement.
+        """
+        results = _web("components/SearchResults.tsx")
+        head = results[results.index('<p className="m-0 flex items-center') :]
+        head = head[: head.index("{results.length === 0")]
+        assert 'aria-hidden="true"' not in head.split('<span className="min-w-0"')[0]
+        assert '<span className="min-w-0" aria-hidden="true">' in head
+        assert "</span>" in head.split('aria-hidden="true"', 1)[1].split("<Button")[0]
+        assert 'aria-label="Clear search"' in head
+        assert 'aria-label="Retry loading the function index"' in head
+
 
 class TestClockSeam:
     """Every window in the request path reads ``recoverage.clock``.
