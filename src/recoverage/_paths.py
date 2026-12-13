@@ -192,7 +192,14 @@ def _path_identity(path: str) -> int:
 
 
 def config_fingerprint(root: Path) -> tuple[int, int, int, int, int] | None:
-    """``(mtime_ns, size, ctime_ns, dev, ino)`` of ``rebrew-project.toml``, None if absent.
+    """``(mtime_ns, size, ctime_ns, dev, ino)`` of ``rebrew-project.toml``.
+
+    ``(0, 0, 0, 0, 0)`` when the file is absent (``FileNotFoundError``,
+    including a missing root), so absence is a memoizable state;
+    ``None`` when the stat fails for any other reason (permission, I/O
+    error), which proves nothing about the file and must never be served
+    from a memo filed under it -- callers guard their hit checks on
+    ``fingerprint is not None``.
 
     The one change token every config-derived memo keys on: this one, the
     parsed target config and the DLL byte cache in :mod:`recoverage.server`.
@@ -216,6 +223,8 @@ def config_fingerprint(root: Path) -> tuple[int, int, int, int, int] | None:
         # the request path, and correctness is pinned by the fingerprint
         # tests, not by a clock.)
         st = os.stat(joined)  # noqa: PTH116  # hot-path spelling, see above
+    except FileNotFoundError:
+        return (0, 0, 0, 0, 0)
     except OSError:
         return None
     return (st.st_mtime_ns, st.st_size, st.st_ctime_ns, st.st_dev, stat_identity(st, joined))

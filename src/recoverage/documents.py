@@ -250,14 +250,25 @@ def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Patte
     try:
         st = root.stat()
         fingerprint = (stat_identity(st, str(root)), st.st_mtime_ns, st.st_ctime_ns)
-    except OSError:
-        fingerprint = (0, 0, 0)
+    except OSError as exc:
+        # No fingerprint can be taken for this root, so no cached entry may
+        # answer for it: (0, 0, 0) is a real fingerprint, and a failed stat
+        # that hits it serves spellings built for a different directory
+        # state. Build fresh under the lock, file under None, and log the
+        # failure rather than discarding it silently.
+        _log.debug(
+            "stat failed for %s (%s: %s); patterns treated as uncached",
+            metrics.log_safe(str(root)),
+            type(exc).__name__,
+            metrics.log_safe(str(exc.strerror or exc)),
+        )
+        fingerprint = None
     hit = _RELATIVE_CACHE
-    if hit is not None and hit[0] == root and hit[1] == fingerprint:
+    if fingerprint is not None and hit is not None and hit[0] == root and hit[1] == fingerprint:
         return hit[2]
     with _RELATIVE_CACHE_LOCK:
         hit = _RELATIVE_CACHE
-        if hit is not None and hit[0] == root and hit[1] == fingerprint:
+        if fingerprint is not None and hit is not None and hit[0] == root and hit[1] == fingerprint:
             return hit[2]
         # Re-stat under the lock: the fingerprint above was taken before
         # waiting for it, so a waiter whose root was replaced while it
@@ -287,12 +298,12 @@ def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Patte
             # can never hit, rather than hitting spuriously.
             _log.debug(
                 "stat failed for %s (%s: %s); patterns treated as uncached",
-                root,
+                metrics.log_safe(str(root)),
                 type(exc).__name__,
-                exc,
+                metrics.log_safe(str(exc.strerror or exc)),
             )
             fingerprint = None
-        if hit is not None and hit[0] == root and hit[1] == fingerprint:
+        if fingerprint is not None and hit is not None and hit[0] == root and hit[1] == fingerprint:
             return hit[2]
         spellings = sorted({str(root), str(root.resolve())}, key=len, reverse=True)
         compiled = tuple(

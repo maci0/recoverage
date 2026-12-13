@@ -1114,7 +1114,7 @@ def _function_store_dir(project_dir: Path, target: str) -> Path | None:
     fingerprint = config_fingerprint(project_dir)
     key = (str(project_dir), fingerprint, target)
     with _FUNCTION_STORE_CACHE_LOCK:
-        if key in _FUNCTION_STORE_CACHE:
+        if fingerprint is not None and key in _FUNCTION_STORE_CACHE:
             directory = _FUNCTION_STORE_CACHE[key]
             metrics.touch(_FUNCTION_STORE_CACHE, key)
         else:
@@ -1143,9 +1143,10 @@ def _function_store_dir(project_dir: Path, target: str) -> Path | None:
                 )
                 return None
         directory = Path(cfg.metadata_dir)
-        with _FUNCTION_STORE_CACHE_LOCK:
-            metrics.evict_oldest(_FUNCTION_STORE_CACHE, _FUNCTION_STORE_CACHE_MAX)
-            _FUNCTION_STORE_CACHE[key] = directory
+        if fingerprint is not None:
+            with _FUNCTION_STORE_CACHE_LOCK:
+                metrics.evict_oldest(_FUNCTION_STORE_CACHE, _FUNCTION_STORE_CACHE_MAX)
+                _FUNCTION_STORE_CACHE[key] = directory
     return directory
 
 
@@ -3103,7 +3104,7 @@ def _get_targets_config() -> dict[str, Any]:
         # the emit after the block can be overtaken by a newer read's emit,
         # and _log_config_error drops a verdict that is no longer newest.
         log_seq = _next_config_error_seq()
-        if _TOML_CONFIG_CACHE is not None and current == _TOML_CACHE_MTIME:
+        if current is not None and _TOML_CONFIG_CACHE is not None and current == _TOML_CACHE_MTIME:
             result = _TOML_CONFIG_CACHE
         else:
             try:
@@ -3125,8 +3126,9 @@ def _get_targets_config() -> dict[str, Any]:
                 for tid, entry in targets_table(config).items():
                     binary = target_binary(root, entry)
                     result[tid] = {"filename": str(binary) if binary is not None else ""}
-                _TOML_CONFIG_CACHE = result
-                _TOML_CACHE_MTIME = current
+                if current is not None:
+                    _TOML_CONFIG_CACHE = result
+                    _TOML_CACHE_MTIME = current
     # Emitted outside the lock on purpose: logging is I/O, and a slow handler
     # would stall every resolve_targets behind it. log_seq keeps a slow emit
     # from applying a verdict a newer read already superseded.
@@ -3261,9 +3263,10 @@ def resolve_targets(
         None if portable else config_fingerprint(_project_dir()),
         _snapshot_db_mtime() if snap is None else snap,
     )
+    _config_stat_unknown = not portable and key[0] is None
     with _RESOLVED_TARGETS_CACHE_LOCK:
         cached = _RESOLVED_TARGETS_CACHE
-        if cached is not None and cached[0] == key:
+        if not _config_stat_unknown and cached is not None and cached[0] == key:
             # Copy out: the cached list is shared with every concurrent
             # caller, and one caller appending to / mutating it would
             # corrupt the memo for all of them.
@@ -3282,7 +3285,7 @@ def resolve_targets(
         # A racing thread may have filled this key while the reader ran; keep
         # whichever landed first, so every caller sees one list.
         cached = _RESOLVED_TARGETS_CACHE
-        if cached is not None and cached[0] == key:
+        if not _config_stat_unknown and cached is not None and cached[0] == key:
             return [dict(entry) for entry in cached[1]]
 
         # Config-declared targets come first and are always addressable, even
@@ -3296,7 +3299,9 @@ def resolve_targets(
         # filed under a fingerprint that never produced a complete one: the
         # read succeeded exactly when the memo holds that fingerprint.
         config_read_ok = portable or (
-            _TOML_CONFIG_CACHE is not None and key[0] == _TOML_CACHE_MTIME
+            not _config_stat_unknown
+            and _TOML_CONFIG_CACHE is not None
+            and key[0] == _TOML_CACHE_MTIME
         )
         if _snapshot_db_mtime() == key[1] and config_read_ok:
             _RESOLVED_TARGETS_CACHE = (key, targets_list)
@@ -3499,7 +3504,7 @@ def _cache_dll_unavailable(
     # reverse of resolve_targets' own nesting.
     known = _is_known_target(target)
     with DLL_LOCK:
-        if config_fp != _DLL_CONFIG_MTIME:
+        if config_fp == (None, None) or config_fp != _DLL_CONFIG_MTIME:
             return None
         if target in DLL_DATA and _stamp_current(target, stamp):
             return DLL_DATA[target]
@@ -3559,10 +3564,15 @@ def load_dll(
     also keys on the documents, which supply the binary path in that mode.
     """
     global _DLL_CONFIG_MTIME
+    _portable = config.snapshot_override() is not None
     config_fp = (
         config_fingerprint(_project_dir()),
-        _snapshot_db_mtime() if config.snapshot_override() is not None else None,
+        _snapshot_db_mtime() if _portable else None,
     )
+    # Live mode only: a failed config stat proves nothing, so no DLL_DATA
+    # entry may hit or file under it. Portable mode keys on the documents
+    # instead, whose None half already means "unreadable" upstream.
+    _config_stat_unknown = not _portable and config_fp[0] is None
     if stamp_hint is not None:
         # Warm hit on the caller's own fresh stamp: the filed entry is
         # current under the same fingerprint and stamp checks the locked
@@ -3573,7 +3583,8 @@ def load_dll(
         # decides the hit, never the install.
         with DLL_LOCK:
             if (
-                _DLL_CONFIG_MTIME is not None
+                not _config_stat_unknown
+                and _DLL_CONFIG_MTIME is not None
                 and config_fp == _DLL_CONFIG_MTIME
                 and target in DLL_DATA
                 and _stamp_current(target, stamp_hint)
@@ -3586,7 +3597,9 @@ def load_dll(
     #: hint replaces only this pre-lock stat, never the install re-read.
     stamp = stamp_hint if stamp_hint is not None else _binary_stamp_at(dll_path)
     with DLL_LOCK:
-        if _DLL_CONFIG_MTIME is None:
+        if _config_stat_unknown:
+            pass
+        elif _DLL_CONFIG_MTIME is None:
             _DLL_CONFIG_MTIME = config_fp
         elif config_fp != _DLL_CONFIG_MTIME:
             # A fingerprint adopted since this load resolved means a newer
@@ -3679,7 +3692,7 @@ def load_dll(
         # A config edit landing during the read resolves this load against a
         # path that is no longer current; caching its bytes would serve the
         # binary the edit just replaced.  Hand them back uncached instead.
-        if config_fp != _DLL_CONFIG_MTIME:
+        if _config_stat_unknown or config_fp != _DLL_CONFIG_MTIME:
             return data
         if not known:
             return data

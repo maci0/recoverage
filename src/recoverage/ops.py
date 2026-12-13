@@ -37,7 +37,6 @@ path must resolve inside it.
 
 from __future__ import annotations
 
-import contextlib
 import contextvars
 import hashlib
 import json
@@ -2072,8 +2071,23 @@ def _ops_server_type(host: str = "127.0.0.1") -> type[Any]:
             if self.address_family == socket.AF_INET6:
                 v6only = getattr(socket, "IPV6_V6ONLY", None)
                 if v6only is not None:
-                    with contextlib.suppress(OSError):
+                    try:
                         self.socket.setsockopt(socket.IPPROTO_IPV6, v6only, 0)
+                    except OSError as exc:
+                        # Same rule as the dashboard listener
+                        # (``devserver._ThreadingWSGIServer6``): a failed
+                        # pin must not be silent, or ``::`` binds with the
+                        # kernel default unannounced.
+                        _log.warning(
+                            "could not set IPV6_V6ONLY=0 on the ops IPv6 listener (%s: %s); "
+                            "the bind proceeds with the kernel default",
+                            type(exc).__name__,
+                            metrics.log_safe(str(exc.strerror or exc)),
+                            extra=metrics.log_fields(
+                                event="ipv6_v6only_failed",
+                                error=f"{type(exc).__name__}: {exc}",
+                            ),
+                        )
             socketserver.TCPServer.server_bind(self)
             host_bound, self.server_port = self.server_address[:2]
             self.server_name = str(host_bound)

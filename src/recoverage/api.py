@@ -2407,11 +2407,8 @@ def handle_api_targets() -> bytes | HTTPResponse:
         "portable": portable_override is not None,
     }
 
-    etag = etag_or_304(
-        snap,
-        "targets",
-        config_fingerprint(_project_dir()),
-    )
+    _config_fp = config_fingerprint(_project_dir())
+    etag = None if _config_fp is None else etag_or_304(snap, "targets", _config_fp)
     if etag is None:
         # An unreadable DB is the case the snapshot cannot fingerprint, so
         # there is nothing to revalidate against and the list stays
