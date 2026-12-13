@@ -1259,15 +1259,18 @@ def _format_va(val: int | str) -> str:
     # A signed prefix (``-0x1``) and the signed-inside spelling (``0x-1``)
     # both name a negative address: strip the sign and the prefix in either
     # order, then let ``hex_addr`` take the unsigned reading.
+    base = 10
     if s.startswith(("0x", "0X")):
         sign, digits = strip_sign(s[2:])
+        base = 16
     else:
         sign, digits = strip_sign(s)
         if digits.startswith(("0x", "0X")):
             inner_sign, digits = strip_sign(digits[2:])
             sign *= inner_sign
+            base = 16
     try:
-        return hex_addr(sign * parse_ascii_int(digits))
+        return hex_addr(sign * parse_ascii_int(digits, base))
     except ValueError:
         return s
 

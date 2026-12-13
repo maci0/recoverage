@@ -3146,6 +3146,13 @@ class TestFormatVa:
         assert _format_va("-0x1") == "0xffffffff"
         assert _format_va("0x+1") == "0x00000001"
         assert _format_va("+0x1") == "0x00000001"
+        # Hex-letter digits take the same unsigned reading: parsing them
+        # as decimal failed and the signed spelling passed through verbatim.
+        assert _format_va("0x-ff") == "0xffffff01"
+        assert _format_va("-0xff") == "0xffffff01"
+        assert _format_va("0x+ff") == "0x000000ff"
+        assert _format_va("+0xff") == "0x000000ff"
+        assert _format_va("0X-FF") == "0xffffff01"
         assert _format_va("0x-") == "0x-"
         assert _format_va("-0x") == "-0x"
 
