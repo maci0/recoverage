@@ -232,7 +232,10 @@ def _clean_regen_gate() -> None:
         api._REGEN_ACTIVE_KEYS.clear()
     # The opened-tab ledger is the same shape: a claim filed by one `open`
     # test would make the next test's first `open` for the same URL a
-    # duplicate that launches nothing, failing in file order only.
+    # duplicate that launches nothing, failing in file order only.  The
+    # on-disk half lives under the per-test XDG cache dir
+    # (`_isolated_document_cache`), which is already fresh per test, so
+    # only the in-process dict needs clearing here.
     from recoverage import cli
 
     with cli._OPENED_URLS_LOCK:

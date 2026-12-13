@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import hashlib
 import io
 import json
 import logging
@@ -34,7 +35,7 @@ from recoverage import logging_setup as _logging_setup
 from recoverage._paths import coverage_source
 from recoverage.backup import BACKUP_OVERDUE_HOURS as _BACKUP_OVERDUE_HOURS
 from recoverage.config import parse_ascii_int
-from recoverage.documents import COVERAGE_GLOB, snapshot_set
+from recoverage.documents import COVERAGE_GLOB, cache_dir, snapshot_set
 from recoverage.reporting import (
     CSV_HEADER,
     ExportFormat,
@@ -1770,6 +1771,104 @@ _OPENED_URLS: dict[str, float] = {}
 _OPENED_URLS_LOCK = threading.Lock()
 
 
+def _opened_url_claim_path(url: str) -> Path | None:
+    """The on-disk claim file for *url*, or None when there is no cache dir.
+
+    One file per URL under the documents cache dir (`documents.cache_dir`):
+    the in-process `_OPENED_URLS` ledger cannot see a second process, so a
+    retried `recoverage open` in a fresh process re-launched a tab the
+    first process had just opened -- the duplicate this file's existence
+    refuses.  Keyed by a digest of the URL so the file name is bounded and
+    carries no URL text.
+    """
+    base = cache_dir()
+    if base is None:
+        return None
+    digest = hashlib.sha256(url.encode("utf-8")).hexdigest()[:32]
+    return base / "opened-urls" / f"{digest}.claim"
+
+
+def _disk_opened_url_claimed(url: str) -> bool:
+    """True when a live on-disk claim for *url* exists in any process.
+
+    The claim is the file's mtime: a claim older than the retention
+    window is expired and misses (the next claim rewrites it).  A file
+    that cannot be read is no claim -- the launch proceeds rather than a
+    broken cache suppressing it -- and a clock reading past the file's
+    stamp (a restored cache, a bad RTC) reads as expired for the same
+    reason the in-process ledger drops a non-finite stamp.
+    """
+    path = _opened_url_claim_path(url)
+    if path is None:
+        return False
+    try:
+        stamp = path.stat().st_mtime
+    except OSError:
+        return False
+    age = clock.wall_time() - stamp
+    return math.isfinite(age) and 0.0 <= age < _OPENED_URL_TTL_SECONDS
+
+
+def _sweep_expired_opened_url_claims() -> None:
+    """Delete expired on-disk claims, so the ledger stays bounded.
+
+    One file per URL ever opened would grow without bound; a claim past
+    its retention window is already a miss (`_disk_opened_url_claimed`),
+    so sweeping on each new claim keeps the directory at the live set.
+    Best effort: an unreadable directory sweeps nothing.
+    """
+    base = cache_dir()
+    if base is None:
+        return
+    directory = base / "opened-urls"
+    now = clock.wall_time()
+    try:
+        entries = list(directory.iterdir())
+    except OSError:
+        return
+    for entry in entries:
+        try:
+            stamp = entry.stat().st_mtime
+        except OSError:
+            continue
+        age = now - stamp
+        if not math.isfinite(age) or age < 0.0 or age >= _OPENED_URL_TTL_SECONDS:
+            try:
+                entry.unlink(missing_ok=True)
+            except OSError:
+                continue
+
+
+def _disk_opened_url_record(url: str) -> None:
+    """File *url*'s claim on disk, beside the in-process ledger entry.
+
+    Best effort by design: a cache dir that cannot be written (a
+    read-only HOME, a full disk) degrades to the in-process ledger
+    alone, never to a failed launch.  The write is a create-or-rewrite
+    of a fixed stamp file, so a retry converges instead of stacking.
+    """
+    path = _opened_url_claim_path(url)
+    if path is None:
+        return
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"")
+        _sweep_expired_opened_url_claims()
+    except OSError:
+        return
+
+
+def _disk_opened_url_release(url: str) -> None:
+    """Forget *url*'s on-disk claim, so a retry of a failed launch relaunches."""
+    path = _opened_url_claim_path(url)
+    if path is None:
+        return
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        return
+
+
 def _claim_opened_url(url: str) -> bool:
     """Claim *url*'s single launch inside the retention window.
 
@@ -1781,7 +1880,16 @@ def _claim_opened_url(url: str) -> bool:
     it would let two racing executions both pass the check. A claim
     whose launch then fails is released by the caller, so a retry of a
     failed launch retries for real — the regen ledger's rule.
+
+    The ledger is two-tiered: `_OPENED_URLS` dedupes threads of this
+    process, and the on-disk claim (`_disk_opened_url_claimed`) dedupes
+    a second process -- a retried `recoverage open` is a new process, so
+    the in-process dict alone re-launched the tab.  The disk check runs
+    before the in-process claim is taken, so a duplicate from any
+    process launches nothing and files no entry of its own.
     """
+    if _disk_opened_url_claimed(url):
+        return False
     now = clock.monotonic()
     with _OPENED_URLS_LOCK:
         expired = [
@@ -1795,13 +1903,15 @@ def _claim_opened_url(url: str) -> bool:
             return False
         metrics.evict_oldest(_OPENED_URLS, _OPENED_URL_MAX_ENTRIES)
         _OPENED_URLS[url] = now
-        return True
+    _disk_opened_url_record(url)
+    return True
 
 
 def _release_opened_url(url: str) -> None:
     """Forget *url*'s claim, so a retry of a failed launch can relaunch."""
     with _OPENED_URLS_LOCK:
         _OPENED_URLS.pop(url, None)
+    _disk_opened_url_release(url)
 
 
 #: The port a URL with no explicit one names, for the opener's probe: the

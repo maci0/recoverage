@@ -3076,6 +3076,12 @@ class TestOpenPort:
         for launched in (True, False):
             with cli._OPENED_URLS_LOCK:
                 cli._OPENED_URLS.clear()
+            # The on-disk claim is the cross-process half of the same
+            # ledger: clearing only the dict would leave the first
+            # iteration's claim silencing the second's launch.
+            claim = cli._opened_url_claim_path("http://127.0.0.1:8001")
+            if claim is not None:
+                claim.unlink(missing_ok=True)
             _listening_open(monkeypatch)
             monkeypatch.setattr("recoverage.cli.open_browser", lambda url, ok=launched: ok)
             result = runner.invoke(app, ["open"])
@@ -4887,6 +4893,11 @@ class TestOpenWarnsWithoutAListener:
         # The ledger is bounded: an entry past its window claims again.
         # Past, not at: stamp + TTL can round below stamp + TTL in float
         # (599.9999999999982 observed), leaving the entry unexpired.
+        # The on-disk claim is beside it: expire it too, or the window's
+        # expiry above would still read as a live claim from any process.
+        claim_path = cli._opened_url_claim_path(f"http://127.0.0.1:{port}")
+        assert claim_path is not None and claim_path.exists()
+        claim_path.unlink()
         monkeypatch.setattr(
             "recoverage.cli.clock.monotonic",
             lambda: (
@@ -4894,6 +4905,50 @@ class TestOpenWarnsWithoutAListener:
             ),
         )
         assert cli._claim_opened_url(f"http://127.0.0.1:{port}") is True
+
+    def test_a_second_process_open_converges_to_one_tab(
+        self, monkeypatch: Any, tmp_path: Path
+    ) -> None:
+        """A retried `open` is a new process: the on-disk claim dedupes it.
+
+        The in-process ledger alone cannot see a second process, so two
+        processes each launched a tab for one URL (the duplicate the
+        `idempotent` claim forbids).  The claim file under the cache dir
+        is the cross-process half: process B finds process A's live
+        claim and launches nothing, process A's failed launch releases
+        the file so its retry relaunches, and a claim past its window
+        (mtime aged out) claims again.
+        """
+        import time
+
+        from recoverage import cli
+
+        monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path))
+        url = "http://127.0.0.1:9/cross-process"
+        assert cli._disk_opened_url_claimed(url) is False
+        assert cli._claim_opened_url(url) is True
+        assert cli._disk_opened_url_claimed(url) is True
+        # A second process has an empty `_OPENED_URLS`; the file alone
+        # must refuse its claim.
+        with cli._OPENED_URLS_LOCK:
+            cli._OPENED_URLS.clear()
+        assert cli._claim_opened_url(url) is False
+        # A failed launch releases both tiers: the retry relaunches.
+        cli._release_opened_url(url)
+        assert cli._disk_opened_url_claimed(url) is False
+        assert cli._claim_opened_url(url) is True
+        # A claim past its retention window expires and claims again.
+        claim_path = cli._opened_url_claim_path(url)
+        assert claim_path is not None
+        stale = time.time() - cli._OPENED_URL_TTL_SECONDS - 1.0
+        claim_path.touch()
+        import os
+
+        os.utime(claim_path, (stale, stale))
+        assert cli._disk_opened_url_claimed(url) is False
+        with cli._OPENED_URLS_LOCK:
+            cli._OPENED_URLS.clear()
+        assert cli._claim_opened_url(url) is True
 
 
 def test_retry_after_collapses_a_broken_clock_reading_to_the_floor() -> None:
