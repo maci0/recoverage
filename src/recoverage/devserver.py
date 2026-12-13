@@ -103,6 +103,24 @@ def _abandoned_resolvers_live() -> int:
         return len(_ABANDONED_RESOLVERS)
 
 
+def _track_abandoned_resolver(thread: threading.Thread) -> bool:
+    """Register *thread* as abandoned iff capacity remains; True iff filed.
+
+    Check and insertion are one critical section: two concurrent probes
+    that each read "below cap" before either files would strand past
+    ``_ABANDONED_RESOLVERS_MAX`` threads, so the cap is enforced here, at
+    the only place the set grows, not at the pre-spawn check alone.
+    """
+    with _ABANDONED_RESOLVERS_LOCK:
+        _ABANDONED_RESOLVERS.difference_update(
+            {t for t in _ABANDONED_RESOLVERS if not t.is_alive()}
+        )
+        if len(_ABANDONED_RESOLVERS) >= _ABANDONED_RESOLVERS_MAX:
+            return False
+        _ABANDONED_RESOLVERS.add(thread)
+        return True
+
+
 #: Concurrent connections the dashboard admits.  Generous next to what a real
 #: client needs — a browser tab holds one, a page loading assets and polling
 #: holds a handful, and ``api._SSE_MAX_CLIENTS`` streams can be open on top —
@@ -419,8 +437,13 @@ def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
     clock.join_thread(thread, _LISTEN_FAMILY_TIMEOUT_SECONDS)
     if thread.is_alive():
         cancel.set()
-        with _ABANDONED_RESOLVERS_LOCK:
-            _ABANDONED_RESOLVERS.add(thread)
+        # Filed only under the cap (one critical section, see
+        # `_track_abandoned_resolver`): a concurrent burst that all passed
+        # the pre-spawn check cannot strand more than the cap of threads
+        # the set tracks. Threads past the cap are still stranded in the
+        # resolver — nothing can kill them — but un-tracked, so the set
+        # stays bounded and the reap on the next probe still frees room.
+        _track_abandoned_resolver(thread)
         _log.error(
             "DNS resolution for bind host %r timed out after %.1fs; deciding nothing, "
             "using AF_INET anyway: an IPv6-only name will fail to bind rather than "

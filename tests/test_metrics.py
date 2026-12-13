@@ -1146,6 +1146,12 @@ class TestProcessGrowthIsBounded:
         # `_BROWSER_WEDGED_MAX` live entries, so the set holds at most the
         # cap's worth of parked threads however often a caller retries.
         "recoverage.cli._WEDGED_WORKERS": ("_BROWSER_WEDGED_MAX", "count"),
+        # Abandoned DNS resolver threads stranded by a hung `getaddrinfo`,
+        # filed by `_track_abandoned_resolver` (check + insertion under one
+        # lock) only while live entries remain below the cap; the reap on
+        # each file/check drops threads that finally returned, so the set
+        # holds at most the cap's worth of still-parked threads.
+        "recoverage.devserver._ABANDONED_RESOLVERS": ("_ABANDONED_RESOLVERS_MAX", "count"),
         # The /data single-flight claim. A live leader's claim is never
         # dropped on size — that would run a second build beside it — so the
         # size cap is checked only at registration: a claimant that finds the
