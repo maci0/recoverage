@@ -9912,7 +9912,9 @@ class TestBackupMetadataPaths:
                     f"{type(exc).__name__} escaped _metadata_paths on {data[:60]!r}: {exc}"
                 ) from exc
             assert want is not None, f"{data[:60]!r}: admitted bytes the oracle refuses"
-            assert got == [(name, want)], f"{data[:60]!r}: paths {got!r} != {want!r}"
+            assert len(got) == 1 and got[0][0] == name and got[0][1] == want, (
+                f"{data[:60]!r}: paths {got!r} != {want!r}"
+            )
             assert all(isinstance(v, str) for v in got[0][1].values())
             left = backup._left_out([(name, data)])
             assert left == tuple(

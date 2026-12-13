@@ -2052,7 +2052,10 @@ class TestReferencedInputsStayWithTheProject:
         (db / "game.exe").write_bytes(b"binary-bytes")
         info = write_backup(db, tmp_path / "snap.tar")
         assert [name for name, _s, _d in info.members] == ["coverage-FAKEDLL.toml"]
-        assert info.left_out == (("coverage-FAKEDLL.toml", "originalDll", "game.exe"),)
+        assert info.left_out == (
+            ("coverage-FAKEDLL.toml", "originalDll", "game.exe"),
+            ("coverage-FAKEDLL.toml", "sourceRoot (implied)", "/src/FAKEDLL"),
+        )
 
     def test_a_reference_outside_the_export_is_not_read(self, tmp_path: Path) -> None:
         """A path the archive does not carry is never opened, so it cannot escape."""
@@ -2060,13 +2063,41 @@ class TestReferencedInputsStayWithTheProject:
         db.mkdir()
         write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": "../game.exe"})
         info = write_backup(db, tmp_path / "snap.tar")
-        assert info.left_out == (("coverage-FAKEDLL.toml", "originalDll", "../game.exe"),)
+        assert info.left_out == (
+            ("coverage-FAKEDLL.toml", "originalDll", "../game.exe"),
+            ("coverage-FAKEDLL.toml", "sourceRoot (implied)", "/src/FAKEDLL"),
+        )
 
     def test_an_empty_path_is_not_listed(self, tmp_path: Path) -> None:
+        """An empty ``originalDll`` names no binary; an empty ``sourceRoot`` names the implied tree.
+
+        The server serves ``src/<target>`` for a document that spells no
+        ``sourceRoot`` (``server.contained_source_base``), so the archive
+        leaves that tree out and must say so: reporting nothing read as a
+        complete archive beside the code panes serving from it.
+        """
         db = tmp_path / "db"
         db.mkdir()
         write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": "", "sourceRoot": ""})
-        assert write_backup(db, tmp_path / "snap.tar").left_out == ()
+        assert write_backup(db, tmp_path / "snap.tar").left_out == (
+            ("coverage-FAKEDLL.toml", "sourceRoot (implied)", "/src/FAKEDLL"),
+        )
+
+    def test_a_document_with_no_paths_names_the_implied_source_tree(self, tmp_path: Path) -> None:
+        db = tmp_path / "db"
+        db.mkdir()
+        write_coverage(db, "FAKEDLL", {}, functions=[])
+        assert write_backup(db, tmp_path / "snap.tar").left_out == (
+            ("coverage-FAKEDLL.toml", "sourceRoot (implied)", "/src/FAKEDLL"),
+        )
+
+    def test_a_spelled_source_root_is_not_also_implied(self, tmp_path: Path) -> None:
+        db = tmp_path / "db"
+        db.mkdir()
+        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"sourceRoot": "/src"})
+        assert write_backup(db, tmp_path / "snap.tar").left_out == (
+            ("coverage-FAKEDLL.toml", "sourceRoot", "/src"),
+        )
 
     def test_a_document_whose_paths_do_not_parse_is_refused(self, tmp_path: Path) -> None:
         db = tmp_path / "db"

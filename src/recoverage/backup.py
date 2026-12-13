@@ -14,8 +14,10 @@ neither into the export, and the server resolves them against the project
 (``server.find_dll_path``), so they are backed up through the project's own
 owners (``docs/RECOVERY.md``). :func:`write_backup` never opens them and
 reports each non-empty one in :attr:`BackupInfo.left_out`, which ``recoverage
-backup`` prints. An archive an older release wrote may still hold a referenced
-binary as a member; :func:`restore_backup` puts it back like any member.
+backup`` prints; a document that spells no ``sourceRoot`` also reports the
+implied ``src/<target>`` tree the server serves for it. An archive an older
+release wrote may still hold a referenced binary as a member;
+:func:`restore_backup` puts it back like any member.
 
 Four properties the format has, and why each is here:
 
@@ -1609,7 +1611,9 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
     return out
 
 
-def _metadata_paths(documents: list[tuple[str, bytes]]) -> list[tuple[str, dict[str, str]]]:
+def _metadata_paths(
+    documents: list[tuple[str, bytes]],
+) -> list[tuple[str, dict[str, str], str]]:
     """Every document's ``metadata.paths`` table, as stored.
 
     A document that does not parse is refused rather than read as naming
@@ -1619,7 +1623,7 @@ def _metadata_paths(documents: list[tuple[str, bytes]]) -> list[tuple[str, dict[
     """
     import tomllib
 
-    out: list[tuple[str, dict[str, str]]] = []
+    out: list[tuple[str, dict[str, str], str]] = []
     for name, data in documents:
         try:
             doc = tomllib.loads(data.decode("utf-8"))
@@ -1634,21 +1638,36 @@ def _metadata_paths(documents: list[tuple[str, bytes]]) -> list[tuple[str, dict[
         for key, value in paths.items():
             if not isinstance(value, str):
                 raise BackupError(f"{name}: metadata.paths.{key} is {value!r}, not a path")
-        out.append((name, paths))
+        # The target verbatim, for the implied source root ``_left_out``
+        # names when the document spells no ``sourceRoot``: the server
+        # builds that fall-back from the document's target, not from the
+        # file name, so it rides along rather than being re-parsed there.
+        target = doc.get("target", "")
+        out.append((name, paths, target if isinstance(target, str) else ""))  # fmt: skip
     return out
 
 
 def _left_out(documents: list[tuple[str, bytes]]) -> tuple[tuple[str, str, str], ...]:
-    """``(document, key, path)`` for every non-empty ``metadata.paths`` value.
+    """``(document, key, path)`` for every project input the archive does not carry.
 
-    The project's binary and source tree, which the archive does not carry.
+    Every non-empty ``metadata.paths`` value, plus the source tree the server
+    implies when a document names none: ``server.contained_source_base`` reads
+    the fall-back ``src/<target>`` with the document's target verbatim, so a
+    path-less document leaves that tree out exactly as one spelling
+    ``sourceRoot`` does -- and naming nothing reported nothing, which read as
+    "the archive is complete" beside the ``/src`` and ``/files`` panes that
+    serve from it. The binary has no such fall-back in portable mode
+    (``server.find_dll_path`` answers ``None`` without ``originalDll``), so a
+    document that names none leaves no binary out to report. The implied
+    entry spells key ``sourceRoot (implied)`` so a restore that re-derives
+    nothing from it still names the tree to back up with the project.
     """
-    return tuple(
-        (name, key, value)
-        for name, paths in _metadata_paths(documents)
-        for key, value in sorted(paths.items())
-        if value
-    )
+    left_out: list[tuple[str, str, str]] = []
+    for name, paths, target in _metadata_paths(documents):
+        left_out.extend((name, key, value) for key, value in sorted(paths.items()) if value)
+        if not paths.get("sourceRoot") and target:
+            left_out.append((name, "sourceRoot (implied)", f"/src/{target}"))
+    return tuple(left_out)
 
 
 def _tar_bytes(members: list[tuple[str, bytes]], manifest: dict[str, Any]) -> bytes:

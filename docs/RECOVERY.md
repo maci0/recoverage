@@ -13,7 +13,7 @@ own version control and backups. `recoverage backup` never backs up that project
 | Data identities and verification evidence | Rebrew data metadata | Restore the canonical project store |
 | Binary, inventory, source and layout evidence | Project | Restore the matching project inputs |
 | Portable `coverage-<target>.toml` exports | Explicit snapshot directory | Verified `recoverage backup` / `restore` |
-| Original binary and source tree named in `metadata.paths` (`originalDll`, `sourceRoot`) | Owning project (rebrew writes them as project-relative paths and copies neither into the export; the server resolves them against the project) | **Not archived.** `backup` names each one it left out (`Left out` on stderr, `left_out` in `--json`). Back them up through the project |
+| Original binary and source tree named in `metadata.paths` (`originalDll`, `sourceRoot`), plus the implied `src/<target>` tree a path-less document serves from | Owning project (rebrew writes them as project-relative paths and copies neither into the export; the server resolves them against the project) | **Not archived.** `backup` names each one it left out (`Left out` on stderr, `left_out` in `--json`; a document spelling no `sourceRoot` reports the implied tree as `sourceRoot (implied)`). Back them up through the project |
 | Parse caches and in-process memos | Recoverage | Rebuilt on demand |
 | Retained ops inputs: staged files, the selected binary, and any temp snapshot a call builds under the ops workspace | `RECOVERAGE_OPS_FILESTORE` / `RECOVERAGE_OPS_WORKSPACE` (`recoverage ops call`/`serve`) | Not covered by `recoverage backup`; back the filestore directory up with the backend that staged it (it is re-suppliable only while that backend retains the objects). Keyed objects are checked against the request's SHA-256: missing or mismatched objects refuse the call rather than yielding empty coverage. The backend's retained manifest remains the record. |
 | Retention prune (`_RETENTION_COUNT`) | `recoverage backup` | Deletes archives past 30 only after the new archive verifies **and every retained survivor verifies**. A prune that deletes against an unverified survivor discards the recovery point for logical corruption discovered later; it skips instead and the freshness monitor surfaces the corruption |
@@ -134,7 +134,7 @@ on either names the directory and the remedy: make it writable.
 CRON_TZ=UTC
 17 3 * * * RECOVERAGE_SNAPSHOTS=/srv/snapshots RECOVERAGE_BACKUP_DIR=/srv/backups recoverage backup --json >> /var/log/recoverage-backup.log 2>&1
 42 4 * * 0 recoverage verify-backups /srv/backups >> /var/log/recoverage-backup.log 2>&1
-42 5 1 * * drill_dir=/srv/drill-check-$(date -u +%Y%m); recoverage restore-drill "$(ls /srv/backups/coverage-*.tar | sort | tail -n 1)" --into "$drill_dir" && rm -rf "$drill_dir" >> /var/log/recoverage-backup.log 2>&1
+42 5 1 * * drill_dir=/srv/drill-check-$(date -u +%Y%m); recoverage restore-drill "$(ls /srv/backups/coverage-*.tar | sort | tail -n 1)" --into "$drill_dir"; drill_rc=$?; if [ $drill_rc -eq 0 ]; then rm -rf "$drill_dir"; else echo "restore-drill failed rc=$drill_rc; drill copy left at $drill_dir for inspection" >> /var/log/recoverage-backup.log 2>&1; fi; exit $drill_rc
 ```
 
 A schedule that instead writes one explicit archive
@@ -182,8 +182,8 @@ monitor the backup directory too:
 
 ```cron
 CRON_TZ=UTC
-30 4 * * * recoverage check-backup /srv/backups
-15 5 1 * * recoverage verify-backups /srv/backups
+30 4 * * * recoverage check-backup /srv/backups >> /var/log/recoverage-backup.log 2>&1; check_rc=$?; echo "check-backup rc=$check_rc" >> /var/log/recoverage-backup.log; test $check_rc -eq 0
+15 5 1 * * recoverage verify-backups /srv/backups >> /var/log/recoverage-backup.log 2>&1; verify_rc=$?; echo "verify-backups rc=$verify_rc" >> /var/log/recoverage-backup.log; test $verify_rc -eq 0
 ```
 
 `make backup-drill` (in `make all` and CI, so it runs on every merge) is the
@@ -240,7 +240,10 @@ drill=$(mktemp -d)/snapshots
 # 1. Re-prove the whole retention set before drilling one archive.
 recoverage verify-backups /srv/backups
 # 2. Drill-restore the archive into the fresh directory, timing it for
-#    the RTO budget.
+#    the RTO budget. `time` is a shell keyword in bash/sh but not in
+#    every cron shell -- prefix with `command` where the consumer may
+#    alias it, or wrap the line so a missing `time` fails the job rather
+#    than silently skipping the drill.
 time recoverage restore-drill /srv/backups/nightly.tar --into "$drill"
 ```
 

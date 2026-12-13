@@ -31,7 +31,9 @@ def _require(condition: bool, detail: str) -> None:
 
 def main() -> int:
     import tempfile
+    from time import monotonic
 
+    started = monotonic()
     with tempfile.TemporaryDirectory(prefix="recoverage-drill-") as scratch:
         root = Path(scratch)
         rebuilt = build_sample_db(root)
@@ -63,7 +65,14 @@ def main() -> int:
             )
         snapshots = load_all(restored)
         _require(bool(snapshots), "drilled restore loaded no snapshot")
-        print(f"backup-drill OK: {archive.name} -> {len(written)} document(s) load")
+        # RTO is measured, not assumed (`docs/RECOVERY.md`): print the drill's
+        # own elapsed time so the CI log carries a figure a sized-up drill
+        # can be compared against, rather than only a pass.
+        elapsed = monotonic() - started
+        print(
+            f"backup-drill OK: {archive.name} -> {len(written)} document(s) load "
+            f"in {elapsed:.2f}s ({archive.stat().st_size:,} bytes)"
+        )
     return 0
 
 
