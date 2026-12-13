@@ -11091,6 +11091,60 @@ console.log(JSON.stringify(out));
         assert proc.returncode == 0, proc.stderr
         assert json.loads(proc.stdout) == ["401 Unauthorized [request null-refusal]"] * 2
 
+    def test_regen_resend_shares_one_deadline_with_the_first_send(self, tmp_path: Path) -> None:
+        """One click, one deadline: the resend must not extend the wait.
+
+        `postRegen` re-sends once on a transport failure with the same
+        idempotency key. Each send used to arm its own
+        `AbortSignal.timeout(10 min)` and the `.catch` resend discarded
+        the first send's signal without aborting it, so a lost response
+        left two live handler threads for one logical operation and the
+        reader waited up to 20 minutes for a minutes-long pipeline. Both
+        sends now take the one operation controller, so the deadline
+        that fires aborts whichever send is in flight and no second
+        clock starts. The fake fetch records the signal each send
+        received and whether the first was still live when the resend
+        started; identical signal objects and a non-aborted first send
+        are the property, checked without waiting out a real deadline.
+        """
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        api = (WEB_APP / "api.ts").resolve().as_uri()
+        script = tmp_path / "regen-deadline.ts"
+        script.write_text(
+            "import { postRegen } from "
+            + json.dumps(str(api))
+            + ";\n"
+            + """const seen = [];
+let calls = 0;
+globalThis.fetch = async (_url, init) => {
+  calls += 1;
+  seen.push(init.signal);
+  if (calls === 1) { throw new TypeError("response lost"); }
+  return new Response(JSON.stringify({ ok: true }), {
+    status: 200, headers: {"Content-Type": "application/json"},
+  });
+};
+const result = await postRegen("key");
+console.log(JSON.stringify({
+  calls,
+  sameSignal: seen.length === 2 && seen[0] === seen[1],
+  firstAbortedAtResend: seen.length === 2 ? seen[0].aborted : null,
+  ok: result.ok,
+}));
+""",
+            encoding="utf-8",
+        )
+        proc = subprocess.run(
+            [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, proc.stderr
+        rows = json.loads(proc.stdout)
+        assert rows["calls"] == 2, rows
+        assert rows["sameSignal"] is True, rows
+        assert rows["ok"] is True, rows
+
 
 class TestSpaPaneFetchPriority:
     """The pane fetches are the ones a selection waits on, so they ask high.

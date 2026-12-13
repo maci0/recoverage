@@ -626,14 +626,12 @@ export function newRegenKey(): RegenKey {
     .join("");
 }
 
-function sendRegen(key: RegenKey): Promise<Response> {
+function sendRegen(key: RegenKey, signal: AbortSignal): Promise<Response> {
   return fetch("/api/regen", {
     method: "POST",
     cache: "no-store",
     headers: { "Idempotency-Key": key },
-    // A regen runs for minutes; 10 min bounds a hung server without cutting
-    // a long pipeline short.
-    signal: AbortSignal.timeout(10 * 60_000),
+    signal,
   });
 }
 
@@ -649,7 +647,19 @@ function sendRegen(key: RegenKey): Promise<Response> {
  * a 429 into a second pipeline.
  */
 export async function postRegen(key: RegenKey): Promise<RegenResult> {
-  const res = await sendRegen(key).catch(() => sendRegen(key));
+  // One deadline for the logical operation, shared by both sends: the
+  // re-send replaces a lost response, it does not extend the wait. Two
+  // independent 10-minute signals let one click hold the reader for 20
+  // minutes and leave the first send live on the server beside the
+  // re-send; one controller aborts whichever send is in flight when the
+  // deadline passes, so the bound the comment below states is the bound
+  // on the whole action. A regen runs for minutes; 10 min bounds a hung
+  // server without cutting a long pipeline short.
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), 10 * 60_000);
+  const res = await sendRegen(key, controller.signal)
+    .catch(() => sendRegen(key, controller.signal))
+    .finally(() => clearTimeout(deadline));
   // SAFETY: this origin's own JSON; `handle_regen` answers `{"ok": bool}` and,
   // for a retry of a run still going, `{"ok": true, "in_progress": true}`.
   // Guarded, because a refusal is not that body: a 401 page from an expired
