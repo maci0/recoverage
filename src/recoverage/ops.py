@@ -1858,17 +1858,22 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
     # stdout flushed.  ``ops serve`` gets the twin line from rebrew's
     # ``OpsHandler.log_request``; this is its ``call`` counterpart, on the
     # same attached handler the refusal lines use.
-    elapsed_ms = (_clock.monotonic() - started) * 1000.0
+    # Same finite-duration refusal as the arms above: a broken monotonic
+    # read (NaN/inf from a patched seam, or a backwards step) rendered
+    # "nanms"/"-1.0ms" in prose and a non-JSON NaN in the structured
+    # fields here, where every refusal arm omits the duration. Omit it
+    # in both places; the line still names the op and reply size.
+    elapsed_ms = _op_duration_ms(started)
     _log.info(
-        "%s ok (200) in %.1fms (%d bytes)",
+        ("%s ok (200) (%d bytes)" if elapsed_ms is None else "%s ok (200) in %.1fms (%d bytes)"),
         name,
-        elapsed_ms,
+        *(() if elapsed_ms is None else (elapsed_ms,)),
         len(reply),
         extra=metrics.log_fields(
             event="ops_ok",
             op=name,
             status=200,
-            duration_ms=round(elapsed_ms, 1),
+            duration_ms=elapsed_ms,
             reply_bytes=len(reply),
         ),
     )

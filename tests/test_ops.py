@@ -337,6 +337,30 @@ class TestTargetResolution:
         assert "ops_ok" in result.stderr
         assert "duration_ms" in result.stderr
 
+    def test_a_broken_clock_omits_the_success_duration_too(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A NaN monotonic read on the success arm omits duration, never NaN.
+
+        The refusal arms already routed through ``_op_duration_ms``; the
+        success line rounded raw ``monotonic()`` arithmetic, so a broken
+        read wrote ``nanms`` in prose and a non-JSON ``NaN`` in the
+        structured fields, and a backwards step wrote a negative time.
+        """
+        from recoverage import clock
+
+        reads = iter([0.0, float("nan")])
+        monkeypatch.setattr(clock, "monotonic", lambda: next(reads, float("nan")))
+        result = runner.invoke(
+            app,
+            ["ops", "call", "recoverage.coverage_gate"],
+            input=json.dumps(_gate(project, min_coverage=0)),
+        )
+        assert result.exit_code == 0, result.stdout
+        assert "recoverage.coverage_gate ok (200)" in result.stderr
+        assert "nanms" not in result.stderr
+        assert "duration_ms=null" in result.stderr
+
     def test_a_server_refusal_is_logged(
         self, project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:

@@ -58,9 +58,17 @@ _CREATE_SYSTEM = 3
 _DEFLATE_LEVEL = 9
 
 
+_EPOCH = dt.datetime(1970, 1, 1, tzinfo=dt.UTC)
+
+
 def _zip_datetime(epoch: int) -> tuple[int, int, int, int, int, int]:
     clamped = min(max(epoch, _ZIP_MIN_EPOCH), _ZIP_MAX_EPOCH)
-    when = dt.datetime.fromtimestamp(clamped, tz=dt.UTC)
+    # Epoch arithmetic, not ``fromtimestamp``: that goes through the C
+    # runtime, whose range (and, on some hosts, local-time handling) the
+    # pinned stamp must not inherit -- the same refusal ``backup`` and the
+    # sdist twin already make. The clamped range is inside ``datetime``,
+    # so the addition cannot overflow.
+    when = _EPOCH + dt.timedelta(seconds=clamped)
     return (when.year, when.month, when.day, when.hour, when.minute, when.second - when.second % 2)
 
 
