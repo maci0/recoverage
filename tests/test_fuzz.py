@@ -11505,4 +11505,226 @@ class TestPortableOriginalDll:
             assert srv.find_dll_path("game") == (root / "binaries" / "game.exe").resolve(), spelling
             status, _headers, body = wsgi_request("GET", "/files/game/binary")
             assert status.startswith("200"), (spelling, status)
-            assert body == self._BINARY, (spelling, body[:60])
+            assert body == self._BINARY, (
+                spelling,
+                body[:60],
+            )
+
+
+# ── the deadline reader: ``devserver._DeadlineReader`` ─────────────────────
+#
+# ``TestRequestLineParser`` above drives the production handler battery, but
+# only under the real clock, where ``_serve_requests`` never installs a
+# ``_DeadlineReader``: both request reads stay with the stdlib buffered
+# reader.  The deadline reader exists only under a patched clock (a clock
+# simulation), yet it parses exactly the same untrusted bytes a peer puts
+# on the socket -- a request line, a header line, a chunk-size line, a
+# body -- and its own slicing is the parser the bytes cross.  A timeout
+# mid-fill, a limit that falls inside a buffered chunk, and a read that
+# straddles two recvs are its whole job, and none of them is reachable
+# through the real-clock campaign, so a defect there ships silently under
+# the one clock the production path exercises only in simulation.
+#
+# The harness is a socketpair, as the wire campaign's is: the reader parks
+# in ``recv`` with a sliced timeout and re-reads ``clock.monotonic``
+# between parks.  In the EOF arm the peer sends its bytes and shuts its
+# write side, so every read ends at a newline, a limit or EOF with time
+# to spare.  In the stall arm the peer sends, holds the write side open
+# and advances the patched clock past every deadline the reader can name,
+# recreating a peer that goes quiet mid-line: the reader must answer with
+# a ``TimeoutError`` (or the bytes already buffered), never with a hang
+# and never with bytes nobody sent.  A fake socket that answered
+# instantly would prove nothing about either arm.  The oracle is a pair
+# across the trust boundary: a timeout may end a read, but the bytes
+# before it are exactly the prefix the peer sent -- a slice that loses a
+# buffered byte, or invents one, fails here rather than forging the next
+# request line.
+
+_DEADLINE_SEEDS: tuple[bytes, ...] = (
+    b"GET / HTTP/1.1\r\nHost: h\r\n\r\n",
+    b"GET /potato?search=main&idx=3 HTTP/1.1\r\nHost: h\r\n\r\n",
+    b"1_0\r\n" + b"A" * 16 + b"\r\n",
+    b"GET / HTTP/1.0\r\n\r\n",
+    b"",
+    b"\n",
+    b"\r\n\r\n",
+    b"a" * 9000 + b"\r\n",
+    b"GET / HTTP/1.1\r\n" + b"X-Pad: " + b"a" * 400 + b"\r\n\r\n",
+    b"\x00\x01\x02\x03\r\n\r\n",
+    b"GET /\xff\xfe HTTP/1.1\r\nHost: h\r\n\r\n",
+    b"no newline at all, just a stall",
+)
+
+_DEADLINE_TOKENS: tuple[bytes, ...] = (
+    b"GET / HTTP/1.1\r\n",
+    b"\r\n",
+    b"\n",
+    b"\r",
+    b" ",
+    b"\x00",
+    b"\xff",
+    b"Host: h\r\n",
+    b"1_0\r\n",
+    b"../",
+)
+
+
+class _DeadlinePeer:
+    """One socketpair's far end: send, then EOF or stall past every deadline.
+
+    ``info`` is the patched clock's cell, ``[now]``: in the stall arm the
+    peer advances it by ten seconds every few milliseconds until told to
+    stop, so a deadline computed from any earlier reading is passed
+    within one tick however the reads interleave.  A send the reader's
+    close cuts short is the ordinary end of a round (the reader reads a
+    prefix and stops), so a connection error from it is swallowed; any
+    other failure is recorded for the round to name.
+    """
+
+    def __init__(self, payload: bytes, info: list[float], *, advance: bool) -> None:
+        self.payload = payload
+        self.info = info
+        self.advance = advance
+        self.stop = threading.Event()
+        self.error: OSError | None = None
+
+    def _note(self, exc: OSError) -> None:
+        if isinstance(exc, ConnectionError) or exc.errno in (
+            errno.EPIPE,
+            errno.ECONNRESET,
+            errno.ENOTCONN,
+            errno.EBADF,
+        ):
+            return
+        self.error = exc
+
+    def run(self, peer: socket.socket) -> None:
+        try:
+            peer.sendall(self.payload)
+        except OSError as exc:
+            self._note(exc)
+            return
+        if self.advance:
+            while not self.stop.is_set():
+                self.info[0] += 10.0
+                self.stop.wait(0.005)
+            return
+        try:
+            peer.shutdown(socket.SHUT_WR)
+        except OSError as exc:
+            self._note(exc)
+
+
+class TestDeadlineReader:
+    """``_DeadlineReader`` reads mutated socket bytes as an exact prefix."""
+
+    def _run(self, data: bytes, *, span: float, advance: bool) -> tuple[bytes, bytes, bool]:
+        """Read *data* through the patched-clock reader.
+
+        Returns ``(readline_out, read_out, timed_out)``: one capped
+        ``readline(64)`` then one ``read(7)`` against the same reader, so
+        the second read must continue where the first stopped -- the pair
+        a split recv or a lost buffer breaks.  A timeout on either read
+        is reported, not raised, keeping whatever the earlier read
+        answered: the bytes before a deadline are the oracle's to judge.
+        """
+        from recoverage import clock as _clock
+
+        server_side, client_side = socket.socketpair()
+        client_side.settimeout(10)
+        info: list[float] = [0.0]
+        reader = devserver._DeadlineReader(server_side, span)
+        original = _clock.monotonic
+        peer = _DeadlinePeer(data, info, advance=advance)
+        thread = threading.Thread(target=peer.run, args=(client_side,), daemon=True)
+        first = b""
+        second = b""
+        timed_out = False
+        try:
+            _clock.monotonic = lambda: info[0]  # type: ignore[assignment]
+            thread.start()
+            try:
+                first = reader.readline(64)
+            except TimeoutError:
+                timed_out = True
+            if not timed_out:
+                try:
+                    second = reader.read(7)
+                except TimeoutError:
+                    timed_out = True
+        finally:
+            peer.stop.set()
+            _clock.monotonic = original
+            # Join before closing: the peer's last send/shutdown must finish
+            # against a live socket, or its late step answers EBADF for a
+            # failure the reader never caused.  The reader is already done
+            # (returned or raised) by the time this runs on this thread.
+            thread.join(timeout=10)
+            server_side.close()
+            client_side.close()
+        assert not thread.is_alive(), "peer thread wedged"
+        assert peer.error is None, f"peer side failed: {peer.error}"
+        return first, second, timed_out
+
+    def test_no_timeout_reads_are_an_exact_prefix(self) -> None:
+        """With time left and an EOF, the reads return the sent prefix, capped."""
+
+        def check(data: bytes) -> None:
+            first, second, timed_out = self._run(data, span=30.0, advance=False)
+            assert not timed_out, f"{data[:120]!r}: timed out with 30s left and an EOF peer"
+            got = first + second
+            assert data.startswith(got), (
+                f"{data[:120]!r}: reader answered {got[:120]!r}, not a prefix of what was sent"
+            )
+            assert len(first) <= 64, f"{data[:120]!r}: readline over its cap: {len(first)}"
+            if b"\n" in data[:64]:
+                want_len = data[:64].index(b"\n") + 1
+                assert len(first) == want_len, (
+                    f"{data[:120]!r}: readline stopped at {len(first)}, newline at {want_len}"
+                )
+
+        _fuzz(
+            list(_DEADLINE_SEEDS),
+            check,
+            iterations=160,
+            struct_tokens=_DEADLINE_TOKENS,
+            num_tokens=_NUM_TOKENS,
+            label="TestDeadlineReader.test_no_timeout_reads_are_an_exact_prefix",
+        )
+
+    def test_a_stalled_peer_past_the_deadline_only_times_out(self) -> None:
+        """A peer that goes quiet: ``TimeoutError`` or buffered bytes, nothing else.
+
+        Nothing but ``TimeoutError`` may escape, the round must end (the
+        harness's bounded joins refuse a reader parked forever), and
+        whatever the reads did answer stays a prefix of what was sent --
+        a slice may end a read, never reorder or invent a byte.
+        """
+
+        def check(data: bytes) -> None:
+            try:
+                first, second, timed_out = self._run(data, span=0.5, advance=True)
+            except BaseException as exc:
+                raise AssertionError(
+                    f"{type(exc).__name__} escaped _DeadlineReader on {data[:120]!r}: {exc}"
+                ) from exc
+            got = first + second
+            assert data.startswith(got), (
+                f"{data[:120]!r}: stalled-peer read answered {got[:120]!r}, not a prefix"
+            )
+            assert len(first) <= 64, f"{data[:120]!r}: readline over its cap: {len(first)}"
+            if timed_out:
+                # What a deadline cut short is still a prefix, and a
+                # completed first read keeps its own contract.
+                assert b"\n" not in first[: len(first)] or first.endswith(b"\n"), (
+                    f"{data[:120]!r}: timed-out readline answered {first[:80]!r}, past its newline"
+                )
+
+        _fuzz(
+            list(_DEADLINE_SEEDS),
+            check,
+            iterations=160,
+            struct_tokens=_DEADLINE_TOKENS,
+            num_tokens=_NUM_TOKENS,
+            label="TestDeadlineReader.test_a_stalled_peer_past_the_deadline_only_times_out",
+        )
