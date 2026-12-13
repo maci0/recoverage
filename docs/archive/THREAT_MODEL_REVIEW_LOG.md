@@ -133,3 +133,17 @@ The commits before those, since the previous full pass (`91e4f1a`), were:
 
 A change landing after `8b7d923` is unreviewed until this model names it, and a
 per-commit read of the lists above is this pass's own.
+
+---
+
+Twenty-fifth pass (2026-12-13), archived from the header by the
+twenty-sixth pass: the six commits between `3d260b38` and `3cd92987`
+were re-checked. `3cd92987` refuses invisible-padded path settings and
+invisible CORS-origin characters (`config.path_setting_error`,
+`src/recoverage/config.py:543`; `cli._is_browser_origin`,
+`src/recoverage/cli.py:1883`); `e4a87703` refuses a mixed-build backup;
+`168588b9` aligns the SSE cap refusal and 400s a present-but-blank
+`?index=`/`?cells=` flag. No entry point, boundary or mitigation moved.
+(The twenty-fifth pass's `RECOVERAGE_DEV_API` claim was qualified by
+`654fd34a` in the twenty-sixth pass; see the header of
+[THREAT_MODEL.md](../THREAT_MODEL.md).)
