@@ -343,6 +343,64 @@ def test_a_windows_shaped_absolute_xdg_cache_home_is_ignored_on_posix(
     assert documents.cache_dir() == Path.home() / ".cache" / "recoverage" / "documents"
 
 
+def test_a_corrupt_cache_slot_is_logged_and_treated_as_a_miss(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A slot that is not JSON is a miss, but not a silent one.
+
+    A corrupt write, a permissions change or a planted file made every
+    start re-parse with no line saying the cache was the reason, so the
+    slow start read as a document problem.  The cold miss (no slot at
+    all) stays quiet: that is the first start, not a failure.
+    """
+    doc = tmp_path / "coverage-GAME.toml"
+    doc.write_text("[coverage]\n", encoding="utf-8")
+    root = documents.cache_dir()
+    assert root is not None
+    slot = documents._slot(root, doc)
+    slot.parent.mkdir(parents=True, exist_ok=True)
+    slot.write_bytes(b'{"format": 1, "sha256": ')
+    with caplog.at_level(logging.WARNING, logger="recoverage"):
+        assert documents._read_cached(doc, "0" * 64) is None
+    assert "discarding unreadable slot" in caplog.text
+    assert any(
+        getattr(r, "log_fields", {}).get("event") == "document_cache_unreadable"
+        for r in caplog.records
+    )
+    assert doc.name in caplog.text
+
+
+def test_an_oversized_cache_slot_is_logged_and_treated_as_a_miss(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """One byte past the ceiling refuses the slot at the ceiling, with a line."""
+    monkeypatch.setattr(documents, "_MAX_CACHE_SLOT_BYTES", 4)
+    doc = tmp_path / "coverage-GAME.toml"
+    root = documents.cache_dir()
+    assert root is not None
+    slot = documents._slot(root, doc)
+    slot.parent.mkdir(parents=True, exist_ok=True)
+    slot.write_bytes(b"12345")
+    with caplog.at_level(logging.WARNING, logger="recoverage"):
+        assert documents._read_cached(doc, "0" * 64) is None
+    assert "discarding oversized slot" in caplog.text
+    assert any(
+        getattr(r, "log_fields", {}).get("event") == "document_cache_oversized"
+        for r in caplog.records
+    )
+
+
+def test_a_missing_cache_slot_is_a_quiet_miss(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """No slot written yet is the first start, not a failure to report."""
+    doc = tmp_path / "coverage-GAME.toml"
+    doc.write_text("[coverage]\n", encoding="utf-8")
+    with caplog.at_level(logging.WARNING, logger="recoverage"):
+        assert documents._read_cached(doc, "0" * 64) is None
+    assert "coverage cache" not in caplog.text
+
+
 def test_the_cache_keeps_the_most_recently_used_slots(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

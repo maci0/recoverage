@@ -1450,9 +1450,30 @@ def _verify_and_prune(destination: Path, left_out: tuple[tuple[str, str, str], .
         # be restored. Remove it (best effort) so the directory holds only
         # archives that were read back once. The directory fsync already
         # happened inside ``_atomic_write`` before the name was published;
-        # this second fsync covers the removal.
-        with contextlib.suppress(OSError):
+        # this second fsync covers the removal.  A removal that itself
+        # fails is logged rather than swallowed: the unverified archive
+        # stays behind under the final name, which is exactly the
+        # fresh-but-unrestorable shape the removal exists to prevent, and
+        # a silent failure here leaves the operator believing the
+        # directory holds only verified archives.  The original verify
+        # failure is still the one raised.
+        try:
             destination.unlink()
+        except OSError as exc:
+            _log.warning(
+                "backup: cannot remove unverified archive %r after a failed "
+                "verify (%s: %s); it remains under its final name and must "
+                "not be trusted as a recovery point",
+                str(destination),
+                type(exc).__name__,
+                exc,
+                extra=metrics.log_fields(
+                    event="backup_cleanup_failed",
+                    path=str(destination),
+                    archive=destination.name,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+            )
         _fsync_dir(destination.parent)
         raise
     # Prune only after fsync+verify: retention deletes the oldest archives,

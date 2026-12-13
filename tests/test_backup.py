@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import os
 import stat
 import tarfile
@@ -559,6 +560,42 @@ class TestVerifyBackup:
     def test_a_missing_archive_is_refused(self, tmp_path: Path) -> None:
         with pytest.raises(BackupError, match="not a readable backup"):
             verify_backup(tmp_path / "absent.tar")
+
+    def test_a_failed_cleanup_unlink_is_logged_not_swallowed(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The unverified-removal arm must not fail silently.
+
+        A verify failure leaves an unverified archive under its final
+        name, the fresh-but-unrestorable shape the removal exists to
+        prevent.  When the unlink itself fails, the operator has to be
+        told the fresh-looking file cannot be trusted, and the original
+        verify error is still the one raised.  The suppress walked past
+        this before with no line.
+        """
+        destination = tmp_path / "snap.tar"
+        destination.write_bytes(b"junk")
+
+        def refuse(self: Path, *args: object, **kwargs: object) -> None:
+            raise PermissionError("unlink denied")
+
+        def bad_verify(path: Path) -> None:
+            raise BackupError(f"verify failed for {path}: bad member")
+
+        monkeypatch.setattr(backup, "verify_backup", bad_verify)
+        monkeypatch.setattr(backup, "_fsync_dir", lambda path: None)
+        monkeypatch.setattr(Path, "unlink", refuse)
+        with (
+            caplog.at_level(logging.WARNING, logger="recoverage"),
+            pytest.raises(BackupError, match="verify failed"),
+        ):
+            backup._verify_and_prune(destination, ())
+        assert destination.exists()
+        assert "cannot remove unverified archive" in caplog.text
+        assert any(
+            getattr(r, "log_fields", {}).get("event") == "backup_cleanup_failed"
+            for r in caplog.records
+        )
 
     def test_another_format_version_is_refused(self, archive: Path, tmp_path: Path) -> None:
         """A restore must not extract a layout it does not know."""

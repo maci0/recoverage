@@ -451,11 +451,48 @@ def _read_cached(path: Path, digest: str) -> dict[str, Any] | None:
             # follows rewrites the slot.
             raw = fh.read(_MAX_CACHE_SLOT_BYTES + 1)
         if len(raw) > _MAX_CACHE_SLOT_BYTES:
+            _log.warning(
+                "coverage cache: discarding oversized slot %s for %s "
+                "(%d bytes past the %d-byte ceiling); the document is parsed instead",
+                slot,
+                path.name,
+                len(raw),
+                _MAX_CACHE_SLOT_BYTES,
+                extra=metrics.log_fields(
+                    event="document_cache_oversized",
+                    path=str(slot),
+                    document=path.name,
+                    error=f"slot exceeds {_MAX_CACHE_SLOT_BYTES} bytes",
+                ),
+            )
             return None
         entry = json.loads(raw.decode("utf-8"))
-    except OSError, ValueError, RecursionError:
-        # Missing, unreadable, or not JSON: each is a miss, and the parse
-        # that follows rewrites the slot.
+    except FileNotFoundError:
+        # The common cold miss: no slot was ever written for this document.
+        return None
+    except (OSError, ValueError, RecursionError) as exc:
+        # Unreadable or not JSON: a miss, and the parse that follows
+        # rewrites the slot.  Logged, because a slot that cannot be read
+        # (permissions, a corrupt write) otherwise re-parses silently on
+        # every start and reads as a document problem rather than a cache
+        # one.  The absolute slot path is the cache's own, not the
+        # document's: the served unreadable rows name the document by
+        # basename only, and this line is operator-facing for the same
+        # reason the write-failure warning names its root.
+        _log.warning(
+            "coverage cache: discarding unreadable slot %s for %s (%s: %s); "
+            "the document is parsed instead",
+            slot,
+            path.name,
+            type(exc).__name__,
+            exc,
+            extra=metrics.log_fields(
+                event="document_cache_unreadable",
+                path=str(slot),
+                document=path.name,
+                error=f"{type(exc).__name__}: {exc}",
+            ),
+        )
         return None
     if (
         not isinstance(entry, dict)
@@ -465,9 +502,15 @@ def _read_cached(path: Path, digest: str) -> dict[str, Any] | None:
     ):
         return None
     # The mtime is the recency _prune keeps slots by; a read-only cache still
-    # serves, it just cannot record the read.
-    with contextlib.suppress(OSError):
+    # serves, it just cannot record the read.  The failure is logged once
+    # per process (``_warn_utime_failed_once``'s discipline): a read-only
+    # cache root would otherwise record no read on every start and age
+    # every slot out from under the reader, with nothing saying why the
+    # cache never stays warm.
+    try:
         os.utime(slot)
+    except OSError as exc:
+        _warn_utime_failed_once(slot, exc)
     doc: dict[str, Any] = entry["doc"]
     return doc
 
@@ -556,7 +599,7 @@ def _fsync_dir(path: Path) -> None:
 #: Paths whose fsync failure has already warned this process (see
 #: :func:`_fsync_dir`).  Keyed on the directory spelling and the failure
 #: mode (open vs fsync) so a second cache root still warns once per mode.
-_FSYNC_WARNED: dict[tuple[str, bool], None] = {}
+_FSYNC_WARNED: dict[tuple[object, object], None] = {}
 _FSYNC_WARNED_MAX = 64
 _FSYNC_WARNED_LOCK = threading.Lock()
 
@@ -580,6 +623,36 @@ def _warn_fsync_failed_once(path: Path, exc: OSError, *, opening: bool = False) 
         extra=metrics.log_fields(
             event="document_cache_fsync_failed",
             path=str(path),
+            error=f"{type(exc).__name__}: {exc.strerror or exc}",
+        ),
+    )
+
+
+def _warn_utime_failed_once(slot: Path, exc: OSError) -> None:
+    """Warn once per process that a cache read could not be recorded.
+
+    ``_read_cached`` touches the slot mtime so ``_prune`` keeps the slots
+    in use; on a read-only cache root that touch fails on every start,
+    the slots age out under the reader, and the cache never stays warm,
+    with nothing saying why.  One line per process is enough to name
+    the cause; the read itself still serves.
+    """
+    key: tuple[object, object] = ("utime", str(slot))
+    with _FSYNC_WARNED_LOCK:
+        if key in _FSYNC_WARNED:
+            return
+        if len(_FSYNC_WARNED) >= _FSYNC_WARNED_MAX:
+            del _FSYNC_WARNED[next(iter(_FSYNC_WARNED))]
+        _FSYNC_WARNED[key] = None
+    _log.warning(
+        "coverage cache: cannot record the read of slot %s (%s: %s); a "
+        "read-only cache root will age slots out and re-parse documents",
+        slot,
+        type(exc).__name__,
+        exc.strerror or exc,
+        extra=metrics.log_fields(
+            event="document_cache_utime_failed",
+            path=str(slot),
             error=f"{type(exc).__name__}: {exc.strerror or exc}",
         ),
     )
