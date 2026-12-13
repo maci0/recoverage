@@ -231,7 +231,9 @@ def _clear_derived_caches() -> None:
     no dependence on the coverage documents.  Clearing it would make
     the next / request re-read the assets, re-minify, and redo the three
     full-strength budget compressions under INDEX_LOCK for zero staleness
-    benefit.
+    benefit.  It keys on its own asset stat generation instead
+    (ui._INDEX_GENERATION), so a web-build under a running server is picked
+    up the same way by-named assets are, without a rebuild coupling the two.
     """
     clear_target_cache()
     _clear_data_cache()

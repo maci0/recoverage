@@ -154,6 +154,23 @@ CACHED_INDEX_PAYLOAD: bytes | None = None
 CACHED_INDEX_COMPRESSED: dict[str, _Variant] = {}
 INDEX_LOCK = threading.Lock()
 
+#: The files a shell generation is built from, and the stat generation it
+#: was built under.  :data:`_STATIC_CACHE` has always been stat-keyed, so a
+#: ``make web-build`` under a running server re-compresses the assets it
+#: serves by name; the inlined shell memo had no generation at all, so the
+#: same rebuild left ``/`` serving the previous bundle until restart — and a
+#: degraded build (``app.js`` unreadable, inlined as ``""``) pinned that
+#: empty shell forever, because nothing ever asked again.  The generation
+#: is the three files' ``(size, mtime_ns)`` stamps (``None`` for a file that
+#: cannot be stat'ed, which is how the degraded arm stays recoverable: the
+#: file appearing moves the stamp and the next hit rebuilds), taken under
+#: ``INDEX_LOCK`` beside the read that publishes under it, the same
+#: stat-then-read order ``_STATIC_CACHE`` uses.  A rebuild that lands
+#: mid-read therefore files the old stamp beside at worst a mixed payload,
+#: and the next hit sees a moved stamp and rebuilds again.
+_INDEX_SOURCES = ("index.html", "style.css", "app.js")
+_INDEX_GENERATION: tuple[str, tuple[tuple[int, int] | None, ...]] | None = None
+
 #: One template comment, never the two injection placeholders the shell is
 #: assembled through: they are replaced after the strip, so naming them here
 #: is what keeps the strip from eating the holes it exists to fill.
@@ -300,6 +317,39 @@ def _build_index_payload_with_bodies(
 _real_build_index_payload = _build_index_payload
 
 
+def _index_generation() -> tuple[str, tuple[tuple[int, int] | None, ...]] | None:
+    """The stat generation of the assets on disk now, or ``None`` when unchecked.
+
+    ``None`` is the builder-seam answer: when a caller has replaced
+    :func:`_build_index_payload` (the tests do, to count builds), the
+    payload is not a function of the asset files at all, so there is no
+    generation to key on and the memo keeps its pre-generation behaviour —
+    serve what is cached until it is cleared.  The real builder always
+    names a generation, degraded siblings included (an unstatable file
+    stamps as ``None``, which still moves when the file appears).
+    """
+    if _build_index_payload is not _real_build_index_payload:
+        return None
+    assets = _assets_dir()
+    stamps: list[tuple[int, int] | None] = []
+    for name in _INDEX_SOURCES:
+        try:
+            stat = (assets / name).stat()
+        except OSError:
+            stamps.append(None)
+        else:
+            stamps.append((stat.st_size, stat.st_mtime_ns))
+    return (str(assets), tuple(stamps))
+
+
+def _index_fresh(generation: tuple[str, tuple[tuple[int, int] | None, ...]] | None) -> bool:
+    """Whether the cached shell was built under *generation* (reads no lock;
+    both callers hold ``INDEX_LOCK``)."""
+    return CACHED_INDEX_PAYLOAD is not None and (
+        generation is None or generation == _INDEX_GENERATION
+    )
+
+
 #: The shell's own size budget.  It was 10 x 1460 bytes (RFC 6928's initial
 #: congestion window) while the frontend was a ~14 KB script that painted the
 #: map itself and deferred the rest.  The current frontend is one Preact +
@@ -415,13 +465,19 @@ def warm_index_cache() -> None:
     and left lazy: the request path rebuilds whatever is missing.
     """
     global CACHED_INDEX_PAYLOAD
+    global _INDEX_GENERATION
     try:
         # The whole build runs under INDEX_LOCK, not just its publication:
         # a herd of cold callers used to build (and compress) the entire
         # shell repeatedly, and the early-return check above the build could
         # not see the winner's payload until its compression finished.
         with INDEX_LOCK:
-            if CACHED_INDEX_PAYLOAD is not None and len(CACHED_INDEX_COMPRESSED) == (
+            # A warm-up over a stale generation (a web-build landed since the
+            # last build) rebuilds like a cold one; the freshness check is
+            # the generation, not mere presence, so neither a replaced
+            # bundle nor a degraded build can stay pinned by the memo.
+            generation = _index_generation()
+            if _index_fresh(generation) and len(CACHED_INDEX_COMPRESSED) == (
                 1 << len(SUPPORTED_ENCODINGS)
             ):
                 return
@@ -465,6 +521,7 @@ def warm_index_cache() -> None:
             # exists to prevent.  Both publish sites hold ``INDEX_LOCK``
             # across the pair, so the replacement is atomic to readers.
             CACHED_INDEX_PAYLOAD = payload
+            _INDEX_GENERATION = generation
             CACHED_INDEX_COMPRESSED.clear()
             CACHED_INDEX_COMPRESSED.update(variants)
     except Exception:
@@ -493,6 +550,7 @@ def handle_index() -> bytes:
     _server.set_auth_cookie()
 
     global CACHED_INDEX_PAYLOAD
+    global _INDEX_GENERATION
     accept_encoding = _header("Accept-Encoding", "")
     key = static_variant_key(accept_encoding)
 
@@ -500,15 +558,23 @@ def handle_index() -> bytes:
     # callers used to build (and compress) the whole shell twice, and the
     # loser's compressed variant was filed under the winner's payload.
     with INDEX_LOCK:
+        # Freshness is the asset generation (see _INDEX_GENERATION), not
+        # mere presence: a payload built from assets a later web-build
+        # replaced — or from a degraded read with a sibling missing — is
+        # stale however warm the variant map still looks, and rebuilds
+        # below under the new generation.
+        generation = _index_generation()
+        fresh = _index_fresh(generation)
         cached = CACHED_INDEX_COMPRESSED.get(key)
-        if CACHED_INDEX_PAYLOAD is not None and cached is not None:
+        if fresh and cached is not None:
             return _finalized_shell(cached)
-        # Build the payload only on a true cold miss; otherwise compress the
-        # cached payload for this (previously unseen) key.  The build's
-        # budget check already compressed it in every supported encoding, so
-        # the cold path selects this request's body from those same bodies
-        # instead of compressing a second time.
-        payload_local = CACHED_INDEX_PAYLOAD
+        # Build the payload only on a cold or stale-generation miss;
+        # otherwise compress the cached payload for this (previously
+        # unseen) key.  The build's budget check already compressed it in
+        # every supported encoding, so the cold path selects this
+        # request's body from those same bodies instead of compressing a
+        # second time.
+        payload_local = CACHED_INDEX_PAYLOAD if fresh else None
         bodies_local: dict[str, bytes] | None = None
         if payload_local is None:
             if _build_index_payload is _real_build_index_payload:
@@ -518,6 +584,13 @@ def handle_index() -> bytes:
             else:
                 payload_local = _build_index_payload()
             CACHED_INDEX_PAYLOAD = payload_local
+            _INDEX_GENERATION = generation
+            # The previous generation's variants name its payload (body and
+            # ETag); leaving them filed beside the new payload would serve
+            # the old shell under keys this build has not re-filed yet.
+            # Both publish sites hold INDEX_LOCK across the pair, so the
+            # swap is atomic to readers.
+            CACHED_INDEX_COMPRESSED.clear()
         if bodies_local is not None:
             body, encoding = select_static_variant(bodies_local, accept_encoding, payload_local)
         else:
@@ -531,9 +604,10 @@ def handle_index() -> bytes:
 def _finalized_shell(variant: _Variant) -> bytes:
     """Answer a SPA-shell request: 304 when the client's copy is current.
 
-    The shell is built once from the package's own assets and cannot change
-    under a running server, so it belongs to the same class as the static
-    assets below — but it was served ``no-store`` with no validator, which made
+    The shell is built from the package's own assets and memoized under
+    their stat generation (see :data:`_INDEX_GENERATION`), so it belongs to
+    the same class as the static assets below — but it was served
+    ``no-store`` with no validator, which made
     it the one response in the set that a repeat visit could never skip.  Every
     reload re-downloaded the whole shell while the assets answered
     304.  Revalidate instead: the unchanged case now costs a header round trip

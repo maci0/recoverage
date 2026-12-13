@@ -7969,6 +7969,83 @@ class TestIndexWarmup:
         assert ui.CACHED_INDEX_PAYLOAD is None
         assert any("warm-up failed" in r.getMessage() for r in caplog.records)
 
+    def test_a_webs_build_is_picked_up_without_a_restart(
+        self, monkeypatch: Any, tmp_path: Any
+    ) -> None:
+        """The inlined shell memoizes under the asset stat generation.
+
+        ``_STATIC_CACHE`` is stat-keyed because a ``make web-build`` under a
+        running server replaces the assets it serves by name; the shell
+        inlines those same assets, so an unkeyed memo served the previous
+        bundle at ``/`` until restart while ``/app.js`` already served the
+        new one — two generations under one deployment, split by URL.
+        """
+        import recoverage.ui as ui
+
+        (tmp_path / "index.html").write_text(
+            "<html><!-- INJECT_CSS -->|<!-- INJECT_JS --></html>", encoding="utf-8"
+        )
+        (tmp_path / "style.css").write_text("body{}", encoding="utf-8")
+        bundle = tmp_path / "app.js"
+        bundle.write_text("console.log('v1');", encoding="utf-8")
+        for asset in ("index.html", "style.css", "app.js"):
+            path = tmp_path / asset
+            stamp = path.stat()
+            os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
+        monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
+        monkeypatch.setattr(ui, "_INDEX_GENERATION", None)
+
+        status, headers, body = wsgi_get("/", headers={"Accept-Encoding": "identity"})
+        assert status.startswith("200")
+        assert b"v1" in body
+        first_etag = _header(headers, "ETag")
+        assert first_etag is not None
+
+        bundle.write_text("console.log('v2-longer');", encoding="utf-8")
+        stamp = bundle.stat()
+        os.utime(bundle, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+
+        status, headers, body = wsgi_get("/", headers={"Accept-Encoding": "identity"})
+        assert status.startswith("200")
+        assert b"v2-longer" in body
+        assert b"v1" not in body
+        assert _header(headers, "ETag") != first_etag
+
+    def test_a_degraded_shell_recovers_when_the_missing_asset_lands(
+        self, monkeypatch: Any, tmp_path: Any
+    ) -> None:
+        """A degraded build (app.js inlined as "") is cached, but not pinned.
+
+        The missing sibling stamps as no-generation, so the file appearing
+        moves the generation and the next hit rebuilds instead of serving
+        the unstyled/bundle-less shell for the process's life.
+        """
+        import recoverage.ui as ui
+
+        (tmp_path / "index.html").write_text(
+            "<html><!-- INJECT_CSS -->|<!-- INJECT_JS --></html>", encoding="utf-8"
+        )
+        (tmp_path / "style.css").write_text("body{}", encoding="utf-8")
+        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
+        monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
+        monkeypatch.setattr(ui, "_INDEX_GENERATION", None)
+
+        status, _headers, body = wsgi_get("/", headers={"Accept-Encoding": "identity"})
+        assert status.startswith("200")
+        assert b"console.log" not in body
+
+        bundle = tmp_path / "app.js"
+        bundle.write_text("console.log('v3');", encoding="utf-8")
+        stamp = bundle.stat()
+        os.utime(bundle, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
+
+        status, _headers, body = wsgi_get("/", headers={"Accept-Encoding": "identity"})
+        assert status.startswith("200")
+        assert b"v3" in body
+
 
 # ── Routing error contract (/api/* stays JSON) ─────────────────────
 
