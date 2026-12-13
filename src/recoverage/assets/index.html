@@ -100,6 +100,12 @@
         margin: 0;
         text-align: center;
       }
+      /* The fallback starts hidden; an element with [hidden] still paints
+         when an author display rule wins over the UA sheet, so the opt-out
+         is spelled here rather than read off the attribute. */
+      .boot-fallback[hidden] {
+        display: none;
+      }
       .boot-word {
         display: inline-flex;
         align-items: center;
@@ -148,6 +154,25 @@
           recoverage
         </h1>
         <p role="status">Loading coverage…</p>
+        <!-- Shown only if the bundle below never mounts: the timer lives in
+             this document, not in main.tsx, so it fires when the inline
+             script failed to parse or run (a stale cached shell, a policy
+             blocking the script, a truncated stream) and the boot line
+             would otherwise sit over a blank page forever. main.tsx removes
+             the whole block before mounting, which cancels nothing here by
+             itself: the element is gone, so the lookup finds nothing and
+             no link is appended to a live dashboard. -->
+        <p class="boot-fallback" hidden>
+          Still loading? <a href="/potato">Open Potato Mode</a> for the same coverage as plain server-rendered HTML.
+        </p>
+        <script>
+          setTimeout(() => {
+            const fallback = document.querySelector(".boot-fallback");
+            if (fallback !== null) {
+              fallback.hidden = false;
+            }
+          }, 5000);
+        </script>
       </div>
     </div>
     <!-- The dashboard IS the inlined bundle below, so a reader whose browser

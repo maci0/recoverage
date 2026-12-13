@@ -1488,7 +1488,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
         % if search_query:
         <tr><td colspan="4" valign="middle" nowrap><font size="2" color="{{ACCENT_COLOR}}">{{search_match_label}} for &quot;{{search_query}}&quot;{{"." if search_match_count == 0 else ""}}</font>
         % if search_match_count == 0:
-        <font size="2" color="{{MUTED_COLOR}}">Check the spelling, or search by address. Use the form above to search again.</font>
+        <font size="2" color="{{MUTED_COLOR}}">Check the spelling, or search by address. Try another term in the search box above, or clear the search.</font>
         % end
         <a href="{{clear_search_url}}"><font size="2" color="{{MUTED_COLOR}}">[Clear search]</font></a></td></tr>
         % end
@@ -4176,7 +4176,8 @@ def _render_function_list(
                 f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions in this section. '
                 f"The map and its blocks are on the "
                 f'<a href="{_build_url(target, section, active_filters)}">'
-                f'<font color="{ACCENT_COLOR}">[Grid View]</font></a>.'
+                f'<font color="{ACCENT_COLOR}">[Grid View]</font></a>,'
+                f" and another section's functions are under its tab above."
                 "</font></td></tr>"
             )
     else:

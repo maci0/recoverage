@@ -373,13 +373,13 @@ def test_a_selected_block_can_be_closed(page: Any):
     corner = {"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)}
 
     def panel_is_open() -> bool:
-        return "Select a block on the map" not in page.locator("#panel").inner_text()
+        return "Click a block on the map" not in page.locator("#panel").inner_text()
 
     # The same block again closes it, rather than re-selecting it.
     canvas.click(position=corner)
-    expect(page.locator("#panel")).not_to_contain_text("Select a block on the map", timeout=15000)
+    expect(page.locator("#panel")).not_to_contain_text("Click a block on the map", timeout=15000)
     canvas.click(position=corner)
-    expect(page.locator("#panel")).to_contain_text("Select a block on the map", timeout=15000)
+    expect(page.locator("#panel")).to_contain_text("Click a block on the map", timeout=15000)
 
     # And so does Escape from the map, the way every other panel on this page
     # leaves.
@@ -387,7 +387,7 @@ def test_a_selected_block_can_be_closed(page: Any):
     assert panel_is_open()
     page.locator(".grid[role=region]").focus()
     page.keyboard.press("Escape")
-    expect(page.locator("#panel")).to_contain_text("Select a block on the map", timeout=15000)
+    expect(page.locator("#panel")).to_contain_text("Click a block on the map", timeout=15000)
 
 
 def test_a_block_panel_states_its_length_in_bytes(page: Any):

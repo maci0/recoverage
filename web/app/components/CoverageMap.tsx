@@ -15,8 +15,14 @@ import {
 import { count, foldCellName, hex, isolate } from "@/lib/format";
 import { MARK_CLASS, PALETTE_VARS, STATE_LABEL, dimSummary, isDimmed, type Mark } from "@/states";
 
+/** Rows PageUp/PageDown walk at once: a screenful of the lattice, so crossing
+ * a tall section takes page presses rather than one cell at a time. */
+const PAGE_ROWS = 10;
+
 /** The roving tab stop's next cell for a key, or null when the key is not a
- * navigation key. Home and End are the lattice's own ends. */
+ * navigation key. Home and End are the lattice's own ends; PageUp/PageDown
+ * move by screenfuls of rows, the pace the arrow keys cannot reach on a
+ * section with tens of thousands of cells. */
 function stepFor(key: string, index: number, cols: number, last: number): number | null {
   switch (key) {
     case "ArrowRight": {
@@ -30,6 +36,12 @@ function stepFor(key: string, index: number, cols: number, last: number): number
     }
     case "ArrowUp": {
       return index - cols;
+    }
+    case "PageDown": {
+      return index + cols * PAGE_ROWS;
+    }
+    case "PageUp": {
+      return index - cols * PAGE_ROWS;
     }
     case "Home": {
       return 0;
@@ -812,7 +824,7 @@ export function CoverageMap({
           </p>
         )}
         <p id={hintId} className="sr-only">
-          Arrow keys move between blocks, Home and End jump to the first and last, Enter or Space
+          Arrow keys move between blocks, Page Up and Page Down jump ten rows, Home and End jump to the first and last, Enter or Space
           selects the block under the cursor, Escape closes the block that is open.
         </p>
         {/* The pixel chunking is visual only; the block state is what a

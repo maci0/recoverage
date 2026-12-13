@@ -784,8 +784,8 @@ export function CoveragePanel({
           </>
         ) : (
           <p className="hint m-0 pt-4 text-data text-text-muted">
-            Select a block on the map, or search for a function, to see its C source, disassembly
-            and original bytes here.
+            Click a block on the map, move to one with the arrow keys and press Enter, or search
+            for a function in the topbar, to see its C source, disassembly and original bytes here.
           </p>
         )}
       </div>

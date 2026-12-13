@@ -3081,6 +3081,30 @@ class TestStaticAssetRevalidation:
         bundle = html.split("<script>", 1)[1]
         assert "replaceChildren" in bundle
 
+    def test_the_boot_block_names_the_fallback_a_failed_bundle_needs(self) -> None:
+        """A bundle that never runs leaves the boot line over a blank page.
+
+        The inline script can fail to parse or run (a stale cached shell, a
+        policy blocking it, a truncated stream) while the shell itself
+        loaded fine, and until now that state read as "Loading coverage…"
+        forever with no next step named. The boot block now carries a timer
+        that reveals the Potato Mode link — the same fallback the
+        `<noscript>` arm names — and `main.tsx` removing the block before
+        mounting is what keeps the timer from appending it to a live
+        dashboard. Removing either half reopens the dead end, so both are
+        pinned here."""
+        from conftest import decode_body, wsgi_get
+
+        _, headers, body = wsgi_get("/", headers={"Accept-Encoding": "gzip"})
+        html = decode_body(body, headers).decode("utf-8")
+        boot = html.split('<div id="boot">', 1)[1].split("</div>", 1)[0]
+        assert 'class="boot-fallback"' in boot
+        assert "hidden" in boot
+        assert 'href="/potato"' in boot
+        assert "Open Potato Mode" in boot
+        assert "setTimeout" in boot
+        assert ".boot-fallback[hidden]" in html
+
     def test_the_shell_carries_the_product_identity_metadata(self) -> None:
         """The tab and the share card name this product, in its colours.
 
@@ -8428,6 +8452,21 @@ class TestSpaJumpAndSearch:
         hint = "searchHint(matchedNames.size, sectionMatches, active?.name ?? null, resultsOpen)"
         assert hint in app
 
+    def test_every_search_hint_arm_names_the_clear_path(self) -> None:
+        """A hint that prescribes Enter strands a mouse or touch reader.
+
+        The search status is the one summary a reader sees while the match
+        list is closed, and every arm used to end at a keyboard verb ("Press
+        Enter…") or at naming the box itself ("clear the box") rather than
+        the Clear control the reader can actually press. A reader who
+        searches by tap or click, reads "0 matches", and sees no clear path
+        named has to hunt for the × inside the field. Every arm now names
+        clearing the search, and no arm names clearing the box."""
+        app = _web("App.tsx")
+        body = app.split("function searchHint(", 1)[1].split("\n}", 1)[0]
+        assert "clear the box" not in body
+        assert body.count("clear the search") >= 4
+
 
 class TestSpaBidirectionalText:
     """A value out of a coverage document is laid out in its own direction.
@@ -8547,6 +8586,19 @@ class TestSpaSearchIsACombobox:
         assert "setActiveResult(" in handler
         assert "if (resultsOpen && activeRow !== null)" in handler
         assert "jumpToAddress(chosen.va);" in handler
+
+    def test_the_map_walk_offers_a_screenful_step(self) -> None:
+        """Crossing a 40k-cell section one cell at a time is the friction.
+
+        Home/End reach the ends, but reaching a block in the middle took
+        thousands of arrow presses with no middle pace. PageUp/PageDown step
+        ten rows in the same `stepFor` table the arrows use, and the hint
+        paragraph that names the arrows names them too, so the pace is
+        discoverable rather than hidden behind a handler nobody documented."""
+        grid = _web("components/CoverageMap.tsx")
+        assert '"PageDown"' in grid and '"PageUp"' in grid
+        assert "cols * PAGE_ROWS" in grid
+        assert "Page Up and Page Down jump ten rows" in grid
 
     def test_an_option_is_not_a_tab_stop(self) -> None:
         """The list used to be buttons, so Tab walked twenty of them after the

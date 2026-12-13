@@ -189,15 +189,15 @@ function searchHint(
   resultsOpen: boolean,
 ): string {
   if (matches === 0) {
-    return ". Check the spelling, or search by address. Try a different term, or clear the box to see every function again.";
+    return ". Check the spelling, or search by address. Try a different term, or clear the search to see every function again.";
   }
   if (sectionMatches === 0) {
-    return `, none in ${isolate(section ?? "this section")}. Press Enter to jump to the first.`;
+    return `, none in ${isolate(section ?? "this section")}. Press Enter to jump to the first, or clear the search.`;
   }
   if (!resultsOpen) {
-    return ". Press Enter to jump, or click the box to list them.";
+    return ". Press Enter to jump, click the box to list them, or clear the search to see every function again.";
   }
-  return ". Press Enter for the first, or pick one below.";
+  return ". Press Enter for the first, pick one below, or clear the search to see every function again.";
 }
 
 export function App() {

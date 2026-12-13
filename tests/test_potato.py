@@ -2168,7 +2168,10 @@ def test_search_status_line_explains_an_empty_result():
     target = require_target()
     if not target:
         pytest.fail("no coverage target resolved: the synthetic document is missing or unreadable")
-    hint = "Check the spelling, or search by address. Use the form above to search again."
+    hint = (
+        "Check the spelling, or search by address. "
+        "Try another term in the search box above, or clear the search."
+    )
     empty = render_potato_url(f"/potato?target={target}&search=zzz_no_such_function")
     assert hint in empty
     assert "0 matches for &quot;zzz_no_such_function&quot;." in empty
