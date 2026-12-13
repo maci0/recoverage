@@ -1615,7 +1615,7 @@ _PANEL_SRC = r"""
 % end
 </table>
   % if not funcs:
-<font color="{{MUTED_COLOR}}"><i>No functions in this block.</i></font><br>
+<font color="{{MUTED_COLOR}}"><i>No functions in this block — nothing to detail here. Use [Prev]/[Next] or the map above to reach a documented block.</i></font><br>
     % if hex_dump_html:
 {{!hex_heading}}
 {{!hex_dump_html}}
@@ -4886,13 +4886,16 @@ def _panel_function_detail(
         # simply had less to say. Name the file and say it could not be read.
         ctx["c_heading"] = _section_heading(f"C Source ({files[0]})")
         ctx["code_html"] = (
-            f'<font color="{MUTED_COLOR}"><i>The source file could not be read.</i></font><br>'
+            f'<font color="{MUTED_COLOR}"><i>The source file could not be read. '
+            "The Assembly and Original Bytes below still hold this function's "
+            "code.</i></font><br>"
         )
     else:
         ctx["c_heading"] = _section_heading("C Source")
         ctx["code_html"] = (
             f'<font color="{MUTED_COLOR}">'
-            "<i>No C implementation for this function yet.</i></font><br>"
+            "<i>No C implementation for this function yet. The Assembly and "
+            "Original Bytes below still hold this function's code.</i></font><br>"
         )
 
     # Assembly (only meaningful for code cells)

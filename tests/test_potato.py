@@ -1867,8 +1867,8 @@ def test_multi_function_cell(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
     html = render_potato_url("/potato?target=MULTIFN_POTATO&section=.text&idx=0")
     # A cell carrying two function names is not an empty cell, so the panel
-    # must not take the "No functions in this block." branch.
-    assert "No functions in this block." not in html
+    # must not take the "No functions in this block" branch.
+    assert "No functions in this block" not in html
     # The document seeds no functions/globals rows, so the cell's primary
     # function (_a, first of the two) lands in the Unknown branch.
     assert "Unknown: _a" in html
@@ -1877,6 +1877,84 @@ def test_multi_function_cell(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # and [Prev]/[Next] is the way onward.
     assert "no matching row in the coverage document" in html
     assert "Use [Prev]/[Next] or the map to reach a documented block" in html
+
+
+def test_unreadable_source_panel_points_at_the_panes_below(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unreadable C pane must say the code is still on this page.
+
+    The heading names the file and the line said it could not be read, then
+    stopped: a reader decides from that alone whether the function's code
+    exists anywhere, and on a `.text` panel the Assembly and Original Bytes
+    panes below carry it. The SPA's "(failed to load: ...)" sits in a panel
+    whose other panes are visibly present; Potato's bare sentence there
+    read as the whole panel's verdict. Rendered over a real function row
+    whose named file is absent from the project tree.
+    """
+    _write_doc(
+        tmp_path,
+        monkeypatch,
+        "UNREADABLE_POTATO",
+        {
+            ".text": {
+                "va": 4096,
+                "size": 32,
+                "fileOffset": 512,
+                "unitBytes": 16,
+                "columns": 8,
+                "cells": [cell(0, 16, "exact", functions=("_missing_src",))],
+            }
+        },
+        functions=[
+            {
+                "name": "_missing_src",
+                "va": 4096,
+                "size": 16,
+                "status": "EXACT",
+                "fileOffset": 512,
+                "files": ["definitely/absent.c"],
+            }
+        ],
+    )
+    html = render_potato_url("/potato?target=UNREADABLE_POTATO&section=.text&idx=0")
+    # The pane the failure leaves behind: the bare sentence this test
+    # replaces had no onward cue, so the rendered words are the assertion.
+    assert "The source file could not be read. The Assembly and Original Bytes below" in html
+    assert "The Assembly and Original Bytes below still hold this function" in html
+
+
+def test_empty_block_panel_names_the_next_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A block holding no functions must say where to go next.
+
+    The Unknown arm beside it ends "Use [Prev]/[Next] or the map to reach a
+    documented block"; this arm stopped at the period, so a reader who
+    clicked an undocumented block (the common case: a `none` cell) met a
+    dead end with the hex dump as the only content and no cue that stepping
+    to the next block was the way onward. Rendered, so the words the reader
+    reads are the ones asserted.
+    """
+    _write_doc(
+        tmp_path,
+        monkeypatch,
+        "EMPTYBLOCK_POTATO",
+        {
+            ".text": {
+                "va": 4096,
+                "size": 32,
+                "fileOffset": 512,
+                "unitBytes": 16,
+                "columns": 8,
+                "cells": [cell(0, 16, "none"), cell(16, 32, "exact")],
+            }
+        },
+    )
+    html = render_potato_url("/potato?target=EMPTYBLOCK_POTATO&section=.text&idx=0")
+    assert "No functions in this block" in html
+    assert "nothing to detail here" in html
+    assert "Use [Prev]/[Next] or the map above to reach a documented block" in html
 
 
 def test_target_switch_carries_the_search_and_filter(
@@ -1950,6 +2028,9 @@ def test_function_panel_names_the_sections_it_could_not_fill(
     )
     html = render_potato_url("/potato?target=MISSING_POTATO&section=.text&idx=0")
     assert "No C implementation for this function yet." in html
+    # The C pane's absence must point at what carries the code instead, so
+    # the reader does not stop at a bare period mid-investigation.
+    assert "The Assembly and Original Bytes below still hold this function" in html
     assert "Original Bytes" in html
     assert "These bytes are missing from the binary." in html
 
