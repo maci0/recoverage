@@ -5814,6 +5814,15 @@ class TestSectionAccentsMatchSpa:
 
         assert 'size="1"' not in potato._PAGE_SRC
 
+    def test_the_wire_template_carries_no_html_comments(self) -> None:
+        """The template comments explain the source to its reader; the wire
+        form reaches the browser without them, as the SPA shell's does
+        (`ui._SHELL_COMMENT`)."""
+        from recoverage import potato
+
+        assert "<!--" not in potato._PAGE_SRC_WIRE
+        assert "<main>" in potato._PAGE_SRC_WIRE
+
 
 class TestPageIdentityMatchesTheSpa:
     """The two renderers are one product and carry one mark.

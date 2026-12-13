@@ -1618,7 +1618,14 @@ _PAGE_SRC = r"""<!DOCTYPE html>
 </main>
 </font></body></html>"""
 
-_PAGE_TPL = SimpleTemplate(source=_PAGE_SRC)
+#: The wire form of ``_PAGE_SRC``: its HTML comments are for the reader of
+#: this module, not the browser, so they are stripped once at import,
+#: mirroring the SPA shell (``ui._SHELL_COMMENT``).  Measured on the
+#: synthetic fixture the comments were 5,881 of 49,672 bytes raw and
+#: 1,430 of a 5,343-byte brotli-11 body.
+_PAGE_SRC_WIRE = re.sub(r"<!--.*?-->", "", _PAGE_SRC, flags=re.DOTALL)
+
+_PAGE_TPL = SimpleTemplate(source=_PAGE_SRC_WIRE)
 
 
 def _shortcuts_html(
