@@ -1442,7 +1442,7 @@ def dispatch_json(config: WorkerConfig, name: str, request: Mapping[str, Any]) -
             "detail": str(exc),
             "status": exc.status,
         }
-    except TypeError, ValueError:
+    except TypeError, ValueError, RecursionError:
         return 400, {
             "error": INVALID_REQUEST,
             "code": INVALID_REQUEST,

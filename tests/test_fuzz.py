@@ -6845,6 +6845,94 @@ class TestOpsDispatch:
             payload = _strict_json(body.decode("utf-8"))
             assert payload.get("error") == "unknown-op", f"op={name!r}: {payload!r}"
 
+    def test_dispatch_json_never_raises_on_a_python_object_request(self, tmp_path: Path) -> None:
+        """``dispatch_json`` over the in-process (dict) surface.
+
+        The bytes campaigns above reach ``dispatch`` with wire JSON only;
+        ``dispatch_json`` additionally takes a Python object graph — a
+        ``Decimal`` threshold, non-string keys, a tuple, a cyclic or
+        thousand-deep container — and spells it through
+        ``_request_wire_bytes`` / ``_encode_wire_value`` before the same
+        ``dispatch``.  A hand-walked encoder that recurses unbounded
+        escaped ``dispatch_json`` as ``RecursionError`` where the C
+        ``json.dumps`` arm answered the documented 400 refusal.
+
+        Contract, for every derived object: ``dispatch_json`` never
+        raises; the reply is the ``(status, payload)`` pair with the
+        envelope status matching, and a serializable request's wire
+        spelling is strict JSON spelling the same value back (the pair
+        across the encode boundary).
+        """
+        from decimal import Decimal
+
+        from recoverage.ops import OpsError, WorkerConfig, _request_wire_bytes, dispatch_json
+
+        config = WorkerConfig(workspace=tmp_path)
+        sha = "a" * 64
+
+        def objects_from(data: bytes) -> list[Any]:
+            """Python-object requests derived from one fuzzed wire blob."""
+            built: list[Any] = [{"project_dir": str(tmp_path), "sha256": sha, "min_coverage": 50}]
+            try:
+                parsed = json.loads(data.decode("utf-8"), parse_float=Decimal)
+            except UnicodeError, ValueError, RecursionError:
+                parsed = None
+            if isinstance(parsed, dict):
+                built.append(parsed)
+            built.append({"min_coverage": Decimal("57.500000000000000001"), "raw": data[:32]})
+            built.append({1: Decimal(2), None: (Decimal(3),)})
+            built.append({True: [Decimal("1e-999999")]})
+            deep: dict[str, Any] = {}
+            cursor = deep
+            for _ in range(2000):
+                cursor["a"] = {}
+                cursor = cursor["a"]
+            built.append({"min_coverage": Decimal(1), "deep": deep})
+            cyclic: dict[str, Any] = {"min_coverage": Decimal(1)}
+            cyclic["self"] = cyclic
+            built.append(cyclic)
+            built.append({"min_coverage": Decimal("NaN"), "v": {1, 2}, "b": b"x"})
+            return built
+
+        def check(data: bytes) -> None:
+            for request in objects_from(data):
+                try:
+                    status, payload = dispatch_json(config, "recoverage.coverage_gate", request)
+                except BaseException as exc:
+                    raise AssertionError(
+                        f"dispatch_json raised {type(exc).__name__}: {exc} for {request!r}"
+                    ) from exc
+                assert isinstance(payload, dict), f"{request!r}: reply not an object: {payload!r}"
+                assert payload.get("status") == status, (
+                    f"{request!r}: envelope status {payload.get('status')!r} != {status}"
+                )
+                assert isinstance(payload.get("error"), str) and payload["error"], (
+                    f"{request!r}: no error label: {payload!r}"
+                )
+                # Pair across the encode boundary: a request the wire
+                # spells must spell strict JSON with the value intact.
+                try:
+                    wire = _request_wire_bytes(request)
+                except TypeError, ValueError, RecursionError:
+                    # The documented refusals: TypeError/ValueError from the
+                    # C encoder and RecursionError from the hand walk.
+                    continue
+                except OpsError:
+                    # The one remaining documented refusal: the OpsError a
+                    # non-finite Decimal raises on purpose in the hand walk.
+                    continue
+                spelled = json.loads(wire.decode("utf-8"), parse_float=Decimal)
+                assert isinstance(spelled, dict), f"{request!r}: wire spelled {spelled!r}"
+
+        _fuzz(
+            _OPS_SEEDS,
+            check,
+            iterations=60,
+            struct_tokens=_OPS_TOKENS,
+            num_tokens=_OPS_TOKENS,
+            label="TestOpsDispatch.test_dispatch_json_never_raises_on_a_python_object_request",
+        )
+
 
 FILES_SEEDS: list[bytes] = [
     b"main.c",
@@ -7798,6 +7886,77 @@ class TestBackupStampParsing:
             struct_tokens=self._STAMP_TOKENS,
             num_tokens=self._STAMP_TOKENS,
             label="TestBackupStampParsing.test_a_name_that_is_not_a_stamp_reads_as_none",
+        )
+
+    def test_a_manifest_created_spelling_reads_the_same_on_both_arms(self) -> None:
+        """``_created_is_instant`` (verify) and ``_manifest_created_dt`` (freshness).
+
+        Both read the manifest's ``created`` field, which no digest covers.
+        ``_created_is_instant`` accepts exactly the writer's fixed-width
+        UTC spellings; ``_manifest_created_dt`` fed ``strptime`` alone, so a
+        lenient spelling (``2026-1-1...``, a 1-digit fraction) attested an
+        instant on the freshness arm that the verifier had refused — one
+        manifest, two answers.  Contract: the dt arm attests an instant
+        iff the verify arm accepts the spelling, the instant is UTC, and
+        it round-trips through the writer's own ``_created_stamp``.
+        """
+        from recoverage import backup
+
+        seeds = [
+            b"2026-01-01T00:00:00.000000Z",
+            b"2026-01-01T00:00:00Z",
+            b"2026-01-01T00:00:00.000000+00:00",
+            b"2026-01-01T00:00:00+00:00",
+            b"2026-02-30T00:00:00.000000Z",
+            b"2026-1-1T00:00:00.000000Z",
+            b"2026-01-01T00:00:00.1Z",
+            b"2026-01-01T24:00:00.000000Z",
+            b"2026-01-01T00:00:00.000000+01:00",
+            b"9999-12-31T23:59:59.999999Z",
+            b"",
+            b"x",
+        ]
+        tokens = (
+            b"2026-01-01T00:00:00.000000Z",
+            b"2026-01-01T00:00:00Z",
+            b"2026-1-1T00:00:00.000000Z",
+            b"2026-01-01T00:00:00.1Z",
+            b"2026-02-30T00:00:00.000000Z",
+            b"+00:00",
+            b"Z",
+            b"T",
+            b"-",
+            b":",
+            b".",
+            "٢".encode(),
+        )
+
+        def check(data: bytes) -> None:
+            text = data.decode("utf-8", "surrogateescape")
+            try:
+                accepted = backup._created_is_instant(text)
+                instant = backup._manifest_created_dt(text)
+            except BaseException as exc:
+                raise AssertionError(
+                    f"created parser raised {type(exc).__name__}: {exc} for {text!r}"
+                ) from exc
+            assert (instant is not None) == accepted, (
+                f"{text!r}: verify accepts={accepted} but freshness attests {instant!r}"
+            )
+            if instant is None:
+                return
+            assert instant.tzinfo is not None, f"{text!r}: naive instant {instant!r}"
+            assert backup._manifest_created_dt(backup._created_stamp(instant.timestamp())) == (
+                instant
+            ), f"{text!r}: instant {instant!r} does not round-trip through the writer"
+
+        _fuzz(
+            seeds,
+            check,
+            iterations=300,
+            struct_tokens=tokens,
+            num_tokens=tokens,
+            label="TestBackupStampParsing.test_a_manifest_created_spelling_reads_the_same_on_both_arms",
         )
 
     def test_retention_prune_never_deletes_a_non_stamped_file(self, tmp_path: Path) -> None:

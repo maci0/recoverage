@@ -2052,14 +2052,26 @@ def _stamped_archives(directory: Path) -> list[tuple[datetime, str, Path]]:
 
 
 def _manifest_created_dt(created: str) -> datetime | None:
-    """The instant a manifest ``created`` attests, or None when it is not one."""
+    """The instant a manifest ``created`` attests, or None when it is not one.
+
+    Exactly the spellings :func:`_created_is_instant` accepts (the writer's
+    fixed-width ``Z`` plus the ``+00:00`` isoformat spelling), so the
+    freshness arm cannot age an archive the verifier refused: a
+    ``strptime``-lenient spelling (``2026-1-1...``, a 1-digit fraction)
+    attests no instant here either.
+    """
+    if not _created_is_instant(created):
+        return None
     text = created[:-1] + "+00:00" if created.endswith("Z") else created
-    for fmt in ("%Y-%m-%dT%H:%M:%S.%f+00:00", "%Y-%m-%dT%H:%M:%S+00:00"):
-        try:
-            return datetime.strptime(text, fmt).replace(tzinfo=UTC)
-        except ValueError:
-            continue
-    return None
+    fmt = (
+        "%Y-%m-%dT%H:%M:%S.%f+00:00"
+        if len(text) == len("2026-01-01T00:00:00.000000+00:00")
+        else "%Y-%m-%dT%H:%M:%S+00:00"
+    )
+    try:
+        return datetime.strptime(text, fmt).replace(tzinfo=UTC)
+    except ValueError:
+        return None
 
 
 def _newest_unstamped_archive(directory: Path) -> Path | None:
