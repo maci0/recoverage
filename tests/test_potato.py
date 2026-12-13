@@ -3060,11 +3060,20 @@ def test_etag_caching():
 
 
 class TestFormatVa:
-    def test_large_int(self) -> None:
-        assert _format_va(0xFFFFFFFF) == "0xffffffff"
-
-    def test_zero(self) -> None:
-        assert _format_va(0) == "0x00000000"
+    @pytest.mark.parametrize(
+        ("val", "expected"),
+        [
+            (0xFFFFFFFF, "0xffffffff"),
+            (0, "0x00000000"),
+            (1, "0x00000001"),
+            ("4096", "0x00001000"),
+            ("0xDEADBEEF", "0xDEADBEEF"),
+            ("not_a_number", "not_a_number"),
+            ("", ""),
+        ],
+    )
+    def test_int_and_string_spellings(self, val: Any, expected: str) -> None:
+        assert _format_va(val) == expected
 
     def test_negative_string(self) -> None:
         """A negative VA is document data, and it renders as an address.
@@ -3078,11 +3087,6 @@ class TestFormatVa:
         assert _format_va("-1") == "0xffffffff"
         assert _format_va(-1) == "0xffffffff"
         assert _format_va(-0x1000_1000) == "0xeffff000"
-
-    # ── _format_va fuzz ───────────────────────────────────────────
-
-    def test_hex_prefix_passthrough(self) -> None:
-        assert _format_va("0xDEADBEEF") == "0xDEADBEEF"
 
     def test_signed_prefixed_spellings_take_the_unsigned_reading(self) -> None:
         """``0x-1``/``-0x1`` are not hex addresses and must not pass through.
@@ -3099,19 +3103,6 @@ class TestFormatVa:
         assert _format_va("+0x1") == "0x00000001"
         assert _format_va("0x-") == "0x-"
         assert _format_va("-0x") == "-0x"
-
-    def test_non_numeric_string(self) -> None:
-        assert _format_va("not_a_number") == "not_a_number"
-
-    def test_int_one(self) -> None:
-        assert _format_va(1) == "0x00000001"
-
-    def test_string_numeric(self) -> None:
-        assert _format_va("4096") == "0x00001000"
-
-    def test_empty_string(self) -> None:
-        result = _format_va("")
-        assert result == ""  # empty passthrough
 
     @pytest.mark.parametrize(
         ("val", "expected_prefix"),
@@ -3225,22 +3216,18 @@ class TestBuildUrl:
 class TestHtmlEscaping:
     """Verify _esc prevents XSS in all contexts."""
 
-    def test_script_tag(self) -> None:
-        assert "<script>" not in _esc("<script>alert(1)</script>")
-        assert "&lt;" in _esc("<script>")
-
-    def test_double_quotes(self) -> None:
-        assert '"' not in _esc('"onmouseover="alert(1)"')
-        assert "&quot;" in _esc('"test"')
-
-    def test_ampersand(self) -> None:
-        assert _esc("a&b") == "a&amp;b"
-
-    def test_int_input(self) -> None:
-        assert _esc(42) == "42"
-
-    def test_none_input(self) -> None:
-        assert _esc(None) == "None"
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("<script>alert(1)</script>", "&lt;script&gt;alert(1)&lt;/script&gt;"),
+            ('"onmouseover="alert(1)"', "&quot;onmouseover=&quot;alert(1)&quot;"),
+            ("a&b", "a&amp;b"),
+            (42, "42"),
+            (None, "None"),
+        ],
+    )
+    def test_escapes_markup_and_stringifies(self, raw: Any, expected: str) -> None:
+        assert _esc(raw) == expected
 
     @pytest.mark.parametrize(
         "payload",
@@ -3782,17 +3769,17 @@ class TestV4StateColors:
         marker = html.rindex('bgcolor="', 0, anchor) + len('bgcolor="')
         return html[marker : html.index('"', marker)]
 
-    def test_proven_renders_the_proven_fill(self) -> None:
-        assert self._cell_bgcolor("proven") == "#267e47"
-
-    def test_legacy_near_matching_renders_the_near_fill(self) -> None:
-        assert self._cell_bgcolor("near_matching") == "#6c7ea8"
-
-    def test_size_mismatch_renders_the_failure_fill(self) -> None:
-        assert self._cell_bgcolor("size_mismatch") == "#a05c54"
-
-    def test_unknown_state_still_falls_back_to_the_unlit_fill(self) -> None:
-        assert self._cell_bgcolor("some_future_state") == "#212124"
+    @pytest.mark.parametrize(
+        ("state", "fill"),
+        [
+            ("proven", "#267e47"),
+            ("near_matching", "#6c7ea8"),
+            ("size_mismatch", "#a05c54"),
+            ("some_future_state", "#212124"),
+        ],
+    )
+    def test_each_state_renders_its_fill(self, state: str, fill: str) -> None:
+        assert self._cell_bgcolor(state) == fill
 
 
 class TestRawByteRange:
@@ -3886,17 +3873,12 @@ class TestRawByteRange:
 class TestGridColumnsValidation:
     """grid_columns <= 0 now raises ValueError (not assert)."""
 
-    def test_zero_raises(self):
+    @pytest.mark.parametrize("columns", [0, -1])
+    def test_non_positive_raises(self, columns: int) -> None:
         from recoverage.potato import _build_grid_html
 
         with pytest.raises(ValueError, match="grid_columns must be positive"):
-            _build_grid_html([], {}, 0, set(), "", set(), "", "t", ".text")
-
-    def test_negative_raises(self):
-        from recoverage.potato import _build_grid_html
-
-        with pytest.raises(ValueError, match="grid_columns must be positive"):
-            _build_grid_html([], {}, -1, set(), "", set(), "", "t", ".text")
+            _build_grid_html([], {}, columns, set(), "", set(), "", "t", ".text")
 
 
 class TestGridFitsADesktopWindow:

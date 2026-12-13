@@ -169,16 +169,18 @@ export function formatBytes(buffer: ArrayBuffer, baseOffset = 0): string {
     // rowEnd (a short final row) spell the blank lane either way, so the
     // partial row comes out the same string; the probe
     // test_format_bytes_matches_python_hex_dump_on_every_lane pins the
-    // output byte for byte against the Python dump. The byte is read once
-    // (lane and gutter), and both tables are dense over 0..255, so the
-    // fallbacks never fire in bounds.
+    // output byte for byte against the Python dump.
     let lanes = "";
     let ascii = "";
     for (let j = i; j < i + 16; j += 1) {
       if (j < rowEnd) {
-        const byte = bytes[j] ?? 0;
-        lanes += HEX_PAIR[byte] ?? BLANK_LANE;
-        ascii += ASCII_GUTTER[byte] ?? UNPRINTABLE;
+        // SAFETY: `j < rowEnd <= bytes.length` and both tables are dense
+        // over 0..255, so the reads below cannot miss.
+        const byte = bytes[j] as number;
+        // SAFETY: `byte` is in 0..255 and `HEX_PAIR` is dense over that range.
+        lanes += HEX_PAIR[byte] as string;
+        // SAFETY: `byte` is in 0..255 and `ASCII_GUTTER` is dense over it.
+        ascii += ASCII_GUTTER[byte] as string;
       } else {
         lanes += BLANK_LANE;
       }
@@ -235,13 +237,13 @@ export function inspectBytes(buffer: ArrayBuffer): Array<InspectorItem> {
   // work inside the loop.
   const prefixLength = Math.min(length, 64);
   for (let i = 0; i < prefixLength; i += 1) {
-    const code = bytes[i] ?? 0;
+    // SAFETY: `i < prefixLength <= length`, so `bytes[i]` is in bounds.
+    const code = bytes[i] as number;
     if (code === 0) {
       break;
     }
-    // The gutter table `asciiChar` spelled per byte, built once for the
-    // dump above: same character by construction, one lookup here.
-    text += ASCII_GUTTER[code] ?? UNPRINTABLE;
+    // SAFETY: `code` is in 0..255 and `ASCII_GUTTER` is dense over it.
+    text += ASCII_GUTTER[code] as string;
   }
   items.push({ label: "string (ascii)", value: `"${text}"`, fullWidth: true });
   return items;

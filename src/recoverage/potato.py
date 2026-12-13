@@ -282,11 +282,10 @@ def _state_survives_filter(state: str, active_filters: set[str]) -> bool:
 
 
 def _state_survives_lit_states(state: str, lit_states: set[str] | None) -> bool:
-    """:func:`_state_survives_filter` against an already-resolved union.
+    """Whether *state* survives a filter, against an already-resolved union.
 
-    The grid resolves :func:`_lit_states` once for the page and calls this
-    per cell, so the rule the two renderers share is stated once here rather
-    than unrolled into the cell loop beside the hoisted union.
+    The grid resolves the union once for the page (see :func:`_lit_states`);
+    a ``None`` union (no filter) lights everything, as does ``"none"``.
     """
     if lit_states is None or state == "none":
         return True
