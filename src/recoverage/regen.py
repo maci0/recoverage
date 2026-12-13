@@ -87,7 +87,12 @@ def _project_lock(root: Path) -> Generator[None]:
     root.mkdir(parents=True, exist_ok=True)
     lock_path = root / ".recoverage-regen.lock"
     key = lock_path.resolve()
-    depths: dict[Path, int] = getattr(_PROJECT_LOCK_TLS, "depths", None) or {}
+    # ``is None``, not ``or {}``: an empty depths dict is falsy, and
+    # folding it to a fresh dict would orphan the object every other
+    # holder on this thread checks.
+    depths: dict[Path, int] | None = getattr(_PROJECT_LOCK_TLS, "depths", None)
+    if depths is None:
+        depths = {}
     _PROJECT_LOCK_TLS.depths = depths
     if depths.get(key, 0) > 0:
         depths[key] += 1

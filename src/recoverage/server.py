@@ -1294,6 +1294,18 @@ def _function_metadata_table(
         return None
 
 
+def _attach_note_and_blocker(payload: dict[str, Any], note: str, blocker: str) -> None:
+    """Attach *note*, and *blocker* only when the payload has none.
+
+    The one spelling both ``_attach_row_documentation`` arms take, so the
+    "document's own blocker wins" rule cannot drift between them.
+    """
+    if note:
+        payload["note"] = note
+    if blocker and not strip_ascii_whitespace(str(payload.get("blocker") or "")):
+        payload["blocker"] = blocker
+
+
 def _attach_row_documentation_resolved(
     payload: dict[str, Any],
     *,
@@ -1340,10 +1352,7 @@ def _attach_row_documentation_resolved(
         resolved_source=source,
         resolved_roots=resolved_roots,
     )
-    if note:
-        payload["note"] = note
-    if blocker and not strip_ascii_whitespace(str(payload.get("blocker") or "")):
-        payload["blocker"] = blocker
+    _attach_note_and_blocker(payload, note, blocker)
 
 
 def _attach_row_documentation(
@@ -1368,10 +1377,7 @@ def _attach_row_documentation(
     if source is None:
         return
     note, blocker = _row_note_blocker(project_dir, target, module, va, source)
-    if note:
-        payload["note"] = note
-    if blocker and not strip_ascii_whitespace(str(payload.get("blocker") or "")):
-        payload["blocker"] = blocker
+    _attach_note_and_blocker(payload, note, blocker)
 
 
 def decode_query_value(raw: str) -> str:

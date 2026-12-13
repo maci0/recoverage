@@ -296,7 +296,12 @@ def _backup_file_lock(db_dir: Path, *, read_only_ok: bool = False) -> Generator[
     names the remedy instead (make the directory writable).
     """
     file_key = str(db_dir.resolve())
-    file_depths: dict[str, int] = getattr(_FILE_LOCK_TLS, "depths", None) or {}
+    # ``is None``, not ``or {}``: an empty depths dict is falsy, and
+    # folding it to a fresh dict would orphan the object every other
+    # holder on this thread checks.
+    file_depths: dict[str, int] | None = getattr(_FILE_LOCK_TLS, "depths", None)
+    if file_depths is None:
+        file_depths = {}
     _FILE_LOCK_TLS.depths = file_depths
     if file_depths.get(file_key, 0) > 0:
         file_depths[file_key] += 1
@@ -512,7 +517,9 @@ def _archive_dir_lock(archive_dir: Path) -> Generator[None]:
     those callers already give an empty directory.
     """
     key = str(archive_dir.resolve())
-    depths: dict[str, int] = getattr(_ARCHIVE_LOCK_TLS, "depths", None) or {}
+    depths: dict[str, int] | None = getattr(_ARCHIVE_LOCK_TLS, "depths", None)
+    if depths is None:
+        depths = {}
     _ARCHIVE_LOCK_TLS.depths = depths
     if depths.get(key, 0) > 0:
         # Already held by this thread for this directory: the threading
@@ -2481,7 +2488,9 @@ def verify_backup(path: Path) -> BackupInfo:
     sweeps) runs the unlocked core instead, since the lock is not
     reentrant; ``_ARCHIVE_LOCK_TLS`` is how it knows.
     """
-    depths: dict[str, int] = getattr(_ARCHIVE_LOCK_TLS, "depths", None) or {}
+    depths: dict[str, int] | None = getattr(_ARCHIVE_LOCK_TLS, "depths", None)
+    if depths is None:
+        depths = {}
     if depths.get(str(path.parent.resolve())):
         return _verify_backup_unlocked(path)
     if path.parent.is_dir():

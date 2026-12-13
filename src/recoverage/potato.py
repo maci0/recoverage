@@ -1338,7 +1338,13 @@ def _cell_file_offset(cell: Mapping[str, Any], sec_data: dict[str, Any]) -> int 
     # section spelling its offset/size in any of those forms is a pane
     # with no bytes, not a wrong offset into the binary.  ``bool`` is an
     # ``int`` subclass with the same off-by-one-by-True problem.
-    start = cell.get("start") or 0
+    # ``cell.get("start") or 0`` would fold every falsy spelling (``False``,
+    # ``""``, ``None``, ``0.0``) to ``0`` before the guards below could
+    # refuse it, serving bytes at the section head for a cell that named
+    # no plain-int start.  A missing start is the one spelling that
+    # defaults (the test above pins ``{}`` -> fileOffset), so the default
+    # is keyed on absence, not on falsiness.
+    start = cell.get("start", 0)
     if isinstance(sec_file_offset, bool) or isinstance(start, bool):
         return None
     if not isinstance(sec_file_offset, int) or not isinstance(start, int):
