@@ -2443,7 +2443,9 @@ def test_backup_to_a_path_ending_in_a_separator_writes_into_that_directory(
     assert archive.suffix == ".tar"
 
 
-@pytest.mark.parametrize("raw", ["", "   ", "  backups", "backups  "])
+@pytest.mark.parametrize(
+    "raw", ["", "   ", "  backups", "backups  ", "\ufeff", "\ufeffbackups", "backups\u200b"]
+)
 def test_backup_to_a_blank_or_padded_path_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: str
 ) -> None:

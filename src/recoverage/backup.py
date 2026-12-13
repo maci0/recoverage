@@ -681,12 +681,15 @@ def backup_dir_from_env(coverage_dir: Path) -> Path:
     raw = os.environ.get("RECOVERAGE_BACKUP_DIR")
     if raw is None:
         return default_backup_dir(coverage_dir)
-    if not raw.strip():
+    # ``config.path_setting_error`` is the shared blank/padded verdict, the
+    # invisible edges included: a padded spelling names a directory with
+    # spaces (or a BOM) in it, so the archive would land where no operator
+    # looks.
+    from recoverage.config import path_setting_error
+
+    if path_setting_error(raw) == "empty":
         raise BackupError("RECOVERAGE_BACKUP_DIR: set but empty (unset it, or give it a path)")
-    if raw != raw.strip():
-        # The padded spelling names a directory with spaces in it, so the
-        # archive would land where no operator looks: refuse it like
-        # ``config.snapshot_override`` refuses the same padding.
+    if path_setting_error(raw) == "padded":
         raise BackupError(
             f"RECOVERAGE_BACKUP_DIR: {raw!r} carries leading or trailing whitespace; "
             "unset it, or give it a path"

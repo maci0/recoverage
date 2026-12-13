@@ -540,6 +540,40 @@ def _carries_whitespace_or_control(value: str) -> bool:
     return _WHITESPACE_OR_CONTROL_RE.search(value) is not None
 
 
+def path_setting_error(raw: str) -> str | None:
+    """Why *raw* cannot name a path setting's directory, or None when it can.
+
+    The one blank/padded refusal every path spelling shares (the snapshots
+    override, the backup directory and the backup ``--to`` flag), so the
+    three cannot drift apart the way hand copies did.  Blank is ``""``, an
+    all-whitespace run, or an all-invisible run: ``str.strip()`` removes
+    the Unicode whitespace set but not the invisible set
+    (:data:`_HIDDEN_WHITESPACE_RE` — a BOM-prefixed unit file spells the
+    path ``"\\ufeff/srv/exports"``), so keyed on ``strip()`` alone that
+    spelling named a relative directory no operator meant and read as a
+    healthy empty dashboard, while a token or bind address carrying the
+    same edge was refused outright.  Padded is the mirror arm: a leading
+    or trailing character either trim removes — or an invisible edge,
+    which a trim would leave standing as part of the name.  An invisible
+    character in the INTERIOR stays a legal (if odd) directory name; only
+    the edges are judged, exactly as the whitespace arm has always judged
+    only the edges.
+
+    Returns ``"empty"`` or ``"padded"``; the caller spells its own error,
+    because the three surfaces name the variable, the flag and the remedy
+    differently.
+    """
+    # Two passes over the two sets reach the fixpoint (``" \\ufeff/x"`` is
+    # padded under either set alone and blank only under their union), and
+    # the padded verdict is then simply "the union trim moved it".
+    trimmed = raw.strip().strip("\ufeff\u200b\u200c\u200d\u2060").strip()
+    if not trimmed:
+        return "empty"
+    if trimmed != raw:
+        return "padded"
+    return None
+
+
 def _int_var(name: str, default: int) -> int:
     raw = _raw(name)
     if raw is None:
@@ -971,9 +1005,12 @@ def snapshot_override() -> Path | None:
     raw = _raw("RECOVERAGE_SNAPSHOTS")
     if raw is None:
         return None
-    if not raw.strip():
+    # ``path_setting_error`` is the blank/padded verdict the backup
+    # directory and the backup ``--to`` flag share, invisible edges
+    # included: see its docstring for why ``strip()`` alone missed them.
+    if path_setting_error(raw) == "empty":
         raise ConfigError("RECOVERAGE_SNAPSHOTS: set but empty (unset it, or give it a path)")
-    if raw != raw.strip():
+    if path_setting_error(raw) == "padded":
         raise ConfigError(
             f"RECOVERAGE_SNAPSHOTS: {raw!r} carries leading or trailing whitespace; "
             "no directory is named that way (unset it, or give it a path)"

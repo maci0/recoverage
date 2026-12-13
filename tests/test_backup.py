@@ -2319,7 +2319,7 @@ class TestBackupLocation:
         with pytest.raises(BackupError, match="set but empty"):
             write_backup(db)
 
-    @pytest.mark.parametrize("raw", ["  /tmp/x", "/tmp/x  "])
+    @pytest.mark.parametrize("raw", ["  /tmp/x", "/tmp/x  ", "\ufeff/tmp/x", "/tmp/x\u200b"])
     def test_a_padded_environment_is_refused_not_trimmed(
         self, raw: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

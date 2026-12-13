@@ -1892,6 +1892,15 @@ def _is_browser_origin(value: str) -> bool:
     """
     if any(ch.isspace() for ch in value):
         return False
+    # An invisible character (BOM, zero-width space/joiners, word joiner) is
+    # not whitespace to ``str.isspace()`` and not a C0/C1 control, so the
+    # arms above let ``https://x.example\ufeff`` through as a hostname no
+    # browser ever sends: ``urlsplit`` keeps it in ``parts.hostname``, the
+    # entry installs, and it matches nothing — the allowlist comes up an
+    # entry short exactly as a refused entry would, except silently.
+    # Same invisible set ``config`` refuses on a token or bind address.
+    if any(ch in "\ufeff\u200b\u200c\u200d\u2060" for ch in value):
+        return False
     if any(ch in value for ch in ("@", "\\", "%")) or any(
         ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in value
     ):
@@ -3429,26 +3438,27 @@ def backup(
             2,
             as_json,
         )
-    if to is not None and not to.strip():
-        # A present-but-blank ``--to`` is a configuration error, not an
-        # absent one: ``to=""`` (an empty unit-file/env expansion) would
-        # otherwise fall through to ``RECOVERAGE_BACKUP_DIR`` or the
-        # default beside the coverage directory, writing the archive
-        # somewhere the operator never named, and ``to="   "`` named a
-        # file of spaces in the cwd.  Same refusal the environment
-        # spelling gets from ``backup_dir_from_env``.
+    # ``config.path_setting_error`` is the shared blank/padded verdict, the
+    # invisible edges included.  A present-but-blank ``--to`` is a
+    # configuration error, not an absent one: ``to=""`` (an empty
+    # unit-file/env expansion) would otherwise fall through to
+    # ``RECOVERAGE_BACKUP_DIR`` or the default beside the coverage
+    # directory, writing the archive somewhere the operator never named,
+    # and ``to="   "`` named a file of spaces in the cwd.  Same refusal
+    # the environment spelling gets from ``backup_dir_from_env``; a padded
+    # ``--to`` names a directory with spaces (or a BOM) in it, where no
+    # operator looks.  Trimming either would accept a spelling every
+    # other path setting refuses trimmed (``_paths``' snapshots override,
+    # ``backup_dir_from_env``).  An absent ``--to`` is the only spelling
+    # that falls back.
+    if to is not None and config.path_setting_error(to) == "empty":
         _fail(
             "Error: --to: set but empty (omit it, or give it a path)",
             "--to: set but empty",
             2,
             as_json,
         )
-    if to is not None and to != to.strip():
-        # Padded like the environment spelling: a path naming a directory
-        # with spaces in it, so the archive would land where no operator
-        # looks.  Trimming would accept a spelling every other path
-        # setting refuses trimmed (``_paths``' snapshots override,
-        # ``backup_dir_from_env``).
+    if to is not None and config.path_setting_error(to) == "padded":
         _fail(
             "Error: --to: leading or trailing whitespace (omit it, or give it a path)",
             "--to: leading or trailing whitespace",

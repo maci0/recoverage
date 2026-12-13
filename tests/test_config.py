@@ -1459,6 +1459,12 @@ class TestCorsOriginIsWhatABrowserCouldSend:
             "http://user:pw@box",
             "http://box:notaport",
             "http://local host:5173",
+            # An invisible character is neither whitespace nor a C0/C1
+            # control, so it rode through ``urlsplit``'s hostname and the
+            # entry installed spelling a host no browser sends.
+            "https://box\ufeff",
+            "https://bo\u200bx",
+            "https://box\u2060",
         ],
     )
     def test_refused_with_exit_2(self, monkeypatch: pytest.MonkeyPatch, origin: str) -> None:
@@ -1571,7 +1577,23 @@ class TestEnvValidatedByEveryCommand:
         assert "RECOVERAGE_SNAPSHOTS" in result.output
         assert "Traceback" not in result.output
 
-    @pytest.mark.parametrize("raw", ["  /tmp/x", "/tmp/x  ", "  /tmp/x  "])
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "  /tmp/x",
+            "/tmp/x  ",
+            "  /tmp/x  ",
+            # An invisible edge: ``str.strip()`` does not remove the BOM
+            # or zero-width characters, so keyed on it alone a
+            # BOM-prefixed unit-file path named a relative directory and
+            # read as a healthy empty dashboard, while a token or bind
+            # carrying the same edge was refused outright.
+            "\ufeff/tmp/x",
+            "/tmp/x\ufeff",
+            "\u200b/tmp/x",
+            " \ufeff/tmp/x",
+        ],
+    )
     def test_padded_snapshot_override_is_refused_not_trimmed(
         self, raw: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1593,6 +1615,16 @@ class TestEnvValidatedByEveryCommand:
         assert result.exit_code == 2
         assert "RECOVERAGE_SNAPSHOTS" in result.output
         assert "Traceback" not in result.output
+
+    @pytest.mark.parametrize("raw", ["\ufeff", "\u200b", " \ufeff", "\ufeff "])
+    def test_an_all_invisible_snapshot_override_is_set_but_empty(
+        self, raw: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An all-BOM/all-zero-width spelling is blank, not a directory
+        named by invisible characters: ``str.strip()`` leaves it standing."""
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", raw)
+        with pytest.raises(config.ConfigError, match="set but empty"):
+            config.snapshot_override()
 
 
 class TestEnvExample:
