@@ -1609,7 +1609,34 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                             f"cannot read existing backup {destination} to check a repeat: {exc}"
                         ) from exc
                     if identical:
-                        return replace(_verify_backup_unlocked(destination), left_out=left_out)
+                        # Converge only while the existing slot is still
+                        # fresh: past the overdue bound
+                        # ``check-backup`` ages this slot by its manifest
+                        # ``created`` and refuses it, so returning it
+                        # unchanged would exit 0 nightly over a backup no
+                        # monitor accepts -- the same arm the stamped
+                        # default takes above.  A stale identical slot
+                        # falls through and is republished fresh (its
+                        # members are unchanged, so only ``created``
+                        # moves); no retention point is spent, because an
+                        # explicit slot is one file with no retained set.
+                        existing = _verify_backup_unlocked(destination)
+                        existing_dt = _manifest_created_dt(existing.created)
+                        age = (
+                            _age_hours(_epoch_plus(now), existing_dt)
+                            if existing_dt is not None
+                            else None
+                        )
+                        if age is not None and 0 <= age <= BACKUP_OVERDUE_HOURS:
+                            return replace(existing, left_out=left_out)
+                        previous = destination.read_bytes()
+                        staging = _stage_verified_candidate(destination.parent, blob)
+                        try:
+                            _atomic_write(destination, staging.read_bytes(), overwrite=True)
+                        finally:
+                            staging.unlink(missing_ok=True)
+                        _fsync_dir(destination.parent)
+                        return _verify_published_backup(destination, left_out, previous)
                     # Different bytes: this run owns the slot.  The new
                     # blob is verified at a staging name before the
                     # replace, and the previous bytes are restored if

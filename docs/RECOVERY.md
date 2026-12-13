@@ -100,7 +100,7 @@ Nothing in this repo provisions that copy; the operator arranges it.
 CRON_TZ=UTC
 17 3 * * * RECOVERAGE_SNAPSHOTS=/srv/snapshots RECOVERAGE_BACKUP_DIR=/srv/backups recoverage backup --json >> /var/log/recoverage-backup.log 2>&1
 42 4 * * 0 recoverage verify-backups /srv/backups >> /var/log/recoverage-backup.log 2>&1
-42 5 1 * * recoverage restore-drill "$(ls -t /srv/backups/coverage-*.tar | head -n 1)" --into /srv/drill-check >> /var/log/recoverage-backup.log 2>&1
+42 5 1 * * drill_dir=/srv/drill-check-$(date -u +%Y%m); recoverage restore-drill "$(ls -t /srv/backups/coverage-*.tar | head -n 1)" --into "$drill_dir" && rm -rf "$drill_dir" >> /var/log/recoverage-backup.log 2>&1
 ```
 
 A schedule that instead writes one explicit archive
@@ -111,7 +111,11 @@ back, and refuses a corrupt or overdue one. An explicit destination is a
 rolling slot the schedule owns: each run replaces it -- but only after the
 new archive has been staged, verified, and atomically published, so the
 slot always holds the newest *verified* archive, and a failed replacement
-restores the previous verified bytes under the same name. Retention
+restores the previous verified bytes under the same name. A repeat run
+over unchanged documents converges on the slot while it is still fresh;
+past the overdue bound it republishes fresh (only the manifest
+`created` moves), so a nightly run over unchanged coverage cannot exit
+0 over a slot `check-backup` already refuses as overdue. Retention
 pruning does not apply to a rolling slot, so it is a single recovery
 point: copy each generation off-host before the next run replaces it, or
 use the stamped schedule above when the retained set is the
@@ -174,7 +178,12 @@ loader the dashboard serves. It never reads or writes
 `RECOVERAGE_SNAPSHOTS`, so it cannot point at the live directory by
 mistake, and it refuses a drill directory that already holds files, so
 a drill dirtied by a previous run reads as a hygiene error instead of
-silently re-proving a stale set.
+silently re-proving a stale set. A rerun of the *same* archive into the
+same directory converges (the set already holds byte for byte), but
+next month's drill restores a *different* archive, so reusing one
+directory fails as dirty: the scheduled line above drills into a fresh
+dated directory and removes it on success. On failure the drill copy
+stays on disk for inspection; remove it by hand before the next run.
 
 ```bash
 drill=$(mktemp -d)/snapshots

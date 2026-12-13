@@ -459,6 +459,29 @@ class TestWriteBackup:
         assert again.path == first.path
         assert again.members == first.members
 
+    def test_a_stale_identical_explicit_slot_is_republished_fresh(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """An unchanged explicit slot past the overdue bound must refresh.
+
+        ``backup --to nightly.tar`` over unchanged documents converges on
+        the existing slot -- but ``check-backup`` ages that slot by its
+        manifest ``created``, so converging past ``BACKUP_OVERDUE_HOURS``
+        exits 0 nightly over a backup the monitor refuses.  Past the
+        bound the slot is republished (only ``created`` moves; the
+        members are identical), mirroring the stamped arm's
+        ``test_a_retry_past_the_freshness_bound_publishes_fresh``.
+        """
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.123456)
+        path = tmp_path / "snap.tar"
+        first = write_backup(db, path)
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.123456 + 49 * 3600)
+        second = write_backup(db, path)
+        assert second.path == first.path
+        assert second.members == first.members
+        assert second.created != first.created
+        check_backup_freshness(tmp_path)
+
     def test_a_later_retry_of_newest_bytes_converges_and_stays_fresh(
         self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
