@@ -126,6 +126,19 @@ _UNDECLARED_METADATA = {
 # name the way the loop's did, not because 1.5x re-measures today).
 _NAME_END_RE = re.compile(r"[<>=!~,;([ \t]")
 
+# Canonical (PEP 503) spelling of a distribution name: lowercased, with runs
+# of `-`, `_` and `.` collapsed to one `-`. Requirement lines spell one
+# distribution several ways (`MarkupSafe` from Jinja2, `markupsafe` from
+# rebrew), and `importlib.metadata` resolves any of them, so the walk keys
+# every set below on this form or one distribution is walked, inventoried
+# and SBOM-listed twice under two spellings.
+_CANONICAL_NAME_RE = re.compile(r"[-_.]+")
+
+
+def canonical_name(name: str) -> str:
+    """PEP 503 canonical form of *name*, the walk's identity for a distribution."""
+    return _CANONICAL_NAME_RE.sub("-", name).lower()
+
 
 class Entry(NamedTuple):
     """One distribution in the resolved tree, and the license it ships under."""
@@ -216,9 +229,14 @@ def _walk(roots: list[str]) -> list[Distribution]:
     # ``pending`` free of the duplicate pops a shared transitive otherwise
     # pays (13 of 58 pops on this tree), and the root set makes the
     # missing-root test one probe instead of a scan per missing name.
-    root_set = set(roots)
+    # Names are canonical (PEP 503) throughout: requirement lines spell one
+    # distribution several ways (`MarkupSafe`, `markupsafe`,
+    # `typing-extensions`, `typing_extensions`), and `distribution()` folds
+    # case, so keyed on the raw spelling the walk visited MarkupSafe and
+    # typing_extensions twice and inventoried them twice.
+    root_set = {canonical_name(name) for name in roots}
     seen = root_set.copy()
-    pending = list(roots)
+    pending = list(root_set)
     missing_roots: list[str] = []
     # Names reached only through an unmarked requirement (or as a root):
     # their absence is a refusal. A name first reached behind a marker and
@@ -246,7 +264,7 @@ def _walk(roots: list[str]) -> list[Distribution]:
             tail = _marker_after_requirement(requirement)
             if _EXTRA_MARKER in tail and _MARKER_TOKEN_SPLIT.search(tail) is not None:
                 continue
-            dependency = requirement_name(requirement)
+            dependency = canonical_name(requirement_name(requirement))
             if not dependency:
                 continue
             if not tail.strip():
@@ -305,7 +323,7 @@ def _declared_license(
     """
     if name is None:
         name = (metadata if metadata is not None else dist.metadata)["Name"] or ""
-    entry = _UNDECLARED_METADATA.get(name.lower())
+    entry = _UNDECLARED_METADATA.get(canonical_name(name))
     if entry is None:
         return ""
     license_id, path = entry

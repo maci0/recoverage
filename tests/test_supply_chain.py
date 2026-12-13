@@ -5015,6 +5015,29 @@ class TestPythonDependencyLicenses:
             "parentheses are in the vocabulary; numpy's expression form is not"
         )
 
+    def test_one_distribution_is_inventoried_once_under_every_spelling(self) -> None:
+        """Requirement spellings differ; a distribution does not duplicate.
+
+        Jinja2 requires `MarkupSafe` while rebrew requires `markupsafe`, and
+        pydantic requires `typing-extensions` while another parent spells
+        `typing_extensions`. Keyed on the raw spelling, `_walk` resolved and
+        inventoried both twice (42 rows, 40 distributions), so the SBOM the
+        tool prints overstated the tree by exactly the packages two parents
+        reached. The fold is PEP 503 canonicalization at the walk's keys.
+        """
+        module = _license_inventory_module()
+        entries = module.inventory()
+        names = [entry.name for entry in entries]
+        canonical = [module.canonical_name(name) for name in names]
+        assert len(canonical) == len(set(canonical)), (
+            "a distribution is inventoried twice under two spellings: "
+            + ", ".join(sorted(name for name in canonical if canonical.count(name) > 1))
+        )
+        assert module.canonical_name("MarkupSafe") == module.canonical_name("markupsafe")
+        assert module.canonical_name("typing_extensions") == module.canonical_name(
+            "typing-extensions"
+        )
+
     def test_every_recorded_license_names_a_file_that_is_still_there(self) -> None:
         """`_UNDECLARED_METADATA` is a claim about a file, so the file is checked.
 
