@@ -541,7 +541,7 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         server that is merely busy produce the same count and no way to tell
         them apart.
         """
-        # The same `error` / `code` / `detail` trio every `_json_err` body
+        # The same `error` / `code` / `detail` trio every `json_err` body
         # carries, plus the `retry_after` the header below already sends: this
         # response is written by hand because no WSGI request exists yet, not
         # because the documented envelope does not apply to it.  The wire
@@ -699,7 +699,7 @@ _MAX_REQUEST_LINE = 65536
 #: The machine-readable ``code`` of a transport-level refusal, one per status
 #: the stdlib parser can answer with.  :meth:`_QuietTimeoutRequestHandler.
 #: send_error` writes the documented ``{"error", "code", "detail"}`` envelope
-#: ``server._json_err`` returns for every app-level refusal, so a client
+#: ``server.json_err`` returns for every app-level refusal, so a client
 #: parsing that contract gets it on a 414/431/411/413/400/501/505 the parser
 #: refused before a route existed exactly as on one a handler refused; every
 #: code a handler already answers with keeps its spelling in
@@ -724,7 +724,7 @@ def _transport_error_body(code: int, reason: str) -> bytes:
     :meth:`_QuietTimeoutRequestHandler.send_error` shapes it from the
     request the parser refused and *reason* (the parser's own message, or
     the stdlib's default for the status); the keys are the documented trio
-    ``server._json_err`` returns and nothing names the peer, the request
+    ``server.json_err`` returns and nothing names the peer, the request
     line or the exception, so no transport input reaches the body.  A status
     outside :data:`_TRANSPORT_ERROR_CODES` (a caller passing an odd code)
     answers ``internal``, the same fallback the app envelope uses for a
@@ -775,7 +775,7 @@ class _QuietTimeoutRequestHandler(WSGIRequestHandler):
 
         The stdlib default writes an HTML page, which is the one refusal
         shape in the package a client parsing the documented
-        ``{"error", "code", "detail"}`` contract (``server._json_err``)
+        ``{"error", "code", "detail"}`` contract (``server.json_err``)
         cannot read: a 414 for an over-long request line, a 431 for
         oversized headers, a 400/501/505 for a line ``parse_request``
         refuses -- every one of them before a route exists, so none of

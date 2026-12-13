@@ -44,7 +44,7 @@ import recoverage.potato as _potato  # mounts /potato on server.app
 import recoverage.ui  # mounts /files, /src, /original and static routes
 from recoverage.config import RecoError
 from recoverage.metrics import log_safe as _log_safe
-from recoverage.server import _html_error, _json_err, app, request
+from recoverage.server import app, html_error, json_err, request
 
 __all__ = ["RecoError", "app"]
 
@@ -170,7 +170,7 @@ def _method_not_allowed(allow: list[str] | None = None) -> Any:
     """The shared 405 body: the verb, the path, and the verbs that do work."""
     if allow is None:
         allow = _allowed_methods(request.path)
-    return _json_err(
+    return json_err(
         405,
         {
             "error": "Method not allowed",
@@ -183,7 +183,7 @@ def _method_not_allowed(allow: list[str] | None = None) -> Any:
 
 def _not_found() -> Any:
     """The JSON 404 body both misses answer."""
-    return _json_err(
+    return json_err(
         404,
         {
             "error": "Not found",
@@ -217,7 +217,7 @@ def _api_error(status: int, error: Any) -> Any:
     if not request.path.startswith("/api/"):
         # A browser path, so the answer is the accessible HTML page, not
         # Bottle's default: that page names no language, carries no <main>
-        # landmark and prints the path unescaped (server._html_error).
+        # landmark and prints the path unescaped (server.html_error).
         if status == 405:
             allow = _allowed_methods(request.path)
             detail = (
@@ -226,7 +226,7 @@ def _api_error(status: int, error: Any) -> Any:
             )
         else:
             detail = f"no such endpoint: {_log_safe(request.path)}"
-        return _html_error(status, detail)
+        return html_error(status, detail)
     return _method_not_allowed() if status == 405 else _not_found()
 
 

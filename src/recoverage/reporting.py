@@ -4,7 +4,7 @@
 ``recoverage.coverage_*`` ops the backend dispatches are one report: the same
 rows in the same order, the same escaping, the same verdict rule.  This module
 holds that shape once.  It reads no file, no environment and no stream; it
-takes the per-target statistics :func:`recoverage.server._section_stats`
+takes the per-target statistics :func:`recoverage.server.section_stats`
 returns and gives back rows, text or a verdict.
 
 The table itself stays in ``cli`` because it is Rich markup, but it fills its
@@ -533,7 +533,7 @@ def section_row(sec: Mapping[str, Any]) -> list[Any]:
 
     ``.get(..., 0)`` for every key, not a mix: a NULL section size is
     schema-legal (.bss carries one) and reaches the report as 0 from
-    ``_section_stats``, so a missing key and a zero-sized section read the
+    ``section_stats``, so a missing key and a zero-sized section read the
     same in every format.
 
     The fast arm reads the seven keys directly and the ``.get`` form above
@@ -1015,7 +1015,7 @@ def section_verdict(
     """Classify one section against the gate.
 
     The gate decides on the exact integer ratio of *covered*/*total* (comparing
-    the 2dp display value _section_stats stores lets 99.9997% pass a
+    the 2dp display value section_stats stores lets 99.9997% pass a
     --min-coverage 100 gate, and a float ratio loses the exact
     boundary).  The quoted value is the same
     floored-to-2dp percentage /stats serves (coverage_pct), so a
@@ -1132,7 +1132,7 @@ def gate(
 ) -> GateOutcome:
     """Compare each target's sections with *min_coverage*.
 
-    *stats* pairs each target name with the ``_section_stats`` result for it,
+    *stats* pairs each target name with the ``section_stats`` result for it,
     in the order the caller wants the verdicts printed.  A target without
     *section* is listed in ``skipped_targets`` and the run FAILs: it was
     asked to gate that section and never reached the work, so a sibling

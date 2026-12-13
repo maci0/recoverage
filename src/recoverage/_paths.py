@@ -176,7 +176,7 @@ def _path_identity(path: str) -> int:
     Eight bytes, read signed: a collision needs two paths sharing a 64-bit
     prefix, and the stamp this feeds always rides beside ``st_dev``, the
     mtimes and the size, so a prefix collision alone decides nothing -- the
-    same accepted bound ``server._snapshot_db_mtime`` states for its digest.
+    same accepted bound ``server.snapshot_db_mtime`` states for its digest.
     """
     digest = hashlib.sha256(_PATH_IDENTITY_SALT + os.fsencode(path)).digest()
     return _IDENTITY_INT64.unpack(digest[: _IDENTITY_INT64.size])[0]

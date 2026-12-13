@@ -713,7 +713,7 @@ def _repo_file_forbidden(reason: str, filepath: str) -> HTTPResponse:
         _metrics.log_safe(request.environ.get("REMOTE_ADDR", "") or "unknown"),
         extra=_server.request_log_fields(403),
     )
-    return _server._json_err(
+    return _server.json_err(
         403,
         {
             "error": "Forbidden",
@@ -738,7 +738,7 @@ def _target_file_snapshot(target: str) -> CoverageSnapshot:
         # is shorter than building the set it searches.
         wanted = _server.target_key(target)
         if not any(_server.target_key(row["id"]) == wanted for row in known):
-            raise _server._json_err(
+            raise _server.json_err(
                 404, {"error": "Not found", "detail": f"unknown target {target!r}"}
             )
         return _server.coverage_for(target)
@@ -752,7 +752,7 @@ def serve_target_source(target: str, filepath: str) -> bytes | HTTPResponse:
     target = _server.path_param(target)
     snapshot = _target_file_snapshot(target)
     filepath = _server.path_param(filepath)
-    candidate = _server._contained_source_path(
+    candidate = _server.contained_source_path(
         _project_dir(), snapshot.paths, snapshot.target, [filepath]
     )
     if candidate is None:
@@ -767,7 +767,7 @@ def serve_target_binary(target: str) -> bytes | HTTPResponse:
     _target_file_snapshot(target)
     candidate = _server._find_dll_path(target)
     if candidate is None:
-        return _server._json_err(
+        return _server.json_err(
             404,
             {
                 "error": "Not found",
@@ -799,7 +799,7 @@ def serve_repo_file(filepath: str) -> bytes | HTTPResponse:
     # with a traceback for a path no filesystem holds.  404 is the honest
     # answer: there is no such file.
     if "\x00" in filepath:
-        return _server._json_err(
+        return _server.json_err(
             404,
             {
                 "error": "Not found",

@@ -982,9 +982,9 @@ def _verified_section_bytes(
 
 def _snapshot_stats(snap: Any, trusted: Any = None) -> dict[str, Any]:
     from recoverage.reporting import coverage_pct
-    from recoverage.server import _section_stats
+    from recoverage.server import section_stats
 
-    stats = _section_stats(snap)
+    stats = section_stats(snap)
     if trusted is not None:
         stats["coverage_metric"] = "identified"
         # One merged-range build for every section, not one per section.
@@ -1173,7 +1173,7 @@ def coverage_map(
     config: WorkerConfig, request: MapRequest, trusted: Any = None
 ) -> Mapping[str, Any]:
     """Return the dashboard's section cells and their canonical statistics."""
-    from recoverage.server import _bucket_row, _cell_json, _section_row
+    from recoverage.server import bucket_row, cell_json, section_row
 
     root = project_root(config, request.project_dir)
     target = _target_name(request.rebrew_target) or _resolve_target(root, request.sha256)
@@ -1186,13 +1186,13 @@ def coverage_map(
         "target": target,
         "sections": {
             name: {
-                **_section_row(target, name, sec),
-                "cells": [_cell_json(cell) for cell in sec.cells],
+                **section_row(target, name, sec),
+                "cells": [cell_json(cell) for cell in sec.cells],
             }
             for name, sec in snap.sections.items()
         },
         "section_cell_stats": {
-            name: _bucket_row(sec) for name, sec in snap.sections.items() if sec.cells
+            name: bucket_row(sec) for name, sec in snap.sections.items() if sec.cells
         },
         "stats": _snapshot_stats(snap, trusted),
     }
@@ -1544,11 +1544,11 @@ def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
     from rebrew import ops as rebrew_ops
     from rebrew import telemetry
 
-    from recoverage.logfmt import LOG_DATEFMT as _LOG_DATEFMT
-    from recoverage.logfmt import LOG_FORMAT as _LOG_FORMAT
-    from recoverage.logfmt import ClockStampedFilter as _ClockStampedFilter
-    from recoverage.logfmt import StructuredFormatter as _StructuredFormatter
-    from recoverage.logfmt import _StderrHandler as _OpsStderrHandler
+    from recoverage.logging_setup import LOG_DATEFMT as _LOG_DATEFMT
+    from recoverage.logging_setup import LOG_FORMAT as _LOG_FORMAT
+    from recoverage.logging_setup import ClockStampedFilter as _ClockStampedFilter
+    from recoverage.logging_setup import StructuredFormatter as _StructuredFormatter
+    from recoverage.logging_setup import _StderrHandler as _OpsStderrHandler
 
     _rebrew_request_id = rebrew_ops.request_id
 

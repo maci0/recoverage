@@ -35,23 +35,22 @@ from recoverage.server import (
     HAS_PYGMENTS,
     HTTPResponse,
     _best_encoding,
-    _etag_or_304,
     _format_hex_dump,
     _get_targets_config,
     _header,
-    _json_err,
     _json_ok,
     _json_ok_precompressed,
     _peer_is_loopback,
-    _snapshot_db_mtime,
     _target_filename,
     app,
     canonical_fn_status,
     clear_target_cache,
     compress_payload,
     config_fingerprint,
+    etag_or_304,
     fold_match_folded,
     header_present,
+    json_err,
     load_dll,
     origin_is_this_dashboard,
     path_param,
@@ -60,6 +59,7 @@ from recoverage.server import (
     request,
     resolve_targets,
     response,
+    snapshot_db_mtime,
 )
 lazy from recoverage import __version__, clock
 lazy from recoverage import config as _config
@@ -390,7 +390,7 @@ def _record_active_key(key: str) -> None:
     now = clock.monotonic()
     with _REGEN_COMPLETED_KEYS_LOCK:
         _REGEN_ACTIVE_KEYS.pop(key, None)
-        _server._evict_oldest(_REGEN_ACTIVE_KEYS, _REGEN_LEDGER_MAX_ENTRIES)
+        _metrics.evict_oldest(_REGEN_ACTIVE_KEYS, _REGEN_LEDGER_MAX_ENTRIES)
         _REGEN_ACTIVE_KEYS[key] = now
 
 
@@ -446,7 +446,7 @@ def _record_completed_key(key: str) -> None:
         # Re-insert (rather than refresh in place) so the eviction order stays
         # completion order.
         _REGEN_COMPLETED_KEYS.pop(key, None)
-        _server._evict_oldest(_REGEN_COMPLETED_KEYS, _REGEN_LEDGER_MAX_ENTRIES)
+        _metrics.evict_oldest(_REGEN_COMPLETED_KEYS, _REGEN_LEDGER_MAX_ENTRIES)
         _REGEN_COMPLETED_KEYS[key] = now
 
 
@@ -592,7 +592,7 @@ def _data_cache_checkout(
         # ever served.
         if entry is not None:
             _metrics.CACHES.hit(_metrics.DATA_PAYLOAD_CACHE)
-            _server._touch(_DATA_CACHE, key)
+            _metrics.touch(_DATA_CACHE, key)
             return entry, None
         _metrics.CACHES.miss(_metrics.DATA_PAYLOAD_CACHE)
         claim = _DATA_CACHE_BUILDING.get(key)
@@ -707,7 +707,7 @@ def _cache_data_insert(
     if key[0] is not None and _snapshot_db_mtime() != key[0]:
         return
     with _DATA_CACHE_LOCK:
-        _server._evict_oldest(_DATA_CACHE, _DATA_CACHE_MAX)
+        _metrics.evict_oldest(_DATA_CACHE, _DATA_CACHE_MAX)
         # Build the entry off to the side and publish it whole: a concurrent
         # checkout must never see an entry whose "raw" is set but whose
         # variant is still unwritten, or vice versa.  The existing entry
@@ -724,7 +724,7 @@ def _cache_data_insert(
 # handle_api_stats re-walks every cell of the target on every miss; a polling
 # consumer must not re-pay that walk while the documents are unchanged.  Same
 # self-invalidation contract as the /data payload memo: a rebuild changes the
-# snapshot, so stale entries miss.  Lives HERE, not in server._section_stats,
+# snapshot, so stale entries miss.  Lives HERE, not in server.section_stats,
 # because only this module knows which documents the answer was built from.
 _STATS_CACHE: dict[tuple[tuple[int, int] | None, str], dict[str, Any]] = {}
 _STATS_CACHE_LOCK = threading.Lock()
@@ -785,7 +785,7 @@ def _store_function_body(
     if key[0] is not None and _snapshot_db_mtime() != key[0]:
         return body
     with _FUNCTION_CACHE_LOCK:
-        _server._evict_oldest(_FUNCTION_CACHE, _FUNCTION_CACHE_MAX)
+        _metrics.evict_oldest(_FUNCTION_CACHE, _FUNCTION_CACHE_MAX)
         return _FUNCTION_CACHE.setdefault(key, body)
 
 
@@ -822,7 +822,7 @@ def _function_total(
         with _LIST_TOTAL_CACHE_LOCK:
             cached = _LIST_TOTAL_CACHE.get(key)
             if cached is not None:
-                _server._touch(_LIST_TOTAL_CACHE, key)
+                _metrics.touch(_LIST_TOTAL_CACHE, key)
         if cached is not None:
             return cached
     total = len(rows)
@@ -832,7 +832,7 @@ def _function_total(
     # names and nothing files them.
     if key is not None and _snapshot_db_mtime() == snap_fingerprint:
         with _LIST_TOTAL_CACHE_LOCK:
-            _server._evict_oldest(_LIST_TOTAL_CACHE, _LIST_TOTAL_CACHE_MAX)
+            _metrics.evict_oldest(_LIST_TOTAL_CACHE, _LIST_TOTAL_CACHE_MAX)
             _LIST_TOTAL_CACHE[key] = total
     return total
 
@@ -1023,7 +1023,7 @@ def _function_page(
 
 def _target_not_found(target: str) -> HTTPResponse:
     """JSON 404 for a target-scoped endpoint referencing an unknown target."""
-    return _json_err(
+    return json_err(
         404,
         {
             "error": "Target not found",
@@ -1039,7 +1039,7 @@ def _dll_not_found(target: str) -> HTTPResponse:
         if target not in _get_targets_config()
         else ""
     )
-    return _json_err(
+    return json_err(
         404,
         {
             "error": "DLL not found",
@@ -1056,7 +1056,7 @@ def _section_not_found(target: str, section: str) -> HTTPResponse:
     and every other 404 in the family keeps it in ``detail`` so a client
     matching on the headline sees one spelling rather than one per section.
     """
-    return _json_err(
+    return json_err(
         404,
         {
             "error": "Section not found",
@@ -1163,7 +1163,7 @@ def _file_backed_section(snap: CoverageSnapshot, section: str) -> dict[str, Any]
         "fileOffset": found.file_offset,
     }
     if any(not isinstance(value, int) for value in sec.values()):
-        raise _json_err(
+        raise json_err(
             422,
             {
                 "error": "section has no file backing",
@@ -1221,7 +1221,7 @@ _SSE_WATCHER_WAKE = threading.Condition(_SSE_CLIENTS_LOCK)
 _DB_WATCHER_THREAD: threading.Thread | None = None
 _DB_WATCHER_STOP = threading.Event()
 _DB_WATCHER_LOCK = threading.Lock()
-# Grace period _stop_db_watcher gives a wedged watcher before giving up on
+# Grace period stop_db_watcher gives a wedged watcher before giving up on
 # the join (must comfortably exceed _SSE_POLL_INTERVAL_SECONDS).
 _DB_WATCHER_JOIN_TIMEOUT = 5.0
 
@@ -1245,7 +1245,7 @@ def _broadcast_db_updated(snapshot: tuple[int, int] | None) -> None:
     }
     if snapshot is not None:
         # Opaque change token over the coverage documents (see
-        # _snapshot_db_mtime), NOT an mtime; named so clients cannot misread
+        # snapshot_db_mtime), NOT an mtime; named so clients cannot misread
         # it as wall-clock data.
         db["fingerprint"] = snapshot[0]
         db["size_bytes"] = snapshot[1]
@@ -1433,7 +1433,7 @@ def _db_watcher_loop(stop: threading.Event) -> None:
     _log.debug("DB watcher stopped on request")
 
 
-def _ensure_db_watcher() -> None:
+def ensure_db_watcher() -> None:
     """Start the watcher thread on first use (idempotent, thread-safe)."""
     global _DB_WATCHER_THREAD
     with _DB_WATCHER_LOCK:
@@ -1450,7 +1450,7 @@ def _ensure_db_watcher() -> None:
         # exhaustion must not leave a never-started thread referenced, or
         # every later ensure returns early (is_alive() is False for it, so
         # it would replace it — but a retained dead reference also makes
-        # _stop_db_watcher join a thread that never ran, masking the real
+        # stop_db_watcher join a thread that never ran, masking the real
         # failure).  The caller in handle_api_events already rolls back
         # its SSE registration on BaseException; this keeps the watcher
         # half of that pair from leaking too.
@@ -1461,7 +1461,7 @@ def _ensure_db_watcher() -> None:
 def _db_watcher() -> threading.Thread | None:
     """The watcher thread, or None when none is registered.
 
-    Read under the lock :func:`_ensure_db_watcher` and :func:`_stop_db_watcher`
+    Read under the lock :func:`ensure_db_watcher` and :func:`stop_db_watcher`
     both take, so a caller reporting the thread's state reads the reference its
     writers published rather than a bare module global.  The pair
     ``/api/health`` reports (stream count, watcher liveness) is meant to be one
@@ -1472,11 +1472,11 @@ def _db_watcher() -> threading.Thread | None:
         return _DB_WATCHER_THREAD
 
 
-def _stop_db_watcher() -> None:
+def stop_db_watcher() -> None:
     """Stop the watcher thread and wait for it (``serve``'s exit, and tests).
 
     The stop event is set under _DB_WATCHER_LOCK so stop and
-    :func:`_ensure_db_watcher` are mutually exclusive: set-then-lock let a
+    :func:`ensure_db_watcher` are mutually exclusive: set-then-lock let a
     concurrent ensure observe the still-alive thread and return, after which
     the join here retired it: a stopped watcher with SSE clients registered
     and nothing left to restart it.
@@ -1493,7 +1493,7 @@ def _stop_db_watcher() -> None:
     client set parks on ``_SSE_WATCHER_WAKE`` with no timeout, so the notify
     under the client lock is what lets that wait return and see the event.
     Nothing takes ``_DB_WATCHER_LOCK`` while holding the client lock: the
-    stream handler releases the client lock before ``_ensure_db_watcher``.
+    stream handler releases the client lock before ``ensure_db_watcher``.
     """
     global _DB_WATCHER_THREAD
     with _DB_WATCHER_LOCK:
@@ -1502,7 +1502,7 @@ def _stop_db_watcher() -> None:
             _SSE_WATCHER_WAKE.notify_all()
         thread = _DB_WATCHER_THREAD
     # Join and log OUTSIDE _DB_WATCHER_LOCK: holding it across a 5 s join
-    # parked every _ensure_db_watcher (i.e. every new SSE client) behind a
+    # parked every ensure_db_watcher (i.e. every new SSE client) behind a
     # wedged poller, and the warning inside it took a logging lock in the
     # order every health/targets path inverts.  The reference is cleared only
     # when it still names the thread just joined, re-checked under the lock,
@@ -1764,7 +1764,7 @@ def handle_api_events() -> Any:
                 max_clients=_SSE_MAX_CLIENTS,
             ),
         )
-        return _json_err(
+        return json_err(
             503,
             {
                 "error": "too many event-stream clients",
@@ -1795,7 +1795,7 @@ def handle_api_events() -> Any:
     # registered: every leaked slot permanently shrinks the _SSE_MAX_CLIENTS
     # cap toward a standing 503 for /api/events.
     try:
-        _ensure_db_watcher()
+        ensure_db_watcher()
     except BaseException:
         with _SSE_CLIENTS_LOCK:
             removed = _SSE_CLIENTS.pop(client_queue, None)
@@ -1919,7 +1919,7 @@ def handle_api_health() -> bytes:
     # ``unreadable_documents`` each re-read the same state through
     # ``snapshot_set``, so a polled probe paid two extra walks (in live mode
     # a project load each) for values this one call already holds.
-    snapshots, unreadable_rows, _versions = _server.snapshot_set(db)
+    snapshots, _unreadable_data, _versions = _server.snapshot_set(db)
     target_count = len(snapshots)
     # The documents the reader skipped, by name: a broken document beside
     # readable ones drops its target from every list while every route still
@@ -1927,7 +1927,7 @@ def handle_api_health() -> bytes:
     # Every failed live target's row names the project file; the target tells them apart.
     broken = [
         entry["target"] if entry["file"] == _server.CONFIG_NAME else entry["file"]
-        for entry in _server._unreadable_rows(unreadable_rows)
+        for entry in _server.unreadable_rows(_unreadable_data)
     ]
     db_info["unreadable"] = broken
     if documents:
@@ -2310,7 +2310,7 @@ def handle_api_targets() -> bytes | HTTPResponse:
     # on that arm the unreadable rows come from a second guarded read,
     # exactly as `unreadable_documents` answered them before.
     try:
-        snapshots, unreadable_rows, _versions = _server._documents_guard(
+        snapshots, _unreadable_data, _versions = _server._documents_guard(
             lambda: _server.snapshot_set(_server.coverage_source())
         )
         targets_list = _server._merge_targets(snapshots)
@@ -2327,7 +2327,7 @@ def handle_api_targets() -> bytes | HTTPResponse:
         unreadable = _server.unreadable_documents()
     else:
         _clear_targets_fallback()
-        unreadable = _server._unreadable_rows(unreadable_rows)
+        unreadable = _server.unreadable_rows(_unreadable_data)
     # Beside the list, never folded into it: a document that does not parse is
     # not a target with no data, and the reader has to be told which file
     # failed and why rather than handed the empty-project state.
@@ -2337,7 +2337,7 @@ def handle_api_targets() -> bytes | HTTPResponse:
         "portable": portable_override is not None,
     }
 
-    etag = _etag_or_304(
+    etag = etag_or_304(
         snap,
         "targets",
         config_fingerprint(_project_dir()),
@@ -2368,14 +2368,14 @@ def handle_api_stats(target: str) -> bytes | HTTPResponse:
     # revalidates gets a 304 instead of re-walking every cell.  "stats" is a
     # part of its own so the tag can never collide with /data's
     # (snap, target, section) over the same directory.
-    etag = _etag_or_304(snap, target, "stats")
+    etag = etag_or_304(snap, target, "stats")
     key = (snap, target)
     stats: dict[str, Any] | None = None
     if snap is not None:
         with _STATS_CACHE_LOCK:
             stats = _STATS_CACHE.get(key)
             if stats is not None:
-                _server._touch(_STATS_CACHE, key)
+                _metrics.touch(_STATS_CACHE, key)
     # Counted here, at the one place the memo is read, so the numbers in
     # /api/health's `caches` are the ones this endpoint actually served from.
     if stats is not None:
@@ -2384,14 +2384,14 @@ def handle_api_stats(target: str) -> bytes | HTTPResponse:
         _metrics.CACHES.miss(_metrics.STATS_CACHE)
     if stats is None:
         with _target_snapshot(target, snap) as coverage:
-            stats = _server._section_stats(coverage, painted=True)
+            stats = _server.section_stats(coverage, painted=True)
         # Same watermark re-check as _cache_data_insert: a rebuild committed
         # between the snapshot and the aggregation would file pre-rebuild
         # numbers under the post-rebuild fingerprint, and the broadcast's
         # clear has already run by then.
         if snap is not None and _snapshot_db_mtime() == snap:
             with _STATS_CACHE_LOCK:
-                _server._evict_oldest(_STATS_CACHE, _STATS_CACHE_MAX)
+                _metrics.evict_oldest(_STATS_CACHE, _STATS_CACHE_MAX)
                 _STATS_CACHE[key] = stats
 
     # ONE response shape for memo hits and fresh builds.
@@ -2427,7 +2427,7 @@ def _build_search_index_uncached(snap: CoverageSnapshot) -> dict[str, Any]:
     (``SearchResults``), and folds ``key + symbol`` into one haystack
     (``foldedIndex``), so a repeat adds bytes and no substring test can match
     on it: a term naming the symbol already matches the key beside it.  The
-    omission is what ``_cell_json`` already does for the optional cell keys.
+    omission is what ``cell_json`` already does for the optional cell keys.
     The index is the one part of ``/data`` that grows with the FUNCTION COUNT
     rather than with the section, and it is served on the first load whether or
     not the reader ever opens the search box: on a 40,000-function target the
@@ -2488,7 +2488,7 @@ def _build_data_raw(
     # ?section= payload.  Cells are the multi-MB part: omit siblings when
     # the client asked for one section (null, not []).
     data["sections"] = {
-        name: _server._section_row(snap.target, name, sec) for name, sec in snap.sections.items()
+        name: _server.section_row(snap.target, name, sec) for name, sec in snap.sections.items()
     }
 
     # Byte equality missed the NFC/NFD twin (the query in one form, the
@@ -2541,7 +2541,7 @@ def _build_data_raw(
     # payload is keyed by every section that has cells to count; the filtered
     # one carries the single section it was asked for.
     data["section_cell_stats"] = {
-        name: _server._painted_bucket_row(sec, library)
+        name: _server.painted_bucket_row(sec, library)
         for name, sec in snap.sections.items()
         if sec.cells and (not section_filter or keys[name] == wanted)
     }
@@ -2626,7 +2626,7 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
     # Present-vs-absent is read apart (`query_param_present`), as on the
     # Origin gate, because query_param folds both to "".
     if index_flag not in ("0", "1") and (index_flag or query_param_present("index")):
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "invalid index",
@@ -2645,7 +2645,7 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
     cells_flag = _server.strip_ascii_whitespace(query_param("cells"))
     # Same present-but-blank refusal as `?index=` above.
     if cells_flag not in ("0", "1") and (cells_flag or query_param_present("cells")):
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "invalid cells",
@@ -2661,7 +2661,7 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
     # different bytes, a rebuild that rewrote the same bytes keeps the ETag,
     # and a rebuild that changed any other target's document invalidates too.
     # The snapshot is computed once here: it is both the memo key and the
-    # ETag input (see _etag_or_304).  etag is None only when the DB is unreadable — no ETag
+    # ETag input (see etag_or_304).  etag is None only when the DB is unreadable — no ETag
     # is sent, and the queries below answer the standard 503 shortly after.
     snap = _snapshot_db_mtime()
     fingerprint: _DataKey = (
@@ -2671,7 +2671,7 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
         include_search_index,
         include_cells,
     )
-    etag = _etag_or_304(snap, target, section_filter, include_search_index, include_cells)
+    etag = etag_or_304(snap, target, section_filter, include_search_index, include_cells)
     headers = _revalidate_headers(etag)
 
     # Serve a memoized payload for an unchanged DB instead of re-running the
@@ -2859,7 +2859,7 @@ def _slice_size(raw_size: str, parse_error: str) -> tuple[int, HTTPResponse | No
     try:
         parsed = _parse_byte_count(raw_size)
     except ValueError:
-        return 0, _json_err(
+        return 0, json_err(
             400,
             {
                 "error": parse_error,
@@ -2871,7 +2871,7 @@ def _slice_size(raw_size: str, parse_error: str) -> tuple[int, HTTPResponse | No
     # negative count clamped to zero answered "requests an empty slice", which
     # describes a value the client never sent.
     if parsed < 0:
-        return 0, _json_err(
+        return 0, json_err(
             400,
             {
                 "error": "size must be positive",
@@ -2880,7 +2880,7 @@ def _slice_size(raw_size: str, parse_error: str) -> tuple[int, HTTPResponse | No
         )
     size = min(parsed, _MAX_SLICE_SIZE)
     if size == 0:
-        return 0, _json_err(
+        return 0, json_err(
             400,
             {
                 "error": "size must be positive",
@@ -2917,7 +2917,7 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
         # (?status=EXACT vs ?status=exact) answers 200 with total 0, which
         # reads as "this target has no EXACT functions" and costs the caller
         # the whole filter to find out otherwise.
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "invalid status",
@@ -2933,7 +2933,7 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
     # is inside the bound on both surfaces; counting code points here refuses
     # what Potato Mode searches, and vice versa.
     if search is not None and _reporting.grapheme_len(search) > _MAX_SEARCH_CHARS:
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "search query too long",
@@ -2963,7 +2963,7 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
             _MAX_PAGE_LIMIT,
         )
     except ValueError:
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "invalid limit",
@@ -2979,7 +2979,7 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
             max(_page_int(raw_offset if raw_offset is not None else "0"), 0), _MAX_PAGE_OFFSET
         )
     except ValueError:
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "invalid offset",
@@ -3003,7 +3003,7 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
         sf, _, sd = sort_param.partition(":")
         direction = sd.lower()
         if sf not in _ALLOWED_SORT or direction not in _SORT_DIRECTIONS:
-            return _json_err(
+            return json_err(
                 400,
                 {
                     "error": "invalid sort",
@@ -3031,7 +3031,7 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
     # default) and the resolved values for the two that clamp (?limit,
     # ?offset), so two requests that produced the same page share the tag and
     # two that did not cannot.
-    etag = _etag_or_304(
+    etag = etag_or_304(
         snap,
         target,
         "functions",
@@ -3093,7 +3093,7 @@ def _body_rejected(status: int, error: str, detail: str) -> HTTPResponse:
     raises therefore answers with ``Connection: close``; one helper owns that
     so no refusal can answer without it.
     """
-    return _json_err(status, {"error": error, "detail": detail}, Connection="close")
+    return json_err(status, {"error": error, "detail": detail}, Connection="close")
 
 
 def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
@@ -3126,7 +3126,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
     # be read as this endpoint's format, and "Body must be a JSON object"
     # would blame the payload for a header the client set wrongly.
     if media_type and media_type != _JSON_MEDIA_TYPE and not media_type.endswith(_JSON_SUFFIX):
-        return [], _json_err(
+        return [], json_err(
             415,
             {
                 "error": "Unsupported Media Type",
@@ -3179,7 +3179,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
         # is a ValueError subclass, so this arm covers it too.
         payload = None
     if not isinstance(payload, dict):
-        return [], _json_err(
+        return [], json_err(
             400,
             {
                 "error": "Body must be a JSON object",
@@ -3188,7 +3188,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
         )
     unknown = sorted(set(payload) - {"vas"})
     if unknown:
-        return [], _json_err(
+        return [], json_err(
             400,
             {
                 "error": "Body has unknown fields",
@@ -3196,7 +3196,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
             },
         )
     if "vas" not in payload:
-        return [], _json_err(
+        return [], json_err(
             400,
             {
                 "error": "vas is required",
@@ -3205,7 +3205,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
         )
     vas = payload["vas"]
     if not isinstance(vas, list):
-        return [], _json_err(
+        return [], json_err(
             400,
             {
                 "error": "vas must be an array",
@@ -3213,7 +3213,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
             },
         )
     if not vas:
-        return [], _json_err(
+        return [], json_err(
             400,
             {
                 "error": "vas must not be empty",
@@ -3221,7 +3221,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
             },
         )
     if len(vas) > _MAX_BATCH_LOOKUP:
-        return [], _json_err(
+        return [], json_err(
             413,
             {
                 "error": f"vas list too large (max {_MAX_BATCH_LOOKUP})",
@@ -3237,7 +3237,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
         # parsing its own input back out of the message.  The unparseable
         # string arm already spells the value in `detail`; the int and
         # non-scalar arms name the constraint there instead.
-        return _json_err(400, {"error": "invalid VA", "detail": detail})
+        return json_err(400, {"error": "invalid VA", "detail": detail})
 
     va_ints: list[int] = []
     for entry in vas:
@@ -3393,12 +3393,12 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
         key = (snap, target, value, store_token)
         found_fn = _server.lookup_function(coverage, value)
         if isinstance(found_fn, Function):
-            etag = _etag_or_304(snap, target, "function", value, store_token)
+            etag = etag_or_304(snap, target, "function", value, store_token)
             headers = _revalidate_headers(etag)
             with _FUNCTION_CACHE_LOCK:
                 cached = _FUNCTION_CACHE.get(key)
                 if cached is not None:
-                    _server._touch(_FUNCTION_CACHE, key)
+                    _metrics.touch(_FUNCTION_CACHE, key)
             if cached is None:
                 fn_json = _server.function_json(found_fn)
                 # Attach the last `rebrew verify -o` record for this function.
@@ -3423,19 +3423,19 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
 
         found_gl = _server.lookup_global(coverage, value)
         if found_gl is not None:
-            etag = _etag_or_304(snap, target, "function", value, store_token)
+            etag = etag_or_304(snap, target, "function", value, store_token)
             headers = _revalidate_headers(etag)
             with _FUNCTION_CACHE_LOCK:
                 cached = _FUNCTION_CACHE.get(key)
                 if cached is not None:
-                    _server._touch(_FUNCTION_CACHE, key)
+                    _metrics.touch(_FUNCTION_CACHE, key)
             if cached is None:
                 cached = _store_function_body(
                     key, json.dumps(_server.global_json(found_gl)).encode("utf-8")
                 )
             return _json_ok(cached, **headers)
 
-        return _json_err(
+        return json_err(
             404,
             {
                 # Capitalized like every other 404's `error` label
@@ -3458,7 +3458,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
     target = path_param(target)
     reason = capstone_unavailable_reason()
     if reason is not None:
-        return _json_err(
+        return json_err(
             501,
             {
                 "error": "capstone not available",
@@ -3482,7 +3482,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
     # value and name the accepted ones: the caller asked for a representation
     # the server does not have.
     if fmt not in _ASM_FORMATS:
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "invalid format",
@@ -3493,7 +3493,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
 
     if not va_str or not size_str:
         missing = [name for name, value in (("va", va_str), ("size", size_str)) if not value]
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "missing va or size",
@@ -3515,7 +3515,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
     # undocumented-block disassembly with "beyond section end".
     va_candidates = parse_va_candidates(raw_va)
     if not va_candidates:
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "invalid va or size",
@@ -3525,7 +3525,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
         )
 
     # ETag bound to the coverage-document fingerprint + request identity (see
-    # _etag_or_304): disassembly reflects the binary + section layout, which
+    # etag_or_304): disassembly reflects the binary + section layout, which
     # change when the documents are rebuilt.  Without this, a one-year
     # immutable Cache-Control served stale disassembly to browsers after
     # re-gen / --fix-sizes; a single file's mtime missed a rebuild that
@@ -3539,7 +3539,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
     # walk for the same file the second answer already named.
     binary_stamp = _server.binary_stamp(target)
     snap = _snapshot_db_mtime()
-    asm_etag = _etag_or_304(snap, target, section, raw_va, size, fmt, binary_stamp)
+    asm_etag = etag_or_304(snap, target, section, raw_va, size, fmt, binary_stamp)
 
     with _target_snapshot(target, snap) as coverage:
         sec = _file_backed_section(coverage, section)
@@ -3563,14 +3563,14 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
             # its unsigned reading at the default width, the same spelling
             # the /asm instruction addresses beside it use.
             if va_candidates[0] < sec_va:
-                return _json_err(
+                return json_err(
                     422,
                     {
                         "error": "va is before section start",
                         "detail": f"section {section!r} starts at va {_server.hex_addr(sec_va)}",
                     },
                 )
-            return _json_err(
+            return json_err(
                 422,
                 {
                     "error": "va is beyond section end",
@@ -3596,7 +3596,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
             # because nothing validates the field on read: a hand-edited or
             # foreign document carrying a negative offset would otherwise
             # slice from before the start of the file.
-            return _json_err(
+            return json_err(
                 422,
                 {
                     "error": "va is before section start",
@@ -3627,7 +3627,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
         if fmt == "json":
             code_bytes = target_data[file_offset : file_offset + size]
             if len(code_bytes) < size:
-                return _json_err(
+                return json_err(
                     422,
                     {
                         "error": "not enough bytes in DLL",
@@ -3666,7 +3666,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
         else:
             asm_text = get_disassembly(va, size, file_offset, target)
         if not asm_text:
-            return _json_err(
+            return json_err(
                 422,
                 {
                     "error": "not enough bytes in DLL",
@@ -3688,12 +3688,12 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
     try:
         req_offset = _parse_byte_count(raw_offset)
         if req_offset < 0:
-            return _json_err(
+            return json_err(
                 400,
                 {"error": "invalid offset", "detail": f"offset {raw_offset!r} is negative"},
             )
     except ValueError:
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "invalid offset",
@@ -3715,7 +3715,7 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
     # reuses its stamp rather than re-resolving the path a second time.
     binary_stamp = _server.binary_stamp(target)
     snap = _snapshot_db_mtime()
-    bytes_etag = _etag_or_304(
+    bytes_etag = etag_or_304(
         snap,
         target,
         section,
@@ -3727,7 +3727,7 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
     with _target_snapshot(target, snap) as coverage:
         sec = _file_backed_section(coverage, section)
         if req_offset >= sec["size"]:
-            return _json_err(
+            return json_err(
                 422,
                 {
                     "error": "offset beyond section bounds",
@@ -3738,7 +3738,7 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
         # Overflow guard: req_offset + req_size exceeding section size would
         # slice past the section's file range.
         if req_offset + req_size > sec["size"]:
-            return _json_err(
+            return json_err(
                 422,
                 {
                     "error": "offset+size beyond section bounds",
@@ -3764,7 +3764,7 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
             # carries, like the two bounds refusals above: an `error` with an
             # empty `detail` is the one answer in this endpoint a caller cannot
             # act on, and here the actionable part IS the number.
-            return _json_err(
+            return json_err(
                 422,
                 {
                     "error": "offset beyond section bounds",
@@ -3876,7 +3876,7 @@ def handle_regen() -> bytes | HTTPResponse:
     # trim the padding into a different operation's ledger entry.
     key = _server.strip_ascii_whitespace(_header("Idempotency-Key", ""))
     if key and not _REGEN_KEY_RE.fullmatch(key):
-        return _json_err(
+        return json_err(
             400,
             {
                 "error": "Bad request: malformed Idempotency-Key",
@@ -3910,7 +3910,7 @@ def handle_regen() -> bytes | HTTPResponse:
         if key and _regen_in_progress(key):
             return _regen_in_progress_response(key)
         _metrics.REGEN.reject()
-        return _json_err(
+        return json_err(
             429,
             {
                 "error": "Rate limited: regeneration already running",
@@ -4007,7 +4007,7 @@ def handle_regen() -> bytes | HTTPResponse:
             shown_wait = (
                 math.ceil(remaining * 10) / 10 if math.isfinite(remaining * 10) else float(wait)
             )
-            return _json_err(
+            return json_err(
                 429,
                 {
                     "error": "Rate limited: wait before regenerating again",
@@ -4095,7 +4095,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
                 # Another process holds the project's regen lock: the same
                 # busy answer the in-process lock gives, with a fixed detail
                 # (the exception's message names the project path).
-                return _json_err(
+                return json_err(
                     429,
                     {
                         "error": "Rate limited: regeneration already running",
@@ -4104,7 +4104,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
                     },
                     Retry_After=str(_retry_after_seconds(_REGEN_COOLDOWN_SECONDS)),
                 )
-            return _json_err(
+            return json_err(
                 400,
                 {
                     "error": "Regenerate unavailable",
@@ -4112,7 +4112,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
                 },
             )
         _regen_failed(started_at, "rebrew exited with status %s", e.exit_code)
-        return _json_err(
+        return json_err(
             500,
             {
                 "error": "Regen failed",
@@ -4125,7 +4125,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # the body and the message does not — a rebrew or OSError message
         # quotes absolute paths from the project tree.
         _regen_failed(started_at, "%s: %s", type(e).__name__, e)
-        return _json_err(
+        return json_err(
             500,
             {
                 "error": "Regen failed",
@@ -4208,7 +4208,7 @@ def _regen_forbidden(reason: str, error: str, detail: str) -> HTTPResponse:
     # the privileged endpoint shows up in `/api/health` without the pipeline
     # reporting a breakage that did not happen.
     _metrics.REGEN.reject()
-    return _json_err(403, {"error": error, "detail": detail})
+    return json_err(403, {"error": error, "detail": detail})
 
 
 def _regen_failed(started_at: float, reason: str, *args: object) -> None:
@@ -4234,3 +4234,10 @@ def _regen_failed(started_at: float, reason: str, *args: object) -> None:
         extra=_metrics.regen_log_fields("failed", elapsed),
     )
     _metrics.REGEN.finish(False, _metrics.finite_elapsed_ms(elapsed))
+
+
+_ensure_db_watcher = ensure_db_watcher
+_stop_db_watcher = stop_db_watcher
+_db_watcher_thread = _db_watcher
+_snapshot_db_mtime = snapshot_db_mtime
+_snapshot_db_watcher_patch_marker = None

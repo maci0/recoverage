@@ -136,10 +136,10 @@ recoverage/
     │                        #   class, keep-alive handlers, admission cap + socket deadline
     │                        #   (RECOVERAGE_MAX_CONNECTIONS/CLIENT_TIMEOUT)
     ├── clock.py             # The one time source (monotonic / wall-clock) the request path reads
-    ├── logging_setup.py     # Compatibility spellings for logfmt (identical objects)
-    ├── logfmt.py            # The one log shape: layout, clock-stamped filter, structured
+    ├── logging_setup.py     # The one log shape: layout, clock-stamped filter, structured
     │                        #   formatter, quiet-once-spent stderr handler (level 0;
     │                        #   cli and ops both read it, so neither reaches into the other)
+    ├── logfmt.py            # Compatibility re-export of logging_setup (identical objects)
     ├── clispec.py           # clispec 0.3 document for the CLI (`recoverage schema`)
     ├── status_colors.py     # Shared status colors (relumea-brand copy)
     ├── metrics.py           # In-process counters: RED requests (REQUESTS) + regen (REGEN), read by /api/health
@@ -548,13 +548,13 @@ simpler and strictly wider.
 2. `RECOVERAGE_SNAPSHOTS` selects portable exports explicitly; only this mode
    uses TOML parse persistence and backup/restore. No compiler is needed to read
    either mode. Export directories are caller-selected, never project config.
-   - `server._bucket_row` is the ONE mapping from a section's cells to the
+   - `server.bucket_row` is the ONE mapping from a section's cells to the
      served bucket dict (`total_cells`, the state counts, and `other`, the
      producer's catch-all, always emitted so the buckets reconcile with
      `total_cells`). `/stats`, `/data` and the Potato map header all read it.
      It returns a `dict()` COPY of `Section.bucket_counts`, the same fold
      rebrew derived at load, rather than counting the cells again:
-     `server._section_summary` likewise reads `Section.buckets`,
+     `server.section_summary` likewise reads `Section.buckets`,
      `Section.covered_bytes` and `Section.bucket_counts`, and `_summary` reads
      the `.text` section's, instead of walking the cells per request. A second
      pass over the largest section's cells is 2-6 ms on a 40k-cell `.text`,
@@ -985,7 +985,7 @@ explicit upstream development only; it is never the default package source.
 - Every memo and every conditional GET is counted on `metrics.CACHES`, at the
   read the handler actually served from: the `/data` checkout (its follower
   path included, since the memo the leader published is the hit it was
-  answered from), the `/stats` lookup, and `server._etag_or_304` for both arms
+  answered from), the `/stats` lookup, and `server.etag_or_304` for both arms
   of the 304. The names are `metrics.DATA_PAYLOAD_CACHE`,
   `metrics.STATS_CACHE`, `metrics.REVALIDATION_CACHE` and
   `metrics.DOCUMENT_CACHE` (the persisted TOML parse in `documents`), so the
@@ -1112,7 +1112,7 @@ explicit upstream development only; it is never the default package source.
   rebuild broadcast watches the documents alone. A new config-derived memo names
   `_paths.config_fingerprint` in its key or it will disagree with the other two
   (`tests/test_server.py`, `TestConfigDerivedMemosFollowTheConfigStat`).
-  Coverage-derived memos key on `server._snapshot_db_mtime`, and the potato ones
+  Coverage-derived memos key on `server.snapshot_db_mtime`, and the potato ones
   re-check the watermark before publishing, so a payload read from one snapshot
   is never filed under a newer fingerprint. That token is stat'ed BEFORE the
   snapshot is loaded (`render_potato` takes it before `coverage_for`, and hands
@@ -1261,7 +1261,7 @@ explicit upstream development only; it is never the default package source.
   tuple or a `MappingProxyType`, and `documents.load_all` (the
   reader `server` imports) memoizes each document on its own stat, so an
   unchanged directory returns THE SAME snapshot objects. The change token
-  every memo and ETag keys on (`server._snapshot_db_mtime`) folds each
+  every memo and ETag keys on (`server.snapshot_db_mtime`) folds each
   document's content digest (`documents.versions`), not its stat: rebrew
   replaces every document on every build, and a build that changed nothing
   writes the same bytes, which must not invalidate a memo, move an ETag or
@@ -1458,7 +1458,7 @@ explicit upstream development only; it is never the default package source.
   `_resolve_serve_config`, so `serve` and `recoverage config` exit 2 on it and
   the banner, `recoverage config` and the request-path allowlist are one list.
   That check is `cli._is_browser_origin` (`scheme://host[:port]` and nothing
-  else), NOT `server._normalize_origin`: the reducer exists to READ whatever
+  else), NOT `server.normalize_origin`: the reducer exists to READ whatever
   arrives on a request and drops a path, a query and a missing scheme, so
   validating an operator's allowlist through it stores a different entry than
   the one written, and the mismatch surfaces as a browser refusing a read

@@ -30,7 +30,7 @@ lazy from rebrew.utils import floor_pct
 lazy from rich.theme import Theme
 
 from recoverage import clock, config, metrics
-from recoverage import logfmt as _logging_setup
+from recoverage import logging_setup as _logging_setup
 from recoverage._paths import coverage_source
 from recoverage.backup import BACKUP_OVERDUE_HOURS as _BACKUP_OVERDUE_HOURS
 from recoverage.config import parse_ascii_int
@@ -53,8 +53,8 @@ from recoverage.status_colors import RICH_STYLES
 # defaults to. The option is evaluated at decoration time, before the lazy
 # ``recoverage.backup`` imports the command bodies use.
 
-# The log shape lives in the leaf (see logfmt's docstring for why);
-# these assignments keep the names reachable -- and defined -- here, where
+# The log shape lives in the leaf (see logging_setup); these
+# assignments keep the names reachable -- and defined -- here, where
 # `serve`, the ops callback and the tests have always read them.
 LOG_FORMAT = _logging_setup.LOG_FORMAT
 LOG_DATEFMT = _logging_setup.LOG_DATEFMT
@@ -916,7 +916,7 @@ def _load_coverage_or_exit(
     the rows paid that walk twice per command for one build's data.
     """
     from recoverage.metrics import log_safe as _log_safe
-    from recoverage.server import _unreadable_rows
+    from recoverage.server import unreadable_rows
 
     _check_env_or_exit(json_output=json_output)
     p = coverage_source_or_exit(json_output=json_output)
@@ -933,7 +933,7 @@ def _load_coverage_or_exit(
             json_output,
         )
     try:
-        snapshots, unreadable_rows, _versions = snapshot_set(p)
+        snapshots, _unreadable_data, _versions = snapshot_set(p)
         if not snapshots:
             raise CoverageTomlError(f"{p}: no readable coverage targets")
     except CoverageTomlError as exc:
@@ -941,7 +941,7 @@ def _load_coverage_or_exit(
         # them: the cold path, where a second walk costs nothing beside the
         # failure it explains.
         try:
-            broken = _unreadable_rows(snapshot_set(p)[1])
+            broken = unreadable_rows(snapshot_set(p)[1])
         except CoverageTomlError as exc2:
             # The first failure's message is in ``exc`` below; a second
             # failure here must not vanish silently, or the operator sees
@@ -983,7 +983,7 @@ def _load_coverage_or_exit(
             2,
             json_output,
         )
-    return snapshots, unreadable_rows
+    return snapshots, _unreadable_data
 
 
 def _select_targets(target: str | None, known: list[str], *, json_output: bool) -> list[str]:
@@ -1035,10 +1035,10 @@ def _open_targets(
     *missing_exit_code* is ``check``'s 2 for unreadable coverage; the siblings
     keep their historical 1.
     """
-    snapshots, unreadable_rows = _load_coverage_or_exit(
+    snapshots, _unreadable_data = _load_coverage_or_exit(
         missing_exit_code=missing_exit_code, json_output=json_output
     )
-    from recoverage.server import _unreadable_rows, target_key
+    from recoverage.server import target_key, unreadable_rows
 
     if target is not None:
         target = unicodedata.normalize("NFC", target)
@@ -1048,7 +1048,7 @@ def _open_targets(
     wanted = target_key(target) if target is not None else None
     failed = [
         row
-        for row in _unreadable_rows(unreadable_rows)
+        for row in unreadable_rows(_unreadable_data)
         if target is None or (target not in snapshots and target_key(row["target"]) == wanted)
     ]
     if failed:
@@ -1077,10 +1077,10 @@ def _open_targets(
 def _get_stats(
     snapshots: Mapping[str, CoverageSnapshot], target: str, *, json_output: bool = False
 ) -> dict[str, Any]:
-    from recoverage.server import _section_stats
+    from recoverage.server import section_stats
 
     try:
-        return {"target": target, **_section_stats(snapshots[target])}
+        return {"target": target, **section_stats(snapshots[target])}
     except CoverageTomlError as exc:
         # A document that lists a target but cannot be walked (replaced between
         # the stat and the read) must not surface as a traceback — same
@@ -1384,19 +1384,6 @@ _OPENED_URLS: dict[str, float] = {}
 _OPENED_URLS_LOCK = threading.Lock()
 
 
-def _evict_oldest(ledger: dict[str, float], cap: int) -> None:
-    """Drop the oldest entries until *ledger* holds fewer than *cap*.
-
-    Local copy of the server kernel's helper (`server._evict_oldest`): the
-    claim below runs before `server` is imported at module load (PEP 810
-    lazy imports defer it), so spelling the three lines here keeps the
-    latch free of a cross-module read at import time. The eviction order
-    is insertion order, which is claim order.
-    """
-    while len(ledger) >= cap:
-        ledger.pop(next(iter(ledger)))
-
-
 def _claim_opened_url(url: str) -> bool:
     """Claim *url*'s single launch inside the retention window.
 
@@ -1420,7 +1407,7 @@ def _claim_opened_url(url: str) -> bool:
             del _OPENED_URLS[claimed]
         if url in _OPENED_URLS:
             return False
-        _evict_oldest(_OPENED_URLS, _OPENED_URL_MAX_ENTRIES)
+        metrics.evict_oldest(_OPENED_URLS, _OPENED_URL_MAX_ENTRIES)
         _OPENED_URLS[url] = now
         return True
 
@@ -1873,14 +1860,14 @@ def _allowed_origins(cors: bool, requested: list[str]) -> list[str]:
     case where the entry would have been installed; with CORS off the
     allowlist is unused and ``serve`` already says the origins do nothing.
     """
-    from recoverage.server import _normalize_origin
+    from recoverage.server import normalize_origin
 
     if not cors:
         return []
 
     allowed: list[str] = []
     for origin_url in requested:
-        normalized = _normalize_origin(origin_url) if _is_browser_origin(origin_url) else ""
+        normalized = normalize_origin(origin_url) if _is_browser_origin(origin_url) else ""
         if not normalized:
             raise config.ConfigError(
                 f"origin {origin_url!r} is not a URL the browser could send: "
@@ -1898,7 +1885,7 @@ _ORIGIN_SCHEMES = frozenset({"http", "https"})
 def _is_browser_origin(value: str) -> bool:
     """Whether *value* is shaped like an Origin header a browser would send.
 
-    Stricter than :func:`recoverage.server._normalize_origin`, which is built to
+    Stricter than :func:`recoverage.server.normalize_origin`, which is built to
     READ whatever arrives on a request: it drops a path, drops a query, and
     synthesizes a scheme for a bare host, so it accepts values no browser can
     emit.  Validating an operator's allowlist through it would store a different
@@ -2263,7 +2250,7 @@ def _configure_logging(level: int) -> None:
     """Route the root logger to stderr at *level* (delegates to the leaf).
 
     The handler, formatter, filter and layout live in
-    :mod:`recoverage.logfmt`, beside ``clock``/``metrics``, so the ops
+    :mod:`recoverage.logging_setup`, beside ``clock``/``metrics``, so the ops
     worker renders the same lines without importing this module (the edge that
     made the package graph cyclic).  Kept under this name because ``serve``,
     the ops-logging callback and the tests reach it here.
@@ -2587,7 +2574,10 @@ def serve(
     # Start the watcher thread before the listener accepts. It parks until the
     # first /api/events client: an empty client set does not wait on the poll
     # interval, and the handler wakes it on that first subscription.
-    from recoverage.api import _ensure_db_watcher, _stop_db_watcher
+    from recoverage import api as _api_module
+
+    ensure_db_watcher = _api_module._ensure_db_watcher
+    stop_db_watcher = _api_module._stop_db_watcher
 
     # Warm the SPA shell cache off the request path: the first page load
     # would otherwise pay the asset read + minify + three full-strength
@@ -2608,7 +2598,7 @@ def serve(
     # must fail the way it did before rather than through a NameError in the
     # cleanup.
     # Bound before the try for the reason the restore callable is: a start
-    # that fails in _ensure_db_watcher never creates the thread, and the
+    # that fails in ensure_db_watcher never creates the thread, and the
     # finally must not join a name that was never bound. Joining in the
     # finally, rather than abandoning the daemon, is what stops the warmup
     # outliving this serve() in a process that calls it again (a test runner,
@@ -2619,7 +2609,7 @@ def serve(
     warmup: threading.Thread | None = None
     warmup_started = False
     try:
-        _ensure_db_watcher()
+        ensure_db_watcher()
 
         warmup = threading.Thread(
             target=warm_index_cache, name="recoverage-index-warmup", daemon=True
@@ -2696,7 +2686,7 @@ def serve(
         try:
             # The watcher this run started is this run's to stop: left running, it
             # outlives serve() in the process that called it and keeps polling.
-            _stop_db_watcher()
+            stop_db_watcher()
             # A start that never reached the bind leaves the banner armed; it must
             # not fire for a listener some later caller in this process builds.
             on_listening(None)

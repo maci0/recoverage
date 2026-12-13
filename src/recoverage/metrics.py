@@ -818,6 +818,36 @@ _LOG_CONTROL_CHARS = (
 )
 
 
+def touch(cache: dict[Any, Any], key: Any) -> None:
+    """Move *key* to the newest end of *cache*, if it is present.
+
+    Eviction reads insertion order, and a hit that does not move the key
+    leaves the entry a reader keeps asking for as the oldest one. The cap
+    then drops that entry and the next request rebuilds it. Caller holds
+    the cache's own lock. One definition here (level 0) so every bounded
+    memo -- server, api, potato, disasm, cli -- shares the arithmetic
+    without reaching up into the kernel.
+    """
+    try:
+        value = cache.pop(key)
+    except KeyError:
+        return
+    cache[key] = value
+
+
+def evict_oldest(cache: dict[Any, Any], max_size: int) -> None:
+    """Drop oldest entries (dict insertion order) until *cache* holds < max_size.
+
+    ONE definition of the bounded-cache arithmetic behind every per-snapshot
+    memo in the package (/data payloads, /stats, the function list totals,
+    and Potato's cells and per-section stats). Caller holds the cache's own lock.
+    """
+    if len(cache) >= max_size:
+        overflow = len(cache) - max_size + 1
+        for old_key in list(cache)[:overflow]:
+            cache.pop(old_key, None)
+
+
 def log_safe(value: str) -> str:
     """Escape line-breaking control characters in untrusted text for the log.
 

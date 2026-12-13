@@ -27,30 +27,25 @@ from bottle import HTTPResponse, SimpleTemplate
 lazy from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, Function
 
 from recoverage.server import (
-    _STORAGE_KIND_LABELS,
     _SURROGATE_RE,
     CACHE_NO_STORE,
     CACHE_REVALIDATE,
     FUNCTION_SORT_COLUMNS,
     MAX_SEARCH_CHARS,
     MAX_SLICE_SIZE,
+    STORAGE_KIND_LABELS,
     _attach_row_documentation,
-    _cell_json,
     _compressed,
-    _contained_source_path,
-    _etag_or_304,
-    _evict_oldest,
     _format_hex_dump,
     _newest_mtime_ns,
-    _painted_bucket_row,
-    _section_summary,
-    _snapshot_db_mtime,
-    _touch,
     app,
     binary_stamp,
     canonical_fn_status,
+    cell_json,
+    contained_source_path,
     coverage_for,
     db_target_ids,
+    etag_or_304,
     fold_can_match_decimal,
     fold_can_match_hex,
     fold_needle,
@@ -72,12 +67,15 @@ from recoverage.server import (
     lookup_function,
     lookup_global,
     mtime_ns_to_utc,
+    painted_bucket_row,
     request,
     request_log_fields,
     resolve_targets,
     response,
     section_key,
+    section_summary,
     set_auth_cookie,
+    snapshot_db_mtime,
     status_rows,
     strip_ascii_whitespace,
     target_key,
@@ -1969,7 +1967,7 @@ def handle_potato() -> bytes | Any:
     # /potato?token=... lost the credential on their first click.
     set_auth_cookie()
     try:
-        # The coverage-document fingerprint (see _snapshot_db_mtime), not raw
+        # The coverage-document fingerprint (see snapshot_db_mtime), not raw
         # st_mtime: a rebuild that rewrote any target's document must still
         # mint a new ETag or browsers keep a stale 304.  Same contract as
         # /data, /asm, /bytes.  The newest mtime joins it because the footer
@@ -1994,7 +1992,7 @@ def handle_potato() -> bytes | Any:
         # paid it for the validator.
         snap = _snapshot_db_mtime()
         newest_ns = _newest_mtime_ns()
-        etag = _etag_or_304(
+        etag = etag_or_304(
             snap,
             newest_ns,
             tuple(binary_stamp(t) for t in db_target_ids()),
@@ -2109,7 +2107,7 @@ def _load_section_data(
     """The section descriptors and metadata blob for *coverage*, memoized.
 
     Each non-``.text`` descriptor carries its ``summary``
-    (:func:`server._section_summary`), which walks EVERY cell of the section to
+    (:func:`server.section_summary`), which walks EVERY cell of the section to
     count the function names those cells carry.  That is the whole
     cost of this call, and it is a pure function of the frozen snapshot, yet it
     ran once per render while the two things computed immediately after it
@@ -2125,7 +2123,7 @@ def _load_section_data(
         with _SECTION_DATA_CACHE_LOCK:
             cached = _SECTION_DATA_CACHE.get(key)
             if cached is not None:
-                _touch(_SECTION_DATA_CACHE, key)
+                _metrics.touch(_SECTION_DATA_CACHE, key)
         # Counted here, at the memo read, as the ``/stats`` memo is in
         # ``api.handle_api_stats``: ``/api/health``'s ``caches`` block names
         # the reads the handlers actually served from, Potato included.
@@ -2155,7 +2153,7 @@ def _load_section_data(
             "cells": [],
         }
         if name != ".text":
-            sections[name]["summary"] = _section_summary(section)
+            sections[name]["summary"] = section_summary(section)
     # PE load order (ascending VA), matching the SPA's sectionNames sort: the
     # section carrying the work (.text) leads instead of trailing an
     # alphabetical row.  Sections without a VA sort last, behind every real
@@ -2177,7 +2175,7 @@ def _load_section_data(
     # input under a fingerprint newer than it.  Kept deliberately.
     if key is not None and _snapshot_db_mtime() == snap:  # review-loop: keep
         with _SECTION_DATA_CACHE_LOCK:
-            _evict_oldest(_SECTION_DATA_CACHE, _SECTION_DATA_CACHE_MAX)
+            _metrics.evict_oldest(_SECTION_DATA_CACHE, _SECTION_DATA_CACHE_MAX)
             _SECTION_DATA_CACHE[key] = (sections, data)
         # Published: the caller gets its own copy, not the filed objects.
         return _copy_section_data((sections, data))
@@ -2211,7 +2209,7 @@ def _db_updated_label(mtime_ns: int | None) -> str:
 
     A rebuild rewrites one document per target, so the footer reads the newest
     of them; reading any single one would display a stale instant for a target
-    that did not move (same contract as _snapshot_db_mtime, rendered as
+    that did not move (same contract as snapshot_db_mtime, rendered as
     wall-clock time instead of folded into an opaque change token).
 
     Truncating to the minute, and the conversion truncating rather than
@@ -2271,7 +2269,7 @@ def _db_updated_iso(mtime_ns: int | None) -> str:
 # carried in the value so a derived memo can adopt the exact one this payload
 # was filed under instead of re-deriving it from a fresh stat.
 _GridKey = tuple[int, int, str, str, int]
-#: One filed grid cell: a read-only view over the dict ``_cell_json`` built,
+#: One filed grid cell: a read-only view over the dict ``cell_json`` built,
 #: with its ``functions`` list frozen to a tuple at the same moment.  The
 #: payload is filed once per rebuild and then read by every render until the
 #: next one, and copying 40k cell dicts per warm render was the render;
@@ -2279,7 +2277,7 @@ _GridKey = tuple[int, int, str, str, int]
 #: (``_merge_cells`` builds fresh dicts for the runs it emits, the lattice
 #: builder and the panel read scalar fields), so the filed object itself is
 #: handed out and the proxy is what stops a writer corrupting it for every
-#: later reader.  Absent ``functions`` stays absent, exactly as ``_cell_json``
+#: later reader.  Absent ``functions`` stays absent, exactly as ``cell_json``
 #: spelled it; an empty/absent list needs no tuple.
 _GridCell = Mapping[str, Any]  # noqa: TID255 -- alias reads lazy Mapping at module load, by design (see _GridKey above)
 
@@ -2438,7 +2436,7 @@ def _load_grid_cells(
         with _GRID_CACHE_LOCK:
             cached = _GRID_CACHE.get(key)
             if cached is not None:
-                _touch(_GRID_CACHE, key)
+                _metrics.touch(_GRID_CACHE, key)
         if cached is not None:
             _metrics.CACHES.hit(_metrics.POTATO_CACHE)
         else:
@@ -2465,7 +2463,7 @@ def _load_grid_cells(
     )
     # Hoisted out of the per-cell comprehension: library_keys is one frozenset
     # per snapshot, so resolving it per cell paid a snapshot-index lock plus a
-    # _touch on every one of the section's cells to fetch the same object.
+    # _metrics.touch on every one of the section's cells to fetch the same object.
     lib_keys = library_keys(coverage) if found is not None else frozenset()
     # Frozen at publication, not at build: ``_merge_cells`` appends to its
     # own fresh output list while building, and its no-merge arm returns
@@ -2474,7 +2472,7 @@ def _load_grid_cells(
     # arms filed, and the no-merge case where they are the same list).
     # ``_freeze_grid_cells`` already files ``cells`` as ``_FrozenCells``.
     cells: _FrozenCells = _freeze_grid_cells(
-        [_cell_json(cell, lib_keys) for cell in found.cells] if found is not None else []
+        [cell_json(cell, lib_keys) for cell in found.cells] if found is not None else []
     )
     merged_raw = _merge_cells(cells, grid_columns)
     merged: _FrozenCells = cells if merged_raw is cells else _FrozenCells(merged_raw)
@@ -2484,7 +2482,7 @@ def _load_grid_cells(
     # insert only under a key no later request will ask for.
     if key is not None and _snapshot_db_mtime() == snap:
         with _GRID_CACHE_LOCK:
-            _evict_oldest(_GRID_CACHE, _GRID_CACHE_MAX)
+            _metrics.evict_oldest(_GRID_CACHE, _GRID_CACHE_MAX)
             _GRID_CACHE[key] = (cells, merged, key)
     # Published sequences are handed out as filed: every reader only reads
     # (see _merge_cells), and ``_FrozenCells`` refuses the builder's own append
@@ -2513,7 +2511,7 @@ def _parent_index(key: _GridKey | None, cells: Sequence[_GridCell]) -> Mapping[s
         with _PARENT_INDEX_LOCK:
             cached = _PARENT_INDEX.get(key)
             if cached is not None:
-                _touch(_PARENT_INDEX, key)
+                _metrics.touch(_PARENT_INDEX, key)
         if cached is not None:
             _metrics.CACHES.hit(_metrics.POTATO_CACHE)
         else:
@@ -2554,7 +2552,7 @@ def _parent_index(key: _GridKey | None, cells: Sequence[_GridCell]) -> Mapping[s
         return MappingProxyType(index)
     filed: Mapping[str, int] = MappingProxyType(index)
     with _PARENT_INDEX_LOCK:
-        _evict_oldest(_PARENT_INDEX, _PARENT_INDEX_MAX)
+        _metrics.evict_oldest(_PARENT_INDEX, _PARENT_INDEX_MAX)
         _PARENT_INDEX[key] = filed
     # Published: hand out the filed read-only view itself (see hit arm).
     return filed
@@ -2588,7 +2586,7 @@ def _section_stats_cached(
         with _POTATO_STATS_CACHE_LOCK:
             cached = _POTATO_STATS_CACHE.get(key)
             if cached is not None:
-                _touch(_POTATO_STATS_CACHE, key)
+                _metrics.touch(_POTATO_STATS_CACHE, key)
         if cached is not None:
             _metrics.CACHES.hit(_metrics.POTATO_CACHE)
         else:
@@ -2601,7 +2599,7 @@ def _section_stats_cached(
     # not leave its rows filed under the new fingerprint.
     if key is not None and _snapshot_db_mtime() == snap:
         with _POTATO_STATS_CACHE_LOCK:
-            _evict_oldest(_POTATO_STATS_CACHE, _POTATO_STATS_CACHE_MAX)
+            _metrics.evict_oldest(_POTATO_STATS_CACHE, _POTATO_STATS_CACHE_MAX)
             _POTATO_STATS_CACHE[key] = stats
         return {name: dict(row) for name, row in stats.items()}
     # Uncached arm (no snapshot token, or a rebuild moved it mid-build):
@@ -2623,7 +2621,7 @@ def _compute_section_stats(
     if not isinstance(summary, dict):
         summary = {}
     per_section_stats: dict[str, dict[str, Any]] = {}
-    # The buckets come from server._bucket_row, the same reader /stats and
+    # The buckets come from server.bucket_row, the same reader /stats and
     # /data use, over the section's own cells: the three cases a materialized
     # cache used to create (present, partial, absent) are one case now that the
     # counts are derived rather than stored.
@@ -2635,7 +2633,7 @@ def _compute_section_stats(
     for name, section in coverage.sections.items():
         if name not in sections:
             continue
-        buckets = _painted_bucket_row(section, lib_keys)
+        buckets = painted_bucket_row(section, lib_keys)
         pct = _section_pct(summary, sections, name)
         per_section_stats[name] = {
             "total": buckets["total_cells"],
@@ -3322,7 +3320,7 @@ def _merge_cells(cells: Sequence[_GridCell], grid_columns: int) -> _FrozenCells:
         state = cell.get("state")
         fns = cell.get("functions")
         # The plain-int arm of _cell_span spelled inline: a section's cells
-        # arrive from _cell_json carrying an int span, so the common cell
+        # arrive from cell_json carrying an int span, so the common cell
         # takes no call, no isinstance and no min/max pair.  ``type(span) is
         # int`` (not isinstance) keeps a bool on the helper's arm, and every
         # other spelling -- missing, bool, float including non-finite, str --
@@ -3728,7 +3726,7 @@ def _coverage_map(
     sec_va = _va_raw if type(_va_raw) is int else 0
     for i, cell in enumerate(merged_cells):
         # The plain-int arm of _cell_span spelled inline, as _merge_cells does:
-        # cells arrive from _cell_json carrying an int span, so the common cell
+        # cells arrive from cell_json carrying an int span, so the common cell
         # takes no call; every other spelling resolves through _cell_span.
         _span_raw = cell.get("span", 1)
         if type(_span_raw) is int:
@@ -3966,7 +3964,7 @@ def _build_grid_html(
         with _COVERAGE_MAP_LOCK:
             cached = _COVERAGE_MAP_CACHE.get(key)
             if cached is not None:
-                _touch(_COVERAGE_MAP_CACHE, key)
+                _metrics.touch(_COVERAGE_MAP_CACHE, key)
         if cached is not None:
             _metrics.CACHES.hit(_metrics.POTATO_CACHE)
         else:
@@ -3990,7 +3988,7 @@ def _build_grid_html(
     # request will ask for.
     if key is not None and _snapshot_db_mtime() == snap:
         with _COVERAGE_MAP_LOCK:
-            _evict_oldest(_COVERAGE_MAP_CACHE, _COVERAGE_MAP_CACHE_MAX)
+            _metrics.evict_oldest(_COVERAGE_MAP_CACHE, _COVERAGE_MAP_CACHE_MAX)
             _COVERAGE_MAP_CACHE[key] = built
     return _render_coverage_map(built, sel_idx)
 
@@ -4079,7 +4077,7 @@ def _render_function_list(
 
     # Base filter: the data-marker rows (server.DATA_MARKER_TYPES) live in the
     # functions array but are data markers, not functions — same exclusion as
-    # the API list endpoint and server._section_stats, so all three read the
+    # the API list endpoint and server.section_stats, so all three read the
     # one memoized set (`server.function_rows`) and cannot list different rows.
     # Memoized per snapshot, so a search keystroke no longer re-walks the whole
     # array.
@@ -4864,7 +4862,7 @@ def _panel_fn_attach_verify(coverage: CoverageSnapshot, fn_data: dict[str, Any])
 def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, Any]) -> str | None:
     """Read the function's C source, or None when unresolvable.
 
-    Containment lives in :func:`recoverage.server._contained_source_path`:
+    Containment lives in :func:`recoverage.server.contained_source_path`:
     the source root and the file name are separate inputs, and either one
     can leave the tree. Anchored at the project directory (cwd).
     """
@@ -4873,7 +4871,7 @@ def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, 
     # handle_potato's except tuple as a raw 500. Same guard as the summary
     # reads in _compute_section_stats/_build_progress.
     paths = data.get("paths") if isinstance(data, dict) else None
-    c_path = _contained_source_path(_project_dir(), paths, target, fn_data.get("files", []))
+    c_path = contained_source_path(_project_dir(), paths, target, fn_data.get("files", []))
     if c_path is None:
         return None
     try:
@@ -5258,10 +5256,10 @@ def _render_panel(
             # box, the functions detail table).
             storage_kind = gl_data["storage_kind"]
             # The label spellings live beside the vocabulary they spell
-            # (``server._STORAGE_KIND_LABELS``): a kind rebrew validates
+            # (``server.STORAGE_KIND_LABELS``): a kind rebrew validates
             # either earns a row there or deliberately reads as the
             # default below, so the two panels cannot disagree over one.
-            gl_data["type"] = _STORAGE_KIND_LABELS.get(storage_kind, "Global variable")
+            gl_data["type"] = STORAGE_KIND_LABELS.get(storage_kind, "Global variable")
             owner_label = "Unknown"
             if storage_kind == "span":
                 owner_label = "Layout span"
@@ -5293,3 +5291,6 @@ def _render_panel(
             _panel_empty_cell_bytes(ctx, cell, sec_data, target)
 
     return cast(str, _PANEL_TPL.render(**ctx))
+
+
+_snapshot_db_mtime = snapshot_db_mtime

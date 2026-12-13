@@ -240,7 +240,7 @@ def configure_security(
     whose credential arrives trimmed, so installing it would start a server
     that answers 401 to every reader while reporting ``token=set``.  A CORS
     origin that is not one a browser could send (``cli._is_browser_origin``'s
-    ``scheme://host[:port]`` shape, tested here through ``_normalize_origin``
+    ``scheme://host[:port]`` shape, tested here through ``normalize_origin``
     plus a round-trip) is likewise refused rather than stored: storing it
     verbatim would leave CORS on with an allowlist one entry short of what
     the caller wrote, which is the dropped-entry failure the CLI's own
@@ -256,7 +256,7 @@ def configure_security(
         raise ConfigError("allowed_hosts: pass a collection of strings, not one string")
     normalized: list[str] = []
     for origin in cors_allowed_origins:
-        candidate = _normalize_origin(origin)
+        candidate = normalize_origin(origin)
         if not candidate or candidate != origin:
             raise ConfigError(
                 f"cors_allowed_origins: {origin!r} is not an origin a "
@@ -334,7 +334,7 @@ def _origin_candidate(value: str) -> str:
     (``localhost:8001``) is a network-path reference, so the ``//`` prefix is
     what tells urlsplit to read the host out of it rather than treating the
     whole value as a path.  ONE spelling for all three header readers below
-    (:func:`_hostname_of`, :func:`_normalize_origin`, :func:`_authority_of`):
+    (:func:`_hostname_of`, :func:`normalize_origin`, :func:`_authority_of`):
     a change to how a bare authority is read has to reach all of them or they
     stop agreeing on which host a request was addressed to.
     """
@@ -378,7 +378,7 @@ def _hostname_of(origin: str) -> str:
 
     The control range is C0, DEL and C1, not just ``ord < 32``: urlsplit
     carries U+0080-U+009F through into the hostname, so a value carrying one
-    parses to a "host" no browser can address, and :func:`_normalize_origin`
+    parses to a "host" no browser can address, and :func:`normalize_origin`
     would then store and echo it as an allowlist entry.
     """
     if _is_rejected_header_value(origin):
@@ -389,7 +389,7 @@ def _hostname_of(origin: str) -> str:
         return ""
 
 
-def _normalize_origin(origin: str) -> str:
+def normalize_origin(origin: str) -> str:
     """Normalize an Origin URL to ``scheme://host[:port]`` for allowlist matching.
 
     ``http://localhost:5173`` → ``http://localhost:5173``; a scheme-default
@@ -433,7 +433,7 @@ def _authority_of(value: str) -> str:
     authority, while ``http://box:443`` keeps its port: collapsing both ports
     on both sides would conflate two different services on one host.
     """
-    # One parse, for the reason ``_normalize_origin`` records: the guard
+    # One parse, for the reason ``normalize_origin`` records: the guard
     # and the split read one candidate, and port errors stay refusals.
     try:
         parsed = urlsplit(_origin_candidate(value))
@@ -742,7 +742,7 @@ def _existing_spelling(directory: Path, name: str) -> str:
     with _EXISTING_SPELLING_LOCK:
         hit = _EXISTING_SPELLINGS.get(key)
         if hit is not None:
-            _touch(_EXISTING_SPELLINGS, key)
+            metrics.touch(_EXISTING_SPELLINGS, key)
             return hit
         generation = _EXISTING_SPELLING_GEN
     try:
@@ -768,7 +768,7 @@ def _existing_spelling(directory: Path, name: str) -> str:
         return name
     with _EXISTING_SPELLING_LOCK:
         if generation == _EXISTING_SPELLING_GEN:
-            _evict_oldest(_EXISTING_SPELLINGS, _EXISTING_SPELLING_MAX)
+            metrics.evict_oldest(_EXISTING_SPELLINGS, _EXISTING_SPELLING_MAX)
             _EXISTING_SPELLINGS[key] = chosen
     return chosen
 
@@ -813,7 +813,7 @@ def match_filesystem_spelling(base: Path, relative: str) -> str:
 def _contained_source_base(project_dir: Path, paths: Any, target: str) -> tuple[str, Path] | None:
     """*(source_root, resolved base)* for a document's source root, or None.
 
-    The per-row half of :func:`_contained_source_path`, split out so a batch
+    The per-row half of :func:`contained_source_path`, split out so a batch
     caller resolves the base (and this function's other per-row inputs) once
     for the whole batch instead of once per row: ``resolve()`` stats every
     component, and a batch lookup re-resolved the identical base on every
@@ -857,7 +857,7 @@ def _contained_source_base(project_dir: Path, paths: Any, target: str) -> tuple[
 
 
 def _contained_source_file(base: Path, files: Any) -> Path | None:
-    """The file under a resolved *base*, or None (see ``_contained_source_path``)."""
+    """The file under a resolved *base*, or None (see ``contained_source_path``)."""
     raw = files[0]
     # A coverage document is untrusted input and TOML puts no type on an
     # array element: `files = [1]` reaches Path() as a TypeError, and a name
@@ -881,7 +881,7 @@ def _contained_source_file(base: Path, files: Any) -> Path | None:
     return c_path
 
 
-def _contained_source_path(
+def contained_source_path(
     project_dir: Path,
     paths: Any,
     target: str,
@@ -933,7 +933,7 @@ def _function_store_dir(project_dir: Path, target: str) -> Path | None:
     with _FUNCTION_STORE_CACHE_LOCK:
         if key in _FUNCTION_STORE_CACHE:
             directory = _FUNCTION_STORE_CACHE[key]
-            _touch(_FUNCTION_STORE_CACHE, key)
+            metrics.touch(_FUNCTION_STORE_CACHE, key)
         else:
             directory = None
     if directory is None:
@@ -961,7 +961,7 @@ def _function_store_dir(project_dir: Path, target: str) -> Path | None:
                 return None
         directory = Path(cfg.metadata_dir)
         with _FUNCTION_STORE_CACHE_LOCK:
-            _evict_oldest(_FUNCTION_STORE_CACHE, _FUNCTION_STORE_CACHE_MAX)
+            metrics.evict_oldest(_FUNCTION_STORE_CACHE, _FUNCTION_STORE_CACHE_MAX)
             _FUNCTION_STORE_CACHE[key] = directory
     return directory
 
@@ -1005,7 +1005,7 @@ def _stored_names_source(
     """True when *stored* is *source* relative to one of *roots*, or a suffix of that path.
 
     *resolved_source* / *resolved_roots* let a batch caller that already
-    resolved the same paths (``_contained_source_path`` resolves the source
+    resolved the same paths (``contained_source_path`` resolves the source
     and the base) pass its answers in: ``Path.resolve()`` stats every
     component, and paying it again per row dominated a batch lookup.
     """
@@ -1214,7 +1214,7 @@ def _attach_row_documentation(
     va = payload.get("va")
     if not isinstance(module, str) or isinstance(va, bool) or not isinstance(va, int):
         return
-    source = _contained_source_path(project_dir, paths, target, payload.get("files"))
+    source = contained_source_path(project_dir, paths, target, payload.get("files"))
     if source is None:
         return
     note, blocker = _row_note_blocker(project_dir, target, module, va, source)
@@ -1620,7 +1620,7 @@ def _coverage_file_stats() -> tuple[tuple[str, int, int], ...]:
     return tuple(entries)
 
 
-#: Last ``(source, versions)`` pair folded by :func:`_snapshot_db_mtime` and
+#: Last ``(source, versions)`` pair folded by :func:`snapshot_db_mtime` and
 #: its token.  One request takes the token two or three times (potato's
 #: handler and render, the function list's publish re-check), and each take
 #: re-joined every document name/version and re-hashed the payload for the
@@ -1632,7 +1632,7 @@ def _coverage_file_stats() -> tuple[tuple[str, int, int], ...]:
 _SNAPSHOT_TOKEN_MEMO: tuple[Path, tuple[tuple[str, str, int], ...], tuple[int, int]] | None = None
 
 
-def _snapshot_db_mtime() -> tuple[int, int] | None:
+def snapshot_db_mtime() -> tuple[int, int] | None:
     """Return (fingerprint, total size) of the coverage documents, or None.
 
     The replacement for the WAL-aware ``coverage.db`` snapshot: the token
@@ -1809,10 +1809,10 @@ def unreadable_documents() -> list[dict[str, str]]:
     broken document beside good ones drops its target from every list without
     a word, so the surfaces that list targets name these beside them.
     """
-    return _unreadable_rows(_documents_guard(lambda: snapshot_set(coverage_source()))[1])
+    return unreadable_rows(_documents_guard(lambda: snapshot_set(coverage_source()))[1])
 
 
-def _unreadable_rows(rows: tuple[tuple[str, str, str], ...]) -> list[dict[str, str]]:
+def unreadable_rows(rows: tuple[tuple[str, str, str], ...]) -> list[dict[str, str]]:
     """Shape :func:`documents.snapshot_set` unreadable rows for the wire."""
     return [{"file": name, "target": target, "error": reason} for name, target, reason in rows]
 
@@ -1873,16 +1873,14 @@ def coverage_for(target: str) -> CoverageSnapshot:
     request on a case-sensitive host, never pays for it.
     """
     target = unicodedata.normalize("NFC", target)
-    snapshots, unreadable_rows, _versions = _documents_guard(
-        lambda: snapshot_set(coverage_source())
-    )
+    snapshots, _unreadable, _versions = _documents_guard(lambda: snapshot_set(coverage_source()))
     snapshot = snapshots.get(target)
     if snapshot is not None:
         return snapshot
     # Only the miss path pays for the failure list: it is read off the same
     # state the snapshots came from, so building it on every hit (the
     # common case) was pure redundant work per request.
-    failures = _unreadable_rows(unreadable_rows)
+    failures = unreadable_rows(_unreadable)
     failed = next((row for row in failures if row["target"] == target), None)
     if failed is not None:
         raise CoverageDocumentError(f"{target}: {failed['error']}")
@@ -1981,7 +1979,7 @@ def _if_none_match_matches(raw: str, etag: str) -> bool:
     return False
 
 
-def _etag_or_304(snap: tuple[int, int] | None, *parts: object) -> str | None:
+def etag_or_304(snap: tuple[int, int] | None, *parts: object) -> str | None:
     """DB-freshness ETag over the document snapshot *snap* + *parts*; 304 on match.
 
     Shared tail of every cacheable DB-derived endpoint (/api/targets, /stats,
@@ -1989,7 +1987,7 @@ def _etag_or_304(snap: tuple[int, int] | None, *parts: object) -> str | None:
     /potato): compute ``_safe_etag(snap[0], parts...)``, answer
     ``If-None-Match`` with a 304, else hand the ETag back for the caller to
     attach to its response.  Callers pass their own
-    :func:`_snapshot_db_mtime` result — endpoints that also key a memo on
+    :func:`snapshot_db_mtime` result — endpoints that also key a memo on
     that snapshot (/data) stat the DB exactly once.  Returns None when *snap*
     is None (DB unreadable) — the caller then sends no ETag (the endpoint
     itself fails with 503 shortly after).
@@ -2044,7 +2042,7 @@ DATA_MARKER_TYPES: tuple[str, ...] = tuple(sorted(DATA_KINDS))
 #: adds is served the day it lands instead of only after a panel here catches
 #: up.  The panels' label maps are this package's spelling choice (which
 #: kinds earn a word beside "Global variable"), so they stay local: a kind
-#: outside ``_STORAGE_KIND_LABELS`` reads as the default label there, and
+#: outside ``STORAGE_KIND_LABELS`` reads as the default label there, and
 #: ``tests/test_potato.py`` / ``tests/test_server.py`` pin that every kind
 #: rebrew validates is either labelled or deliberately the default, so a new
 #: kind fails a test instead of silently inheriting one.
@@ -2055,7 +2053,7 @@ DATA_STORAGE_KIND_TYPES: tuple[str, ...] = tuple(sorted(DATA_STORAGE_KINDS))
 #: the default, and naming it here would only restate the fallback both
 #: panels take.  Every other kind rebrew validates has a row, pinned by the
 #: vocabulary tests beside :data:`DATA_STORAGE_KIND_TYPES`.
-_STORAGE_KIND_LABELS: Mapping[str, str] = MappingProxyType(
+STORAGE_KIND_LABELS: Mapping[str, str] = MappingProxyType(
     {
         "import": "Import pointer",
         "span": "Layout span",
@@ -2125,9 +2123,9 @@ def canonical_fn_status(fn: Function) -> str:
     return canonical_status(fn.status) or "UNKNOWN"
 
 
-#: Cell states folded into each BYTE bucket :func:`_section_summary` sums, read
+#: Cell states folded into each BYTE bucket :func:`section_summary` sums, read
 #: off rebrew's own fold rather than spelled out here.  The served cell COUNTS
-#: are rebrew's too (``Section.bucket_counts``, read by :func:`_bucket_row`);
+#: are rebrew's too (``Section.bucket_counts``, read by :func:`bucket_row`);
 #: the byte side needed the same states named, because ``Section.buckets`` is
 #: keyed by cell STATE and the states sharing a bucket have to be grouped before
 #: their bytes are summed.  A second hand-written copy of that grouping was a
@@ -2159,7 +2157,7 @@ _BUCKET_FOLD: dict[str, tuple[str, ...]] = {
 #: ``tests/test_server.py`` (``TestBucketReconciliation``) pins the
 #: membership here against the same literal it writes down for the fold.
 _OTHER_BUCKET_STATES: frozenset[str] = frozenset(KNOWN_CELL_STATES - set(BUCKET_OF_STATE))
-#: The buckets ``_section_summary`` reports a count and a byte sum for.  The
+#: The buckets ``section_summary`` reports a count and a byte sum for.  The
 #: other five (``data``, ``thunk``, ``none``, ``proven``, ``size_mismatch``)
 #: contribute covered bytes and nothing else, which is why the summary carries
 #: no key for them.  This is the served shape rather than a vocabulary, so it
@@ -2169,7 +2167,7 @@ _OTHER_BUCKET_STATES: frozenset[str] = frozenset(KNOWN_CELL_STATES - set(BUCKET_
 _SUMMARY_COUNTED_BUCKETS: tuple[str, ...] = ("exact", "reloc", "near_match", "stub", "padding")
 
 
-def _section_row(target: str, name: str, sec: Any) -> dict[str, Any]:
+def section_row(target: str, name: str, sec: Any) -> dict[str, Any]:
     """One section's wire row, as /data and the ops map reply spell it."""
     # The int fields take _plain like function_json's VA arm: a document int
     # past the digit limit raises out of the caller's json.dumps, taking
@@ -2185,7 +2183,7 @@ def _section_row(target: str, name: str, sec: Any) -> dict[str, Any]:
     }
 
 
-def _bucket_row(section: Any) -> dict[str, Any]:
+def bucket_row(section: Any) -> dict[str, Any]:
     """The short-key bucket dict served by /stats, /data and Potato Mode.
 
     ONE definition so the response shapes cannot drift, and a copy of what
@@ -2234,7 +2232,7 @@ def painted_state(cell: Cell, library: frozenset[str]) -> str:
     # the cell's functions to answer False, per cell, over every cell served.
     # A nameless cell answers the same way (`isdisjoint(())` is False), so
     # its truthiness test replaces the call per cell, as in
-    # `_painted_bucket_row`.
+    # `painted_bucket_row`.
     return (
         "library"
         if library and cell.functions and not library.isdisjoint(cell.functions)
@@ -2245,7 +2243,7 @@ def painted_state(cell: Cell, library: frozenset[str]) -> str:
 # ── Per-section cell-walk memos ────────────────────────────────────
 #
 # Two pure functions of one frozen ``Section`` walk every cell to answer:
-# the painted bucket counts (the LIBRARY arm of :func:`_painted_bucket_row`)
+# the painted bucket counts (the LIBRARY arm of :func:`painted_bucket_row`)
 # and the carried function-name count behind ``totalFunctions``.  Both were
 # re-walked on every cold ``/data`` / ``/stats`` / Potato stats build — the
 # same 40k-cell walk several times per rebuild, for numbers that cannot
@@ -2253,7 +2251,7 @@ def painted_state(cell: Cell, library: frozenset[str]) -> str:
 # frozen.  Memoized here, keyed by the section's identity and holding the
 # section itself in each entry — the pinning that makes ``id()`` a sound
 # key, as in :data:`_SNAPSHOT_INDEX`.  Bounded like the other per-snapshot
-# memos (``_evict_oldest``): a section set is a handful per snapshot, so
+# memos (``metrics.evict_oldest``): a section set is a handful per snapshot, so
 # the caps hold two snapshots' worth with room to spare and drop the rest
 # oldest-first rather than growing for the life of the process.
 _PAINTED_BUCKET_LOCK = threading.Lock()
@@ -2267,7 +2265,7 @@ _SECTION_FN_COUNT_MAX = 64
 def _section_function_name_count(section: Any) -> int:
     """``len(cell.functions)`` summed over the section's non-``none`` cells.
 
-    The ``totalFunctions`` walk of :func:`_section_summary`, memoized per
+    The ``totalFunctions`` walk of :func:`section_summary`, memoized per
     section identity (see the memo note above).  The ``cell.functions``
     truthiness guard before ``len()`` is the same sum without the call per
     nameless cell (~20% of this walk measured on 40k cells).
@@ -2276,7 +2274,7 @@ def _section_function_name_count(section: Any) -> int:
     with _SECTION_FN_COUNT_LOCK:
         hit = _SECTION_FN_COUNT_CACHE.get(key)
         if hit is not None and hit[0] is section:
-            _touch(_SECTION_FN_COUNT_CACHE, key)
+            metrics.touch(_SECTION_FN_COUNT_CACHE, key)
             return hit[1]
     total = sum(
         len(cell.functions) for cell in section.cells if cell.state != "none" and cell.functions
@@ -2285,17 +2283,17 @@ def _section_function_name_count(section: Any) -> int:
         filed = _SECTION_FN_COUNT_CACHE.get(key)
         if filed is not None and filed[0] is section:
             return filed[1]
-        _evict_oldest(_SECTION_FN_COUNT_CACHE, _SECTION_FN_COUNT_MAX)
+        metrics.evict_oldest(_SECTION_FN_COUNT_CACHE, _SECTION_FN_COUNT_MAX)
         _SECTION_FN_COUNT_CACHE[key] = (section, total)
     return total
 
 
-def _painted_bucket_row(section: Any, library: frozenset[str]) -> dict[str, Any]:
-    """:func:`_bucket_row` as the dashboard paints it: LIBRARY cells under ``library``.
+def painted_bucket_row(section: Any, library: frozenset[str]) -> dict[str, Any]:
+    """:func:`bucket_row` as the dashboard paints it: LIBRARY cells under ``library``.
 
     A cell naming a LIBRARY row moves from its verdict's bucket (rebrew's
     ``BUCKET_OF_STATE`` fold) to ``library``, so a pill's count is the cells the
-    map paints under it. The ops replies keep :func:`_bucket_row`.
+    map paints under it. The ops replies keep :func:`bucket_row`.
 
     The library arm walks every cell once per (section, library set): on a
     40k-cell ``.text`` that walk is ~1 ms, paid by every cold ``/data`` build,
@@ -2306,16 +2304,16 @@ def _painted_bucket_row(section: Any, library: frozenset[str]) -> dict[str, Any]
     soundness argument :func:`_snapshot_index` already relies on).
     """
     if not library:
-        counts = _bucket_row(section)
+        counts = bucket_row(section)
         counts["library"] = 0
         return counts
     key = (id(section), library)
     with _PAINTED_BUCKET_LOCK:
         hit = _PAINTED_BUCKET_CACHE.get(key)
         if hit is not None and hit[0] is section:
-            _touch(_PAINTED_BUCKET_CACHE, key)
+            metrics.touch(_PAINTED_BUCKET_CACHE, key)
             return dict(hit[1])
-    counts = _bucket_row(section)
+    counts = bucket_row(section)
     counts["library"] = 0
     # `cell.functions` first: most cells name no function, and
     # `isdisjoint(())` answers False at the cost of the call — the
@@ -2331,12 +2329,12 @@ def _painted_bucket_row(section: Any, library: frozenset[str]) -> dict[str, Any]
         filed = _PAINTED_BUCKET_CACHE.get(key)
         if filed is not None and filed[0] is section:
             return dict(filed[1])
-        _evict_oldest(_PAINTED_BUCKET_CACHE, _PAINTED_BUCKET_MAX)
+        metrics.evict_oldest(_PAINTED_BUCKET_CACHE, _PAINTED_BUCKET_MAX)
         _PAINTED_BUCKET_CACHE[key] = (section, dict(counts))
     return counts
 
 
-def _section_summary(section: Any) -> dict[str, Any]:
+def section_summary(section: Any) -> dict[str, Any]:
     """One non-``.text`` section's figures, in the keys of :func:`_summary`, for Potato.
 
     Rebuilt rather than read, because the TOML format stores facts: every field
@@ -2356,7 +2354,7 @@ def _section_summary(section: Any) -> dict[str, Any]:
     """
     counts_of = section.bucket_counts
     bytes_of_state = section.buckets
-    # Byte sums clamp at zero, as in `_section_stats`: inverted cells
+    # Byte sums clamp at zero, as in `section_stats`: inverted cells
     # (end < start) in a hostile document sum negative per state.
     sizes = {
         bucket: max(0, sum(bytes_of_state.get(state, 0) for state in _BUCKET_FOLD[bucket]))
@@ -2366,7 +2364,7 @@ def _section_summary(section: Any) -> dict[str, Any]:
     counts = {bucket: counts_of[bucket] for bucket in _SUMMARY_COUNTED_BUCKETS}
     total_functions = _section_function_name_count(section)
     # Byte sums past ``json``'s spellable digit bound serve as ``None``
-    # (see ``_section_stats``); the counts are ``len``-bounded and pass
+    # (see ``section_stats``); the counts are ``len``-bounded and pass
     # ``_plain`` unchanged.  Potato reads the byte fields through guards
     # that already treat ``None`` as no figure.
     return _plain(
@@ -2397,7 +2395,7 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
     the ``.text`` grid figures only: section names come from the binary, so an
     entry per section under its own name could collide with a key here
     (D-engines10-701).  Per-section figures are ``/stats`` ``sections``; Potato
-    builds :func:`_section_summary` for the section it draws.
+    builds :func:`section_summary` for the section it draws.
 
     The `.text` byte figures are read off the section rather than recomputed
     here: ``Section.__post_init__`` already folds the cells into ``buckets`` and
@@ -2414,7 +2412,7 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
         stats = snap.function_stats
         by_status = stats["by_status"]
         text = snap.sections.get(".text")
-        # Negative byte figures clamp at zero, as in `_section_stats`: a
+        # Negative byte figures clamp at zero, as in `section_stats`: a
         # hostile document's inverted cells or negative declared size must
         # not serve negative byte counts beside a floored 0.0 percent.
         text_size = text.size if text is not None and text.size > 0 else 0
@@ -2428,7 +2426,7 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
         # ``_plain`` at this one mouth settles every figure (counts, byte
         # sums and the declared size alike) to its wire spelling: a byte
         # sum past ``json``'s digit bound serves as ``None`` here as in
-        # ``_section_row``, so ``/stats``, ``/data`` and the CLI/ops
+        # ``section_row``, so ``/stats``, ``/data`` and the CLI/ops
         # consumers of this dict never raise out of an encoder.
         return _plain(
             {
@@ -2450,12 +2448,12 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
     # Copy out: the memo is process-shared, so handing back the cached dict
     # lets any caller mutate the figures every other concurrent holder then
     # reads (same rule as :func:`_get_targets_config`'s copy-out).  The copy
-    # is twelve scalars; ``_section_stats`` and ``load_metadata`` embed the
+    # is twelve scalars; ``section_stats`` and ``load_metadata`` embed the
     # result in payloads whose builders treat it as their own.
     return dict(_snapshot_index(snap, "summary", build))
 
 
-def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str, Any]:
+def section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str, Any]:
     """Byte-based per-section stats + summary + by_status for *snap*.
 
     ONE implementation shared by the ``/api/targets/<target>/stats`` endpoint
@@ -2469,7 +2467,7 @@ def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str
     without any cell is a section with nothing to report, not one reporting
     zero coverage over its whole size.
 
-    *painted* counts cells as the dashboard paints them (:func:`_painted_bucket_row`);
+    *painted* counts cells as the dashboard paints them (:func:`painted_bucket_row`);
     the ops replies and the CLI keep rebrew's buckets.
     """
     # One resolution for the whole response: `library_keys` is memoized per
@@ -2481,7 +2479,7 @@ def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str
     for name, section in snap.sections.items():
         if not section.cell_count:
             continue
-        buckets = _painted_bucket_row(section, painted_library) if painted else _bucket_row(section)
+        buckets = painted_bucket_row(section, painted_library) if painted else bucket_row(section)
         # PROVEN is a semantic-equivalence promotion, so it counts as matched
         # HERE only; rebrew's catalog grid counts byte-identical EXACT/RELOC
         # alone, so this number is not the grid's matchedFunctions.
@@ -2500,7 +2498,7 @@ def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str
             # ten cells of 10**4299 bytes sum past the 4300 digits
             # ``json.dumps`` spells, so ``covered``/``total`` past that
             # bound are ``_plain``'s ``None`` here as they already are in
-            # ``_section_row`` -- an unspellable figure serves as no
+            # ``section_row`` -- an unspellable figure serves as no
             # figure on every consumer of this dict (``/stats``, the CLI,
             # the ops replies), never a ``ValueError`` out of the encoder.
             "covered_bytes": _plain(covered),
@@ -4004,7 +4002,7 @@ def function_sort_key(field: str) -> Callable[[Function], Any]:
 
 #: A lone surrogate (U+D800..U+DFFF), the one thing `_plain` rewrites in a
 #: string.  Compiled once at module scope so the per-cell scan in
-#: `_cell_json`/`cells_json` does not recompile it per cell.
+#: `cell_json`/`cells_json` does not recompile it per cell.
 _SURROGATE_RE: Final = re.compile(r"[\ud800-\udfff]")
 
 #: Bit length below which an int is guaranteed to spell within CPython's
@@ -4153,7 +4151,7 @@ def _measure(value: Any) -> int | float | None:
     return cast("int | float | None", _plain(value))
 
 
-def _cell_json(
+def cell_json(
     cell: Cell, library: frozenset[str] = frozenset(), *, _fast_empty_library: bool = False
 ) -> dict[str, Any]:
     """One coverage cell as the SPA and Potato Mode read it.
@@ -4253,12 +4251,12 @@ def cells_json(cells: Sequence[Cell], library: frozenset[str] = frozenset()) -> 
     instead of re-encoding it.  ``ensure_ascii=False`` emits UTF-8 rather
     than escapes.
     """
-    # One builder for both arms: ``_cell_json`` with the empty-library fast
+    # One builder for both arms: ``cell_json`` with the empty-library fast
     # path only skips ``painted_state``'s empty-library branch, which cannot
     # reach the output. Key order and span omission live in that one
     # spelling, so the arms cannot drift apart as two hand copies did.
     return json.dumps(
-        [_cell_json(cell, library, _fast_empty_library=not library) for cell in cells],
+        [cell_json(cell, library, _fast_empty_library=not library) for cell in cells],
         ensure_ascii=False,
         separators=(",", ":"),
     )
@@ -4270,7 +4268,7 @@ def function_json(fn: Function) -> dict[str, Any]:
     A coverage document always carries every column, so the shape is the
     full one (including ``updated_by``/``updated_at``).
     """
-    # The int fields take the `_plain` int arm (see `_cell_json`): a VA,
+    # The int fields take the `_plain` int arm (see `cell_json`): a VA,
     # size or offset past the digit limit reads as null instead of raising
     # out of `json.dumps` and taking the whole detail/batch payload down.
     # The string fields take `_plain` for the same reason (see `_plain`):
@@ -4523,7 +4521,7 @@ def _snapshot_index[IndexT](
 ) -> IndexT:
     """The memo for *kind* over *snap*, building it on the first call."""
     key = (id(snap), kind)
-    # One lock hold for the hit path: the get and the _touch it publishes
+    # One lock hold for the hit path: the get and the metrics.touch it publishes
     # both mutate the store's shape, so splitting them let two threads'
     # touches interleave and drop an entry a concurrent reader just read.
     # The lock is uncontended on the hot path (a dict get under a mutex),
@@ -4541,7 +4539,7 @@ def _snapshot_index[IndexT](
         with _SNAPSHOT_INDEX_LOCK:
             hit = _SNAPSHOT_INDEX.get(key)
             if hit is not None:
-                _touch(_SNAPSHOT_INDEX, key)
+                metrics.touch(_SNAPSHOT_INDEX, key)
                 return cast(IndexT, hit[1])
             # Miss: resolve the thread identity once (the hit arm above is
             # the hot path and never pays it); a follower looping back here
@@ -4609,7 +4607,7 @@ def _snapshot_index[IndexT](
                 del _SNAPSHOT_INDEX_BUILDING[key]
             hit = _SNAPSHOT_INDEX.get(key)
             if hit is None:
-                _evict_oldest(_SNAPSHOT_INDEX, _SNAPSHOT_INDEX_MAX)
+                metrics.evict_oldest(_SNAPSHOT_INDEX, _SNAPSHOT_INDEX_MAX)
                 _SNAPSHOT_INDEX[key] = (snap, index)
                 stored = index
             else:
@@ -4908,40 +4906,6 @@ def load_metadata(snap: CoverageSnapshot) -> dict[str, Any]:
 # ── Shared caches ──────────────────────────────────────────────────
 
 
-def _touch(cache: dict[Any, Any], key: Any) -> None:
-    """Move *key* to the newest end of *cache*, if it is present.
-
-    Eviction reads insertion order, and a hit that does not move the key
-    leaves the entry a reader keeps asking for as the oldest one. The cap
-    then drops that entry and the next request rebuilds it. Caller holds
-    the cache's own lock.
-    """
-    try:
-        value = cache.pop(key)
-    except KeyError:
-        return
-    cache[key] = value
-
-
-def _evict_oldest(cache: dict[Any, Any], max_size: int) -> None:
-    """Drop oldest entries (dict insertion order) until *cache* holds < max_size.
-
-    ONE definition of the bounded-cache arithmetic behind every per-snapshot
-    memo in the package (/data payloads, /stats, the function list totals, and
-    Potato's cells and per-section stats).  They are keyed by a snapshot that
-    changes on every rebuild, so a long-running server would otherwise
-    accumulate an entry per snapshot forever.
-    Caller holds the cache's own lock.
-    """
-    if len(cache) >= max_size:
-        # islice keeps the drop O(overflow) instead of O(len(cache)):
-        # list(cache) copied every key of a large cache (50k+ entries on
-        # the snapshot indexes) to pop one.  Materializing only the keys
-        # to drop also keeps the iteration off a mutating dict.
-        for old_key in list(itertools.islice(cache, len(cache) - max_size + 1)):
-            cache.pop(old_key, None)
-
-
 class _OpenedFileEtag(NamedTuple):
     """One opened file's bytes and the validator hashed from them."""
 
@@ -4982,7 +4946,7 @@ def _opened_file_etag(path: str, encoding_key: str, raw: bytes) -> str:
     with _OPENED_FILE_ETAG_LOCK:
         entry = _OPENED_FILE_ETAGS.get(key)
         if entry is not None:
-            _touch(_OPENED_FILE_ETAGS, key)
+            metrics.touch(_OPENED_FILE_ETAGS, key)
             cached_raw: bytes | None = entry.raw
             cached_etag = entry.etag
         else:
@@ -4994,9 +4958,9 @@ def _opened_file_etag(path: str, encoding_key: str, raw: bytes) -> str:
     with _OPENED_FILE_ETAG_LOCK:
         current = _OPENED_FILE_ETAGS.get(key)
         if current is not None and current.raw == raw:
-            _touch(_OPENED_FILE_ETAGS, key)
+            metrics.touch(_OPENED_FILE_ETAGS, key)
             return current.etag
-        _evict_oldest(_OPENED_FILE_ETAGS, _OPENED_FILE_ETAG_MAX)
+        metrics.evict_oldest(_OPENED_FILE_ETAGS, _OPENED_FILE_ETAG_MAX)
         _OPENED_FILE_ETAGS[key] = _OpenedFileEtag(raw, etag)
     return etag
 
@@ -5153,7 +5117,7 @@ _STATUS_ERROR_CODES: dict[int, str] = {
 }
 
 
-def _json_err(status: int, data: dict[str, Any], **headers: str) -> HTTPResponse:
+def json_err(status: int, data: dict[str, Any], **headers: str) -> HTTPResponse:
     """Return a JSON error response, always ``Allow``-headered on a 405.
 
     Body is always ``{"error": <human message>, "code": <machine code>,
@@ -5200,7 +5164,7 @@ HTML_ERROR_TITLES: dict[int, str] = {
 }
 
 
-def _html_error(status: int, detail: str = "") -> bytes:
+def html_error(status: int, detail: str = "") -> bytes:
     """The browser error page for a status Bottle would answer as HTML.
 
     Bottle's default page names no language (3.1.1), carries no ``<main>``
@@ -5689,7 +5653,7 @@ def _evict_spent_peer_window(now: float) -> None:
         ):
             del _auth_failures[key]
             return
-    _evict_oldest(_auth_failures, _AUTH_FAIL_MAX_PEERS)
+    metrics.evict_oldest(_auth_failures, _AUTH_FAIL_MAX_PEERS)
 
 
 def _auth_throttle_retry_after(peer: str, now: float) -> float:
@@ -5925,7 +5889,7 @@ def _require_auth() -> None:
         # window made the header the verdict clients timed against,
         # overstating the gate's own wait whenever failures were spread.
         retry_after = max(1, math.ceil(_auth_throttle_retry_after(peer, now)))
-        raise _json_err(
+        raise json_err(
             429,
             {
                 "error": "rate limited",
@@ -5967,12 +5931,12 @@ def _require_auth() -> None:
             status=401,
             body=body401,
             content_type="text/html; charset=utf-8",
-            # The JSON error contract already sets no-store (_json_err); this
+            # The JSON error contract already sets no-store (json_err); this
             # page is the one 401 that did not, so a shared cache could store
             # and replay a pre-auth body.
             headers=headers401,
         )
-    raise _json_err(
+    raise json_err(
         401,
         {"error": "unauthorized", "detail": "missing or invalid token"},
     )
@@ -6002,7 +5966,7 @@ def _reject_broken_project_config() -> None:
         )
         # "error" is the human message and every other 503 spells it the same
         # way; the machine-readable key is carried by the status mapping.
-        raise _json_err(
+        raise json_err(
             503,
             {
                 "error": "Database unavailable",
@@ -6038,7 +6002,7 @@ def _db_unavailable_err(exc: Exception) -> HTTPResponse:
         _log_safe(str(exc)),
         extra=request_log_fields(503),
     )
-    return _json_err(
+    return json_err(
         503,
         {
             "error": "Database unavailable",
@@ -6083,7 +6047,7 @@ def _handle_unexpected_error(error: Any) -> Any:
         extra=request_log_fields(500),
     )
     if request.path.startswith("/api/"):
-        return _json_err(
+        return json_err(
             500,
             {
                 "error": "Internal server error",
@@ -6091,10 +6055,10 @@ def _handle_unexpected_error(error: Any) -> Any:
             },
         )
     # A browser path gets the accessible page, not Bottle's default, which
-    # names no language and carries no <main> (server._html_error).  The
+    # names no language and carries no <main> (server.html_error).  The
     # detail stays generic here: the traceback text is log material, and a
     # browser page carrying it would leak internals the JSON arm withholds.
-    return _html_error(500, "the server log names the cause")
+    return html_error(500, "the server log names the cause")
 
 
 @app.hook("before_request")
@@ -6127,7 +6091,7 @@ def _log_request() -> None:
                     peer=logged_peer,
                 ),
             )
-            raise _json_err(
+            raise json_err(
                 400,
                 {
                     "error": "Bad Request",
@@ -6236,7 +6200,7 @@ def _security_headers() -> None:
     # carrying a path/query/fragment or a case variant normalizes onto the
     # allowlist entry, and reflecting it verbatim would put a value the
     # allowlist never stored into a credentialed CORS response header.
-    normalized_origin = _normalize_origin(origin) if origin else ""
+    normalized_origin = normalize_origin(origin) if origin else ""
     if cors_on and normalized_origin and normalized_origin in cors_origins:
         response.set_header("Access-Control-Allow-Origin", normalized_origin)
         _merge_vary("Origin")
@@ -6281,3 +6245,24 @@ def _security_headers() -> None:
 def _cors_preflight(path: str) -> str:
     """Handle CORS preflight requests. Headers are set by the after_request hook."""
     return ""
+
+
+# Private aliases for the promoted cross-module helpers above: the public
+# spellings are the in-tree surface api/potato/ui/cli/ops/disasm import;
+# these keep existing tests and internal references resolving.
+_normalize_origin = normalize_origin
+_contained_source_path = contained_source_path
+_snapshot_db_mtime = snapshot_db_mtime
+_unreadable_rows = unreadable_rows
+_etag_or_304 = etag_or_304
+_section_row = section_row
+_bucket_row = bucket_row
+_painted_bucket_row = painted_bucket_row
+_section_summary = section_summary
+_section_stats = section_stats
+_cell_json = cell_json
+_json_err = json_err
+_html_error = html_error
+_touch = metrics.touch
+_evict_oldest = metrics.evict_oldest
+_STORAGE_KIND_LABELS = STORAGE_KIND_LABELS

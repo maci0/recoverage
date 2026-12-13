@@ -345,7 +345,7 @@ def join_thread(thread: threading.Thread, timeout: float, *, quantum: float = 0.
     wait whose deadline a caller read from :func:`monotonic` parked the
     join for real seconds even under a patched clock: the DNS resolve in
     ``devserver._listen_family`` and the watcher stop in
-    ``api._stop_db_watcher`` both handed their (possibly patched) bound
+    ``api.stop_db_watcher`` both handed their (possibly patched) bound
     straight to ``join``, so a replay driven by advancing the clock still
     spent the full real interval before abandoning the wedged thread --
     the same leak :func:`wait_event` and :func:`poll` exist to close, one
