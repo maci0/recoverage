@@ -2002,14 +2002,17 @@ _SUMMARY_COUNTED_BUCKETS: tuple[str, ...] = ("exact", "reloc", "near_match", "st
 
 def _section_row(target: str, name: str, sec: Any) -> dict[str, Any]:
     """One section's wire row, as /data and the ops map reply spell it."""
+    # The int fields take _plain like function_json's VA arm: a document int
+    # past the digit limit raises out of the caller's json.dumps, taking
+    # /data (and the ops map reply) down instead of reading as null.
     return {
         "target": target,
         "name": name,
-        "va": sec.va,
-        "size": sec.size,
-        "fileOffset": sec.file_offset,
-        "unitBytes": sec.unit_bytes,
-        "columns": sec.columns,
+        "va": _plain(sec.va),
+        "size": _plain(sec.size),
+        "fileOffset": _plain(sec.file_offset),
+        "unitBytes": _plain(sec.unit_bytes),
+        "columns": _plain(sec.columns),
     }
 
 
