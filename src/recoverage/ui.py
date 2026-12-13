@@ -867,7 +867,44 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
         # `_repo_file_type` is the one answer: text/plain except the handful
         # with a narrower inert type, so no suffix this route serves can be
         # guessed into a renderable document by the host.
-        return static_file(filepath, root=str(root), mimetype=_repo_file_type(suffix))
+        # The tag is computed BEFORE bottle sees the file and handed in via
+        # `etag=`, because bottle compares `If-None-Match` against the tag it
+        # was given (or its own stat tag) and answers 304 itself — stamping a
+        # content ETag onto its 200 after the fact can never fire that arm
+        # (measured: the stamp landed, the repeat still returned 200 with the
+        # whole body).  The hash STREAMS in 64 KiB chunks: `_repo_file_etag`
+        # would slurp the whole PE (and its memo retains the bytes, capped at
+        # 8 files), while bottle streams the body itself, so this arm keeps
+        # neither copy.  The tag is keyed exactly as `_repo_file_etag("")`
+        # keys it — `_safe_etag("repofile", path, "", sha256)` — so both arms
+        # name the same bytes with the same validator.  A file that changes
+        # mid-hash (byte count moves off the fstat size) falls back to no tag
+        # rather than a tag naming half-old bytes, and Cache-Control/Vary
+        # ride in `headers=` so bottle's own 304 (from `If-Modified-Since`
+        # too) and its Range 206 carry the same contract.
+        etag: str | bool = False
+        try:
+            digest = hashlib.sha256()
+            total = 0
+            with candidate.open("rb") as fh:
+                size = os.fstat(fh.fileno()).st_size
+                while chunk := fh.read(65536):
+                    digest.update(chunk)
+                    total += len(chunk)
+            if total == size:
+                etag = _server._safe_etag("repofile", str(candidate), "", digest.hexdigest())
+        except OSError:
+            etag = False
+        return static_file(
+            filepath,
+            root=str(root),
+            mimetype=_repo_file_type(suffix),
+            etag=etag,
+            headers={
+                "Cache-Control": CACHE_REVALIDATE,
+                "Vary": "Accept-Encoding",
+            },
+        )
 
     accept_encoding = _header("Accept-Encoding", "")
     # Parsed once: ``static_variant_key`` re-parses the header, and the

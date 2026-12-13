@@ -305,3 +305,25 @@ class TestTargetFileRoutes:
             path, headers={"Accept-Encoding": "gzip", "If-None-Match": headers["Etag"]}
         )
         assert status.startswith("304") and not body
+
+    # The uncompressed arm must revalidate like the compressed one: the
+    # target binary is the largest body the SPA fetches whole, per select.
+    def test_binary_revalidates_instead_of_resending_the_whole_pe(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        root = _project(tmp_path, monkeypatch)
+        payload = b"MZ" + b"\x00" * 5000
+        (root / "binaries/game.exe").write_bytes(payload)
+        path = "/files/game/binary"
+        status, headers, body = wsgi_get(path)
+        assert status.startswith("200") and body == payload
+        assert headers["Cache-Control"] == "no-cache, must-revalidate"
+        assert headers["Vary"] == "Accept-Encoding"
+        assert headers["Etag"].startswith('"')
+        etag = headers["Etag"]
+        status, headers304, body = wsgi_get(path, headers={"If-None-Match": etag})
+        assert status.startswith("304") and not body
+        assert headers304["Etag"] == etag
+        (root / "binaries/game.exe").write_bytes(b"MZ" + b"\x01" * 5000)
+        status, _, body = wsgi_get(path, headers={"If-None-Match": etag})
+        assert status.startswith("200") and body[:3] == b"MZ\x01"
