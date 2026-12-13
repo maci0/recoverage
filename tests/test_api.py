@@ -3014,7 +3014,9 @@ def test_a_verify_count_served_as_a_string_is_null_not_a_figure() -> None:
 # ── SSE live reload (/api/events) ─────────────────────────────────
 
 
-def wsgi_stream(path: str, max_chunks: int = 1) -> tuple[str, dict[str, str], list[bytes], Any]:
+def wsgi_stream(
+    path: str, max_chunks: int = 1, headers: dict[str, str] | None = None
+) -> tuple[str, dict[str, str], list[bytes], Any]:
     """Call the app directly against /api/events and iterate up to max_chunks.
 
     Returns (status, headers, chunks, result_iter).  The caller must
@@ -3030,6 +3032,9 @@ def wsgi_stream(path: str, max_chunks: int = 1) -> tuple[str, dict[str, str], li
     environ["REMOTE_ADDR"] = "127.0.0.1"
     environ["wsgi.input"] = BytesIO(b"")
     environ["CONTENT_LENGTH"] = "0"
+    if headers:
+        for k, v in headers.items():
+            environ[f"HTTP_{k.upper().replace(chr(45), chr(95))}"] = v
 
     status_holder: dict[str, str | dict[str, str]] = {"status": "", "headers": {}}
 
@@ -3061,6 +3066,59 @@ class TestSseEvents:
             assert status.startswith("200")
             assert headers["Content-Type"] == "text/event-stream"
             assert headers["Cache-Control"] == "no-cache, no-store, must-revalidate"
+            assert chunks == [b": connected\n\n"]
+        finally:
+            if result is not None:
+                result.close()
+            api._stop_db_watcher()
+
+    def test_cross_site_request_is_refused_before_reserving_a_slot(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A cross-site EventSource holds no credential and must hold no slot.
+
+        Any webpage a victim visits can open ``/api/events`` on their
+        loopback dashboard; 32 such streams starve the operator's own SPA.
+        Both spellings a browser sends are refused -- a foreign ``Origin``
+        and a definitive ``Sec-Fetch-Site: cross-site`` with Origin stripped
+        -- before a client queue is registered, and the refusal is logged.
+        """
+        import logging as _logging
+
+        import recoverage.api as api
+
+        api._stop_db_watcher()
+        try:
+            for headers in (
+                {"Origin": "https://evil.example"},
+                {"Sec-Fetch-Site": "cross-site"},
+            ):
+                with caplog.at_level(_logging.WARNING, logger="recoverage"):
+                    status, resp_headers, body = wsgi_get("/api/events", headers=headers)
+                assert status.startswith("403"), (headers, status)
+                data = json.loads(decode_body(body, resp_headers))
+                assert data["error"] == "Forbidden: cross-origin", data
+                assert len(api._SSE_CLIENTS) == 0
+            assert any("Refused /api/events" in r.getMessage() for r in caplog.records)
+        finally:
+            api._stop_db_watcher()
+
+    def test_same_origin_request_is_admitted(self) -> None:
+        """The operator's own SPA is same-origin by construction: an Origin
+        matching the request Host still gets a stream (a headerless
+        non-browser client is covered by the stream tests, which send
+        neither header)."""
+        import recoverage.api as api
+
+        api._stop_db_watcher()
+        result = None
+        try:
+            status, _, chunks, result = wsgi_stream(
+                "/api/events",
+                max_chunks=1,
+                headers={"Origin": "http://127.0.0.1:8001", "Host": "127.0.0.1:8001"},
+            )
+            assert status.startswith("200")
             assert chunks == [b": connected\n\n"]
         finally:
             if result is not None:

@@ -1711,6 +1711,46 @@ class _SSEStream:
         self._release()
 
 
+def _events_refusal() -> HTTPResponse | None:
+    """Refuse a cross-site browser ``/api/events`` request, or None to admit it.
+
+    A page on another origin can open an EventSource to a loopback
+    dashboard with no credential at all -- the token gate is the only one
+    ahead of this route and it is unset on a default loopback bind -- and
+    hold a stream for as long as the tab lives. 32 such tabs exhaust
+    ``_SSE_MAX_CLIENTS`` and the operator's own SPA, the one client the
+    budget exists for, is refused 503. The dashboard's own SPA is
+    same-origin by construction, and a CORS-allowlisted Origin is the
+    operator's own statement that origin may read the dashboard, so both
+    pass; a present ``Origin`` naming any other origin, or a definitive
+    ``Sec-Fetch-Site: cross-site`` with Origin stripped, is refused
+    before a slot is reserved. A non-browser client sends neither header
+    and is admitted on the token/Host gates alone, exactly as ``/api/regen``
+    admits curl. ASCII trim only, never ``str.strip()`` (see the regen arm).
+    """
+    if header_present("Origin"):
+        origin = _header("Origin", "")
+        cors_on, cors_origins, _, _ = _server._security_snapshot()
+        normalized = _server.normalize_origin(origin)
+        if origin_is_this_dashboard(origin, _header("Host", "")) or (
+            cors_on and normalized and normalized in cors_origins
+        ):
+            return None
+        detail = f"origin {origin!r} is not this dashboard"
+    else:
+        fetch_site = _server.strip_ascii_whitespace(_header("Sec-Fetch-Site", "")).lower()
+        if fetch_site != "cross-site":
+            return None
+        detail = f"Sec-Fetch-Site: {fetch_site} is not a same-origin request"
+    _log.warning(
+        "Refused /api/events from %s: %s",
+        _server.peer_label(),
+        _metrics.log_safe(detail),
+        extra=_server.request_log_fields(403),
+    )
+    return json_err(403, {"error": "Forbidden: cross-origin", "detail": detail})
+
+
 @app.get("/api/events")
 def handle_api_events() -> Any:
     """SSE stream: emits a db-updated event when the coverage documents change.
@@ -1720,6 +1760,9 @@ def handle_api_events() -> Any:
     detected when the stream is closed — the client queue is removed by
     :meth:`_SSEStream.close`, which the server calls on every exit path.
     """
+    refusal = _events_refusal()
+    if refusal is not None:
+        return refusal
     # Cap concurrent SSE clients: each connection pins a server thread for
     # the life of the stream (minutes/hours), and the connection cap admits
     # them, so this is the tighter of the two bounds.  A LAN client (or a
