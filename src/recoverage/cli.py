@@ -4321,7 +4321,7 @@ def restore_drill(
     archive_path = _expanduser_path(archive, as_json=as_json)
     drill_dir = _expanduser_path(into, as_json=as_json)
     try:
-        written = drill_restore(archive_path, drill_dir)
+        written, info = drill_restore(archive_path, drill_dir)
     except BackupError as exc:
         _fail(f"Error: {exc}", str(exc), 1, as_json)
     try:
@@ -4349,16 +4349,17 @@ def restore_drill(
             as_json,
         )
     if as_json:
-        typer.echo(
-            _dumps(
-                {
-                    "restored": len(written),
-                    "target": str(drill_dir),
-                    "documents": [p.name for p in written],
-                    "targets": sorted(snapshots),
-                }
-            )
-        )
+        payload: dict[str, Any] = {
+            "restored": len(written),
+            "target": str(drill_dir),
+            "documents": [p.name for p in written],
+            "targets": sorted(snapshots),
+            "left_out": [
+                {"document": document, "key": key, "path": path}
+                for document, key, path in info.left_out
+            ],
+        }
+        typer.echo(_dumps(payload))
         return
     _secho(
         f"Drill restored {_counted(len(written), 'document', 'documents')} to {drill_dir} "
@@ -4366,6 +4367,11 @@ def restore_drill(
         fg=typer.colors.GREEN,
         err=True,
     )
+    if info.left_out:
+        from recoverage.metrics import log_safe as _log_safe
+
+        lines = [f"  {_log_safe(' '.join(row))}" for row in info.left_out]
+        typer.echo("\n".join(["Left out (back these up with the project):", *lines]), err=True)
 
 
 @app.command("open")

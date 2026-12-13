@@ -16,7 +16,8 @@ own version control and backups. `recoverage backup` never backs up that project
 | Original binary and source tree named in `metadata.paths` (`originalDll`, `sourceRoot`), plus the implied `src/<target>` tree a path-less document serves from | Owning project (rebrew writes them as project-relative paths and copies neither into the export; the server resolves them against the project) | **Not archived.** `backup` names each one it left out (`Left out` on stderr, `left_out` in `--json`; a document spelling no `sourceRoot` reports the implied tree as `sourceRoot (implied)`). Back them up through the project |
 | Parse caches and in-process memos | Recoverage | Rebuilt on demand |
 | Retained ops inputs: staged files, the selected binary, and any temp snapshot a call builds under the ops workspace | `RECOVERAGE_OPS_FILESTORE` / `RECOVERAGE_OPS_WORKSPACE` (`recoverage ops call`/`serve`) | Not covered by `recoverage backup`; back the filestore directory up with the backend that staged it (it is re-suppliable only while that backend retains the objects). Keyed objects are checked against the request's SHA-256: missing or mismatched objects refuse the call rather than yielding empty coverage. The backend's retained manifest remains the record. |
-| Retention prune (`_RETENTION_COUNT`) | `recoverage backup` | Deletes archives past 30 only after the new archive verifies **and every retained survivor verifies**. A prune that deletes against an unverified survivor discards the recovery point for logical corruption discovered later; it skips instead and the freshness monitor surfaces the corruption |
+| Retention prune (`_RETENTION_COUNT`) | `recoverage backup` | Deletes archives past 30 only after the new archive verifies **and every retained survivor verifies**. A prune that deletes against an unverified survivor discards the recovery point for logical corruption discovered later; it skips instead and the freshness monitor surfaces the corruption. Every deletion is logged (`backup: pruned N archive(s) beyond the 30 retained …`, event `backup_pruned`), naming each archive removed, so the oldest recovery point never vanishes unaudited |
+| Portable parse cache (`$XDG_CACHE_HOME/recoverage/documents/`, JSON slots keyed by document SHA-256) | `recoverage.documents` | **Not backed up and not needed**: a derived cache, rebuilt by parsing the snapshot again. A crash-lost or corrupt slot is a miss, never a wrong document (the digest gate refuses it). Do not restore a cache slot as data; if a slot directory is copied with a host image, delete it with the image's snapshot set |
 
 The ops workspace holds scratch: a retained snapshot is a temp directory
 under it, removed when the call returns. Its loss mid-call aborts the call
@@ -186,6 +187,15 @@ CRON_TZ=UTC
 15 5 1 * * recoverage verify-backups /srv/backups >> /var/log/recoverage-backup.log 2>&1; verify_rc=$?; echo "verify-backups rc=$verify_rc" >> /var/log/recoverage-backup.log; test $verify_rc -eq 0
 ```
 
+These lines only alert because the scheduler surfaces a non-zero exit (or a
+mail/log watch on the log). A job whose failure output is discarded still
+fails silently however correct the command is: wire the cron daemon's mail,
+a systemd `OnFailure=` unit, or an external dead-man's-switch (a heartbeat
+the job pings only on success) to the same exit codes, and alert on a
+missing heartbeat as loudly as on a non-zero one. The drill line above is
+the same rule: its dated drill directory is removed only on success, so a
+failed drill both exits non-zero and leaves evidence on disk.
+
 `make backup-drill` (in `make all` and CI, so it runs on every merge) is the
 synthetic counterpart: it builds the sample coverage in a scratch tree,
 writes and verifies an archive there, drill-restores it into a fresh
@@ -260,7 +270,12 @@ Record the archive, elapsed time and document count the drill prints,
 then remove the drill copy after inspection. A successful `tar -tf`
 alone does not exercise validation. Drill at least quarterly, and after
 every backup-format or retention change: a restore never exercised is
-a hypothesis.
+a hypothesis. The drill's verdict also names the archive's `left_out`
+set (`--json` carries it; text prints the same `Left out` lines as
+`backup`), so a drill proves the scope the archive covers, not only
+that its bytes landed: an archive whose referenced binary or source
+tree moved since it was written still drills green on bytes alone,
+and the named set is how an operator notices the drift.
 
 ### Logical corruption: restore order
 
@@ -305,3 +320,9 @@ Recoverage backup excludes canonical project metadata, source (including any
 `metadata.paths.sourceRoot` tree), the original binary (`metadata.paths.originalDll`),
 configuration, build output, caches, and the ops filestore/workspace above.
 Back up those through their owning project or backend.
+In particular the ops --filestore (RECOVERAGE_OPS_FILESTORE) is a durable
+retained-object store owned by the Rebrew worker, not by this backup:
+schedule it on its own host-level backup (it is the only recoverage-
+adjacent state a dashboard restore does not recreate), and treat a
+filestore on the same disk as the snapshots as one failure domain,
+not two copies.

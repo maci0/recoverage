@@ -1639,6 +1639,21 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
     return out
 
 
+def _serving_target(name: str) -> str:
+    """The target id ``documents`` serves *name* under: its file-name stem.
+
+    ``documents._rebuild`` folds the stem out of ``coverage-<target>.toml``
+    (the :data:`COVERAGE_GLOB` pair) under NFC and keys the snapshot by it;
+    the serving callers hand that id to ``contained_source_base``. A name
+    outside the glob has no serving target and implies no tree. The pair
+    is spelled literally here rather than read off ``documents``' private
+    constants, the same way :func:`_is_coverage` spells it.
+    """
+    if not _is_coverage(name):
+        return ""
+    return unicodedata.normalize("NFC", name[len("coverage-") : -len(".toml")])  # fmt: skip
+
+
 def _metadata_paths(
     documents: list[tuple[str, bytes]],
 ) -> list[tuple[str, dict[str, str], str]]:
@@ -1669,12 +1684,19 @@ def _metadata_paths(
         for key, value in paths.items():
             if not isinstance(value, str):
                 raise BackupError(f"{name}: metadata.paths.{key} is {value!r}, not a path")
-        # The target verbatim, for the implied source root ``_left_out``
-        # names when the document spells no ``sourceRoot``: the server
-        # builds that fall-back from the document's target, not from the
-        # file name, so it rides along rather than being re-parsed there.
-        target = doc.get("target", "")
-        out.append((name, paths, target if isinstance(target, str) else ""))  # fmt: skip
+        # The serving target, for the implied source root ``_left_out``
+        # names when the document spells no ``sourceRoot``. ``documents``
+        # keys a snapshot by the NFC-folded file-name stem
+        # (``coverage-<target>.toml``), and every serving caller passes
+        # THAT id -- ``snapshot.target`` -- into ``contained_source_base``,
+        # whose fall-back is ``src/<target>``. The document's own
+        # ``target`` field is not that id: a document whose field disagrees
+        # with its file name serves its sources from the file-name tree,
+        # so reporting the field's tree named a project input nothing
+        # reads and left the tree actually served unreported -- the
+        # archive read as covering a tree the restore serves from.
+        target = _serving_target(name)
+        out.append((name, paths, target))  # fmt: skip
     return out
 
 
@@ -1683,11 +1705,12 @@ def _left_out(documents: list[tuple[str, bytes]]) -> tuple[tuple[str, str, str],
 
     Every non-empty ``metadata.paths`` value, plus the source tree the server
     implies when a document names none: ``server.contained_source_base`` reads
-    the fall-back ``src/<target>`` with the document's target verbatim, so a
-    path-less document leaves that tree out exactly as one spelling
-    ``sourceRoot`` does -- and naming nothing reported nothing, which read as
-    "the archive is complete" beside the ``/src`` and ``/files`` panes that
-    serve from it. The binary has no such fall-back in portable mode
+    the fall-back ``src/<target>`` with the serving target -- the snapshot's
+    file-name stem, not the document's ``target`` field (see
+    :func:`_serving_target`) -- so a path-less document leaves that tree out
+    exactly as one spelling ``sourceRoot`` does -- and naming nothing reported
+    nothing, which read as "the archive is complete" beside the ``/src`` and
+    ``/files`` panes that serve from it. The binary has no such fall-back in portable mode
     (``server.find_dll_path`` answers ``None`` without ``originalDll``), so a
     document that names none leaves no binary out to report. The implied
     entry spells key ``sourceRoot (implied)`` so a restore that re-derives
@@ -1864,11 +1887,11 @@ def _prune_old_archives(archive_dir: Path) -> None:
                 ),
             )
             return
-    pruned = False
+    pruned: list[Path] = []
     for stale_archive in stale:
         try:
             stale_archive.unlink()
-            pruned = True
+            pruned.append(stale_archive)
         except OSError as exc:
             _log.warning(
                 "backup: cannot prune old archive %r: %r",
@@ -1888,6 +1911,24 @@ def _prune_old_archives(archive_dir: Path) -> None:
         # prune re-lists archives this one already counted as gone; the
         # freed names are flushed before the prune reports done.
         _sync_pruned_dir(archive_dir)
+        # A retention deletion is a recovery-point deletion, and the
+        # closeout is the one line an operator (or a monitor grepping
+        # for it) can audit against the count check-backup later
+        # refuses on. Without it the oldest pre-corruption copies
+        # vanish with no record naming what was deleted.
+        _log.info(
+            "backup: pruned %d archive(s) beyond the %d retained in %r: %s",
+            len(pruned),
+            _RETENTION_COUNT,
+            str(archive_dir),
+            ", ".join(p.name for p in pruned),
+            extra=metrics.log_fields(
+                event="backup_pruned",
+                path=str(archive_dir),
+                count=len(pruned),
+                retained=_RETENTION_COUNT,
+            ),
+        )
 
 
 def _chunks_match(fh: Any, blob: bytes) -> bool:
@@ -3167,8 +3208,16 @@ def verify_all_backups(directory: Path) -> list[Path]:
         return [archive for _instant, _name, archive in stamped] + unstamped
 
 
-def drill_restore(archive: Path, drill_dir: Path) -> list[Path]:
-    """Restore *archive* into a fresh *drill_dir*; return the restored paths.
+def drill_restore(archive: Path, drill_dir: Path) -> tuple[list[Path], BackupInfo]:
+    """Restore *archive* into a fresh *drill_dir*; return its paths and info.
+
+    The info is the verified archive the drill read -- the same
+    :func:`_verify_archive` pull the restore publishes from -- so its
+    ``left_out`` is the project-input scope the drill proved, named in
+    the CLI's JSON and text verdicts. A drill that reported only bytes
+    landing let an archive whose scope had drifted (a renamed binary,
+    a repointed source root) pass green while the inputs beside the
+    project it no longer covered went unnamed.
 
     The drill-only restore: like :func:`restore_backup` the archive is
     verified in full before anything is written, and the drill directory
@@ -3213,7 +3262,7 @@ def drill_restore(archive: Path, drill_dir: Path) -> list[Path]:
         # No directory to lock (the lock would create it): the read fails
         # as not-readable exactly as it did unlocked.
         info, members = _verify_archive(archive)
-    return _drill_into(archive, drill_dir, info, members)
+    return _drill_into(archive, drill_dir, info, members), info
 
 
 def _drill_into(

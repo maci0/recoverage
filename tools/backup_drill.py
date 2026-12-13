@@ -52,7 +52,8 @@ def main() -> int:
         check_backup_freshness(backups)
         restored = root / "restored"
         restored.mkdir()
-        written = drill_restore(archive, restored)
+        written, info = drill_restore(archive, restored)
+        print(f"backup-drill: left_out={list(info.left_out)}")
         _require(
             sorted(p.name for p in written)
             == sorted(p.name for p in source.glob("coverage-*.toml") if p.is_file()),

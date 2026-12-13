@@ -35,7 +35,12 @@ from pathlib import Path
 from typing import Any, override
 
 import pytest
-from coverage_fixture import build_synthetic_coverage, rebrew_export, write_coverage
+from coverage_fixture import (
+    build_synthetic_coverage,
+    rebrew_export,
+    render_coverage,
+    write_coverage,
+)
 from typer.testing import CliRunner
 
 from recoverage import backup
@@ -1448,7 +1453,9 @@ class TestArchiveSizeBounds:
         remaining = sorted(p.name for p in backup_dir.iterdir())
         assert len(remaining) == 31, remaining
 
-    def test_prune_deletes_after_every_survivor_verifies(self, tmp_path: Path) -> None:
+    def test_prune_deletes_after_every_survivor_verifies(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """Every survivor verifies before the prune deletes anything.
 
         Verifying only the oldest survivor let the other 29 go unread
@@ -1473,13 +1480,20 @@ class TestArchiveSizeBounds:
 
         backup.verify_backup = fake_verify  # ty: ignore[invalid-assignment]
         try:
-            backup._prune_old_archives(backup_dir)
+            with caplog.at_level(logging.INFO, logger="recoverage"):
+                backup._prune_old_archives(backup_dir)
         finally:
             backup.verify_backup = orig_verify
         assert verified == stamped[1:], verified
         remaining = sorted(p.name for p in backup_dir.iterdir())
         assert len(remaining) == 30, remaining
         assert stamped[0].name not in remaining
+        # The deletion is audited: the pruned name, the count and the
+        # retained bound are the record a later "where did the oldest
+        # recovery point go" is answered from.
+        prune_lines = [r for r in caplog.records if "backup_pruned" in str(r.__dict__)]
+        assert len(prune_lines) == 1, [str(r.msg) for r in caplog.records]
+        assert stamped[0].name in caplog.text
 
     def test_prune_skips_when_a_middle_survivor_does_not_verify(self, tmp_path: Path) -> None:
         """A corrupt survivor mid-window blocks the whole prune.
@@ -2045,6 +2059,35 @@ class TestReferencedInputsStayWithTheProject:
         assert second == first
         assert (second / "coverage-sample.toml").read_bytes() == first_bytes
 
+    def test_a_real_rebrew_export_drill_restores_its_left_out(self, tmp_path: Path) -> None:
+        """The drill proves a real export's scope, not only its bytes landing.
+
+        The backup half names the binary and source tree a real
+        ``rebrew coverage export`` points at; the drill half must name
+        the same set, so a derivation that drifts between write and
+        verify fails on the scheduled drill rather than on an incident.
+        """
+        exports = rebrew_export(tmp_path)
+        archive = tmp_path / "snap.tar"
+        info = write_backup(exports, archive)
+        assert info.left_out == (
+            ("coverage-sample.toml", "originalDll", "/original/sample"),
+            ("coverage-sample.toml", "sourceRoot", "/src"),
+        )
+        drill = tmp_path / "drill"
+        result = runner.invoke(app, ["restore-drill", str(archive), "--into", str(drill), "--json"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout)["left_out"] == [
+            {"document": "coverage-sample.toml", "key": "originalDll", "path": "/original/sample"},
+            {"document": "coverage-sample.toml", "key": "sourceRoot", "path": "/src"},
+        ]
+        assert (drill / "coverage-sample.toml").read_bytes() == (
+            exports / "coverage-sample.toml"
+        ).read_bytes()
+        text = runner.invoke(app, ["restore-drill", str(archive), "--into", str(drill)])
+        assert text.exit_code == 0, text.output
+        assert "coverage-sample.toml sourceRoot /src" in text.output + str(text.stderr or "")
+
     def test_a_binary_inside_the_export_is_not_archived(self, tmp_path: Path) -> None:
         db = tmp_path / "db"
         db.mkdir()
@@ -2097,6 +2140,28 @@ class TestReferencedInputsStayWithTheProject:
         write_coverage(db, "FAKEDLL", {}, functions=[], paths={"sourceRoot": "/src"})
         assert write_backup(db, tmp_path / "snap.tar").left_out == (
             ("coverage-FAKEDLL.toml", "sourceRoot", "/src"),
+        )
+
+    def test_the_implied_tree_follows_the_file_name_not_the_target_field(
+        self, tmp_path: Path
+    ) -> None:
+        """A document whose ``target`` field disagrees with its file name.
+
+        ``documents`` keys the snapshot by the NFC-folded file-name stem and
+        the serving callers hand THAT id to ``contained_source_base``, so the
+        implied tree is ``src/<file name>``. Deriving it from the field
+        named a tree nothing reads and left the served tree unreported:
+        the archive read as covering the tree a restore serves from.
+        """
+        db = tmp_path / "db"
+        db.mkdir()
+        (db / "coverage-WRONG.toml").write_text(
+            render_coverage("FAKEDLL", {}, functions=[], paths={"originalDll": "game.exe"}),
+            encoding="utf-8",
+        )
+        assert write_backup(db, tmp_path / "snap.tar").left_out == (
+            ("coverage-WRONG.toml", "originalDll", "game.exe"),
+            ("coverage-WRONG.toml", "sourceRoot (implied)", "/src/WRONG"),
         )
 
     def test_a_document_whose_paths_do_not_parse_is_refused(self, tmp_path: Path) -> None:

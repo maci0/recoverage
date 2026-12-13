@@ -9917,8 +9917,20 @@ class TestBackupMetadataPaths:
             )
             assert all(isinstance(v, str) for v in got[0][1].values())
             left = backup._left_out([(name, data)])
-            assert left == tuple(
-                (name, key, value) for key, value in sorted(want.items()) if value
+            # The implied entry follows the SERVING target (the file-name
+            # stem ``documents`` keys the snapshot by), not the document's
+            # ``target`` field: ``coverage-A.toml`` serves from ``src/A``
+            # whatever the field says, so a document spelling no
+            # ``sourceRoot`` leaves that tree out. The oracle therefore
+            # expects the implied row whenever the spelled paths leave
+            # ``sourceRoot`` empty.
+            implied = (
+                ((name, "sourceRoot (implied)", "/src/A"),) if not want.get("sourceRoot") else ()
+            )
+            assert (
+                left
+                == tuple((name, key, value) for key, value in sorted(want.items()) if value)
+                + implied
             ), f"{data[:60]!r}: left_out {left!r}"
 
         _fuzz(
