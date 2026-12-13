@@ -2967,6 +2967,42 @@ class TestSseEvents:
         assert ended[0].levelno == logging.DEBUG
         api._stop_db_watcher()
 
+    def test_a_broken_clock_read_does_not_raise_out_of_close(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """``close()`` formats the stream's age; a broken read must not raise.
+
+        ``%.0f`` of ``10**400 - 0.0`` raised ``OverflowError`` out of the
+        teardown path the WSGI server calls on disconnect — and the
+        subtraction itself raises on the same read before the guard sees
+        it.  The span goes through the regen arms' refusal: never a
+        measured age beside a broken read, never an exception where a
+        close was asked.  The slot release already ran, so the queue is
+        gone from ``_SSE_CLIENTS`` either way; this pins that ``close``
+        itself does not propagate."""
+        import recoverage.api as api
+        import recoverage.clock as clock_module
+
+        api._stop_db_watcher()
+        for broken in (float("nan"), float("inf"), 10**400, -1.0, "x"):
+            client_queue: queue.Queue[bytes] = queue.Queue()
+            api._SSE_CLIENTS[client_queue] = "127.0.0.1"
+            stream = api._SSEStream(client_queue, peer="127.0.0.1")
+            assert stream._queue in api._SSE_CLIENTS
+            original = clock_module.monotonic
+            clock_module.monotonic = lambda value=broken: value  # type: ignore[assignment]
+            try:
+                with caplog.at_level(logging.DEBUG, logger="recoverage"):
+                    stream.close()
+            finally:
+                clock_module.monotonic = original
+            assert stream._queue not in api._SSE_CLIENTS
+            ended = [r for r in caplog.records if "Event stream for" in r.getMessage()]
+            assert len(ended) == 1, caplog.text
+            assert "127.0.0.1" in ended[0].getMessage()
+            caplog.clear()
+        api._stop_db_watcher()
+
     def test_a_stream_peer_cannot_forge_the_close_line(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -6410,6 +6446,68 @@ class TestRegenMetrics:
             assert not worker.is_alive(), "regen worker hung past the join bound"
         assert self._health_regen()["in_flight"] == 0
 
+    @pytest.mark.parametrize(
+        "broken",
+        [float("nan"), float("inf"), 10**400, -1.0, "x", 1e308],
+    )
+    def test_a_broken_clock_read_closes_the_gauge_on_every_arm(
+        self, monkeypatch: pytest.MonkeyPatch, broken: object
+    ) -> None:
+        """A patched-clock elapsed past float range closes ``in_flight``.
+
+        ``started_at`` is read at entry and the tail at exit: an int past
+        float range from the patched clock raised ``OverflowError`` in
+        the subtraction itself (``10**400 - 0.0``), before
+        ``_regen_elapsed_ms`` could refuse it and before ``REGEN.finish``
+        could close the gauge — replacing the JSON verdict with an
+        exception out of the handler and stranding ``in_flight`` at 1.
+        Every arm (ok, failure, refusal, interrupt) goes through
+        ``_clock_span``: the gauge closes, ``last_duration_ms`` reads
+        ``None`` (never a measured 0), and the verdict is unchanged."""
+        import recoverage.api as api
+        from recoverage import metrics
+        from recoverage.regen import RegenError
+
+        def raise_refusal(root: Path) -> None:
+            raise RegenError("Portable snapshots are read-only", 2, precondition=True)
+
+        # _do_regen stamps ``started_at`` on its first read and reads the
+        # tail span on its second; the handler ahead of it reads the
+        # cooldown ``now`` (and the metrics after_request stamps).  Drive
+        # _do_regen directly on every arm — the handler's own broken-``now``
+        # admit path is pinned by the cooldown cases — so the first read
+        # is the finite stamp and every later read is broken-minus-finite.
+        # A fake finite on more reads than the stamp would let the span
+        # read 0.0 - 0.0 beside a tail that never saw the broken value.
+        reads = {"n": 0}
+
+        def broken_clock() -> object:
+            reads["n"] += 1
+            return 0 if reads["n"] == 1 else broken
+
+        for run, expected_status in (
+            (lambda root: None, "200"),
+            (_raise_value_error_regen, "500"),
+            (raise_refusal, "400"),
+            (_raise_keyboard_interrupt_regen, None),
+        ):
+            metrics.REGEN.reset()
+            reads["n"] = 0
+            api._regen_last_attempt = None
+            monkeypatch.setattr(api.clock, "monotonic", broken_clock)
+            monkeypatch.setattr(api, "run_regen", run)
+            monkeypatch.setattr(api, "_project_dir", lambda: Path("/nonexistent"))
+            if expected_status is None:
+                with pytest.raises(KeyboardInterrupt):
+                    api._do_regen("127.0.0.1")
+            else:
+                result = api._do_regen("127.0.0.1")
+                status = result.status if hasattr(result, "status") else "200 OK"
+                assert status.startswith(expected_status), (broken, status)
+            snap = metrics.REGEN.snapshot()
+            assert snap["in_flight"] == 0, (broken, snap)
+            assert snap["last_duration_ms"] is None, (broken, snap)
+
 
 class TestHealthStreams:
     """/api/health reports SSE saturation and whether the poller is alive.
@@ -6475,6 +6573,16 @@ class _DeadThread:
 
     def is_alive(self) -> bool:
         return False
+
+
+def _raise_value_error_regen(root: Path) -> None:
+    """The pipeline-failure arm of `run_regen`, for the metrics path."""
+    raise ValueError("corrupt JSON")
+
+
+def _raise_keyboard_interrupt_regen(root: Path) -> None:
+    """The interrupted arm of `run_regen`, for the metrics path."""
+    raise KeyboardInterrupt
 
 
 class TestHealthConnectionCap:

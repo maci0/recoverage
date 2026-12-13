@@ -131,6 +131,26 @@ def _retry_after_seconds(seconds: float) -> int:
     return max(1, math.ceil(value))
 
 
+def _finite_clock_read(value: object) -> bool:
+    """True when *value* is a finite clock read that decides something.
+
+    ``math.isfinite`` raises ``OverflowError`` on an int past float
+    range (``10**400`` from a patched clock) — the same broken-read
+    class ``_retry_after_seconds`` already refuses by ``float()``
+    conversion first.  The regen cooldown stamps a last attempt only
+    on a finite ``now`` (a NaN stamp would disable the cooldown for
+    the life of the process); spelling that guard through this helper
+    keeps the prompt's admit-and-don't-stamp verdict for every broken
+    shape instead of a 500 out of the guard itself.  A bool is an int
+    subclass and no clock read names one, so it decides nothing."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(float(value))
+    except OverflowError:
+        return False
+
+
 def _regen_elapsed_s(elapsed: float) -> float | None:
     """*elapsed* if it can be quoted, else ``None`` (decides nothing).
 
@@ -179,6 +199,24 @@ def _regen_elapsed_ms(elapsed: float) -> float:
     """
     shown = _regen_elapsed_s(elapsed)
     return shown * 1000.0 if shown is not None else float("nan")
+
+
+def _clock_span(started_at: float) -> float:
+    """Seconds since *started_at* on the clock seam, NaN when it decides nothing.
+
+    ``clock.monotonic() - started_at`` raises ``OverflowError`` when a
+    patched clock returns an int past float range (``10**400 - 0.0``
+    converts the float operand) — before ``_regen_elapsed_s`` could
+    refuse the read and before ``REGEN.finish`` could close
+    ``in_flight``.  Every regen arm and the SSE close read their span
+    here, so the subtraction itself is guarded at the one place rather
+    than at each caller: a refusal is a NaN the guards already refuse,
+    never a measured duration and never an exception out of a lifecycle
+    tail."""
+    try:
+        return clock.monotonic() - started_at
+    except OverflowError, TypeError, ValueError:
+        return float("nan")
 
 
 # ── Cache invalidation ─────────────────────────────────────────────
@@ -1615,11 +1653,21 @@ class _SSEStream:
         #
         # close() may run before the generator was ever started (see the
         # class docstring), so an unstarted stream reports a near-zero age
-        # rather than no age at all.
+        # rather than no age at all.  A broken clock read (non-finite, or
+        # an int past float range) decides nothing: ``%.0f`` of it raised
+        # ``OverflowError`` out of ``close()`` — the teardown path the WSGI
+        # server calls on disconnect.  The subtraction itself can raise
+        # first (``10**400 - 0.0`` converts the float operand), so the
+        # whole span is read inside the guard: a refusal names the broken
+        # read instead of a measured age.  The release above already ran,
+        # so this could not strand the slot; it still must not raise.  The
+        # subtraction goes through _clock_span, which guards it at the one
+        # place every regen arm shares.
+        shown_s = _regen_elapsed_s(_clock_span(self._opened_at))
         _log.debug(
-            "Event stream for %s ended after %.0fs",
+            "Event stream for %s ended after %s",
             _server._log_safe(self._peer),
-            clock.monotonic() - self._opened_at,
+            f"{shown_s:.0f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
         )
 
     def __iter__(self) -> Generator[bytes]:
@@ -3806,7 +3854,7 @@ def handle_regen() -> bytes | HTTPResponse:
             # ``since`` of ``-inf``, which still refuses here.
             if since < _REGEN_COOLDOWN_SECONDS:
                 remaining = _REGEN_COOLDOWN_SECONDS - since
-            elif math.isfinite(now):
+            elif _finite_clock_read(now):
                 _regen_last_attempt = now
         if since < _REGEN_COOLDOWN_SECONDS:
             # A broken clock read (``now`` at -inf against a finite last
@@ -3914,7 +3962,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # here.  Map it to the JSON 500 contract instead of letting it escape
         # as a traceback.
         if e.precondition:
-            elapsed = clock.monotonic() - started_at
+            elapsed = _clock_span(started_at)
             shown = _regen_elapsed_s(elapsed)
             _log.warning(
                 "Regen refused after %s: %s",
@@ -3973,7 +4021,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # truth.  Close the counters with the same elapsed the other arms
         # record, then let the exception through: it is the server's exit, not
         # this handler's to swallow.
-        elapsed = clock.monotonic() - started_at
+        elapsed = _clock_span(started_at)
         _metrics.REGEN.finish(False, _regen_elapsed_ms(elapsed))
         shown = _regen_elapsed_s(elapsed)
         _log.error(
@@ -3992,7 +4040,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         # to _SSE_POLL_INTERVAL_SECONDS of a dashboard that reports the old
         # numbers as current.  Both outcomes go through the same tail.
         _clear_derived_caches_logged("after regen")
-    elapsed = clock.monotonic() - started_at
+    elapsed = _clock_span(started_at)
     _metrics.REGEN.finish(True, _regen_elapsed_ms(elapsed))
     # The ledger write sits between the log line and the answer, and the log
     # line is what an operator reads to find out whether the pipeline finished:
@@ -4054,7 +4102,7 @@ def _regen_failed(started_at: float, reason: str, *args: object) -> None:
     or OSError message quotes paths from the project tree), so without them
     the operator has a class name and no way to find the line that raised it.
     """
-    elapsed = clock.monotonic() - started_at
+    elapsed = _clock_span(started_at)
     shown = _regen_elapsed_s(elapsed)
     _log.error(
         "Regen failed after "

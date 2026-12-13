@@ -3587,6 +3587,11 @@ def _raise_exit_2(root: Path) -> None:
     raise typer.Exit(2)
 
 
+def _raise_keyboard_interrupt(root: Path) -> None:
+    """The Ctrl+C arm of `_run_regen`, for the interrupted path."""
+    raise KeyboardInterrupt
+
+
 class TestServeRegenIsCounted:
     """`serve --regen` is a regen the operator has to be able to find afterwards.
 
@@ -3651,6 +3656,48 @@ class TestServeRegenIsCounted:
         assert len(failed) == 1
         assert failed[0].levelno == logging.ERROR
         assert failed[0].log_fields["event"] == "regen"
+
+    @pytest.mark.parametrize(
+        "broken",
+        [float("nan"), float("inf"), 10**400, -1.0, 1e308],
+    )
+    def test_a_broken_clock_read_closes_the_gauge_on_every_arm(
+        self, monkeypatch: Any, broken: object
+    ) -> None:
+        """A patched-clock elapsed past float range closes ``in_flight``.
+
+        ``elapsed * 1000.0`` raised ``OverflowError`` on ``10**400`` before
+        ``REGEN.finish`` ran, stranding the gauge at 1 for the life of the
+        process; the ``%.1f`` quote raised on the same read.  The endpoint
+        arm already refused both through ``api._regen_elapsed_ms`` /
+        ``_regen_elapsed_s`` — this pins the startup wrapper to the same
+        verdict on all three arms (ok, typer exit, base exception): the
+        gauge closes, ``last_duration_ms`` reads ``None`` (never a measured
+        0), and the original exit/interrupt still propagates."""
+        reads = {"n": 0}
+
+        def broken_clock() -> object:
+            reads["n"] += 1
+            return 0 if reads["n"] == 1 else broken
+
+        for run, expected_exc, expected_ok in (
+            (lambda root: None, None, True),
+            (_raise_exit_2, typer.Exit, False),
+            (_raise_keyboard_interrupt, KeyboardInterrupt, False),
+        ):
+            metrics.REGEN.reset()
+            reads["n"] = 0
+            monkeypatch.setattr(cli.clock, "monotonic", broken_clock)
+            monkeypatch.setattr(cli, "_run_regen", run)
+            if expected_exc is None:
+                cli._serve_regen(Path("/tmp/project"))
+            else:
+                with pytest.raises(expected_exc):
+                    cli._serve_regen(Path("/tmp/project"))
+            snap = metrics.REGEN.snapshot()
+            assert snap["in_flight"] == 0, (broken, snap)
+            assert snap["last_ok"] is expected_ok, (broken, snap)
+            assert snap["last_duration_ms"] is None, (broken, snap)
 
     def test_the_startup_and_endpoint_runs_write_one_field_shape(self) -> None:
         """The point of sharing `metrics.regen_log_fields`: one filter over

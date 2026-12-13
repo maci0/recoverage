@@ -1095,12 +1095,22 @@ def _serve_regen(root: Path) -> None:
         # A wrapper exit is always a failure — the wrapper only exits non-zero
         # when run_regen raised — so this files the same `failed` outcome the
         # endpoint does, rather than a refusal it was not.
+        # ``elapsed * 1000.0`` itself raises ``OverflowError`` on an int past
+        # float range from a patched clock, before ``finish`` could close
+        # ``in_flight``; the milliseconds go through the same
+        # ``_finite_duration`` refusal the counter applies (``nan`` when it
+        # refuses, filed as ``last_duration_ms: None``), and the quoted
+        # seconds ride the same guard so a ``%.1f`` of a broken read cannot
+        # raise out of the log either.  Logging stays where ``api``'s arms
+        # keep it — after the run, before the verdict — so the two entry
+        # points read alike.
+        metrics.REGEN.finish(False, _regen_elapsed_ms(elapsed))
+        shown_s = _finite_elapsed_s(elapsed)
         _log.error(
-            "Regen failed after %.1fs: serve --regen did not complete",
-            elapsed,
+            "Regen failed after %s: serve --regen did not complete",
+            f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
             extra=metrics.regen_log_fields("failed", elapsed),
         )
-        metrics.REGEN.finish(False, elapsed * 1000.0)
         raise
     except BaseException as e:
         # Ctrl+C / SIGTERM at the terminal during `serve --regen`, or a
@@ -1109,25 +1119,64 @@ def _serve_regen(root: Path) -> None:
         # would answer regen.in_flight: 1 for the rest of this server's life.
         # Same arm api.handle_regen carries; close first, then re-raise.
         elapsed = clock.monotonic() - started_at
-        metrics.REGEN.finish(False, elapsed * 1000.0)
+        metrics.REGEN.finish(False, _regen_elapsed_ms(elapsed))
+        shown_s = _finite_elapsed_s(elapsed)
         _log.error(
-            "Regen interrupted after %.1fs: %s",
-            elapsed,
+            "Regen interrupted after %s: %s",
+            f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
             type(e).__name__,
             extra=metrics.regen_log_fields("interrupted", elapsed),
         )
         raise
     else:
         elapsed = clock.monotonic() - started_at
+        metrics.REGEN.finish(True, _regen_elapsed_ms(elapsed))
+        shown_s = _finite_elapsed_s(elapsed)
         _log.info(
-            "Regen completed successfully in %.1fs",
-            elapsed,
+            "Regen completed successfully in %s",
+            f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
             extra=metrics.regen_log_fields("ok", elapsed),
         )
-        metrics.REGEN.finish(True, elapsed * 1000.0)
 
 
 # ── Browser opener ─────────────────────────────────────────────────
+
+
+def _finite_elapsed_s(elapsed: object) -> float | None:
+    """*elapsed* seconds if it can be quoted, else ``None`` (decides nothing).
+
+    The ``serve --regen`` arms quote the run's elapsed beside closing
+    ``REGEN``; a broken ``clock.monotonic()`` read (non-finite, negative,
+    or an int past float range) must neither raise in the seconds-to-
+    milliseconds scale nor read as a measured duration beside a counter
+    that refused it.  Refused through ``metrics._finite_duration`` so the
+    prose and the counter share one verdict — the same guard ``api``'s
+    regen arms apply — and a surviving int is read as the float the
+    counter stores anyway.  The millisecond spelling scales through the
+    same refusal: a value finite in seconds but infinite in milliseconds
+    decides nothing here either.
+    """
+    if isinstance(elapsed, bool) or not isinstance(elapsed, int | float):
+        return None
+    try:
+        seconds = float(elapsed)
+    except OverflowError:
+        return None
+    return seconds if metrics._finite_duration(seconds * 1000.0) is not None else None
+
+
+def _regen_elapsed_ms(elapsed: object) -> float:
+    """*elapsed* in milliseconds, or ``nan`` when the clock read decides nothing.
+
+    ``elapsed * 1000.0`` raises ``OverflowError`` on an int past float
+    range (``10**400`` s from a patched clock) before ``REGEN.finish``
+    could close ``in_flight``, stranding the gauge at 1 — so the scale
+    goes through :func:`_finite_elapsed_s`'s refusal, and ``finish``
+    files the ``nan`` as ``last_duration_ms: None``, never as measured.
+    """
+    shown = _finite_elapsed_s(elapsed)
+    return shown * 1000.0 if shown is not None else float("nan")
+
 
 # Openers exit in well under a second; the bound only guards a wedged one.
 _BROWSER_OPEN_TIMEOUT_SECONDS = 10
