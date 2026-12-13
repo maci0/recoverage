@@ -521,6 +521,22 @@ class TestProjectConfinement:
         assert "RECOVERAGE_OPS_WORKSPACE" in result.output
         assert '"passed"' not in result.stdout
 
+    def test_a_bad_log_level_is_a_startup_refusal(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``RECOVERAGE_LOG_LEVEL`` is read by the attached handler, so a
+        value no level parses must refuse at startup on stderr -- the
+        same refusal ``ops serve`` gives through ``cli._ops_logging`` --
+        rather than dispatch at a level nobody chose.  The refusal never
+        touches the stdout reply channel."""
+        monkeypatch.setenv("RECOVERAGE_LOG_LEVEL", "bogus-xyz")
+        body = json.dumps(_gate(project, min_coverage=0))
+        result = runner.invoke(app, ["ops", "call", "recoverage.coverage_gate"], input=body)
+        assert result.exit_code == 2
+        assert "RECOVERAGE_LOG_LEVEL" in result.output
+        assert "Traceback" not in result.output
+        assert '"passed"' not in result.stdout
+
 
 class TestRequests:
     def test_call_dispatch_failure_is_a_stamped_stderr_line(

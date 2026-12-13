@@ -2443,6 +2443,30 @@ def test_backup_to_a_path_ending_in_a_separator_writes_into_that_directory(
     assert archive.suffix == ".tar"
 
 
+@pytest.mark.parametrize("raw", ["", "   ", "  backups", "backups  "])
+def test_backup_to_a_blank_or_padded_path_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    """A present-but-blank ``--to`` names no directory.
+
+    ``--to ""`` fell through to ``RECOVERAGE_BACKUP_DIR``/the default
+    beside the coverage set (the archive landed where nobody named),
+    and ``--to "   "`` wrote a file of spaces in the cwd.  Same refusal
+    the environment spelling gets; an absent ``--to`` is the only
+    spelling that falls back.
+    """
+    directory = tmp_path / "db"
+    directory.mkdir()
+    write_coverage(directory, "GAME", {".text": {"va": 0x1000, "size": 1, "cells": []}})
+    monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+    monkeypatch.setenv("RECOVERAGE_BACKUP_DIR", str(tmp_path / "elsewhere"))
+    result = runner.invoke(app, ["backup", "--to", raw, "--json"])
+    assert result.exit_code == 2, result.output
+    assert "Traceback" not in result.output
+    assert not (tmp_path / "elsewhere").exists()
+    assert _error_body(result)["kind"] == "usage"
+
+
 class TestJsonErrorEnvelope:
     """A machine-readable mode answers every failure in one shape.
 

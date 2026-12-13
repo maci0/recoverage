@@ -3422,7 +3422,33 @@ def backup(
             2,
             as_json,
         )
-    destination = _expanduser_path(to, as_json=as_json) if to else None
+    if to is not None and not to.strip():
+        # A present-but-blank ``--to`` is a configuration error, not an
+        # absent one: ``to=""`` (an empty unit-file/env expansion) would
+        # otherwise fall through to ``RECOVERAGE_BACKUP_DIR`` or the
+        # default beside the coverage directory, writing the archive
+        # somewhere the operator never named, and ``to="   "`` named a
+        # file of spaces in the cwd.  Same refusal the environment
+        # spelling gets from ``backup_dir_from_env``.
+        _fail(
+            "Error: --to: set but empty (omit it, or give it a path)",
+            "--to: set but empty",
+            2,
+            as_json,
+        )
+    if to is not None and to != to.strip():
+        # Padded like the environment spelling: a path naming a directory
+        # with spaces in it, so the archive would land where no operator
+        # looks.  Trimming would accept a spelling every other path
+        # setting refuses trimmed (``_paths``' snapshots override,
+        # ``backup_dir_from_env``).
+        _fail(
+            "Error: --to: leading or trailing whitespace (omit it, or give it a path)",
+            "--to: leading or trailing whitespace",
+            2,
+            as_json,
+        )
+    destination = _expanduser_path(to, as_json=as_json) if to is not None else None
     if to and destination is not None and to.endswith(_PATH_SEPARATORS):
         # "--to backups/" names a directory, but Path drops the separator, and
         # a path that did not exist yet became an archive FILE named "backups"

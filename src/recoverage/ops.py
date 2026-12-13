@@ -1587,13 +1587,24 @@ def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
         _OpsLogFormatter(_LOG_FORMAT, datefmt=_LOG_DATEFMT, defaults={"request_id": "-"})
     )
     handler.addFilter(_ClockStampedFilter())
-    handler.setLevel(logging.INFO)
+    # ``RECOVERAGE_LOG_LEVEL`` is the one level every command resolves
+    # (``config.log_level``, validated by ``cli._ops_logging`` for
+    # ``ops serve`` and by ``_resolve_serve_config`` for the dashboard):
+    # ``ops call`` runs in the same deployment units, so reading it here
+    # keeps its lines at the level the operator set instead of silently
+    # pinning INFO, and an unparsable value is refused at startup with
+    # the same exit the dashboard commands give it rather than run at a
+    # level nobody chose.  The caller has already refused it (stderr for
+    # ``call``, which never carries the JSON reply), so raising here
+    # changes nothing about the wire shape.
+    level = _config.log_level()
+    handler.setLevel(level)
     for existing in list(log.handlers):
         if existing.get_name() == "recoverage-ops":
             log.removeHandler(existing)
     _OPS_LOG_PRIOR["recovery"] = (log.propagate, log.level)
     if log.level == logging.NOTSET:
-        log.setLevel(logging.INFO)
+        log.setLevel(level)
     log.addHandler(handler)
     log.propagate = False
     return log, handler
@@ -1774,6 +1785,11 @@ def call_command(
     try:
         _config.check_unknown_vars()
         _config.check_snapshot_override()
+        # The attached handler reads the level, so an unparsable
+        # ``RECOVERAGE_LOG_LEVEL`` refuses here at startup -- same stderr,
+        # same exit as the checks above -- rather than escaping
+        # ``_attach_ops_log_handler`` as an uncaught ``ConfigError``.
+        _config.log_level()
     except _config.ConfigError as exc:
         sys.stderr.write(f"error: {exc}\n")
         raise typer.Exit(EXIT_ERROR) from None
