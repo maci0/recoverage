@@ -1509,3 +1509,47 @@ class TestTwoDirectoryLockOrder:
         for thread in threads:
             assert not thread.is_alive(), f"{thread.name} deadlocked on nested archive locks"
         assert outcomes == {"a-then-b": True, "b-then-a": True}, outcomes
+
+
+class TestUnencodableRequestText:
+    """A lone-surrogate JSON escape is a bad request (400), not a 500.
+
+    ``"\\ud800"`` decodes in Python's ``json`` to a lone high surrogate:
+    no strict-JSON peer can send one (Go replaces it with U+FFFD), and
+    ``Path.resolve()`` raises ``UnicodeEncodeError`` on it — which
+    reached the generic ``except Exception`` arm and answered 500
+    engine-error for malformed input.  The decoder refuses it as the
+    400 every sibling refusal answers, in typed fields and in the
+    passthrough payload alike.  The ``surrogateescape`` range
+    U+DC80..U+DCFF is not refused: it is a legal filename byte spelled
+    as text, and the request must reach the ordinary path handling
+    (which then refuses on its own terms), not the text refusal.
+    """
+
+    def test_lone_surrogate_in_a_typed_field_is_a_400(self) -> None:
+        body = _refusal(
+            # "\\ud800" is the JSON escape; json.dumps of the decoded
+            # lone surrogate emits the same escape, as a peer's encoder
+            # that passes surrogates through would.
+            '{"project_dir": "/tmp/\\ud800proj", "sha256": "' + SHA256 + '", "min_coverage": 0}'
+        )
+        assert "encodable" in body["detail"]
+
+    def test_lone_surrogate_in_the_passthrough_payload_is_a_400(self) -> None:
+        # coverage_input is the passthrough field: its nested strings
+        # reach the rebrew staging digest, never _decode's typed arms.
+        body = _refusal(
+            '{"project_dir": "/tmp/x", "sha256": "' + SHA256 + '", '
+            '"coverage_input": {"name": "a\\udfffb"}}',
+            op="recoverage.coverage_map",
+        )
+        assert "encodable" in body["detail"]
+
+    def test_surrogateescape_spelling_reaches_path_handling(self) -> None:
+        # U+DCFF is byte 0xFF on an ext4 filesystem, spelled as text by
+        # the dashboard's own fsdecode; refused (if at all) for the
+        # path's sake, never for the text's.
+        body = _refusal(
+            '{"project_dir": "/tmp/GAME\\udcffproj", "sha256": "' + SHA256 + '", "min_coverage": 0}'
+        )
+        assert "encodable" not in body["detail"]

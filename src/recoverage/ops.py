@@ -514,11 +514,39 @@ def _plain_decimals(value: Any, where: str = "value") -> Any:
         return float(value)
     if type(value) is float and not math.isfinite(value):
         raise _invalid(f"{where} must be a number")
+    if type(value) is str:
+        _refuse_unencodable_text(value, where)
+        return value
     if type(value) is dict:
+        for key in value:
+            if type(key) is str:
+                _refuse_unencodable_text(key, where)
         return {key: _plain_decimals(item, where) for key, item in value.items()}
     if type(value) is list:
         return [_plain_decimals(item, where) for item in value]
     return value
+
+
+def _refuse_unencodable_text(value: str, where: str) -> None:
+    """Refuse a string no filesystem encoding can carry, as a bad request.
+
+    A JSON ``"\\ud800"`` escape decodes (in Python's ``json``) to a lone
+    high surrogate: not a character any strict-JSON peer can send (Go
+    replaces a lone surrogate with U+FFFD on decode), and one
+    ``Path.resolve()`` raises ``UnicodeEncodeError`` on — which reached
+    the ``except Exception`` arm in :func:`_answer` and answered 500
+    engine-error, with the traceback but no bad-request verdict, for
+    what is malformed input.  Refused here, at the decoder every
+    request string passes through, so the verdict is the 400 every
+    sibling refusal answers.  The ``surrogateescape`` range
+    U+DC80..U+DCFF is NOT refused: it is a legal filename byte spelled
+    as text (the dashboard's ``fs_text_bytes`` inverse), and
+    ``Path`` operations carry it back to that byte.
+    """
+    try:
+        value.encode("utf-8", "surrogateescape")
+    except UnicodeEncodeError:
+        raise _invalid(f"{where} must be encodable text") from None
 
 
 def _decode(value: Any, hint: Any, where: str) -> Any:
@@ -526,6 +554,7 @@ def _decode(value: Any, hint: Any, where: str) -> Any:
     if hint is str:
         if type(value) is not str:
             raise _invalid(f"{where} must be a string")
+        _refuse_unencodable_text(value, where)
         return value
     if hint is int:
         if type(value) is not int:

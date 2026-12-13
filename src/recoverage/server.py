@@ -518,6 +518,39 @@ def _is_rejected_header_value(value: str) -> bool:
     )
 
 
+def _host_key(hostname: str) -> str:
+    """*hostname* (already lowercased) in the ASCII spelling a browser sends.
+
+    A browser serializes an IDN host as punycode (``xn--mnchen-3ya.de``
+    for ``münchen.de``) in both ``Origin`` and ``Host``, while an operator
+    writing a CORS allowlist naturally writes the Unicode spelling — and
+    :func:`normalize_origin` is the reduction both sides pass through, so
+    without this fold the Unicode entry installed, matched nothing, and
+    the deployment came up an entry short exactly as a refused entry
+    would, except silently.  Folding here, in the one reduction, keeps
+    the stored entry, the request-path match and
+    :func:`origin_is_this_dashboard`'s authority comparison on one
+    spelling; the fold is idempotent, so the punycode a browser already
+    sent round-trips unchanged.
+
+    The stdlib ``idna`` codec is IDNA 2003: it maps ``ß`` to ``ss`` and
+    final sigma to sigma where a browser's UTS-46 profile keeps them
+    distinct (``xn--zca``), so those two hosts still do not converge —
+    the punycode spelling an operator copies from the browser always
+    works, and converging them needs an IDNA 2008/UTS-46 implementation,
+    not a second hand fold.  A host the codec refuses (an empty or
+    over-long label) keeps its spelling rather than failing the parse:
+    it matches no browser origin either way, exactly as it did unfolded.
+    IPv6 literals (``:`` in the host) pass through untouched.
+    """
+    if not hostname or ":" in hostname:
+        return hostname
+    try:
+        return hostname.encode("idna").decode("ascii")
+    except UnicodeError:
+        return hostname
+
+
 def _hostname_of(origin: str) -> str:
     """Lowercased hostname of an Origin/Host header value ("" if unparsable).
 
@@ -534,7 +567,7 @@ def _hostname_of(origin: str) -> str:
     if _is_rejected_header_value(origin):
         return ""
     try:
-        return (urlsplit(_origin_candidate(origin)).hostname or "").lower()
+        return _host_key((urlsplit(_origin_candidate(origin)).hostname or "").lower())
     except ValueError:
         return ""
 
@@ -556,7 +589,7 @@ def normalize_origin(origin: str) -> str:
         u = urlsplit(_origin_candidate(origin))
         if not u.hostname or _is_rejected_header_value(origin):
             return ""
-        host = u.hostname.lower()
+        host = _host_key(u.hostname.lower())
         port = u.port
         scheme = u.scheme or "http"
         default_port = {"http": 80, "https": 443}.get(scheme)
@@ -589,7 +622,7 @@ def _authority_of(value: str) -> str:
         parsed = urlsplit(_origin_candidate(value))
         if not parsed.hostname or _is_rejected_header_value(value):
             return ""
-        host = parsed.hostname.lower()
+        host = _host_key(parsed.hostname.lower())
         port = parsed.port
     except ValueError:
         return ""

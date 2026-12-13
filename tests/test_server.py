@@ -13027,3 +13027,34 @@ class TestLicenseWalkPromotionAfterAsk:
         for roots in (["appa", "appb"], ["appb", "appa"]):
             with pytest.raises(SystemExit, match="missingdep"):
                 module._walk(list(roots))
+
+
+class TestIdnHostFold:
+    """IDN hosts fold to the punycode spelling a browser sends.
+
+    A browser serializes ``münchen.de`` as ``xn--mnchen-3ya.de`` in
+    ``Origin`` and ``Host``; an operator allowlisting the Unicode
+    spelling installed an entry no browser origin ever matched, with no
+    refusal at startup.  ``normalize_origin`` is the reduction both
+    sides pass through, so the fold belongs there: the stored entry,
+    the request-path match and ``origin_is_this_dashboard`` then agree,
+    NFC and NFD operator spellings alike, and the fold is idempotent
+    over the punycode a browser already sent (the fuzz campaign's
+    invariant).  A host the idna codec refuses (empty label) keeps its
+    spelling, matching nothing — as before.
+    """
+
+    def test_spellings_converge(self) -> None:
+        from recoverage.server import (
+            _hostname_of,
+            _normalize_origin,
+            origin_is_this_dashboard,
+        )
+
+        puny = "xn--mnchen-3ya.de"
+        for spelling in ("münchen.de", "MÜNCHEN.DE", "mu\u0308nchen.de", puny):
+            assert _normalize_origin(f"https://{spelling}:8443") == f"https://{puny}:8443"
+            assert _normalize_origin(f"https://{puny}") == f"https://{puny}"
+            assert _hostname_of(f"https://{spelling}") == puny
+            assert origin_is_this_dashboard(f"https://{spelling}:8443", f"{puny}:8443")
+        assert _normalize_origin("http://example..com") == "http://example..com"
