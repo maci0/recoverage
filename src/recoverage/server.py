@@ -2359,9 +2359,8 @@ def _section_summary(section: Any) -> dict[str, Any]:
     # Byte sums clamp at zero, as in `_section_stats`: inverted cells
     # (end < start) in a hostile document sum negative per state.
     sizes = {
-        bucket: max(0, sum(bytes_of_state.get(state, 0) for state in states))
-        for bucket, states in _BUCKET_FOLD.items()
-        if bucket in _SUMMARY_COUNTED_BUCKETS
+        bucket: max(0, sum(bytes_of_state.get(state, 0) for state in _BUCKET_FOLD[bucket]))
+        for bucket in _SUMMARY_COUNTED_BUCKETS
     }
     other_bytes = max(0, sum(bytes_of_state.get(state, 0) for state in _OTHER_BUCKET_STATES))
     counts = {bucket: counts_of[bucket] for bucket in _SUMMARY_COUNTED_BUCKETS}
