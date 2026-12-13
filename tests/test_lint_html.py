@@ -173,3 +173,24 @@ def test_document_checks_and_potato_link_names(
     ):
         assert finding in output
     assert output.count("unnamed link") == 1
+
+
+def test_canaries_are_written_with_lf_not_the_platform_linesep(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    seen: list[Path] = []
+
+    def capture(paths: list[Path], **kwargs: Any) -> int:
+        seen.extend(paths)
+        return 0
+
+    monkeypatch.setattr(lint_html, "run_biome", capture)
+    assert lint_html.lint_static_assets(tmp_path) == 0
+    for path in seen:
+        assert b"\r" not in path.read_bytes(), path
+    spa = tmp_path / "spa.html"
+    spa.write_bytes(b"<html><head></head><body></body></html>")
+    seen.clear()
+    assert lint_html.lint_served_canary(tmp_path, spa) == 0
+    for path in seen:
+        assert b"\r" not in path.read_bytes(), path

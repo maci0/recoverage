@@ -94,7 +94,12 @@ def check_documents(paths: list[Path], *, potato: bool = False) -> int:
     clean = True
     for path in paths:
         parser = DocumentChecks(check_links=potato)
-        parser.feed(path.read_text(encoding="utf-8"))
+        # newline="" on every text read/write here: the default universal-
+        # newline mode translates CRLF to LF on read and LF to the platform
+        # linesep on write, so on Windows the canaries below would be
+        # written CRLF while the page at line 258 is pinned LF, and Biome
+        # would judge bytes no page ever served.
+        parser.feed(path.read_text(encoding="utf-8", newline=""))
         parser.close()
         if not parser.doctype:
             parser.errors.append("missing HTML doctype")
@@ -171,7 +176,9 @@ def lint_static_assets(scratch: Path) -> int:
         (shell, HTML_CANARY, "parse"),
     ):
         canary = scratch / f"canary-{source.name}"
-        canary.write_text(source.read_text(encoding="utf-8") + suffix, encoding="utf-8")
+        canary.write_text(
+            source.read_text(encoding="utf-8", newline="") + suffix, encoding="utf-8", newline=""
+        )
         if rc := run_biome([canary], expected=expected):
             return rc
     return check_documents([shell]) or run_biome([shell, style, ASSETS_DIR / "print.css"])
@@ -179,7 +186,7 @@ def lint_static_assets(scratch: Path) -> int:
 
 def lint_served_canary(scratch: Path, spa: Path) -> int:
     """Prove the served shell is checked for HTML and embedded CSS independently."""
-    shell = spa.read_text(encoding="utf-8")
+    shell = spa.read_text(encoding="utf-8", newline="")
     for name, document, expected in (
         ("canary-spa-html.html", shell + HTML_CANARY, "parse"),
         (
@@ -189,7 +196,7 @@ def lint_served_canary(scratch: Path, spa: Path) -> int:
         ),
     ):
         canary = scratch / name
-        canary.write_text(document, encoding="utf-8")
+        canary.write_text(document, encoding="utf-8", newline="")
         if rc := run_biome([canary], expected=expected):
             return rc
     return 0

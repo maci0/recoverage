@@ -60,6 +60,7 @@ a coverage document and a later backup would carry the earlier one.
 from __future__ import annotations
 
 import contextlib
+import errno
 import logging
 import math
 import tarfile
@@ -178,6 +179,11 @@ _BACKUP_LOCK_NAME: Final = ".recoverage-backup.lock"
 #: wait polls on ``clock`` so a patched clock drives the deadline.
 _BACKUP_LOCK_TIMEOUT_SECONDS: Final = 300.0
 _BACKUP_LOCK_POLL_SECONDS: Final = 0.05
+
+#: The Windows arm locks the first byte of the file, so it must exist before
+#: ``msvcrt.locking`` can lock it (the Microsoft CRT refuses to lock a byte
+#: past end-of-file; ``regen._LOCK_BYTE`` is the same constant).
+_BACKUP_LOCK_BYTE: Final = b"\x00"
 
 #: The in-process half of the archive-directory lock (see
 #: :func:`_archive_dir_lock`): serializes a directory's prune against its
@@ -359,11 +365,24 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
         raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
     try:
         deadline = clock.monotonic() + _BACKUP_LOCK_TIMEOUT_SECONDS
+        handle.seek(0)
         while True:
             try:
                 msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
                 break
-            except OSError:
+            except OSError as exc:
+                if exc.errno == errno.EINVAL:
+                    # A fresh lockfile carries no first byte yet, which
+                    # ``msvcrt.locking`` refuses; write it and lock the same
+                    # byte (the ``regen._project_lock`` shape). The retry can
+                    # still lose to a racer that seeded the byte and locked
+                    # it between our first refusal and our write, so a busy
+                    # refusal there falls through to the poll below rather
+                    # than escaping as a raw OSError.
+                    handle.write(_BACKUP_LOCK_BYTE)
+                    handle.flush()
+                    handle.seek(0)
+                    continue
                 if clock.monotonic() >= deadline:
                     raise BackupError(
                         f"timed out after {_BACKUP_LOCK_TIMEOUT_SECONDS:g}s waiting for "
@@ -373,6 +392,7 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
         try:
             yield
         finally:
+            handle.seek(0)
             with contextlib.suppress(OSError):
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
     finally:

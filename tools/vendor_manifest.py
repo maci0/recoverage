@@ -146,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     body = render(manifest)
     if args.check:
-        current = MANIFEST.read_text(encoding="utf-8") if MANIFEST.is_file() else ""
+        current = MANIFEST.read_text(encoding="utf-8", newline="") if MANIFEST.is_file() else ""
         if current != body:
             print(f"{MANIFEST} does not match the tree; run tools/vendor_manifest.py")
             return 1

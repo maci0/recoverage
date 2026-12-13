@@ -509,7 +509,7 @@ def created() -> str:
 
 def _version() -> str:
     """The version this build is, read off the one place it is written."""
-    match = _VERSION_LINE.search(PACKAGE_INIT.read_text(encoding="utf-8"))
+    match = _VERSION_LINE.search(PACKAGE_INIT.read_text(encoding="utf-8", newline=""))
     if match is None:
         raise InventoryError(f"{PACKAGE_INIT.name} declares no __version__")
     return match.group(1)

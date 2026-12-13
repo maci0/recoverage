@@ -18,10 +18,18 @@ never takes this lock.
 from __future__ import annotations
 
 import contextlib
+import errno
 import os
 import pathlib
 import time
 from collections.abc import Generator
+
+#: The Windows arm locks the first byte of the file, so it must exist before
+#: ``msvcrt.locking`` can lock it (the Microsoft CRT refuses to lock a byte
+#: past end-of-file; ``regen._LOCK_BYTE`` is the same constant). One byte is
+#: the whole lock; the file is removed after close on Windows, so every
+#: acquisition on a fresh tree seeds it.
+_LOCK_BYTE = b"\x00"
 
 
 @contextlib.contextmanager
@@ -58,17 +66,33 @@ def publish_lock(target: pathlib.Path) -> Generator[None]:
 
     import msvcrt
 
-    handle = lock_path.open("a+")
+    # Binary, like the regen/backup locks: the lock file's bytes are never
+    # text. A text open on Windows also opens with no read access on some
+    # builds, which ``msvcrt.locking`` refuses.
+    handle = lock_path.open("a+b")
     try:
+        handle.seek(0)
         while True:
             try:
                 msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]
                 break
-            except OSError:
+            except OSError as exc:
+                if exc.errno == errno.EINVAL:
+                    # A fresh lockfile carries no first byte yet, which
+                    # ``msvcrt.locking`` refuses; write it and lock the same
+                    # byte (the ``regen._project_lock`` shape). The retry can
+                    # still lose to a racer that seeded the byte and locked
+                    # it between our first refusal and our write, so a
+                    # busy refusal there loops below rather than escaping.
+                    handle.write(_LOCK_BYTE)
+                    handle.flush()
+                    handle.seek(0)
+                    continue
                 time.sleep(0.05)  # device lock is poll-based on Windows
         try:
             yield
         finally:
+            handle.seek(0)
             with contextlib.suppress(OSError):
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
     finally:

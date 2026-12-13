@@ -167,7 +167,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    source = _FORMAT_TS.read_text(encoding="utf-8")
+    # newline="" on every read here: the write below is pinned LF, and the
+    # default universal-newline read would fold a CRLF checkout to LF and
+    # compare equal, so a stale CRLF rewrite went undetected.
+    source = _FORMAT_TS.read_text(encoding="utf-8", newline="")
     start, end = region(source)
     block = render(full_fold_table())
     stale = source[start:end] != block
@@ -199,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
         # either way, so the edit is re-read and regenerated whole.
         source_stat = _FORMAT_TS.stat()
         source_stamp = (source_stat.st_size, source_stat.st_mtime_ns, source_stat.st_ino)
-        if _FORMAT_TS.read_text(encoding="utf-8") != source:
+        if _FORMAT_TS.read_text(encoding="utf-8", newline="") != source:
             print(
                 f"{_FORMAT_TS.relative_to(_ROOT)} changed since it was read; "
                 "refusing to overwrite it, re-run tools/gen_full_fold.py --write",
@@ -215,7 +218,7 @@ def main(argv: list[str] | None = None) -> int:
         # no advisory lock can stop a writer that never takes it -- and
         # the stamp fingerprint remains its refusal.
         with publish_lock(_FORMAT_TS):
-            held_source = _FORMAT_TS.read_text(encoding="utf-8")
+            held_source = _FORMAT_TS.read_text(encoding="utf-8", newline="")
             if held_source != source:
                 print(
                     f"{_FORMAT_TS.relative_to(_ROOT)} changed since it was read; "

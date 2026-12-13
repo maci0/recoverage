@@ -2362,6 +2362,34 @@ class TestBackupLockTimeout:
             assert (db / backup._BACKUP_LOCK_NAME).exists()
         assert not (db / backup._BACKUP_LOCK_NAME).exists()
 
+    def test_a_fresh_windows_lockfile_is_seeded_before_locking(
+        self, db: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The Microsoft CRT refuses to lock a byte past end-of-file, so an
+        empty lockfile raised EINVAL on Windows before the lock was taken.
+        The Windows arm writes the locked byte and retries on that error, so
+        a fresh lockfile locks like a kept one (the regen lock's shape)."""
+        import errno as _errno
+        import sys as _sys
+
+        calls: list[str] = []
+        lock_path = db / backup._BACKUP_LOCK_NAME
+
+        class _FakeMsvcrt:
+            LK_NBLCK = 1
+            LK_UNLCK = 2
+
+            def locking(self, fd: int, mode: int, nbytes: int) -> None:
+                calls.append(f"lock:{mode}:{nbytes}")
+                if mode == self.LK_NBLCK and lock_path.read_bytes() == b"":
+                    raise OSError(_errno.EINVAL, "Invalid argument")
+
+        monkeypatch.setitem(_sys.modules, "msvcrt", _FakeMsvcrt())
+        monkeypatch.setattr(backup.os, "name", "nt")
+        with backup._backup_file_lock(db):
+            assert lock_path.read_bytes() == b"\x00"
+        assert calls == ["lock:1:1", "lock:1:1", "lock:2:1"]
+
 
 class TestCheckBackupBoundParsing:
     """--max-age-hours spellings that must not read as a fresh verdict."""

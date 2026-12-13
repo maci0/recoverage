@@ -161,7 +161,7 @@ def declared_roots() -> list[str]:
     is needed: a project whose declared names were module names could not
     resolve one, and this tree declares distribution names.
     """
-    project = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))["project"]
+    project = tomllib.loads(_MANIFEST.read_text(encoding="utf-8", newline=""))["project"]
     roots = []
     for specifier in project["dependencies"]:
         name = requirement_name(specifier)
