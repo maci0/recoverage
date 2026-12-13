@@ -10013,6 +10013,10 @@ out.push(["clipped", (await slice(4096, 16))?.byteLength ?? null]);
 answer = reply(206, "bytes 4096-4111/1048576", new Uint8Array(16).buffer);
 out.push(["negative", (await slice(-1, 16))?.byteLength ?? null]);
 out.push(["zero-size", (await slice(0, 0))?.byteLength ?? null]);
+answer = reply(206, "bytes 9007199254740991-9007199254745086/9e19", new Uint8Array(4096).buffer);
+out.push(["end-past-safe-bound", (await slice(9007199254740991, 4096))?.byteLength ?? null]);
+answer = reply(206, "bytes 9007199254736896-9007199254740990/9e19", new Uint8Array(4096).buffer);
+out.push(["wrong-from-rounds-to-start", (await slice(9007199254736895, 4096))?.byteLength ?? null]);
 console.log(JSON.stringify({ out, seen }));
 """
             "async function fetchBytesSlice("
@@ -10037,9 +10041,11 @@ void init;
             ["clipped", None],
             ["negative", None],
             ["zero-size", None],
+            ["end-past-safe-bound", None],
+            ["wrong-from-rounds-to-start", None],
         ]
         assert row["seen"][0] == "bytes=4096-4111"
-        assert len(row["seen"]) == 4
+        assert len(row["seen"]) == 5
 
     def test_the_undocumented_arm_fetches_by_range_before_the_whole_pe(self) -> None:
         hook = _web("hooks/useSelection.ts")

@@ -836,6 +836,35 @@ class TestHealthDbMtime:
         assert len(degraded) == 1, [r.getMessage() for r in caplog.records]
         assert "in the future" in degraded[0].getMessage()
 
+    @pytest.mark.parametrize("sign", [1.0, -1.0])
+    def test_age_past_the_scaling_overflow_still_answers_health(
+        self,
+        sign: float,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A wall_time read whose age * 10 overflows float still answers 200.
+
+        ``age_hours`` near 1e308 is finite, but ``age_hours * 10`` is inf and
+        ``math.ceil`` raises OverflowError on it -- out of the health probe
+        whose whole job is to answer when the clock cannot be trusted. Both
+        arms (stale and future-stamped) quote a figure collapsed to a finite
+        floor; the verdict still fires on either sign.
+        """
+        import recoverage.api as api
+
+        monkeypatch.setattr(api, "_health_reported", None)
+        self._point_at(tmp_path, monkeypatch)
+        monkeypatch.setattr(clock, "wall_time", lambda: sign * 1e308)
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            status, headers, body = wsgi_get("/api/health")
+        assert status.startswith("200")
+        payload = json.loads(decode_body(body, headers))
+        assert payload["status"] == "degraded"
+        degraded = [r for r in caplog.records if r.levelno >= logging.WARNING]
+        assert len(degraded) == 1, [r.getMessage() for r in caplog.records]
+
     def test_current_coverage_stays_healthy(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

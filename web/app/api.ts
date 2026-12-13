@@ -547,7 +547,19 @@ export async function fetchBytesSlice(
   size: number,
   signal?: AbortSignal,
 ): Promise<ArrayBuffer | null> {
-  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(size) || start < 0 || size <= 0) {
+  // `start + size - 1` must itself stay a safe integer: near 2**53 the
+  // double sum rounds (spacing 2), so the Range end and the Content-Range
+  // compare would both spell a window the caller never asked for, and a
+  // reply whose end is off by one rounds to the same double and passes.
+  // Refusing here falls back to the whole-buffer download, as every other
+  // refusal in this helper does.
+  if (
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(size) ||
+    start < 0 ||
+    size <= 0 ||
+    !Number.isSafeInteger(start + size - 1)
+  ) {
     return null;
   }
   try {
@@ -561,7 +573,14 @@ export async function fetchBytesSlice(
     }
     const range = res.headers.get("Content-Range") ?? "";
     const match = /^bytes (?<from>\d+)-(?<to>\d+)\/\d+$/u.exec(range.trim());
-    if (match === null || Number(match.groups?.["from"]) !== start || Number(match.groups?.["to"]) !== start + size - 1) {
+    // Compare in BigInt, not Number(): the spellings can name integers past
+    // 2**53 (a file that large, or a proxy spelling one), where Number()
+    // rounds two different ends to one double and a wrong window passes.
+    if (
+      match === null ||
+      BigInt(match.groups?.["from"] ?? "") !== BigInt(start) ||
+      BigInt(match.groups?.["to"] ?? "") !== BigInt(start) + BigInt(size) - 1n
+    ) {
       return null;
     }
     const buf = await res.arrayBuffer();

@@ -1995,7 +1995,17 @@ def handle_api_health() -> bytes:
             # reason; the coverage probe now names the same fault instead
             # of reading it as fresh.
             if math.isfinite(age_hours) and age_hours < 0:
-                shown_future = math.ceil(-age_hours * 10) / 10
+                # ``-age_hours * 10`` overflows to inf past ~1.8e307 h (a
+                # wall_time read near the float top against a present-day
+                # mtime): ``math.ceil(inf)`` raises OverflowError out of the
+                # health endpoint that must answer precisely when the clock
+                # cannot be trusted. The unscaled figure already names a
+                # lead time no real stamp carries, so it is quoted as-is;
+                # the verdict, not the tenth, is the signal at that size.
+                _scaled_future = -age_hours * 10
+                shown_future = (
+                    math.ceil(_scaled_future) / 10 if math.isfinite(_scaled_future) else -age_hours
+                )
                 reasons.append(
                     f"coverage is stamped {shown_future:.1f}h in the future; "
                     "the serving clock or the newest document cannot be trusted"
@@ -2011,9 +2021,12 @@ def handle_api_health() -> bytes:
                 # precisely when the clock cannot be trusted, so the quoted
                 # figure collapses to the bound itself -- a floor on the
                 # truth, not a measurement -- while the verdict still fires.
+                # ``age_hours * 10`` overflows to inf past ~1.8e307 h, on
+                # the same broken-read class as the future arm above: the
+                # bound itself is the floor the non-finite arm quotes.
                 shown_age = (
                     math.ceil(age_hours * 10) / 10
-                    if math.isfinite(age_hours)
+                    if math.isfinite(age_hours) and math.isfinite(age_hours * 10)
                     else float(max_age_hours)
                 )
                 reasons.append(
