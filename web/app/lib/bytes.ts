@@ -218,17 +218,11 @@ export function inspectBytes(buffer: ArrayBuffer): Array<InspectorItem> {
     },
     {
       label: "float32",
-      value: read(4, () => {
-        const value = view.getFloat32(0, true);
-        return Number.isFinite(value) ? reading(value) : String(value);
-      }),
+      value: read(4, () => reading(view.getFloat32(0, true))),
     },
     {
       label: "float64",
-      value: read(8, () => {
-        const value = view.getFloat64(0, true);
-        return Number.isFinite(value) ? reading(value) : String(value);
-      }),
+      value: read(8, () => reading(view.getFloat64(0, true))),
     },
   ];
   let text = "";

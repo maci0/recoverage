@@ -1866,7 +1866,10 @@ function MapArea({
         <p className="m-0 text-intro font-semibold text-text">
           {one
             ? "The coverage document could not be read"
-            : `${count(unreadable.length)} coverage documents could not be read`}
+            : `${count(unreadable.length)} ${plural(unreadable.length, {
+                one: "coverage document",
+                other: "coverage documents",
+              })} could not be read`}
         </p>
         <UnreadableList documents={unreadable} />
         <p className="m-0 max-w-prose">
@@ -2126,7 +2129,10 @@ function UnreadableNotice({
       <p className="m-0">
         {documents.length === 1
           ? "One coverage document could not be read, so its target has no map:"
-          : `${count(documents.length)} coverage documents could not be read, so their targets have no map:`}
+          : `${count(documents.length)} ${plural(documents.length, {
+              one: "coverage document",
+              other: "coverage documents",
+            })} could not be read, so their targets have no map:`}
       </p>
       <UnreadableList documents={documents} />
     </div>

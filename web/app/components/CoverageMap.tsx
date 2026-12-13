@@ -625,9 +625,18 @@ export function CoverageMap({
     // narrower than the lattice.
     const x = geo.cellX[index] ?? 0;
     const right = x + (geo.cellW[index] ?? 0);
-    if (x < wrap.scrollLeft || right > wrap.scrollLeft + wrap.clientWidth) {
+    // `scrollLeft` is physical: under RTL it runs 0 at the right edge to
+    // -(scrollWidth - clientWidth) at the left (the negative model every
+    // current engine uses), so the LTR window test below read every cell as
+    // off-screen right and pinned the wrapper to its start. Normalise the
+    // visible window into content coordinates either way round.
+    const rtl = isRtl(wrap);
+    const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+    const viewLeft = rtl ? maxScroll + wrap.scrollLeft : wrap.scrollLeft;
+    if (x < viewLeft || right > viewLeft + wrap.clientWidth) {
+      const targetLeft = Math.max(0, Math.min(maxScroll, x - wrap.clientWidth / 3));
       wrap.scrollTo({
-        left: Math.max(0, x - wrap.clientWidth / 3),
+        left: rtl ? targetLeft - maxScroll : targetLeft,
         behavior: smooth ? "smooth" : "auto",
       });
     }

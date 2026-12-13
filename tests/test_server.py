@@ -7912,6 +7912,13 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         assert "plural(hidden," in _web("components/SearchResults.tsx"), (
             "the capped-list count is unrouted"
         )
+        # The unreadable-document counts are the same shape in the branch the
+        # singular sentence does not cover: a bare "coverage documents" beside
+        # the count read "1 coverage documents" at exactly one.
+        assert "plural(unreadable.length," in app, "the unreadable count is unrouted"
+        assert "plural(documents.length," in app, "the unreadable-notice count is unrouted"
+        assert "${count(unreadable.length)} coverage documents" not in app
+        assert "${count(documents.length)} coverage documents" not in app
         # The hidden count is arithmetic on a caller-supplied total: a
         # non-finite or fractional spelling read raw spells "Infinity more
         # matches" (or a fraction of one) beside the list, and a negative
@@ -7970,6 +7977,16 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         source = _web("lib/bytes.ts")
         assert "toPrecision(" not in source, "the float readings are back on toPrecision"
         assert "reading(" in source
+        # A non-finite reading took `String(value)` beside the finite arm's
+        # `reading`: an ar-EG reader had Latin "NaN"/"Infinity" beside
+        # Arabic-Indic finite readings. `reading` itself spells the
+        # non-finite arm through its formatter, so the finite test at the
+        # call site is a second, locale-less spelling of the same value.
+        assert "Number.isFinite(value) ? reading(value) : String(value)" not in source, (
+            "a non-finite reading is back on the locale-less String spelling"
+        )
+        assert "reading(view.getFloat32" in source
+        assert "reading(view.getFloat64" in source
 
     def test_a_subnormal_reading_keeps_the_locales_own_digits(self) -> None:
         """The exact escape for magnitudes `Intl` cannot spell (`5e-324`
@@ -8390,6 +8407,16 @@ class TestSpaLayoutAndFeedback:
         assert "scrollCell" in map_source
         assert "window.scrollTo" in map_source
         assert "wrap.scrollTo" in map_source
+        # `scrollLeft` is physical and runs 0..-(max) under RTL, so the LTR
+        # window test read every cell as off-screen right there and pinned
+        # the wrapper to its start: the visible window is normalised into
+        # content coordinates through the same `isRtl` the arrow walk reads.
+        scroll_cell = map_source.split("scrollCell", 1)[1].split("}, []);", 1)[0]
+        assert "isRtl(wrap)" in scroll_cell, "the scroll window is not RTL-normalised"
+        assert "wrap.scrollWidth" in scroll_cell, "the scroll window has no content bound"
+        assert "x < wrap.scrollLeft" not in scroll_cell, (
+            "the scroll test still compares content x against a physical scrollLeft"
+        )
 
     def test_resize_observer_is_disconnected(self) -> None:
         """A ResizeObserver holds every observed target strongly, so dropping a
