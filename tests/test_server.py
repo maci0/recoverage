@@ -8685,8 +8685,15 @@ class TestSpaLayoutAndFeedback:
             "text-center"
             not in app.split("function MapArea", 1)[1].split("function UnreadableList", 1)[0]
         ), "a map state is still centered"
+        # The three quiet cards read their rule off EMPTY_CARD_CLASS, spelled
+        # once above MapArea, so the pin follows the constant rather than the
+        # first `<div` before the heading, which is now the const's own
+        # declaration line rather than a rendered card.
+        empty_class = re.search(r'const EMPTY_CARD_CLASS\s*=\s*"([^"]*)"', app, re.DOTALL)
+        assert empty_class is not None, "EMPTY_CARD_CLASS is gone"
+        assert "border-t-2 border-border-strong" in empty_class.group(1), empty_class.group(1)
         empty = app.split("No coverage available", 1)[0].rsplit("<div", 1)[1]
-        assert "border-t-2 border-border-strong" in empty, empty
+        assert "EMPTY_CARD_CLASS" in empty, empty
         broken = app.split("The coverage document could not be read", 1)[0].rsplit("<div", 1)[1]
         assert "border-t-2 border-st-fail" in broken, broken
         pending = app.split("function pending", 1)[1]
