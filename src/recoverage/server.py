@@ -5275,7 +5275,15 @@ def _html_error(status: int, detail: str = "") -> bytes:
         "</main></body></html>"
     ).encode()
     response.status = status
-    _finalized(response, body, "text/html; charset=utf-8", "", Cache_Control="no-store")
+    # Compressed on the dynamic path like every other HTML body this package
+    # serves: the page is ~2 KB (measured 2,079 B uncompressed on a TRACE
+    # 405), comfortably past MIN_COMPRESS_BYTES, and finalizing it at
+    # identity made the one response in the set that ignored
+    # Accept-Encoding the error page itself — the page a reader lands on
+    # when a link is wrong.  `_finalized` still stamps the Vary either way,
+    # so an identity answer below the floor keeps the same contract.
+    body, encoding = compress_payload(body, _header("Accept-Encoding", ""))
+    _finalized(response, body, "text/html; charset=utf-8", encoding, Cache_Control="no-store")
     return body
 
 
@@ -5945,14 +5953,22 @@ def _require_auth() -> None:
     # string used to land on a raw JSON blob with no way to tell what to do.
     wants_html = "text/html" in _header("Accept", "") and not request.path.startswith("/api/")
     if wants_html:
+        # Compressed like _html_error's pages (the same ~2 KB shape): raised
+        # raw, this was the second HTML response that ignored
+        # Accept-Encoding, and with no Vary a shared cache could hand the
+        # identity body to a client that asked for br.
+        body401, encoding401 = compress_payload(_UNAUTHORIZED_HTML, _header("Accept-Encoding", ""))
+        headers401 = {"Cache-Control": "no-store", "Vary": "Accept-Encoding"}
+        if encoding401:
+            headers401["Content-Encoding"] = encoding401
         raise HTTPResponse(
             status=401,
-            body=_UNAUTHORIZED_HTML,
+            body=body401,
             content_type="text/html; charset=utf-8",
             # The JSON error contract already sets no-store (_json_err); this
             # page is the one 401 that did not, so a shared cache could store
             # and replay a pre-auth body.
-            headers={"Cache-Control": "no-store"},
+            headers=headers401,
         )
     raise _json_err(
         401,

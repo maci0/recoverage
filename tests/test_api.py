@@ -8033,6 +8033,28 @@ class TestBrowserErrorPage:
         assert status.startswith("405")
         assert headers.get("Cache-Control") == "no-store"
 
+    def test_html_error_is_compressed_when_negotiated(self) -> None:
+        """The HTML error page rides the dynamic compression path like every
+        other HTML body: a negotiating client gets the compressed page (the
+        ~2 KB page measured 922 B as zstd) and a non-negotiating one the
+        identity bytes, with the same Vary either way."""
+        import recoverage.server as server_mod
+
+        status, headers, body = wsgi_request(
+            "TRACE", "/", headers={"Accept-Encoding": "zstd, br, gzip"}
+        )
+        assert status.startswith("405")
+        assert headers.get("Content-Encoding"), headers
+        assert b"<!doctype html>" not in body
+        status, headers, body = wsgi_request("TRACE", "/")
+        assert status.startswith("405")
+        assert not headers.get("Content-Encoding"), headers
+        assert headers.get("Vary") == "Accept-Encoding", headers
+        assert body.startswith(b"<!doctype html>")
+        # The helper itself, out of request context, keeps the identity
+        # answer it always gave callers that read the page as text.
+        assert server_mod._html_error(404, "x").startswith(b"<!doctype html>")
+
 
 class TestSectionStatsMemo:
     """/api/targets/<t>/stats memoises per document fingerprint + target.

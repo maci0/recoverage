@@ -2275,6 +2275,30 @@ class TestTokenAuthEndpoint:
         assert headers.get("Cache-Control") == "no-store"
         assert b"Access token required" in body
 
+    def test_html_401_page_is_compressed_and_varies(self) -> None:
+        """The 401 page is an HTML body like `_html_error`'s: compressed on
+        the dynamic path when the client negotiates an encoding, identity
+        otherwise, and `Vary: Accept-Encoding` either way so a shared cache
+        cannot hand one client's body to another."""
+        from conftest import wsgi_get
+
+        import recoverage.server as srv
+
+        status, headers, body = wsgi_get(
+            "/",
+            headers={"Accept": "text/html", "Accept-Encoding": "zstd, br, gzip"},
+        )
+        assert status.startswith("401")
+        assert headers.get("Vary") == "Accept-Encoding", headers
+        assert headers.get("Content-Encoding"), headers
+        assert b"Access token required" not in body
+        assert len(body) < len(srv._UNAUTHORIZED_HTML)
+        status, headers, body = wsgi_get("/", headers={"Accept": "text/html"})
+        assert status.startswith("401")
+        assert headers.get("Vary") == "Accept-Encoding", headers
+        assert not headers.get("Content-Encoding"), headers
+        assert b"Access token required" in body
+
     def test_api_route_stays_json_401_despite_html_accept(self) -> None:
         """API consumers keep the JSON error contract even when they send
         Accept: text/html — only UI routes get the page."""
