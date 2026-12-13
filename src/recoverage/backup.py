@@ -81,6 +81,7 @@ lazy from typing import Any, Final
 
 from recoverage.config import RecoError, json_depth_exceeds
 lazy from recoverage import clock, metrics
+lazy from recoverage._paths import stat_identity
 lazy from recoverage.documents import COVERAGE_GLOB
 
 __all__ = [
@@ -1392,7 +1393,7 @@ def _document_token(db_dir: Path) -> tuple[tuple[str, int, int, int, int, int, i
         rows.append(
             (
                 path.name,
-                info.st_ino,
+                stat_identity(info, str(path)),
                 info.st_size,
                 info.st_mtime_ns,
                 info.st_ctime_ns,

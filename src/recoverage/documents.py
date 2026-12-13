@@ -73,6 +73,7 @@ lazy from rebrew.coverage.project import (
 lazy from rebrew.workspace import CONFIG_NAME
 
 lazy from recoverage import clock, metrics
+lazy from recoverage._paths import stat_identity
 
 # The package logger, NOT getLogger(__name__): a filter is run only for the
 # records logged on the logger it is installed on, never for a child's, so
@@ -223,7 +224,7 @@ _LIVE_CHECKED: dict[int, tuple[weakref.ReferenceType[CoverageSnapshot], str | No
 _LIVE_CHECKED_LOCK = threading.Lock()
 
 #: ``relative_text`` spellings + compiled patterns per project root, keyed
-#: on the root's own stat (``st_ino``, ``st_mtime_ns``, ``st_ctime_ns``) so a
+#: on the root's own stat (``stat_identity``, ``st_mtime_ns``, ``st_ctime_ns``) so a
 #: replaced directory (a fresh drill dir, a repointed symlink) re-resolves
 #: rather than rewriting under a stale spelling.  ``snapshot_set`` runs this
 #: per failure per request over one root: whether a resolve costs more than
@@ -249,7 +250,7 @@ def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Patte
     global _RELATIVE_CACHE
     try:
         st = root.stat()
-        fingerprint = (st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
+        fingerprint = (stat_identity(st, str(root)), st.st_mtime_ns, st.st_ctime_ns)
     except OSError:
         fingerprint = (0, 0, 0)
     hit = _RELATIVE_CACHE
@@ -273,7 +274,11 @@ def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Patte
         # stats it and rebuilds.
         try:
             st = root.stat()
-            fingerprint: tuple[int, int, int] | None = (st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
+            fingerprint: tuple[int, int, int] | None = (
+                stat_identity(st, str(root)),
+                st.st_mtime_ns,
+                st.st_ctime_ns,
+            )
         except OSError as exc:
             # (0, 0, 0) is a REAL fingerprint an empty/absent file stats to,
             # so an unreadable root (permission, racing unlink) would memoize
@@ -459,7 +464,15 @@ def _stat_key(db_dir: Path) -> tuple[_StatKey, ...]:
             except OSError:
                 entries.append((name, -1, -1, -1, -1))
                 continue
-            entries.append((name, st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns))
+            entries.append(
+                (
+                    name,
+                    st.st_mtime_ns,
+                    st.st_size,
+                    stat_identity(st, str(db_dir / name)),
+                    st.st_ctime_ns,
+                )
+            )
     entries.sort()
     return tuple(entries)
 

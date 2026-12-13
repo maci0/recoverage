@@ -12226,7 +12226,11 @@ class TestRelativePatternsReStatsUnderTheLock:
         # of an entry that could never match.
         assert cached is not None and cached[0] == root
         st = root.stat()
-        assert cached[1] == (st.st_ino, st.st_mtime_ns, st.st_ctime_ns), (
+        assert cached[1] == (
+            documents.stat_identity(st, str(root)),
+            st.st_mtime_ns,
+            st.st_ctime_ns,
+        ), (
             "the memo files a fingerprint no stat of the current root "
             "returns, so the entry can never hit"
         )
