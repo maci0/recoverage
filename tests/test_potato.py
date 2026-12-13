@@ -1725,6 +1725,12 @@ URLS = [
         ("&quot;&gt;&lt;img onerror=alert(1)&gt;"),
         ('"><img onerror=',),
     ),
+    (
+        "/potato?target=%3C%2Ftitle%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E",
+        "XSS in target title",
+        ("no data for &lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;",),
+        ("</title><script>alert(1)</script>",),
+    ),
     ("/potato?view=functions", "view functions", (), ()),
 ]
 

@@ -1809,15 +1809,30 @@ def open_browser(url: str) -> bool:
         return _open_and_reap(url, ["open", url])
     if system == "Windows":
         # ``cmd /c start`` re-parses its tail as a ``cmd`` line, so a URL
-        # carrying ``&``, ``|`` or a quote breaks out into a second command.
-        # ``dashboard_url`` spells a validated bind and an int port, so the
-        # URL it builds cannot carry one today -- but ``open_browser`` is the
-        # one opener every caller shares, so quote the URL here rather than
-        # at each caller: ``""`` around it makes ``cmd`` read it as one
-        # argument, and an embedded quote is doubled (``cmd``'s rule).
-        return _open_and_reap(
-            url, ["cmd", "/c", "start", "", f'"{url.replace(chr(34), chr(34) * 2)}"']
-        )
+        # carrying ``&`` or ``|`` at quote-depth zero breaks out into a
+        # second command.  ``dashboard_url`` spells a validated bind and an
+        # int port, so the URL it builds cannot carry one today -- but
+        # ``open_browser`` is the one opener every caller shares, so the
+        # quoting lives here rather than at each caller: ``""`` around the
+        # URL makes ``cmd`` read it as one argument (its quote toggling
+        # holds ``&``/``|`` inside), and an embedded quote is REFUSED
+        # outright instead of escaped.  ``cmd`` has no escape for a quote
+        # inside a quoted token -- each ``"`` just toggles its depth, and
+        # :func:`subprocess.list2cmdline`'s backslash-escaping is invisible
+        # to it -- so no spelling of an embedded quote keeps the rest of
+        # the URL inside the token.  A CR/LF is the same refusal: it ends
+        # the ``cmd`` line wherever the toggling left it.
+        if '"' in url or any(ord(char) < 0x20 for char in url):
+            _log.warning(
+                "Browser opener refused a URL carrying a quote or control "
+                "character: no browser was launched",
+                extra=metrics.log_fields(
+                    event="browser_opener_url_refused",
+                    opener="cmd /c start",
+                ),
+            )
+            return False
+        return _open_and_reap(url, ["cmd", "/c", "start", "", f'"{url}"'])
     if os.name == "posix":
         return _open_and_reap(url, ["xdg-open", url])
     try:

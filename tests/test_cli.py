@@ -3120,6 +3120,39 @@ class TestBrowserOpenerSelection:
         assert launched == [["xdg-open", "http://127.0.0.1:8001/"]]
         assert fallback == []
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            'http://127.0.0.1:8001/"&calc&"',
+            "http://127.0.0.1:8001/\ncalc",
+            "http://127.0.0.1:8001/\rcalc",
+        ],
+    )
+    def test_windows_refuses_a_url_cmd_could_break_out_of(
+        self, monkeypatch: Any, url: str, caplog: Any
+    ) -> None:
+        """``cmd`` has no in-token escape for a quote: each ``"`` toggles its
+        quote depth (and the backslash ``list2cmdline`` adds is invisible to
+        it), so an embedded quote can put a following ``&`` at depth zero and
+        run a second command.  The opener refuses such a URL instead of
+        spelling an escape that does not exist; ``dashboard_url`` output
+        (a validated bind and an int port) never carries one."""
+        import logging
+
+        launched: list[list[str]] = []
+
+        def record_opener(opener_url: str, args: list[str]) -> bool:
+            launched.append(list(args))
+            return True
+
+        monkeypatch.setattr(cli.platform, "system", lambda: "Windows")
+        monkeypatch.setattr(cli.os, "name", "nt")
+        monkeypatch.setattr(cli, "_open_and_reap", record_opener)
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            assert cli.open_browser(url) is False
+        assert launched == []
+        assert "quote or control" in caplog.text
+
     def test_a_host_with_no_shell_convention_still_reaches_webbrowser(
         self, monkeypatch: Any
     ) -> None:

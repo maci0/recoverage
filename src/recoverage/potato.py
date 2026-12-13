@@ -240,13 +240,14 @@ _FALLBACK_PAGE_STYLE = (
 
 
 #: The head every fallback page shares: doctype, language, charset and
-#: viewport, with *title* interpolated.  Escaping a document-derived title
-#: is the caller's job, as it was at each of the three inline copies.
+#: viewport, with *title* interpolated and escaped here, so no caller can
+#: forget it (a target id is document input, and one spelling ``</title>``
+#: would close the element and inject markup into the fallback page).
 def _fallback_head(title: str) -> str:
     return (
         '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>recoverage · {title}</title>{_FALLBACK_PAGE_STYLE}</head>"
+        f"<title>recoverage · {_esc(title)}</title>{_FALLBACK_PAGE_STYLE}</head>"
     )
 
 
@@ -1787,7 +1788,7 @@ def _no_data_page(target: str, error: str | None) -> str:
             "Fix the reported inputs, or pick"
         )
     return (
-        _fallback_head(f"no data for {_esc(target)}")
+        _fallback_head(f"no data for {target}")
         + f"<body><main><h1>No data for target {_esc(target)}</h1>"
         f'<p>{cause} a built target from <a href="/potato">Potato Mode</a> or '
         '<a href="/">the dashboard</a>.</p></main></body></html>'
