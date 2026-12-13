@@ -60,14 +60,18 @@ Archivo
   Upstream: https://github.com/Omnibus-Type/Archivo
   License: SIL Open Font License 1.1 (full text below)
   Shipped as src/recoverage/assets/archivo.woff2, a Latin subset with the
-  width axis pinned, copied from the relumea brand files.
+  width axis pinned, copied from the relumea brand files. Its per-file
+  sha256 is recorded in brand-source.json beside the tokens and icons
+  above, under the same recorded commit.
 
 JetBrains Mono
   Copyright: JetBrains Mono contributors (https://github.com/JetBrains/JetBrainsMono)
   Upstream: https://github.com/JetBrains/JetBrainsMono
   License: SIL Open Font License 1.1 (full text below)
   Shipped as src/recoverage/assets/jetbrains-mono.woff2, a Latin subset,
-  copied from the relumea brand files.
+  copied from the relumea brand files. Its per-file sha256 is recorded in
+  brand-source.json beside the tokens and icons above, under the same
+  recorded commit.
 
 SIL Open Font License 1.1
 

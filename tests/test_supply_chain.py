@@ -54,9 +54,15 @@ _DERIVED_PRESET = _ROOT / "tools" / "oxlint" / "rikalabs-strict.json"
 # Third-party code copied into the repo, and the record of what that copy is.
 _VENDOR_TREE = _ROOT / "tools" / "oxlint" / "anti-slop"
 _VENDOR_MANIFEST = _ROOT / "tools" / "oxlint" / "anti-slop.manifest.json"
-# The relumea-brand copies (web/app/system/ plus status_colors.py) and the
-# record of their upstream and per-file digests.
+# The relumea-brand copies (web/app/system/, status_colors.py and the two
+# shipped fonts) and the record of their upstream and per-file digests.
 _BRAND_SOURCE = _ROOT / "brand-source.json"
+# The shipped font copies: brand files with an OFL grant in NOTICE, shipped
+# as binary assets no other provenance record reached.
+_BRAND_FONT_ASSETS = (
+    "src/recoverage/assets/archivo.woff2",
+    "src/recoverage/assets/jetbrains-mono.woff2",
+)
 # The one place a CI job may fetch the sibling. A job may not clone rebrew
 # itself, and the action may not carry a pin: tools/ci_clone_rebrew.sh owns it.
 _SIBLING_ACTION = _ROOT / ".github" / "actions" / "sibling-rebrew" / "action.yml"
@@ -4815,14 +4821,14 @@ class TestVendoredLintPlugin:
 class TestBrandSourceProvenance:
     """`brand-source.json` records the verbatim relumea-brand copies.
 
-    `web/app/system/` and `src/recoverage/status_colors.py` are copies, not
-    first-party code: AGENTS.md says never edit them, re-copy after an
-    upstream change. The anti-slop tree has the same shape and is held by
-    `TestVendoredLintPlugin`; this record had no gate, so four of its eight
-    files drifted (three edited in-tree, four provider icons deleted as dead)
-    while the file still claimed a pristine upstream commit. A stale
-    provenance record is worse than none: it asserts a review that never
-    happened, and a reader cannot tell a re-vendor from a local edit.
+    `web/app/system/`, `src/recoverage/status_colors.py` and the two shipped
+    fonts are copies, not first-party code: AGENTS.md says never edit them,
+    re-copy after an upstream change. The anti-slop tree has the same shape
+    and is held by `TestVendoredLintPlugin`; this record had no gate, so four
+    of its eight files drifted (three edited in-tree, four provider icons
+    deleted as dead) while the file still claimed a pristine upstream commit.
+    A stale provenance record is worse than none: it asserts a review that
+    never happened, and a reader cannot tell a re-vendor from a local edit.
     """
 
     @staticmethod
@@ -4859,7 +4865,9 @@ class TestBrandSourceProvenance:
         The reverse direction of the digest check: a new file added under
         `web/app/system/` is upstream code the record never reviewed. The
         Python root is the single named file, not all of `src/recoverage/`,
-        because that module is the only brand copy there.
+        because that module is the only brand copy there; the two fonts are
+        the named binary copies beside it (NOTICE credits them as copied
+        from the relumea brand files, so they belong in the record too).
         """
         record = self._record()
         recorded = set(record["files"])
@@ -4867,7 +4875,7 @@ class TestBrandSourceProvenance:
             path.relative_to(_ROOT).as_posix()
             for path in (_ROOT / "web" / "app" / "system").rglob("*")
             if path.is_file()
-        } | {"src/recoverage/status_colors.py"}
+        } | {"src/recoverage/status_colors.py", *_BRAND_FONT_ASSETS}
         assert recorded, "brand-source.json records no files; the gate checked nothing"
         assert on_disk, "no brand copies found; the gate checked nothing"
         assert recorded == on_disk, (
@@ -4879,9 +4887,10 @@ class TestBrandSourceProvenance:
     def test_the_shipped_attribution_names_the_recorded_origin(self) -> None:
         """NOTICE and the sdist carry the record the copies ship under.
 
-        `status_colors.py` ships as a module and the tokens and icons are
-        compiled into the shipped browser assets, so the copies are in the
-        distribution whether or not anyone records where they came from.
+        `status_colors.py` ships as a module, the tokens and icons are
+        compiled into the shipped browser assets, and the fonts ship as
+        binary asset members, so the copies are in the distribution whether
+        or not anyone records where they came from.
         `brand-source.json` held the upstream and digests only in the repo:
         a wheel consumer got the copied code with no trace back to its
         origin, and an sdist packager got an attribution naming a record
@@ -4910,6 +4919,29 @@ class TestBrandSourceProvenance:
             "MANIFEST.in does not ship brand-source.json, so the sdist carries "
             "the attribution without the record it points at"
         )
+
+    def test_the_shipped_fonts_are_recorded_brand_copies(self) -> None:
+        """The two OFL fonts are brand copies held to the same digest gate.
+
+        NOTICE credits `archivo.woff2` and `jetbrains-mono.woff2` as copied
+        from the relumea brand files, but the record named only the text
+        copies, so a swapped or edited font binary shipped with no digest
+        to contradict it while both NOTICE entries still read as copied.
+        Each font must be recorded, and its shipped name must still be the
+        credited one, so the attribution cannot be repointed at a file the
+        record does not hold.
+        """
+        record = self._record()
+        notice = (_ROOT / "NOTICE").read_text(encoding="utf-8")
+        for rel in _BRAND_FONT_ASSETS:
+            assert rel in record["files"], (
+                f"brand-source.json does not record the shipped font {rel}; "
+                "a binary brand copy has no digest gate"
+            )
+            assert rel in notice, (
+                f"NOTICE does not name the shipped font {rel}; its OFL grant "
+                "cannot be traced from the distribution"
+            )
 
 
 class TestUpdateBots:

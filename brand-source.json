@@ -2,6 +2,8 @@
   "repository": "relumea/ai.relumea.brand",
   "commit": "36c575575f9186181664f73e320680af9c828246",
   "files": {
+    "src/recoverage/assets/archivo.woff2": "0f4fd11034243b9acdd486a22d8f8a8574413c0bad306657a2cfa041eeb0e8f2",
+    "src/recoverage/assets/jetbrains-mono.woff2": "8d695ce448fbb85673563df608bc58ea0e46a976f0b3b745c2569893f91b468c",
     "src/recoverage/status_colors.py": "68dd5879f6c40063250061f9315be70f2f4cca2d9c917cf624287387d295be8c",
     "web/app/system/icons/Icon.tsx": "f9126bf2a0ece973b5fee43e871c60d1596ae825b579a4772e2a9a906933738d",
     "web/app/system/icons/paths.ts": "3c34bdd79d93da3f4641407f9d77c48613d5137348e5b2966f17a1f2c6ff864c",
