@@ -3236,7 +3236,7 @@ def check_backup(
         typer.echo(_dumps({"directory": str(path), "fresh": True}))
         return
     _secho(
-        f"Backup fresh: {path} holds a stamped archive within {limit:g}h.",
+        f"Backup fresh: {path} holds a verified archive within {limit:g}h.",
         fg=typer.colors.GREEN,
         err=True,
     )

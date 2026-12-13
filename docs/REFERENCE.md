@@ -356,12 +356,15 @@ recoverage verify-backups /srv/backups --json
 
 ### `recoverage check-backup`
 
-Refuse when a backup directory has no fresh stamped backup. Exits 1 when
+Refuse when a backup directory has no fresh backup. Exits 1 when
 the newest stamped archive is older than `--max-age-hours` (default 25),
 when the directory holds none, or when it does not exist, naming the
 directory and the age so a cron alert says where the backup was expected.
-It also verifies every stamped archive before reporting fresh; writes nothing
-and needs no `RECOVERAGE_SNAPSHOTS`.
+It also verifies every stamped archive before reporting fresh. A directory
+whose schedule writes one explicit archive (`backup --to nightly.tar`)
+has no stamp to age, so the newest `*.tar` is aged by its manifest
+`created` and read back instead; it refuses a corrupt one by name. Writes
+nothing and needs no `RECOVERAGE_SNAPSHOTS`.
 
 ```bash
 recoverage check-backup /srv/backups

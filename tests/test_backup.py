@@ -1698,7 +1698,10 @@ class TestBackupFreshness:
         target = out / "real.tar"
         target.write_bytes(b"placeholder")
         (out / "coverage-20260101T000000.000000Z.tar").symlink_to(target)
-        with pytest.raises(BackupError, match="no stamped backup"):
+        # The symlink never counts: the refusal names the only regular
+        # ``.tar`` present (the placeholder this test wrote) as the
+        # explicit candidate, never the link's stamped name.
+        with pytest.raises(BackupError, match=r"real\.tar.*does not verify"):
             check_backup_freshness(out)
 
     def test_a_failed_verify_leaves_no_archive_behind(
@@ -1716,6 +1719,66 @@ class TestBackupFreshness:
             write_backup(db, out / "coverage-20260101T000000.000000Z.tar")
         assert out.exists()
         assert list(out.glob("*")) == []
+
+    def test_an_explicit_archive_only_directory_is_fresh_by_its_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        """A ``--to nightly.tar`` schedule writes no stamped name, so the
+        stamped-only monitor refused a fresh backup the runbook told the
+        operator to monitor -- and taught them to ignore the monitor.
+        The explicit fallback ages the newest archive by its manifest
+        ``created`` (never its mtime) and reads it back."""
+        db = tmp_path / "db"
+        db.mkdir()
+        build_synthetic_coverage(db)
+        out = tmp_path / "backups"
+        out.mkdir()
+        write_backup(db, out / "nightly.tar")
+        check_backup_freshness(out)
+
+    def test_an_overdue_explicit_archive_is_not_fresh_by_its_mtime(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Age is the manifest instant: a touched old archive must not
+        read as a just-taken backup."""
+        db = tmp_path / "db"
+        db.mkdir()
+        build_synthetic_coverage(db)
+        out = tmp_path / "backups"
+        out.mkdir()
+        archive = out / "nightly.tar"
+        write_backup(db, archive)
+        os.utime(archive, (2_000_000_000, 2_000_000_000))
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_000_000_000.0)
+        with pytest.raises(BackupError, match="overdue"):
+            check_backup_freshness(out)
+
+    def test_a_corrupt_explicit_archive_is_refused_by_name(self, db: Path, tmp_path: Path) -> None:
+        """A corrupt explicit archive fails the monitor naming it, not as
+        an empty directory: 'no backup taken' hides the one file a
+        restore would have been attempted from."""
+        out = tmp_path / "backups"
+        out.mkdir()
+        archive = out / "nightly.tar"
+        write_backup(db, archive)
+        archive.write_bytes(b"not a tar")
+        with pytest.raises(BackupError, match=r"nightly\.tar.*does not verify"):
+            check_backup_freshness(out)
+
+    def test_the_explicit_fallback_does_not_weaken_stamped_freshness(self, tmp_path: Path) -> None:
+        """A fresh unstamped archive beside an overdue stamped set does
+        not pass: the fallback gates only a directory with no stamped
+        archive at all, so the retained recovery points stay the age
+        index they were."""
+        db = tmp_path / "db"
+        db.mkdir()
+        build_synthetic_coverage(db)
+        out = tmp_path / "backups"
+        out.mkdir()
+        (out / "coverage-20200101T000000.000000Z.tar").write_bytes(b"placeholder")
+        write_backup(db, out / "nightly.tar")
+        with pytest.raises(BackupError, match="overdue"):
+            check_backup_freshness(out)
 
     @pytest.mark.parametrize("bound", [float("inf"), float("nan"), -1.0])
     def test_a_non_finite_or_negative_bound_is_refused(self, tmp_path: Path, bound: float) -> None:

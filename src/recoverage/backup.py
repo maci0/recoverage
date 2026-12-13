@@ -1859,6 +1859,112 @@ def _stamped_archives(directory: Path) -> list[tuple[datetime, str, Path]]:
     return entries
 
 
+def _manifest_created_dt(created: str) -> datetime | None:
+    """The instant a manifest ``created`` attests, or None when it is not one."""
+    text = created[:-1] + "+00:00" if created.endswith("Z") else created
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%f+00:00", "%Y-%m-%dT%H:%M:%S+00:00"):
+        try:
+            return datetime.strptime(text, fmt).replace(tzinfo=UTC)
+        except ValueError:
+            continue
+    return None
+
+
+def _newest_unstamped_archive(directory: Path) -> Path | None:
+    """Newest regular non-stamped ``*.tar`` archive, or None.
+
+    The explicit-``--to`` fallback for :func:`check_backup_freshness`: a
+    schedule writing ``nightly.tar`` produces no name a stamp can age, so
+    its freshness is read off the manifest ``created`` instead.  Newest is
+    the manifest instant, not the mtime -- a touched or copied file must
+    not read as a just-taken backup.  Only a file whose manifest parses as
+    this package's format proves it is a backup; a format-matching archive
+    that fails verification still counts when no verifiable one does, so
+    the caller's verify pass names the corrupt explicit archive rather
+    than reporting an empty directory.  When nothing parses, the sole
+    regular ``.tar`` is that candidate -- a backup directory holds
+    archives, so its one ``.tar`` is the explicit schedule's file, corrupt
+    or not -- and more than one unverifiable ``.tar`` with nothing aged is
+    no backup this monitor can judge.  A symlink
+    is not a backup, matching :func:`_stamped_archives`.
+    """
+    try:
+        entries = list(os.scandir(directory))
+    except OSError:
+        return None
+    best: tuple[datetime, Path] | None = None
+    fallback: Path | None = None
+    sole: Path | None = None
+    sole_count = 0
+    for entry in entries:
+        name = entry.name
+        if not name.endswith(_ARCHIVE_SUFFIX):
+            continue
+        if _archive_stamp_instant(name) is not None:
+            continue
+        if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+            continue
+        path = Path(entry.path)
+        sole = path
+        sole_count += 1
+        try:
+            info = verify_backup(path)
+        except BackupError:
+            if _manifest_digests(path) is not None and fallback is None:
+                fallback = path
+            continue
+        created_dt = _manifest_created_dt(info.created)
+        if created_dt is None:
+            continue
+        if best is None or created_dt > best[0]:
+            best = (created_dt, path)
+    if best is not None:
+        return best[1]
+    if fallback is not None:
+        return fallback
+    return sole if sole_count == 1 else None
+
+
+def _check_explicit_backup_freshness_locked(
+    directory: Path, archive: Path, max_age_hours: float
+) -> None:
+    """Freshness for a directory holding only explicit-``--to`` archives.
+
+    The manifest ``created`` is the age index here because the name carries
+    no stamp; it is never trusted alone -- the archive is read back first,
+    so a corrupt newest refuses by name like the stamped arm.  Only the
+    newest explicit archive gates: retention pruning covers stamped names
+    only, and an explicit destination is one operator-chosen file, so
+    there is no retained set to re-prove (``verify <archive>`` proves any
+    other explicit copy).
+    """
+    try:
+        info = _verify_backup_unlocked(archive)
+    except BackupError as exc:
+        raise BackupError(
+            f"newest backup {archive} in {directory} does not verify and cannot be restored: {exc}"
+        ) from exc
+    clamped = _epoch_plus(clock.wall_time())
+    created_dt = _manifest_created_dt(info.created)
+    if created_dt is None:
+        raise BackupError(
+            f"newest backup {archive} in {directory} does not verify and cannot be "
+            f"restored: manifest created {info.created!r} is not an ISO-8601 UTC instant"
+        )
+    created_age = _age_hours(clamped, created_dt)
+    if created_age < 0:
+        raise BackupError(
+            f"newest backup {archive} in {directory} is stamped {-created_age:.1f}h in "
+            "the future; the system clock or the archive cannot be trusted"
+        )
+    if created_age > max_age_hours:
+        raise BackupError(
+            f"newest backup {archive} in {directory} was taken {created_age:.1f}h ago "
+            f"(manifest created {info.created}), past the {max_age_hours}h overdue "
+            "bound; the backup schedule may have stopped"
+        )
+
+
 def _newest_stamped_archive(directory: Path) -> Path | None:
     """The newest stamped archive file in *directory*, or None.
 
@@ -2031,7 +2137,17 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
     # refusals stay word-for-word what they were.
     newest = _newest_stamped_archive(directory)
     if newest is None:
-        raise _no_stamped_backup(directory)
+        # An explicit ``--to nightly.tar`` schedule writes no stamped name,
+        # so a stamped-only monitor refuses a directory whose backup is in
+        # fact fresh -- and an operator following the runbook would learn
+        # to ignore the monitor.  Fall back to the newest regular
+        # ``*.tar`` archive the manifest can age; a directory with
+        # neither is the same refusal as an empty stamped set.
+        newest = _newest_unstamped_archive(Path(directory))
+        if newest is None:
+            raise _no_stamped_backup(directory)
+        _check_explicit_backup_freshness_locked(Path(directory), newest, max_age_hours)
+        return
     instant = _archive_stamp_instant(newest.name)
     if instant is None:
         raise _no_stamped_backup(directory)

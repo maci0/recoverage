@@ -16,7 +16,7 @@ own version control and backups. `recoverage backup` never backs up that project
 | Original binary and source tree named in `metadata.paths` (`originalDll`, `sourceRoot`) | Owning project (rebrew writes them as project-relative paths and copies neither into the export; the server resolves them against the project) | **Not archived.** `backup` names each one it left out (`Left out` on stderr, `left_out` in `--json`). Back them up through the project |
 | Parse caches and in-process memos | Recoverage | Rebuilt on demand |
 | Retained ops inputs: staged files, the selected binary, and any temp snapshot a call builds under the ops workspace | `RECOVERAGE_OPS_FILESTORE` / `RECOVERAGE_OPS_WORKSPACE` (`recoverage ops call`/`serve`) | Not covered by `recoverage backup`; the backend that staged them must re-supply unavailable inputs. Keyed objects are checked against the request's SHA-256: missing or mismatched objects refuse the call rather than yielding empty coverage. The backend's retained manifest remains the record. |
-| Retention prune (`_RETENTION_COUNT`) | `recoverage backup` | Deletes archives past 30 only after the new archive verifies **and** the retained edge still verifies (one survivor is enough). A prune that deletes against an unverified edge discards the recovery point for logical corruption discovered later; it skips instead and the freshness monitor surfaces the corruption |
+| Retention prune (`_RETENTION_COUNT`) | `recoverage backup` | Deletes archives past 30 only after the new archive verifies **and every retained survivor verifies**. A prune that deletes against an unverified survivor discards the recovery point for logical corruption discovered later; it skips instead and the freshness monitor surfaces the corruption |
 
 The ops workspace holds scratch: a retained snapshot is a temp directory
 under it, removed when the call returns. Its loss mid-call aborts the call
@@ -100,6 +100,16 @@ CRON_TZ=UTC
 42 4 * * 0 recoverage verify-backups /srv/backups >> /var/log/recoverage-backup.log 2>&1
 ```
 
+A schedule that instead writes one explicit archive
+(`recoverage backup --to /srv/backups/nightly.tar`) is monitored by the
+same `check-backup /srv/backups` below: with no stamped archive present it
+ages the newest `*.tar` backup by its manifest `created` and reads it
+back, and refuses a corrupt or overdue one. An explicit destination is a
+single operator-chosen file, so retention pruning does not apply to it --
+copy each generation off-host before the next run overwrites it, or use
+the stamped schedule above when the retained set is the logical-corruption
+recovery point.
+
 The archive is verified before success is reported. On hosts whose cron lacks
 `CRON_TZ`, configure the daemon’s time zone explicitly. Archive timestamps use UTC.
 Keep the backup volume separate from the snapshot directory: a destination inside
@@ -117,14 +127,17 @@ CRON_TZ=UTC
 ```
 
 `check-backup` exits 1 when the backup directory does not exist, holds no
-stamped archive, or its newest archive is older than `--max-age-hours`
+stamped archive -- and no explicit-`--to` archive to age by its manifest
+`created` -- or its newest archive is older than `--max-age-hours`
 (default 25, one missed nightly run plus an hour of slack). It also verifies
 every stamped archive in the retention set before reporting fresh: age
 alone let a corrupt or truncated archive -- including one a failed
 `backup` verify left behind -- pass the monitor and then fail the restore,
 and that includes the oldest retained archive, the recovery point a
 logical-corruption restore reaches for -- a monitor that passes while it
-is corrupt reports fresh backups with no usable recovery point. A symlink
+is corrupt reports fresh backups with no usable recovery point. The
+explicit-`--to` fallback reads only that newest archive back; it has no
+retained set. A symlink
 named like a stamped archive never counts as a backup. A schedule that
 runs less often than daily passes its own `--max-age-hours`. Between
 drills, run `recoverage verify /srv/backups/nightly.tar` to re-prove an
