@@ -488,7 +488,7 @@ def test_serve_shutdown_continues_cleanup_after_a_drain_failure(
         def request_stop(self) -> None:
             calls.append("request_stop")
 
-    monkeypatch.setattr(ops, "_ops_server_type", lambda: FakeServer)
+    monkeypatch.setattr(ops, "_ops_server_type", lambda _host="127.0.0.1": FakeServer)
     monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", secrets.token_hex(20))
     monkeypatch.delenv("RECOVERAGE_OTLP_ENDPOINT", raising=False)
     # ``serve`` attaches its ops handler to ``recoverage`` and stops
@@ -1042,6 +1042,29 @@ def test_serve_binds_without_a_reverse_dns_lookup(
         answer=lambda _config, _name, _body: (200, b"{}"),
     )
     try:
+        assert server.server_port == server.socket.getsockname()[1] > 0
+    finally:
+        server.server_close()
+
+
+def test_serve_binds_an_ipv6_loopback(tmp_path: Path) -> None:
+    """validate_bind accepts ::1 but HTTPServer is AF_INET-only: binding it
+    raised gaierror while the dashboard serve bound the same address."""
+    import socket as _socket
+
+    from rebrew import ops as rebrew_ops
+
+    server = ops._ops_server_type("::1")(
+        ("::1", 0),
+        rebrew_ops.WorkerConfig(tmp_path, tmp_path),
+        secrets.token_hex(16),
+        1,
+        frozenset(),
+        ops=ops.OPS.keys(),
+        answer=lambda _config, _name, _body: (200, b"{}"),
+    )
+    try:
+        assert server.address_family is _socket.AF_INET6
         assert server.server_port == server.socket.getsockname()[1] > 0
     finally:
         server.server_close()

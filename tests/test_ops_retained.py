@@ -839,6 +839,50 @@ def test_file_sha256_never_serves_one_device_digest_for_another(
             ops._FILE_HASHES.clear()
 
 
+def test_file_sha256_never_serves_one_windows_digest_for_another(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Where st_ino is 0 (Windows stat), equal stamps for two binaries collide.
+
+    ``_paths._stat_identity`` falls back to the path spelling there; the
+    ops stamp must take the same arm, or ``_file_sha256`` serves one
+    binary's digest for another sharing dev/size/timestamps -- the
+    wrong-target verdict the hash exists to refuse.
+    """
+    first = tmp_path / "a.bin"
+    second = tmp_path / "b.bin"
+    first.write_bytes(b"AAAA")
+    second.write_bytes(b"BBBB")
+
+    class _Stamp:
+        st_dev = 1
+        st_ino = 0
+        st_size = 4
+        st_mtime_ns = 100
+        st_ctime_ns = 200
+
+    real_stat = Path.stat
+
+    def colliding_stat(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self in (first, second):
+            return _Stamp()
+        return real_stat(self, *args, **kwargs)
+
+    # The stamp itself must name the path where no inode is reported:
+    # equal path stamps were the collision, whatever the memo then does.
+    assert ops._stat_stamp(_Stamp(), str(first)) != ops._stat_stamp(_Stamp(), str(second))
+    assert ops._stat_stamp(_Stamp(), str(first)) == ops._stat_stamp(_Stamp(), str(first))
+    monkeypatch.setattr(Path, "stat", colliding_stat)
+    with ops._FILE_HASH_LOCK:
+        ops._FILE_HASHES.clear()
+    try:
+        assert ops._file_sha256(first) == digest(b"AAAA")
+        assert ops._file_sha256(second) == digest(b"BBBB")
+    finally:
+        with ops._FILE_HASH_LOCK:
+            ops._FILE_HASHES.clear()
+
+
 def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
     """A Decimal-free request takes the C encoder, identical bytes.
 

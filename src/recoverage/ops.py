@@ -37,6 +37,7 @@ path must resolve inside it.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -50,7 +51,6 @@ import typing
 import unicodedata
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass, replace
 from decimal import Decimal
-from functools import cache
 from pathlib import Path
 from typing import Any, override
 lazy from collections.abc import Callable, Mapping
@@ -637,7 +637,7 @@ _FILE_HASH_MAX = 64
 _StatStamp = tuple[int, int, int, int, int]
 
 
-def _stat_stamp(st: Any) -> _StatStamp:
+def _stat_stamp(st: Any, path: str = "") -> _StatStamp:
     # ``Any``: ``os`` is imported lazily in this module (PEP 810), and the
     # stat result is read field by field, never branched on its type.
     # ``st_dev`` belongs in the stamp beside ``st_ino``: inode numbers are
@@ -645,7 +645,18 @@ def _stat_stamp(st: Any) -> _StatStamp:
     # mounts with the same inode, size and timestamps would otherwise
     # collide here and serve one binary's digest for the other -- the
     # memo would pass a wrong-target verdict the hash exists to refuse.
-    return (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+    # The inode arm is ``_paths._stat_identity``'s: where ``st_ino`` is 0
+    # (Windows ``stat``/``fstat``) the path spelling stands in, or two
+    # binaries on one volume with equal stamps collide exactly as the
+    # mounts above do.  A handle stamp (``fstat``, no path) passes ""
+    # and stays comparable only to another handle stamp of the same file;
+    # the memoizing comparison at the end re-stats by path and files
+    # under the handle stamp, so a Windows path stamp (digest identity)
+    # never equals a handle stamp (0) and the memo simply never hits
+    # there -- a miss, not a wrong-target verdict.
+    from recoverage._paths import _stat_identity
+
+    return (st.st_dev, _stat_identity(st, path), st.st_mtime_ns, st.st_ctime_ns, st.st_size)
 
 
 def _file_sha256(path: Path) -> str:
@@ -668,7 +679,7 @@ def _file_sha256(path: Path) -> str:
         st = path.stat()
     except OSError:
         st = None
-    stamp: _StatStamp | None = _stat_stamp(st) if st is not None else None
+    stamp: _StatStamp | None = _stat_stamp(st, str(path)) if st is not None else None
     if stamp is not None:
         with _FILE_HASH_LOCK:
             digest = _FILE_HASHES.get(stamp)
@@ -719,7 +730,7 @@ def _file_sha256(path: Path) -> str:
             now = path.stat()
         except OSError:
             now = None
-        if now is not None and _stat_stamp(now) == stamp:
+        if now is not None and _stat_stamp(now, str(path)) == stamp:
             with _FILE_HASH_LOCK:
                 if len(_FILE_HASHES) >= _FILE_HASH_MAX:
                     _FILE_HASHES.clear()
@@ -1873,24 +1884,48 @@ def _install_stop_handler(signum: int, on_stop: Callable[[], None]) -> Callable[
     return restore
 
 
-@cache
-def _ops_server_type() -> type[Any]:
-    """rebrew's OpsServer, bound without ``HTTPServer``'s reverse DNS lookup.
+def _ops_server_type(host: str = "127.0.0.1") -> type[Any]:
+    """rebrew's OpsServer class for *host*'s address family, without reverse DNS.
 
     ``HTTPServer.server_bind`` fills ``server_name`` from ``socket.getfqdn``
     of the bind address, which nothing here reads; on a host whose resolver
     never answers (macOS runners, via mDNS) serve hung there before its
     banner.
+
+    The family is ``devserver.listen_family``'s, the one definition the
+    dashboard listener also takes: ``HTTPServer`` is AF_INET-only, so an
+    IPv6 bind ``validate_bind`` accepts (``::1``, ``::``) died in
+    ``socket.bind()`` as ``gaierror`` while the dashboard's own serve
+    bound it.  A hostname resolving IPv6-only takes the IPv6 class too,
+    which a literal-only sniff would miss.  Not ``@cache``d: the class is
+    a function of the host, and caching the default's class would pin the
+    first bind's family for every later call in the process.
     """
+    import socket
+
     from rebrew import ops as rebrew_ops
+
+    from recoverage.devserver import listen_family
 
     class _OpsServer(rebrew_ops.OpsServer):
         @override
         def server_bind(self) -> None:
+            # Same wildcard rule as the dashboard's IPv6 listener
+            # (``devserver._ThreadingWSGIServer6``): pin ``IPV6_V6ONLY``
+            # off where the platform exposes it, so ``::`` means one
+            # thing on Linux, macOS and Windows instead of the host's
+            # default (V6ONLY on BSD-derived kernels, off on Linux).
+            if self.address_family == socket.AF_INET6:
+                v6only = getattr(socket, "IPV6_V6ONLY", None)
+                if v6only is not None:
+                    with contextlib.suppress(OSError):
+                        self.socket.setsockopt(socket.IPPROTO_IPV6, v6only, 0)
             socketserver.TCPServer.server_bind(self)
-            host, self.server_port = self.server_address[:2]
-            self.server_name = str(host)
+            host_bound, self.server_port = self.server_address[:2]
+            self.server_name = str(host_bound)
 
+    if listen_family(host) is socket.AF_INET6:
+        _OpsServer.address_family = socket.AF_INET6
     return _OpsServer
 
 
@@ -2147,7 +2182,7 @@ def serve_command(
 
     # rebrew's op server with recoverage's op table: the names bound its routes, metrics and
     # span names, and every POST goes to recoverage's dispatch.
-    server = _ops_server_type()(
+    server = _ops_server_type(host)(
         (host, resolved_port),
         rebrew_ops.WorkerConfig(worker.filestore, worker.workspace),
         token,
