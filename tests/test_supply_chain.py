@@ -2484,15 +2484,98 @@ class TestNpmLockfile:
             )
 
     def test_every_locked_package_carries_an_integrity_hash(self) -> None:
-        """Each entry ends in a digest, so a swapped tarball fails the install."""
+        """Each entry ends in a digest, so a swapped tarball fails the install.
+
+        The digest is a sha512, not merely a `shaNNN-` prefix: a sha1 entry
+        matches the looser shape while carrying none of the collision
+        resistance the pin exists for, so a lockfile that downgraded an
+        entry to sha1 would pass a prefix check and fail this one.
+        """
         packages = _bun_lock()["packages"]
         assert packages, "bun.lock records no packages"
         unhashed = {
             name: entry[0]
             for name, entry in packages.items()
-            if not (isinstance(entry[-1], str) and re.fullmatch(r"sha\d{3}-.+", entry[-1]))
+            if not (isinstance(entry[-1], str) and re.fullmatch(r"sha512-.+", entry[-1]))
         }
-        assert not unhashed, f"bun.lock entries without an integrity hash: {sorted(unhashed)}"
+        assert not unhashed, f"bun.lock entries without a sha512 integrity hash: {sorted(unhashed)}"
+
+    def test_no_locked_package_runs_an_install_script(self) -> None:
+        """No entry in the lock declares an install script.
+
+        `bun install --ignore-scripts` is what stops a package's
+        postinstall from executing on this machine, and the Makefile gates
+        below hold that flag on every install. A lock entry that grows a
+        `hasInstallScript` marker is a package asking to run code at
+        install time, which is a decision to make in the open (and to
+        express through the flag, per package) rather than one a lockfile
+        re-resolution makes silently.
+        """
+        text = _BUN_LOCK.read_text(encoding="utf-8")
+        assert not re.search(r'"hasInstallScript"\s*:\s*true', text), (
+            "bun.lock records a package with an install script; review it before anything runs it"
+        )
+
+    def test_every_bun_install_ignores_scripts(self) -> None:
+        """Every `bun install` the tree spells carries --ignore-scripts.
+
+        The named targets already carry it, but a new target spelling a
+        bare `bun install --frozen-lockfile` would run install scripts
+        while every existing gate still passed. This reads every install
+        line in the Makefile and the workflow rather than a named list of
+        targets, so a new one cannot route around it. Lines that merely
+        name the command in prose -- an echo about the cache, a comment
+        about a contributor's install -- are not installs, and are skipped
+        by requiring the command to lead its statement.
+        """
+        install = re.compile(r"(?:^|[\t;|&]\s*)bun install\b")
+        for source, path in (("Makefile", _MAKEFILE), ("ci.yml", _CI_YML)):
+            for line in path.read_text(encoding="utf-8").splitlines():
+                if line.lstrip().startswith("#"):
+                    continue
+                code = line.split("#", 1)[0] if "bun install" not in line else line
+                if not install.search(code):
+                    continue
+                assert "--ignore-scripts" in code and "--frozen-lockfile" in code, (
+                    f"{source} installs without the frozen lockfile and ignored scripts: "
+                    f"{line.strip()!r}"
+                )
+
+    def test_duplicate_versions_are_a_named_list(self) -> None:
+        """A package resolved at two versions is recorded, with its reasons.
+
+        Two versions of one package in the tree is attack surface and
+        weight bought by a transitive constraint nobody chose: it usually
+        means two parents pinned incompatible majors of a shared helper.
+        Each known duplicate below names the parents that force it, and
+        the list is read both ways -- a duplicate that disappears leaves
+        its entry stale, and a new one fails until it is explained here.
+        """
+        # picomatch: vite/rolldown/tinyglobby take ^4, @prefresh/vite's
+        # @rollup/pluginutils@4 takes ^2. magic-string: @preact/preset-vite
+        # takes ^0.30, @tailwindcss/node takes ^1. @rollup/pluginutils:
+        # the preset takes ^5, @prefresh/vite takes ^4 (which is also what
+        # forces the picomatch@2 above). @tybys/wasm-util: the wasm32-wasi
+        # binding and @napi-rs/wasm-runtime pin sibling patch releases.
+        # @oxc-project/types: oxlint pins 0.148, rolldown pins 0.160.
+        known = {
+            "@oxc-project/types": {"0.148.0", "0.160.0"},
+            "@rollup/pluginutils": {"4.2.1", "5.5.1"},
+            "@tybys/wasm-util": {"0.10.4", "0.10.5"},
+            "magic-string": {"0.30.21", "1.4.5"},
+            "picomatch": {"2.3.2", "4.0.7"},
+        }
+        seen: dict[str, set[str]] = {}
+        for entry in _bun_lock()["packages"].values():
+            name, _, version = entry[0].rpartition("@")
+            seen.setdefault(name, set()).add(version)
+        duplicates = {name: versions for name, versions in seen.items() if len(versions) > 1}
+        assert duplicates == known, (
+            f"bun.lock resolves "
+            f"{duplicates or 'one version of every package'}; the named duplicates are "
+            f"{known}; a new duplicate, or one that has resolved away, is a decision "
+            "to record here beside the parent that forces it"
+        )
 
 
 class TestCheckedInLintPreset:
@@ -2832,6 +2915,67 @@ if not TYPE_CHECKING:
             and name not in declared
         }
         assert not undeclared, f"imported but not declared in pyproject.toml: {sorted(undeclared)}"
+
+    def test_every_declared_range_is_bounded(self) -> None:
+        """No declared Python range floats past its next major unchecked.
+
+        A direct dependency spelled `bottle>=0.13` resolves to whatever the
+        index serves at lock time: the lock then records it, but the
+        manifest is what a wheel consumer's installer reads, and a floor
+        with no ceiling is a major that lands without a review here. Every
+        requirement in `dependencies` and every extra therefore carries
+        either an upper bound or an exact pin; a URL requirement (rebrew,
+        python-flirt) is already exact by construction.
+        """
+        from packaging.requirements import Requirement
+
+        manifest = _project_toml()
+        declared: list[str] = list(manifest["project"]["dependencies"])
+        for extra in manifest["project"].get("optional-dependencies", {}).values():
+            declared.extend(extra)
+        unbounded = []
+        for spec in declared:
+            requirement = Requirement(spec)
+            if requirement.url is not None:
+                continue
+            operators = {bound.operator for bound in requirement.specifier}
+            if "==" not in operators and "<" not in operators and "~=" not in operators:
+                unbounded.append(spec)
+        assert not unbounded, (
+            f"declared requirements with no upper bound: {unbounded}; "
+            "a floor alone lets a major into a consumer's install unreviewed"
+        )
+
+    def test_every_locked_artifact_carries_a_hash(self) -> None:
+        """Every sdist and wheel in uv.lock is pinned by a sha256.
+
+        The Python half of the `TestNpmLockfile` rule: uv verifies the
+        digest of everything it installs from the lock, but only for the
+        artifacts it carries one for. An entry without a hash is a package
+        that installs from whatever bytes the index serves under its
+        version, and nothing else in the suite asserts the lock records
+        one per artifact.
+        """
+        lock = _uv_lock()
+        assert lock["package"], "uv.lock records no packages"
+        unhashed = []
+        checked = 0
+        for package in lock["package"]:
+            artifacts: list[dict[str, Any]] = []
+            sdist = package.get("sdist")
+            if isinstance(sdist, dict):
+                artifacts.append(sdist)
+            wheels = package.get("wheels")
+            if isinstance(wheels, list):
+                artifacts.extend(wheels)
+            for artifact in artifacts:
+                checked += 1
+                digest = artifact.get("hash")
+                if not (isinstance(digest, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", digest)):
+                    unhashed.append(f"{package['name']}=={package.get('version')}")
+                    break
+        assert checked, "uv.lock records no artifacts, so the hash gate checked nothing"
+        assert not unhashed, f"locked artifacts without a sha256 hash: {sorted(unhashed)}"
 
 
 class TestDeclaredFrontendDependencies:
