@@ -24,7 +24,7 @@ changelog's version alignment are that prompt's subject, not this one. Two
 them unowned: `docs/REFERENCE.md` and `docs/RECOVERY.md` are
 `agentrules-review.md`'s for the spelling of what to type (flags, `RECOVERAGE_*`
 names, endpoints, commands), and this prompt's for what the behaviour they
-describe actually is. Check a behavioural claim there under items 3 and 7;
+describe actually is. Check a behavioural claim there under item 3;
 hand a misspelled flag or setting to `agentrules-review.md` rather than fixing
 it here. The
 bundled `threat-review` owns the threat model as a living security-owner
@@ -68,16 +68,19 @@ Review the following:
      not been reviewed since that change; say so rather than implying coverage.
 
 3. Design descriptions versus the code
-   - Every mechanism `docs/DESIGN.md` attributes to a module is in that module
+   - Every mechanism `docs/DESIGN.md`, `docs/REFERENCE.md` or `docs/RECOVERY.md`
+     attributes to a module is in that module
      (the regen entry point in `regen.py`, the disassembly memo in `disasm.py`
      behind the `/asm` handler rather than in the handler itself, the
      `db-updated` SSE broadcast and its cache clearing in `api.py`). A mechanism
      the code dropped is a finding even when the feature survives under another
      name; restate the mechanism the code actually has. Re-prove the module on
      each pass (`rg -n 'db-updated' src/recoverage/api.py`) rather than trusting
-     any example above: `server.py` owns the invalidation entry point the
-     broadcast calls, so a spec attributing the clearing to the wrong file is
-     drift even when the event name is right.
+     any example above: `api.py` owns the invalidation entry point
+     (`_clear_derived_caches`, which the broadcast calls through
+     `_clear_derived_caches_logged`) and calls `server.py`'s
+     `clear_target_cache()` from inside it, so a spec attributing the
+     clearing to the wrong file is drift even when the event name is right.
    - Every hard number in prose (compressed shell size, headroom bytes,
      congestion window, preload bytes, pagination defaults, cache sizes) must
      match the constant or measured value. `ui._TCP_CWND_BUDGET` and its
