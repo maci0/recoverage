@@ -52,7 +52,6 @@ lazy import hashlib
 lazy import io
 lazy import json
 lazy import os
-lazy import tempfile
 lazy import tomllib
 lazy import unicodedata
 lazy from collections.abc import Generator, Mapping
@@ -1007,18 +1006,43 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
         # the write failing the load that triggered it.
         _log.debug("coverage cache: %r holds a value JSON cannot carry, not cached", str(path))
         return
-    tmp_name: str | None = None
+    tmp_path: Path | None = None
+    slot = _slot(root, path)
+    # The temp's name is the slot's own stem plus ``.tmp`` -- deterministic,
+    # so a stranded temp a killed write leaves (and ``_prune`` later reaps
+    # by the same suffix) names the slot it belonged to in both a run and
+    # its replay.  ``NamedTemporaryFile`` drew the stem from OS entropy, so
+    # two replays of one seed left different junk behind with no fault to
+    # diff.  The only caller is ``_parse_toml``, reached from ``_load``
+    # under ``_LOAD_LOCK`` inside ``_rebuild`` (a second process sharing
+    # this cache root races only past the exclusive create below): the
+    # attempt suffix disambiguates a leftover at the first name, and
+    # ``O_EXCL`` keeps that leftover -- or the racer -- from being
+    # truncated under its writer.  The slot's hex stem is already
+    # unguessable-per-document, so a planted temp at a later attempt name
+    # only ever costs the write its miss, never a slot's bytes.
     try:
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with tempfile.NamedTemporaryFile(dir=root, suffix=_TMP_SUFFIX, delete=False) as fh:
-            tmp_name = fh.name
+        fh: io.BufferedWriter | None = None
+        for attempt in range(1000):
+            suffix = _TMP_SUFFIX if attempt == 0 else f".{attempt}{_TMP_SUFFIX}"
+            candidate = root / f"{slot.name[: -len(_SLOT_SUFFIX)]}{suffix}"
+            try:
+                fd = os.open(candidate, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            except FileExistsError:
+                continue
+            tmp_path = candidate
+            fh = os.fdopen(fd, "wb")
+            break
+        if fh is None or tmp_path is None:
+            raise FileExistsError(str(root))
+        with fh:
             fh.write(body)
             fh.flush()
             os.fsync(fh.fileno())
-        slot = _slot(root, path)
-        _replace_with_retry(Path(tmp_name), slot)
+        _replace_with_retry(tmp_path, slot)
         _fsync_dir(root)
-        tmp_name = None
+        tmp_path = None
         # The sweep stats every slot per write, and a cold load writes
         # every changed document back-to-back -- a 64-document directory
         # paid 64 full scans inside one rebuild.  A write can only evict
@@ -1072,14 +1096,14 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
                 ),
             )
     finally:
-        if tmp_name is not None:
+        if tmp_path is not None:
             # Through _unlink_quiet, not a bare unlink(missing_ok=True): an
             # OSError raised in a finally REPLACES whatever exception is
             # unwinding through this arm, so a temp file that cannot be
             # deleted (a permission the directory does not grant, a read-only
             # mount) would surface as the cache's failure and hide the write
             # error the operator needs.
-            _unlink_quiet(Path(tmp_name), "temp")
+            _unlink_quiet(tmp_path, "temp")
 
 
 def _parse_toml(path: Path, data: bytes, digest: str) -> dict[str, Any]:

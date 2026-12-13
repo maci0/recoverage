@@ -75,7 +75,6 @@ lazy import json
 lazy import os
 lazy import shutil
 lazy import stat
-lazy import tempfile
 lazy from collections.abc import Generator
 lazy from typing import Any, Final
 
@@ -186,6 +185,21 @@ _BACKUP_LOCK = threading.RLock()
 #: inside the coverage directory.  It is a dot-file so neither the coverage
 #: glob nor a restore's doc removal ever treats it as a document.
 _BACKUP_LOCK_NAME: Final = ".recoverage-backup.lock"
+
+#: The one restore staging directory inside the coverage directory, named
+#: rather than drawn from ``tempfile.mkdtemp``'s OS entropy: every restore
+#: (and drill) into a directory runs under ``_BACKUP_LOCK`` plus that
+#: directory's file lock, so no second run in this process or another can
+#: be staging into the same directory at once, and a fixed name is what a
+#: killed restore's leftover converges on -- the leftover scan reads
+#: ``.restore-*`` either way, so a ``mkdtemp`` vintage and this name are
+#: both found.  A random suffix made a replayed run's crash footprint
+#: differ from the run it replays: same seed, same clock, different
+#: surviving directory, and a diff that names the allocator rather than
+#: the fault.  The ``_sweep_stale_candidates`` arm is the same refusal
+#: for the backup candidates: one fixed name per destination, leftovers
+#: swept under the archive-directory lock instead of drawn fresh.
+_RESTORE_STAGING_NAME: Final = ".restore-staging"
 
 #: How long a backup/restore waits for a sibling process's lock before
 #: refusing.  The wait stays blocking -- a healthy sibling mid-write must
@@ -1255,8 +1269,34 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if not overwrite and path.exists():
         raise _backup_exists(path)
-    fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    tmp: Path | None = Path(tmp_name)
+    # A deterministic temp name, exclusive-created: ``mkstemp`` drew the
+    # name from OS entropy, so a replayed run's stranded temp (named in
+    # the cleanup-failure warning, swept by the stale-candidate arm)
+    # differed from the run it replays with no fault to diff.  Every
+    # caller here holds ``_BACKUP_LOCK`` or the archive-directory lock
+    # for the whole publish window, so the first name is normally free;
+    # the attempt suffix only disambiguates a leftover a killed writer
+    # left at the first name, and the attempt count is a function of
+    # that leftover state alone -- the same convention the candidate
+    # staging in ``_stage_candidate`` already holds.  ``O_EXCL`` is
+    # what keeps a leftover (or a racer outside the locks) from being
+    # truncated under its writer.
+    fd: int | None = None
+    tmp: Path | None = None
+    for attempt in range(1000):
+        suffix = ".tmp" if attempt == 0 else f".{attempt}.tmp"
+        candidate_tmp = path.parent / f".{path.name}{suffix}"
+        try:
+            fd = os.open(candidate_tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            continue
+        tmp = candidate_tmp
+        break
+    if fd is None or tmp is None:
+        raise BackupError(
+            f"cannot stage a temporary file for {path} in {path.parent}: "
+            "1000 leftover temp names already exist there"
+        )
     dst_partial = False
     try:
         try:
@@ -3421,9 +3461,23 @@ def _restore_backup(
             ),
         )
         return list(existing.values())
+    staging = db_dir / _RESTORE_STAGING_NAME
     try:
         db_dir.mkdir(parents=True, exist_ok=True)
-        staging = Path(tempfile.mkdtemp(dir=db_dir, prefix=".restore-"))
+        # The fixed staging name (see ``_RESTORE_STAGING_NAME``): both
+        # callers hold ``_BACKUP_LOCK`` and this directory's file lock
+        # across the whole restore, and the leftover scan above has
+        # already refused (or, under ``force``, discarded) any
+        # ``.restore-*`` survivor, so this name is free by construction
+        # -- a pre-existing entry here is some other writer's, and the
+        # refusal below names it rather than staging over it.
+        staging.mkdir()
+    except FileExistsError as exc:
+        raise BackupError(
+            f"refusing to restore: restore staging directory {staging} already "
+            f"exists in {db_dir}; inspect it, clear it by hand if it is safe, "
+            "or re-run with --force to discard it"
+        ) from exc
     except OSError as exc:
         raise BackupError(f"cannot stage restore in {db_dir}: {exc}") from exc
     written: list[Path] = []

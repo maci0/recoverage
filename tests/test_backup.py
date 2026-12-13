@@ -3410,6 +3410,84 @@ class TestAtomicWriteOverwriteConsumesTemp:
             "its temp name with None, not park it on an absolute spelling"
         )
 
+    def test_the_temp_name_is_deterministic_and_skips_a_leftover(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Two runs of one seed strand the same temp name -- or none.
+
+        ``mkstemp`` drew the temp's stem from OS entropy, so a killed
+        publish left a differently named leftover (and named it in the
+        cleanup-failure warning) on every replay: a diff between a run
+        and its replay named the allocator, not the fault.  The temp is
+        now the destination's own dotted name, exclusive-created; a
+        leftover at that name (a killed writer in the same locked
+        window) displaces this run to the next attempt name and is
+        neither truncated nor adopted.
+        """
+        destination = tmp_path / "snap.tar"
+        backup._atomic_write(destination, b"first")
+        assert [p.name for p in tmp_path.iterdir()] == ["snap.tar"]
+        # A leftover at the first temp name: the publish still lands, at
+        # the next attempt name, and the leftover's bytes survive.
+        leftover = tmp_path / ".snap.tar.tmp"
+        leftover.write_bytes(b"killed writer")
+        other = tmp_path / "other.tar"
+        backup._atomic_write(other, b"second")
+        assert other.read_bytes() == b"second"
+        assert leftover.read_bytes() == b"killed writer"
+        assert not (tmp_path / ".other.tar.tmp").exists()
+
+
+class TestRestoreStagingNameIsFixed:
+    """A killed restore's staging footprint replays byte-for-byte.
+
+    ``mkdtemp`` suffixed the staging directory from OS entropy, so the
+    leftover a crash stranded -- the directory the next restore refuses
+    on, naming it in its error -- differed on every replay with the
+    same seed and clock.  Every restore and drill holds ``_BACKUP_LOCK``
+    plus the destination's file lock across the whole staging window,
+    so one fixed name per directory is uncontended; the leftover scan
+    still glob-reads ``.restore-*``, so a ``mkdtemp`` vintage leftover
+    and the fixed name are both refused, and ``--force`` discards either.
+    """
+
+    def test_a_restore_stages_under_the_fixed_name(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = tmp_path / "source"
+        write_coverage(source, "A", {})
+        archive = tmp_path / "backup.tar"
+        write_backup(source, archive)
+        destination = tmp_path / "destination"
+        destination.mkdir()
+        staged: list[str] = []
+        real_fsync_dir = backup._fsync_dir
+
+        def observed(path: Path) -> None:
+            staged.append(path.name)
+            real_fsync_dir(path)
+
+        monkeypatch.setattr(backup, "_fsync_dir", observed)
+        restore_backup(archive, destination)
+        assert ".restore-staging" in staged, staged
+        assert not any(
+            name.startswith(".restore-") and name != ".restore-staging" for name in staged
+        ), staged
+        assert sorted(p.name for p in destination.iterdir()) == ["coverage-A.toml"]
+
+    def test_a_fixed_name_leftover_is_refused_like_a_mktemp_one(self, tmp_path: Path) -> None:
+        source = tmp_path / "source"
+        write_coverage(source, "A", {})
+        archive = tmp_path / "backup.tar"
+        write_backup(source, archive)
+        destination = tmp_path / "destination"
+        leftover = destination / ".restore-staging" / "previous"
+        leftover.mkdir(parents=True)
+        (leftover / "coverage-A.toml").write_bytes(b"original")
+        with pytest.raises(BackupError, match="interrupted restore"):
+            restore_backup(archive, destination)
+        assert (leftover / "coverage-A.toml").read_bytes() == b"original"
+
 
 def test_replace_with_retry_retries_only_the_windows_refusal(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

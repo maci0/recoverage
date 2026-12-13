@@ -544,6 +544,37 @@ def test_a_cache_read_touches_the_slot_on_the_clock_seam(
     assert slot.stat().st_mtime_ns == documents._wall_ns(pinned)
 
 
+def test_a_cache_write_temp_name_is_the_slot_stem_and_skips_a_leftover(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The cache temp names its slot, never an OS-entropy stem.
+
+    ``NamedTemporaryFile`` drew a random stem per write, so a killed
+    cache write stranded a differently named temp on every replay of
+    one seed while ``_prune`` reaped by suffix alone -- the footprint
+    of a crash differed from the run it replayed, with no fault to
+    diff.  The temp is now ``<slot stem>.tmp``, exclusive-created (the
+    sole caller holds ``_LOAD_LOCK``; a second process on one cache
+    root races only past the ``O_EXCL``): a leftover at that name is
+    neither truncated nor adopted, this write takes the next attempt
+    name, and the slot still publishes.
+    """
+    monkeypatch.setattr(documents, "_STATE", None)
+    root = documents.cache_dir()
+    assert root is not None
+    root.mkdir(parents=True, exist_ok=True)
+    doc = tmp_path / "coverage-GAME.toml"
+    slot = documents._slot(root, doc)
+    documents._write_cached(doc, "ab" * 32, {"a": 1})
+    assert slot.exists()
+    assert json.loads(slot.read_text(encoding="utf-8"))["doc"] == {"a": 1}
+    leftover = root / f"{slot.name[: -len(documents._SLOT_SUFFIX)]}{documents._TMP_SUFFIX}"
+    leftover.write_bytes(b"killed write")
+    documents._write_cached(doc, "cd" * 32, {"a": 2})
+    assert json.loads(slot.read_text(encoding="utf-8"))["doc"] == {"a": 2}
+    assert leftover.read_bytes() == b"killed write"
+
+
 def test_the_cache_keeps_the_most_recently_used_slots(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
