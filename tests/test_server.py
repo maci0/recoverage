@@ -2564,6 +2564,20 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         ):
             assert spelling in page, spelling
 
+    def test_the_page_carries_the_large_share_card(self) -> None:
+        """The lockout page previews at the size its 1200x630 card earns.
+
+        ``summary`` crops that drawing to a thumbnail; the card is a large
+        image, so the page names its type and dimensions and the twitter
+        image beside it, matching the shell and Potato Mode rather than
+        inventing a third preview shape."""
+        page = self._page()
+        assert '<meta property="og:image:type" content="image/svg+xml">' in page
+        assert '<meta property="og:image:width" content="1200">' in page
+        assert '<meta property="og:image:height" content="630">' in page
+        assert '<meta name="twitter:card" content="summary_large_image">' in page
+        assert '<meta name="twitter:image" content="/og-image.svg">' in page
+
     def test_the_page_bench_box_keeps_the_hairline_corner(self) -> None:
         """The code pane is the bench the SPA draws, not a stock card.
 
@@ -3285,7 +3299,11 @@ class TestStaticAssetRevalidation:
         assert themed.get("dark", "").lower() == bg[1], themed
         assert '<meta property="og:title" content="recoverage">' in html
         assert '<meta property="og:image" content="/og-image.svg">' in html
-        assert '<meta name="twitter:card" content="summary">' in html
+        assert '<meta property="og:image:type" content="image/svg+xml">' in html
+        assert '<meta property="og:image:width" content="1200">' in html
+        assert '<meta property="og:image:height" content="630">' in html
+        assert '<meta name="twitter:card" content="summary_large_image">' in html
+        assert '<meta name="twitter:image" content="/og-image.svg">' in html
 
     def test_the_share_card_is_the_mark_on_the_token_ground(self) -> None:
         """The og:image target carries the product's own face, served.

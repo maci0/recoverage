@@ -5998,6 +5998,10 @@ class TestPageIdentityMatchesTheSpa:
         assert '<meta property="og:image" content="/og-image.svg">' in potato._PAGE_SRC
         assert '<meta property="og:image" content="{{R_LOGO_SVG}}">' not in potato._PAGE_SRC
         assert '<meta name="twitter:card" content="summary_large_image">' in potato._PAGE_SRC
+        assert '<meta property="og:image:type" content="image/svg+xml">' in potato._PAGE_SRC
+        assert '<meta property="og:image:width" content="1200">' in potato._PAGE_SRC
+        assert '<meta property="og:image:height" content="630">' in potato._PAGE_SRC
+        assert '<meta name="twitter:image" content="/og-image.svg">' in potato._PAGE_SRC
         assert (
             '<meta property="og:title" content="recoverage \u00b7 Potato Mode">' in potato._PAGE_SRC
         )

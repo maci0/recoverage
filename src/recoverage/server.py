@@ -5541,7 +5541,11 @@ _UNAUTHORIZED_HTML = (
     b'<meta property="og:title" content="recoverage">'
     b'<meta property="og:description" content="This recoverage dashboard needs an access token.">'
     b'<meta property="og:image" content="/og-image.svg">'
-    b'<meta name="twitter:card" content="summary">'
+    b'<meta property="og:image:type" content="image/svg+xml">'
+    b'<meta property="og:image:width" content="1200">'
+    b'<meta property="og:image:height" content="630">'
+    b'<meta name="twitter:card" content="summary_large_image">'
+    b'<meta name="twitter:image" content="/og-image.svg">'
     b'<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
     b"<style>"
     b":root{color-scheme:light dark}"
