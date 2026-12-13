@@ -38,6 +38,7 @@ path must resolve inside it.
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 import json
 import logging
@@ -121,6 +122,19 @@ _log = logging.getLogger("recoverage")
 
 #: Exit code of a refusal.
 EXIT_ERROR = 2
+
+#: Whether the mounted root callback asked for JSON output. ``cli`` stores
+#: its ``-o``/``--json`` choice here at parse time (the same contextvar
+#: ``cli`` itself reads, kept in ``ops`` because ``cli`` imports this
+#: module at its mount and the reverse edge would cycle): ``ops serve``
+#: startup refusals and ``ops call``'s pre-reply refusals then answer in
+#: the stderr error envelope a global ``-o json`` names for the whole
+#: invocation, instead of prose beside an explicit JSON request. Text
+#: mode is unchanged. A standalone ``ops.app`` run (tests driving this
+#: module's own Typer) never sets it, so it stays prose there.
+_ops_json_output: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "recoverage_ops_json_output", default=False
+)
 
 #: Largest request body accepted: the dispatch contract's ``max_request_bytes``
 #: and rebrew's HTTP intake bound.  A retained request carries its file manifest,
@@ -329,6 +343,28 @@ def _flag_or_env(name: str, value: str | None) -> str | None:
     return os.environ.get(name)
 
 
+def _refuse(message: str) -> typing.NoReturn:
+    """A startup refusal: prose on stderr, or the JSON envelope under ``-o json``.
+
+    *message* carries no ``Error: `` prefix in either mode: text writes it
+    prefixed, JSON writes it bare as the envelope's ``message`` (the same
+    split ``cli._fail`` keeps). Always ``EXIT_ERROR``, the ops wire
+    contract's one refusal code.
+    """
+    if _ops_json_output.get():
+        sys.stderr.write(
+            json.dumps(
+                {"error": {"kind": "usage", "message": message, "hint": ""}},
+                separators=(",", ":"),
+            )
+            + "\n"
+        )
+        sys.stderr.flush()
+    else:
+        typer.secho(f"Error: {message}", fg=typer.colors.RED, err=True)
+    raise typer.Exit(EXIT_ERROR)
+
+
 def _existing_dir(value: Path | None, env_name: str, flag: str) -> Path | None:
     if value is None:
         # Typer/click drops a set-but-empty envvar for a ``Path`` option,
@@ -340,29 +376,18 @@ def _existing_dir(value: Path | None, env_name: str, flag: str) -> Path | None:
         # naming the variable.
         raw = os.environ.get(env_name)
         if raw is not None:
-            typer.secho(
-                f"Error: {env_name}: set but empty or whitespace-bearing "
-                "(unset it, or give it an absolute path to an existing directory)",
-                fg=typer.colors.RED,
-                err=True,
+            _refuse(
+                f"{env_name}: set but empty or whitespace-bearing "
+                "(unset it, or give it an absolute path to an existing directory)"
             )
-            raise typer.Exit(EXIT_ERROR)
         return None
     if str(value).strip() != str(value) or not str(value).strip():
-        typer.secho(
-            f"Error: {flag} (or {env_name}): set but empty or whitespace-bearing "
-            "(unset it, or give it an absolute path to an existing directory)",
-            fg=typer.colors.RED,
-            err=True,
+        _refuse(
+            f"{flag} (or {env_name}): set but empty or whitespace-bearing "
+            "(unset it, or give it an absolute path to an existing directory)"
         )
-        raise typer.Exit(EXIT_ERROR)
     if not value.is_absolute() or not value.is_dir():
-        typer.secho(
-            f"Error: {flag} must be an absolute path to an existing directory: {value}",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(EXIT_ERROR)
+        _refuse(f"{flag} must be an absolute path to an existing directory: {value}")
     return value.resolve()
 
 
@@ -1756,6 +1781,23 @@ app = typer.Typer(
     ),
 )
 
+
+@app.callback()
+def _ops_callback() -> None:
+    """Reset the JSON-output choice a mounted ``-o json`` run stored.
+
+    Standalone ``ops.app`` invocations (this module's own Typer, as the
+    serve tests drive it) have no parent callback to reset
+    ``_ops_json_output``: without this, a ``-o json`` mounted run earlier
+    in the same process would envelope a standalone text refusal. When
+    mounted under ``recoverage``, ``cli``'s ``add_typer(callback=...)``
+    replaces this callback with its logging one; the parent callback has
+    already stored the invocation's choice by then, and this reset never
+    runs -- the mounted envelope above is the proof.
+    """
+    _ops_json_output.set(False)
+
+
 _WORKSPACE_HELP = "Directory every request project_dir must resolve inside"
 
 
@@ -1773,18 +1815,23 @@ def call_command(
 
     Writes the JSON request body from stdin; when stdin is a terminal,
     refuses with exit 2 instead of waiting for input. A refusal prints
-    {"error","code","detail","status"} on stdout and exits 2.
+    {"error","code","detail","status"} on stdout and exits 2. A startup
+    refusal before any reply (a bad workspace, a misspelled
+    ``RECOVERAGE_*`` name) prints prose to stderr, or the cli error
+    envelope under a global ``-o json``/``--json``; stdout stays the
+    reply channel alone either way.
     """
     if sys.stdin.isatty():
-        sys.stderr.write("error: request must be piped on stdin, not typed\n")
-        raise typer.Exit(EXIT_ERROR)
+        _refuse("request must be piped on stdin, not typed")
     # Same fail-fast the dashboard commands and ``ops serve`` apply: a
     # misspelled RECOVERAGE_* name (above all a padded or padded-over
     # RECOVERAGE_SNAPSHOTS naming the wrong export set) must not read as
     # "environment applied" while this worker serves live projects.  The
     # refusal goes to stderr and never carries the JSON reply envelope:
     # stdout is this op's reply channel, and the backend would read a
-    # startup refusal as a malformed reply.
+    # startup refusal as a malformed reply. Under a global ``-o json``
+    # the stderr line is the cli error envelope instead of prose; stdout
+    # stays the reply channel alone either way.
     try:
         _config.check_unknown_vars()
         _config.check_snapshot_override()
@@ -1794,8 +1841,7 @@ def call_command(
         # ``_attach_ops_log_handler`` as an uncaught ``ConfigError``.
         _config.log_level()
     except _config.ConfigError as exc:
-        sys.stderr.write(f"error: {exc}\n")
-        raise typer.Exit(EXIT_ERROR) from None
+        _refuse(str(exc))
     config = WorkerConfig(
         workspace=_existing_dir(workspace, "RECOVERAGE_OPS_WORKSPACE", "--workspace"),
         filestore=_existing_dir(filestore, "RECOVERAGE_OPS_FILESTORE", "--filestore"),
@@ -1968,7 +2014,10 @@ def serve_command(
     is required: every project path a request names must lie inside it, and the
     retained snapshots a call builds are written under it.  With --otlp-endpoint,
     each POST exports one server span (``POST /<op>``) continuing the caller's
-    traceparent to that OTLP/HTTP collector.
+    traceparent to that OTLP/HTTP collector. A startup refusal (a bad port,
+    token, host or workspace, a misspelled ``RECOVERAGE_*`` name) exits 2
+    writing prose to stderr, or the cli error envelope under a global
+    ``-o json``/``--json``.
     """
     import os
     import signal
@@ -1995,26 +2044,15 @@ def serve_command(
         # (or not at all, since an op's explicit project wins).
         _config.check_snapshot_override()
     except _config.ConfigError as exc:
-        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(EXIT_ERROR) from None
+        _refuse(str(exc))
 
     port = _flag_or_env(PORT_ENV, port)
     if port is None:
-        typer.secho(
-            f"Error: serve needs --port (or {PORT_ENV})",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(EXIT_ERROR)
+        _refuse(f"serve needs --port (or {PORT_ENV})")
     try:
         resolved_port = parse_ascii_int(_config.strip_ascii_whitespace(port))
     except ValueError:
-        typer.secho(
-            f"Error: --port (or {PORT_ENV}) is not an integer",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(EXIT_ERROR) from None
+        _refuse(f"--port (or {PORT_ENV}) is not an integer")
 
     concurrency = _flag_or_env("RECOVERAGE_OPS_CONCURRENCY", concurrency)
     if concurrency is None:
@@ -2023,20 +2061,12 @@ def serve_command(
         try:
             resolved_concurrency = parse_ascii_int(_config.strip_ascii_whitespace(concurrency))
         except ValueError:
-            typer.secho(
-                "Error: --concurrency (or RECOVERAGE_OPS_CONCURRENCY) is not an integer",
-                fg=typer.colors.RED,
-                err=True,
-            )
-            raise typer.Exit(EXIT_ERROR) from None
+            _refuse("--concurrency (or RECOVERAGE_OPS_CONCURRENCY) is not an integer")
         if not 1 <= resolved_concurrency <= MAX_CONCURRENCY:
-            typer.secho(
-                f"Error: --concurrency (or RECOVERAGE_OPS_CONCURRENCY) must be "
-                f"between 1 and {MAX_CONCURRENCY}",
-                fg=typer.colors.RED,
-                err=True,
+            _refuse(
+                f"--concurrency (or RECOVERAGE_OPS_CONCURRENCY) must be "
+                f"between 1 and {MAX_CONCURRENCY}"
             )
-            raise typer.Exit(EXIT_ERROR)
 
     # A token that carries surrounding whitespace would never match a
     # stripped bearer header, so refuse it at startup like the dashboard
@@ -2064,34 +2094,22 @@ def serve_command(
                 f"--port: {resolved_port} is not in the range {_config.MIN_PORT}-{_config.MAX_PORT}"
             )
     except ConfigError as exc:
-        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(EXIT_ERROR) from None
+        _refuse(str(exc))
 
     raw_token = os.environ.get(TOKEN_ENV)
     try:
         token = validate_token(raw_token, TOKEN_ENV, share_link=False) or ""
     except ConfigError as exc:
-        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(EXIT_ERROR) from None
+        _refuse(str(exc))
     # Length in the bytes the environment carried, not code points: an
     # environment value is decoded with surrogateescape, so a token holding
     # a non-UTF-8 byte carries U+DC80..U+DCFF, which a strict UTF-8 encode
     # refuses and turns the length check into a traceback at startup.
     # ``os.fsencode`` is its exact inverse.  Valid UTF-8 text is unchanged.
     if len(os.fsencode(token)) < MIN_TOKEN_BYTES:
-        typer.secho(
-            f"Error: {TOKEN_ENV} must hold at least {MIN_TOKEN_BYTES} bytes",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(EXIT_ERROR)
+        _refuse(f"{TOKEN_ENV} must hold at least {MIN_TOKEN_BYTES} bytes")
     if workspace is None:
-        typer.secho(
-            "Error: serve needs --workspace (or RECOVERAGE_OPS_WORKSPACE)",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(EXIT_ERROR)
+        _refuse("serve needs --workspace (or RECOVERAGE_OPS_WORKSPACE)")
     worker = WorkerConfig(
         workspace=_existing_dir(workspace, "RECOVERAGE_OPS_WORKSPACE", "--workspace"),
         filestore=_existing_dir(filestore, "RECOVERAGE_OPS_FILESTORE", "--filestore"),
@@ -2112,18 +2130,14 @@ def serve_command(
     try:
         allow_remote = _config.allow_remote()
     except _config.ConfigError as exc:
-        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(EXIT_ERROR) from None
+        _refuse(str(exc))
     if host not in LOOPBACK_HOSTS and not allow_remote:
-        typer.secho(
-            f"Error: --host {host} exposes the token-authenticated ops API to every "
+        _refuse(
+            f"--host {host} exposes the token-authenticated ops API to every "
             "reachable host on the network over plaintext HTTP. Set "
             "RECOVERAGE_ALLOW_REMOTE=1 to confirm you want "
-            "this, or bind a loopback address (127.0.0.1) instead.",
-            fg=typer.colors.RED,
-            err=True,
+            "this, or bind a loopback address (127.0.0.1) instead."
         )
-        raise typer.Exit(EXIT_ERROR)
 
     hosts = frozenset(
         _config.strip_ascii_whitespace(item).casefold()
@@ -2131,12 +2145,7 @@ def serve_command(
         if _config.strip_ascii_whitespace(item)
     )
     if any(not _ALLOWED_HOST.fullmatch(item) for item in hosts):
-        typer.secho(
-            "Error: --allowed-hosts must contain exact DNS names and optional ports",
-            fg=typer.colors.RED,
-            err=True,
-        )
-        raise typer.Exit(EXIT_ERROR)
+        _refuse("--allowed-hosts must contain exact DNS names and optional ports")
 
     endpoint = _config.strip_ascii_whitespace(otlp_endpoint)
     try:
@@ -2147,8 +2156,7 @@ def serve_command(
         )
     except RebrewConfigError as exc:
         # A malformed opt-in value: rebrew's message names the variable and the accepted values.
-        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(EXIT_ERROR) from None
+        _refuse(str(exc))
     except ValueError:
         from urllib.parse import urlsplit
 
@@ -2169,8 +2177,7 @@ def serve_command(
             if remote_http
             else "must be an http(s) URL without credentials"
         )
-        typer.secho(f"Error: RECOVERAGE_OTLP_ENDPOINT {reason}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(EXIT_ERROR) from None
+        _refuse(f"RECOVERAGE_OTLP_ENDPOINT {reason}")
 
     # See `_attach_ops_log_handler`: dispatch failures must carry the
     # transport's request/trace correlation so a metric or span anomaly

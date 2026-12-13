@@ -113,7 +113,9 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
         "Answer one dispatched op: the JSON request on stdin, the reply on stdout."
         " A refused request prints its error document on stdout and exits 2"
         " (the backend wire contract; read the document's code/status, not"
-        " the exit code alone).",
+        " the exit code alone). A startup refusal before any reply (a bad"
+        " workspace) prints prose to stderr, or the cli error envelope under"
+        " a global -o json/--json; stdout stays the reply channel alone.",
         "read_only",
     ),
     _command(
@@ -168,6 +170,9 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
         " A retry inside the retention window launches no second tab"
         " for the same URL.",
         "idempotent",
+        effect_note=(
+            " A repeat run converges: it opens the same dashboard again and writes nothing."
+        ),
     ),
     _command(
         "config",

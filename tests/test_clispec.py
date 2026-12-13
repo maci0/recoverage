@@ -98,6 +98,39 @@ def test_schema_declares_the_ops_exit_code_exception() -> None:
     assert "wire contract" in failure["description"]
 
 
+def test_schema_open_description_names_opens_retry() -> None:
+    """`open`'s idempotent note must describe opening, not restoring.
+
+    The shared idempotent note names stamped archives and restored
+    destinations (``backup``/``restore``), which ``open`` has neither of:
+    its schema description claimed a retry was "verified against what the
+    first run left". ``open`` passes its own note now.
+    """
+    result = runner.invoke(app, ["schema", "open"])
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    description = document["commands"][0]["description"]
+    assert document["commands"][0]["name"] == "open"
+    assert "already-restored" not in description
+    assert "stamped name" not in description
+
+
+def test_schema_ops_call_declares_its_startup_envelope() -> None:
+    """`ops call` startup refusals carry the envelope under -o json; say so.
+
+    The description declared only the stdout wire refusal, so a consumer
+    reading the schema believed every -o json refusal of this command
+    arrived as the wire document -- while a bad --workspace answered
+    prose on stderr.
+    """
+    result = runner.invoke(app, ["schema", "ops", "call"])
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    by_name = {command["name"]: command for command in document["commands"]}
+    assert "startup refusal" in by_name["ops call"]["description"]
+    assert "-o json" in by_name["ops call"]["description"]
+
+
 def test_schema_filters_to_one_command() -> None:
     result = runner.invoke(app, ["schema", "stats"])
     assert result.exit_code == 0, result.output

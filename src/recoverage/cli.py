@@ -693,6 +693,16 @@ def _app_callback(
         _output_choice.set("json")
     else:
         _output_choice.set("auto")
+    # The ops worker reads this same choice for its startup refusals:
+    # ``ops`` renders them through ``ops._refuse`` rather than this
+    # module's ``_fail`` (the mount is the one edge between them, and it
+    # runs after every name here is bound), so the choice crosses
+    # through the contextvar ``ops`` owns. Set on every invocation -- the
+    # reset above runs through this callback, so a stale True from an
+    # earlier in-process ``-o json`` run cannot envelope a text run.
+    from recoverage.ops import _ops_json_output
+
+    _ops_json_output.set(_output_choice.get() == "json")
 
 
 # ── Helpers ────────────────────────────────────────────────────────
@@ -4063,7 +4073,7 @@ def restore_drill(
         return
     _secho(
         f"Drill restored {_counted(len(written), 'document', 'documents')} to {drill_dir} "
-        f"({len(snapshots)} {_counted(len(snapshots), 'target', 'targets')}).",
+        f"({_counted(len(snapshots), 'target', 'targets')}).",
         fg=typer.colors.GREEN,
         err=True,
     )

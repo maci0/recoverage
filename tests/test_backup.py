@@ -2426,6 +2426,24 @@ class TestRestoreDrill:
         assert payload["targets"]
         assert sorted(p.name for p in drill.glob("coverage-*.toml")) == payload["documents"]
 
+    def test_drill_text_names_each_count_once(self, archive: Path, tmp_path: Path) -> None:
+        """The text verdict spells "(N target)", not "(N N target)".
+
+        The count was printed twice (`len` beside ``_counted(len, ...)``), so
+        a one-target drill read "(1 1 target)" -- wrong in the one line an
+        operator reads to confirm what was proved.
+        """
+        drill = tmp_path / "drill"
+        result = runner.invoke(app, ["restore-drill", str(archive), "--into", str(drill)])
+        assert result.exit_code == 0, result.output
+        assert "1 1 target" not in result.output
+        # The synthetic db holds GAME (+ the targets build_synthetic_coverage
+        # writes); the parenthetical must not repeat its own count.
+        import re
+
+        match = re.search(r"\((\d[\d,]*) (\d[\d,]*) targets?\)", result.output)
+        assert match is None, result.output
+
     def test_drill_refuses_a_dirty_directory(self, archive: Path, tmp_path: Path) -> None:
         """A drill directory that already holds files proves nothing: refuse it."""
         drill = tmp_path / "drill"

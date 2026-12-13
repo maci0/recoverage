@@ -456,6 +456,82 @@ def test_serve_refuses_a_short_token_and_a_missing_workspace(tmp_path: Path) -> 
         assert result.returncode == ops.EXIT_ERROR, result.stderr
 
 
+def test_serve_startup_refusals_follow_the_global_json_choice(
+    tmp_path: Path, monkeypatch: Any
+) -> None:
+    """A global ``-o json`` envelopes ops startup refusals; text stays prose.
+
+    The schema declared the envelope for ``ops serve`` refusals, but they
+    were written as bare prose on stderr whatever the invocation named,
+    so a script asking for JSON got a line no parser could read. The
+    choice crosses to ``ops`` through the contextvar the root callback
+    stores (``ops`` cannot import ``cli`` at the mount), and the standalone
+    ``ops.app`` callback resets it so a mounted ``-o json`` run earlier in
+    the same process cannot envelope a later standalone text refusal.
+    """
+    from typer.testing import CliRunner
+
+    from recoverage.cli import app as root_app
+
+    runner = CliRunner()
+    monkeypatch.delenv("RECOVERAGE_OPS_TOKEN", raising=False)
+    # -o json: one envelope line on stderr, nothing on stdout, exit 2.
+    result = runner.invoke(root_app, ["-o", "json", "ops", "serve", "--port", "18099"])
+    assert result.exit_code == ops.EXIT_ERROR, result.output
+    lines = [line for line in result.stderr.splitlines() if line.strip()]
+    assert len(lines) == 1, result.stderr
+    envelope = json.loads(lines[-1])
+    assert envelope["error"]["kind"] == "usage"
+    assert "RECOVERAGE_OPS_TOKEN" in envelope["error"]["message"]
+    assert result.stdout.strip() == ""
+    # Text mode is unchanged prose.
+    result = runner.invoke(root_app, ["ops", "serve", "--port", "18099"])
+    assert result.exit_code == ops.EXIT_ERROR, result.output
+    assert "Error: RECOVERAGE_OPS_TOKEN" in result.stderr
+    # A bad --workspace (behind a valid token) envelopes the same way.
+    monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", "t" * 40)
+    result = runner.invoke(
+        root_app,
+        ["-o", "json", "ops", "serve", "--port", "18099", "--workspace", str(tmp_path / "nope")],
+    )
+    assert result.exit_code == ops.EXIT_ERROR, result.output
+    assert "--workspace" in json.loads(result.stderr.strip().splitlines()[-1])["error"]["message"]
+    # The standalone app must not inherit the mounted run's choice.
+    result = runner.invoke(ops.app, ["serve", "--port", "18099"])
+    assert result.exit_code == ops.EXIT_ERROR, result.output
+    assert result.output.strip().startswith("Error:"), result.output
+
+
+def test_call_startup_refusal_envelopes_under_global_json(tmp_path: Path) -> None:
+    """``ops call``'s pre-reply refusal: envelope on stderr, stdout untouched.
+
+    stdout is the wire reply channel, so the refusal can never carry the
+    reply document there; under ``-o json`` it is the cli envelope on
+    stderr instead, and the exit stays the wire contract's 2.
+    """
+    from typer.testing import CliRunner
+
+    from recoverage.cli import app as root_app
+
+    result = CliRunner().invoke(
+        root_app,
+        [
+            "--json",
+            "ops",
+            "call",
+            "recoverage.coverage_gate",
+            "--workspace",
+            str(tmp_path / "nope"),
+        ],
+        input="{}",
+    )
+    assert result.exit_code == ops.EXIT_ERROR, result.output
+    assert result.stdout.strip() == ""
+    envelope = json.loads(result.stderr.strip().splitlines()[-1])
+    assert envelope["error"]["kind"] == "usage"
+    assert "--workspace" in envelope["error"]["message"]
+
+
 def test_serve_shutdown_continues_cleanup_after_a_drain_failure(
     tmp_path: Path, monkeypatch: Any, caplog: Any
 ) -> None:
