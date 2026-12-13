@@ -1454,17 +1454,22 @@ def _build_url(
 
 # ── SimpleTemplate: Page Layout ─────────────────────────────────────
 
-# Every <table> in this page except three carries role="presentation".
+# Every <table> in this page except five carries role="presentation".
 #
 # The retro look is nested layout tables, and a screen reader walking the page
 # in table-navigation mode is read the chrome: a twenty-deep table of one-cell
 # wrappers around the content, which is the WCAG 1.3.1 failure of presenting
-# layout as structure. The two that keep the table role because they have
+# layout as structure. The ones that keep the table role because they have
 # structure to relate are `#grid-container`, whose <caption> names the target
-# the "[Skip to grid]" link lands on, and the function list's inner table,
-# whose <th scope="col"> headers head its columns.  The third is the Data
-# Inspector's label/value table in the detail panel, which has neither a
-# caption nor a header row.
+# the "[Skip to grid]" link lands on, the function list's inner table, whose
+# <th scope="col"> headers head its columns, and the detail panel's
+# label/value tables (Range/State, the function and global detail rows, and
+# Annotations), whose <th scope="row"> headers head their value cells.
+# role="presentation" on a <table> strips the implicit roles of its
+# descendants too, so a <th scope="row"> inside one is announced as bare text
+# and heads nothing. The Data Inspector's table keeps its role the same way:
+# its rows are _detail_rows-shaped <th scope="row"> labels, so it is the
+# fifth, not the exception the count once named it.
 _PAGE_SRC = r"""<!DOCTYPE html>
 <html lang="en">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>recoverage · Potato Mode</title><style>a:focus,a:focus-visible{outline:2px solid {{ACCENT_COLOR}};outline-offset:2px}input:focus,select:focus{outline:2px solid {{ACCENT_COLOR}};outline-offset:1px}input,select{min-height:24px}a{display:inline-flex;align-items:center;min-height:24px}#grid a{display:block;height:{{CELL_H_PX}}px}#grid #sel a{height:calc({{CELL_H_PX}}px - 2px)}@media (forced-colors:active){a{forced-color-adjust:auto}#grid a{outline:1px solid ButtonText;outline-offset:-1px}#grid #sel a{outline:2px solid Highlight;outline-offset:-2px}input,select{min-height:24px}}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}}</style><meta name="description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="theme-color" content="{{BG_COLOR}}"><meta property="og:type" content="website"><meta property="og:title" content="recoverage · Potato Mode"><meta property="og:description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="twitter:card" content="summary_large_image"><!-- The relumea mark the topbar below and the SPA's assets/favicon.svg draw. An emoji in a data URI was this link's first spelling, so a browser tab showed a desktop-computer glyph on one view of the product and the logo on the other. The tab icon is that mark as a data URI here because this page is served inline rather than from a static file; the share image is the shell's own card (``assets/og-image.svg``, mark and wordmark on the token ground), because the 32px tab icon scaled up previewed a shared link as a favicon instead of as this product, which is the reason the shell stopped naming it too. --><link rel="icon" href="{{R_LOGO_SVG}}"><meta property="og:image" content="/og-image.svg"></head>
@@ -1733,12 +1738,12 @@ _PANEL_SRC = r"""
 <a href="{{next_url}}" aria-label="Next block"><font size="2">Next &raquo;</font></a>
 % end
 </td></tr></table>
-<table role="presentation" width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}"><tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Range:</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2">{{cell_range}}</font></td></tr><tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>State:</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2" color="{{state_color}}"><b>{{state_label}}</b></font></td></tr>
+<table width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}"><tr><th scope="row" bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Range:</b></font></th><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2">{{cell_range}}</font></td></tr><tr><th scope="row" bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>State:</b></font></th><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2" color="{{state_color}}"><b>{{state_label}}</b></font></td></tr>
 % if cell_label:
-<tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Label:</b></font></td><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="{{MONO_FONT}}" size="2">{{cell_label}}</font></td></tr>
+<tr><th scope="row" bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Label:</b></font></th><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="{{MONO_FONT}}" size="2">{{cell_label}}</font></td></tr>
 % end
 % if parent_function:
-<tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Parent:</b></font></td><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="{{MONO_FONT}}" size="2"><a href="{{parent_url}}"><font color="{{ACCENT_COLOR}}">{{parent_function}}</font></a></font></td></tr>
+<tr><th scope="row" bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Parent:</b></font></th><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="{{MONO_FONT}}" size="2"><a href="{{parent_url}}"><font color="{{ACCENT_COLOR}}">{{parent_function}}</font></a></font></td></tr>
 % end
 </table>
   % if not funcs:
@@ -1757,13 +1762,13 @@ _PANEL_SRC = r"""
     % else:
 <br>
     % end
-<table role="presentation" width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">{{!detail_rows_html}}</table>
+<table width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">{{!detail_rows_html}}</table>
     % if annotations:
 &nbsp;<font size="2"><b>Annotations</b></font><br>
-<table role="presentation" width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">
+<table width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">
       % for tag, text in annotations:
         % tag_color = STATE_INK["near_match"] if tag == "BLOCKER" else ACCENT_COLOR
-<tr><td bgcolor="{{PANEL_COLOR}}" width="25%"><font size="2" color="{{tag_color}}"><b>{{tag}}</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2">{{text}}</font></td></tr>
+<tr><th scope="row" bgcolor="{{PANEL_COLOR}}" width="25%"><font size="2" color="{{tag_color}}"><b>{{tag}}</b></font></th><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2">{{text}}</font></td></tr>
       % end
 </table>
     % end
@@ -1784,7 +1789,7 @@ _PANEL_SRC = r"""
     % end
   % elif gl_data:
 &nbsp;<font size="2"><b>Global Variable</b></font><br>
-<table role="presentation" width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">{{!gl_detail_rows}}</table>
+<table width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">{{!gl_detail_rows}}</table>
   % else:
 <font color="{{MUTED_COLOR}}"><i>Unknown: {{fn_name}} — this block names a function with no matching row in the coverage document, so there is no detail to show. Use [Prev]/[Next] or the map to reach a documented block.</i></font>
     % if bytes_html:

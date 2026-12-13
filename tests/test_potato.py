@@ -6383,6 +6383,28 @@ class TestRenderedPageNamesAndStates:
         html = self._render(tmp_path, monkeypatch, "")
         assert "press Enter" in html
 
+    def test_detail_label_tables_keep_the_table_role(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A ``role="presentation"`` table strips its cells' implicit roles.
+
+        The detail panel's label/value tables carry ``<th scope="row">``
+        headers: inside a presentation table the header is announced as
+        bare text and heads nothing (WCAG 1.3.1), so the label/value
+        relation the markup spells is the one the reader never hears.
+        """
+        detail = self._render(tmp_path, monkeypatch, "&idx=1")
+        assert '<th scope="row"' in detail
+        start = 0
+        while True:
+            idx = detail.find('<th scope="row"', start)
+            if idx < 0:
+                break
+            table_open = detail.rfind("<table", 0, idx)
+            table_tag = detail[table_open : detail.find(">", table_open) + 1]
+            assert 'role="presentation"' not in table_tag, table_tag
+            start = idx + 1
+
     def test_header_navigation_links_name_where_they_go(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
