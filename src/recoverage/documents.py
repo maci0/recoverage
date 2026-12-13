@@ -901,7 +901,17 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
                             junk = True
                     elif name.endswith(_TMP_SUFFIX):
                         junk = True
-        except OSError:
+        except OSError as exc:
+            # An unlistable cache root is not merely "maybe junk": the
+            # sweep below would run blind, and a root that cannot be
+            # listed (permissions, a vanished directory) otherwise left
+            # no line saying the cache stopped maintaining itself.
+            _log.debug(
+                "coverage cache: cannot list %r to sweep it (%s: %s)",
+                str(root),
+                type(exc).__name__,
+                exc,
+            )
             junk = True
         if junk or slot_count > _CACHE_MAX_SLOTS:
             _prune(root)

@@ -1284,6 +1284,53 @@ def _serve_regen(root: Path) -> None:
 # Openers exit in well under a second; the bound only guards a wedged one.
 _BROWSER_OPEN_TIMEOUT_SECONDS = 10
 
+
+def _webbrowser_open(url: str) -> bool:
+    """``webbrowser.open`` bounded by :data:`_BROWSER_OPEN_TIMEOUT_SECONDS`.
+
+    The stdlib call has no timeout parameter and a wedged browser driver
+    (a controller waiting on a dead X session, a registered browser whose
+    launcher hangs) would otherwise park the deferred-opener thread — or
+    ``recoverage open`` itself — for as long as the driver waits, with no
+    line saying why no browser appeared.  The call runs on a daemon worker
+    joined on the clock seam (:func:`clock.wait_event`, the same seam the
+    opener's own ``poll`` waits on), and a past-deadline return reads as
+    "no browser launched" with a warning naming the bound.  The worker is
+    a daemon thread because a driver stuck in a C call cannot be killed;
+    abandoning it bounds the caller's wait, which is the observable
+    contract, and the process exit reaps the thread.
+    """
+    done = threading.Event()
+    outcome: dict[str, bool] = {}
+    failure: dict[str, BaseException] = {}
+
+    def _run() -> None:
+        try:
+            outcome["ok"] = webbrowser.open(url)
+        except BaseException as exc:  # re-raised on the caller thread below
+            failure["exc"] = exc
+        finally:
+            done.set()
+
+    threading.Thread(target=_run, daemon=True, name="recoverage-webbrowser-open").start()
+    if not clock.wait_event(done, clock.monotonic() + _BROWSER_OPEN_TIMEOUT_SECONDS):
+        _log.warning(
+            "webbrowser.open(%s) did not return within %.1fs; no browser was launched",
+            url,
+            float(_BROWSER_OPEN_TIMEOUT_SECONDS),
+            extra=metrics.log_fields(
+                event="browser_opener_timeout",
+                opener="webbrowser",
+                url=url,
+                timeout_s=float(_BROWSER_OPEN_TIMEOUT_SECONDS),
+            ),
+        )
+        return False
+    if "exc" in failure:
+        raise failure["exc"]
+    return outcome.get("ok", False)
+
+
 #: How long the deferred opener waits for the listener to answer before it
 #: gives up, and how often it looks.  Long enough to cover a bind that lands
 #: after the warmup thread has been started, short enough that a start that
@@ -1697,7 +1744,7 @@ def _open_and_reap(url: str, args: list[str]) -> bool:
                 error=f"{type(exc).__name__}: {exc}",
             ),
         )
-        if not webbrowser.open(url):
+        if not _webbrowser_open(url):
             _log.warning(
                 "webbrowser.open(%s): no usable browser found",
                 url,
@@ -1783,7 +1830,7 @@ def open_browser(url: str) -> bool:
     if os.name == "posix":
         return _open_and_reap(url, ["xdg-open", url])
     try:
-        return webbrowser.open(url)
+        return _webbrowser_open(url)
     except Exception as exc:  # browser drivers raise driver errors, not a bool
         _log.warning(
             "webbrowser.open(%s) raised %s: %s; no browser was launched",

@@ -558,6 +558,41 @@ class TestWriteBackup:
         assert {p.name for p in out.glob("coverage-*.tar")} == survivors
         verify_all_backups(out)
 
+    def test_an_uncountable_archive_dir_refuses_instead_of_guessing_zero(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A failed capacity count must not publish fresh on a guess of zero.
+
+        The retry arm asks how many stamped archives the directory holds
+        before minting a fresh one; an ``OSError`` there used to read as
+        an empty directory, so at capacity the retry published and pruned
+        a distinct older recovery point.  The failure now refuses by name
+        and publishes nothing.  The directory is made to fail only on the
+        capacity listing (the third ``_stamped_archives`` call of a retry:
+        identical-scan, newest, count): an always-failing listing is
+        already refused earlier by ``_newest_stamped_archive``, which is
+        the arm the count exists to back up.
+        """
+        out = tmp_path / "out"
+        out.mkdir()
+        write_backup(db, out)
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.123456 + 49 * 3600)
+        original = backup._stamped_archives
+        calls = {"n": 0}
+
+        def flaky(directory: Path) -> list[tuple[datetime, str, Path]]:
+            calls["n"] += 1
+            if calls["n"] == 3:
+                raise OSError("simulated listing failure")
+            return original(directory)
+
+        monkeypatch.setattr(backup, "_stamped_archives", flaky)
+        before = {p.name for p in out.glob("coverage-*.tar")}
+        with pytest.raises(BackupError, match="cannot list backups"):
+            write_backup(db, out)
+        assert {p.name for p in out.glob("coverage-*.tar")} == before
+        monkeypatch.setattr(backup, "_stamped_archives", original)
+
     def test_two_concurrent_backups_converge_to_one_archive(self, db: Path, tmp_path: Path) -> None:
         """A second execution under concurrent back-to-back runs creates no extra archive.
 

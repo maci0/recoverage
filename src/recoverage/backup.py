@@ -1560,8 +1560,17 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
         if newest is not None:
             try:
                 _count = len(_stamped_archives(destination.parent))
-            except OSError:
-                _count = 0
+            except OSError as exc:
+                # Fail closed: an uncountable archive directory cannot be
+                # proven below capacity, so publishing fresh would risk
+                # pruning a distinct older recovery point on a guess.
+                # Refuse by name instead of assuming the count is zero.
+                raise BackupError(
+                    f"cannot list backups in {destination.parent} to check "
+                    f"retention capacity ({type(exc).__name__}: {exc}); "
+                    "refusing to publish a fresh archive that could prune "
+                    "a distinct older recovery point"
+                ) from exc
             if _count >= _RETENTION_COUNT and found != newest:
                 raise BackupError(
                     f"identical backup is no longer the newest in {destination.parent}; "
@@ -1974,7 +1983,25 @@ def _verify_archive(path: Path) -> tuple[BackupInfo, dict[str, bytes]]:
     ]
     try:
         left_out = _left_out(coverage_documents)
-    except BackupError:
+    except BackupError as exc:
+        # The archive verified digest-sound above; only the left-out
+        # derivation failed (a coverage member whose metadata.paths is
+        # malformed). Reading that as "nothing left out" would tell the
+        # operator the archive is self-contained when it is not, so name
+        # the failure instead of answering an empty tuple.
+        _log.warning(
+            "backup: cannot derive left-out paths for %r (%s: %s); "
+            "the archive still verifies, but its project paths are unreported",
+            str(path),
+            type(exc).__name__,
+            exc,
+            extra=metrics.log_fields(
+                event="backup_left_out_unreported",
+                path=str(path),
+                archive=path.name,
+                error=f"{type(exc).__name__}: {exc}",
+            ),
+        )
         left_out = ()
     info = BackupInfo(
         path=path,
@@ -2196,8 +2223,16 @@ def _newest_unstamped_archive(directory: Path) -> Path | None:
         sole_count += 1
         try:
             info = verify_backup(path)
-        except BackupError:
-            if _manifest_digests(path) is not None and fallback is None:
+        except BackupError as exc:
+            with_digest = _manifest_digests(path) is not None
+            _log.debug(
+                "backup: unstamped archive %r does not verify (%s: %s)%s",
+                str(path),
+                type(exc).__name__,
+                exc,
+                "; kept as digest-only fallback" if with_digest and fallback is None else "",
+            )
+            if with_digest and fallback is None:
                 fallback = path
             continue
         created_dt = _manifest_created_dt(info.created)

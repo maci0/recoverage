@@ -2999,6 +2999,45 @@ class TestBrowserOpenerSelection:
         assert launched == []
         assert fallback == ["http://127.0.0.1:8001/"]
 
+    def test_a_wedged_webbrowser_open_is_bounded(self, monkeypatch: Any, caplog: Any) -> None:
+        """A driver that never returns must not park the opener forever.
+
+        ``webbrowser.open`` takes no timeout, so the call runs on a worker
+        joined to :data:`_BROWSER_OPEN_TIMEOUT_SECONDS` on the clock seam;
+        past the bound the opener answers "no browser launched" with a
+        warning naming the bound instead of hanging the deferred opener.
+        """
+        import logging
+        import threading
+
+        release = threading.Event()
+
+        def wedged(url: str) -> bool:
+            release.wait(timeout=30)
+            return True
+
+        monkeypatch.setattr(cli.webbrowser, "open", wedged)
+        monkeypatch.setattr(cli, "_BROWSER_OPEN_TIMEOUT_SECONDS", 0.2)
+        try:
+            with caplog.at_level(logging.WARNING, logger="recoverage"):
+                assert cli._webbrowser_open("http://127.0.0.1:8001/") is False
+        finally:
+            release.set()
+        assert "did not return within" in caplog.text
+
+    def test_a_webbrowser_open_result_and_error_pass_through(self, monkeypatch: Any) -> None:
+        monkeypatch.setattr(cli.webbrowser, "open", lambda url: True)
+        assert cli._webbrowser_open("http://127.0.0.1:8001/") is True
+        monkeypatch.setattr(cli.webbrowser, "open", lambda url: False)
+        assert cli._webbrowser_open("http://127.0.0.1:8001/") is False
+
+        def boom(url: str) -> bool:
+            raise RuntimeError("driver exploded")
+
+        monkeypatch.setattr(cli.webbrowser, "open", boom)
+        with pytest.raises(RuntimeError, match="driver exploded"):
+            cli._webbrowser_open("http://127.0.0.1:8001/")
+
     def test_posix_opener_passes_no_creationflags(self, monkeypatch: Any) -> None:
         """Popen raises ValueError for non-zero creationflags off Windows, so
         passing it unconditionally would crash open_browser on every POSIX host."""
