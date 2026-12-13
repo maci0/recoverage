@@ -14,6 +14,7 @@ import logging
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import tomllib
@@ -22,7 +23,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import skip_or_fail_without_bun
+from conftest import _GATE_ENV, skip_or_fail_without_bun
 from coverage_fixture import cell, coverage_dir, write_coverage
 from rebrew.coverage.toml import CoverageTomlError, load_all_coverage_from, load_coverage_from
 
@@ -34,6 +35,26 @@ from recoverage import clock, documents, metrics, server
 # green on the very host they exist for. Same capture shape as
 # `conftest._REQUIRE_BUN` and `test_clispec._REQUIRE_CASE_SENSITIVE_FS`.
 _REQUIRE_CASE_SENSITIVE_FS = os.environ.get("RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS") == "1"
+
+
+def _gate_demands_case_sensitive_fs(require_case: bool, require_bun: bool) -> bool:
+    """Whether a gate-demanding run must refuse the case-insensitive skip.
+
+    Mirrors ``test_clispec._gate_demands_case_sensitive_fs``: no gate run
+    sets ``RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS`` (`make test`/`test-one`
+    and the CI test job arm the ``RECOVERAGE_REQUIRE_*`` knobs instead, pinned
+    at tests/test_supply_chain.py), so keying this module on the dedicated
+    flag alone let a case-insensitive gate leg skip these proofs green.
+    Any gate-demanding run demands them too; a bare probe sets neither
+    and still skips.
+    """
+    return require_case or require_bun
+
+
+_GATE_DEMANDS_CASE_SENSITIVE_FS = _gate_demands_case_sensitive_fs(
+    _REQUIRE_CASE_SENSITIVE_FS,
+    _GATE_ENV,
+)
 
 
 def _sections(size: int) -> dict[str, dict[str, Any]]:
@@ -99,7 +120,7 @@ def test_an_exact_failed_target_does_not_serve_a_healthy_case_sibling(db: Path) 
     good = write_coverage(db, "Broken", _sections(64))
     bad = db / "coverage-broken.toml"
     if bad.exists():
-        if _REQUIRE_CASE_SENSITIVE_FS:
+        if _GATE_DEMANDS_CASE_SENSITIVE_FS:
             pytest.fail(
                 "filesystem does not distinguish target case; run on a case-sensitive "
                 "filesystem or unset "
@@ -117,7 +138,7 @@ def test_a_decomposed_request_prefers_the_exact_target_case(db: Path) -> None:
     write_coverage(db, "CAFÉ", _sections(64))
     lower = db / "coverage-café.toml"
     if lower.exists():
-        if _REQUIRE_CASE_SENSITIVE_FS:
+        if _GATE_DEMANDS_CASE_SENSITIVE_FS:
             pytest.fail(
                 "filesystem does not distinguish target case; run on a case-sensitive "
                 "filesystem or unset "
@@ -140,7 +161,7 @@ def test_two_spellings_of_one_target_are_both_unreadable(db: Path) -> None:
     second = write_coverage(db, target, _sections(128))
     assert second.name == f"coverage-{nfc}.toml"
     if not {f"coverage-{nfd}.toml", f"coverage-{nfc}.toml"} <= {p.name for p in db.iterdir()}:
-        if _REQUIRE_CASE_SENSITIVE_FS:
+        if _GATE_DEMANDS_CASE_SENSITIVE_FS:
             pytest.fail(
                 "filesystem does not hold both spellings; run on a case-sensitive "
                 "filesystem or unset "
@@ -156,6 +177,45 @@ def test_two_spellings_of_one_target_are_both_unreadable(db: Path) -> None:
     }
     with pytest.raises(CoverageTomlError, match="names each target once"):
         server.coverage_for(target)
+
+
+def test_gate_demanding_env_arms_the_documents_case_fail_arm() -> None:
+    """A gate run must demand the case proofs, not skip them green.
+
+    No gate run sets the dedicated ``RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS``
+    flag; `make test`/`test-one` and the CI test job arm
+    ``RECOVERAGE_REQUIRE_BUN=1`` instead (pinned at
+    tests/test_supply_chain.py). Keying the skip arms below on the
+    dedicated flag alone -- the earlier shape -- left a
+    case-insensitive gate leg passing with these proofs skipped, while
+    ``test_clispec`` already widened to any gate-demanding env. A bare
+    probe sets neither flag and still skips. Drives the helper and, via
+    a subprocess, the import-time capture a gate run performs: the
+    planted fault is the widened arm, so a helper that dropped the
+    gate-demanding disjunct fails here.
+    """
+    assert _gate_demands_case_sensitive_fs(False, False) is False
+    assert _gate_demands_case_sensitive_fs(False, True) is True
+    assert _gate_demands_case_sensitive_fs(True, False) is True
+    assert _gate_demands_case_sensitive_fs(True, True) is True
+    probe = (
+        "import os, sys; sys.path.insert(0, 'tests'); "
+        "import test_documents as m; "
+        "print(m._GATE_DEMANDS_CASE_SENSITIVE_FS)"
+    )
+    clean = {k: v for k, v in os.environ.items() if not k.startswith("RECOVERAGE_")}
+    bare = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, env=clean, check=True
+    )
+    assert bare.stdout.strip() == "False"
+    gated = subprocess.run(
+        [sys.executable, "-c", probe],
+        capture_output=True,
+        text=True,
+        env={**clean, "RECOVERAGE_REQUIRE_BUN": "1"},
+        check=True,
+    )
+    assert gated.stdout.strip() == "True"
 
 
 def test_a_restart_reads_the_persisted_parse(db: Path, monkeypatch: pytest.MonkeyPatch) -> None:

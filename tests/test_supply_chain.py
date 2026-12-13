@@ -1467,6 +1467,27 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "failing; this job installs the pinned bun above the suite"
         )
 
+    def test_documents_case_arms_follow_gate_demand(self) -> None:
+        """test_documents arms its case fail arms on any gate-demanding env.
+
+        No gate run sets ``RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS``;
+        `make test`/`test-one` and the CI test job arm
+        ``RECOVERAGE_REQUIRE_BUN=1`` instead (the test above). Keying
+        test_documents' skip arms on the dedicated flag alone let a
+        case-insensitive gate leg skip its case proofs green, while
+        ``test_clispec`` already widened to ``_GATE_DEMANDS_*``. This
+        names the widening so dropping it here fails in the gate that
+        arms it; test_documents' own planted-fault test drives the
+        helper and the import-time capture.
+        """
+        documents = (_ROOT / "tests" / "test_documents.py").read_text(encoding="utf-8")
+        assert "_GATE_DEMANDS_CASE_SENSITIVE_FS = _gate_demands_case_sensitive_fs(" in documents, (
+            "test_documents.py does not widen its case fail arms to a "
+            "gate-demanding env; no gate run sets "
+            "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS, so a case-insensitive "
+            "gate leg skips its case proofs green"
+        )
+
     def test_the_gate_settings_require_capstone_and_node(self) -> None:
         """`make test` and CI refuse missing capstone/node/contract, not skip.
 
