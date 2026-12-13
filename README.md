@@ -143,9 +143,9 @@ host can mount the fully wired application directly and catch documented
 failures through one base class:
 
 ```python
-from recoverage import LOOPBACK_HOSTS, RecoError, app, configure_security
+from recoverage import LOOPBACK_HOSTS, RecoError, allowed_hosts, app, configure_security
 
-configure_security(allowed_hosts=set(LOOPBACK_HOSTS))  # fail-fast: raises RecoError
+configure_security(allowed_hosts=LOOPBACK_HOSTS)  # fail-fast: raises RecoError; read back with allowed_hosts()
 # ... serve `app` from your WSGI host ...
 ```
 

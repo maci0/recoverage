@@ -15,7 +15,7 @@ import logging
 import re
 import sys
 import threading
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from operator import attrgetter, itemgetter
 from types import MappingProxyType
@@ -213,7 +213,7 @@ def configure_security(
     cors_enabled: bool = False,
     cors_allowed_origins: Sequence[str] = (),
     auth_token: str = "",
-    allowed_hosts: set[str] | None = None,
+    allowed_hosts: Collection[str] | None = None,
 ) -> None:
     """Install the startup request-policy state: CORS, bearer token, Host allowlist.
 
@@ -242,6 +242,10 @@ def configure_security(
     from recoverage.config import ConfigError, validate_token
 
     validate_token(auth_token or None, name="auth_token")
+    if isinstance(cors_allowed_origins, (str, bytes)) or isinstance(allowed_hosts, (str, bytes)):
+        raise ConfigError(
+            "cors_allowed_origins/allowed_hosts: pass a collection of strings, not one string"
+        )
     normalized: list[str] = []
     for origin in cors_allowed_origins:
         candidate = _normalize_origin(origin)
@@ -1237,7 +1241,22 @@ class RequestBodyError(RecoError):
 
 
 class RequestBodyTooLargeError(RequestBodyError):
-    """The body is over the caller's cap."""
+    """The body is over the caller's cap.
+
+    *limit* is the cap the caller passed to ``read_request_body`` and
+    *declared* is the ``Content-Length`` the peer declared, when it was
+    known before any byte was read (``None`` on the unframed/chunked arms,
+    where only the running total is known).  Both are ``None`` when a
+    caller constructs the error itself with only a message, so a handler
+    can branch programmatically instead of parsing the message text.
+    """
+
+    def __init__(
+        self, message: str, *, limit: int | None = None, declared: int | None = None
+    ) -> None:
+        super().__init__(message)
+        self.limit = limit
+        self.declared = declared
 
 
 class RequestBodyMalformedError(RequestBodyError):
@@ -1342,7 +1361,7 @@ def _read_chunked_body(limit: int) -> bytes:
         except (UnicodeDecodeError, ValueError) as exc:
             raise RequestBodyMalformedError(f"not a hex chunk size: {size_field!r}") from exc
         if size > limit - len(body):
-            raise RequestBodyTooLargeError(f"body over the {limit}-byte limit")
+            raise RequestBodyTooLargeError(f"body over the {limit}-byte limit", limit=limit)
         if size == 0:
             # The terminating chunk, then optional trailers to the final CRLF.
             # The accumulated length is the bound: one trailer line under
@@ -1411,7 +1430,9 @@ def read_request_body(limit: int) -> bytes:
     chunked = _body_is_chunked()
     declared = None if chunked else _declared_content_length()
     if declared is not None and declared > limit:
-        raise RequestBodyTooLargeError(f"declared {declared} bytes over the {limit}-byte limit")
+        raise RequestBodyTooLargeError(
+            f"declared {declared} bytes over the {limit}-byte limit", limit=limit, declared=declared
+        )
     stream = request.environ["wsgi.input"]
     if chunked:
         return _read_chunked_body(limit)
@@ -1430,7 +1451,7 @@ def read_request_body(limit: int) -> bytes:
         if not part:
             return bytes(body)
         body += part
-    raise RequestBodyTooLargeError(f"body over the {limit}-byte limit")
+    raise RequestBodyTooLargeError(f"body over the {limit}-byte limit", limit=limit)
 
 
 #: The live view the input stats were computed for, and those stats.

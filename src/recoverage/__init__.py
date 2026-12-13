@@ -82,7 +82,10 @@ if TYPE_CHECKING:
         RequestBodyError,
         RequestBodyMalformedError,
         RequestBodyTooLargeError,
+        allowed_hosts,
         configure_security,
+        cors_allowed_origins,
+        cors_enabled,
     )
     from recoverage.ui import MissingAssetError
     from recoverage.webapp import app
@@ -115,7 +118,10 @@ _LAZY_ORIGINS: dict[str, str] = {
     "RequestBodyMalformedError": "recoverage.server",
     "RequestBodyTooLargeError": "recoverage.server",
     "LOOPBACK_HOSTS": "recoverage.server",
+    "allowed_hosts": "recoverage.server",
     "configure_security": "recoverage.server",
+    "cors_allowed_origins": "recoverage.server",
+    "cors_enabled": "recoverage.server",
     "app": "recoverage.webapp",
 }
 
@@ -130,7 +136,8 @@ def __getattr__(name: str) -> object:
     ``RequestBodyError``, ``RequestBodyMalformedError`` and
     ``RequestBodyTooLargeError``) from their own modules, ``app`` from
     :mod:`recoverage.webapp` (the composition root that mounts every route),
-    and ``configure_security``/``LOOPBACK_HOSTS`` from :mod:`recoverage.server`;
+    and ``configure_security``/``LOOPBACK_HOSTS``/``cors_enabled``/
+    ``cors_allowed_origins``/``allowed_hosts`` from :mod:`recoverage.server`;
     each is imported only on first access so importing ``recoverage`` does
     not pay for Bottle or Rebrew.
 
@@ -175,6 +182,9 @@ __all__ = [
     "RequestBodyTooLargeError",
     "SourceRefusedError",
     "__version__",
+    "allowed_hosts",
     "app",
     "configure_security",
+    "cors_allowed_origins",
+    "cors_enabled",
 ]

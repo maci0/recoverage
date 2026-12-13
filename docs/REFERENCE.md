@@ -845,7 +845,7 @@ from recoverage import LOOPBACK_HOSTS, app, configure_security
 # `configure_security` is fail-fast: it raises `ConfigError` on a
 # token no client could present or an origin no browser could send, the
 # same floor `serve` applies to its flags.
-configure_security(allowed_hosts=set(LOOPBACK_HOSTS))
+configure_security(allowed_hosts=LOOPBACK_HOSTS)
 ```
 
 Two things the CLI does are yours to do when you mount the app yourself:
@@ -856,7 +856,11 @@ Two things the CLI does are yours to do when you mount the app yourself:
   before the host accepts requests; without it the app runs with no token, no
   CORS and no `Host` allowlist at all, which is the loopback posture and safe
   for nothing else. Pass the loopback allowlist for a local bind, and a token
-  for a remote one, the way `serve` does for `--allow-remote`.
+  for a remote one, the way `serve` does for `--allow-remote`. Read the
+  installed policy back with `recoverage.cors_enabled()`,
+  `recoverage.cors_allowed_origins()` and `recoverage.allowed_hosts()`
+  (also on `recoverage.server`); `allowed_hosts=None` there means no Host
+  validation, an empty sequence means reject every Host.
   `configure_startup(...)` publishes the settings `/api/health` reports;
   skip it and the health block's `config` reads `null` rather than a
   configuration that was never resolved.
