@@ -6256,18 +6256,13 @@ def _cors_preflight(path: str) -> str:
 # spellings are the in-tree surface api/potato/ui/cli/ops/disasm import;
 # these keep existing tests and internal references resolving.
 _normalize_origin = normalize_origin
-_contained_source_path = contained_source_path
 _snapshot_db_mtime = snapshot_db_mtime
-_unreadable_rows = unreadable_rows
 _etag_or_304 = etag_or_304
-_section_row = section_row
 _bucket_row = bucket_row
 _painted_bucket_row = painted_bucket_row
 _section_summary = section_summary
 _section_stats = section_stats
 _cell_json = cell_json
-_json_err = json_err
 _html_error = html_error
-_touch = metrics.touch
 _evict_oldest = metrics.evict_oldest
 _STORAGE_KIND_LABELS = STORAGE_KIND_LABELS

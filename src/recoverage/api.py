@@ -4304,6 +4304,4 @@ def _regen_failed(started_at: float, reason: str, *args: object) -> None:
 
 _ensure_db_watcher = ensure_db_watcher
 _stop_db_watcher = stop_db_watcher
-_db_watcher_thread = _db_watcher
 _snapshot_db_mtime = snapshot_db_mtime
-_snapshot_db_watcher_patch_marker = None
