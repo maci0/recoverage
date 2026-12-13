@@ -459,13 +459,16 @@ def test_progress_svg_segments_stay_inside_the_track():
     track and clipped away by the rounded-corner clipPath: the last band
     silently loses its right-hand end."""
     uri = _progress_svg((("exact", 60.0), ("reloc", 40.0), ("padding", 20.0), ("none", 0.0)))
-    svg = base64.b64decode(uri.partition("base64,")[2]).decode("utf-8")
+    svg = unquote(uri.partition(",")[2])
     rects = [
         (float(x), float(w))
         for x, w in re.findall(r'<rect x="([\d.]+)" y="0" width="([\d.]+)"', svg)
     ]
     assert rects
     assert max(x + w for x, w in rects) <= TRACK_UNITS
+    # Wire weight: percent-encoded, not base64 (flat ASCII compresses smaller).
+    assert uri.startswith("data:image/svg+xml,%3Csvg")
+    assert "base64" not in uri
 
 
 def test_progress_none_remainder_is_exact_hundredths():
@@ -5654,6 +5657,7 @@ class TestPageIdentityMatchesTheSpa:
 
         heading = potato._section_heading("Original Bytes")
         assert 'alt=""' in heading
+        assert 'decoding="async"' in heading
         assert "Original Bytes" in heading
 
     def test_no_generated_hex_avatar_is_left_to_be_drawn(self) -> None:
@@ -5813,7 +5817,7 @@ class TestSelectionIsOneControlState:
 
         assert potato._PILL_CORNER == 9
         for name in ("ACTIVE_L", "ACTIVE_R", "INACTIVE_L", "INACTIVE_R"):
-            svg = base64.b64decode(getattr(potato, name).split(",", 1)[1]).decode("utf-8")
+            svg = unquote(getattr(potato, name).split(",", 1)[1])
             assert f'width="{potato._PILL_CORNER}"' in svg, name
             assert "A8.5,8.5" in svg, name
 
@@ -5830,7 +5834,7 @@ class TestSelectionIsOneControlState:
         from recoverage import potato
 
         for name in names:
-            svg = base64.b64decode(getattr(potato, name).split(",", 1)[1]).decode("utf-8")
+            svg = unquote(getattr(potato, name).split(",", 1)[1])
             assert _dark_token(fill) in svg.lower(), name
             assert _dark_token(edge) in svg.lower(), name
 

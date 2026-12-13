@@ -12,7 +12,6 @@ import re
 import threading
 from types import MappingProxyType
 from typing import Any, NamedTuple, cast, override
-lazy import base64
 lazy import codecs
 lazy import importlib.util
 lazy import math
@@ -22,7 +21,7 @@ lazy import unicodedata
 lazy from collections.abc import Callable, Iterable, Mapping, Sequence
 lazy from heapq import nlargest, nsmallest
 lazy from html import escape as _html_escape
-lazy from urllib.parse import ParseResult, parse_qs, urlparse
+lazy from urllib.parse import ParseResult, parse_qs, quote, urlparse
 
 from bottle import HTTPResponse, SimpleTemplate
 lazy from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, Function
@@ -339,8 +338,16 @@ TRANSPARENT_GIF = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAA
 
 
 def _svg_uri(svg: str) -> str:
-    """Inline an SVG document as a base64 data URI."""
-    return "data:image/svg+xml;base64," + base64.b64encode(svg.encode("utf-8")).decode("utf-8")
+    """Inline an SVG document as a percent-encoded data URI.
+
+    Percent-encoded, not base64: these short, flat SVGs are full of ASCII
+    tag/attribute text that brotli/zstd already compress well, and base64
+    inflates that text by a third before the compressor ever sees it.
+    Measured on a synthetic Potato page: -114 B brotli / -74 B gzip per
+    render (51 repeated URIs). The hand-written MARK/R_LOGO constants stay
+    base64, pinned by tests that decode them.
+    """
+    return "data:image/svg+xml," + quote(svg, safe="")
 
 
 def _dot_uri(fill_hex: str) -> str:
@@ -572,7 +579,7 @@ def _section_heading(title: str) -> str:
     return (
         f'<table role="presentation" border="0" cellpadding="0" cellspacing="4"><tr>'
         f'<td valign="middle"><img src="{MARK_ON_DARK_SVG}"'
-        f' width="20" height="20" border="0" alt=""></td>'
+        f' width="20" height="20" border="0" alt="" decoding="async"></td>'
         f'<td valign="middle">'
         f'<h2><font size="3">{_esc(title)}</font></h2>'
         f"</td></tr></table><br>"
@@ -1360,7 +1367,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
     <td valign="middle">
       <table role="presentation" id="logo" border="0" cellpadding="0" cellspacing="0">
         <tr>
-          <td><img src="{{MARK_ON_DARK_SVG}}" width="24" height="24" border="0" alt=""></td>
+          <td><img src="{{MARK_ON_DARK_SVG}}" width="24" height="24" border="0" alt="" decoding="async"></td>
           <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="/"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>&nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>
           % if grid_nav_url:
             &nbsp;<a href="{{grid_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Grid]</font></a>
@@ -1376,7 +1383,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
         <!-- The <a> wraps the whole pill table, not just the label.  Wrapping
              only the text made the clickable area the ~20px glyph while the
              32px pill around it looked like the button and did nothing. -->
-          <a href="{{s_url}}" {{!s_acc}}{{!(' aria-current="page"' if s_active else '')}}><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td><img src="{{ACTIVE_L if s_active else INACTIVE_L}}" width="16" height="32" border="0" alt=""></td><td background="{{ACTIVE_MID if s_active else INACTIVE_MID}}" height="32" nowrap dir="auto"><font face="{{MONO_FONT}}" size="3" color="{{TEXT_COLOR if s_active else MUTED_COLOR}}">{{!'<b>' if s_active else ''}}{{s_name}}{{!'</b>' if s_active else ''}}</font></td><td><img src="{{ACTIVE_R if s_active else INACTIVE_R}}" width="16" height="32" border="0" alt=""></td></tr></table></a>
+          <a href="{{s_url}}" {{!s_acc}}{{!(' aria-current="page"' if s_active else '')}}><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td><img src="{{ACTIVE_L if s_active else INACTIVE_L}}" width="16" height="32" border="0" alt="" decoding="async"></td><td background="{{ACTIVE_MID if s_active else INACTIVE_MID}}" height="32" nowrap dir="auto"><font face="{{MONO_FONT}}" size="3" color="{{TEXT_COLOR if s_active else MUTED_COLOR}}">{{!'<b>' if s_active else ''}}{{s_name}}{{!'</b>' if s_active else ''}}</font></td><td><img src="{{ACTIVE_R if s_active else INACTIVE_R}}" width="16" height="32" border="0" alt="" decoding="async"></td></tr></table></a>
         </td>
       % end
       </tr></table>
@@ -1394,7 +1401,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
                them on the image clipped mid-word on narrow screens, because
                the text width is fixed while the image shrinks. -->
           <table role="presentation" id="progress-bar" width="100%" border="0" cellpadding="0" cellspacing="1"><tr>
-            <td align="center" height="14"><img src="{{progress_bar_png}}" width="100%" height="14" border="0" alt="" aria-hidden="true"><span role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{progress['coverage_pct_1dp']}}" aria-valuetext="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes, {{progress['matched_fn']}}/{{progress['total_fn']}} functions matched"></span></td>
+            <td align="center" height="14"><img src="{{progress_bar_png}}" width="100%" height="14" border="0" alt="" aria-hidden="true" decoding="async"><span role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{progress['coverage_pct_1dp']}}" aria-valuetext="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes, {{progress['matched_fn']}}/{{progress['total_fn']}} functions matched"></span></td>
           </tr><tr>
             <td align="center"><font face="{{MONO_FONT}}" size="2" color="{{TEXT_COLOR}}"><b>{{"{:,}".format(progress['sec_size'])}}</b> B &middot; <b>{{progress['matched_fn']}}/{{progress['total_fn']}}</b> functions matched &middot; <b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b> covered</font></td>
           </tr></table>
@@ -1463,7 +1470,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
               <!-- Anchor wraps the whole pill: see the section-tab note above.
                    These are the worst case: a single-letter label gave E/R/N/S/P
                    a 10px-wide hit target inside a 32px-wide pill. -->
-              <a href="{{fb_href}}" title="{{fb_title}}" {{!fb_acc}} aria-label="{{fb_title}}, {{'on' if fb_active else 'off'}}"{{!(' aria-current="true"' if fb_active else '')}}><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td><img src="{{ACTIVE_L if fb_active else INACTIVE_L}}" width="16" height="32" border="0" alt=""></td><td background="{{ACTIVE_MID if fb_active else INACTIVE_MID}}" height="32" nowrap><font face="{{MONO_FONT}}" size="3" color="{{fb_color}}">{{!'<b>' if fb_active else ''}}{{fb_label}}{{!'</b>' if fb_active else ''}}</font></td><td><img src="{{ACTIVE_R if fb_active else INACTIVE_R}}" width="16" height="32" border="0" alt=""></td></tr></table></a>
+              <a href="{{fb_href}}" title="{{fb_title}}" {{!fb_acc}} aria-label="{{fb_title}}, {{'on' if fb_active else 'off'}}"{{!(' aria-current="true"' if fb_active else '')}}><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td><img src="{{ACTIVE_L if fb_active else INACTIVE_L}}" width="16" height="32" border="0" alt="" decoding="async"></td><td background="{{ACTIVE_MID if fb_active else INACTIVE_MID}}" height="32" nowrap><font face="{{MONO_FONT}}" size="3" color="{{fb_color}}">{{!'<b>' if fb_active else ''}}{{fb_label}}{{!'</b>' if fb_active else ''}}</font></td><td><img src="{{ACTIVE_R if fb_active else INACTIVE_R}}" width="16" height="32" border="0" alt="" decoding="async"></td></tr></table></a>
               </td>
             % end
           </tr></table>
@@ -1512,7 +1519,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
           % for leg_row in LEGEND_ROWS:
             <tr>
             % for leg_dot, leg_label, leg_font in leg_row:
-              <td valign="middle"><img src="{{leg_dot}}" width="12" height="12" border="0" alt=""></td><td valign="middle" nowrap><font face="{{leg_font}}" size="2" color="{{MUTED_COLOR}}">{{leg_label}}&nbsp;&nbsp;</font></td>
+              <td valign="middle"><img src="{{leg_dot}}" width="12" height="12" border="0" alt="" decoding="async"></td><td valign="middle" nowrap><font face="{{leg_font}}" size="2" color="{{MUTED_COLOR}}">{{leg_label}}&nbsp;&nbsp;</font></td>
             % end
             </tr>
           % end
