@@ -1638,6 +1638,12 @@ class TestReproducibleBuild:
         "UV_PYTHON",
         "UV_NO_SYNC",
         "VIRTUAL_ENV",
+        "UV_INDEX",
+        "UV_DEFAULT_INDEX",
+        "UV_INDEX_URL",
+        "UV_EXTRA_INDEX_URL",
+        "UV_FIND_LINKS",
+        "UV_NO_INDEX",
         "UV_PROJECT_ENVIRONMENT",
         "UV_ENV_FILE",
         "UV_NO_ENV_FILE",
@@ -1659,6 +1665,33 @@ class TestReproducibleBuild:
         "UV_CONSTRAINT",
         "UV_OVERRIDE",
         "UV_HERMETIC_ENV_EXCLUDES",
+        "UV_KEYRING_PROVIDER",
+        "UV_NO_SOURCES",
+        "UV_NO_SOURCES_PACKAGE",
+        "UV_NO_BUILD_ISOLATION",
+        "UV_NO_BUILD_ISOLATION_PACKAGE",
+        "UV_NO_BUILD",
+        "UV_NO_BUILD_PACKAGE",
+        "UV_NO_BINARY",
+        "UV_NO_BINARY_PACKAGE",
+        "UV_MALWARE_CHECK",
+        "UV_SYSTEM_CERTS",
+        "UV_EXCLUDE_NEWER",
+        "UV_EXCLUDE_NEWER_PACKAGE",
+        "UV_FORK_STRATEGY",
+        "UV_LINK_MODE",
+        "UV_COMPILE_BYTECODE",
+        "UV_NO_EDITABLE",
+        "UV_NO_EDITABLE_PACKAGE",
+        "UV_NO_INSTALL_PROJECT",
+        "UV_NO_INSTALL_WORKSPACE",
+        "UV_NO_INSTALL_LOCAL",
+        "UV_NO_INSTALL_PACKAGE",
+        "UV_NO_PROGRESS",
+        "UV_WORKING_DIR",
+        "UV_PROJECT",
+        "UV_NO_CONFIG",
+        "UV_CACHE_DIR",
     )
 
     def test_every_uv_invocation_blanks_the_ambient_environment(self) -> None:
@@ -1790,9 +1823,27 @@ class TestReproducibleBuild:
             for ln in bunfig.splitlines()
             if ln.strip() and not ln.lstrip().startswith("#")
         ]
-        assert bun_settings == ["[install]", 'registry = "https://registry.npmjs.org/"'], (
-            f"bunfig.toml carries {bun_settings!r}; only the default registry may be restated "
-            "beside bun.lock, so a home bunfig cannot redirect installs"
+        assert bun_settings == [
+            "[install]",
+            'registry = "https://registry.npmjs.org/"',
+            "ignore-scripts = true",
+        ], (
+            f"bunfig.toml carries {bun_settings!r}; only the default registry and "
+            "ignore-scripts may be restated beside bun.lock, so a home bunfig cannot "
+            "redirect installs or re-enable postinstall scripts"
+        )
+        # The script half of the same pin: package.json must not opt back
+        # in. `ignore-scripts = true` above keeps a bare `bun install`
+        # from running lifecycle scripts; a `trustedDependencies` list or
+        # a `postinstall` script would re-enable them for named packages.
+        # (Locked packages carrying install scripts are refused in
+        # tests/test_supply_chain.py::TestNpmLockfile.)
+        manifest = json.loads((_ROOT / "package.json").read_text(encoding="utf-8"))
+        assert not manifest.get("trustedDependencies"), (
+            "package.json trusts lifecycle scripts; bun would run them on install"
+        )
+        assert not manifest.get("scripts", {}).get("postinstall"), (
+            "package.json declares a postinstall script; installs must not execute it"
         )
         # No per-target flag: `bun install --config` is unusable on the
         # pinned bun (the value is read as a package spec), so the pin is
@@ -1839,6 +1890,17 @@ class TestReproducibleBuild:
                 "VIRTUAL_ENV": "/ambient/venv",
                 "UV_PROJECT_ENVIRONMENT": "/ambient/env",
                 "UV_ENV_FILE": "/ambient/envfile",
+                "UV_INDEX_URL": "https://evil.example.invalid/simple",
+                "UV_DEFAULT_INDEX": "https://evil.example.invalid/simple",
+                "UV_INDEX": "https://evil.example.invalid/simple",
+                "UV_EXTRA_INDEX_URL": "https://evil.example.invalid/simple",
+                "UV_FIND_LINKS": "/ambient/find-links",
+                "UV_NO_INDEX": "1",
+                "UV_NO_BINARY": "1",
+                "UV_NO_BUILD": "1",
+                "UV_NO_SOURCES": "1",
+                "UV_MALWARE_CHECK": "ignore",
+                "UV_SYSTEM_CERTS": "1",
             }
         )
         assert clean, "the build dry run spells no uv line; this check would pass vacuously"

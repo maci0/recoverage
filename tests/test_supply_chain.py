@@ -5747,14 +5747,25 @@ class TestUvSyncRetries:
             check=True,
         ).stdout.splitlines()
         hermetic = (
-            "env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV "
-            "-u UV_PROJECT_ENVIRONMENT -u UV_ENV_FILE -u UV_NO_ENV_FILE "
-            "-u UV_FROZEN -u UV_LOCKED -u UV_NO_CACHE -u UV_OFFLINE "
-            "-u UV_ISOLATED -u UV_NO_PROJECT -u UV_MANAGED_PYTHON "
-            "-u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS "
+            "env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV -u UV_INDEX "
+            "-u UV_DEFAULT_INDEX -u UV_INDEX_URL -u UV_EXTRA_INDEX_URL "
+            "-u UV_FIND_LINKS -u UV_NO_INDEX -u UV_PROJECT_ENVIRONMENT "
+            "-u UV_ENV_FILE -u UV_NO_ENV_FILE -u UV_FROZEN -u UV_LOCKED "
+            "-u UV_NO_CACHE -u UV_OFFLINE -u UV_ISOLATED -u UV_NO_PROJECT "
+            "-u UV_MANAGED_PYTHON -u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS "
             "-u UV_NO_DEFAULT_GROUPS -u UV_NO_DEV -u UV_INDEX_STRATEGY "
             "-u UV_INSECURE_HOST -u UV_PRERELEASE -u UV_RESOLUTION "
-            "-u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES"
+            "-u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES "
+            "-u UV_KEYRING_PROVIDER -u UV_NO_SOURCES -u UV_NO_SOURCES_PACKAGE "
+            "-u UV_NO_BUILD_ISOLATION -u UV_NO_BUILD_ISOLATION_PACKAGE "
+            "-u UV_NO_BUILD -u UV_NO_BUILD_PACKAGE -u UV_NO_BINARY "
+            "-u UV_NO_BINARY_PACKAGE -u UV_MALWARE_CHECK -u UV_SYSTEM_CERTS "
+            "-u UV_EXCLUDE_NEWER -u UV_EXCLUDE_NEWER_PACKAGE -u UV_FORK_STRATEGY "
+            "-u UV_LINK_MODE -u UV_COMPILE_BYTECODE -u UV_NO_EDITABLE "
+            "-u UV_NO_EDITABLE_PACKAGE -u UV_NO_INSTALL_PROJECT "
+            "-u UV_NO_INSTALL_WORKSPACE -u UV_NO_INSTALL_LOCAL "
+            "-u UV_NO_INSTALL_PACKAGE -u UV_NO_PROGRESS -u UV_WORKING_DIR "
+            "-u UV_PROJECT -u UV_NO_CONFIG -u UV_CACHE_DIR"
         )
         assert f"{hermetic} bash .github/actions/uv-sync/uv_sync.sh {sync}" in commands
         assert not [line for line in commands if line.startswith("uv sync")], commands

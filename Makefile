@@ -73,13 +73,21 @@ UV_SYNC_FLAGS ?= --locked --extra dev
 # `uv export`, which spell `--python` and `--no-env-file` out in their recipes,
 # carry the prefix inline beside the recipe's own pins. `uv_sync.sh` unsets
 # the same set for the CI action, which reaches `uv sync` without the Makefile.
+# The set covers every resolver-affecting UV_* spelling `uv <cmd> --help`
+# names (index selection UV_INDEX/UV_DEFAULT_INDEX/UV_INDEX_URL/
+# UV_EXTRA_INDEX_URL/UV_FIND_LINKS/UV_NO_INDEX, sources, build isolation,
+# binary/build toggles, malware check, certs, exclude-newer, fork/link
+# strategy, install toggles, working-dir/project/config/cache redirects):
+# an ambient index URL is a dependency-confusion redirect (a lock-time
+# resolution against an attacker index), and ambient no-build/no-binary
+# toggles silently change what a sync installs.
 # UV_CONFIG_FILE is deliberately not unset: every uv invocation spells
 # `--config-file uv.toml` (the checked-in empty config), which outranks
 # the variable and also stops uv discovering `~/.config/uv/uv.toml`,
 # whose index-url redirected the PEP 517 backend fetch under `uv build`
 # (measured). `[tool.uv]` resolution is unaffected: `--config-file`
 # replaces uv.toml discovery, not the project manifest.
-UV_HERMETIC_ENV = env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV -u UV_PROJECT_ENVIRONMENT -u UV_ENV_FILE -u UV_NO_ENV_FILE -u UV_FROZEN -u UV_LOCKED -u UV_NO_CACHE -u UV_OFFLINE -u UV_ISOLATED -u UV_NO_PROJECT -u UV_MANAGED_PYTHON -u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS -u UV_NO_DEFAULT_GROUPS -u UV_NO_DEV -u UV_INDEX_STRATEGY -u UV_INSECURE_HOST -u UV_PRERELEASE -u UV_RESOLUTION -u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES
+UV_HERMETIC_ENV = env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV -u UV_INDEX -u UV_DEFAULT_INDEX -u UV_INDEX_URL -u UV_EXTRA_INDEX_URL -u UV_FIND_LINKS -u UV_NO_INDEX -u UV_PROJECT_ENVIRONMENT -u UV_ENV_FILE -u UV_NO_ENV_FILE -u UV_FROZEN -u UV_LOCKED -u UV_NO_CACHE -u UV_OFFLINE -u UV_ISOLATED -u UV_NO_PROJECT -u UV_MANAGED_PYTHON -u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS -u UV_NO_DEFAULT_GROUPS -u UV_NO_DEV -u UV_INDEX_STRATEGY -u UV_INSECURE_HOST -u UV_PRERELEASE -u UV_RESOLUTION -u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES -u UV_KEYRING_PROVIDER -u UV_NO_SOURCES -u UV_NO_SOURCES_PACKAGE -u UV_NO_BUILD_ISOLATION -u UV_NO_BUILD_ISOLATION_PACKAGE -u UV_NO_BUILD -u UV_NO_BUILD_PACKAGE -u UV_NO_BINARY -u UV_NO_BINARY_PACKAGE -u UV_MALWARE_CHECK -u UV_SYSTEM_CERTS -u UV_EXCLUDE_NEWER -u UV_EXCLUDE_NEWER_PACKAGE -u UV_FORK_STRATEGY -u UV_LINK_MODE -u UV_COMPILE_BYTECODE -u UV_NO_EDITABLE -u UV_NO_EDITABLE_PACKAGE -u UV_NO_INSTALL_PROJECT -u UV_NO_INSTALL_WORKSPACE -u UV_NO_INSTALL_LOCAL -u UV_NO_INSTALL_PACKAGE -u UV_NO_PROGRESS -u UV_WORKING_DIR -u UV_PROJECT -u UV_NO_CONFIG -u UV_CACHE_DIR
 UV_RUN = $(UV_HERMETIC_ENV) uv run --frozen --extra dev --no-env-file --config-file uv.toml
 UV_SYNC = $(UV_HERMETIC_ENV) bash .github/actions/uv-sync/uv_sync.sh
 
