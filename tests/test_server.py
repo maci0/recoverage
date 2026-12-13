@@ -9742,6 +9742,85 @@ for (const enabled of [false, true]) {
         ] * 2
 
 
+class TestSpaRangedBytesSlice:
+    """The bytes pane's window is fetched by range, never by whole PE.
+
+    `fetchBytesSlice` runs the shipped `api.ts` under bun against a
+    stubbed `fetch`: only an exact `206` is accepted, so a Range-blind
+    stack (a `200` whole file) can never be sliced at its head and
+    labelled with a selection's address, and `useSelection`'s
+    undocumented arm must route through it with no buffer held.
+    """
+
+    def test_only_an_exact_206_window_is_accepted(self, tmp_path: Path) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        api = _web("api.ts")
+        body = api.split("export async function fetchBytesSlice(", 1)[1].split(
+            "\nexport async function fetchArrayBufferSafe(", 1
+        )[0]
+        driver = (
+            """
+const seen = [];
+let answer;
+globalThis.fetch = async (url, opts) => {
+  seen.push(opts.headers.Range);
+  return answer;
+};
+const reply = (status, range, bytes) => ({
+  status,
+  headers: { get: name => (name === "Content-Range" ? range : null) },
+  arrayBuffer: async () => bytes,
+});
+const slice = (start, size) => fetchBytesSlice("/files/T/binary", start, size);
+const out = [];
+answer = reply(206, "bytes 4096-4111/1048576", new Uint8Array(16).buffer);
+out.push(["exact", (await slice(4096, 16))?.byteLength ?? null]);
+answer = reply(200, null, new Uint8Array(1048576).buffer);
+out.push(["whole-file-200", (await slice(4096, 16))?.byteLength ?? null]);
+answer = reply(206, "bytes 0-15/1048576", new Uint8Array(16).buffer);
+out.push(["wrong-window", (await slice(4096, 16))?.byteLength ?? null]);
+answer = reply(206, "bytes 4096-4100/1048576", new Uint8Array(5).buffer);
+out.push(["clipped", (await slice(4096, 16))?.byteLength ?? null]);
+answer = reply(206, "bytes 4096-4111/1048576", new Uint8Array(16).buffer);
+out.push(["negative", (await slice(-1, 16))?.byteLength ?? null]);
+out.push(["zero-size", (await slice(0, 0))?.byteLength ?? null]);
+console.log(JSON.stringify({ out, seen }));
+"""
+            "async function fetchBytesSlice("
+            + body
+            + """
+void init;
+"""
+        )
+        # `init` (the abort-signal/timeout wrapper fetchBytesSlice spreads)
+        # is module-private in api.ts; the driver supplies the same shape.
+        script = tmp_path / "bytes-slice.ts"
+        script.write_text("const init = signal => ({ signal });\n" + driver, encoding="utf-8")
+        proc = subprocess.run(
+            ["bun", "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, proc.stderr
+        [row] = [json.loads(line) for line in proc.stdout.splitlines()]
+        assert row["out"] == [
+            ["exact", 16],
+            ["whole-file-200", None],
+            ["wrong-window", None],
+            ["clipped", None],
+            ["negative", None],
+            ["zero-size", None],
+        ]
+        assert row["seen"][0] == "bytes=4096-4111"
+        assert len(row["seen"]) == 4
+
+    def test_the_undocumented_arm_fetches_by_range_before_the_whole_pe(self) -> None:
+        hook = _web("hooks/useSelection.ts")
+        assert "fetchBytesSlice(dll.path, start, size, signal)" in hook
+        assert "await rangedBytesPane(" in hook
+        assert "dll.buffer === null" in hook
+
+
 class TestSpaTargetFileUrlsArePercentEncoded:
     """Target and source names reach same-origin routes as encoded components."""
 

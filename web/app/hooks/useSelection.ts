@@ -4,7 +4,7 @@
 
 import { useEffect, useRef, useState } from "preact/compat";
 
-import { fetchAsm, fetchFunction, fetchTextSafe, type FunctionDetail, type Section } from "@/api";
+import { fetchAsm, fetchBytesSlice, fetchFunction, fetchTextSafe, type FunctionDetail, type Section } from "@/api";
 import type { OriginalBinary } from "@/hooks/useOriginalBinary";
 import { formatBytes, inspectBytes, type InspectorItem } from "@/lib/bytes";
 import { MSG, errorMessage, extractDocs, hex, sourceFileUrl, toVa, trimSearch } from "@/lib/format";
@@ -330,6 +330,42 @@ export function useSelection({
       return { bytes: formatBytes(sliced, base), inspector: inspectBytes(sliced) };
     };
 
+    // The undocumented arm's bytes, fetched by range when no buffer is
+    // held yet: the pane needs one window (`size`, or 16 outside `.text`),
+    // and the whole-PE download it waited on moves megabytes for it
+    // (measured: a 1 MiB binary answered a 16-byte pane). `fetchBytesSlice`
+    // accepts only an exact `206`, so a Range-blind stack resolves to
+    // `null` here and the arm below stands exactly as before. A held
+    // buffer (a later selection, once the effect following the download
+    // has run) skips the fetch: slicing it moves no bytes at all. The
+    // window handed over is the one `sliceAt` would return clipped to
+    // the file — an exact range at the tail is refused by the fetcher
+    // only when the server clips, and the whole-buffer arm then spells
+    // the same short slice, so no byte is labelled with a wrong range.
+    const rangedBytesPane = async (
+      start: number | null,
+      size: number | null,
+      base: number,
+    ): Promise<Pick<Panes, "bytes" | "inspector">> => {
+      if (dll.buffer === null && dll.path !== "" && start !== null && size !== null && size > 0 && Number.isSafeInteger(start) && start >= 0) {
+        try {
+          const window = await fetchBytesSlice(dll.path, start, size, signal);
+          if (!isCurrentSelection()) {
+            return { bytes: MSG.LOADING, inspector: null };
+          }
+          if (window !== null) {
+            return bytesPane(window, 0, size, base);
+          }
+          // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- an aborted read is superseded work the epoch guard declines; any other failure falls through to the whole-buffer arm, which spells the pane's own state
+        } catch {
+          if (!isCurrentSelection()) {
+            return { bytes: MSG.LOADING, inspector: null };
+          }
+        }
+      }
+      return bytesPane(dll.buffer, start, size, base);
+    };
+
     void (async () => {
       if (firstFn === null) {
         // An undocumented block: nothing to fetch, but its bytes and, in .text,
@@ -349,12 +385,14 @@ export function useSelection({
                 }
                 return { bytes: MSG.BYTES_BSS, inspector: null };
               })()
-            : bytesPane(
-                dll.buffer,
+            : await rangedBytesPane(
                 sectionOffset === null ? null : sectionOffset + cell.start,
                 section === ".text" ? size : 16,
                 base,
               );
+        if (!isCurrentSelection()) {
+          return;
+        }
         setPanes({
           fn: null,
           fnKey: null,

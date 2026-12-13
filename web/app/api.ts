@@ -528,6 +528,53 @@ export async function fetchArrayBufferSafe(
   }
 }
 
+/** One window of the original binary, by file offset, over `Range`.
+
+ * The bytes pane renders at most one selection's slice, so asking for it
+ * by range moves that window instead of the whole PE (several megabytes)
+ * on every first selection. Only a `206` whose `Content-Range` spells
+ * exactly the window asked for is accepted: a `200` is the whole file
+ * under a Range-blind proxy or stack, and slicing its head would label
+ * the binary's first bytes with this selection's address. Anything else
+ * resolves to `null` and the caller falls back to slicing the
+ * whole-buffer download (`useOriginalBinary`), so a stack that cannot
+ * range loses nothing but the saving. A clipped tail likewise resolves
+ * to `null`: the caller's whole-buffer arm clips to the file it holds
+ * and spells the same short slice, so nothing is lost here. */
+export async function fetchBytesSlice(
+  url: string,
+  start: number,
+  size: number,
+  signal?: AbortSignal,
+): Promise<ArrayBuffer | null> {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(size) || start < 0 || size <= 0) {
+    return null;
+  }
+  try {
+    const res = await fetch(url, {
+      ...init(signal),
+      priority: "high",
+      headers: { Range: `bytes=${start}-${start + size - 1}` },
+    });
+    if (res.status !== 206) {
+      return null;
+    }
+    const range = res.headers.get("Content-Range") ?? "";
+    const match = /^bytes (?<from>\d+)-(?<to>\d+)\/\d+$/u.exec(range.trim());
+    if (match === null || Number(match.groups?.["from"]) !== start || Number(match.groups?.["to"]) !== start + size - 1) {
+      return null;
+    }
+    const buf = await res.arrayBuffer();
+    return buf.byteLength === size ? buf : null;
+    // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- a range the stack cannot serve falls back to the whole-buffer download in useSelection; an abort is re-thrown so a superseded read cannot settle as that fallback
+  } catch (error: unknown) {
+    if (signal?.aborted === true) {
+      throw error;
+    }
+    return null;
+  }
+}
+
 /** The outcome of one regenerate action.
  *
  * `reason` is set only when the server refused the POST: it carries the
