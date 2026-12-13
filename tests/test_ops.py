@@ -428,6 +428,12 @@ class TestTargetResolution:
         from recoverage import ops
 
         assert ops._op_duration_ms(float("nan")) is None
+        # The subtraction itself refuses an oversize int beside a float start
+        # instead of raising OverflowError before finite_duration can see it.
+        from recoverage import clock as _clock_mod
+
+        monkeypatch.setattr(_clock_mod, "monotonic", lambda: 10**400)
+        assert ops._op_duration_ms(0.0) is None
         # Integration arm, driven clock: started reads 0.0, duration reads NaN.
         from recoverage import clock
 
@@ -445,6 +451,35 @@ class TestTargetResolution:
         assert body["status"] == 500
         assert fields["status"] == 500
         assert fields["duration_ms"] is None
+
+    def test_a_broken_clock_on_the_success_arm_omits_duration(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The ``ops_ok`` arm reads duration through the same refusal.
+
+        A NaN/inf/negative read, or an int past float range beside the
+        float start, used to render ``nanms`` and file a NaN structured
+        field on success while every refusal omitted it -- and the
+        oversize read raised ``OverflowError`` out of ``dispatch``
+        after the reply was built.  Success now omits ``duration_ms``
+        and renders ``?ms``, exactly as a refusal does.
+        """
+        from recoverage import clock, ops
+
+        monkeypatch.setattr(ops, "_answer", lambda *_args: {"ok": True})
+        for broken in (float("nan"), float("inf"), 10**400):
+            caplog.clear()
+            reads = iter([0.0, broken])
+            monkeypatch.setattr(clock, "monotonic", lambda reads=reads: next(reads, 0.0))
+            with caplog.at_level("INFO", logger="recoverage"):
+                status, _body = ops.dispatch(ops.WorkerConfig(), "recoverage.coverage_gate", b"{}")
+            assert status == 200
+            (record,) = [r for r in caplog.records if r.name == "recoverage"]
+            fields = record.__dict__["log_fields"]
+            assert fields["event"] == "ops_ok"
+            assert fields["duration_ms"] is None
+            assert "nan" not in record.getMessage()
+            assert "inf" not in record.getMessage().replace("information", "")
 
     def test_an_engine_failure_is_logged_once_beside_a_polling_watcher(
         self, project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

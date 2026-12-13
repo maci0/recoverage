@@ -1713,11 +1713,11 @@ def _detach_ops_log_handler(log: logging.Logger, handler: logging.Handler) -> No
 
 
 def _op_duration_ms(started: float) -> float | None:
-    """Elapsed ms for a refusal line's fields, or None on a broken clock.
+    """Elapsed ms for a log line's fields, or None on a broken clock.
 
-    The success line rounds raw ``monotonic()`` arithmetic; a refusal
-    must not: a NaN/inf/negative read would put a non-JSON token in the
-    structured fields (``server.request_log_fields`` / ``regen_log_fields``
+    Every arm of ``dispatch`` reads its duration here; a NaN/inf/negative
+    read would put a non-JSON token in the structured fields
+    (``server.request_log_fields`` / ``regen_log_fields``
     both omit it via ``finite_duration``). Filtering here keeps the
     refusal pivotable by duration exactly like ``ops_ok`` without
     filing a broken read as a measured time.
@@ -1725,7 +1725,16 @@ def _op_duration_ms(started: float) -> float | None:
     from recoverage import clock as _clock
     from recoverage.metrics import finite_duration
 
-    elapsed_ms = finite_duration((_clock.monotonic() - started) * 1000.0)
+    # ``monotonic() - started`` itself overflows when a patched clock
+    # hands back an int past float range beside a float start
+    # (``10**400 - 0.0`` raises before ``finite_duration`` can refuse
+    # it) -- the success arm below reads through this helper, so the
+    # subtraction is guarded here, once, like ``api._clock_span``.
+    try:
+        span_s = _clock.monotonic() - started
+    except OverflowError, TypeError, ValueError:
+        return None
+    elapsed_ms = finite_duration(span_s * 1000.0)
     return round(elapsed_ms, 1) if elapsed_ms is not None else None
 
 

@@ -4266,7 +4266,10 @@ class TestServeRegenIsCounted:
 
         def broken_clock() -> object:
             reads["n"] += 1
-            return 0 if reads["n"] == 1 else broken
+            # A float start beside an oversize int second read overflows the
+            # subtraction itself (``10**400 - 0.0``), before any elapsed guard
+            # can refuse it; an int start would subtract exactly to an int.
+            return 0.0 if reads["n"] == 1 else broken
 
         for run, expected_exc, expected_ok in (
             (lambda root: None, None, True),
