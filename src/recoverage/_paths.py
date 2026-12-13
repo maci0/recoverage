@@ -91,9 +91,9 @@ def project_dir() -> Path:
     except WorkspaceNotFound:
         return Path.cwd().resolve()
     if str(root) == cwd:
-        joined = os.path.join(str(root), CONFIG_NAME)  # noqa: PTH118
+        joined = os.path.join(str(root), CONFIG_NAME)  # noqa: PTH118  # hot-path spelling, see coverage_source
         try:
-            root_stamp = os.stat(joined)  # noqa: PTH116
+            root_stamp = os.stat(joined)  # noqa: PTH116  # hot-path spelling, see config_fingerprint
         except OSError:
             return root
         with _CACHED_LOCK:

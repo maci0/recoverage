@@ -4036,7 +4036,7 @@ def _ops_logging(ctx: typer.Context) -> None:
 # mount: ``ops`` no longer imports this module (it renders through
 # ``recoverage.logging_setup``), so the mount is the one edge left, and it runs after
 # every name here is bound.
-from recoverage.ops import app as _ops_app  # noqa: E402
+from recoverage.ops import app as _ops_app  # noqa: E402  # the lazy mount above
 
 app.add_typer(_ops_app, name="ops", callback=_ops_logging)
 

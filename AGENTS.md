@@ -735,11 +735,11 @@ explicit upstream development only; it is never the default package source.
 - Python 3.15+, ruff for linting, ty for types, 100-char line length.
   The type gate is `[tool.ty.rules]` in `pyproject.toml` over
   `src/recoverage`, `tools/` and the test modules in `[tool.ty.src] include`:
-  every stable rule ty ships is at `error` except the six that judge
+  every stable rule ty ships is at `error` except the five that judge
   `Any`/`Unknown` values untyped boundaries hand back
   (`unsound-assignment`, `unsound-return`,
   `dynamic-function-decorator-return`, `redundant-condition-strict`,
-  `truthiness-test-of-none-union`, `disjoint-cast`),
+  `truthiness-test-of-none-union`),
   named with the reason there. `unused-ignore-comment` and
   `unused-type-ignore-comment` are `error`, which makes every
   `# ty: ignore[...]` a checked claim: one whose diagnostic is gone fails

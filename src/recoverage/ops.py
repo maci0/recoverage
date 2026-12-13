@@ -1626,9 +1626,7 @@ def _detach_ops_log_handler(log: logging.Logger, handler: logging.Handler) -> No
     than peeling the successor's state. The handler is closed after
     removal (``_StderrHandler.close`` never closes the shared stream).
     """
-    installed = next(
-        (h for h in log.handlers if h.get_name() == "recoverage-ops"), None
-    )
+    installed = next((h for h in log.handlers if h.get_name() == "recoverage-ops"), None)
     if installed is not handler:
         log.removeHandler(handler)
         return

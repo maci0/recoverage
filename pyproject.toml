@@ -504,15 +504,17 @@ missing-override-decorator = "error"
 # were grouped with the exceptions below and have since been promoted:
 # both run clean at `error` over the whole gate (a literal zero divisor
 # and an unsound yield are each a defect class nothing here does), so
-# they are errors like the rest. The rules still not in this list
-# (`disjoint-cast`, `dynamic-function-decorator-return`,
-# `redundant-condition-strict`, `truthiness-test-of-none-union`,
-# `unsound-assignment`, `unsound-return`) judge values only the
-# `Any`/`Unknown` narrowing of untyped boundaries can settle (bottle's
-# untyped decorators hand those back), so promoting them is the work of
-# narrowing those boundaries, not a config line. Error-default rules
-# (the rest ty already fails on) need no line: restating a default reads
-# as coverage where there is none to add.
+# they are errors like the rest. `disjoint-cast` joined them the same way:
+# it runs clean at `error` over the whole gate (a cast between disjoint
+# types is a defect class nothing here does). The rules still not in this
+# list (`dynamic-function-decorator-return`, `redundant-condition-strict`,
+# `truthiness-test-of-none-union`, `unsound-assignment`, `unsound-return`)
+# judge values only the `Any`/`Unknown` narrowing of untyped boundaries
+# can settle (bottle's untyped decorators hand those back), so promoting
+# them is the work of narrowing those boundaries, not a config line.
+# Error-default rules (the rest ty already fails on) need no line:
+# restating a default reads as coverage where there is none to add.
+disjoint-cast = "error"
 division-by-zero = "error"
 unsound-yield = "error"
 invalid-ignore-comment = "error"
