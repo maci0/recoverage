@@ -22,5 +22,10 @@ runs:
         UV_SYNC_ARGS: ${{ inputs.args }}
       run: |
         set -euo pipefail
-        read -r -a sync_args <<< "${UV_SYNC_ARGS}"
-        bash "${GITHUB_ACTION_PATH}/uv_sync.sh" "${sync_args[@]}"
+        # Word-split deliberately: the args are flag spellings the caller
+        # controls ("--locked --extra dev"), with no spaces or globs inside
+        # one flag, and the unquoted expansion is the portable spelling --
+        # `read -a` arrays are bash-only and fail on POSIX sh, which is the
+        # shell a Windows runner's Git Bash aliases to in some images.
+        # shellcheck disable=SC2086
+        bash "${GITHUB_ACTION_PATH}/uv_sync.sh" $UV_SYNC_ARGS

@@ -76,7 +76,8 @@ def project_dir() -> Path:
             and stamp.st_mtime_ns == cached[3]
             and stamp.st_ctime_ns == cached[4]
             and stamp.st_size == cached[5]
-            and stamp.st_ino == cached[6]
+            and _stat_identity(stamp, cached[2]) == cached[6]
+            and stamp.st_dev == cached[7]
         ):
             return cached[1]
         with _CACHED_LOCK:
@@ -88,8 +89,9 @@ def project_dir() -> Path:
     except WorkspaceNotFound:
         return Path.cwd().resolve()
     if str(root) == cwd:
+        joined = os.path.join(str(root), CONFIG_NAME)  # noqa: PTH118
         try:
-            root_stamp = os.stat(os.path.join(str(root), CONFIG_NAME))  # noqa: PTH116, PTH118
+            root_stamp = os.stat(joined)  # noqa: PTH116
         except OSError:
             return root
         with _CACHED_LOCK:
@@ -103,38 +105,60 @@ def project_dir() -> Path:
                     root_stamp.st_mtime_ns,
                     root_stamp.st_ctime_ns,
                     root_stamp.st_size,
-                    root_stamp.st_ino,
+                    _stat_identity(root_stamp, joined),
+                    root_stamp.st_dev,
                 )
                 _CACHE_GENERATION += 1
     return root
 
 
-def config_fingerprint(root: Path) -> tuple[int, int, int, int] | None:
-    """``(mtime_ns, size)`` of ``rebrew-project.toml`` under *root*, None if absent.
+def _stat_identity(st: os.stat_result, path: str) -> int:
+    """The identity field of a file stamp, portable across platforms.
+
+    ``st_ino`` is 0 on Windows (``Path.stat``/``os.stat`` never report a
+    real inode there; only ``DirEntry.inode()`` asks the filesystem, see
+    ``documents._unlink_if_unchanged``), so a stamp keyed on it collides:
+    two different files with the same size and timestamps read as one
+    unchanged file.  When no inode is reported, the path's own spelling
+    stands in -- distinct files then never collide, and an unchanged
+    file's stamp is still stable.  ``st_dev`` (carried beside this in
+    every stamp) separates mounts, whose inode numbers are only unique
+    per-device (the ``ops._stat_stamp`` rule).
+    """
+    return st.st_ino or hash(path)
+
+
+def config_fingerprint(root: Path) -> tuple[int, int, int, int, int] | None:
+    """``(mtime_ns, size, ctime_ns, dev, ino)`` of ``rebrew-project.toml``, None if absent.
 
     The one change token every config-derived memo keys on: this one, the
     parsed target config and the DLL byte cache in :mod:`recoverage.server`.
     Editing the file is a write that reaches no server code and moves no
     coverage document, so the stat is the only invalidation signal there is,
     and naming the same token in every key is what keeps those memos from
-    disagreeing about whether the config changed.
+    disagreeing about whether the config changed.  The device rides
+    beside the inode (inodes are per-device) and the inode arm falls
+    back to the path spelling where ``st_ino`` is 0 (Windows): see
+    :func:`_stat_identity`.
     """
+    # ``os.path.join`` of the root's own spelling is the path
+    # ``root / CONFIG_NAME`` names; the same joined string is the
+    # identity fallback, so no second spelling is built.
+    joined = os.path.join(str(root), CONFIG_NAME)  # noqa: PTH118  # hot-path spelling, see above
     try:
-        # ``os.stat`` on a joined string, not ``Path.stat``: the same four
-        # fields.  (A local best-of-three once put the string form ahead;
+        # ``os.stat`` on a joined string, not ``Path.stat``: the same fields.
+        # (A local best-of-three once put the string form ahead;
         # no gate holds that figure and it decides nothing here -- the
         # spelling is kept because it avoids a ``Path`` construction on
         # the request path, and correctness is pinned by the fingerprint
         # tests, not by a clock.)
-        # ``os.path.join`` of the root's own spelling is the path
-        # ``root / CONFIG_NAME`` names.
-        st = os.stat(os.path.join(str(root), CONFIG_NAME))  # noqa: PTH116, PTH118  # hot-path spelling, see above
+        st = os.stat(joined)  # noqa: PTH116  # hot-path spelling, see above
     except OSError:
         return None
-    return (st.st_mtime_ns, st.st_size, st.st_ctime_ns, st.st_ino)
+    return (st.st_mtime_ns, st.st_size, st.st_ctime_ns, st.st_dev, _stat_identity(st, joined))
 
 
-_VALIDATED: tuple[Path, int, int, int, int] | None = None
+_VALIDATED: tuple[Path, int, int, int, int, int] | None = None
 #: Guards _VALIDATED: coverage_source() runs on every request thread, so a
 #: check-then-act over the global without it validated one config once per
 #: concurrent caller.
@@ -178,7 +202,7 @@ _CACHED_LOCK = threading.Lock()
 #: appeared: a cwd below the root keeps today's per-call walk.  The stat
 #: still runs on every call, so a replaced or deleted config misses and
 #: re-walks (or raises) exactly as before.
-_CACHED_ROOT: tuple[str, Path, str, int, int, int, int] | None = None
+_CACHED_ROOT: tuple[str, Path, str, int, int, int, int, int] | None = None
 
 #: The resolved portable override for the raw value it was resolved from:
 #: ``(raw, expanded, resolved, ticket)``.  ``Path.resolve`` walks and stats every
@@ -329,7 +353,8 @@ def coverage_source() -> Path:
             and stamp.st_mtime_ns == cached[3]
             and stamp.st_ctime_ns == cached[4]
             and stamp.st_size == cached[5]
-            and stamp.st_ino == cached[6]
+            and _stat_identity(stamp, cached[2]) == cached[6]
+            and stamp.st_dev == cached[7]
         ):
             return cached[1]
         with _CACHED_LOCK:
@@ -345,7 +370,14 @@ def coverage_source() -> Path:
     # ``stamp`` None, and a different cwd never reached the check.
     if stamp is None:
         stamp = (root / CONFIG_NAME).stat()
-    key = (root, stamp.st_mtime_ns, stamp.st_ctime_ns, stamp.st_size, stamp.st_ino)
+    key = (
+        root,
+        stamp.st_mtime_ns,
+        stamp.st_ctime_ns,
+        stamp.st_size,
+        _stat_identity(stamp, str(root / CONFIG_NAME)),
+        stamp.st_dev,
+    )
     # The compare is inside the lock, not a fast-path read of ``_VALIDATED``
     # before it: CPython names are not atomic, so a thread paused between
     # the outer compare and the lock can re-enter ``read_config`` under a
@@ -386,7 +418,8 @@ def coverage_source() -> Path:
                     stamp.st_mtime_ns,
                     stamp.st_ctime_ns,
                     stamp.st_size,
-                    stamp.st_ino,
+                    _stat_identity(stamp, str(root / CONFIG_NAME)),
+                    stamp.st_dev,
                 )
                 _CACHE_GENERATION += 1
     return root

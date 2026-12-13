@@ -280,7 +280,10 @@ def _after_dist_info(path: str) -> str:
     _head, separator, tail = path.partition(".dist-info")
     if not separator:
         return path
-    return tail.lstrip("/")
+    # RECORD rows written on Windows may use a backslash separator
+    # (``...\LICENSE.TXT``) where the recorded manifest path uses ``/``;
+    # strip either so the tail compares equal on every platform.
+    return tail.lstrip("/\\")
 
 
 def _declared_license(
@@ -323,7 +326,11 @@ def _declared_license(
     # still answers through ``files``.
     record = dist.read_text("RECORD")
     if record is not None:
-        paths = (row[0] for row in csv.reader(io.StringIO(record)) if row)
+        # RECORD paths are separators the installer wrote: mostly ``/``,
+        # but a Windows install may have recorded ``\``.  Normalize both
+        # sides to ``/`` before the suffix test so the POSIX-built suffix
+        # matches a backslash-spelled row (and vice versa).
+        paths = (row[0].replace("\\", "/") for row in csv.reader(io.StringIO(record)) if row)
         if not any(path.endswith(suffix) for path in paths):
             return ""
         return license_id

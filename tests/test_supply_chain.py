@@ -4991,7 +4991,9 @@ class TestUvSyncRetries:
     def test_the_action_runs_the_script(self) -> None:
         action = (self.SCRIPT.parent / "action.yml").read_text(encoding="utf-8")
         assert "UV_SYNC_ARGS: ${{ inputs.args }}" in action
-        assert 'bash "${GITHUB_ACTION_PATH}/uv_sync.sh" "${sync_args[@]}"' in action
+        # Word-split, not an array: the portable spelling (see action.yml).
+        assert 'bash "${GITHUB_ACTION_PATH}/uv_sync.sh" $UV_SYNC_ARGS' in action
+        assert "sync_args" not in action
         script = self.SCRIPT.read_text(encoding="utf-8")
         assert "MAX_ATTEMPTS=3" in script and "RETRY_BASE_DELAY_SECONDS=5" in script
 

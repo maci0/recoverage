@@ -1939,7 +1939,7 @@ class TestDisassemblyBandsAreOneThread:
         )
         data = _pe_image(0x8664, self._CODE64)
         live = disasm.get_disassembly(
-            0x1000, len(self._CODE64), 0x200, "LITE64", resolved_pair=((0, 0, 0, 0), data)
+            0x1000, len(self._CODE64), 0x200, "LITE64", resolved_pair=((0, 0, 0, 0, 0), data)
         )
         assert live == self._TEXT64, live
 
@@ -2587,7 +2587,7 @@ class TestDisassemblyGenerationRetry:
         old = b"OLD-BINARY"
         fresh = b"FRESH-BINARY"
         newer = b"NEWER-BINARY"
-        state: dict[str, object] = {"binary": old, "stamp": (1, 1, 1, 1)}
+        state: dict[str, object] = {"binary": old, "stamp": (1, 1, 1, 1, 1)}
         monkeypatch.setattr(disasm, "load_dll", lambda target: state["binary"])
         monkeypatch.setattr(disasm, "binary_stamp", lambda target: state["stamp"])
 
@@ -2597,12 +2597,12 @@ class TestDisassemblyGenerationRetry:
             if data is old and not state.get("old_done"):
                 state["old_done"] = True
                 state["binary"] = fresh
-                state["stamp"] = (2, 2, 2, 2)
+                state["stamp"] = (2, 2, 2, 2, 2)
                 disasm.clear_disassembly_cache()
             elif data is fresh and not state.get("fresh_done"):
                 state["fresh_done"] = True
                 state["binary"] = newer
-                state["stamp"] = (3, 3, 3, 3)
+                state["stamp"] = (3, 3, 3, 3, 3)
                 disasm.clear_disassembly_cache()
             return f"text:{data!r}"
 
@@ -2610,14 +2610,14 @@ class TestDisassemblyGenerationRetry:
         try:
             disasm.clear_disassembly_cache()
             state["binary"] = old
-            state["stamp"] = (1, 1, 1, 1)
+            state["stamp"] = (1, 1, 1, 1, 1)
             result = disasm._counted_disassemble(
-                0x1000, 16, 0, "TGT", (1, 1, 1, 1), old, disasm._disassembly_generation()
+                0x1000, 16, 0, "TGT", (1, 1, 1, 1, 1), old, disasm._disassembly_generation()
             )
             assert result == f"text:{newer!r}", result
             hits_before = disasm._disassemble_loaded.cache_info().hits
             disasm._disassemble_loaded(
-                0x1000, 16, 0, "TGT", (2, 2, 2, 2), disasm._loaded_data(fresh)
+                0x1000, 16, 0, "TGT", (2, 2, 2, 2, 2), disasm._loaded_data(fresh)
             )
             assert disasm._disassemble_loaded.cache_info().hits == hits_before, (
                 "the pre-clear FRESH entry survived its clear as a memo hit"
@@ -2652,7 +2652,7 @@ class TestDisassemblyRetryHerd:
 
         old = b"OLD-BINARY!!"
         fresh = b"FRESH-BINARY!"
-        state: dict[str, object] = {"binary": old, "stamp": (1, 1, 1, 1)}
+        state: dict[str, object] = {"binary": old, "stamp": (1, 1, 1, 1, 1)}
         monkeypatch.setattr(disasm, "load_dll", lambda target: state["binary"])
         monkeypatch.setattr(disasm, "binary_stamp", lambda target: state["stamp"])
 
@@ -2694,7 +2694,7 @@ class TestDisassemblyRetryHerd:
                 8,
                 0,
                 "TGT",
-                resolved_pair=((1, 1, 1, 1), old),
+                resolved_pair=((1, 1, 1, 1, 1), old),
             )
 
         threads = [threading.Thread(target=work, args=(i,), daemon=True) for i in range(8)]
@@ -2707,7 +2707,7 @@ class TestDisassemblyRetryHerd:
             # by hoping a sleep outlasts thread startup.
             assert all_in.wait(timeout=30), "a worker never reached its decode"
             state["binary"] = fresh
-            state["stamp"] = (2, 2, 2, 2)
+            state["stamp"] = (2, 2, 2, 2, 2)
             disasm.clear_disassembly_cache()
             release.set()
             for thread in threads:
@@ -2744,7 +2744,7 @@ class TestDisassemblyRetryHerd:
         from recoverage import disasm
 
         old = b"OLD-BINARY!!"
-        state: dict[str, object] = {"binary": old, "stamp": (1, 1, 1, 1)}
+        state: dict[str, object] = {"binary": old, "stamp": (1, 1, 1, 1, 1)}
         monkeypatch.setattr(disasm, "load_dll", lambda target: state["binary"])
         monkeypatch.setattr(disasm, "binary_stamp", lambda target: state["stamp"])
 
@@ -2761,7 +2761,7 @@ class TestDisassemblyRetryHerd:
 
         def work() -> None:
             results["r"] = disasm.get_disassembly(
-                0x1000, 8, 0, "TGT", resolved_pair=((1, 1, 1, 1), old)
+                0x1000, 8, 0, "TGT", resolved_pair=((1, 1, 1, 1, 1), old)
             )
 
         thread = threading.Thread(target=work, daemon=True)
@@ -2777,7 +2777,9 @@ class TestDisassemblyRetryHerd:
             # The exhausted call retracted its last store: a direct memo
             # read on the fresh stamp is a miss, not a hit on storm bytes.
             hits_before = disasm._disassemble_loaded.cache_info().hits
-            disasm._disassemble_loaded(0x1000, 8, 0, "TGT", (1, 1, 1, 1), disasm._loaded_data(old))
+            disasm._disassemble_loaded(
+                0x1000, 8, 0, "TGT", (1, 1, 1, 1, 1), disasm._loaded_data(old)
+            )
             assert disasm._disassemble_loaded.cache_info().hits == hits_before
         finally:
             disasm.clear_disassembly_cache()

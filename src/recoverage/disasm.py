@@ -455,7 +455,7 @@ def get_disassembly(
     file_offset: int,
     target: str,
     *,
-    resolved_pair: tuple[tuple[int, int, int, int] | None, bytes] | None = None,
+    resolved_pair: tuple[tuple[int, int, int, int, int] | None, bytes] | None = None,
 ) -> str:
     """Disassemble *size* bytes of *target* at *va*, memoized per slice.
 
@@ -518,7 +518,7 @@ def _counted_disassemble(
     size: int,
     file_offset: int,
     target: str,
-    stamp: tuple[int, int, int, int] | None,
+    stamp: tuple[int, int, int, int, int] | None,
     data: bytes,
     generation: int,
 ) -> str:
@@ -860,7 +860,7 @@ def _disassemble_loaded(
     size: int,
     file_offset: int,
     target: str,
-    stamp: tuple[int, int, int, int] | None,
+    stamp: tuple[int, int, int, int, int] | None,
     target_data: _LoadedData | None = None,
 ) -> str:
     """Cached disassembly; :func:`get_disassembly` verified the DLL loads.

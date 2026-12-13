@@ -60,7 +60,7 @@ lazy from rebrew.workspace import (
 from recoverage import clock, config, metrics
 from recoverage.config import RecoError, parse_ascii_int
 from recoverage.reporting import coverage_pct, truncate_text
-lazy from recoverage._paths import config_fingerprint, coverage_source
+lazy from recoverage._paths import _stat_identity, config_fingerprint, coverage_source
 lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.documents import COVERAGE_GLOB, load_all, snapshot_set, versions
 lazy from recoverage.documents import section_key as _documents_section_key
@@ -2425,15 +2425,15 @@ DLL_DATA: dict[str, bytes | None] = {}
 DLL_LOCK = threading.Lock()
 #: Config and portable-document fingerprints for the current binary cache.
 #: Portable path edits must retire both cached bytes and cached refusals.
-_DllSourceKey = tuple[tuple[int, int, int, int] | None, tuple[int, int] | None]
+_DllSourceKey = tuple[tuple[int, int, int, int, int] | None, tuple[int, int] | None]
 _DLL_CONFIG_MTIME: _DllSourceKey | None = None
 #: ``(mtime_ns, size, ino)`` of the binary each DLL_DATA entry was read from.
 #: A target in DLL_DATA with no entry here (a test filling the memo directly,
 #: or a cached "no binary") is never invalidated by a stamp.
-_DLL_STAMPS: dict[str, tuple[int, int, int, int]] = {}
+_DLL_STAMPS: dict[str, tuple[int, int, int, int, int]] = {}
 
 
-def _stamp_current(target: str, stamp: tuple[int, int, int, int] | None) -> bool:
+def _stamp_current(target: str, stamp: tuple[int, int, int, int, int] | None) -> bool:
     """Whether DLL_DATA's entry for *target* still describes the binary at *stamp*.
 
     Only a DIFFERENT stamp invalidates.  A binary that cannot be stat'ed (a
@@ -2447,7 +2447,9 @@ def _stamp_current(target: str, stamp: tuple[int, int, int, int] | None) -> bool
 
 
 def _dll_install_wins(
-    target: str, stamp: tuple[int, int, int, int] | None, current: tuple[int, int, int, int] | None
+    target: str,
+    stamp: tuple[int, int, int, int, int] | None,
+    current: tuple[int, int, int, int, int] | None,
 ) -> bool:
     """Whether a load carrying *stamp* may replace *target*'s memo entry.
 
@@ -2473,19 +2475,22 @@ def _dll_install_wins(
     return stamp is not None and stamp == current
 
 
-def binary_stamp(target: str) -> tuple[int, int, int, int] | None:
-    """``(mtime_ns, size, ino)`` of *target*'s original binary, None without one.
+def binary_stamp(target: str) -> tuple[int, int, int, int, int] | None:
+    """``(mtime_ns, size, ino, ctime_ns, dev)`` of *target*'s binary, None without one.
 
     The binary is an input of ``/asm``, ``/bytes`` and Potato's panels that no
     coverage document carries: a data-section edit leaves every rebuilt
     document byte-identical, so the content-keyed change token never moves.
     The stat is what keys the byte memo, the disassembly memo and those
-    routes' validators on the binary itself.
+    routes' validators on the binary itself.  The device rides beside the
+    inode (per-device numbering) and the inode arm falls back to the path
+    spelling where ``st_ino`` is 0 (Windows): see
+    :func:`recoverage._paths._stat_identity`.
     """
     return _binary_stamp_at(_find_dll_path(target))
 
 
-def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int] | None:
+def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int, int] | None:
     """Stat *path* into a binary stamp, None when there is no file to stat.
 
     :func:`binary_stamp` and :func:`load_dll` both resolve the target's
@@ -2512,7 +2517,13 @@ def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int] | None:
             _log_safe(str(exc)),
         )
         return None
-    return st.st_mtime_ns, st.st_size, st.st_ino, st.st_ctime_ns
+    return (
+        st.st_mtime_ns,
+        st.st_size,
+        _stat_identity(st, str(path)),
+        st.st_ctime_ns,
+        st.st_dev,
+    )
 
 
 _MAX_DLL_SIZE = 512 * 1024 * 1024  # 512 MiB — reject unreasonably large binaries
@@ -2534,7 +2545,7 @@ _TOML_CONFIG_CACHE: dict[str, Any] | None = None
 #: coverage-document snapshot, the two inputs of the merge, so the memo
 #: self-invalidates on either.  The document half the rebuild broadcast
 #: already covered; the config half nothing did (see :func:`resolve_targets`).
-_ResolvedTargetsKey = tuple[tuple[int, int, int, int] | None, tuple[int, int] | None]
+_ResolvedTargetsKey = tuple[tuple[int, int, int, int, int] | None, tuple[int, int] | None]
 _RESOLVED_TARGETS_CACHE: tuple[_ResolvedTargetsKey, list[dict[str, str]]] | None = None
 _RESOLVED_TARGETS_CACHE_LOCK = threading.RLock()
 
@@ -2610,7 +2621,7 @@ def request_log_fields(
     return {LOG_FIELDS_ATTR: context}
 
 
-_TOML_CACHE_MTIME: tuple[int, int, int, int] | None = None
+_TOML_CACHE_MTIME: tuple[int, int, int, int, int] | None = None
 
 #: The config-read failure this process last reported, or None while the config
 #: reads.  Set on the first failure and cleared on the first success, so a
@@ -2635,7 +2646,7 @@ _config_error_seq = 0
 _config_error_next = 0
 
 
-def _config_read_ok(fingerprint: tuple[int, int, int, int] | None) -> bool:
+def _config_read_ok(fingerprint: tuple[int, int, int, int, int] | None) -> bool:
     """Whether the project config was read successfully at *fingerprint*.
 
     True exactly when :data:`_TOML_CONFIG_CACHE` holds the memoized parse for
@@ -3100,7 +3111,7 @@ def _is_known_target(target: str) -> bool:
 def _cache_dll_unavailable(
     target: str,
     config_fp: _DllSourceKey,
-    stamp: tuple[int, int, int, int] | None,
+    stamp: tuple[int, int, int, int, int] | None,
     dll_path: Path | None,
     warning: str,
     *args: object,
