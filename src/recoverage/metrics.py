@@ -790,21 +790,31 @@ REGEN = RegenStats()
 #: against the same constant the request path does rather than spelling it.
 LOG_FIELDS_ATTR: Final = "log_fields"
 
-# Control characters (C0, DEL, C1) and the two Unicode line terminators,
-# which would otherwise let a crafted URL or header forge multi-line entries
-# in the log (%0A in the path percent-decodes to a raw newline).  Each is
-# replaced by its \xNN escape so the offending request stays identifiable
-# while remaining one log line.  C1 and U+2028/U+2029 are in the table for
-# the same reason as C0: every consumer that breaks a log on \n breaks on
-# them too, and a percent-escaped %C2%85 (NEL) or %E2%80%A8 reaches
-# ``log_safe`` decoded.  Bidi controls stay out: they reorder a line rather
-# than split it, so escaping them is a log-injection question, not a
-# line-splitting one.
+# Control characters (C0, DEL, C1), the two Unicode line terminators, and
+# the invisible format/bidi controls, which would otherwise let a crafted
+# URL or header forge entries in the log (%0A in the path percent-decodes
+# to a raw newline; U+202E reorders the rendered line so a hostile value
+# reads as a different one).  Each is replaced by its \xNN escape so the
+# offending request stays identifiable while remaining one plain line.
+# C1 and U+2028/U+2029 are in the table for the same reason as C0: every
+# consumer that breaks a log on \n breaks on them too, and a
+# percent-escaped %C2%85 (NEL) or %E2%80%A8 reaches ``log_safe`` decoded.
+# The bidi/format set (U+200B..U+200F, U+202A..U+202E, U+2060..U+2064,
+# U+2066..U+206F, U+FEFF) is escaped for the same reason the threat model
+# requires for document names: an echoed ``X-Request-ID`` (see
+# ``server._new_request_id``, whose only sanitizer is this table) or a
+# logged peer/host must not be able to make the operator read a spoofed
+# value.  Ordinary non-ASCII text stays readable.
 _LOG_CONTROL_CHARS = (
     {c: f"\\x{c:02x}" for c in range(32)}
     | {127: "\\x7f"}
     | {c: f"\\x{c:02x}" for c in range(0x80, 0xA0)}
     | {0x2028: "\\x2028", 0x2029: "\\x2029"}
+    | {c: f"\\x{c:04x}" for c in range(0x200B, 0x2010)}
+    | {c: f"\\x{c:04x}" for c in range(0x202A, 0x202F)}
+    | {c: f"\\x{c:04x}" for c in range(0x2060, 0x2065)}
+    | {c: f"\\x{c:04x}" for c in range(0x2066, 0x2070)}
+    | {0xFEFF: "\\xfeff"}
 )
 
 

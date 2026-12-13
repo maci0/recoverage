@@ -354,10 +354,24 @@ def _is_rejected_header_value(value: str) -> bool:
     The one guard ``_hostname_of`` and its two sibling readers share:
     userinfo/escape characters (``@``, backslash, percent) plus whitespace
     and the C0/DEL/C1 control range, which ``urlsplit`` would otherwise
-    carry into a hostname no browser can address.
+    carry into a hostname no browser can address.  Unicode format
+    characters (category Cf: bidi overrides/isolates, zero-width and
+    joiners, BOM) and U+FFFD are rejected too: ``urlsplit`` carries them
+    into the hostname verbatim, so ``local<U+202E>host`` read as a
+    different host to a human reviewing the log or a CORS allowlist while
+    comparing unequal to the real one — a spoof/filter-bypass spelling no
+    browser emits (an IDNA host never carries a literal Cf).
     """
-    return any(ch in value for ch in ("@", "\\", "%")) or any(
-        ch.isspace() or ord(ch) < 32 or 127 <= ord(ch) <= 159 for ch in value
+    return (
+        any(ch in value for ch in ("@", "\\", "%"))
+        or "\ufffd" in value
+        or any(
+            ch.isspace()
+            or ord(ch) < 32
+            or 127 <= ord(ch) <= 159
+            or unicodedata.category(ch) == "Cf"
+            for ch in value
+        )
     )
 
 
@@ -6172,8 +6186,13 @@ def _security_headers() -> None:
         response.set_header("Strict-Transport-Security", f"max-age={HSTS_MAX_AGE_SECONDS}")
     origin = _header("Origin", "")
     cors_on, cors_origins, _, _ = _security_snapshot()
-    if cors_on and origin and _normalize_origin(origin) in cors_origins:
-        response.set_header("Access-Control-Allow-Origin", origin)
+    # Echo the NORMALIZED origin, never the raw header: a request Origin
+    # carrying a path/query/fragment or a case variant normalizes onto the
+    # allowlist entry, and reflecting it verbatim would put a value the
+    # allowlist never stored into a credentialed CORS response header.
+    normalized_origin = _normalize_origin(origin) if origin else ""
+    if cors_on and normalized_origin and normalized_origin in cors_origins:
+        response.set_header("Access-Control-Allow-Origin", normalized_origin)
         _merge_vary("Origin")
         response.set_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
         # The credential/validator/correlation headers the API itself

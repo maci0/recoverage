@@ -1672,7 +1672,13 @@ class TestOriginNormalization:
                 echoed = headers.get("Access-Control-Allow-Origin")
                 if echoed is None:
                     return
-                assert echoed == origin, f"{data!r}: echoed a different origin {echoed!r}"
+                # The header carries the NORMALIZED origin, never the raw
+                # request value: a path/query/case variant that normalizes
+                # onto the allowlist is answered with the allowlist entry
+                # itself, so nothing the caller appended reaches the header.
+                assert echoed == _normalize_origin(origin) == _ALLOWED_ORIGIN, (
+                    f"{data!r}: echoed {echoed!r}, not the allowlisted origin"
+                )
                 assert _normalize_origin(echoed) == _ALLOWED_ORIGIN, (
                     f"{data!r}: {echoed!r} is not the allowlisted origin"
                 )

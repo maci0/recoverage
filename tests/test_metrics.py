@@ -1212,6 +1212,10 @@ class TestProcessGrowthIsBounded:
         # caller. A request can name only a wire op, and the op table is the
         # enumeration that closes it.
         "recoverage.ops._REQUEST_FIELDS": ("", "imports"),
+        # The ops log-recovery latch: one fixed "recovery" key holding the
+        # pre-detach (propagate, level), set on first once-spent attach and
+        # popped on restore, so the key space is closed by the code itself.
+        "recoverage.ops._OPS_LOG_PRIOR": ("", "imports"),
         # Per-binary sha256 digests keyed on the file's stat stamp, cleared
         # whole once `_FILE_HASH_MAX` entries accumulate: the stamp is
         # re-taken on every lookup, so a dropped entry only costs a re-hash.

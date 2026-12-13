@@ -3559,6 +3559,33 @@ class TestLogInjection:
         line = "/api/targets/日本語/functions/café"
         assert _log_safe(line) == line
 
+    def test_log_safe_escapes_bidi_and_format_controls(self) -> None:
+        """Bidi/format controls reorder a rendered line without splitting it.
+
+        U+202E (RIGHT-TO-LEFT OVERRIDE) in a caller-supplied X-Request-ID
+        or a logged peer makes the operator read the exact reverse of the
+        value sent, so the echoed id and the log line must carry the
+        escape, not the raw control.  chr(), not a literal: invisible.
+        """
+        from recoverage.server import _log_safe
+
+        value = "a" + chr(0x202E) + "b" + chr(0x200B) + "c" + chr(0xFEFF) + "d"
+        assert _log_safe(value) == "a\\x202eb\\x200bc\\xfeffd"
+
+    def test_bidi_host_is_not_a_plain_authority(self) -> None:
+        """A Cf character in the hostname is no host a browser can emit.
+
+        ``urlsplit`` carries U+202E into the hostname verbatim, so without
+        the rejection ``local<U+202E>host`` normalized onto a spelling that
+        reads as a different authority to a human and compares unequal to
+        the real one -- a spoof the allowlist/Host readers must refuse.
+        """
+        from recoverage.server import _hostname_of, _normalize_origin
+
+        assert _normalize_origin("http://local" + chr(0x202E) + "host:5173") == ""
+        assert _hostname_of("http://lo" + chr(0x200B) + "calhost") == ""
+        assert _normalize_origin("http://local" + chr(0xFFFD) + "host:5173") == ""
+
     def test_request_id_cannot_carry_a_line_separator(self, monkeypatch: Any) -> None:
         """The echoed X-Request-ID is the request's identity in the log."""
         import recoverage.server as srv

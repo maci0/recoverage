@@ -4708,6 +4708,16 @@ class TestCorsOriginAllowlist:
         assert headers.get("Access-Control-Allow-Origin") == "http://localhost:5173"
         assert "Origin" in headers.get("Vary", "")
 
+    def test_variant_origin_echoes_the_allowlist_entry(self) -> None:
+        """A path/case variant normalizing onto the allowlist is answered with
+        the allowlist entry itself, never the raw request value."""
+        self._enable(["http://localhost:5173"])
+        status, headers, _ = wsgi_get(
+            "/api/health", headers={"Origin": "http://LOCALHOST:5173/evil?x=1"}
+        )
+        assert status.startswith("200")
+        assert headers.get("Access-Control-Allow-Origin") == "http://localhost:5173"
+
     def test_unknown_origin_gets_no_aca_header(self) -> None:
         self._enable(["http://localhost:5173"])
         status, headers, _ = wsgi_get("/api/health", headers={"Origin": "http://evil.example.com"})
