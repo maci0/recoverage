@@ -214,13 +214,18 @@ def _argv_requests_json() -> bool:
         elif tok.startswith("--output="):
             choice = tok.split("=", 1)[1]
         elif tok.startswith("-o") and len(tok) > 2 and not tok.startswith("--"):
-            choice = tok[2:]
+            # Click reads `-o=json` as the value `=json` (hence a usage
+            # error), never as `json`; the scanner choice only decides text
+            # vs the envelope, so strip the `=` to read the intent the
+            # operator spelled.  The rejected spelling still exits 2; the
+            # envelope is the last stderr line either way.
+            choice = tok[2:].removeprefix("=")
         elif tok == "--json":
             json_flag = True
         elif tok.startswith("-") and not tok.startswith("--") and tok != "-":
             j = tok.find("o")
             if j >= 0:
-                val = tok[j + 1 :]
+                val = tok[j + 1 :].removeprefix("=")
                 if val:
                     choice = val
                 elif i + 1 < len(argv):
@@ -276,7 +281,10 @@ def _dumps(payload: Any) -> str:
     if isinstance(payload, list):
         payload = {"items": payload, "total": len(payload)}
     try:
-        if sys.stdout.isatty():
+        # A closed stdout (`>&-`) leaves sys.stdout as None; that is a pipe
+        # nobody reads, so the compact spelling is the honest one and the
+        # write that follows reports the truncation through main().
+        if sys.stdout is not None and sys.stdout.isatty():
             return json.dumps(payload, indent=2)
         return json.dumps(payload, separators=(",", ":"))
     except TypeError:
@@ -2027,8 +2035,12 @@ def serve(
     # sees the half of the configuration that will not work.
     refusal = _remote_bind_gate(bind, allow_remote, token)
     if refusal is not None:
-        _secho(refusal, fg=typer.colors.RED, err=True)
-        raise typer.Exit(1)
+        # serve has no --json flag of its own, so a global `-o json` is the
+        # intent (read from argv; the callback has set _output_choice, but
+        # serve never consults it). Refusing in that mode with prose beside
+        # a JSON request breaks the one-error-object contract the config
+        # preflight already keeps for the same refusal.
+        _fail(refusal, refusal, 1, _json_on(False) or _argv_requests_json())
     is_remote = bind not in LOOPBACK_HOSTS
     if is_remote:
         _secho(
@@ -2216,13 +2228,14 @@ def serve(
     except OSError as e:
         # EADDRINUSE is the most common failure for a dashboard tool — a
         # second instance or another dev server on the same port.
-        _secho(
+        _fail(
             f"Failed to start server on {listen_url}: {e.strerror or e} "
             "(is another instance already running?)",
-            fg=typer.colors.RED,
-            err=True,
+            f"failed to start server on {listen_url}: {e.strerror or e}",
+            1,
+            _json_on(False) or _argv_requests_json(),
+            hint="is another instance already running?",
         )
-        raise typer.Exit(1) from None
     finally:
         # Once bottle_app.run has returned there is no listener left, so the
         # deferred opener has nothing to open: a start that failed (EADDRINUSE,
@@ -2284,7 +2297,7 @@ def serve(
 
 
 def _export_write_failed(
-    exc: OSError | UnicodeError, output_format: str, progress: str
+    exc: OSError | UnicodeError, output_format: str, progress: str, json_output: bool = False
 ) -> NoReturn:
     """Report a failed write on the export's stdout and exit 1.
 
@@ -2305,14 +2318,16 @@ def _export_write_failed(
     surrogate that strict encoding refuses.  That is a truncation like any
     other, so it reads as one instead of escaping as a traceback.
     """
-    _secho(
+    _fail(
         f"Error: {output_format} export failed {progress} "
         f"({type(exc).__name__}: {exc}). The output is truncated; free space "
         "or redirect to another path and retry.",
-        fg=typer.colors.RED,
-        err=True,
+        f"{output_format} export failed {progress} "
+        f"({type(exc).__name__}: {exc}). The output is truncated",
+        1,
+        json_output,
+        hint="free space or redirect to another path and retry",
     )
-    raise typer.Exit(1) from None
 
 
 @app.command()
@@ -2468,7 +2483,7 @@ def export(
         except (OSError, UnicodeError) as exc:
             if isinstance(exc, BrokenPipeError):
                 raise
-            _export_write_failed(exc, "JSON", "while writing the document")
+            _export_write_failed(exc, "JSON", "while writing the document", json_output=True)
 
     elif output_format == ExportFormat.csv:
         import csv
@@ -2500,7 +2515,9 @@ def export(
             # here would export a complete file and exit 0.
             if isinstance(exc, BrokenPipeError):
                 raise
-            _export_write_failed(exc, "CSV", f"after {written} of {total} section rows")
+            _export_write_failed(
+                exc, "CSV", f"after {written} of {total} section rows", json_output=json_output
+            )
         finally:
             # Detach on EVERY path, not only the successful one: the wrapper
             # _utf8_stream built owns sys.stdout's buffer, and its destructor
@@ -2537,7 +2554,12 @@ def export(
             # BrokenPipeError reaches main(); see the CSV arm above.
             if isinstance(exc, BrokenPipeError):
                 raise
-            _export_write_failed(exc, "Markdown", f"after {written} of {total} section rows")
+            _export_write_failed(
+                exc,
+                "Markdown",
+                f"after {written} of {total} section rows",
+                json_output=json_output,
+            )
 
 
 def _decimal_parts_to_float(whole: str, frac: str) -> float:
@@ -3485,8 +3507,15 @@ def _ops_logging(ctx: typer.Context) -> None:
     try:
         level = config.log_level()
     except config.ConfigError as exc:
-        typer.secho(f"Error: {exc}", fg=typer.colors.RED, err=True)
-        raise typer.Exit(ops.EXIT_ERROR) from None
+        # A global `-o json` names structured output for the whole
+        # invocation, ops included: the refusal is the one stderr envelope,
+        # not prose, with the ops worker's own exit code.
+        _fail(
+            f"Error: {exc}",
+            str(exc),
+            ops.EXIT_ERROR,
+            _json_on(False) or _argv_requests_json(),
+        )
     _configure_logging(level)
 
 
@@ -3560,9 +3589,15 @@ def main() -> None:
         # whose whole job is to report a clean truncation.
         # Message first: a silent exit 1 leaves a pipeline consumer with no
         # reason for the truncated data.  Stderr, not stdout -- stdout is the
-        # pipe that just closed.
+        # pipe that just closed.  In JSON mode the truncation is the one
+        # error object appended as the last stderr line, like every other
+        # failure of a JSON command; prose beside it is the mix-up the
+        # envelope exists to prevent.
         with contextlib.suppress(OSError, ValueError):
-            sys.stderr.write("recoverage: output pipe closed (broken pipe)\n")
+            if _json_on(False) or _argv_requests_json():
+                _write_error("failure", "output pipe closed (broken pipe)", "")
+            else:
+                sys.stderr.write("recoverage: output pipe closed (broken pipe)\n")
         with contextlib.suppress(OSError, ValueError):
             fd = os.open(os.devnull, os.O_WRONLY)
             try:

@@ -69,7 +69,9 @@ def _command(
 _COMMANDS: tuple[dict[str, Any], ...] = (
     _command(
         "serve",
-        "Start the coverage dashboard and serve it until the process is stopped.",
+        "Start the coverage dashboard and serve it until the process is stopped."
+        " It takes no --json flag; a global -o json turns its refusals (bind"
+        " gate, port taken) into the stderr error envelope.",
         "non_idempotent",
     ),
     _command(
@@ -94,12 +96,18 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
     ),
     _command(
         "ops call",
-        "Answer one dispatched op: the JSON request on stdin, the reply on stdout.",
+        "Answer one dispatched op: the JSON request on stdin, the reply on stdout."
+        " A refused request prints its error document on stdout and exits 2"
+        " (the backend wire contract; read the document's code/status, not"
+        " the exit code alone).",
         "read_only",
     ),
     _command(
         "ops serve",
-        "Serve the dispatched ops over HTTP: POST /<op> with a bearer token.",
+        "Serve the dispatched ops over HTTP: POST /<op> with a bearer token."
+        " A refused startup exits 2 (the backend wire contract), as does a"
+        " bad RECOVERAGE_LOG_LEVEL; a global -o json turns that refusal into"
+        " the stderr error envelope.",
         "read_only",
     ),
     _command(
@@ -139,7 +147,9 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
     ),
     _command(
         "open",
-        "Open the running dashboard in a browser.",
+        "Open the running dashboard in a browser. With -o json or --json,"
+        " usage refusals are the stderr error envelope; a successful open"
+        " still writes prose to stderr and nothing to stdout.",
         "non_idempotent",
     ),
     _command(
@@ -231,7 +241,10 @@ def build_schema(path: str | None = None) -> dict[str, Any]:
                 "description": (
                     "The command could not finish. A check that finds coverage"
                     " below the threshold uses this same code and prints the"
-                    " verdict document on stdout."
+                    " verdict document on stdout. The ops commands are the"
+                    " one declared exception (the backend wire contract):"
+                    " their refusals exit 2 with the error document on"
+                    " stdout (see their descriptions)."
                 ),
             },
         ],

@@ -74,6 +74,24 @@ def test_schema_is_json_without_config(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "schema" in help_result.stdout
 
 
+def test_schema_declares_the_ops_exit_code_exception() -> None:
+    """The ops refusals exit 2 on stdout; the schema says so where a reader looks.
+
+    The top-level map files every failure under exit 1, which is true for
+    the dashboard commands and false for the backend wire contract. A
+    consumer that trusted the map alone would misread an ops refusal as a
+    usage error.
+    """
+    result = runner.invoke(app, ["schema", "ops"])
+    assert result.exit_code == 0, result.output
+    document = json.loads(result.stdout)
+    by_name = {command["name"]: command for command in document["commands"]}
+    assert "exits 2" in by_name["ops call"]["description"]
+    assert "exits 2" in by_name["ops serve"]["description"]
+    failure = next(error for error in document["errors"] if error["kind"] == "failure")
+    assert "wire contract" in failure["description"]
+
+
 def test_schema_filters_to_one_command() -> None:
     result = runner.invoke(app, ["schema", "stats"])
     assert result.exit_code == 0, result.output

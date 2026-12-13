@@ -1771,6 +1771,40 @@ class TestExportCsvStdoutEncoding:
         assert f"{label} export failed" in err, err
         assert "truncated" in err, err
 
+    def test_a_failed_write_is_an_envelope_in_json_mode(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """The JSON arm's failure is the one stderr object, not prose.
+
+        `--format json` is a JSON command, so its write failure was the one
+        export error that broke the envelope contract: a consumer reading
+        the last stderr line as the error object got the prose sentence.
+        """
+        from recoverage.cli import ExportFormat, export
+
+        directory = _coverage_dir(tmp_path)
+        _write_sections(directory, [".text"], [(".text", 0, 100, "exact")])
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+
+        buffer = self._FailingBuffer()
+        real_stdout = sys.stdout
+        wrapper = io.TextIOWrapper(buffer, encoding="ascii", errors="strict")
+        monkeypatch.setattr(sys, "stdout", wrapper)
+        try:
+            with pytest.raises(typer.Exit) as raised:
+                export(output_format=ExportFormat.json, json_flag=False, target=None)
+        finally:
+            monkeypatch.setattr(sys, "stdout", real_stdout)
+        assert raised.value.exit_code == 1
+        err = capsys.readouterr().err
+        lines = [line for line in err.splitlines() if line.strip()]
+        body = json.loads(lines[-1])
+        assert body["error"]["kind"] == "failure"
+        assert "JSON export failed" in body["error"]["message"]
+
     @pytest.mark.parametrize("output_format", [ExportFormat.json, ExportFormat.md])
     def test_a_broken_pipe_still_reaches_main(
         self,
@@ -2481,6 +2515,29 @@ class TestOpenPort:
         assert result.stdout == ""
         assert _error_body(result)["kind"] == "failure"
 
+    def test_attached_output_spelling_reads_as_json_intent(self, monkeypatch: Any) -> None:
+        """`-o=json` names JSON intent for the error envelope, not `json` to click.
+
+        Click reads the value as `=json` and rejects it either way; the
+        argv scanner that decides text vs envelope must read the intent
+        the operator spelled, or the same rejection came back as prose.
+        CliRunner replaces sys.argv, so the scanner is driven directly.
+        """
+        from recoverage.cli import _argv_requests_json
+
+        monkeypatch.setattr(sys, "argv", ["recoverage", "-o=json", "stats"])
+        assert _argv_requests_json() is True
+        monkeypatch.setattr(sys, "argv", ["recoverage", "-o=bogus", "stats"])
+        assert _argv_requests_json() is False
+
+    def test_bad_ops_log_level_is_an_envelope_in_json_mode(self, monkeypatch: Any) -> None:
+        """`ops serve` refuses a bad log level in the caller's format."""
+        monkeypatch.setenv("RECOVERAGE_LOG_LEVEL", "bogus-xyz")
+        result = runner.invoke(app, ["-o", "json", "ops", "serve"])
+        assert result.exit_code == 2
+        assert result.stdout == ""
+        assert _error_body(result)["kind"] == "usage"
+
     def test_nothing_reaches_stdout(self, monkeypatch: Any) -> None:
         """`open` writes status, not data, so a failed launch cannot read as
         a success to a caller that captured stdout.
@@ -3087,6 +3144,41 @@ class TestDeferredOpenerIsArmedAtAll:
         assert opened == [], "the opener opened a tab at an address that refused the probe"
 
 
+class TestServeRefusalsAreJsonEnvelopes:
+    """`serve` has no --json flag, so `-o json` is its structured mode.
+
+    A refusal answered in prose beside a JSON request is the mix-up the
+    config preflight already avoids for the same bind gate; serve itself
+    went through bare _secho, so a script reading the last stderr line as
+    the error object got a sentence.
+    """
+
+    def test_remote_bind_refusal_is_an_envelope(self, monkeypatch: Any) -> None:
+        monkeypatch.delenv("RECOVERAGE_ALLOW_REMOTE", raising=False)
+        monkeypatch.delenv("RECOVERAGE_TOKEN", raising=False)
+        result = runner.invoke(app, ["-o", "json", "serve", "--bind", "0.0.0.0", "--no-open"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert _error_body(result)["kind"] == "failure"
+
+    def test_bind_failure_is_an_envelope(self, monkeypatch: Any) -> None:
+        import socket
+
+        monkeypatch.setattr("recoverage.api._ensure_db_watcher", lambda: None)
+        monkeypatch.setattr("recoverage.cli.open_browser", lambda url: True)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.bind(("127.0.0.1", 0))
+            sock.listen(1)
+            port = sock.getsockname()[1]
+            result = runner.invoke(
+                app, ["-o", "json", "serve", "--port", str(port), "--bind", "127.0.0.1"]
+            )
+        assert result.exit_code == 1
+        error = _error_body(result)
+        assert error["kind"] == "failure"
+        assert "already running" in error["hint"]
+
+
 class TestServeBindFailure:
     def test_bind_failure_does_not_open_browser(self, monkeypatch: Any) -> None:
         """A bind failure (port already in use) must cancel the deferred
@@ -3558,6 +3650,35 @@ class TestRegenFailures:
 
 
 class TestBrokenPipe:
+    def test_main_reports_a_broken_pipe_as_an_envelope_in_json_mode(
+        self, monkeypatch: Any, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """In JSON mode the truncation is the last stderr line as an object.
+
+        The prose line is text mode's report; beside a JSON request it is
+        the stray line the envelope contract forbids.
+        """
+        import recoverage.cli as cli
+
+        class _NoFd(io.StringIO):
+            def fileno(self) -> int:
+                raise io.UnsupportedOperation("no fd")
+
+        def boom() -> None:
+            raise BrokenPipeError(32, "Broken pipe")
+
+        monkeypatch.setattr(cli, "app", boom)
+        monkeypatch.setattr(sys, "stdout", _NoFd())
+        monkeypatch.setattr(sys, "argv", ["recoverage", "-o", "json", "stats"])
+        with pytest.raises(SystemExit) as excinfo:
+            cli.main()
+        assert excinfo.value.code == 1
+        err = capsys.readouterr().err
+        lines = [line for line in err.splitlines() if line.strip()]
+        body = json.loads(lines[-1])
+        assert body["error"]["kind"] == "failure"
+        assert "broken pipe" in body["error"]["message"]
+
     def test_main_converts_broken_pipe_to_clean_exit(self, monkeypatch: Any) -> None:
         """`recoverage export | head` closing stdout early must exit
         non-zero without a spurious traceback at interpreter shutdown."""
