@@ -3408,8 +3408,8 @@ def backup(
         metavar="PATH",
         help="Archive path, or a directory for the stamped default name (an existing "
         "one, or any path ending in /). "
-        "Defaults to $RECOVERAGE_BACKUP_DIR, else a backups/ beside the portable snapshot "
-        "directory.",
+        "Defaults to $RECOVERAGE_BACKUP_DIR, else a backups/ in the portable snapshot "
+        "directory's parent (copy it off that tree; see docs/RECOVERY.md).",
     ),
     as_json: bool = typer.Option(
         False, "--json", help="Emit the verified archive description as a JSON object"

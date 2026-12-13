@@ -43,8 +43,8 @@ Four properties the format has, and why each is here:
 
 Where the archive goes is ``RECOVERAGE_BACKUP_DIR``, or the ``--to`` flag, or
 :func:`default_backup_dir` — a ``backups/`` beside the coverage directory, never
-inside it, because the glob a restore reads would then grow a member that is not
-a coverage document and a later backup would carry the earlier one.
+inside it (a parent-tree destination warns: one deletion of that tree
+takes data and backup together; see :func:`_require_outside_coverage_dir`).
 
 * **Re-running backup is safe.**  An explicit ``--to`` file is a rolling
   slot the schedule owns (the ``--to nightly.tar`` in ``docs/RECOVERY.md``):
@@ -1447,23 +1447,47 @@ def _require_outside_coverage_dir(db_dir: Path, destination: Path) -> None:
     backup would not copy it as a document — but leaving an archive inside
     the snapshot tree mixes backup storage with the data it protects (one
     directory delete destroys both) and puts a file a reader's glob
-    directory holds that is not a document.  The default location already
-    sits beside the coverage directory; this guards the explicit
-    ``--to`` / ``RECOVERAGE_BACKUP_DIR`` spellings that can point inside it.
+    directory holds that is not a document.
+
+    A destination inside the coverage directory's PARENT is warned about
+    but admitted: the default ``backups/`` sits there, and the documented
+    ``/srv/backups`` layout is a sibling too, so refusing it would break
+    every existing schedule. But one recursive deletion of that parent
+    tree takes snapshots and backups together — the same failure-domain
+    concentration, one level up — so the warning names the separate-volume
+    / offsite remedy (``docs/RECOVERY.md``) on every such write instead of
+    letting a sibling backup read as covered.
     """
     try:
-        inside = destination.resolve().is_relative_to(db_dir.resolve())
+        db_resolved = db_dir.resolve()
+        resolved = destination.resolve()
     except OSError as exc:
         # Fail closed: an unresolvable destination (dangling symlink, loop,
         # permission) cannot be proven outside the coverage directory, so
         # admitting it risks the archive landing inside the data it protects.
         raise BackupError(f"cannot resolve backup destination {destination}: {exc}") from exc
-    if inside:
+    if resolved.is_relative_to(db_resolved):
         raise BackupError(
             f"backup destination {destination} is inside the coverage directory {db_dir}; "
             "backups must live outside the directory they back up, "
             "or a later restore reads its own archive as a document and one "
             "deletion removes data and backup together"
+        )
+    parent = db_resolved.parent
+    if resolved.is_relative_to(parent):
+        _log.warning(
+            "backup destination %s is inside %s, the directory containing the "
+            "coverage directory %s: one deletion of that tree removes data and "
+            "backup together — copy the archive off that tree to a separate "
+            "volume or failure domain (see docs/RECOVERY.md)",
+            metrics.log_safe(str(destination)),
+            metrics.log_safe(str(parent)),
+            metrics.log_safe(str(db_dir)),
+            extra=metrics.log_fields(
+                event="backup_shares_failure_domain",
+                path=str(destination),
+                directory=str(parent),
+            ),
         )
 
 

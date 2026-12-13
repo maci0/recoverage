@@ -2580,6 +2580,28 @@ class TestBackupCli:
         with pytest.raises(BackupError, match="inside the coverage directory"):
             write_backup(db, db / "backups" / "snap.tar")
 
+    def test_a_backup_in_the_parent_tree_warns_but_writes(
+        self, db: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A sibling ``backups/`` shares the parent tree's deletion domain.
+
+        The documented ``/srv/backups`` layout is a sibling, so the write
+        is admitted, but every such write warns naming the separate-volume
+        remedy instead of reading as covered: one ``rm -rf`` of the parent
+        otherwise takes snapshots and the only backup together.
+        """
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            info = write_backup(db, db.parent / "backups" / "snap.tar")
+        assert info.path.is_file()
+        assert any(
+            "one deletion of that tree removes data and backup together" in record.getMessage()
+            for record in caplog.records
+        )
+        assert any(
+            "backup_shares_failure_domain" in str(getattr(record, "__dict__", {}))
+            for record in caplog.records
+        )
+
     def test_a_leftover_staging_directory_is_refused_before_any_write(
         self, db: Path, archive: Path, tmp_path: Path
     ) -> None:

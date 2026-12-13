@@ -521,9 +521,12 @@ Directory
 .B backup
 writes its archive into, and nothing else reads it (default: a
 .B backups
-directory beside the coverage directory). Never point it inside the coverage
-directory: the next backup would copy the previous one, and a restore would
-extract an archive as if it were a document.
+directory in the coverage directory's parent). Never point it inside the coverage
+directory (the next backup would copy the previous one and a restore would
+extract an archive as if it were a document); a destination anywhere else in
+that parent tree warns on every write, because deleting the tree removes data
+and backup together. Copy the archive off that tree to a separate volume or
+failure domain (see the recovery runbook).
 .SH "EXIT STATUS"
 .TP
 .B 0

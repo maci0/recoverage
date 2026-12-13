@@ -104,6 +104,24 @@ directory can be deleted with it (ransomware, fat-finger, account loss), so
 copy the archive to a separate failure domain after `backup` succeeds.
 Nothing in this repo provisions that copy; the operator arranges it.
 
+Two rules make that concrete, because the default location alone does not
+satisfy them. First, **the archive must leave the snapshot tree**: the
+default `backups/` is a sibling of the snapshot directory under the same
+parent, so one recursive delete, restore, or `rm -rf` of that parent takes
+both. `backup` warns on every write whose archive stays in
+that parent tree (the default included) but admits it, because the
+`/srv/backups` sibling layout every existing schedule uses is one too —
+so set `RECOVERAGE_BACKUP_DIR` (or copy each archive out) to a separate
+volume, account, or region before relying on the schedule, and treat
+the warning as the finding, not as noise. Second, **one credential must not delete both**: the
+backup-writing credential should be create/append-only on the retained
+copies (immutable object-lock, bucket versioning, or a separate account),
+while deletion rights stay with a different principal; a single key that
+can overwrite the rolling slot and remove the stamped set is not an
+offsite copy in any disaster that matters (malicious deletion, fat-finger
+`rm`, a bad deploy of the backup job itself). The operator states which
+one they run; if neither, the accepted risk is instance loss only.
+
 ```cron
 CRON_TZ=UTC
 17 3 * * * RECOVERAGE_SNAPSHOTS=/srv/snapshots RECOVERAGE_BACKUP_DIR=/srv/backups recoverage backup --json >> /var/log/recoverage-backup.log 2>&1
@@ -143,8 +161,12 @@ the host clock, so a backward clock step between nightly runs leaves the newer
 archive carrying the older mtime and the drill would prove a restore of the
 wrong generation while `check-backup` reads the right one by name.
 Keep the backup volume separate from the snapshot directory: a destination inside
-the coverage directory is refused, because an archive there shares its failure
-domain with the data it protects (one directory deletion removes both). Alert on
+the coverage directory is refused, and a destination anywhere else in
+its parent tree warns on every write, because an archive there shares its
+failure domain with the data it protects (one recursive deletion of that
+tree removes both). The default `backups/` lands in the parent — set
+`RECOVERAGE_BACKUP_DIR` to a separate volume or failure domain rather
+than relying on it. Alert on
 the job itself: a missing log line or a non-zero exit is a missed backup, and an
 empty coverage directory exits 1 rather than writing an empty archive. The job
 exiting 0 only while it runs means a job that stops running fails nothing, so
@@ -212,6 +234,35 @@ then remove the drill copy after inspection. A successful `tar -tf`
 alone does not exercise validation. Drill at least quarterly, and after
 every backup-format or retention change: a restore never exercised is
 a hypothesis.
+
+### Logical corruption: restore order
+
+A bad export or bad deploy that wrote plausible-but-wrong documents is the
+corruption case, and there is no point-in-time replay: the archive is the
+recovery point. Restore the **newest archive predating the corruption**
+(the stamped set is the timeline; the rolling `--to` slot holds only the
+latest and is the first thing a multi-hour bad run overwrites). Order is
+fixed: stop writers/readers of the target directory, `verify` that
+archive, `restore-drill` it into a fresh directory, serve the drill
+directory and confirm the figures, then restore for real. Restoring
+against a still-running writer reintroduces the corrupted build. If every
+retained archive postdates the corruption, canonical
+`rebrew-project.toml` + `src/` + `original/` remain and `regen`
+re-derives coverage from them (RPO becomes the last good export, RTO the
+re-export plus re-import).
+
+### Incident access: the token is not in the backup
+
+Restoring files is not the whole recovery: a `RECOVERAGE_TOKEN`-gated
+dashboard stays locked (`401` everywhere) until the token is supplied
+again, and the token is deliberately never in an archive, a document, or
+health output. Before an incident, name where it lives outside the host
+being recovered (vault, password manager, sealed envelope) and who can
+retrieve it at night; likewise the offsite copy's credentials must not
+live only on the instance they protect. Rotate the token after any
+suspected compromise before re-exposing the restored service. An unset
+token restores an unauthenticated dashboard — a stated acceptance, not a
+default to drift into.
 
 ## Recovering without this tool
 
