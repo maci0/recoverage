@@ -226,6 +226,34 @@ class TestTheSuiteLeavesTheWorkingDirectoryAlone:
 class TestRegenLockReentry:
     """A nested hold on the owner's own thread is not another process."""
 
+    def test_a_failed_unlock_is_logged_and_the_hold_still_closes(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """An explicit LOCK_UN failure must not replace the pipeline's outcome
+        (the close below releases the flock anyway) and must not go unrecorded."""
+        import fcntl
+        import logging
+        import os
+
+        if os.name != "posix":
+            pytest.skip("flock is the POSIX arm")
+
+        from recoverage.regen import _project_lock
+
+        real_flock = fcntl.flock
+
+        def failing_unlock(fd: int, operation: int) -> None:
+            if operation == fcntl.LOCK_UN:
+                raise OSError(9, "Bad file descriptor")
+            real_flock(fd, operation)
+
+        monkeypatch.setattr(fcntl, "flock", failing_unlock)
+        with caplog.at_level(logging.WARNING, logger="recoverage"), _project_lock(tmp_path):
+            pass
+        assert any("unlock" in record.getMessage() for record in caplog.records), [
+            record.getMessage() for record in caplog.records
+        ]
+
     def test_same_thread_nests_and_other_thread_still_refuses(self, tmp_path: Path) -> None:
         import threading
 

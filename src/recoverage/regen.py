@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import logging
 import os
 import threading
 from collections.abc import Generator
@@ -23,6 +24,8 @@ from contextlib import contextmanager
 lazy from pathlib import Path
 
 from recoverage.config import RecoError
+
+_log = logging.getLogger("recoverage")
 
 
 class RegenError(RecoError, RuntimeError):
@@ -107,7 +110,18 @@ def _project_lock(root: Path) -> Generator[None]:
                 yield
             finally:
                 depths.pop(key, None)
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                except OSError as exc:
+                    # Closing the descriptor below releases the flock in
+                    # any case; a failed explicit unlock must not replace
+                    # the pipeline's own outcome or go unrecorded.
+                    _log.warning(
+                        "regen lock unlock for %s failed (%s: %s); the close below releases it",
+                        str(lock_path),
+                        type(exc).__name__,
+                        exc,
+                    )
         else:
             import msvcrt
 

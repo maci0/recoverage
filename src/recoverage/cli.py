@@ -1342,8 +1342,22 @@ def _kill_and_reap(proc: subprocess.Popen[bytes]) -> None:
     not land must not trade a hung opener for a hung thread.
     """
     if os.name == "posix":
-        with contextlib.suppress(ProcessLookupError, PermissionError):
+        try:
             os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError) as exc:
+            # The Windows arm below logs the same kill failing; the POSIX
+            # arm must not silently leave a live opener whose wait then
+            # times out as though the kill had landed.
+            _log.warning(
+                "Browser opener pid %s could not be killed: %s",
+                proc.pid,
+                exc,
+                extra=metrics.log_fields(
+                    event="browser_opener_kill_failed",
+                    pid=proc.pid,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+            )
     else:
         try:
             proc.kill()
@@ -1695,8 +1709,18 @@ def _snapshot_warnings(db: Path | None) -> list[str]:
     # for one fact, and a path replaced between them could still be misread.
     try:
         is_dir = stat.S_ISDIR(db.stat().st_mode)
-    except OSError:
+    except FileNotFoundError:
         return [f"warning: the snapshot directory {db} does not exist; check RECOVERAGE_SNAPSHOTS."]
+    except OSError as exc:
+        # A permission loss (or another stat failure) is not a missing
+        # directory: naming it "does not exist" sends the operator to fix
+        # the path spelling when the path is right and unreadable.
+        return [
+            (
+                f"warning: the snapshot directory {db} cannot be read "
+                f"({type(exc).__name__}: {exc}); check its permissions and RECOVERAGE_SNAPSHOTS."
+            )
+        ]
     if is_dir and not any(db.glob(COVERAGE_GLOB)):
         return [f"warning: no coverage-*.toml in {db}; check RECOVERAGE_SNAPSHOTS."]
     return []

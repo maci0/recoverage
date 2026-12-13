@@ -1134,6 +1134,31 @@ class TestOpenAndReap:
         monkeypatch.setattr(cli.os, "name", "nt")  # the direct-kill branch
         assert cli._kill_and_reap(_BrokenProc()) is None  # type: ignore[arg-type]
 
+    @pytest.mark.skipif(os.name != "posix", reason="the killpg branch is POSIX-only")
+    def test_a_failed_posix_kill_is_logged_not_silent(
+        self, monkeypatch: Any, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Parity with the Windows arm: a killpg refusal is logged with the pid,
+        so the reap timeout that follows does not read as a landed SIGKILL."""
+        import recoverage.cli as cli
+
+        class _UnkillableProc:
+            pid = 4242
+
+            def wait(self, timeout: float | None = None) -> int:
+                return 0
+
+        def refused_killpg(pid: int, sig: int) -> None:
+            raise PermissionError(1, "Operation not permitted")
+
+        monkeypatch.setattr(cli.os, "killpg", refused_killpg)
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            cli._kill_and_reap(_UnkillableProc())  # type: ignore[arg-type]
+        assert any(
+            "4242" in record.getMessage() and "could not be killed" in record.getMessage()
+            for record in caplog.records
+        ), [record.getMessage() for record in caplog.records]
+
     def test_reap_wait_is_bounded(self, monkeypatch: Any, caplog: pytest.LogCaptureFixture) -> None:
         """A SIGKILL that never lands must not trade a hung opener for a
         thread blocked in wait() forever: the reap carries the same bound.

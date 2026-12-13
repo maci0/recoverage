@@ -1917,8 +1917,22 @@ def _newest_unstamped_archive(directory: Path) -> Path | None:
     """
     try:
         entries = list(os.scandir(directory))
-    except OSError:
-        return None
+    except OSError as exc:
+        # Same rule as :func:`_newest_stamped_archive`: an unreadable
+        # directory is not an empty one.  Returning None here would let
+        # ``check_backup_freshness`` report "no stamped backup" for a
+        # permission loss, and the refusal would name the wrong fault.
+        _log.warning(
+            "Cannot list backup directory %r for unstamped archives: %r",
+            str(directory),
+            str(exc),
+            extra=metrics.log_fields(
+                event="backup_list_failed",
+                path=str(directory),
+                error=f"{type(exc).__name__}: {exc}",
+            ),
+        )
+        raise BackupError(f"cannot list backup directory {directory}: {exc}") from exc
     best: tuple[datetime, Path] | None = None
     fallback: Path | None = None
     sole: Path | None = None

@@ -1671,6 +1671,27 @@ class TestBackupFreshness:
         os.utime(hand_made, (1_900_000_000, 1_900_000_000))
         assert backup._newest_stamped_archive(out) == stamped
 
+    def test_an_unreadable_directory_is_not_an_empty_one_for_unstamped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The explicit-``--to`` fallback lists the same directory: a permission
+        loss there must refuse by name, not read as "no unstamped backup" and
+        be reported as a missing stamped backup."""
+        out = tmp_path / "backups"
+        out.mkdir()
+        real_scandir = os.scandir
+
+        def denying(path: object) -> Any:
+            if Path(str(path)) == out:
+                raise PermissionError(13, "Permission denied")
+            return real_scandir(str(path))
+
+        monkeypatch.setattr(os, "scandir", denying)
+        with pytest.raises(BackupError, match="cannot list backup directory"):
+            backup._newest_unstamped_archive(out)
+        with pytest.raises(BackupError, match="cannot list backup directory"):
+            check_backup_freshness(out)
+
     def test_verify_all_catches_a_corrupt_older_archive(self, db: Path, tmp_path: Path) -> None:
         """check-backup verifies the two edges; a corrupt archive between them is
         the one a logical-corruption restore may reach for, so the whole

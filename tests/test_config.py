@@ -1361,6 +1361,23 @@ class TestCoverageDirectoryWarnings:
         db_file.write_text("not a directory")
         assert _snapshot_warnings(db_file) == []
 
+    def test_an_unreadable_directory_is_not_named_missing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A stat that fails for permission is not "does not exist": the path
+        spelling is right and the operator must fix permissions, not the path."""
+        from recoverage.cli import _snapshot_warnings
+
+        def denying(self: Path) -> object:
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(Path, "stat", denying)
+        warnings = _snapshot_warnings(tmp_path)
+        assert len(warnings) == 1
+        assert "cannot be read" in warnings[0]
+        assert "does not exist" not in warnings[0]
+        assert "PermissionError" in warnings[0]
+
     def test_the_config_command_reports_it(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
