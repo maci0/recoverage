@@ -1173,8 +1173,13 @@ export function extractDocs(
   stored?: StoredDocumentation | null,
 ): string | null {
   const docs: Array<string> = [];
-  const note = stored?.note?.trim() ?? "";
-  const blocker = stored?.blocker?.trim() ?? "";
+  // `trimSearch` (ASCII edges only), not `.trim()`: a note or blocker made
+  // of NBSP / ideographic-space characters is document text, and `.trim()`
+  // erased it to the empty string, dropping a stored note entirely and
+  // answering "no docs" for a function that has one. Same rule the search
+  // box uses, so both surfaces keep the characters a document carries.
+  const note = stored?.note == null ? "" : trimSearch(stored.note);
+  const blocker = stored?.blocker == null ? "" : trimSearch(stored.blocker);
   if (note !== "") {
     docs.push(`Note: ${note}`);
   }

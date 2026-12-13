@@ -22,6 +22,7 @@ import {
   similarityPct,
   sourceFileUrl,
   toVa,
+  trimSearch,
 } from "@/lib/format";
 import { STATE_LABEL, stateSlot } from "@/states";
 import { Icon } from "@/system/icons/Icon";
@@ -423,7 +424,10 @@ function withoutRepeatedBlocker(docs: string, blocker: string | null): string | 
   if (blocker === null) {
     return docs;
   }
-  const repeated = `${BLOCKER_PREFIX} ${blocker.trim()}`;
+  // `trimSearch`, matching `extractDocs`: `.trim()` here would build a
+  // spelling the generator never produced for a blocker whose edges are
+  // NBSP/ideographic spaces, and the dedup would miss.
+  const repeated = `${BLOCKER_PREFIX} ${trimSearch(blocker)}`;
   if (docs === repeated) {
     return null;
   }

@@ -9880,10 +9880,17 @@ class TestSpaStoredDocumentationPresentation:
                 "Note: keep note",
             ),
             ({"blocker": "first line\nsecond line"}, "first line\nsecond line", None),
+            # A note/blocker made only of non-ASCII spaces is document
+            # text: `.trim()` erased it to "" and answered no-docs here
+            # (and ate its dedup spelling in the panel). `trimSearch`
+            # rounds off ASCII edges only, so it survives whole.
+            ({"note": "\u00a0"}, None, "Note: \u00a0"),
+            ({"note": "\u3000x\u3000"}, None, "Note: \u3000x\u3000"),
+            ({"blocker": "\u00a0loop\u00a0"}, "\u00a0loop\u00a0", None),
         ]
         script = tmp_path / "documentation.ts"
         script.write_text(
-            "import { extractDocs } from "
+            "import { extractDocs, trimSearch } from "
             + json.dumps(formatter.as_uri())
             + ";\n"
             + helper

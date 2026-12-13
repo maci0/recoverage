@@ -4802,7 +4802,10 @@ def _panel_function_detail(
     ctx["detail_rows_html"] = _detail_rows(fn_data, skip_fields, hex_fields, _fn_val)
 
     # Documentation comes from metadata even when the C file is unavailable.
-    note = str(fn_data.get("note") or "").strip()
+    # ASCII edges only, like `server._row_note_blocker`: a note made of
+    # NBSP/ideographic spaces is stored text, and `str.strip()` erased it
+    # to "" here, dropping the annotation the SPA still showed.
+    note = strip_ascii_whitespace(str(fn_data.get("note") or ""))
     ctx["annotations"] = [("NOTE", note)] if note else []
     files = fn_data.get("files", [])
     code_text = _panel_fn_source_text(data, target, fn_data)

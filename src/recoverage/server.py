@@ -1003,9 +1003,15 @@ def _row_note_blocker(
         return "", ""
     note = entry.get("note")
     blocker = entry.get("blocker")
+    # ASCII edges only (`strip_ascii_whitespace`), not `str.strip()`: a
+    # note or blocker made of NBSP/ideographic spaces is stored text, and
+    # the full strip erased it to "" here, so the row attached nothing and
+    # both surfaces answered "no documentation" for a function that has
+    # one. The SPA's `trimSearch`/`extractDocs` pair rounds off the same
+    # six code units, so the two ends of the wire agree.
     return (
-        note.strip() if isinstance(note, str) else "",
-        blocker.strip() if isinstance(blocker, str) else "",
+        strip_ascii_whitespace(note) if isinstance(note, str) else "",
+        strip_ascii_whitespace(blocker) if isinstance(blocker, str) else "",
     )
 
 
@@ -1086,7 +1092,7 @@ def _attach_row_documentation_resolved(
     )
     if note:
         payload["note"] = note
-    if blocker and not str(payload.get("blocker") or "").strip():
+    if blocker and not strip_ascii_whitespace(str(payload.get("blocker") or "")):
         payload["blocker"] = blocker
 
 
@@ -1114,7 +1120,7 @@ def _attach_row_documentation(
     note, blocker = _row_note_blocker(project_dir, target, module, va, source)
     if note:
         payload["note"] = note
-    if blocker and not str(payload.get("blocker") or "").strip():
+    if blocker and not strip_ascii_whitespace(str(payload.get("blocker") or "")):
         payload["blocker"] = blocker
 
 

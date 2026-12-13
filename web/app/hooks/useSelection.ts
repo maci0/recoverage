@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "preact/compat";
 import { fetchAsm, fetchFunction, fetchTextSafe, type FunctionDetail, type Section } from "@/api";
 import type { OriginalBinary } from "@/hooks/useOriginalBinary";
 import { formatBytes, inspectBytes, type InspectorItem } from "@/lib/bytes";
-import { MSG, errorMessage, extractDocs, hex, sourceFileUrl, toVa } from "@/lib/format";
+import { MSG, errorMessage, extractDocs, hex, sourceFileUrl, toVa, trimSearch } from "@/lib/format";
 
 /** The selected block's detail panes.
  *
@@ -80,7 +80,10 @@ export function vaDeltaFromSection(
   if (typeof addressRaw !== "string" || !Number.isInteger(address) || !Number.isInteger(sectionBase)) {
     return address - sectionBase;
   }
-  const text = addressRaw.trim();
+  // ASCII edges only: a VA carrying NBSP/ideographic spaces is document
+  // text `toVa` must refuse, not whitespace to round off (`.trim()` would
+  // silently accept `"\u00A00x401000"` that every other reader refuses).
+  const text = trimSearch(addressRaw);
   const negative = text.startsWith("-");
   const signed = negative || text.startsWith("+");
   const body = signed ? text.slice(1) : text;
