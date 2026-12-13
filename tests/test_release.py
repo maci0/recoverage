@@ -42,6 +42,14 @@ _PACKAGE = _MANIFEST.parent / "src" / "recoverage"
 #: unrecorded removal, read by `TestPublicSurfaceChangesAreRecorded`.
 _PUBLIC_SURFACE = _MANIFEST.parent / "tests" / "public_surface.txt"
 
+#: The declared dependency floors at the last release whose notes recorded
+#: every raise, read by `TestDeclaredFloorsAreRecorded`. The reverse arm
+#: cannot run history-wide -- floors predating the changelog's recording
+#: habit carry no entry -- so a raise is judged against this baseline the
+#: same way a removed public name is: the release commit that records the
+#: raise rewrites the baseline beside the entry.
+_DECLARED_FLOORS = _MANIFEST.parent / "tests" / "public_floors.txt"
+
 #: The documents that restate the shipped version: the supported-versions table
 #: in `SECURITY.md` and the scope line in `docs/THREAT_MODEL.md`. Both name a
 #: release a reader is being asked to judge a vulnerability against, so a
@@ -94,7 +102,10 @@ _DEP_DIRECT_RE = re.compile(
     r"\.tar\.gz#sha256=[a-f0-9]{64}"
 )
 _CLASSIFIER_RE = re.compile(r"Programming Language :: Python :: (\d+)\.(\d+)")
-_CLAIMED_FLOOR_RE = re.compile(r"`([\w.-]+)>=([\w.]+)`")
+# No closing-backtick anchor: a bounded spelling (`capstone>=5.0.9,<6`)
+# puts a comma after the version, so anchoring on the backtick left every
+# bounded claim uncounted and the gate judged only bare rebrew floors.
+_CLAIMED_FLOOR_RE = re.compile(r"`([\w.-]+)>=([\w.]+)")
 _SUPPORTED_LINE_RE = re.compile(r"current release line is `(?P<major>\d+)\.x`")
 _FLOOR_VERSION_RE = re.compile(r">=\s*(\d+\.\d+)")
 _REQUIRES_PYTHON_RE = re.compile(r">=\s*(\d+)\.(\d+)")
@@ -451,32 +462,82 @@ class TestDeclaredFloorsAreRecorded:
         runs in the direction that can fail: every `name>=X` the notes claim has
         to be met or beaten by what pyproject actually requires.
         """
-        deps = _manifest_project()["dependencies"]
-        assert isinstance(deps, list) and all(isinstance(d, str) for d in deps), (
-            f"dependencies is not a string list: {deps!r}"
-        )
+        project = _manifest_project()
+        # Every declared floor, not only the runtime list: an extra floor
+        # raise (`capstone>=5.0.9`) is a breaking change for whoever installs
+        # that extra, so the notes owe it the same entry.  Runtime-only
+        # collection left the capstone claim compared against a zero floor.
+        deps: list[str] = []
+        dep_groups = [project["dependencies"]]
+        extras = project.get("optional-dependencies")
+        if isinstance(extras, dict):
+            dep_groups.extend(v for v in extras.values())
+        manifest = tomllib.loads(_MANIFEST.read_text(encoding="utf-8"))
+        groups = manifest.get("dependency-groups") if isinstance(manifest, dict) else None
+        if isinstance(groups, dict):
+            dep_groups.extend(v for v in groups.values())
+        for group in dep_groups:
+            assert isinstance(group, list) and all(isinstance(d, str) for d in group), (
+                f"a dependency group is not a string list: {group!r}"
+            )
+            deps.extend(group)
         # A prefix match, not fullmatch: every registry dep carries an upper
         # bound ("bottle>=0.13,<1"), which fullmatch excluded wholesale, so a
         # claimed floor for one compared against () and failed a manifest
         # that met it.  Only the ``>=`` floor is read; the bound after ","
         # is not part of the claim.
-        declared = {
-            m[1]: _version_key(m[2])
-            for m in (_DEP_FLOOR_RE.match(d) for d in deps)
-            if m is not None
-        }
+        declared: dict[str, Version] = {}
+        declared_floors: dict[str, Version] = {}
+        for d in deps:
+            m = _DEP_FLOOR_RE.match(d)
+            if m is not None:
+                declared[m[1]] = max(declared.get(m[1], _ZERO_VERSION), _version_key(m[2]))
+                declared_floors[m[1]] = max(
+                    declared_floors.get(m[1], _ZERO_VERSION), _version_key(m[2])
+                )
         # Direct GitHub release tag archives declare an exact version instead of a registry floor.
         for dependency in deps:
             direct = _DEP_DIRECT_RE.fullmatch(dependency)
             if direct:
                 declared[direct[1]] = _version_key(direct[2])
         changelog = _changelog()
-        # The highest floor the notes ever claim is the one to check.
+        # The highest floor the notes ever claim is the one to check, and no
+        # claim may exceed what the manifest declares.
         claimed: dict[str, Version] = {}
         for name, floor in _CLAIMED_FLOOR_RE.findall(changelog):
             claimed[name] = max(claimed.get(name, _ZERO_VERSION), _version_key(floor))
         assert claimed, "no dependency floor recorded in the changelog"
         assert [n for n, v in claimed.items() if declared.get(n, _ZERO_VERSION) < v] == []
+        # The reverse arm, judged against the recorded baseline: a floor
+        # raised above `tests/public_floors.txt` must be recorded in
+        # [Unreleased] at its declared value.  History-wide the arm cannot
+        # run -- floors predating the recording habit carry no entry -- so
+        # the baseline is the last release whose notes recorded every raise,
+        # and the release commit that records a raise rewrites it beside
+        # the entry (the public-surface gate's move).
+        baseline = {
+            name: _version_key(floor)
+            for name, floor in (
+                line.split(">=", 1)
+                for line in _DECLARED_FLOORS.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            )
+        }
+        unreleased_claimed = {
+            name: _version_key(floor) for name, floor in _CLAIMED_FLOOR_RE.findall(_unreleased())
+        }
+        # Direct pins (`rebrew @ https://.../vX.Y.Z.tar.gz`) carry no `>=`
+        # floor: an upgrade is recorded by the supply-chain pin gate, not
+        # by a floor entry, so the reverse arm reads floors only.
+        for name, floor in declared_floors.items():
+            if baseline.get(name, _ZERO_VERSION) >= floor:
+                continue
+            assert unreleased_claimed.get(name) == floor, (
+                f"{name}>={floor} is declared above the recorded floor "
+                f"{baseline.get(name, _ZERO_VERSION)} but no [Unreleased] entry "
+                "records it; a raised floor is a breaking change and needs "
+                "its entry (and a baseline rewrite in the release commit)"
+            )
 
     def test_requires_python_matches_the_classifiers(self) -> None:
         """A floor above a claimed classifier, or a classifier below it, misdirects install."""

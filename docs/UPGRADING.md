@@ -76,6 +76,17 @@ After: it declares `capstone>=5.0.9,<6`.
 Do: upgrade `capstone` to at least 5.0.9 where the extra is used, or install
 without the extra.
 
+### The `typer` floor is 0.29.3
+
+Before: the runtime declared `typer>=0.27.2,<1`.
+
+After: it declares `typer>=0.29.3,<1`. The JSON error hook patches the
+exceptions in typer's vendored `typer._click` namespace, which first
+ships in 0.29.3; below it the hook named the public `click` classes
+typer never raises, so JSON-mode parse errors went un-enveloped.
+
+Do: upgrade `typer` to at least 0.29.3, or let the resolver take it.
+
 ## [11.0.0]
 
 ### A source Rebrew refuses is 422 `source-refused`

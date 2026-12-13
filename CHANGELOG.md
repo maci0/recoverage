@@ -17,6 +17,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `recoverage ops serve` now refuses a non-loopback `--host` unless `RECOVERAGE_ALLOW_REMOTE=1` is set, matching the dashboard's remote-bind acknowledgment: the ops endpoint is token-authenticated but served over plaintext HTTP, so `--host 0.0.0.0` previously published it on every interface with no confirmation. Bind loopback or set the acknowledgment to keep a remote bind.
 - `RECOVERAGE_SNAPSHOTS` and `RECOVERAGE_BACKUP_DIR` values carrying leading or trailing whitespace are now refused at startup with a named error instead of naming a directory with spaces in its path, which read as a healthy empty dashboard. Unset the variable or remove the padding; an unset or unpadded value behaves as before.
 - The `capstone` extra floor is raised from `capstone>=5.0,<6` to `capstone>=5.0.9,<6`: a deployment pinned to a `capstone` older than 5.0.9 in the `capstone` extra no longer resolves. The default install (without the extra) is unchanged.
+- The `typer` floor is raised from `typer>=0.27.2,<1` to `typer>=0.29.3,<1`: a deployment pinned to a `typer` older than 0.29.3 no longer resolves. The JSON error hook patches the exceptions in typer's vendored `typer._click` namespace, which first ships in 0.29.3; below it the hook named the public `click` classes typer never raises, so JSON-mode parse errors went un-enveloped.
 
 ### Changed
 
