@@ -6839,6 +6839,36 @@ class TestRepoFileServing:
         assert status.startswith("403")
         assert b"root:x" not in body
 
+    def test_src_symlink_root_escape_blocked(self, tmp_path: Path, monkeypatch: Any) -> None:
+        """``<project>/src`` itself as a symlink out of the checkout.
+
+        The root memo resolves the tree root, so an escaping ``src`` made
+        the memoised root the outside directory and every
+        ``is_relative_to(root)`` check in the repo-file route passed
+        trivially for outside files -- ``/src/passwd`` served the target.
+        The inside-symlink case above checks the candidate; this one
+        checks the root.  It also pins that the fallback does not widen
+        to the project root: a top-level project file stays unreachable.
+        """
+        # The outside tree must sit BESIDE the project, not inside it: a
+        # target inside the project is a legitimate different tree.
+        project = tmp_path / "proj"
+        project.mkdir()
+        monkeypatch.chdir(project)
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "passwd").write_text("root:x:0:0", encoding="utf-8")
+        (project / "rebrew-project.toml").write_text("top secret", encoding="utf-8")
+        try:
+            (project / "src").symlink_to(outside, target_is_directory=True)
+        except OSError:
+            pytest.skip("symlinks unavailable (Windows without developer mode)")
+        status, _, body = wsgi_get("/src/passwd")
+        assert status.startswith("403"), status
+        assert b"root:x" not in body
+        status, _, body = wsgi_get("/src/rebrew-project.toml")
+        assert b"top secret" not in body
+
     def test_rejections_answer_the_json_error_envelope(
         self, tmp_path: Path, monkeypatch: Any
     ) -> None:

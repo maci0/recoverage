@@ -89,6 +89,20 @@ def copy_json_value(value: Any) -> Any:
 #: or control sequences when a CSV cell starts with them.
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
 
+#: Leading characters a spreadsheet parser strips before deciding a cell is
+#: a formula: the whitespace ``str.lstrip()`` removes with no argument
+#: (every Unicode space separator, the C0 whitespace controls VT/FF/NEL,
+#: and the line/paragraph separators), plus the byte-order mark and
+#: zero-width space, which parsers skip invisibly.  ``" \t\r\n"`` was not
+#: enough: a section named ``"\x0b=SUM(...)"`` (or NBSP/em-space/BOM
+#: prefixed) reached the grid unguarded while ordinary whitespace
+#: prefixes were caught.
+_CSV_LEADING_STRIP = (
+    " \t\r\n\v\f\x1c\x1d\x1e\x1f\x85\xa0\u1680"
+    "\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+    "\u2028\u2029\u202f\u205f\u3000\ufeff\u200b"
+)
+
 #: Every rewrite :func:`md_safe` makes, in one table: the backslash and pipe
 #: escapes plus the line terminators a Markdown reader breaks on and
 #: `str.splitlines` splits on, beyond the CR and LF the table's own rows are
@@ -451,7 +465,7 @@ def csv_safe(value: Any) -> Any:
         # character the `startswith` above already cleared, so the scan is
         # a second pass over the cell (and an allocation) that cannot
         # change the answer.
-        if value[:1] in (" ", "\t", "\r", "\n") and value.lstrip(" \t\r\n")[:1] in (
+        if value[:1] in _CSV_LEADING_STRIP and value.lstrip(_CSV_LEADING_STRIP)[:1] in (
             "=",
             "+",
             "-",

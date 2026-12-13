@@ -68,6 +68,17 @@ def _repo_tree_root(prefix: str) -> Path:
 
     Calls ``_project_dir`` (this module's name, the one tests patch) on a
     miss only; the walk it does is the cost the memo exists to skip.
+
+    The resolved root must stay inside the resolved project directory.
+    ``<project>/src`` (or ``original``) as a symlink out of the checkout
+    makes the memoised root there, and every ``is_relative_to(root)``
+    containment check in :func:`serve_repo_file` then passes trivially
+    for files outside the project -- the same escape
+    ``server._contained_source_base`` refuses for a document-supplied
+    source root.  An escaping root falls back to its unresolved
+    spelling, against which a resolved outside candidate is never
+    relative, so the route answers 403 rather than serving the
+    outside tree (and no project-root file becomes reachable instead).
     """
     global _REPO_ROOT_MEMO
     cwd = str(Path.cwd())
@@ -77,7 +88,13 @@ def _repo_tree_root(prefix: str) -> Path:
         hit = memo[2].get(prefix)
         if hit is not None:
             return hit
-    root = (_project_dir() / prefix).resolve()
+    project = _project_dir().resolve()
+    root = (project / prefix).resolve()
+    if not root.is_relative_to(project):
+        # The unresolved spelling: a candidate resolved out of the
+        # escaping symlink is never relative to it, so containment
+        # refuses, and no project-root file becomes reachable instead.
+        root = project / prefix
     # The resolver walks from the process cwd, so a chdir landing between
     # the capture above and the walk makes the walk name the NEW cwd's
     # project while the key still names the old one.  Re-capture and refuse

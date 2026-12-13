@@ -1584,6 +1584,25 @@ class TestExportCsvFormulaInjection:
         sec_col = rows[0].index("section")
         assert rows[1][sec_col] == f"'{prefix}=evil"
 
+    @pytest.mark.parametrize(
+        "prefix",
+        [
+            "\x0b",  # VT: whitespace the four-char strip never removed
+            "\x0c",  # FF
+            "\x85",  # NEL
+            "\u00a0",  # NBSP
+            "\u2003",  # em space
+            "\ufeff",  # BOM, skipped invisibly by parsers
+            "\u200b",  # zero-width space
+        ],
+    )
+    def test_unicode_whitespace_formula_leads_are_escaped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str
+    ) -> None:
+        rows = self._export_rows(tmp_path, monkeypatch, f"{prefix}=evil")
+        sec_col = rows[0].index("section")
+        assert rows[1][sec_col] == f"'{prefix}=evil"
+
     def test_normal_names_pass_through_untouched(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
