@@ -4,6 +4,26 @@ Scope: the `recoverage` package as shipped (`src/recoverage/`) and the way it is
 started (`recoverage serve` and the sibling commands). Every claim below carries
 a file reference so a later pass can re-verify it. Coverage authority and
 source/refresh boundaries reviewed: 2026-10-16. Last reviewed: 2026-12-13
+Nineteenth pass at HEAD `e2a78c2e` (2026-12-13): the changes between `84697afd`
+and HEAD were re-checked against the model below. The range is five commits
+(`a68e13a4`, `c5faa185`, `c1d3af2f`, `0ba9c4c3`, `e2a78c2e`) and moves no
+entry point, trust boundary, asset or risk ranking: `a68e13a4` isolates the
+SPA search strings (`isolate`, `web/app/App.tsx`) and re-spells Potato's
+document stamps per locale, `c5faa185` seeds the Windows lock byte
+(`backup._BACKUP_LOCK_BYTE`, `tools/_publish_lock.py`) and pins LF text I/O
+(`tools/lint_html.py`, `tools/gen_full_fold.py`), and `e2a78c2e` points empty
+Potato panes at the next step. What this pass retires is citation drift in
+the live model (below the pass log): the snapshot-index memo bound is 14
+kinds / `_SNAPSHOT_INDEX_MAX` 28 (`src/recoverage/server.py:4277`), not the
+9 / 18 the risk-2 row and the mitigations table still stated, and the
+`:NNNN` pointers re-run against the current definitions (`folded_row_columns`
+`src/recoverage/server.py:4386`, `folded_va_columns` `:4438`,
+`_disassemble_slice` `src/recoverage/disasm.py:630`, the devserver caps
+`src/recoverage/devserver.py:81` and `:643`, `default_backup_dir`
+`src/recoverage/backup.py:648`). Security claims otherwise hold:
+`SECURITY.md` still names the shipped tag and the 11.x line, and no claim
+below was found contradicted by the code in this range; the pass
+paragraphs above this one remain dated records of their range.
 Eighteenth pass at HEAD `84697afd` (2026-12-13): the changes between `d971b56c`
 and HEAD were re-checked against the model below. `75eb49f2` retired two false
 claims: a completed restore (and a no-op repeat) now logs INFO
@@ -469,14 +489,14 @@ this update does not claim to refresh every older file/line reference below.
 | # | Risk | Where | Mitigation in code |
 |---|------|-------|--------------------|
 | 1 | Default deployment is unauthenticated: a loopback bind with no token, and any WSGI host that mounts `recoverage.app` (`recoverage.webapp.app`, `src/recoverage/__init__.py`) and skips `server.configure_security(...)`, serve project sources, original binaries, hex bytes and disassembly to any caller that can reach the socket. The CLI remote path is no longer in this class: `serve`/`config` refuse a non-loopback `--allow-remote` bind without a token | `src/recoverage/cli.py`, `src/recoverage/server.py`, `src/recoverage/api.py`, `src/recoverage/__init__.py`, `src/recoverage/webapp.py` | CLI arm closed (`d2523da`): `cli._remote_bind_gate` (`src/recoverage/cli.py`) answers a hard exit 1 for a non-loopback bind lacking `--allow-remote`, and exit 1 for one lacking a token even with `--allow-remote` (shared by `serve` and `recoverage config`, `src/recoverage/cli.py`). The gate is the CLI's, so it does not follow a mount, and `configure_security`'s own defaults are no token, no CORS and no `Host` allowlist; `recoverage.app` (now also exporting `ConfigError`, `src/recoverage/__init__.py`) carries no acknowledgement either |
-| 2 | No request rate limit on the expensive read endpoints; a multi-MB grid build plus brotli/zstd compression is CPU- and memory-bound per request | `src/recoverage/api.py` (`/data`), `src/recoverage/potato.py` (`/potato`), `src/recoverage/api.py` (`/asm`) | Bounded per-process memos with oldest-entry eviction (`server._evict_oldest`, `src/recoverage/server.py`; caps at `src/recoverage/api.py`); the only per-route cap below the process-wide connection cap is on `/api/events` (`src/recoverage/api.py`). Every derived table is capped by a COUNT of entries, and the count is not a count of bytes: the search-fold tables added in 4.2 (`server.folded_row_columns`, `server.folded_va_columns`, `src/recoverage/server.py:3411` and `:3457`) hold one entry per function and per global, folded, so their size follows the document's own function count rather than any constant. `_SNAPSHOT_INDEX_KINDS` is 9, so `_SNAPSHOT_INDEX_MAX` is 18 (`src/recoverage/server.py:3367` and `:3380`), which bounds how many such tables are live at once and not how large one is. The bound was raised from a literal 4 because a page that searches, opens a cell and hits the batch endpoint touches all nine kinds, and the old cap evicted the first two on every sweep, so the memo missed on every pass and re-folded every row of a 50k-function array each time; the test that holds the working set is `TestSnapshotIndexHoldsOneSnapshotsWorkingSet` (`tests/test_server.py`). The static-asset memo `ui._STATIC_CACHE` (`src/recoverage/ui.py`, its declaration) has no count cap; it is bounded structurally by the route-matched filename and encoding variant instead, and the matched set grew by one name (`highlight.js`, the `GET /<asset>` allowlist regex in `src/recoverage/ui.py`) since the last pass. The SPA shell memo beside it is keyed on its asset generation since `e26676d6` (`ui._INDEX_GENERATION`, `src/recoverage/ui.py`), a freshness key rather than a size bound |
-| 3 | The failed-token window is keyed on the requesting peer, and the key is the raw `REMOTE_ADDR` string, so a client that can choose its source address gets a fresh window per spelling: 10 attempts per key per 60 s, not per identity, and every host behind one NAT shares a window | `src/recoverage/server.py` | The window is per peer rather than process-wide, so one client can no longer answer 429 to the operator (`src/recoverage/server.py`); the prune, the cap check and the slot reservation share one lock, so a burst of concurrent bad tokens from one key cannot slip past the cap; the peer map is bounded at 1024 keys, and a window whose NEWEST failure has aged past the 60 s window is evicted before the oldest, so an attacker who cycles source addresses cannot buy fresh windows with spent ones (`_evict_spent_peer_window`, `src/recoverage/server.py:92`); a verified request clears only its own peer's window (`server._clear_auth_failures`, `src/recoverage/server.py`), so a success is not a reset button for a guesser. See gap 4 below for what the keying does not bound |
+| 2 | No request rate limit on the expensive read endpoints; a multi-MB grid build plus brotli/zstd compression is CPU- and memory-bound per request | `src/recoverage/api.py` (`/data`), `src/recoverage/potato.py` (`/potato`), `src/recoverage/api.py` (`/asm`) | Bounded per-process memos with oldest-entry eviction (`server._evict_oldest`, `src/recoverage/server.py`; caps at `src/recoverage/api.py`); the only per-route cap below the process-wide connection cap is on `/api/events` (`src/recoverage/api.py`). Every derived table is capped by a COUNT of entries, and the count is not a count of bytes: the search-fold tables added in 4.2 (`server.folded_row_columns`, `server.folded_va_columns`, `src/recoverage/server.py:4386` and `:4438`) hold one entry per function and per global, folded, so their size follows the document's own function count rather than any constant. `_SNAPSHOT_INDEX_KINDS` is 14, so `_SNAPSHOT_INDEX_MAX` is 28 (`src/recoverage/server.py:4277` and `:4278`), which bounds how many such tables are live at once and not how large one is. The bound was raised from a literal 4 because a page that searches, opens a cell and hits the batch endpoint touches all fourteen kinds, and the old cap evicted the first two on every sweep, so the memo missed on every pass and re-folded every row of a 50k-function array each time; the test that holds the working set is `TestSnapshotIndexHoldsOneSnapshotsWorkingSet` (`tests/test_server.py`). The static-asset memo `ui._STATIC_CACHE` (`src/recoverage/ui.py`, its declaration) has no count cap; it is bounded structurally by the route-matched filename and encoding variant instead, and the matched set grew by one name (`highlight.js`, the `GET /<asset>` allowlist regex in `src/recoverage/ui.py`) since the last pass. The SPA shell memo beside it is keyed on its asset generation since `e26676d6` (`ui._INDEX_GENERATION`, `src/recoverage/ui.py`), a freshness key rather than a size bound |
+| 3 | The failed-token window is keyed on the requesting peer, and the key is the raw `REMOTE_ADDR` string, so a client that can choose its source address gets a fresh window per spelling: 10 attempts per key per 60 s, not per identity, and every host behind one NAT shares a window | `src/recoverage/server.py` | The window is per peer rather than process-wide, so one client can no longer answer 429 to the operator (`src/recoverage/server.py`); the prune, the cap check and the slot reservation share one lock, so a burst of concurrent bad tokens from one key cannot slip past the cap; the peer map is bounded at 1024 keys, and a window whose NEWEST failure has aged past the 60 s window is evicted before the oldest, so an attacker who cycles source addresses cannot buy fresh windows with spent ones (`_evict_spent_peer_window`, `src/recoverage/server.py:5385`); a verified request clears only its own peer's window (`server._clear_auth_failures`, `src/recoverage/server.py`), so a success is not a reset button for a guesser. See gap 4 below for what the keying does not bound |
 | 4 | No transport security. The token travels as `?token=` in a URL and in a cookie, in cleartext on any non-loopback bind | `src/recoverage/ui.py`, `src/recoverage/potato.py`, `src/recoverage/server.py` | `Referrer-Policy: no-referrer` (`src/recoverage/server.py`), `HttpOnly; SameSite=Strict` cookie carrying `Secure` only where the request itself arrived over TLS (`server.set_auth_cookie`, through `server.request_is_https`, which since `6c1e580` reads `wsgi.url_scheme` alone and ignores client-supplied `X-Forwarded-Proto`), constant-time compare (`src/recoverage/server.py`) |
 | 5 | Project configuration controls live analysis inputs, which may extend outside HTTP-served file subtrees | `_paths.coverage_source`, `coverage_project.load_project_coverage`, `ui.serve_repo_file` | Operator trust and input validation; route containment does not sandbox project analysis |
 | 6 | Thread exhaustion: `ThreadingMixIn` runs one daemon thread per connection, so a flood of ordinary requests, or a set of idle keep-alive connections, spends a thread each while they are held | `src/recoverage/devserver.py` | Connections are admitted against `_MAX_CONNECTIONS` (128, `src/recoverage/devserver.py`) and refused at the cap with a 503 and a `Retry-After`, before a thread is created (`src/recoverage/devserver.py`); a 120 s per-socket deadline on every read and write in flight (`src/recoverage/devserver.py`) and a 15 s idle deadline between requests (`src/recoverage/devserver.py`); `/api/events` carries its own lower cap (`src/recoverage/api.py`) |
 | 7 | Requests may trigger expensive read-only analysis of changed project inputs | `regen.run_regen`, `coverage_project.load_project_coverage` | POST loopback/origin checks, cooldown, single-flight and idempotency, plus since `734e057` a cross-process advisory lock (`regen._project_lock`, `src/recoverage/regen.py`) serializing CLI and API refreshes over the same project; GET analysis cost is outside those POST controls |
 | 8 | Response `detail` fields carry raw exception and request text (filesystem paths, TOML parser messages, echoed user input) to the client | `src/recoverage/server.py`, `src/recoverage/api.py` | Tracebacks never reach a response body (`src/recoverage/server.py`); only the one-line exception class and a rebuild hint do |
-| 9 | Untrusted native binary is parsed in-process by capstone and by the DLL reader | `src/recoverage/server.py`, `src/recoverage/api.py` | `_MAX_DLL_SIZE` (512 MiB, `src/recoverage/server.py`) checked on `stat()` and enforced DURING the read: `server.load_dll` reads in `_DLL_READ_CHUNK` (1 MiB) chunks through the opened descriptor capped at `_MAX_DLL_SIZE + 1` (`src/recoverage/server.py`, `85d6c24`), so a file that grows between stat and read is never materialised past one byte over the cap. On the decode side, a negative VA, file offset or size is refused before a byte is sliced (`disasm._disassemble_loaded`, `src/recoverage/disasm.py:338`), so a negative index cannot count back from the end of the buffer into unrelated bytes, and the image width comes from a range-checked container header rather than a constant (unmitigated 10) |
+| 9 | Untrusted native binary is parsed in-process by capstone and by the DLL reader | `src/recoverage/server.py`, `src/recoverage/api.py` | `_MAX_DLL_SIZE` (512 MiB, `src/recoverage/server.py`) checked on `stat()` and enforced DURING the read: `server.load_dll` reads in `_DLL_READ_CHUNK` (1 MiB) chunks through the opened descriptor capped at `_MAX_DLL_SIZE + 1` (`src/recoverage/server.py`, `85d6c24`), so a file that grows between stat and read is never materialised past one byte over the cap. On the decode side, a negative VA, file offset or size is refused before a byte is sliced (`disasm._disassemble_loaded`, `src/recoverage/disasm.py:630`), so a negative index cannot count back from the end of the buffer into unrelated bytes, and the image width comes from a range-checked container header rather than a constant (unmitigated 10) |
 | 10 | No per-client identity: every action is attributable only to a shared token, and only to the socket peer | `src/recoverage/server.py` | Rejected-token and rejected-Host events are logged with the peer address (`src/recoverage/server.py`); regen start, replay, completion and failure are logged (`src/recoverage/api.py`) |
 | 11 | TWENTY-NINE `RECOVERAGE_*` environment variables are accepted under the prefix. Ten select the bind address, the token, the snapshot selection, the log level, the CORS allowlist and the transport bounds, so a compromised parent environment silently republishes the project; `RECOVERAGE_TOKEN=` (set but empty) reads as unset rather than rejected. EIGHT of the twenty-nine belong to the ops worker rather than to the dashboard: `RECOVERAGE_OPS_TOKEN`, `RECOVERAGE_OPS_WORKSPACE`, `RECOVERAGE_OPS_FILESTORE`, `RECOVERAGE_OPS_CONCURRENCY`, `RECOVERAGE_OPS_ALLOWED_HOSTS`, `RECOVERAGE_OPS_PORT` and `RECOVERAGE_OPS_HOST` and `RECOVERAGE_OTLP_ENDPOINT`, the OTLP trace sink `ops serve` reads (`src/recoverage/ops.py`), which `ops serve` reads and nothing `serve` resolves. FOURTEEN are read by nothing in either server and are accepted only so an operator or a tool that exported one can still run a command: `RECOVERAGE_FUZZ_SEED` and `RECOVERAGE_FUZZ_ITERATIONS` (the test suite), the seven `RECOVERAGE_REQUIRE_*` gate switches `make test`/`test-one`/`test-browser` export (`RECOVERAGE_REQUIRE_BUN`, `RECOVERAGE_REQUIRE_CAPSTONE`, `RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS`, `RECOVERAGE_REQUIRE_CONTRACT`, `RECOVERAGE_REQUIRE_DB`, `RECOVERAGE_REQUIRE_NODE`, `RECOVERAGE_REQUIRE_PLAYWRIGHT`; read by `tests/conftest.py` and its siblings, never by a server), `RECOVERAGE_DEV_API` (the origin `web/vite.config.ts` proxies `/api`, `/files`, `/src` and `/original` to in `make web-dev`, which also accepts a `host:port` form that Vite parses), and `RECOVERAGE_BACKUP_DIR` (where `recoverage backup` writes, `src/recoverage/backup.py`). Membership in `config.KNOWN_VARS` (`src/recoverage/config.py`) is therefore NOT a claim that a name is a dashboard setting, and a reader who treats the set as the settings table will miscount the environment. An additional environment input outside the prefixed set, `XDG_CACHE_HOME`, selects where a copy of every parsed document is written, and it sits outside the set entirely: no startup validation, no banner line, and a parse cache in whatever directory the parent environment names | `src/recoverage/config.py`, `src/recoverage/cli.py`, `src/recoverage/backup.py`, `src/recoverage/ops.py`, `web/vite.config.ts` | Every value `serve` resolves is validated at startup before the listener binds, and an unrecognised `RECOVERAGE_*` name is a hard startup error (`config.check_unknown_vars`, `src/recoverage/config.py`); a SET-but-empty value is an error everywhere except `RECOVERAGE_TOKEN`, where it means "auth off" on purpose; the ops and tool knobs are validated by their own readers (`ops.serve_command` requires a token of at least `MIN_TOKEN_BYTES` and an existing `--workspace`, `src/recoverage/ops.py`) and by nothing `serve` resolves. `RECOVERAGE_BACKUP_DIR` was accepted by name but REFUSED by the same gate until `86ef853`, which is the one case where the set and the reader disagreed: a deployment whose crontab exported it had every command exit non-zero as a misspelling |
 | 12 | **An offline restore WRITES the selected portable read path from a file the operator supplies, and that file is a tar whose names and sizes the holder chooses.** `recoverage restore` replaces every coverage document the archive names, which is the same path `/api/targets`, `/data`, `/stats` and the Potato map all read, and the dashboard serves the result with no indication that the bytes arrived from an archive rather than from `rebrew coverage export --output <directory>` | `src/recoverage/backup.py` (`restore_backup`, `_read_archive`), `src/recoverage/cli.py` (`restore`), `src/recoverage/backup.py` (`drill_restore`, `1bc9d11`) | Every refusal happens before the first write: the archive is verified in full, every member read, size and digest checked against `manifest.json`, a member absent from the manifest refused, a manifest naming no coverage document refused, and only then is each document replaced through a temp file and an atomic rename, so a restore either lands whole or leaves the previous documents exactly as they were. A member name must be a plain basename AND match the coverage glob (`Path(name).name != name`, `_is_coverage`), so a `../../etc/x` cannot escape the destination. A tar header's declared size is checked against `_MAX_MEMBER_BYTES`/`_MAX_ARCHIVE_BYTES` (1 GiB each) before any member bytes are read, a member that delivers more bytes than its header declares is refused, and a name appearing twice is refused rather than one being picked. The manifest itself is depth-bounded (`config.json_depth_exceeds`, `src/recoverage/config.py`) before `json.loads` allocates it. Since `4117251` `write_backup`/`restore_backup` also take a cross-process advisory lock (`backup._backup_file_lock`, `src/recoverage/backup.py`), and `cli.restore_drill` (`1bc9d11`) exercises the same path against a fresh drill directory rather than the live snapshot directory. The retained-edge prune now verifies before deleting (`155731d`) |
@@ -518,7 +538,7 @@ Network (all on the single Bottle app, all threaded):
   the same Bottle application with every route mounted, and a WSGI host can serve it
   directly instead of running `recoverage serve`. The routes, and therefore every
   boundary and threat below, are identical; what changes is who owns four of the
-  controls. `server.configure_security(...)` (`src/recoverage/server.py:203`) installs
+  controls. `server.configure_security(...)` (`src/recoverage/server.py:211`) installs
   the bearer token, the CORS allowlist and the `Host` allowlist into a single
   `_SECURITY_POLICY` tuple published under `_SECURITY_LOCK` and read through
   `_security_snapshot` (`src/recoverage/server.py`), with `cors_enabled` and
@@ -527,12 +547,12 @@ Network (all on the single Bottle app, all threaded):
   that mounts the app and omits the call serves the whole project to every peer that can
   reach it, because `cli._remote_bind_gate` (`src/recoverage/cli.py`), risk 1's only control
   between a bind address and a published project, goes with the call. The admission cap
-  (`devserver._MAX_CONNECTIONS`, `src/recoverage/devserver.py:64`), the per-connection
+  (`devserver._MAX_CONNECTIONS`, `src/recoverage/devserver.py:81`), the per-connection
   deadline (`devserver._CLIENT_SOCKET_TIMEOUT_SECONDS`,
-  `src/recoverage/devserver.py:372`) and the keep-alive framing live in
+  `src/recoverage/devserver.py:643`) and the keep-alive framing live in
   `src/recoverage/devserver.py`, not in the app, so a host enforces its own or none, and
   risks 6 and 2 become the host's to answer. `server.configure_startup`
-  (`src/recoverage/server.py:282`) only publishes what `/api/health` reports: skipping
+  (`src/recoverage/server.py:284`) only publishes what `/api/health` reports: skipping
   it makes that block read `null` and tightens nothing.
 - `GET /` and `GET /index.html` - `src/recoverage/ui.py`. Inlines and compresses the
   whole SPA; sets the auth cookie from `?token=` (`src/recoverage/ui.py`,
@@ -719,7 +739,7 @@ Non-network entry points:
   written rather than only what is refused. Output goes to
   `../backups/coverage-<utc-stamp>.tar` by default or to
   `$RECOVERAGE_BACKUP_DIR` (`backup.default_backup_dir`,
-  `src/recoverage/backup.py:118`). Neither command is reachable over HTTP; both
+  `src/recoverage/backup.py:648`). Neither command is reachable over HTTP; both
   run as the invoking user with that user's filesystem rights.
 - Browser opener subprocess `xdg-open` / `open` / `cmd /c start`
   (`src/recoverage/cli.py`), argv list, own session, killed and reaped on a 10 s
@@ -768,7 +788,7 @@ Non-network entry points:
 
 Dependency and deployment surface: `wsgiref`'s threading mixin (no TLS;
 the connection cap is this package's own, `devserver._MAX_CONNECTIONS` at
-`src/recoverage/devserver.py:64`), Bottle, and rebrew, which is imported
+`src/recoverage/devserver.py:81`), Bottle, and rebrew, which is imported
 in-process by `src/recoverage/regen.py` (`run_regen` at `src/recoverage/regen.py`) for `recoverage regen`, `serve --regen` and
 `POST /api/regen`.
 
@@ -782,7 +802,7 @@ before any route runs. Those refusals reach no route, so they are counted as
 (`devserver.log_error`, `src/recoverage/devserver.py`), the same as the
 over-long request line this package answers 414 itself. The header BLOCK total
 is the sum of 100 lines of up to 64 KiB, so the per-connection read ceiling is
-the 120 s in-flight deadline (`devserver._CLIENT_SOCKET_TIMEOUT_SECONDS`, `src/recoverage/devserver.py:84`) rather than a
+the 120 s in-flight deadline (`devserver._CLIENT_SOCKET_TIMEOUT_SECONDS`, `src/recoverage/devserver.py:643`) rather than a
 byte total this package sets.
 
 `recoverage serve` is not the only way in: `python -m recoverage` reaches the
@@ -815,7 +835,7 @@ Three of the decode's own arguments are untrusted NUMBERS rather than bytes: the
 VA, the file offset and the size all come from the request on `/asm` and from
 the coverage document on Potato Mode's panel, and the document is the one that
 also supplies the file offset Potato hands this path. All three are refused
-below zero at `disasm._disassemble_loaded` (`src/recoverage/disasm.py:338`), the
+below zero at `disasm._disassemble_loaded` (`src/recoverage/disasm.py:630`), the
 single function both routes arrive at, because a negative index counts back from
 the END of the buffer rather than being refused by the length check that follows
 it, and a negative VA renders at an address capstone's unsigned `insn.address`
@@ -941,7 +961,7 @@ describe, not a wrong one.
    (`src/recoverage/webapp.py`) can be mounted directly, and everything the
    bundled listener provides as a SIDE EFFECT of being `serve` becomes the
    mount's to provide or to lose: the bearer token, the CORS allowlist and the
-   `Host` allowlist (`server.configure_security`, `src/recoverage/server.py:203`,
+   `Host` allowlist (`server.configure_security`, `src/recoverage/server.py:211`,
    whose defaults are all off), the admission cap, the per-connection deadline
    and the keep-alive framing (`src/recoverage/devserver.py`). The boundaries
    above are unchanged (the same routes, the same parsers, the same
@@ -1045,12 +1065,12 @@ describe, not a wrong one.
 - A SECOND copy of the coverage documents, which this list did not name until
   the parse cache was added: every document's full parsed contents are
   written as JSON under `$XDG_CACHE_HOME/recoverage/documents/`
-  (`documents._write_cached`, `src/recoverage/documents.py:329`), so the same
+  (`documents._write_cached`, `src/recoverage/documents.py:821`), so the same
   reverse-engineering output that is the thing worth stealing also sits outside
   the project tree, under a name that is a hash of the path rather than one a
   reader would recognise. It is the one asset here whose exposure is a
   directory mode rather than a control: the directory is created `0o700`
-  (`documents.cache_dir`, `src/recoverage/documents.py:176`) and the files inherit it, nothing
+  (`documents.cache_dir`, `src/recoverage/documents.py:405`) and the files inherit it, nothing
   re-checks it, and an `XDG_CACHE_HOME` pointing at a shared or world-readable
   path defeats it with no byte of this package's code changing.
 - Server process availability and the host's CPU, memory and disk, all consumed
@@ -1123,7 +1143,7 @@ of suffixes with a narrower inert type -- and never a host mime guess, so an
 unlisted `.shtml`, `.hta` or `.php` cannot arrive as a document or script type
 from the host database, and an `.html` or `.svg` under those served subtrees is
 inert text rather than a renderable document at this origin. `server.csp_for_path`
-(`src/recoverage/server.py:4627`) answers `/files/`, `/src/` and `/original/` under `_INERT_CSP`, so
+(`src/recoverage/server.py:5887`) answers `/files/`, `/src/` and `/original/` under `_INERT_CSP`, so
 such a file lands in an opaque, scriptless origin; `server.is_plain_relative` is
 what keeps the path inside the tree in the first place.
 `GET /api/health` additionally hands any authenticated client the process's
@@ -1181,7 +1201,7 @@ request line over 65536 bytes is answered 414 and the connection dropped
 dependency: this server only reads, and portable document writers are explicit `rebrew coverage export` and
 `recoverage restore`, each replacing each document whole through a
 temporary sibling and an atomic rename (`rebrew/coverage_toml.py` and
-`backup._atomic_write`, `src/recoverage/backup.py:198`), so a reader sees the
+`backup._atomic_write`, `src/recoverage/backup.py:951`), so a reader sees the
 previous document or the new one and never a torn write. A document the reader
 cannot use is answered 503 rather than half-served. The documents a request
 reads are one snapshot, not several reads: `documents.snapshot_set`
@@ -1192,9 +1212,9 @@ that single read, so a rebuild landing mid-request cannot pair one build's
 cells with the next build's functions or unreadable list. Denial of service remains: a large
 function list with a `search` term is walked per request (`src/recoverage/api.py`),
 and the fold those walks did per row per keystroke is now built once per
-snapshot (`server.folded_row_columns`, `src/recoverage/server.py:3411` and `:3457`), so the
+snapshot (`server.folded_row_columns`, `src/recoverage/server.py:4386` and `:4438`), so the
 per-request cost is a substring test per row with a 64-entry total memo beside
-it (`api._LIST_TOTAL_CACHE_MAX`, `src/recoverage/api.py:559`). What moved rather
+it (`api._LIST_TOTAL_CACHE_MAX`, `src/recoverage/api.py:740`). What moved rather
 than vanished is the sizing of that fold, which is unmitigated item 12a above.
 
 **App to filesystem.** Traversal and symlink escape are handled explicitly
@@ -1220,7 +1240,7 @@ the memoized path just recomputes (`src/recoverage/_paths.py`,
 read, so a config that becomes unreadable costs one `read_config` per request
 until it reads again instead of pinning a degraded target list for the life of
 the process, and the transition is logged rather than silent
-(`server._get_targets_config`, `src/recoverage/server.py:1629`). That is a
+(`server._get_targets_config`, `src/recoverage/server.py:2671`). That is a
 durability fix on a boundary whose TRUST is unchanged: the file is still read
 from wherever the project root resolves, still unsigned, and still able to name
 the served trees.
@@ -1242,7 +1262,7 @@ allocates it. Denial of service: a tar's size fields are
 attacker-chosen integers, and a header claiming 10 GiB is the primitive, so both
 a per-member and an archive-wide bound are checked from the HEADERS before any
 member bytes are read (`_MAX_MEMBER_BYTES`, `_MAX_ARCHIVE_BYTES`,
-`src/recoverage/backup.py:94`), a check after `extractfile` would already have
+`src/recoverage/backup.py:514`), a check after `extractfile` would already have
 allocated the thing it was meant to bound. Elevation of privilege: a restore is
 a write to the explicitly selected portable read path. It is a local command,
 and the holder of the filesystem is trusted to choose the archive. A mistaken
@@ -1355,7 +1375,7 @@ generic STRIDE checklist. Each entry names the shipped fix in
    and the function-total memo are all capped by an entry count, which is a
    real bound because one entry is one payload. The search-fold tables
    (`server.folded_row_columns`, `server.folded_va_columns`,
-   `src/recoverage/server.py:2756` and `:2772`) are capped the same way, and there one
+   `src/recoverage/server.py:4386` and `:4438`) are capped the same way, and there one
    entry is one document row, so the cap stops the table growing across
    requests but not from being large once. This is not a shipped fix; it is the
    class the next one lands in, added in the same shape as the earlier memos
@@ -1368,9 +1388,9 @@ generic STRIDE checklist. Each entry names the shipped fix in
    transient fault (a half-written file, a `git checkout` mid-rename, a
    permissions blip) pinned a degraded answer until something else cleared the
    cache. `1991284` fixed the config half by memoizing only a SUCCESSFUL read
-   (`server._get_targets_config`, `src/recoverage/server.py:1629`) and logging
+   (`server._get_targets_config`, `src/recoverage/server.py:2671`) and logging
    the transition through `server._log_config_error`
-   (`src/recoverage/server.py:1554`). The class recurs because every memo here
+   (`src/recoverage/server.py:2624`). The class recurs because every memo here
    is keyed on a stat, and a stat moves on a rewrite rather than on a repair.
    Ask of any new memo: does it store the failure too, and what clears it. What
    the fix moved rather than removed is unmitigated 6: the retry is per request,
@@ -1378,7 +1398,7 @@ generic STRIDE checklist. Each entry names the shipped fix in
 10. **A credential left where the platform would have kept it out.** The one
     credential here is a bearer value and it travels in a URL, which puts it in
     every place a URL is recorded. Two controls already sit on that: the
-    HttpOnly cookie `server.set_auth_cookie` (`src/recoverage/server.py:3700`)
+    HttpOnly cookie `server.set_auth_cookie` (`src/recoverage/server.py:5101`)
     writes on `/` and `/potato`, and `Referrer-Policy: no-referrer` on every
     response. `e4ce9d8` added the third by deleting `?token=` from
     `window.location` (`web/app/App.tsx`) once that cookie exists, which closes
@@ -1393,7 +1413,7 @@ generic STRIDE checklist. Each entry names the shipped fix in
     `fileOffset` answered with a well-formed decode of bytes counted back from
     the END of the binary, and a negative `va` did the same at addresses
     capstone's unsigned `insn.address` rendered as `0xffffffff…`
-    (`cb3f032`, `disasm._disassemble_loaded`, `src/recoverage/disasm.py:338`).
+    (`cb3f032`, `disasm._disassemble_loaded`, `src/recoverage/disasm.py:630`).
     The class is that a value read out of a file is checked for a RANGE, not for
     a SIGN, and the language turns the difference into a different region of the
     buffer rather than into an error. It recurs because every reader here walks
@@ -1453,7 +1473,7 @@ generic STRIDE checklist. Each entry names the shipped fix in
 | Single-flight admission + cooldown on refresh | `src/recoverage/api.py` | Duplicate expensive analysis and request floods |
 | `Idempotency-Key` ledger: charset-validated (`[A-Za-z0-9._:-]`, 128 chars), 600 s TTL, 128-slot eviction, a completed run replayed and an in-flight run answered 202 with `in_progress` before the cooldown | `src/recoverage/api.py` | Duplicated pipeline runs from retries, double-clicks, proxy replay |
 | CSP, `nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Permissions-Policy` (empty allowlist: camera, mic, geolocation, payment, USB/serial, fullscreen, web-share, xr-spatial-tracking), `Cross-Origin-Opener-Policy: same-origin`, `Cross-Origin-Resource-Policy: same-origin` (no COEP: `Cross-Origin-Embedder-Policy` was removed in `85d6c24`, `src/recoverage/server.py`) | `src/recoverage/server.py` (`_security_headers`) | Injection, framing, token leak via Referer, powerful-feature reach, cross-origin embedding and opener severance. The isolation headers cost the SPA nothing: no popups, no cross-origin embeds. `Cross-Origin-Embedder-Policy` was removed (`85d6c24`), so no `SharedArrayBuffer` dependency is claimed. `clipboard-write` is deliberately not listed, so the copy buttons keep working behind the browser's own user-gesture gate |
-| The `/files/`, `/src` and `/original` file routes answer under an INERT policy rather than the dashboard's own: `server.csp_for_path` (`src/recoverage/server.py:4627`) picks `server._INERT_CSP` (`default-src 'none'; sandbox; base-uri 'none'; form-action 'none'`, `src/recoverage/server.py:4624`) for any path under `_REPO_FILE_PREFIXES`, and `_CSP` everywhere else. Since `75eb49f2` every arm also names its content type through `ui._repo_file_type` (`src/recoverage/ui.py`: `text/plain` except the handful with a narrower inert type), never bottle's host mime guess | `src/recoverage/server.py`, `src/recoverage/ui.py` | A file the project tree picked up, a vendored `.html`, a generated `.svg`, could render AS a document at this origin, under a policy whose `script-src` allows `'unsafe-inline'`; and an unlisted suffix (`.shtml`, `.hta`, `.php`) could be guessed into a document or script type by the HOST's mime database. Either could read every `/api/*` response, and with `--token` on the auth cookie rides along on those requests even though the script cannot read it. `sandbox` puts the document in an opaque origin with scripting and forms off, `default-src 'none'` denies what is left, and the named type keeps the file itself inert text; the files stay readable, which is what the code panes are for |
+| The `/files/`, `/src` and `/original` file routes answer under an INERT policy rather than the dashboard's own: `server.csp_for_path` (`src/recoverage/server.py:5887`) picks `server._INERT_CSP` (`default-src 'none'; sandbox; base-uri 'none'; form-action 'none'`, `src/recoverage/server.py:5884`) for any path under `_REPO_FILE_PREFIXES`, and `_CSP` everywhere else. Since `75eb49f2` every arm also names its content type through `ui._repo_file_type` (`src/recoverage/ui.py`: `text/plain` except the handful with a narrower inert type), never bottle's host mime guess | `src/recoverage/server.py`, `src/recoverage/ui.py` | A file the project tree picked up, a vendored `.html`, a generated `.svg`, could render AS a document at this origin, under a policy whose `script-src` allows `'unsafe-inline'`; and an unlisted suffix (`.shtml`, `.hta`, `.php`) could be guessed into a document or script type by the HOST's mime database. Either could read every `/api/*` response, and with `--token` on the auth cookie rides along on those requests even though the script cannot read it. `sandbox` puts the document in an opaque origin with scripting and forms off, `default-src 'none'` denies what is left, and the named type keeps the file itself inert text; the files stay readable, which is what the code panes are for |
 | `Secure` on the auth cookie and `Strict-Transport-Security` beside it, both read off the request through `server.request_is_https` (`wsgi.url_scheme` alone; `X-Forwarded-Proto` is NOT read, `6c1e580`, so a TLS-terminating proxy must set `wsgi.url_scheme` itself or run a proxy-aware WSGI middleware that strips the client-supplied header, `src/recoverage/server.py`) | `server.set_auth_cookie`, `src/recoverage/server.py` | A cookie handed to whoever was on the wire when a reader followed an http link to a host that also answers https. A constant `Secure` would instead stop the cookie being stored at all on the plaintext loopback bind the bundled listener serves. A TLS-terminating proxy must set `wsgi.url_scheme` itself (or sit behind proxy-aware middleware that strips client-supplied forwarded headers); trusting the client-supplied header over plaintext made both answers stricter in a way that self-DoSes the legitimate user (a `Secure` cookie a plaintext browser will not store, an HSTS pin a plaintext browser discards) |
 | CORS allowlist, no wildcard ever emitted, `Vary: Origin` on every response; origins validated by `cli._is_browser_origin` (`src/recoverage/cli.py`), which rejects `@`, `\`, `%`, C0/C1 controls, whitespace, userinfo, path/query/fragment and unparseable URLs (including `urlsplit` `ValueError`) before `_normalize_origin` stores an entry | `src/recoverage/server.py`, `src/recoverage/cli.py` | Cross-origin reads; an operator allowlist entry carrying userinfo or a percent/backslash spelling that normalizes to a different origin than written |
 | CORS `Access-Control-Expose-Headers` names exactly `ETag, Retry-After, Idempotent-Replay, X-Request-ID`, and `X-Request-ID` joined `Access-Control-Allow-Headers` | `server._security_headers`, `src/recoverage/server.py` | Without the exposure a `--cors` frontend cannot do the conditional GET the ETag-bearing endpoints are built around, cannot read the `Idempotent-Replay` answer, and cannot read the request id it was told to send, so the preflight refuses the request before the header leaves the browser at all. Every exposed name is a validator or a correlation label, none is the token, and the echoed `Access-Control-Allow-Origin` is the allowlist entry rather than the request's `Origin` reflected |
@@ -1467,7 +1487,7 @@ generic STRIDE checklist. Each entry names the shipped fix in
 | Every body refusal answers `Connection: close` through `api._body_rejected`, the one helper that puts the header there | `src/recoverage/api.py` | Request smuggling: the reader stops at its cap, so the bytes after the stop point are still in the socket and a keep-alive handler would parse them as the next request |
 | Chunked and unframed framing refused rather than guessed: a non-hex chunk size, an unterminated chunk, a missing CRLF or an oversize trailer line is `RequestBodyMalformedError` | `src/recoverage/server.py` | A framing this reader cannot account for, silently accepted as a shorter body |
 | `sort` field and direction whitelisted against `_ALLOWED_SORT` and applied as an in-memory sort key | `src/recoverage/api.py` | Arbitrary field access through the sort parameter. The SQLite-era `ORDER BY` interpolation this row used to name is gone with the query builder: the rows are Python objects, so there is no statement for a sort value to reach |
-| Search is a folded substring test in Python (`server.fold_match`, or `server.fold_match_folded` against a term folded once) | `src/recoverage/server.py`, `src/recoverage/api.py`, `src/recoverage/potato.py` | Wildcard abuse and non-ASCII misses in search. There is no SQL `LIKE` pattern any more, so the escape helper and the `rc_fold` disjunct beside the ASCII `LIKE` are gone with the SQL. The folded haystacks are memoized per snapshot (`server.folded_row_columns`, `server.folded_va_columns`, `src/recoverage/server.py:3411` and `:3457`, reached at `src/recoverage/api.py:2291` and `src/recoverage/potato.py:2042`), so the comparison is unchanged and only the number of folds per keystroke moved: the same test over the same text, built once. The address arms are still skipped when the term cannot hold a hex character (`server.fold_can_match_hex`), so the memos are built lazily and only for a term that can use them. The BROWSER half is a shipped table rather than this function (`format.foldForSearch`, `web/app/lib/format.ts`), so the two surfaces can disagree and did: the hand-written table it carried until `8aa9e88` covered ten ligatures, and a term such as `µ` against a symbol spelled `μ` matched nothing in the SPA while the API listed the row. The table is now generated over every code point where the two folds disagree (`tools/gen_full_fold.py`) and `tests/test_server.py` (`test_the_spa_fold_expansions_cover_every_casefold`) holds it against `str.casefold` over the whole scalar range, so a re-edit of the table cannot re-open the gap. One divergence is left standing on purpose, 28 code points where JavaScript's `toLowerCase` applies a SpecialCasing composition Python's `str.lower` does not: a miss in the SPA only, on a character the browser never presents in the first place |
+| Search is a folded substring test in Python (`server.fold_match`, or `server.fold_match_folded` against a term folded once) | `src/recoverage/server.py`, `src/recoverage/api.py`, `src/recoverage/potato.py` | Wildcard abuse and non-ASCII misses in search. There is no SQL `LIKE` pattern any more, so the escape helper and the `rc_fold` disjunct beside the ASCII `LIKE` are gone with the SQL. The folded haystacks are memoized per snapshot (`server.folded_row_columns`, `server.folded_va_columns`, `src/recoverage/server.py:4386` and `:4438`, reached at `src/recoverage/api.py:2936` and `src/recoverage/potato.py:2725`), so the comparison is unchanged and only the number of folds per keystroke moved: the same test over the same text, built once. The address arms are still skipped when the term cannot hold a hex character (`server.fold_can_match_hex`), so the memos are built lazily and only for a term that can use them. The BROWSER half is a shipped table rather than this function (`format.foldForSearch`, `web/app/lib/format.ts`), so the two surfaces can disagree and did: the hand-written table it carried until `8aa9e88` covered ten ligatures, and a term such as `µ` against a symbol spelled `μ` matched nothing in the SPA while the API listed the row. The table is now generated over every code point where the two folds disagree (`tools/gen_full_fold.py`) and `tests/test_server.py` (`test_the_spa_fold_expansions_cover_every_casefold`) holds it against `str.casefold` over the whole scalar range, so a re-edit of the table cannot re-open the gap. One divergence is left standing on purpose, 28 code points where JavaScript's `toLowerCase` applies a SpecialCasing composition Python's `str.lower` does not: a miss in the SPA only, on a character the browser never presents in the first place |
 | `_SSE_MAX_CLIENTS` cap, bounded per-client queue, idempotent unregistering | `src/recoverage/api.py` | Thread exhaustion via event streams, slow-client memory growth |
 | Connection cap: `_MAX_CONNECTIONS` slots taken before the thread, refused with a hand-written 503 plus `Retry-After` above it, released on every exit including thread-creation failure | `src/recoverage/devserver.py` | Thread and descriptor exhaustion from a flood of stalled peers. Refusing at accept rather than in the handler keeps the bound on the resource: a connection that never got a thread cannot pin one. The refusal is a `WARNING` naming the count, so the ceiling is legible to the operator |
 | Per-socket 120 s in-flight deadline and 15 s keep-alive idle deadline | `src/recoverage/devserver.py` | Threads pinned by half-open or non-reading peers, and by idle keep-alive connections |
@@ -1538,7 +1558,7 @@ generic STRIDE checklist. Each entry names the shipped fix in
 6. Trusted-by-assumption `rebrew-project.toml` and `RECOVERAGE_*`; the served
    trees follow them with no confirmation. `1991284` made a FAILED config read
    retryable rather than memoized (`server._get_targets_config`,
-   `src/recoverage/server.py:2092`), which is the right half of the fix and
+   `src/recoverage/server.py:2671`), which is the right half of the fix and
    moves the cost: a config that stays unreadable is now re-read and re-parsed
    on every request that reaches it, and it is still SERVED as a degraded
    target list rather than refused. The trust assumption is unchanged, and the
@@ -1577,7 +1597,7 @@ generic STRIDE checklist. Each entry names the shipped fix in
     the 32-bit floor rather than an error, so this is a wrong-answer surface
     over 4096 bytes and not an out-of-bounds read.
     The same in-process parser is what a NEGATIVE offset, length or VA reaches
-    (`disasm._disassemble_loaded`, `src/recoverage/disasm.py:338`), and all
+    (`disasm._disassemble_loaded`, `src/recoverage/disasm.py:630`), and all
     three are now refused at the one function both the API and Potato arrive at:
     a negative offset is a negative Python index, which counts back from the END
     of the buffer and renders a good-looking decode of bytes the reader never
@@ -1610,16 +1630,16 @@ generic STRIDE checklist. Each entry names the shipped fix in
     assets, the same structural bound as `_STATIC_CACHE`.
 12a. No memo in this package is bounded by BYTES, and the search-fold tables
     are where that is visible. `server.folded_row_columns` and
-    `server.folded_va_columns` (`src/recoverage/server.py:3411` and `:3457`) build one
+    `server.folded_va_columns` (`src/recoverage/server.py:4386` and `:4438`) build one
     entry per function and one per global for the snapshot's life, so a
     document with an inflated function count turns a per-keystroke CPU cost
     into a resident-memory cost that no constant in this tree bounds. The cap
-    that does exist, `_SNAPSHOT_INDEX_KINDS` (9, `src/recoverage/server.py`),
-    so `_SNAPSHOT_INDEX_MAX` is `2 * len(_SNAPSHOT_INDEX_KINDS)` (18,
-    `src/recoverage/server.py:3367`), answers "how many tables are live", not "how
+    that does exist, `_SNAPSHOT_INDEX_KINDS` (14, `src/recoverage/server.py`),
+    so `_SNAPSHOT_INDEX_MAX` is `2 * len(_SNAPSHOT_INDEX_KINDS)` (28,
+    `src/recoverage/server.py:4278`), answers "how many tables are live", not "how
     large is one". The bound was raised from a literal 4 by `1991284` because a
     page that searches, opens a cell and hits the batch endpoint touches all
-    nine
+    fourteen
     kinds, and the old cap evicted the first two on every sweep, so the memo
     missed on every pass; it is now derived from the kind set, so adding a kind
     without re-reading this item silently reverts that, and
@@ -1730,7 +1750,7 @@ generic STRIDE checklist. Each entry names the shipped fix in
   value in a URL, so the places it can be read are the places a URL can be
   read. `e4ce9d8` (`web/app/App.tsx`) now deletes `?token=` from
   `window.location` after `/` has exchanged it for the HttpOnly cookie
-  (`server.set_auth_cookie`, `src/recoverage/server.py:3700`), which takes the
+  (`server.set_auth_cookie`, `src/recoverage/server.py:5101`), which takes the
   value out of the address bar, the current history entry and any bookmark a
   reader saves the page under. It does not take it out of the places that made
   risk 4 a risk: the request line that carried it, an upstream proxy's access
