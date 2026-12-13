@@ -36,9 +36,8 @@ Tailwind CSS
   License: MIT, https://github.com/tailwindlabs/tailwindcss/blob/main/LICENSE
   Compiled into src/recoverage/assets/style.css.
 
-clsx, tailwind-merge, class-variance-authority
+clsx, class-variance-authority
   Upstream: https://github.com/lukeed/clsx,
-            https://github.com/dcastil/tailwind-merge,
             https://github.com/joe-bell/cva
   License: MIT
   Bundled into src/recoverage/assets/app.js.

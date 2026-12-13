@@ -13,7 +13,7 @@ import { cn } from "@/lib/cn";
 export const controlVariants = cva(
   [
     "inline-flex shrink-0 cursor-pointer select-none items-center justify-center gap-1.5",
-    "whitespace-nowrap rounded-control border font-sans font-medium",
+    "whitespace-nowrap border font-medium",
     "transition-colors",
     "disabled:cursor-not-allowed disabled:opacity-50",
     "aria-disabled:cursor-progress",
@@ -27,6 +27,21 @@ export const controlVariants = cva(
         ghost: "border-transparent bg-transparent text-text-muted hover:bg-surface-2 hover:text-text",
         active: "border-control-line-hover bg-surface-3 text-text",
       },
+      // `rounded` and `font` are axes, not utilities a `className` override
+      // appends beside the recipe's own: `cn` no longer merges conflicting
+      // utilities (see `lib/cn.ts`), so a tab that wants `rounded-chip`
+      // picks it here rather than carrying `rounded-control rounded-chip`
+      // and letting the stylesheet order arbitrate. `control` and the
+      // sans face stay the defaults, so every existing caller reads the
+      // same recipe it did.
+      rounded: {
+        control: "rounded-control",
+        chip: "rounded-chip",
+      },
+      font: {
+        sans: "font-sans",
+        mono: "font-mono",
+      },
       size: {
         // sm and icon carry a 24px minimum (min-h-6/min-w-6): the WCAG 2.5.8
         // AA floor, with room to grow when a label wraps or a line height
@@ -37,7 +52,7 @@ export const controlVariants = cva(
         icon: "min-h-6 min-w-6 p-1 text-data",
       },
     },
-    defaultVariants: { variant: "secondary", size: "md" },
+    defaultVariants: { variant: "secondary", rounded: "control", font: "sans", size: "md" },
   },
 );
 
@@ -53,14 +68,23 @@ export type ButtonProps = ComponentProps<"button"> &
     ref?: Ref<HTMLButtonElement>;
   };
 
-export function Button({ className, active, variant, size, ref, ...props }: ButtonProps) {
+export function Button({
+  className,
+  active,
+  variant,
+  rounded,
+  font,
+  size,
+  ref,
+  ...props
+}: ButtonProps) {
   return (
     <button
       ref={ref ?? null}
       type="button"
       data-active={active === true ? "" : undefined}
       className={cn(
-        controlVariants({ variant: active === true ? "active" : variant, size }),
+        controlVariants({ variant: active === true ? "active" : variant, rounded, font, size }),
         className,
       )}
       {...props}

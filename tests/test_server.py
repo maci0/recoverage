@@ -3307,28 +3307,30 @@ class TestStaticAssetRevalidation:
         )
         assert "credentials:" not in _web("api.ts")
 
-    def test_index_preloads_both_font_faces(self) -> None:
-        """Both faces are on the path to usable, so both are preloaded.
+    def test_index_preloads_only_archivo(self) -> None:
+        """Archivo is preloaded; JetBrains Mono is not.
 
-        Archivo paints the boot block; JetBrains Mono paints the first live
-        frame (the target picker renders "Loading targets…" in mono before
-        /api/targets answers, and the stats numbers and section tabs follow in
-        the same face), so a preload scan that starts only Archivo leaves
-        JetBrains Mono to be discovered when that frame runs. `crossorigin`
-        matches the @font-face fetch's mode; without it the font is fetched
-        twice. Priority stays low: both faces are `font-display: swap` with a
-        metric-matched fallback, so text paints without them and the ~58 KB
-        of woff2 must not outrank the shell stream or the /api/targets fetch
-        preload that the first usable frame waits on."""
+        Archivo paints the boot block, so the first paint is in its own
+        type rather than a swap later. JetBrains Mono is deliberately left
+        to CSS discovery: its 28 KB used the connection before the first
+        live frame, and with `font-display: swap` text paints in the mono
+        fallback without it — the face still arrives from the `@font-face`
+        rule once the stylesheet is parsed, one request later and off the
+        critical path. `crossorigin` matches the @font-face fetch's mode;
+        without it the font is fetched twice. Priority stays low: the face
+        is `font-display: swap` with a metric-matched fallback, so text
+        paints without it and its ~29 KB must not outrank the shell stream
+        or the /api/targets fetch preload that the first usable frame
+        waits on."""
         from conftest import decode_body, wsgi_get
 
         _, headers, body = wsgi_get("/", headers={"Accept-Encoding": "gzip"})
         html = decode_body(body, headers).decode("utf-8")
-        for href in ("/archivo.woff2", "/jetbrains-mono.woff2"):
-            assert (
-                f'<link rel="preload" href="{href}" as="font" type="font/woff2" '
-                f'crossorigin fetchpriority="low">' in html
-            ), href
+        assert (
+            '<link rel="preload" href="/archivo.woff2" as="font" type="font/woff2" '
+            'crossorigin fetchpriority="low">' in html
+        )
+        assert 'href="/jetbrains-mono.woff2" as="font"' not in html
 
 
 class TestHostnameOf:
@@ -8700,7 +8702,10 @@ class TestSpaLayoutAndFeedback:
         # The three quiet cards read their rule off EMPTY_CARD_CLASS, spelled
         # once above MapArea, so the pin follows the constant rather than the
         # first `<div` before the heading, which is now the const's own
-        # declaration line rather than a rendered card.
+        # declaration line rather than a rendered card. The empty cards wear
+        # `EMPTY_CARD_CLASS`, defined above MapArea; the card the reader sees
+        # is that constant's value, so pin the value rather than the inline
+        # spelling the split used to read.
         empty_class = re.search(r'const EMPTY_CARD_CLASS\s*=\s*"([^"]*)"', app, re.DOTALL)
         assert empty_class is not None, "EMPTY_CARD_CLASS is gone"
         assert "border-t-2 border-border-strong" in empty_class.group(1), empty_class.group(1)
@@ -10772,30 +10777,39 @@ class TestSpaFirstPaint:
         for classes in swatches:
             assert "size-2.5" in classes.split(), classes
 
-    @pytest.mark.parametrize(
-        ("prefix", "group"),
-        [
-            ("text", "text"),
-            ("radius", "radius"),
-            ("shadow", "shadow"),
-            ("leading", "leading"),
-            ("tracking", "tracking"),
-        ],
-    )
-    def test_every_token_scale_name_is_known_to_the_merger(self, prefix: str, group: str) -> None:
-        """`twMerge` knows only Tailwind's default scale names.
+    def test_no_live_call_carries_two_utilities_from_one_group(self) -> None:
+        """`cn` is `clsx` alone; conflicting utilities are resolved where written.
 
-        An unknown `text-*` reads as a text COLOUR, so a control's size lost to
-        its colour and rendered at 16px. An unknown `rounded-*` joins no group,
-        so an override kept both classes and the section tabs drew at the
-        Button recipe's 9px radius instead of `rounded-chip`.
+        The merger that used to arbitrate ("last utility wins") cost ~9.4 KB
+        brotli of the shell to keep two classes from coexisting. With it
+        gone, the failure it papered over is a live one: an unknown
+        `rounded-*` kept both classes and the stylesheet order picked the
+        winner — the section tabs drew at the Button recipe's 9px radius
+        instead of `rounded-chip` — and a later `text-*` colour could bury
+        a recipe's size. The Button recipe now spells its overridable
+        groups as variant axes (`rounded`, `font`), so a tab picks
+        `rounded="chip"` rather than appending `rounded-chip` beside the
+        recipe's `rounded-control`. This pin holds that structurally: no
+        `Button` call site appends a `rounded-*` or `font-*` utility, and
+        `lib/cn.ts` carries no merger to quietly arbitrate one if it did.
         """
         merger = _web("lib/cn.ts")
-        listed = re.search(rf"^\s*{group}: \[([^\]]*)\]", merger, re.MULTILINE)
-        assert listed is not None, f"cn.ts extends no {group} scale"
-        declared = re.findall(rf"^\s*--{prefix}-([a-z]+):", _web("system/tokens.css"), re.MULTILINE)
-        assert declared, f"the token file names no {prefix} scale"
-        assert sorted(re.findall(r'"([a-z]+)"', listed.group(1))) == sorted(declared)
+        assert "extendTailwindMerge" not in merger, "the merger is back in cn.ts"
+        assert 'from "tailwind-merge"' not in merger
+        button = _web("components/ui/button.tsx")
+        assert 'rounded: {' in button and 'chip: "rounded-chip"' in button, (
+            "the Button recipe lost its rounded axis"
+        )
+        app = _web("App.tsx")
+        for site in re.findall(r"<Button\b[^>]*>", app, re.DOTALL):
+            assert "rounded-" not in site.split("className=", 1)[-1], (
+                f"a Button call site overrides the radius beside the recipe: {site[:120]}"
+            )
+            # The recipe's font face is an axis too; a `font-mono` override
+            # beside the recipe's `font-sans` is the same conflict.
+            assert '"font-' not in site.split("className=", 1)[-1], (
+                f"a Button call site overrides the font beside the recipe: {site[:120]}"
+            )
 
     def test_the_empty_stack_height_comes_from_the_palette_not_the_class(self) -> None:
         """The empty map's measure is a palette value, not a Tailwind step.

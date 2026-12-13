@@ -1,9 +1,9 @@
 """Write the inventory of the third-party code `make web-build` ships in the wheel.
 
 Every npm dependency in package.json is a devDependency, and the reader of
-package.json concludes none of them reach a consumer. That is wrong for six of
-them: `vite build` compiles Preact, highlight.js, Tailwind CSS, clsx,
-tailwind-merge and class-variance-authority into
+package.json concludes none of them reach a consumer. That is wrong for five of
+them: `vite build` compiles Preact, highlight.js, Tailwind CSS, clsx and
+class-variance-authority into
 `src/recoverage/assets/app.js` and `style.css`, and `[tool.setuptools.package-data]`
 ships that directory in the wheel. The code runs in the reader's browser with no
 package manager and no lockfile in reach.
@@ -135,13 +135,6 @@ SHIPPED = (
         "the shadcn/ui class helper in web/app/lib/cn.ts",
         "MIT",
         "https://github.com/lukeed/clsx",
-    ),
-    Shipped(
-        "tailwind-merge",
-        APP_JS,
-        "web/app/lib/cn.ts merges class lists with it",
-        "MIT",
-        "https://github.com/dcastil/tailwind-merge",
     ),
     Shipped(
         "class-variance-authority",

@@ -29,7 +29,6 @@
     "highlight.js": "11.12.0",
     "oxlint": "1.95.0",
     "preact": "11.2.0",
-    "tailwind-merge": "3.7.1",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "vite": "8.4.0"

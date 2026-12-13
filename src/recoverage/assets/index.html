@@ -50,19 +50,17 @@
     </script>
     <!-- Archivo is the face the boot block paints in (`--font-sans`), so it is
          preloaded: the first paint is in its own type rather than a swap
-         later. JetBrains Mono is the code face (`--font-mono`); the first
-         live frame already carries it -- the target picker renders
-         "Loading targets…" in mono before /api/targets answers, and the
-         stats numbers and section tabs follow in the same face -- so it is
-         preloaded too rather than discovered only when that frame runs. Both
-         faces carry `font-display: swap`, so a late arrival never blocks
-         text. Preload keeps them off the CSS-discovery waterfall; priority
-         stays low because text is never blocked on them (swap paints the
-         fallback first, Archivo Fallback is metric-matched to it), so the
-         ~58 KB of woff2 must not compete at high priority with the inlined
-         shell's own stream and the /api/targets preload below. -->
+         later. JetBrains Mono (`--font-mono`) is deliberately NOT preloaded:
+         its 28 KB used the connection before the first live frame, and with
+         `font-display: swap` text paints without it — the mono fallback
+         covers the brief swap window, and the face itself still arrives
+         from the `@font-face` rule once the stylesheet is parsed, one
+         request later and off the critical path. Archivo keeps its
+         preload because the boot block paints in it; priority stays low
+         because the face is `font-display: swap` with a metric-matched
+         fallback, so text paints without it and its ~29 KB must not
+         outrank the shell stream or the /api/targets preload below. -->
     <link rel="preload" href="/archivo.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
-    <link rel="preload" href="/jetbrains-mono.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
     <!-- The app cannot know the target id until /api/targets answers, so the
          coverage map is otherwise two serialized round trips after the shell
          lands. Preloading it as a fetch starts that request during the preload

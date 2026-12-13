@@ -1372,7 +1372,9 @@ export function App() {
                   key={name}
                   variant="ghost"
                   size="sm"
-                  className="tab-btn rounded-chip font-mono data-active:border-border-strong data-active:bg-surface"
+                  rounded="chip"
+                  font="mono"
+                  className="tab-btn data-active:border-border-strong data-active:bg-surface"
                   active={current}
                   role="tab"
                   id={`section-tab-${name}`}
@@ -1493,7 +1495,7 @@ export function App() {
                 )}
                 {query !== "" && (
                   <Button
-                    className="absolute inset-y-0 end-0 min-h-8 min-w-8"
+                    className="absolute inset-y-0 end-0"
                     variant="ghost"
                     size="icon"
                     aria-label="Clear search"
@@ -2005,7 +2007,7 @@ function MapArea({
                 key={name}
                 size="sm"
                 variant="ghost"
-                className="font-mono"
+                font="mono"
                 onClick={() => onSelectSection(name)}
               >
                 {name}

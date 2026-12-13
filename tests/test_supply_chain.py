@@ -3347,7 +3347,7 @@ class TestBundledThirdPartyAssets:
         "Preact",
         "highlight.js",
         "Tailwind CSS",
-        "clsx, tailwind-merge, class-variance-authority",
+        "clsx, class-variance-authority",
     )
 
     def test_every_bundled_library_is_credited(self) -> None:
@@ -3627,7 +3627,7 @@ class TestBrowserBundleInventory:
             "the bundle's own credit list (TestBundledThirdPartyAssets) names a library "
             "the inventory does not"
         )
-        for name in ("clsx", "tailwind-merge", "class-variance-authority"):
+        for name in ("clsx", "class-variance-authority"):
             assert name in listed, f"{name} is compiled into app.js and is not inventoried"
 
     def test_the_inventory_describes_the_assets_the_wheel_ships(self) -> None:
