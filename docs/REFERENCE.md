@@ -603,15 +603,18 @@ else in the query string is ignored.
 | `/api/targets/<target>/data` | `cells` | `1` | `0` omits every section's `cells` (the index-only request), `1` includes them | any other value |
 | `/api/targets/<target>/functions` | `status` | no filter | rebrew's function-status vocabulary, matched case-sensitively | any other value |
 | `/api/targets/<target>/functions` | `search` | no filter | up to 500 graphemes | anything longer |
-| `/api/targets/<target>/functions` | `sort` | `va` | `va`, `name`, `size`, `status`, `symbol`, `module`, each optionally suffixed `:asc` or `:desc` | an unknown column or direction |
+| `/api/targets/<target>/functions` | `sort` | `va` | `va`, `name`, `size`, `status`, `symbol`, `module`, `similarity`, `global`, `global_address`, each optionally suffixed `:asc` or `:desc` (or a leading `-` for descending) | an unknown column or direction |
 | `/api/targets/<target>/functions` | `limit` | `50` | clamped to 1..500 | never; an unparseable value falls back to the default |
 | `/api/targets/<target>/functions` | `offset` | `0` | clamped to 0..10000000 | never; an unparseable value falls back to the default |
 | `/api/targets/<target>/asm` | `va` | required | hex with or without `0x`, or a decimal address | unparseable (400) or outside the section (422) |
-| `/api/targets/<target>/asm` | `size` | required | 1..4096, decimal or `0x`-prefixed hex | zero, negative or unparseable |
+| `/api/targets/<target>/asm` | `size` | required | 1..4096, decimal or `0x`-prefixed hex; clamped to what the section holds from `va` | zero, negative or unparseable |
 | `/api/targets/<target>/asm` | `section` | `.text` | one section name | an unknown name is a 404 |
 | `/api/targets/<target>/asm` | `format` | `text` | `text`, `json` | any other value |
 | `/api/targets/<target>/sections/<section>/bytes` | `offset` | `0` | decimal or `0x`-prefixed hex | negative or unparseable (400); past the section end (422) |
-| `/api/targets/<target>/sections/<section>/bytes` | `size` | `256` | 1..4096, decimal or `0x`-prefixed hex | zero, negative or unparseable (400); slice past the section end (422) |
+| `/api/targets/<target>/sections/<section>/bytes` | `size` | `256` | 1..4096, decimal or `0x`-prefixed hex | zero, negative or unparseable (400); offset+size past the section end (422) |
+| `/potato` | `capture` | absent | `capture=1` serves the download-capture page | any other value (400) |
+
+A CORS preflight `OPTIONS` on every path needs no token (the browser cannot attach one to a preflight); every other `OPTIONS` stays behind the gate. `/potato?capture=1` is the download-capture page the screenshot scripts drive; any other `capture` value is a 400.
 
 An enum the server does not have (`status`, `sort`, `format`, `index`,
 `cells`) is a

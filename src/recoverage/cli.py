@@ -29,7 +29,7 @@ from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError
 from rebrew.utils import floor_pct
 from rich.theme import Theme
 
-from recoverage import clock, config, metrics, ops
+from recoverage import clock, config, metrics
 from recoverage import logging_setup as _logging_setup
 from recoverage._paths import coverage_source
 from recoverage.config import parse_ascii_int
@@ -403,7 +403,7 @@ def _dumps(payload: Any) -> str:
     """One JSON document. A list becomes the items envelope. Compact off a TTY.
 
     A payload carrying an exact ``Decimal`` (the ``check`` gate document's
-    deciding threshold) spells it through ``ops._encode_wire_value`` with
+    deciding threshold) spells it through ``recoverage.ops._encode_wire_value`` with
     its own digits rather than ``float``: ``float`` collapsed
     ``57.500000000000000001`` to ``57.5`` in the echo, so a reader
     recomputing the verdict from the echoed threshold reached the
@@ -422,7 +422,9 @@ def _dumps(payload: Any) -> str:
             return json.dumps(payload, indent=2)
         return json.dumps(payload, separators=(",", ":"))
     except TypeError:
-        return ops._encode_wire_value(payload)
+        from recoverage.ops import _encode_wire_value
+
+        return _encode_wire_value(payload)
 
 
 def _install_click_error_hook() -> None:
@@ -3939,18 +3941,25 @@ def _ops_logging(ctx: typer.Context) -> None:
         # A global `-o json` names structured output for the whole
         # invocation, ops included: the refusal is the one stderr envelope,
         # not prose, with the ops worker's own exit code.
+        from recoverage.ops import EXIT_ERROR
+
         _fail(
             f"Error: {exc}",
             str(exc),
-            ops.EXIT_ERROR,
+            EXIT_ERROR,
             _json_on(False) or _argv_requests_json(),
         )
     _configure_logging(level)
 
 
 # The op worker is a group of its own so `ops call` reads as one command path
-# while the backend's wire names stay `recoverage.<op>`.
-app.add_typer(ops.app, name="ops", callback=_ops_logging)
+# while the backend's wire names stay `recoverage.<op>`. Imported lazy, at the
+# mount: ``ops`` no longer imports this module (it renders through
+# ``recoverage.logfmt``), so the mount is the one edge left, and it runs after
+# every name here is bound.
+from recoverage.ops import app as _ops_app  # noqa: E402
+
+app.add_typer(_ops_app, name="ops", callback=_ops_logging)
 
 
 # Group flags that answer the invocation themselves, so ``recoverage --help``

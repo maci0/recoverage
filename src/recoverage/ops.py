@@ -1503,8 +1503,9 @@ def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
     """Route ``recoverage`` logs to stderr, stamped with the transport ids.
 
     The ops group's ``_ops_logging`` callback routes the root logger through
-    ``logging_setup.configure_root_logging`` for ``serve`` (StructuredFormatter
-    renders ``log_fields``, ClockStampedFilter stamps from ``clock``), but that
+    ``logging_setup.configure_root_logging`` (via ``cli._configure_logging``)
+    for ``serve``, over ``recoverage.logfmt`` (StructuredFormatter renders
+    ``log_fields``, ClockStampedFilter stamps from ``clock``), but that
     formatter reads the request id from the dashboard's thread-local,
     which no ops thread ever stamps: every recoverage dispatch line
     rendered ``rid=-`` with no trace_id, so neither the span nor the

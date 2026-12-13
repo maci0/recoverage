@@ -139,6 +139,7 @@ recoverage/
     ├── logging_setup.py     # The one log shape: layout, clock-stamped filter, structured
     │                        #   formatter, quiet-once-spent stderr handler (cli re-exports it;
     │                        #   ops reads it directly, so neither reaches into the other)
+    ├── logfmt.py            # Log line layout, clock stamp filter, structured formatter (level 0)
     ├── clispec.py           # clispec 0.3 document for the CLI (`recoverage schema`)
     ├── status_colors.py     # Shared status colors (relumea-brand copy)
     ├── metrics.py           # In-process counters: RED requests (REQUESTS) + regen (REGEN), read by /api/health
@@ -1036,7 +1037,7 @@ explicit upstream development only; it is never the default package source.
   `%(asctime)s` renders `record.created`, which `logging` fills from
   `time.time()`, so a run driven from one clock wrote two instants for the
   same event and a replay of it could not be diffed against the run it
-  replays. `cli.ClockStampedFilter` re-stamps it from `clock.wall_time()` as
+  replays. `logfmt.ClockStampedFilter` re-stamps it from `clock.wall_time()` as
   the handler takes the record, attached in `_configure_logging`; it is a
   filter rather than a `formatTime` override so `%(asctime)s` keeps
   rendering `record.created` exactly as the format string says. A new
@@ -1571,7 +1572,7 @@ explicit upstream development only; it is never the default package source.
   prose: `server.request_log_fields` builds the `extra=` for the request-path
   records (per-request line, 500, 503 `db_unavailable`, the two security
   rejections) and `api._regen_log_fields` for the regen lifecycle, and
-  `cli.StructuredFormatter` renders them as sorted `key=JSON` pairs after the
+  `logfmt.StructuredFormatter` renders them as sorted `key=JSON` pairs after the
   message. The request id names the request, the counters say how many, and
   the fields are what make one pivot into the other without a regular
   expression over prose. A record that carries no fields renders exactly as
