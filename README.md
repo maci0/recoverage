@@ -70,12 +70,11 @@ Install the published GitHub wheel into a virtual environment. Its dependency
 metadata fetches the exact hash-pinned Rebrew release archive automatically; no local
 Rebrew checkout is required. Tags v8.9.0 through v8.12.0, v8.14.0 and v8.15.0
 have no GitHub release, and v10.0.1, v10.0.2, v11.0.0, v11.1.0 and v11.2.0 publish no wheel.
-Later releases (v11.2.1, v11.2.2 and v11.3.0) are not installed by this example; the
-example installs 10.0.0 wheel.
+The example installs 11.3.0 wheel, the newest published wheel.
 
 ```bash
 uv venv --python 3.15.2
-uv pip install "https://github.com/maci0/recoverage/releases/download/v10.0.0/recoverage-10.0.0-py3-none-any.whl"
+uv pip install "https://github.com/maci0/recoverage/releases/download/v11.3.0/recoverage-11.3.0-py3-none-any.whl"
 ```
 
 Launch the installed server from the virtual environment — its bin

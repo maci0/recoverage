@@ -1395,6 +1395,28 @@ class TestShippedMetadataNamesItsAuthor:
             f"{holder!r} are not the same name"
         )
 
+    def test_the_declared_maintainer_is_the_license_holder(self) -> None:
+        """`maintainers` is what becomes the wheel's Maintainer field, the
+        name a distro packager contacts about the shipped artifact. It is
+        distinct from `authors` in PEP 621, and a wheel carrying Author
+        alone names nobody to file a packaging bug against in the artifact
+        itself. It names the same person as `authors` and the LICENSE
+        holder here, so the three cannot diverge silently.
+        """
+        project = _pyproject()["project"]
+        names = sorted(
+            entry["name"] for entry in project.get("maintainers", []) if entry.get("name")
+        )
+        assert names, (
+            "pyproject.toml declares no maintainer, so the wheel ships with no "
+            "Maintainer field for a packager to contact"
+        )
+        holder = self._holder()
+        assert names == [holder], (
+            f"the declared maintainer(s) {names} and the LICENSE holder "
+            f"{holder!r} are not the same name"
+        )
+
     def test_the_python_3_only_classifier_is_declared(self) -> None:
         """`requires-python = ">=3.14"` refuses every other line at install
         time; the classifier is the same statement for a reader browsing the

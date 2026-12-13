@@ -25,6 +25,13 @@ license-files = ["LICENSE", "NOTICE"]
 # it to; `tests/test_build.py` (TestShippedMetadataNamesItsAuthor) holds the two
 # against each other.
 authors = [{ name = "Marcel W. Wysocki" }]
+# PEP 621 `maintainers` is the field distro packagers and index pages read
+# for who to contact about the shipped artifact, distinct from `authors`
+# (who wrote the code). Without it the wheel METADATA carries Author
+# alone and no Maintainer, so a packager filing a packaging bug has no
+# named recipient in the artifact itself. Same person as `authors` and
+# the LICENSE holder, so the three spellings cannot diverge.
+maintainers = [{ name = "Marcel W. Wysocki" }]
 keywords = ["reverse-engineering", "decompilation", "code-coverage", "binary-matching"]
 classifiers = [
     "Development Status :: 5 - Production/Stable",
