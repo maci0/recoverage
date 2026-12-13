@@ -114,6 +114,17 @@ export function StatsStrip({
   );
   return (
     <div className="stats mb-3 flex flex-col gap-3">
+      {/* Persistent live region for the summary failure (WCAG 4.1.3): the
+          visible failure line in `Summary` swaps in with its text, and a
+          status/alert element inserted together with its text is announced
+          by some screen readers and dropped by others -- the same reason the
+          map area's region stays mounted in App.tsx. This region lives in
+          the always-mounted strip wrapper, empty until a stats read fails;
+          the visible line's text span is `aria-hidden` so the failure is
+          read once, from here, not twice. */}
+      <p className="sr-only" role="status" aria-live="polite">
+        {error === null ? "" : `Coverage summary unavailable: ${error}`}
+      </p>
       <Summary
         stats={stats}
         error={error}
@@ -254,7 +265,12 @@ function Summary({
       // the reader has to leave for the map's own Retry to escape.
       return (
         <p className="m-0 flex flex-wrap items-center gap-3 text-data text-text-muted">
-          <span className="min-w-0">Coverage summary unavailable: {error}</span>
+          {/* `aria-hidden`: the strip's persistent live region carries this
+              sentence to assistive technology; the visible span is sighted
+              only, so the failure reads once rather than twice. */}
+          <span className="min-w-0" aria-hidden="true">
+            Coverage summary unavailable: {error}
+          </span>
           {onRetry === undefined ? null : (
             <Button size="sm" onClick={onRetry}>
               Retry
