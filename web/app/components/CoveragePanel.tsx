@@ -401,7 +401,7 @@ export function FunctionMeta({
       {fn.last_verify == null ? null : (
         <MetaItem label="Verified">
           {`${fn.last_verify.verified_at == null ? "" : dateTime(fn.last_verify.verified_at)}${
-            fn.last_verify.byte_delta == null ? "" : ` (${isolate(`Δ${count(fn.last_verify.byte_delta)} B`)})`
+            fn.last_verify.byte_delta == null ? "" : ` (${isolate(`Δ${byteCount(fn.last_verify.byte_delta)}`)})`
           }`}
         </MetaItem>
       )}

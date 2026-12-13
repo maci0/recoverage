@@ -56,7 +56,15 @@ const NOTICE_PAUSE_MS = 20_000;
  * `aria-activedescendant` names. One derivation, so the field and the list
  * cannot spell the same row two different ways (an `aria-activedescendant`
  * pointing at nothing names nothing). */
-const searchResultOptionId = (index: number): string => `search-result-${index}`;
+/** Locale collator for the announced filter list (see `describeMapArea`):
+ * `localeCompare` without options builds a collator per comparison and
+ * defaults to sensitivity "variant", where base sensitivity (SearchResults'
+ * `BY_NAME_COLLATOR`) folds case/accents, so the same labels ordered two
+ * ways in one announcement and one ranking. */
+const BY_LABEL_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
+
+const searchResultOptionId = (index: number): string =>
+  `search-result-${index}`;
 
 /** Sections in PE load order (ascending VA), which puts `.text` first instead
  * of leaving the section that carries the work at the end of an alphabetical
@@ -1920,7 +1928,7 @@ function MapArea({
         role="alert"
       >
         <p className="m-0 text-intro font-semibold text-text">
-          No coverage data for <span className="font-mono">{target}</span>
+          No coverage data for <span className="font-mono" dir="auto">{target}</span>
         </p>
         <UnreadableList documents={[targetUnreadable]} />
         <p className="m-0 max-w-prose">
@@ -1942,7 +1950,7 @@ function MapArea({
     return (
       <div className="flex max-w-empty flex-col items-start gap-2 border-t-2 border-border-strong px-1 py-6 text-data text-text-muted">
         <p className="m-0 text-intro font-semibold text-text">
-          No coverage data for <span className="font-mono">{target}</span>
+          No coverage data for <span className="font-mono" dir="auto">{target}</span>
         </p>
         <p className="m-0 max-w-empty">
           {portable
@@ -1970,10 +1978,10 @@ function MapArea({
     return (
       <div className="flex max-w-empty flex-col items-start gap-2 border-t-2 border-border-strong px-1 py-6 text-data text-text-muted">
         <p className="m-0 text-intro font-semibold text-text">
-          No blocks in <span className="font-mono">{active.name}</span>
+          No blocks in <span className="font-mono" dir="auto">{active.name}</span>
         </p>
         <p className="m-0 max-w-empty">
-          This section exists for {target} but holds no coverage blocks.
+          This section exists for <span dir="auto">{target}</span> but holds no coverage blocks.
           {siblings.length > 0
             ? " Pick another section:"
             : " Check whether the build that wrote this target covered it."}
@@ -2079,7 +2087,7 @@ function describeMapArea(
     return `${isolate(active.name)} holds no coverage blocks.`;
   }
   const filtered =
-    filters.size > 0 ? ` Filtered by ${listJoin([...filters].toSorted((a, b) => a.localeCompare(b)))}.` : "";
+    filters.size > 0 ? ` Filtered by ${listJoin([...filters].toSorted((a, b) => BY_LABEL_COLLATOR.compare(a, b)))}.` : "";
   return `${isolate(active.name)} map, ${count(active.cells.length)} ${plural(
     active.cells.length,
     { one: "block", other: "blocks" },

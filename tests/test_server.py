@@ -8581,8 +8581,24 @@ class TestSpaBidirectionalText:
         assert "${isolate(first)}" in app
         # The announced filter list is prose a reader hears, so it orders by
         # locale collation; the `filter=` URL keeps the code-unit sort, as
-        # that is a set the reader never reads.
-        assert "toSorted((a, b) => a.localeCompare(b))" in app
+        # that is a set the reader never reads. The collator is the
+        # base-sensitivity one SearchResults ranks by, not a bare
+        # `localeCompare` (variant sensitivity, collator built per compare).
+        assert "BY_LABEL_COLLATOR.compare(a, b)" in app
+        assert 'new Intl.Collator(undefined, { sensitivity: "base" })' in app
+        # A target/section name inside a sentence the page owns takes its
+        # own direction (`dir="auto"` on the inline element), like the
+        # standalone `dir="auto"` values above: an Arabic target id in
+        # "No coverage data for …" reorders against the English around it
+        # without it.
+        assert '<span className="font-mono" dir="auto">{target}</span>' in app
+        assert '<span className="font-mono" dir="auto">{active.name}</span>' in app
+        assert 'This section exists for <span dir="auto">{target}</span>' in app
+        # The verified byte delta goes through `byteCount`, like every
+        # other byte amount: a bare `Δ${count(...)} B` loses the sign's
+        # grouping/plural and hardcodes the suffix beside the helper.
+        panel = _web("components/CoveragePanel.tsx")
+        assert "isolate(`Δ${byteCount(fn.last_verify.byte_delta)}`)" in panel
 
     def test_the_map_announces_the_isolated_name(self) -> None:
         """The `role="status"` paragraph is where a screen reader hears the
