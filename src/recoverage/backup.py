@@ -1120,11 +1120,11 @@ def _prune_old_archives(archive_dir: Path) -> None:
     Pruning is itself a deletion path, and the oldest archive it deletes
     is the recovery point for a logical corruption discovered later
     ("restore the oldest archive that predates it" — ``docs/RECOVERY.md``).
-    A prune that deletes against a directory whose retained edge no
-    longer verifies turns recoverable corruption into total loss, so the
-    survivors are verified before any non-survivor is deleted; a survivor
-    that does not verify skips the prune (logged, not raised) and lets the
-    freshness monitor surface the corruption instead.
+    A prune that deletes against a directory whose retained set contains
+    an unreadable survivor turns recoverable corruption into total loss,
+    so every survivor is verified before any non-survivor is deleted; a
+    survivor that does not verify skips the prune (logged, not raised)
+    and lets the freshness monitor surface the corruption instead.
     """
     try:
         candidates = _stamped_archives(archive_dir)
@@ -1144,36 +1144,35 @@ def _prune_old_archives(archive_dir: Path) -> None:
         return
     keep = candidates[-_RETENTION_COUNT:]
     stale = [p for _instant, _name, p in candidates[:-_RETENTION_COUNT]]
-    # Verify the edge before deleting anything: the oldest archive a
-    # logical-corruption restore reaches for is the oldest one retained
-    # (``keep[0]``, the last survivor a prune keeps), and it must still
-    # verify.  A corrupt edge means the retained window holds no verified
-    # recovery point at its boundary; pruning then would discard the
-    # older (possibly good) archives beyond it.  Skip the prune and let
-    # the freshness monitor surface the corruption.  Verifying the
-    # newest survivor instead would let a corrupt edge pass the gate
-    # while the prune deletes the only archives that predate it.
-    _instant, _name, path = keep[0]
-    try:
-        # The sole caller holds the archive-directory lock; verify_backup
-        # sees the thread-local depth that lock records and runs its
-        # unlocked core instead of re-acquiring a non-reentrant flock.
-        verify_backup(path)
-    except BackupError as exc:
-        _log.warning(
-            "backup: skipping prune of %d archive(s) in %r: %r does not verify (%r)",
-            len(stale),
-            str(archive_dir),
-            str(path),
-            str(exc),
-            extra=metrics.log_fields(
-                event="backup_prune_skipped",
-                path=str(archive_dir),
-                archive=path.name,
-                error=f"{type(exc).__name__}: {exc}",
-            ),
-        )
-        return
+    # Verify every survivor before deleting anything.  The oldest retained
+    # archive is the edge a logical-corruption restore reaches for first,
+    # but a corrupt survivor anywhere in the window is a recovery point
+    # that restore would eventually need; pruning past it while the older
+    # archives are deleted would discard the only pre-corruption copies.
+    # Skip the prune and let the freshness monitor surface it instead.
+    # Verifying the newest survivor instead would let a corrupt edge pass
+    # the gate while the prune deletes the only archives that predate it.
+    for _instant, _name, path in keep:
+        try:
+            # The sole caller holds the archive-directory lock; verify_backup
+            # sees the thread-local depth that lock records and runs its
+            # unlocked core instead of re-acquiring a non-reentrant flock.
+            verify_backup(path)
+        except BackupError as exc:
+            _log.warning(
+                "backup: skipping prune of %d archive(s) in %r: %r does not verify (%r)",
+                len(stale),
+                str(archive_dir),
+                str(path),
+                str(exc),
+                extra=metrics.log_fields(
+                    event="backup_prune_skipped",
+                    path=str(archive_dir),
+                    archive=path.name,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+            )
+            return
     pruned = False
     for stale_archive in stale:
         try:
@@ -1194,8 +1193,9 @@ def _prune_old_archives(archive_dir: Path) -> None:
     if pruned:
         # The deletions are directory entries too: without the sync a
         # crash resurrects the pruned names over the retained set the
-        # prune just measured, so the next prune re-lists archives this
-        # one already counted as gone.
+        # prune just measured (or drops a survivor's link), so the next
+        # prune re-lists archives this one already counted as gone; the
+        # freed names are flushed before the prune reports done.
         _fsync_dir(archive_dir)
 
 
@@ -2070,14 +2070,32 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
             "bound, though its filename reads fresh; the backup schedule may "
             "have stopped"
         )
+    # The oldest retained archive is the other recovery edge: a logical
+    # corruption discovered late is restored from the oldest archive that
+    # predates it, which may sit unread for the whole retention window
+    # while this monitor passes on the newest alone.  Verify it here so
+    # the archive the worst incident needs is re-proved daily, not at
+    # that incident.
+    stamped = _stamped_archives(directory)
+    survivors = stamped[-_RETENTION_COUNT:] if stamped else []
+    if len(survivors) > 1:
+        oldest = survivors[0][2]
+        try:
+            _verify_backup_unlocked(oldest)
+        except BackupError as exc:
+            raise BackupError(
+                f"oldest retained backup in {directory} does not verify and "
+                f"cannot be restored: {exc}"
+            ) from exc
 
 
 def verify_all_backups(directory: Path) -> list[Path]:
     """Verify every stamped archive in *directory*; return their paths.
 
-    The one-pass monitor :func:`check_backup_freshness` verifies only the
-    newest archive.  Retention keeps 30: a corrupt older archive — the
-    one a logical-corruption restore would reach for (``docs/RECOVERY.md``:
+    The one-pass monitor :func:`check_backup_freshness` verifies the newest
+    archive and the oldest retained one.  Retention keeps 30: a corrupt
+    archive between those edges — the one a logical-corruption restore
+    would reach for (``docs/RECOVERY.md``:
     "restoring the oldest archive that predates it") — is invisible until
     that restore, and the next backup's prune can delete the good
     archives around it.  A drill or a scheduled re-proof calls this so
@@ -2474,12 +2492,18 @@ def _restore_backup(
             if destination.exists() or destination.is_symlink():
                 destination.replace(previous / name)
                 saved.append(destination)
+                # Sync the saved link before publishing over its old name:
+                # a crash between the two renames must not lose the only
+                # copy of the pre-restore document with it.
+                _fsync_dir(previous)
             (staging / name).replace(destination)
             published.append(destination)
             written.append(destination)
+            _fsync_dir(db_dir)
         for destination in stale:
             destination.replace(previous / destination.name)
             saved.append(destination)
+            _fsync_dir(previous)
         _fsync_dir(db_dir)
     except BaseException as exc:
         rollback_errors: list[str] = []
@@ -2493,6 +2517,7 @@ def _restore_backup(
         for destination in reversed(saved):
             try:
                 (previous / destination.name).replace(destination)
+                _fsync_dir(previous)
             except OSError as rollback_error:
                 rollback_errors.append(str(rollback_error))
         _fsync_dir(db_dir)

@@ -931,12 +931,12 @@ class TestArchiveSizeBounds:
         remaining = sorted(p.name for p in backup_dir.iterdir())
         assert len(remaining) == 31, remaining
 
-    def test_prune_deletes_after_a_survivor_verifies(self, tmp_path: Path) -> None:
-        """One verified survivor lets the prune proceed normally.
+    def test_prune_deletes_after_every_survivor_verifies(self, tmp_path: Path) -> None:
+        """Every survivor verifies before the prune deletes anything.
 
-        Ordering is by stamped instant, so the survivor checked is the
-        newest retained archive, not the oldest one the restore would
-        reach for; the other survivors stay junk the verify only sampled.
+        Verifying only the oldest survivor let the other 29 go unread
+        while the deletions around them proceeded, so the archive a
+        later restore reached for could be the one corrupt survivor.
         """
         backup_dir = tmp_path / "backups"
         backup_dir.mkdir()
@@ -947,17 +947,53 @@ class TestArchiveSizeBounds:
             p.write_bytes(b"x")
             stamped.append(p)
 
-        # The survivor the prune checks is the newest (stamped[-1]); that
-        # one verifies, the older ones are junk the verify only sampled.
         orig_verify = backup.verify_backup
-        backup.verify_backup = lambda path: BackupInfo(path, "", (), 0)  # ty: ignore[invalid-assignment]
+        verified: list[Path] = []
+
+        def fake_verify(path: Path) -> BackupInfo:
+            verified.append(Path(path))
+            return BackupInfo(Path(path), "", (), 0)
+
+        backup.verify_backup = fake_verify  # ty: ignore[invalid-assignment]
         try:
             backup._prune_old_archives(backup_dir)
         finally:
             backup.verify_backup = orig_verify
+        assert verified == stamped[1:], verified
         remaining = sorted(p.name for p in backup_dir.iterdir())
         assert len(remaining) == 30, remaining
         assert stamped[0].name not in remaining
+
+    def test_prune_skips_when_a_middle_survivor_does_not_verify(self, tmp_path: Path) -> None:
+        """A corrupt survivor mid-window blocks the whole prune.
+
+        The oldest survivor verifies and the newest too; the middle one
+        does not.  Pruning on the edges alone would delete the older
+        archives that predate the corruption while keeping the corrupt
+        file the restore would have needed, so nothing is deleted.
+        """
+        backup_dir = tmp_path / "backups"
+        backup_dir.mkdir()
+        stamped = []
+        for i in range(31):
+            name = f"{backup._ARCHIVE_PREFIX}20240101T000000.{i:06d}Z{backup._ARCHIVE_SUFFIX}"
+            p = backup_dir / name
+            p.write_bytes(b"x")
+            stamped.append(p)
+        corrupt = stamped[15]
+        orig_verify = backup.verify_backup
+
+        def fake_verify(path: Path) -> BackupInfo:
+            if Path(path) == corrupt:
+                raise BackupError("simulated corruption")
+            return BackupInfo(Path(path), "", (), 0)
+
+        backup.verify_backup = fake_verify  # ty: ignore[invalid-assignment]
+        try:
+            backup._prune_old_archives(backup_dir)
+        finally:
+            backup.verify_backup = orig_verify
+        assert len(list(backup_dir.iterdir())) == 31
 
     def test_a_duplicated_member_name_is_refused(self, tmp_path: Path) -> None:
         """Two members under one name are not resolved by picking the last."""
@@ -1563,8 +1599,8 @@ class TestBackupFreshness:
         assert backup._newest_stamped_archive(out) == stamped
 
     def test_verify_all_catches_a_corrupt_older_archive(self, db: Path, tmp_path: Path) -> None:
-        """check-backup verifies only the newest; a corrupt older archive is
-        the one a logical-corruption restore reaches for, so the whole
+        """check-backup verifies the two edges; a corrupt archive between them is
+        the one a logical-corruption restore may reach for, so the whole
         retention set must be provable."""
         out = tmp_path / "backups"
         out.mkdir()
@@ -1613,7 +1649,10 @@ class TestBackupFreshness:
 
         The oldest retained archive is the recovery point a logical-
         corruption restore reaches for; a monitor verifying only the
-        newest reports fresh while that point is unusable.
+        newest reports fresh while that point is unusable. It can sit
+        unread for the whole retention window while a newest-only
+        monitor passes, and be discovered corrupt only at the restore
+        that needs it.
         """
         out = tmp_path / "backups"
         out.mkdir()

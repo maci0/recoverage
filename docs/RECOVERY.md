@@ -113,25 +113,30 @@ monitor the backup directory too:
 ```cron
 CRON_TZ=UTC
 30 4 * * * recoverage check-backup /srv/backups
+15 5 1 * * recoverage verify-backups /srv/backups
 ```
 
 `check-backup` exits 1 when the backup directory does not exist, holds no
 stamped archive, or its newest archive is older than `--max-age-hours`
 (default 25, one missed nightly run plus an hour of slack). It also verifies
 every stamped archive in the retention set before reporting fresh: age
-alone let a corrupt or truncated archive pass the monitor and then fail
-the restore, and that includes the oldest retained archive, the recovery
-point a logical-corruption restore reaches for -- a monitor that passes
-while it is corrupt reports fresh backups with no usable recovery point.
-A symlink named like a stamped archive never counts as a backup. A schedule that
+alone let a corrupt or truncated archive -- including one a failed
+`backup` verify left behind -- pass the monitor and then fail the restore,
+and that includes the oldest retained archive, the recovery point a
+logical-corruption restore reaches for -- a monitor that passes while it
+is corrupt reports fresh backups with no usable recovery point. A symlink
+named like a stamped archive never counts as a backup. A schedule that
 runs less often than daily passes its own `--max-age-hours`. Between
-drills, run `recoverage verify /srv/backups/nightly.tar` to re-prove an archive
-older runs wrote or that was copied to another volume; it writes nothing and
-needs no `RECOVERAGE_SNAPSHOTS` selection. The weekly `verify-backups`
-cron line above re-proves the whole retention set independently of the
-daily freshness monitor, which now reads the same set back: a corrupt
-archive fails a scheduled job with its own log line, not only the
-monitor that happens to run first.
+drills, run `recoverage verify /srv/backups/nightly.tar` to re-prove an
+archive older runs wrote or that was copied to another volume; it writes
+nothing and needs no `RECOVERAGE_SNAPSHOTS` selection. The weekly
+`verify-backups` cron line above re-proves the whole retention set
+independently of the daily freshness monitor, which now reads the same
+set back: a corrupt archive fails a scheduled job with its own log line,
+not only the monitor that happens to run first. A prune verifies every
+survivor before deleting anything: deleting past a corrupt survivor
+would discard the older archives that predate the corruption, the only
+copies a restore from before it can use.
 
 ## Restore drills
 
