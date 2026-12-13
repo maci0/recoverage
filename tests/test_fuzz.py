@@ -118,7 +118,7 @@ from coverage_fixture import (
 from rebrew.coverage.toml import CoverageSnapshot, Function, load_coverage_from
 from typer.testing import CliRunner
 
-from recoverage import cli, config, devserver, potato, reporting
+from recoverage import cli, config, devserver, metrics, potato, reporting
 from recoverage import server as srv
 from recoverage.api import (
     _MAX_BATCH_BODY_BYTES,
@@ -10716,4 +10716,295 @@ class TestSafeEtagFraming:
             struct_tokens=_ETAG_TOKENS,
             num_tokens=_ETAG_TOKENS,
             label="TestSafeEtagFraming.test_the_tag_names_exactly_one_part_list",
+        )
+
+
+# ── the deferred-opener URL parse: ``cli._probe_candidates`` ─────────
+#
+# ``serve`` hands the opener a URL it built itself from a validated bind
+# and port, but the parse is also the seam a pasted banner, a mangled
+# ``RECOVERAGE_BIND`` and a future caller all cross: ``urlsplit`` raises
+# ``ValueError`` on a port spelling it refuses (``h:abc``, a port past
+# 65535) and on a bracketed literal it cannot read, and ``parts.port``
+# raises the same on the port arm.  Raised out of ``_open_when_listening``
+# that is a timer thread dying with a traceback for a tab that never
+# opened -- the opener is fire-and-forget background work beside a live
+# server.  The campaign pins the pair the other direction: no raise, no
+# connection (``_listening(())`` is false by construction, asserted here
+# rather than assumed), and a URL the parser accepts answers a candidate
+# list whose first entry is the host the URL names, with the
+# ``localhost`` literals spelled out and a percent-encoded zone decoded
+# back to the socket spelling.  Only the parse arms run: no socket is
+# opened, so the campaign stays off the network.
+
+_PROBE_URL_SEEDS: tuple[bytes, ...] = (
+    b"http://127.0.0.1:8001",
+    b"http://localhost:8001/",
+    b"http://[::1]:8001",
+    b"http://[fe80::1%25eth0]:8001",
+    b"http://example.com.:8080/path?q=1",
+    b"http://h:abc",
+    b"http://[::1]:99999",
+    b"",
+)
+
+_PROBE_URL_TOKENS: tuple[bytes, ...] = (
+    b"http://",
+    b"http://[::1]:8001",
+    b"[fe80::1%25eth0]",
+    b"localhost",
+    b"127.0.0.1",
+    b":8001",
+    b":99999",
+    b":abc",
+    b":",
+    b"[",
+    b"]",
+    b"%25",
+    b"%",
+    b" ",
+    b"\x00",
+)
+
+
+class TestProbeUrlParse:
+    """``cli._probe_candidates`` never raises on a mutated URL."""
+
+    def test_no_url_raises_and_a_parseable_one_names_its_host(self) -> None:
+        def check(data: bytes) -> None:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeError:
+                return
+            try:
+                candidates, port = cli._probe_candidates(text)
+            except BaseException as exc:
+                raise AssertionError(
+                    f"{type(exc).__name__} escaped _probe_candidates on {data[:160]!r}: {exc}"
+                ) from exc
+            if not candidates:
+                # The no-answer arm: no candidate reporting, and port 0,
+                # which is not a port a listener can hold.
+                assert port == 0, f"{data[:160]!r}: empty candidates but port {port}"
+                assert cli._listening(candidates, port) is False, (
+                    f"{data[:160]!r}: an empty candidate list reported a listener"
+                )
+                return
+            assert 1 <= port <= 65535, f"{data[:160]!r}: port {port} outside 1..65535"
+            # Independent oracle: ``urlsplit`` itself, read the same way.
+            # A port it refuses is exactly the no-answer arm above, so
+            # reaching here means it accepted -- and the first candidate
+            # is its hostname (zone decoded), plus the literals.
+            parts = urlsplit(text)
+            try:
+                host = parts.hostname or "127.0.0.1"
+                oracle_port = parts.port or 80
+            except ValueError:
+                raise AssertionError(
+                    f"{data[:160]!r}: _probe_candidates answered {candidates!r} "
+                    "for a URL urlsplit's port refuses"
+                ) from None
+            if "%25" in host:
+                host = host.replace("%25", "%")
+            assert candidates[0] == host, (
+                f"{data[:160]!r}: first candidate {candidates[0]!r} is not the URL's host {host!r}"
+            )
+            assert port == oracle_port, f"{data[:160]!r}: port {port} is not {oracle_port}"
+            if host == "localhost":
+                assert candidates == ("localhost", "127.0.0.1", "::1"), (
+                    f"{data[:160]!r}: localhost candidates {candidates!r}"
+                )
+            else:
+                assert candidates == (host,), f"{data[:160]!r}: candidates {candidates!r}"
+
+        _fuzz(
+            list(_PROBE_URL_SEEDS),
+            check,
+            iterations=400,
+            struct_tokens=_PROBE_URL_TOKENS,
+            num_tokens=_NUM_TOKENS,
+            label="TestProbeUrlParse.test_no_url_raises_and_a_parseable_one_names_its_host",
+        )
+
+
+# ── the structured log-field tail: ``logging_setup.StructuredFormatter`` ──
+#
+# The formatter is the last writer every document-derived string crosses
+# before it reaches a terminal: section names, target ids, request paths
+# and exception messages ride ``metrics.log_fields`` / ``request_log_fields``
+# into ``extra=`` and out as ``key=<JSON>`` pairs.  ``_plain_field`` folds
+# whatever it is handed -- a non-finite float to null, a non-JSON value to
+# null -- and ``_json_field`` dumps the result, refusing any failure to
+# null rather than raising into the logging call.  A raise there is not a
+# dropped field: ``logging`` catches a formatting failure only to print
+# "Unable to format the record", so a hostile value in a log line costs
+# the operator the whole record -- the one line that names the broken
+# document.  The campaign feeds the FIELD side (the values a document or
+# request put there) and pins:
+#
+# * the formatter never raises and never emits more than one line, however
+#   the field value is built (cyclic, deeply nested, non-JSON, non-finite);
+# * every string field value survives JSON round-trip: formatting, then
+#   ``json.loads`` of the value spelling, returns the value itself -- so a
+#   tail that stopped escaping (a raw newline, a raw quote) fails here
+#   rather than forging a second log line;
+# * a finite number survives as that number, and a non-finite one as null.
+#
+# The message arm is format-string-shaped seeds through ``record.getMessage``
+# (``%s`` args), because that is the other half every request line crosses.
+
+_LOG_FIELD_SEEDS: tuple[bytes, ...] = (
+    b'{"k": "value"}',
+    b'{"path": "/api/targets/GAME/data?section=.text"}',
+    b'{"count": 3, "ratio": 0.25}',
+    b'{"cause": "bad\\nline"}',
+)
+
+_LOG_FIELD_TOKENS: tuple[bytes, ...] = (
+    b'{"k": ',
+    b'"value"',
+    b'"a\\nb"',
+    b"[",
+    b"]",
+    b', "n": ',
+    b"42",
+    b"4.5",
+    b"true",
+    b"null",
+    b'"\\u001b[31m"',
+    b'"\\u2028"',
+    b'"\\udcff"',
+    b"NaN",
+    b"Infinity",
+    b"}",
+    b"\xff",
+)
+
+
+def _log_record(message: str, args: Any, fields: Any) -> logging.LogRecord:
+    record = logging.LogRecord("recoverage.fuzz", logging.INFO, __file__, 1, message, args, None)
+    record.request_id = "-"
+    setattr(record, metrics.LOG_FIELDS_ATTR, fields)
+    return record
+
+
+class TestStructuredLogFields:
+    """``StructuredFormatter`` renders mutated field values on one line."""
+
+    def test_field_values_never_raise_and_stay_one_line(self) -> None:
+        from recoverage.logging_setup import StructuredFormatter
+
+        formatter = StructuredFormatter("%(message)s [rid=%(request_id)s] %(levelname)s")
+
+        def check(data: bytes) -> None:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeError:
+                return
+            try:
+                parsed = json.loads(text)
+            except json.JSONDecodeError, RecursionError:
+                return
+            fields = parsed if isinstance(parsed, dict) else {"v": parsed}
+            try:
+                rendered = formatter.format(_log_record("probe", None, fields))
+            except BaseException as exc:
+                raise AssertionError(
+                    f"{type(exc).__name__} escaped StructuredFormatter on {data[:160]!r}: {exc}"
+                ) from exc
+            assert "\n" not in rendered and "\r" not in rendered, (
+                f"{data[:160]!r}: rendered {rendered[:200]!r} splits the log line"
+            )
+            # Every string value round-trips through the value spelling:
+            # the tail is ``key=<json>`` pairs, so re-reading the value as
+            # JSON must return the value -- an unescaped control or quote
+            # in the tail breaks that read (or splits the line, above).
+            # A null spelling for a string is the refused-value arm
+            # (``_json_field`` answers null for a value it cannot spell,
+            # which a lone surrogate exercises), not a round-trip failure.
+            for key, value in fields.items():
+                if not isinstance(key, str) or not isinstance(value, str):
+                    continue
+                marker = f" {key}="
+                at = rendered.find(marker)
+                assert at != -1, f"{data[:160]!r}: field {key!r} missing from {rendered[:200]!r}"
+                spelling = rendered[at + len(marker) :]
+                try:
+                    decoded, _consumed = json.JSONDecoder().raw_decode(spelling)
+                except json.JSONDecodeError:
+                    raise AssertionError(
+                        f"{data[:160]!r}: field {key!r} spelling {spelling[:120]!r} "
+                        "is not one JSON value"
+                    ) from None
+                if decoded is None:
+                    continue
+                assert decoded == value, (
+                    f"{data[:160]!r}: field {key!r} read back as {decoded!r}, not {value!r}"
+                )
+            for key, value in fields.items():
+                if isinstance(value, float) and not math.isfinite(value):
+                    assert f"{key}=null" in rendered, (
+                        f"{data[:160]!r}: non-finite {key!r} did not fold to null "
+                        f"in {rendered[:200]!r}"
+                    )
+
+        _fuzz(
+            list(_LOG_FIELD_SEEDS),
+            check,
+            iterations=400,
+            struct_tokens=_LOG_FIELD_TOKENS,
+            num_tokens=_NUM_TOKENS,
+            label="TestStructuredLogFields.test_field_values_never_raise_and_stay_one_line",
+        )
+
+    def test_message_args_stay_one_line(self) -> None:
+        from recoverage.logging_setup import StructuredFormatter
+
+        formatter = StructuredFormatter("%(message)s [rid=%(request_id)s] %(levelname)s")
+        seeds = (
+            b"target %s loaded",
+            b"path=%s section=%s",
+            b"100%% coverage",
+            b"trailing %",
+            b"%s %s %s %s",
+            b"no args",
+        )
+        tokens = (
+            b"%s",
+            b"%%",
+            b"%",
+            b"%d",
+            b"%x",
+            b" section=.text",
+            b"\nforged",
+            b"\x1b[31m",
+            b"target",
+            b" ",
+        )
+
+        def check(data: bytes) -> None:
+            try:
+                text = data.decode("utf-8")
+            except UnicodeError:
+                return
+            # The args a hostile value would arrive as: one string arg
+            # carrying any controls the mutation planted, under the one
+            # shape every log line here uses (``%s`` args).
+            try:
+                rendered = formatter.format(_log_record("%s", (text,), metrics.log_fields()))
+            except BaseException as exc:
+                raise AssertionError(
+                    f"{type(exc).__name__} escaped StructuredFormatter on {data[:160]!r}: {exc}"
+                ) from exc
+            assert "\n" not in rendered and "\r" not in rendered, (
+                f"{data[:160]!r}: rendered {rendered[:200]!r} splits the log line"
+            )
+
+        _fuzz(
+            list(seeds),
+            check,
+            iterations=200,
+            struct_tokens=tokens,
+            num_tokens=_NUM_TOKENS,
+            label="TestStructuredLogFields.test_message_args_stay_one_line",
         )

@@ -1330,15 +1330,27 @@ def _probe_candidates(url: str) -> tuple[tuple[str, ...], int]:
     IPv6-only host, so a literal probe address is tried directly: on an
     IPv6-only host ``localhost`` never reaches the IPv4 listener and the
     probe would report nothing listening while a server holds the port.
+
+    A URL no probe can answer for -- a port spelling ``urlsplit`` refuses
+    (``http://h:abc``, ``http://h:99999``), an IPv6 literal a document or a
+    pasted banner mangled -- answers ``((), 0)``: no candidates to connect
+    to, so the caller reports nothing listening instead of raising out of
+    the deferred opener's thread.  ``dashboard_url`` reaches this only
+    with a validated bind and port, but the opener is also handed
+    whatever a caller built, and a probe that raises is a thread dying
+    with a traceback for a tab that simply never opened.
     """
-    parts = urlsplit(url)
-    host = parts.hostname or "127.0.0.1"
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or "127.0.0.1"
+        port = parts.port or _DEFAULT_HTTP_PORT
+    except ValueError:
+        return (), 0
     # ``dashboard_url`` spells a zone id percent-encoded (``%25eth0``, the
     # RFC 6874 URL form); the socket wants the zone itself, so decode the
     # one escape a zone id carries before connecting.
     if "%25" in host:
         host = host.replace("%25", "%")
-    port = parts.port or _DEFAULT_HTTP_PORT
     candidates = [host]
     if host == "localhost":
         candidates.extend(["127.0.0.1", "::1"])
@@ -1537,6 +1549,13 @@ def _open_when_listening(
     per-serve latch's guarantee at a wider, retry-shaped horizon.
     """
     candidates, port = _probe_candidates(url)
+    if not candidates:
+        # A URL no probe can answer for (see ``_probe_candidates``): nothing
+        # is listening there by construction, so the opener reports the same
+        # as a listener that never answered -- at debug, like that arm --
+        # rather than propagating a parse refusal out of the timer thread.
+        _log.debug("no probeable address in %r; not opening a browser", url)
+        return
     host = candidates[0]
     deadline = clock.monotonic() + _OPEN_LISTEN_WAIT_SECONDS
     while True:
