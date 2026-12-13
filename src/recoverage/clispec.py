@@ -5,6 +5,7 @@ from __future__ import annotations
 lazy from typing import Any, cast
 
 lazy from recoverage import __version__
+lazy from recoverage.reporting import copy_json_value
 
 _RETRY = (
     " No idempotency key is accepted, so a retry is not a safe substitute for"
@@ -23,37 +24,13 @@ _ITEMS = [
 ]
 
 
-def _copy_json_value(value: Any) -> Any:
-    """A fresh copy of a JSON-shaped value (dicts/lists recurse, scalars pass).
-
-    Not a deepcopy: its memo machinery is machinery this copy does not
-    need, and every value this module holds is a plain container.  No
-    saving figure is claimed for avoiding it; the exactness is what is
-    pinned (``tests/test_api.py``, ``TestClispecCopyMatchesDeepcopy``).
-    The copy recurses to whatever depth the value actually has rather than stopping
-    at the levels ``_ITEMS`` holds today: a key added below the copied
-    levels (a nested ``items`` schema) would otherwise stay aliased to the
-    module-level literal, and a caller mutating a returned document would
-    poison every later ``build_schema`` call in the process.
-    """
-    if isinstance(value, dict):
-        return {key: _copy_json_value(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_copy_json_value(item) for item in value]
-    return value
-
-
 def _copy_items() -> list[dict[str, Any]]:
-    # Fresh containers per call via the recursive ``_copy_json_value``, not a
-    # deepcopy.  No figure is claimed for the saving; the exactness is what
-    # is pinned (``tests/test_api.py``, ``TestClispecCopyMatchesDeepcopy``):
-    # this copy equals a deepcopy of ``_ITEMS`` and isolates the caller from
-    # it and from its siblings, and it recurses, so a level added to
-    # ``_ITEMS`` is copied too rather than aliased.  Copy every key present
+    # Fresh containers per call via ``reporting.copy_json_value``, not a
+    # deepcopy (see that function's docstring).  Copy every key present
     # rather than naming the current ones: a key added to ``_ITEMS`` and
     # omitted here would be silently dropped from every bounded command's
     # schema while this copy still read as tested.
-    return cast("list[dict[str, Any]]", _copy_json_value(_ITEMS))
+    return cast("list[dict[str, Any]]", copy_json_value(_ITEMS))
 
 
 def _command(
@@ -182,7 +159,7 @@ def _copy_command(command: dict[str, Any]) -> dict[str, Any]:
     # One fresh copy per command, recursing through every mutable level it
     # holds (``output_fields`` included), so the copy isolates the caller
     # exactly as a deepcopy did.
-    return cast("dict[str, Any]", _copy_json_value(command))
+    return cast("dict[str, Any]", copy_json_value(command))
 
 
 def build_schema(path: str | None = None) -> dict[str, Any]:

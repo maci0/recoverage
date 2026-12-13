@@ -1475,8 +1475,6 @@ def _read_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
                         "a recoverage backup names each member once"
                     )
                 members[member.name] = payload
-    except BackupError:
-        raise
     except (OSError, tarfile.TarError) as exc:
         raise BackupError(f"{path} is not a readable backup: {exc}") from exc
 
@@ -1549,8 +1547,6 @@ def _read_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
             if data is None:
                 raise BackupError(f"{path}: member {name} is not a regular file")
             documents[name] = data
-    except BackupError:
-        raise
     except (KeyError, TypeError) as exc:
         raise BackupError(f"{path} cannot be read: {exc}") from exc
 
@@ -1847,6 +1843,24 @@ def newest_archive_age_hours(directory: Path) -> float | None:
     return _newest_archive_age_hours_locked(directory)
 
 
+def _age_hours(clamped: datetime, instant: datetime) -> float:
+    """Hours from *instant* to *clamped*, in exact integer nanoseconds.
+
+    ``total_seconds()`` returns a float whose spacing at a year-9999
+    span (~3e11 s) is tens of microseconds, so an age one microsecond
+    past a bound at that magnitude rounds onto the bound and passes.
+    The timedelta fields are exact ints for every span ``datetime``
+    spans; the division by the nanoseconds in an hour is the one float
+    conversion.
+    """
+
+    def _ns(moment: datetime) -> int:
+        delta = moment - _EPOCH
+        return (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
+
+    return (_ns(clamped) - _ns(instant)) / 3_600_000_000_000
+
+
 def _newest_archive_age_hours_locked(directory: Path) -> float | None:
     """``newest_archive_age_hours`` under (or without) the archive-directory lock."""
     newest = _newest_stamped_archive(directory)
@@ -1862,11 +1876,7 @@ def _newest_archive_age_hours_locked(directory: Path) -> float | None:
     # instant keeps a frozen/bad wall clock comparable instead of
     # taking the freshness probe down with it.
     clamped = _epoch_plus(clock.wall_time())
-    delta = clamped - _EPOCH
-    now_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
-    delta = instant - _EPOCH
-    instant_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
-    age = (now_ns - instant_ns) / 3_600_000_000_000
+    age = _age_hours(clamped, instant)
     # Same future-stamp refusal as the freshness monitor: a negative age
     # is not a measurement, and clamping it to 0.0 reads a clock ahead of
     # real time as a just-taken backup. The None this returns is second
@@ -1951,11 +1961,7 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
     # (a bad RTC must read as an overdue/unverifiable backup, not a crash
     # with no message naming the directory).
     clamped = _epoch_plus(clock.wall_time())
-    delta = clamped - _EPOCH
-    now_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
-    delta = instant - _EPOCH
-    instant_ns = (delta.days * 86400 + delta.seconds) * 1_000_000_000 + delta.microseconds * 1000
-    age = (now_ns - instant_ns) / 3_600_000_000_000
+    age = _age_hours(clamped, instant)
     if age < 0:
         # A stamp ahead of the wall clock (bad RTC run ahead, a restored
         # tree from a later date) names no measured age: clamping it to
@@ -1974,61 +1980,43 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
     # Age alone is not freshness: a corrupt or truncated newest archive is the
     # backup that will fail the restore, and it must fail this monitor too.
     # The check that makes a backup a backup is reading it back.
-    if newest is not None:
+    try:
+        info = _verify_backup_unlocked(newest)
+    except BackupError as exc:
+        raise BackupError(
+            f"newest backup in {directory} does not verify and cannot be restored: {exc}"
+        ) from exc
+    # The filename stamp is the age index above, but it is only a name:
+    # a restored or renamed archive whose bytes are weeks old under a
+    # fresh-looking stamp passed this monitor as a just-taken backup
+    # while the schedule had stopped.  The manifest's own ``created``
+    # (written from the same instant as the stamp) is the second
+    # reading of the same fact, so a created age past the bound
+    # refuses even when the name reads fresh.  Only the stale
+    # direction refuses: an explicit destination may legitimately be
+    # named otherwise, and a created ahead of the patched/real clock
+    # is the future-stamp arm's business, not this one's.
+    created_text = info.created[:-1] + "+00:00" if info.created.endswith("Z") else info.created
+    created_dt: datetime | None = None
+    for _fmt in ("%Y-%m-%dT%H:%M:%S.%f+00:00", "%Y-%m-%dT%H:%M:%S+00:00"):
         try:
-            info = _verify_backup_unlocked(newest)
-        except BackupError as exc:
-            raise BackupError(
-                f"newest backup in {directory} does not verify and cannot be restored: {exc}"
-            ) from exc
-        # The filename stamp is the age index above, but it is only a name:
-        # a restored or renamed archive whose bytes are weeks old under a
-        # fresh-looking stamp passed this monitor as a just-taken backup
-        # while the schedule had stopped.  The manifest's own ``created``
-        # (written from the same instant as the stamp) is the second
-        # reading of the same fact, so a created age past the bound
-        # refuses even when the name reads fresh.  Only the stale
-        # direction refuses: an explicit destination may legitimately be
-        # named otherwise, and a created ahead of the patched/real clock
-        # is the future-stamp arm's business, not this one's.
-        created_text = info.created[:-1] + "+00:00" if info.created.endswith("Z") else info.created
-        created_dt: datetime | None = None
-        for _fmt in ("%Y-%m-%dT%H:%M:%S.%f+00:00", "%Y-%m-%dT%H:%M:%S+00:00"):
-            try:
-                created_dt = datetime.strptime(created_text, _fmt).replace(tzinfo=UTC)
-                break
-            except ValueError:
-                continue
-        if created_dt is None:
-            raise BackupError(
-                f"newest backup in {directory} does not verify and cannot be restored: "
-                f"manifest created {info.created!r} is not an ISO-8601 UTC instant"
-            )
-        # The same integer-nanosecond age the filename stamp above was
-        # judged by, not ``total_seconds()``: that returns a float whose
-        # spacing at a year-9999 span (~3e11 s) is tens of microseconds,
-        # so an age one microsecond past the bound at that magnitude
-        # rounds onto the bound and passes -- the filename arm refuses
-        # it, and two arms of one monitor must not disagree over the
-        # same microseconds. The timedelta fields are exact ints for
-        # every span ``datetime`` spans, and the division by the
-        # nanoseconds in an hour is the one float conversion, as above.
-        clamped_delta = clamped - _EPOCH
-        clamped_ns = (
-            clamped_delta.days * 86400 + clamped_delta.seconds
-        ) * 1_000_000_000 + clamped_delta.microseconds * 1000
-        created_delta = created_dt - _EPOCH
-        created_ns = (
-            created_delta.days * 86400 + created_delta.seconds
-        ) * 1_000_000_000 + created_delta.microseconds * 1000
-        created_age = (clamped_ns - created_ns) / 3_600_000_000_000
-        if created_age > max_age_hours:
-            raise BackupError(
-                f"newest backup in {directory} was taken {created_age:.1f}h ago "
-                f"(manifest created {info.created}), past the {max_age_hours}h overdue "
-                "bound, though its filename reads fresh; the backup schedule may "
-                "have stopped"
-            )
+            created_dt = datetime.strptime(created_text, _fmt).replace(tzinfo=UTC)
+            break
+        except ValueError:
+            continue
+    if created_dt is None:
+        raise BackupError(
+            f"newest backup in {directory} does not verify and cannot be restored: "
+            f"manifest created {info.created!r} is not an ISO-8601 UTC instant"
+        )
+    created_age = _age_hours(clamped, created_dt)
+    if created_age > max_age_hours:
+        raise BackupError(
+            f"newest backup in {directory} was taken {created_age:.1f}h ago "
+            f"(manifest created {info.created}), past the {max_age_hours}h overdue "
+            "bound, though its filename reads fresh; the backup schedule may "
+            "have stopped"
+        )
 
 
 def verify_all_backups(directory: Path) -> list[Path]:

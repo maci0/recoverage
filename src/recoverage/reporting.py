@@ -65,6 +65,26 @@ CONTENT_TYPES: Mapping[str, str] = MappingProxyType(
     }
 )
 
+
+def copy_json_value(value: Any) -> Any:
+    """A fresh copy of a JSON-shaped value (dicts/lists recurse, scalars pass).
+
+    Not a deepcopy: its memo machinery is machinery this copy does not
+    need, and every value copied here is a plain container.  The copy
+    recurses to whatever depth the value actually has rather than
+    stopping at the levels a caller happens to hold today: a nested
+    level left aliased to a module-level literal or a filed memo would
+    let a caller mutate every later reader's copy.  Pinned against
+    ``copy.deepcopy`` at ``tests/test_api.py``
+    (``TestClispecCopyMatchesDeepcopy``).
+    """
+    if isinstance(value, dict):
+        return {key: copy_json_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [copy_json_value(item) for item in value]
+    return value
+
+
 #: Leading characters spreadsheets (Excel, LibreOffice) interpret as formulas
 #: or control sequences when a CSV cell starts with them.
 _CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")

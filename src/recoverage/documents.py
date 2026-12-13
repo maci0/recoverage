@@ -1122,8 +1122,6 @@ def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
             digest,
             _read_snapshot(path, parsed, target),
         )
-    except CoverageTomlError:
-        raise
     except ArithmeticError as exc:
         # A document integer wider than a float (a cell size of 10**400, spelled
         # out digit for digit in the TOML) overflows the percentage fold rebrew

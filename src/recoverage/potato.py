@@ -89,7 +89,7 @@ lazy from recoverage import __version__
 lazy from recoverage._paths import coverage_source
 lazy from recoverage.config import parse_ascii_int, strip_sign
 lazy from recoverage.disasm import disassembly_available, get_disassembly
-lazy from recoverage.reporting import coverage_pct, pct_1dp, truncate_text
+lazy from recoverage.reporting import copy_json_value, coverage_pct, pct_1dp, truncate_text
 
 _log = logging.getLogger("recoverage")
 
@@ -1939,26 +1939,6 @@ _SECTION_DATA_CACHE_LOCK = threading.Lock()
 _SECTION_DATA_CACHE_MAX = 4
 
 
-def _copy_json_value(value: Any) -> Any:
-    """A fresh copy of a JSON-shaped value (dicts/lists recurse, scalars pass).
-
-    ``load_metadata`` comes out of ``server._plain``, which thaws a frozen
-    snapshot recursively, so its ``function_stats`` carries nested dicts
-    (``by_status``, ``by_module_counts``) below the top level.  Copying only
-    that top level left those nested dicts shared with the memo: a caller
-    mutating one rewrote the filed copy every later render served.  The copy
-    recurses to whatever depth the value actually has instead of asserting
-    the depth it happens to have today.  ``copy.deepcopy`` is still avoided:
-    it walked the memo's dispatch machinery for each of the blob's handful
-    of dicts on every warm render, and these values are plain containers.
-    """
-    if isinstance(value, dict):
-        return {key: _copy_json_value(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_copy_json_value(item) for item in value]
-    return value
-
-
 def _copy_section_data(
     cached: tuple[dict[str, dict[str, Any]], dict[str, Any]],
 ) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
@@ -1977,14 +1957,14 @@ def _copy_section_data(
             **descriptor,
             "cells": list(descriptor.get("cells") or ()),
             **(
-                {"summary": _copy_json_value(descriptor["summary"])}
+                {"summary": copy_json_value(descriptor["summary"])}
                 if isinstance(descriptor.get("summary"), dict)
                 else {}
             ),
         }
         for name, descriptor in sections.items()
     }
-    return copied_sections, cast("dict[str, Any]", _copy_json_value(data))
+    return copied_sections, cast("dict[str, Any]", copy_json_value(data))
 
 
 def _load_section_data(
