@@ -516,7 +516,17 @@ def _expanduser_path(raw: str, *, as_json: bool) -> Path:
 
 
 def _pin_utf8(stream: IO[str], errors: str) -> None:
-    """Reconfigure *stream* to encode UTF-8, whatever the locale's codec is."""
+    """Reconfigure *stream* to encode UTF-8, whatever the locale's codec is.
+
+    ``newline=""`` alongside the codec: a Windows text stdout translates a
+    written ``"\\n"`` to ``"\\r\\n"``, so a JSON document or a Markdown table
+    the ``export`` command spells with bare line feeds would gain a CR per
+    line on redirect (and a section name already holding one would gain a
+    second, reading back as a different name).  The CSV arm already
+    reconfigured its stream this way on its own; pinning it here makes
+    every stdout arm (`export` JSON/Markdown, `stats`, `check`) emit the
+    bytes the document spells on every platform.
+    """
     encoding = (getattr(stream, "encoding", None) or "").lower().replace("-", "")
     if encoding == "utf8" and errors == "strict":
         return
@@ -526,7 +536,7 @@ def _pin_utf8(stream: IO[str], errors: str) -> None:
     if reconfigure is None:
         return
     with contextlib.suppress(ValueError, OSError):
-        reconfigure(encoding="utf-8", errors=errors)
+        reconfigure(encoding="utf-8", errors=errors, newline="")
 
 
 def _use_utf8_stdout() -> None:

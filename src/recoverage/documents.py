@@ -558,7 +558,13 @@ def _unlink_if_unchanged(path: Path, what: str, *, ino: int, mtime_ns: int, size
         current = path.stat()
     except OSError:
         return False
-    if (current.st_ino, current.st_mtime_ns, current.st_size) != (ino, mtime_ns, size):
+    # On Windows Path.stat().st_ino is 0 while the scan judged
+    # DirEntry.inode(), so a verbatim tuple compare never matches and
+    # no Windows prune ever deletes.  Compare the scan's inode only where
+    # Path.stat reports one; elsewhere mtime+size still distinguish a
+    # sibling refresh, which is the race this guard exists for.
+    current_ino = current.st_ino if os.name != "nt" else ino
+    if (current_ino, current.st_mtime_ns, current.st_size) != (ino, mtime_ns, size):
         return False
     _unlink_quiet(path, what)
     return True

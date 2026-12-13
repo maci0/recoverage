@@ -15,3 +15,12 @@
 *.jpg binary
 *.jpeg binary
 *.woff2 binary
+# Compiled test fixtures (e.g. comparison-reference): auto-detection can read
+# an ELF header as text, so mark compiled extensions binary explicitly or a
+# Windows autocrlf checkout rewrites their bytes.
+*.elf binary
+*.exe binary
+*.dll binary
+*.so binary
+*.dylib binary
+*.bin binary

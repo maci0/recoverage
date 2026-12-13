@@ -1714,6 +1714,31 @@ class TestExportCsvStdoutEncoding:
         pinned.flush()
         assert sink.getvalue() == "café".encode()
 
+    def test_a_translating_stdout_emits_the_spelled_line_feeds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A Windows stdout translates "\\n" to "\\r\\n"; the pin must stop it.
+
+        The JSON and Markdown arms spell bare line feeds and ride
+        ``typer.echo`` over the pinned stream, so an unpinned translating
+        stdout turned every line into CRLF on redirect (and a name already
+        holding one into CR-CR-LF).  ``_pin_utf8`` is the choke point the
+        CSV arm shares, so pinning there covers every arm.
+        """
+        from recoverage.cli import ExportFormat, export
+
+        section = "sec\ntion"
+        directory = _coverage_dir(tmp_path)
+        _write_sections(directory, [section], [(section, 0, 100, "exact")])
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+        sink = io.BytesIO()
+        wrapper = io.TextIOWrapper(sink, encoding="utf-8", newline="\r\n")
+        monkeypatch.setattr(sys, "stdout", wrapper)
+        export(output_format=ExportFormat.md, json_flag=False, target=None)
+        wrapper.flush()
+        raw = sink.getvalue()
+        assert b"\r" not in raw, raw
+
     def test_a_failed_write_reports_and_does_not_close_stdout(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
