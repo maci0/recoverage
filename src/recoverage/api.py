@@ -2771,11 +2771,11 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
     search = _server.strip_ascii_whitespace(query_param("search")) or None
     # The bound is in graphemes, not code points: len() counts a base plus its
     # combining marks (or an emoji's ZWJ sequence) as several, which is also
-    # what truncate_text, the other surface's cap for the same term, counts.
-    # A term of 500 graphemes that is 501 code points (the last one joined by
-    # a combining mark) is inside the bound on both surfaces; counting code
-    # points here refuses what Potato Mode searches, and vice versa.
-    if search is not None and _reporting.truncate_text(search, _MAX_SEARCH_CHARS) != search:
+    # what truncate_graphemes, the other surface's cap for the same term, counts.
+    # A term of 500 graphemes that is 1000 code points (every base decomposed)
+    # is inside the bound on both surfaces; counting code points here refuses
+    # what Potato Mode searches, and vice versa.
+    if search is not None and _reporting.grapheme_len(search) > _MAX_SEARCH_CHARS:
         return _json_err(
             400,
             {

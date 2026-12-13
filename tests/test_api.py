@@ -1082,6 +1082,27 @@ class TestApiFunctions:
         data = json.loads(decode_body(body, headers))
         assert data[field] == expected
 
+    def test_search_term_is_bounded_in_graphemes_not_code_points(self) -> None:
+        """500 graphemes is inside the bound however they are spelled.
+
+        A decomposed ``e`` + combining acute is one grapheme in two code
+        points, so 500 of them are 1000 code points. The bound counts
+        graphemes on both surfaces: this handler refuses only past 500
+        graphemes, and the same term Potato Mode truncates to is the term
+        searched there -- a code-point count refused here what Potato
+        searched, and truncated a 300-grapheme term to 250 there.
+        """
+        target = require_target()
+        inside = quote("e\u0301" * 500, safe="")
+        status, headers, body = wsgi_get(f"/api/targets/{target}/functions?search={inside}")
+        assert status.startswith("200"), body
+        payload = json.loads(decode_body(body, headers))
+        assert payload["total"] == 0
+
+        outside = quote("e\u0301" * 501, safe="")
+        status, headers, body = wsgi_get(f"/api/targets/{target}/functions?search={outside}")
+        assert status.startswith("400"), body
+
     def test_status_filter_narrows_results(self) -> None:
         target = require_target()
         status, headers, body = wsgi_get(f"/api/targets/{target}/functions?status=EXACT")

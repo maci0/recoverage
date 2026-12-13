@@ -237,6 +237,72 @@ def truncate_text(value: str, limit: int) -> str:
     return cut
 
 
+def _continues_cluster(char: str, previous: str, trailing_ri: int) -> bool:
+    """Whether *char* continues the cluster *previous* ends, per truncate."""
+    if previous.endswith("\u200d"):
+        return True
+    if ord(char) < 128:
+        return False
+    category = unicodedata.category(char)
+    return bool(
+        unicodedata.combining(char)
+        or category in ("Cf", "Mn", "Me", "Mc")
+        or (category == "Sk" and "\U0001f3fb" <= char <= "\U0001f3ff")
+        or (0x1F1E6 <= ord(char) <= 0x1F1FF and trailing_ri % 2 == 1)
+    )
+
+
+def grapheme_len(value: str) -> int:
+    """*value*'s cluster count, in the spelling :func:`truncate_text` cuts by.
+
+    One walk over the same continuation rules truncate applies at its cut:
+    a character joins the cluster before it after a ZWJ, when it combines
+    (a combining class, or category Cf/Mn/Me/Mc), when it is a skin-tone
+    modifier, or when it is the second Regional Indicator of a flag.
+    Counting the clusters a term holds -- rather than comparing a
+    code-point cut against it -- is what bounds a term by graphemes on
+    both search surfaces: a decomposed term of 500 graphemes is 1000 code
+    points, inside a 500-grapheme bound on either surface, however spelled.
+    """
+    count = 0
+    trailing_ri = 0
+    previous = ""
+    for char in value:
+        if not count or not _continues_cluster(char, previous, trailing_ri):
+            count += 1
+        trailing_ri = trailing_ri + 1 if 0x1F1E6 <= ord(char) <= 0x1F1FF else 0
+        previous = char
+    return count
+
+
+def truncate_graphemes(value: str, limit: int) -> str:
+    """*value* cut at *limit* graphemes, never splitting a cluster.
+
+    The grapheme-counted twin of :func:`truncate_text`: the cut lands
+    after the *limit*-th cluster, so a term of *limit* graphemes in any
+    spelling passes whole and a longer one is cut to exactly *limit*
+    clusters -- the same cut both search surfaces take, so a term one
+    surface searches is the term the other searches.
+    """
+    if limit < 0:
+        return ""
+    idx = 0
+    count = 0
+    trailing_ri = 0
+    previous = ""
+    for char in value:
+        if count and _continues_cluster(char, previous, trailing_ri):
+            idx += 1
+        elif count >= limit:
+            break
+        else:
+            count += 1
+            idx += 1
+        trailing_ri = trailing_ri + 1 if 0x1F1E6 <= ord(char) <= 0x1F1FF else 0
+        previous = char
+    return value[:idx]
+
+
 def coverage_pct(covered: int, total: int) -> float:
     """Floor byte coverage to two decimal places, capping finite overshoots."""
     if type(covered) is int and type(total) is int and covered <= total:

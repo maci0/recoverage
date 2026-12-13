@@ -1576,7 +1576,7 @@ class TestExportCsvFormulaInjection:
         sec_col = rows[0].index("section")
         assert rows[1][sec_col] == f"'{prefix}evil"
 
-    @pytest.mark.parametrize("prefix", [" ", "  ", "\n"])
+    @pytest.mark.parametrize("prefix", [" ", "  ", "\n", "\x0b", "\x0c"])
     def test_leading_whitespace_formula_leads_are_escaped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str
     ) -> None:
