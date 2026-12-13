@@ -19,7 +19,14 @@ them, and a user story whose criteria the code no longer satisfies reads as a
 promise. This review owns what the documents claim about behaviour;
 `agentrules-review.md` owns what the rule files, README, and changelog tell an
 agent to type, so file paths, commands, flags, dependency floors, and the
-changelog's version alignment are that prompt's subject, not this one. The
+changelog's version alignment are that prompt's subject, not this one. Two
+`docs/` files sit on that fence and are settled here so neither prompt leaves
+them unowned: `docs/REFERENCE.md` and `docs/RECOVERY.md` are
+`agentrules-review.md`'s for the spelling of what to type (flags, `RECOVERAGE_*`
+names, endpoints, commands), and this prompt's for what the behaviour they
+describe actually is. Check a behavioural claim there under items 3 and 7;
+hand a misspelled flag or setting to `agentrules-review.md` rather than fixing
+it here. The
 bundled `threat-review` owns the threat model as a living security-owner
 document (attack surface, trust boundaries, missing mitigations); this prompt
 owns only whether `docs/THREAT_MODEL.md`'s stated mitigations and rankings
@@ -64,15 +71,19 @@ Review the following:
    - Every mechanism `docs/DESIGN.md` attributes to a module is in that module
      (the regen entry point in `regen.py`, the disassembly memo in `disasm.py`
      behind the `/asm` handler rather than in the handler itself, the
-     `db-updated` SSE event in `api.py`). A mechanism the code dropped is a
-     finding even when the feature survives under another name; restate the
-     mechanism the code actually has.
+     `db-updated` SSE broadcast and its cache clearing in `api.py`). A mechanism
+     the code dropped is a finding even when the feature survives under another
+     name; restate the mechanism the code actually has. Re-prove the module on
+     each pass (`rg -n 'db-updated' src/recoverage/api.py`) rather than trusting
+     any example above: `server.py` owns the invalidation entry point the
+     broadcast calls, so a spec attributing the clearing to the wrong file is
+     drift even when the event name is right.
    - Every hard number in prose (compressed shell size, headroom bytes,
      congestion window, preload bytes, pagination defaults, cache sizes) must
      match the constant or measured value. `ui._TCP_CWND_BUDGET` and its
      docstring in `src/recoverage/ui.py` are the authority for the shell
      budget: call the helper (`_check_payload_budget`) or read the named
-     constant rather than re-deriving a size by hand.
+     constant rather than re-deriving a size by hand. Cache sizes are spelled as `_*_CACHE_MAX` bounds across `api.py`, `server.py` and `potato.py` plus `_CACHE_MAX_SLOTS` in `documents.py` and the uncapped `ui._STATIC_CACHE`; re-derive the current list (`rg '_CACHE_MAX|_CACHE_MAX_SLOTS' src/recoverage/`) before checking a number a spec quotes, and check it against the file that owns the cache, not against a restated table.
 
 4. Cross-document contradictions
    - The same fact stated in two documents with two values is a finding, and the
@@ -183,7 +194,7 @@ Instructions:
 - Do not edit `tools/oxlint/anti-slop/` (vendored upstream) or a generated
   asset. Do not delete any `*-review.md` file; editing an existing prompt for
   the bounded corrections above is permitted in auto-fix, except this set's
-  own prompt files (`prompt-review` owns them).
+  own prompt files (`prompt-review` owns them). `docs/REFERENCE.md` and `docs/RECOVERY.md` are edited here only for behavioural truth; a flag, setting, or command spelling in either is `agentrules-review.md`'s fix.
 
 For each finding include:
 - File and line of the stale claim
