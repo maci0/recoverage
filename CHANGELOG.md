@@ -6,6 +6,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- Two untrusted-input surfaces now have seeded fuzz campaigns: the whole `Cookie` header (duplicate names, quoted values and junk pairs judged against the stdlib jar the gate reads, not only a single interpolated pair), and the `GET /api/events` stream lifecycle (close racing iteration from another thread, close before the generator starts, and double close, each asserting the client slot is freed exactly once and no frame follows the close).
 
 - Every `RecoError` subclass is importable from the top-level `recoverage` package: `ConflictError`, `InvalidRequestError`, `NotFoundError` and `SourceRefusedError` from `recoverage.ops`, and `RequestBodyMalformedError` and `RequestBodyTooLargeError` from `recoverage.server`, join the subclasses already exported there, so `except RecoError` and `except <specific subclass>` can both name the class from the one import. The module-level imports (`from recoverage.ops import InvalidRequestError`) are unchanged.
 

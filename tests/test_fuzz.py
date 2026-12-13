@@ -73,6 +73,7 @@ import json
 import logging
 import math
 import os
+import queue
 import random
 import re
 import socket
@@ -80,7 +81,7 @@ import threading
 import tomllib
 import unicodedata
 from collections.abc import Callable
-from http.cookies import SimpleCookie
+from http.cookies import CookieError, SimpleCookie
 from itertools import pairwise
 from pathlib import Path, PurePath
 from typing import Any, ClassVar
@@ -1983,6 +1984,53 @@ def _accepts_via_cookie(value: str) -> bool:
     return (morsel.value if morsel is not None else "") == _AUTH_TOKEN
 
 
+def _accepts_via_cookie_header(raw: str) -> bool:
+    """Whether a whole ``Cookie`` header value authenticates.
+
+    The pair oracle above interpolates ONE pair, so a ``;`` or a quote in the
+    value is judged by the grammar that reads it back -- but the header a
+    stranger sends is many pairs, duplicates, quoted values and junk the
+    parser must skip, and which pair a duplicate name resolves to (first or
+    last) is a decision only a whole-header spelling can reach.  The oracle
+    is the same stdlib jar bottle parses with, read off the header as sent.
+    """
+    try:
+        jar = SimpleCookie(raw)
+    except CookieError:
+        # A jar bottle refuses to build has no morsel to read either.
+        return False
+    morsel = jar.get(srv.AUTH_COOKIE_NAME)
+    return (morsel.value if morsel is not None else "") == _AUTH_TOKEN
+
+
+#: Whole-``Cookie``-header seeds: the spellings a browser's jar actually
+#: sends (the share-link cookie beside unrelated pairs), the duplicate-name
+#: and case spellings whose resolution is the decision under test, quoted
+#: values carrying the separators the pair oracle cannot put in front of a
+#: name, and the junk a ``SimpleCookie`` must skip without raising.
+_COOKIE_HEADER_SEEDS: list[bytes] = [
+    f"recoverage_token={_AUTH_TOKEN}".encode(),
+    f"recoverage_token={_AUTH_TOKEN}; other=1".encode(),
+    f"other=1; recoverage_token={_AUTH_TOKEN}".encode(),
+    f'recoverage_token="{_AUTH_TOKEN}"'.encode(),
+    f"recoverage_token=wrong; recoverage_token={_AUTH_TOKEN}".encode(),
+    f"recoverage_token={_AUTH_TOKEN}; recoverage_token=wrong".encode(),
+    f"RECOVERAGE_TOKEN={_AUTH_TOKEN}".encode(),
+    f"recoverage_token = {_AUTH_TOKEN}".encode(),
+    f"recoverage_token={_AUTH_TOKEN};".encode(),
+    b"recoverage_token",
+    b"recoverage_token=",
+    b"=value",
+    b";;; ",
+    b"a=b; " + b"x" * 512,
+    b"\xff\xfe",
+    b"\x00",
+    f"recoverage_token={_AUTH_TOKEN}\x00".encode(),
+    f'recoverage_token="{_AUTH_TOKEN}'.encode(),
+    f"recoverage_token={_AUTH_TOKEN}\\".encode(),
+]
+
+
 class TestAuthCredentialPresentation:
     """``--token`` → ``server._require_auth`` over all three carriers."""
 
@@ -2091,6 +2139,38 @@ class TestAuthCredentialPresentation:
             struct_tokens=AUTH_SEEDS,
             num_tokens=AUTH_SEEDS,
             label="TestAuthCredentialPresentation.test_a_rejected_credential_never_renders_a_page",
+        )
+
+    def test_whole_cookie_header_matches_the_jar_it_would_be_read_from(self) -> None:
+        """The full ``Cookie`` header, not one interpolated pair.
+
+        The pair campaign above spells ``recoverage_token=<value>``, so the
+        name the gate reads is fixed before the grammar runs and a value
+        carrying ``;`` or a quote is still read back as that pair's value.
+        A stranger's header is the whole jar: the token pair beside
+        unrelated pairs, a duplicate name whose first-or-last resolution
+        decides whether the credential is the right one, a quoted value
+        holding the separators, and junk with no ``=`` at all.  Which morsel
+        ``request.get_cookie`` returns for those spellings is the auth
+        decision, and only a whole-header oracle (the same ``SimpleCookie``
+        bottle parses with) can judge it.
+        """
+
+        def check(data: bytes) -> None:
+            raw = data.decode("latin-1")
+            self._check(
+                [("Cookie", {"Cookie": raw}, "/api/health", _accepts_via_cookie_header(raw))]
+            )
+
+        _fuzz(
+            _COOKIE_HEADER_SEEDS,
+            check,
+            struct_tokens=tuple(_COOKIE_HEADER_SEEDS),
+            num_tokens=tuple(_COOKIE_HEADER_SEEDS),
+            label=(
+                "TestAuthCredentialPresentation."
+                "test_whole_cookie_header_matches_the_jar_it_would_be_read_from"
+            ),
         )
 
     def test_guessing_is_bounded_and_a_correct_token_is_never_throttled(self) -> None:
@@ -8327,6 +8407,115 @@ class TestPlainWireValue:
             struct_tokens=tuple(s.encode() for s in seeds),
             num_tokens=_NUM_TOKENS,
             label="TestPlainWireValue.test_never_raises_and_round_trips_strict_json",
+        )
+
+
+# ── the SSE stream lifecycle: ``api._SSEStream`` ─────────────────────
+#
+# ``GET /api/events`` hands bottle an ``_SSEStream`` whose queue the watcher
+# thread feeds and whose ``close()`` the WSGI server calls on teardown --
+# possibly from another thread, possibly before the generator ever started
+# (PEP 3333 lets a server close an iterable it never iterated, and a
+# generator's ``finally`` does not run for one that never yielded).  The
+# client queue is registered before the stream exists, so a release that
+# loses the race leaks a slot against ``_SSE_MAX_CLIENTS`` for the life of
+# the process; a close that fails to wake a blocked ``Queue.get`` pins the
+# handler thread.  No other campaign touches this class: every SSE test
+# drives it in one fixed order from one thread.  The pair assertion is the
+# registry: a stream's queue is in ``api._SSE_CLIENTS`` from construction
+# until exactly one release, whichever exit path wins it.
+
+_SSE_SEEDS: tuple[bytes, ...] = (
+    b"",
+    b"\x00",
+    bytes(range(256)),
+    b"close\x00",
+    b"forward",
+)
+
+
+class TestSSEStreamLifecycle:
+    """``close()`` racing iteration releases the client exactly once."""
+
+    def test_close_and_iteration_never_leak_or_hang(self) -> None:
+        import threading
+
+        import recoverage.api as api
+
+        def check(data: bytes) -> None:
+            # Fuzzed bytes choose the interleaving: close-before-start,
+            # close-while-blocked, double close, generator-close then
+            # stream-close, and nothing at all.
+            client_queue: queue.Queue[bytes] = queue.Queue(maxsize=api._SSE_QUEUE_MAX)
+            peer = data.decode("latin-1")
+            api._SSE_CLIENTS[client_queue] = peer
+            stream = api._SSEStream(client_queue, peer)
+            gen = iter(stream)
+            assert client_queue in api._SSE_CLIENTS, "stream never registered"
+
+            closer = threading.Thread(target=stream.close, daemon=True)
+            mode = data[0] % 5 if data else 0
+            try:
+                if mode == 0:
+                    # Closed before the generator ever starts.
+                    stream.close()
+                elif mode == 1:
+                    # Closed while the consumer is parked in Queue.get.
+                    closer.start()
+                    try:
+                        next(gen)
+                    finally:
+                        closer.join(timeout=5)
+                    assert not closer.is_alive(), "close() hung on a blocked consumer"
+                elif mode == 2:
+                    # Double close, then the generator's own finally.
+                    stream.close()
+                    stream.close()
+                elif mode == 3:
+                    # Generator teardown first, then the stream's close().
+                    try:
+                        next(gen)
+                    finally:
+                        gen.close()
+                    stream.close()
+                else:
+                    # Left alone: the generator must still be openable and
+                    # must not have released the client behind our back.
+                    assert not stream._released, "released without a close"
+                    stream.close()
+                # Whichever path won, the slot is freed exactly once and
+                # the stream agrees it is released.
+                assert client_queue not in api._SSE_CLIENTS, "leaked SSE client slot"
+                assert stream._released, "close finished without releasing"
+                # A never-started generator still yields its first frame
+                # (created in __init__, body not yet run); every frame
+                # after that must end at the close, never raise and never
+                # restart the stream.
+                try:
+                    frame = next(gen)
+                except StopIteration:
+                    frame = None
+                if frame is not None:
+                    assert frame == b": connected\n\n", f"unexpected frame after close: {frame!r}"
+                    try:
+                        extra = next(gen)
+                    except StopIteration:
+                        pass
+                    else:
+                        raise AssertionError(f"frame yielded after close: {extra!r}")
+            finally:
+                if closer.is_alive():
+                    closer.join(timeout=5)
+                stream.close()
+                api._SSE_CLIENTS.pop(client_queue, None)
+
+        _fuzz(
+            list(_SSE_SEEDS),
+            check,
+            iterations=200,
+            struct_tokens=_SSE_SEEDS,
+            num_tokens=_SSE_SEEDS,
+            label="TestSSEStreamLifecycle.test_close_and_iteration_never_leak_or_hang",
         )
 
 
