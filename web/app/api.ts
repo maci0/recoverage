@@ -177,6 +177,7 @@ export async function fetchData(
   section: string | null,
   signal?: AbortSignal,
   withSearchIndex = true,
+  priority: RequestPriority = "high",
 ): Promise<DataPayload> {
   const query = new URLSearchParams();
   if (section !== null) {
@@ -191,12 +192,15 @@ export async function fetchData(
   }
   const suffix = query.size === 0 ? "" : `?${query.toString()}`;
   // The map cannot paint until these cells land, so the fetch asks high
-  // priority: the browser otherwise schedules it behind the shell's low
-  // priority font preloads, and the `/data` wait was the one wait on the
-  // critical path with no priority at all (the pane fetches below already ask).
+  // priority by default: the browser otherwise schedules it behind the
+  // shell's low priority font preloads, and the `/data` wait was the one
+  // wait on the critical path with no priority at all (the pane fetches
+  // below already ask). The idle search-index prefetch passes "low": it
+  // runs after the first frame, and at high it would outrank a user's
+  // section switch that lands while it is still on the wire.
   const res = await fetch(`/api/targets/${encodeUrlValue(target)}/data${suffix}`, {
     ...init(signal),
-    priority: "high",
+    priority,
   });
   if (!res.ok) {
     throw new Error(await refusal(res));

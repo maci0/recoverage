@@ -10058,7 +10058,10 @@ class TestSpaPaneFetchPriority:
         fetch_data = api.split("export async function fetchData(", 1)[1].split(
             "export async function fetchStats(", 1
         )[0]
-        assert 'priority: "high"' in fetch_data
+        # The default is high; the idle search-index prefetch passes "low"
+        # explicitly (see TestSpaPaneFetchPriority's index test).
+        assert 'priority: RequestPriority = "high"' in fetch_data
+        assert "priority," in fetch_data
 
     def test_section_cells_are_fetched_on_hover_and_focus(self) -> None:
         """/data for a sibling section starts on intent, not on the click.
@@ -10091,10 +10094,13 @@ class TestSpaPaneFetchPriority:
         assert "!indexIsCurrent(target)" not in hook
         assert hook.count("fetchData(target, name, control.signal, false)") == 1
         assert hook.count("fetchData(target, name, fetchSignal, false)") == 1
-        ensure = hook.split("const ensureSearchIndex = useCallback((): void => {", 1)[1].split(
+        ensure = hook.split("const ensureSearchIndex = useCallback(", 1)[1].split(
             "\n  }, [indexIsCurrent, merge, target]);", 1
         )[0]
-        assert "fetchData(target, null, control.signal, true)" in ensure
+        assert "fetchData(target, null, control.signal, true" in ensure
+        # The idle prefetch asks low priority; focus/keystroke (App.tsx) ask
+        # the default high, so the prefetch cannot outrank a section switch.
+        assert 'ensureSearchIndex("low")' in hook
         assert 'setSearchIndexState("failed")' in ensure
         assert "requestIdleCallback" in hook
         app = _web("App.tsx")

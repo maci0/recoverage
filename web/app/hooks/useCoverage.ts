@@ -34,7 +34,7 @@ export type Coverage = {
    * the first frame: the index is the part of `/data` that grows with the
    * function count (260 KB compressed at 40k functions on the server's own
    * measurement) and no cell read needs it, so it rides no critical path. */
-  ensureSearchIndex: () => void;
+  ensureSearchIndex: (priority?: RequestPriority) => void;
   /** Whether the search index for the current target/build has landed,
    * is on its way, or failed (failed reads as neither, so the next focus
    * or keystroke retries it instead of reporting no matches in silence). */
@@ -412,7 +412,7 @@ export function useCoverage(target: string, section: string): Coverage {
   // a time; a settled failure reads "failed" so the next focus/keystroke
   // retries rather than leaving search silently empty, and a token-retired
   // reply (reload/target switch while on the wire) publishes nothing.
-  const ensureSearchIndex = useCallback((): void => {
+  const ensureSearchIndex = useCallback((priority: RequestPriority = "high"): void => {
     if (target === "" || indexIsCurrent(target) || searchIndexFlight.current !== null) {
       return;
     }
@@ -422,7 +422,7 @@ export function useCoverage(target: string, section: string): Coverage {
     setSearchIndexState("loading");
     void (async () => {
       try {
-        const payload = await fetchData(target, null, control.signal, true);
+        const payload = await fetchData(target, null, control.signal, true, priority);
         if (!control.signal.aborted && token === reloadTokenRef.current) {
           merge(payload, "", token);
         }
@@ -449,10 +449,10 @@ export function useCoverage(target: string, section: string): Coverage {
       return;
     }
     if ("requestIdleCallback" in window) {
-      const handle = window.requestIdleCallback(() => ensureSearchIndex(), { timeout: 4000 });
+      const handle = window.requestIdleCallback(() => ensureSearchIndex("low"), { timeout: 4000 });
       return () => window.cancelIdleCallback(handle);
     }
-    const timer = setTimeout(() => ensureSearchIndex(), 1500);
+    const timer = setTimeout(() => ensureSearchIndex("low"), 1500);
     return () => clearTimeout(timer);
   }, [ensureSearchIndex, reloadToken, target]);
 
