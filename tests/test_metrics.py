@@ -1136,6 +1136,9 @@ class TestProcessGrowthIsBounded:
         # beside it, both keyed on the client's own key.
         "recoverage.api._REGEN_COMPLETED_KEYS": ("_REGEN_LEDGER_MAX_ENTRIES", "count"),
         "recoverage.api._REGEN_ACTIVE_KEYS": ("_REGEN_LEDGER_MAX_ENTRIES", "count"),
+        # URLs whose browser launch is claimed, keyed by URL; expiry on the
+        # TTL and oldest-first eviction at the count cap bound the claim.
+        "recoverage.cli._OPENED_URLS": ("_OPENED_URL_MAX_ENTRIES", "count"),
         # The /data single-flight claim. A live leader's claim is never
         # dropped on size — that would run a second build beside it — so the
         # size cap is checked only at registration: a claimant that finds the

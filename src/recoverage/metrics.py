@@ -258,7 +258,7 @@ def _quantile(samples: deque[float], fraction: float) -> float:
     # arm keeps ``float()`` from accepting a string spelling as a number.
     try:
         fraction_value = (
-            float(fraction)  # type: ignore[arg-type]
+            float(fraction)
             if isinstance(fraction, (int, float)) and not isinstance(fraction, bool)
             else math.nan
         )

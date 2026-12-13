@@ -74,7 +74,7 @@ def publish_lock(target: pathlib.Path) -> Generator[None]:
         handle.seek(0)
         while True:
             try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
                 break
             except OSError as exc:
                 if exc.errno == errno.EINVAL:
@@ -94,7 +94,7 @@ def publish_lock(target: pathlib.Path) -> Generator[None]:
         finally:
             handle.seek(0)
             with contextlib.suppress(OSError):
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
     finally:
         handle.close()
         with contextlib.suppress(OSError):

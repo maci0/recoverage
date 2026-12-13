@@ -2147,7 +2147,7 @@ class TestPythonAnalysisIsEnforced:
         )
 
     def test_newly_enabled_rule_groups_stay_enabled(self) -> None:
-        """FIX/NPY/SLOT/TC010 ran clean on the whole tree when they joined;
+        """FIX/NPY/SLOT/TC010/PD/W605 ran clean on the whole tree when they joined;
         dropping one is a silent weakening of the gate, so it needs the
         same recorded reason an `ignore` entry needs."""
         selected = self._ruff()["select"]
@@ -2168,6 +2168,8 @@ class TestPythonAnalysisIsEnforced:
             "D215",
             "D300",
             "D400",
+            "PD",
+            "W605",
         ):
             assert code in selected, (
                 f"{code} is not selected in [tool.ruff.lint]; it ran clean when it "

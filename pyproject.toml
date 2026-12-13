@@ -411,9 +411,13 @@ select = [
     # default. The docstring-presence half of pydocstyle (D100-D107,
     # D205, D209, D213, D401, D403...) is not here: presence and imperative
     # mood are this tree's review work, not a gate, and D213 contradicts
-    # D212 outright.
+    # D212 outright. PD (pandas-vet: ``df``-style variables, chained
+    # assignment) and W605 (invalid escape sequence in a string) joined
+    # the same way: both ran clean on the whole tree under the config
+    # before they were written here, and W605's defect class (a ``\d``
+    # that silently stops being a raw pattern) is correctness, not style.
     "D200", "D201", "D204", "D206", "D207", "D208", "D211", "D212", "D214",
-    "D215", "D300", "D400",
+    "D215", "D300", "D400", "PD", "W605",
 ]
 # `ignore` is the one severity-downgrade list here, and the reason each entry
 # is in it is held by `recorded` in

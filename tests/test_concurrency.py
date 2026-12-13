@@ -962,12 +962,12 @@ class TestStaticVariantReplacement:
         ran: list[int] = []
         thread_start = threading.Thread.start
         try:
-            threading.Thread.start = failing_start  # type: ignore[assignment,method-assign]
+            threading.Thread.start = failing_start
 
             with pytest.raises(RuntimeError, match="thread start refused"):
                 _in_parallel(ran.append, workers=4)
         finally:
-            threading.Thread.start = thread_start  # type: ignore[method-assign]
+            threading.Thread.start = thread_start
         assert [t for t in threading.enumerate() if t is not threading.main_thread()] == []
         assert ran == []
 

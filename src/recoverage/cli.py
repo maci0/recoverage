@@ -318,8 +318,8 @@ def _install_click_error_hook() -> None:
                 return
             _orig(self, file=file)
 
-        show._recoverage_hook = True  # ty: ignore[missing-attribute]
-        cls.show = show  # type: ignore[method-assign]
+        setattr(show, "_recoverage_hook", True)  # noqa: B010 - dynamic attribute ty cannot declare on a plain function
+        setattr(cls, "show", show)  # noqa: B010 - replacing click's method ty rejects as an assignment
 
     # Typer routes ClickException through rich_utils.rich_format_error when
     # rich is present, bypassing .show(). Hook that path too so JSON mode
@@ -1416,7 +1416,13 @@ def _windows_detach_flags() -> int:
     """
     if os.name != "nt":
         return 0
-    return int(subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS)  # type: ignore[attr-defined]
+    # ``getattr`` with a concrete default: these names exist only in the
+    # Windows stubs, so the direct spelling needs a suppression; the
+    # guarded return above means the defaults are never read.
+    return int(
+        int(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        | int(getattr(subprocess, "DETACHED_PROCESS", 0))
+    )
 
 
 def _kill_and_reap(proc: subprocess.Popen[bytes]) -> None:

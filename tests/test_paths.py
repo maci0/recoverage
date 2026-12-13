@@ -33,8 +33,19 @@ class TestStatIdentity:
         # ``stat_result`` fields: mode, ino, dev, nlink, uid, gid, size,
         # atime, mtime, ctime -- the inode is index 1.
         _fields = (st[0], 0, *st[2:])
-        zero_ino = type(st)(_fields)  # type: ignore[arg-type]
-        assert _paths._stat_identity(zero_ino, "/proj/game.dll") == _paths._path_identity(
+        zero_ino = type(st)(_fields)
+        # ``_stat_identity``'s fallback is the path digest itself (unsigned
+        # first eight bytes of its SHA-256), while ``_path_identity`` reads
+        # the same eight bytes signed under a domain salt, so the two
+        # answer apart by construction: pin each to its own digest instead
+        # of equating them.
+        import hashlib as _hashlib
+
+        expected_stat = int.from_bytes(
+            _hashlib.sha256(os.fsencode("/proj/game.dll")).digest()[:8], "big"
+        )
+        assert _paths._stat_identity(zero_ino, "/proj/game.dll") == expected_stat
+        assert _paths._stat_identity(zero_ino, "/proj/game.dll") != _paths._path_identity(
             "/proj/game.dll"
         )
         assert _paths._stat_identity(zero_ino, "/proj/a.dll") != _paths._stat_identity(
@@ -345,18 +356,16 @@ class TestStatIdentityIsSeedIndependent:
     """
 
     def test_zero_inode_falls_back_to_a_stable_digest_of_the_spelling(self) -> None:
-        class _ZeroIno:
-            st_ino = 0
-
         spelling = r"C:\project\rebrew-project.toml"
         expected = int.from_bytes(hashlib.sha256(os.fsencode(spelling)).digest()[:8], "big")
-        assert _paths._stat_identity(_ZeroIno(), spelling) == expected  # type: ignore[arg-type]
-        assert _paths._stat_identity(_ZeroIno(), spelling) == expected  # type: ignore[arg-type]
+        # Real ``stat_result`` objects with the inode field (index 1) set,
+        # so the stub ``_stat_identity`` reads is the type it declares.
+        zero_ino = os.stat_result((0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+        assert _paths._stat_identity(zero_ino, spelling) == expected
+        assert _paths._stat_identity(zero_ino, spelling) == expected
         other = r"C:\project\other.toml"
-        assert _paths._stat_identity(_ZeroIno(), other) != expected  # type: ignore[arg-type]
+        assert _paths._stat_identity(zero_ino, other) != expected
 
     def test_a_reported_inode_passes_through_unchanged(self) -> None:
-        class _RealIno:
-            st_ino = 424242
-
-        assert _paths._stat_identity(_RealIno(), "anything") == 424242  # type: ignore[arg-type]
+        real_ino = os.stat_result((0, 424242, 0, 0, 0, 0, 0, 0, 0, 0))
+        assert _paths._stat_identity(real_ino, "anything") == 424242

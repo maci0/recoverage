@@ -127,7 +127,7 @@ def _project_lock(root: Path) -> Generator[None]:
 
             handle.seek(0)
             try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
             except OSError as exc:
                 busy = f"another recoverage regen is running for {root}; wait for it to finish"
                 if exc.errno == errno.EINVAL:
@@ -143,7 +143,7 @@ def _project_lock(root: Path) -> Generator[None]:
                     handle.flush()
                     handle.seek(0)
                     try:
-                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
                     except OSError as retry_exc:
                         raise RegenBusyError(busy) from retry_exc
                 else:
@@ -154,7 +154,7 @@ def _project_lock(root: Path) -> Generator[None]:
             finally:
                 depths.pop(key, None)
                 with contextlib.suppress(OSError):
-                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)  # type: ignore[attr-defined]
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
     finally:
         handle.close()
 
