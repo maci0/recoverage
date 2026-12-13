@@ -242,6 +242,11 @@ def _continues_cluster(char: str, previous: str, trailing_ri: int) -> bool:
     """Whether *char* continues the cluster *previous* ends, per truncate."""
     if previous.endswith("\u200d"):
         return True
+    # CR LF is one grapheme cluster (truncate_text's arm): an LF after a CR
+    # continues it, so neither counting nor a grapheme cut splits the pair.
+    # Checked before the ASCII arm, whose False would end the cluster at CR.
+    if char == "\n" and previous.endswith("\r"):
+        return True
     if ord(char) < 128:
         return False
     category = unicodedata.category(char)
@@ -250,6 +255,9 @@ def _continues_cluster(char: str, previous: str, trailing_ri: int) -> bool:
         or category in ("Cf", "Mn", "Me", "Mc")
         or (category == "Sk" and "\U0001f3fb" <= char <= "\U0001f3ff")
         or (0x1F1E6 <= ord(char) <= 0x1F1FF and trailing_ri % 2 == 1)
+        # Hangul Jamo (truncate_text's arm): a medial joins an initial or
+        # medial, a final joins any jamo; an initial never continues.
+        or (previous and _is_hangul_continuation(char, previous[-1]))
     )
 
 
@@ -259,7 +267,8 @@ def grapheme_len(value: str) -> int:
     One walk over the same continuation rules truncate applies at its cut:
     a character joins the cluster before it after a ZWJ, when it combines
     (a combining class, or category Cf/Mn/Me/Mc), when it is a skin-tone
-    modifier, or when it is the second Regional Indicator of a flag.
+    modifier, when it is the second Regional Indicator of a flag, when it is
+    the LF of a CR LF pair, or when it is a Hangul medial/final jamo.
     Counting the clusters a term holds -- rather than comparing a
     code-point cut against it -- is what bounds a term by graphemes on
     both search surfaces: a decomposed term of 500 graphemes is 1000 code

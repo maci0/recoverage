@@ -980,6 +980,23 @@ class TestTruncateText:
         # An initial after a completed syllable opens a new one.
         assert truncate_text(syllable + "\u1100\u1161x", 3) == syllable
 
+    def test_grapheme_twin_counts_and_cuts_the_same_clusters(self) -> None:
+        """``grapheme_len``/``truncate_graphemes`` share ``truncate_text``'s walk.
+
+        Their docstrings promise one walk: a Hangul syllable spelled as jamo
+        is one cluster and CR LF is one cluster, so a grapheme-capped search
+        term carrying either is neither split mid-cluster nor counted as
+        several clusters the code-point twin keeps whole.
+        """
+        from recoverage.reporting import grapheme_len, truncate_graphemes
+
+        syllable = "\u1100\u1161\u11a8"
+        assert grapheme_len(syllable) == 1
+        assert grapheme_len("\r\n") == 1
+        assert truncate_graphemes(syllable + "xyz", 1) == syllable
+        assert truncate_graphemes("\r\nx", 1) == "\r\n"
+        assert truncate_graphemes(syllable + "\u1100\u1161x", 1) == syllable
+
 
 class TestSearchColumnGuards:
     """A skipped address column must be one the term could not have matched.
@@ -6885,7 +6902,10 @@ class TestSpaLocaleFormatting:
         fmt = _web("lib/format.ts")
         body = fmt.split("export function percentLabel", 1)[1].split("\n}", 1)[0]
         assert 'style: "percent"' in body
-        assert "Math.floor(" in body
+        # The floor is `floorPercent1`'s exact-repr fold, shared with
+        # `percent1`: flooring the binary product read 50.3 beside the
+        # scalar's 50.4 on a long-repr boundary value.
+        assert "floorPercent1(" in body
         assert "isolate(" in body
         similarity = fmt.split("export function similarityPct", 1)[1].split("\n}", 1)[0]
         assert "percentLabel(fraction * 100)" in similarity
@@ -6903,7 +6923,9 @@ class TestSpaLocaleFormatting:
         """The helper is the flooring and the locale, not a bare `toFixed`."""
         fmt = _web("lib/format.ts")
         body = fmt.split("export function percent1", 1)[1].split("\n}", 1)[0]
-        assert "Math.floor(" in body
+        # The floor is `floorPercent1`'s exact-repr fold, shared with
+        # `percentLabel` (see `test_a_percentage_is_one_directional_run`).
+        assert "floorPercent1(" in body
         assert "toLocaleString(" in body
         assert "toFixed(" not in body
 

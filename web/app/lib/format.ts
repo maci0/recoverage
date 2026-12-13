@@ -112,12 +112,11 @@ function twoComplement(address: number, digits: number): string {
 const PERCENT_DECIMALS = 1;
 const PERCENT_SCALE = 10 ** PERCENT_DECIMALS;
 
-/** The slack `reporting.pct_1dp` gets from `"%.1f"` in C: multiplying by the
- * scale and flooring has to absorb the binary error, or 0.7 arrives as
- * 6.999999999999999 and the last digit drops. One part in 10^9 of a percentage
- * point is below anything the server can serve (it floors to 2dp first), so it
- * cannot turn a real 99.99 into 100.0. */
-const PERCENT_SLACK = 1e-9;
+/** The slack inside `floorPercent1`'s exact fold, the same 1/10^9 the Python
+ * scalar adds: it absorbs the binary shortfall in a repr like 0.7 (whose
+ * exact decimal is 0.7 but whose binary product is 6.999...), and one part
+ * in 10^9 of a percentage point is below anything the server can serve (it
+ * floors to 2dp first), so it cannot turn a real 99.99 into 100.0. */
 
 /** A served percentage, floored and written the way the reader's locale writes
  * a decimal. `toFixed` would do neither: it rounds 99.99 up to "100.0", which
@@ -150,6 +149,40 @@ const PERCENT1_FORMAT = new Intl.NumberFormat(undefined, {
  * one render spelling one zero paid two `Intl` formats for one string. */
 const PERCENT1_ZERO = PERCENT1_FORMAT.format(0);
 
+/** *percentage* floored to one decimal on its shortest-repr decimal, exactly.
+
+ * The binary product `percentage * 10` sits below the exact decimal the
+ * repr names (50.3999999999 * 10 is 503.99999999899995), so the 1e-9 slack
+ * that lifts the exact decimal (503.999999999) over the boundary cannot
+ * lift the binary product: the Python scalar floors the repr rational
+ * (`reporting._floored_pct`'s exact arm) and read 50.4 where flooring the
+ * product here read 50.3 beside the same figure. Folding the repr's digits
+ * with BigInt -- the numerator over its decimal denominator, scaled, plus
+ * the same 1/10^9 slack -- is that exact floor. An exponent spelling
+ * (`1e+308`, `1e-7`) is the same rational with the exponent folded into
+ * the denominator, never a second rounding. */
+function floorPercent1(percentage: number): number {
+  const spelling = String(percentage);
+  const eIndex = spelling.indexOf("e");
+  const mantissa = eIndex === -1 ? spelling : spelling.slice(0, eIndex);
+  const exponent = eIndex === -1 ? 0 : Number.parseInt(spelling.slice(eIndex + 1), 10);
+  const dot = mantissa.indexOf(".");
+  const whole = dot === -1 ? mantissa : mantissa.slice(0, dot);
+  const frac = dot === -1 ? "" : mantissa.slice(dot + 1);
+  let numerator = BigInt((whole + frac).replace(/^0+(?=\d)/u, "") || "0");
+  let denominatorExp = frac.length - exponent;
+  if (denominatorExp < 0) {
+    numerator *= 10n ** BigInt(-denominatorExp);
+    denominatorExp = 0;
+  }
+  const denominator = 10n ** BigInt(denominatorExp);
+  const slackDenominator = 1_000_000_000n;
+  const units =
+    (numerator * BigInt(PERCENT_SCALE) * slackDenominator + denominator) /
+    (denominator * slackDenominator);
+  return Number(units) / PERCENT_SCALE;
+}
+
 export function percent1(percentage: number): string {
   // A negative figure has no coverage ratio: `floor_pct` answers 0.0 for
   // `part <= 0`, and flooring a negative here instead read `-0.001` as
@@ -167,7 +200,7 @@ export function percent1(percentage: number): string {
   // saturates the same overflow to its largest finite answer
   // (`floor_pct`'s 10**6); mirror that ceiling here so both surfaces
   // answer a finite figure, never ∞.
-  const floored = Math.floor(percentage * PERCENT_SCALE + PERCENT_SLACK) / PERCENT_SCALE;
+  const floored = floorPercent1(percentage);
   if (Number.isFinite(floored)) {
     return PERCENT1_FORMAT.format(floored);
   }
@@ -212,7 +245,7 @@ export function percentLabel(percentage: number): string {
     // locale spells, so the column stays numeric.
     return isolate(PERCENT_LABEL_ZERO);
   }
-  const floored = Math.floor(percentage * PERCENT_SCALE + PERCENT_SLACK) / PERCENT_SCALE;
+  const floored = floorPercent1(percentage);
   // Same scaling overflow as percent1: a finite 1e308 floors to Infinity
   // once multiplied, and the percent formatter then spells ∞. Saturate at
   // the Python half's ceiling (10**6) instead.

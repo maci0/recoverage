@@ -848,6 +848,14 @@ def test_the_spa_percent_lanes_match_the_python_scalar(tmp_path: Path) -> None:
         -1e308,
         -0.001,
         -99.99,
+        # One 1e-10 step below a 1dp boundary: the Python scalar's exact-repr
+        # arm lifts these to the boundary (its 1e-9 slack on the exact
+        # decimal), while a binary product sits a further ~1e-12 below it
+        # and the same slack cannot lift it -- the SPA must match the
+        # scalar, not its own binary product.
+        50.3999999999,
+        99.9999999999,
+        5.7999999999,
     ]
     rng = random.Random(20261211)
     for _ in range(400):
