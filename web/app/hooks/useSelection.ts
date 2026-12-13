@@ -44,6 +44,12 @@ export type SelectionInput = {
   sections: Record<string, Section>;
   cellIndex: number | null;
   dll: OriginalBinary;
+  /** Bumped by the panel's Retry control to refetch the SAME selection.
+   * A pane failure (a source file that 404s until the next build lands, a
+   * transient asm fetch error) used to have no way onward except
+   * re-selecting the block or reloading the page; the effect below lists
+   * it as a dependency so a bump re-runs the whole fetch for this cell. */
+  reloadToken: number;
 };
 
 /** Hex-spelling gates for `vaDeltaFromSection`, hoisted so they compile once
@@ -226,6 +232,7 @@ export function useSelection({
   sections,
   cellIndex,
   dll,
+  reloadToken,
 }: SelectionInput): Panes {
   const [panes, setPanes] = useState<Panes>(IDLE);
   // The settled bytes slice for the current selection, recorded when the
@@ -553,7 +560,7 @@ export function useSelection({
     // `row === undefined` guard (which `cells === undefined` already implies —
     // `cells` is `row?.cells`) and to take `cells`, so the dep that moves when
     // the effect's inputs move is the array.
-  }, [cellIndex, cells, section, target]);
+  }, [cellIndex, cells, section, target, reloadToken]);
 
   // The bytes pane alone follows the download: when the buffer arrives (or
   // the download settles as failed) re-slice the recorded range and patch

@@ -1439,6 +1439,12 @@ _PAGE_SRC = r"""<!DOCTYPE html>
           % if status_filter:
             <input type="hidden" name="status" value="{{status_filter}}">
           % end
+          % if search_query:
+            <input type="hidden" name="search" value="{{search_query}}">
+          % end
+          % if active_filters:
+            <input type="hidden" name="filter" value="{{','.join(sorted(active_filters))}}">
+          % end
             <label for="target-select"><font size="2" color="{{MUTED_COLOR}}">Target:&nbsp;</font></label><select id="target-select" name="target">
             % for t in targets:
               <option value="{{t['id']}}" {{"selected" if t['id'] == target else ""}}>{{t['name']}}</option>
@@ -1642,7 +1648,14 @@ _PANEL_SRC = r"""
 &nbsp;<font size="2"><b>Global Variable</b></font><br>
 <table role="presentation" width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">{{!gl_detail_rows}}</table>
   % else:
-<font color="{{MUTED_COLOR}}"><i>Unknown: {{fn_name}}</i></font>
+<font color="{{MUTED_COLOR}}"><i>Unknown: {{fn_name}} — this block names a function with no matching row in the coverage document, so there is no detail to show. Use [Prev]/[Next] or the map to reach a documented block.</i></font>
+    % if bytes_html:
+{{!bytes_heading}}
+{{!bytes_html}}
+      % if inspector_html:
+{{!inspector_html}}
+      % end
+    % end
   % end
 % end
 """
@@ -4887,6 +4900,21 @@ def _panel_function_detail(
     if code_text:
         ctx["c_heading"] = _section_heading(f"C Source ({files[0]})")
         ctx["code_html"] = _code_block_raw(_highlight_c(code_text))
+    elif files:
+        # The SPA names this pane's absence ("(no C implementation for this
+        # function yet)"); Potato omitted the section entirely, so a panel
+        # over a function whose source file was deleted read as a panel that
+        # simply had less to say. Name the file and say it could not be read.
+        ctx["c_heading"] = _section_heading(f"C Source ({files[0]})")
+        ctx["code_html"] = (
+            f'<font color="{MUTED_COLOR}"><i>The source file could not be read.</i></font><br>'
+        )
+    else:
+        ctx["c_heading"] = _section_heading("C Source")
+        ctx["code_html"] = (
+            f'<font color="{MUTED_COLOR}">'
+            "<i>No C implementation for this function yet.</i></font><br>"
+        )
 
     # Assembly (only meaningful for code cells)
     if section == ".text":
@@ -4912,6 +4940,27 @@ def _panel_function_detail(
                 ctx["asm_html"] = _code_block_raw(
                     _highlight_asm(_wrap_text(asm_text, 55), target=target)
                 )
+            else:
+                # Same absence-naming as the C pane above: a .text panel
+                # with no Assembly section read as a shorter panel, not as
+                # a failed disassembly.
+                ctx["asm_heading"] = _section_heading("Assembly")
+                ctx["asm_html"] = (
+                    f'<font color="{MUTED_COLOR}">'
+                    "<i>No disassembly available for this function.</i></font><br>"
+                )
+        else:
+            # Capstone missing (or the document's va/size/fileOffset are not
+            # ints): the SPA names this "(Capstone unavailable)", so Potato
+            # names the same absence instead of dropping the section.
+            ctx["asm_heading"] = _section_heading("Assembly")
+            ctx["asm_html"] = (
+                f'<font color="{MUTED_COLOR}">'
+                "<i>Capstone is not installed, so disassembly is unavailable.</i></font><br>"
+                if not disassembly_available()
+                else f'<font color="{MUTED_COLOR}">'
+                "<i>No disassembly available for this function.</i></font><br>"
+            )
 
     # Original Bytes (+ data inspector outside .text, where bytes are data)
     fn_file_offset = fn_data.get("fileOffset")
@@ -4928,6 +4977,18 @@ def _panel_function_detail(
                 inspector = _format_data_inspector(raw_bytes)
                 if inspector:
                     ctx["inspector_html"] = inspector
+        else:
+            ctx["bytes_heading"] = _section_heading("Original Bytes")
+            ctx["bytes_html"] = (
+                f'<font color="{MUTED_COLOR}">'
+                "<i>These bytes are missing from the binary.</i></font><br>"
+            )
+    else:
+        ctx["bytes_heading"] = _section_heading("Original Bytes")
+        ctx["bytes_html"] = (
+            f'<font color="{MUTED_COLOR}">'
+            "<i>These bytes are missing from the binary.</i></font><br>"
+        )
     return True
 
 
@@ -5103,5 +5164,14 @@ def _render_panel(
                 },
                 hex_fields={"va"},
             )
+        else:
+            # Neither a function nor a global row matches the name the cell
+            # carries.  The panel used to stop at "Unknown: <name>" with no
+            # bytes and no way onward except guessing [Prev]/[Next]; the
+            # empty-cell arm already fills the same bytes/inspector context
+            # for a cell with no names at all, so reuse it here — the reader
+            # still gets the block's bytes, and the template's Unknown line
+            # now says why there is no detail row and where to go next.
+            _panel_empty_cell_bytes(ctx, cell, sec_data, target)
 
     return cast(str, _PANEL_TPL.render(**ctx))

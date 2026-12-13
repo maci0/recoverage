@@ -5294,6 +5294,39 @@ class TestSpaDataInspectorSaysWhyItIsEmpty:
             assert shown == missing
 
 
+class TestSpaPanelRetryAfterAFailedFetch:
+    """A pane that failed to load offers Retry for the same selection.
+
+    The failure texts ("(failed to load: /files/...)", "Error: ...") used to
+    be dead ends: re-selecting the block or reloading the page were the only
+    ways onward, and the detail-unavailable message literally said so.  The
+    panel now carries a Retry beside Close while any pane names a failure,
+    and App bumps the reload token the selection hook refetches on.
+    Absence messages ("(no C implementation ...)") must NOT offer it: no
+    reload changes a settled fact about the document.
+    """
+
+    def test_the_panel_retries_only_failure_messages(self) -> None:
+        panel = _web("components/CoveragePanel.tsx")
+        assert "function isFailureMessage(text: string | null): boolean" in panel
+        assert "text === MSG.BYTES_LOAD_FAILED" in panel
+        assert 'aria-label="Retry loading this block\'s detail"' in panel
+        # Absence vocabulary stays out of the failure test itself.
+        failure_fn = panel.split("function isFailureMessage", 1)[1].split(
+            "/** The verdict word", 1
+        )[0]
+        assert "MSG.NO_C_SOURCE" not in failure_fn
+        assert "MSG.BYTES_FAILED" not in failure_fn
+
+    def test_app_bumps_the_selection_reload_token(self) -> None:
+        app = _web("App.tsx")
+        assert "reloadToken: panelReload" in app
+        assert "onRetry={() => {" in app
+        hook = _web("hooks/useSelection.ts")
+        assert "reloadToken: number" in hook
+        assert "[cellIndex, cells, section, target, reloadToken]" in hook
+
+
 class TestSpaStatusChipInk:
     """The panel's status chip inks the canonical status the server sends.
 

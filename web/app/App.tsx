@@ -394,12 +394,15 @@ export function App() {
     selectedIndex !== null,
     coverage.reloadToken,
   );
+  // Bumped by the panel's Retry control; see SelectionInput.reloadToken.
+  const [panelReload, setPanelReload] = useState(0);
   const panes = useSelection({
     target,
     section,
     sections: coverage.sections,
     cellIndex: selectedIndex,
     dll,
+    reloadToken: panelReload,
   });
   const trimmedQuery = trimSearch(query);
   useEffect(() => {
@@ -1744,6 +1747,9 @@ export function App() {
             target={target}
             parentVaFor={parentVaFor}
             onJumpToAddress={jumpToAddress}
+            onRetry={() => {
+              setPanelReload((n) => n + 1);
+            }}
             onClose={() => {
               setSelectedIndex(null);
               const back = panelReturnFocus.current;

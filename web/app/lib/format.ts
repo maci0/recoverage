@@ -1223,7 +1223,7 @@ export const MSG = {
   JUMP_NO_BLOCK: (address: string) =>
     `No block covers ${address} in this target, so there is nothing to select.`,
   NO_DECL: "(no declaration found)",
-  DETAIL_UNAVAILABLE: "(the detail view did not load; reload the page)",
+  DETAIL_UNAVAILABLE: "(the detail view did not load; use Retry above)",
 } as const;
 
 /** `paths.sourceRoot` and `paths.originalDll` come out of the coverage

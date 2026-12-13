@@ -57,6 +57,11 @@ export type CoveragePanelProps = {
    * the panel itself, so the panel carries its own affordance beside the
    * copy controls. */
   onClose?: (() => void) | undefined;
+  /** Refetch this selection after a pane failed to load. Shown only while a
+   * pane carries a failure message; without it the reader's only way onward
+   * from "(failed to load: ...)" was re-selecting the block or reloading
+   * the page. */
+  onRetry?: (() => void) | undefined;
   /** Take the panel out of the flow below `lg`, where it stacks under the
    * map. Beside the map (`lg` and up) it stays, since nothing above it moves. */
   hiddenWhenStacked: boolean;
@@ -87,6 +92,20 @@ const EMPTY_MESSAGES: ReadonlySet<string> = new Set([
 function isEmptyMessage(text: string): boolean {
   return (
     EMPTY_MESSAGES.has(text) || text.startsWith(MSG.ERROR_PREFIX) || text.startsWith("(failed to load:")
+  );
+}
+
+/** A pane message that names a failure rather than an absence: the fetch
+ * itself failed, so a Retry can plausibly succeed where re-reading cannot.
+ * Absences ("(no C implementation ...)", a byte range outside the binary)
+ * are settled facts about this document, and offering Retry beside them
+ * would send the reader after a result no reload can change. */
+function isFailureMessage(text: string | null): boolean {
+  return (
+    text !== null &&
+    (text.startsWith(MSG.ERROR_PREFIX) ||
+      text.startsWith("(failed to load:") ||
+      text === MSG.BYTES_LOAD_FAILED)
   );
 }
 
@@ -525,6 +544,7 @@ export function CoveragePanel({
   parentVaFor,
   onJumpToAddress,
   onClose,
+  onRetry,
   hiddenWhenStacked,
 }: CoveragePanelProps): ComponentChildren {
   const [modal, setModal] = useState<{
@@ -547,6 +567,15 @@ export function CoveragePanel({
       : cells[cellIndex];
   const { fn } = panes;
   const selected = fn !== null || cellIndex !== null;
+  // Any pane naming a failed fetch puts Retry beside Close: the failure
+  // text alone ("(failed to load: /files/...)") left re-selecting the
+  // block or reloading the page as the only ways onward.
+  const paneFailed =
+    onRetry !== undefined &&
+    (isFailureMessage(panes.source) ||
+      isFailureMessage(panes.asm) ||
+      isFailureMessage(panes.bytes) ||
+      isFailureMessage(panes.docs));
   const subject = cellIndex === null ? (section?.name ?? "") : `Block ${count(cellIndex)}`;
   const title = isolate(fn?.name ?? subject);
   const openModal = (heading: string, text: string, language: HighlightLanguage): void => {
@@ -649,6 +678,16 @@ export function CoveragePanel({
                   onClick={onClose}
                 >
                   <Icon name="x" />
+                </Button>
+              )}
+              {paneFailed && (
+                <Button
+                  size="sm"
+                  aria-label="Retry loading this block's detail"
+                  title="Reload this block's panes"
+                  onClick={onRetry}
+                >
+                  Retry
                 </Button>
               )}
             </div>

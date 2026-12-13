@@ -1855,6 +1855,86 @@ def test_multi_function_cell(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # The document seeds no functions/globals rows, so the cell's primary
     # function (_a, first of the two) lands in the Unknown branch.
     assert "Unknown: _a" in html
+    # The Unknown arm is a dead end unless it says why there is no detail
+    # and where to go next: the reader arrived from the map mid-investigation
+    # and [Prev]/[Next] is the way onward.
+    assert "no matching row in the coverage document" in html
+    assert "Use [Prev]/[Next] or the map to reach a documented block" in html
+
+
+def test_target_switch_carries_the_search_and_filter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """Switching target must not silently drop the query the reader typed.
+
+    The search form carries `filter` through its own submit and the SPA keeps
+    `q` across a target switch, so "find alloc in the other binary" was one
+    form submit in the SPA and a retype in Potato — with nothing on the new
+    page saying the search had been dropped.
+    """
+    _write_doc(
+        tmp_path,
+        monkeypatch,
+        "CARRY_POTATO",
+        {
+            ".text": {
+                "va": 4096,
+                "size": 32,
+                "fileOffset": 512,
+                "unitBytes": 16,
+                "columns": 8,
+                "cells": [cell(0, 16, "exact")],
+            }
+        },
+    )
+    html = render_potato_url(
+        "/potato?target=CARRY_POTATO&section=.text&search=alloc&filter=near_match"
+    )
+    form = html[html.index('id="target-form"') : html.index('id="target-select"')]
+    assert 'name="search" value="alloc"' in form
+    assert 'name="filter" value="near_match"' in form
+
+
+def test_function_panel_names_the_sections_it_could_not_fill(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    """A documented function with no readable source, disassembly or bytes
+    must say so in the pane, not omit the pane.
+
+    The SPA renders "(no C implementation for this function yet)" and a
+    bytes-missing line; Potato dropped all three sections, so the panel
+    read as a shorter panel and the reader investigating a missing source
+    file had no sign anything was missing.
+    """
+    _write_doc(
+        tmp_path,
+        monkeypatch,
+        "MISSING_POTATO",
+        {
+            ".text": {
+                "va": 4096,
+                "size": 32,
+                "fileOffset": 512,
+                "unitBytes": 16,
+                "columns": 8,
+                "cells": [cell(0, 16, "exact", functions=("_gone",))],
+            }
+        },
+        functions=[
+            {
+                "va": 4096,
+                "name": "_gone",
+                "vaStart": "0x1000",
+                "size": 16,
+                "fileOffset": 512,
+                "status": "EXACT",
+            }
+        ],
+    )
+    html = render_potato_url("/potato?target=MISSING_POTATO&section=.text&idx=0")
+    assert "No C implementation for this function yet." in html
+    assert "Original Bytes" in html
+    assert "These bytes are missing from the binary." in html
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
