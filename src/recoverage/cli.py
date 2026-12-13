@@ -2486,25 +2486,53 @@ def _stop_on_sigterm() -> Callable[[], None]:
     def restore() -> None:
         # signal.signal returns the handler it displaced; the callable handed
         # back says nothing, and serve's finally only calls it.
+        #
+        # Every arm is attempted and a refusal is logged, never raised: the
+        # one caller is serve's cleanup tail, whose ``finally`` resumes the
+        # deferred signals around this call — a ``ValueError`` raised here
+        # (a restore run off the main thread, where ``signal.signal``
+        # refuses) would skip ``_resume_signals`` and strand the stop
+        # signals blocked with ``_STOP_DEFERRED`` set for the rest of the
+        # process, beside abandoning every arm after the one that refused.
+        # A handler left installed is at least visible (and still only
+        # raises KeyboardInterrupt, the honest stop), while the blocked
+        # mask it strands is the silent half of the failure.
         for signum, (raise_interrupt, displaced) in arms.items():
-            live = signal.getsignal(signum)
-            if live is raise_interrupt:
-                signal.signal(signum, displaced[0])
-                continue
-            # Not live: another install's arm is. Walk its displaced chain
-            # for ours and splice us out, so that arm's restore lands on
-            # what we displaced rather than on this dead handler.
-            node: Any = live
-            seen: set[int] = set()
-            while callable(node) and id(node) not in seen:
-                seen.add(id(node))
-                link = getattr(node, "_recovery_displaced", None)
-                if link is None:
-                    break
-                if link[0] is raise_interrupt:
-                    link[0] = displaced[0]
-                    break
-                node = link[0]
+            try:
+                _restore_arm(signum, raise_interrupt, displaced)
+            except BaseException as exc:
+                _log.warning(
+                    "could not restore the previous handler for signal %s (%s: %s); "
+                    "the stop handler stays installed for this process",
+                    signum,
+                    type(exc).__name__,
+                    exc,
+                    extra=metrics.log_fields(
+                        event="stop_handler_restore_failed",
+                        signum=signum,
+                        error=f"{type(exc).__name__}: {exc}",
+                    ),
+                )
+
+    def _restore_arm(signum: int, raise_interrupt: Any, displaced: list[Any]) -> None:
+        live = signal.getsignal(signum)
+        if live is raise_interrupt:
+            signal.signal(signum, displaced[0])
+            return
+        # Not live: another install's arm is. Walk its displaced chain
+        # for ours and splice us out, so that arm's restore lands on
+        # what we displaced rather than on this dead handler.
+        node: Any = live
+        seen: set[int] = set()
+        while callable(node) and id(node) not in seen:
+            seen.add(id(node))
+            link = getattr(node, "_recovery_displaced", None)
+            if link is None:
+                break
+            if link[0] is raise_interrupt:
+                link[0] = displaced[0]
+                break
+            node = link[0]
 
     return restore
 

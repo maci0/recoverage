@@ -852,6 +852,33 @@ class TestStageVerifiedCandidateErrors:
         assert not stale.exists()
         assert unrelated.exists()
 
+    def test_an_unlistable_directory_does_not_block_the_write(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # The sweep is best-effort background hygiene: a listing failure
+        # (permissions, a racing rmdir) is logged with the directory named
+        # and the write proceeds — the write itself surfaces the failure
+        # if the directory is truly unusable.  Before this, the raw
+        # OSError from scandir escaped ``_sweep_stale_candidates`` and
+        # refused the backup for a reason the operator never saw.
+        def refusing_scandir(path: object) -> None:
+            raise PermissionError("simulated listing refusal")
+
+        # ``backup.os`` is the stdlib ``os`` module; patch its ``scandir``
+        # attribute for the duration and restore it in teardown.
+        monkeypatch.setattr(backup.os, "scandir", refusing_scandir)
+        monkeypatch.setattr(backup, "_verify_backup_unlocked", lambda p: None)
+        monkeypatch.setattr(backup, "_atomic_write", lambda p, b: p.write_bytes(b))
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            candidate = backup._stage_verified_candidate(tmp_path, b"blob")
+        assert candidate.exists()
+        assert "cannot list" in caplog.text
+        assert "simulated listing refusal" in caplog.text
+        assert any(
+            getattr(r, "log_fields", {}).get("event") == "backup_cleanup_failed"
+            for r in caplog.records
+        )
+
     def test_unreadable_manifest_is_logged_not_silent(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -861,6 +888,38 @@ class TestStageVerifiedCandidateErrors:
             assert backup._manifest_digests(archive) is None
         assert "manifest" in caplog.text
         assert "unreadable" in caplog.text
+
+    def test_a_failed_rollback_does_not_mask_the_verify_failure(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # The rollback write IS the recovery: when it also fails, the
+        # verify failure that forced it and the rollback failure are both
+        # named, chained from the rollback error, and the slot is called
+        # out as untrusted — instead of one bare OSError replacing both.
+        destination = tmp_path / "nightly.tar"
+        destination.write_bytes(b"previous-bytes")
+
+        def fail_verify(path: Path) -> None:
+            raise BackupError("simulated published corruption")
+
+        def fail_rollback(path: Path, data: bytes, *, overwrite: bool = False) -> None:
+            raise OSError("simulated rollback disk full")
+
+        monkeypatch.setattr(backup, "_verify_backup_unlocked", fail_verify)
+        monkeypatch.setattr(backup, "_atomic_write", fail_rollback)
+        with (
+            caplog.at_level(logging.WARNING, logger="recoverage"),
+            pytest.raises(BackupError, match="simulated published corruption") as caught,
+        ):
+            backup._verify_published_backup(destination, (), b"previous-bytes")
+        assert "simulated rollback disk full" in str(caught.value)
+        assert isinstance(caught.value.__cause__, OSError)
+        assert str(caught.value.__cause__) == "simulated rollback disk full"
+        assert any(
+            getattr(r, "log_fields", {}).get("event") == "backup_verify_failed_rollback_failed"
+            for r in caplog.records
+        )
+        assert "simulated published corruption" in caplog.text
 
 
 class TestVerifyBackup:

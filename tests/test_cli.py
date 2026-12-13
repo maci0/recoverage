@@ -4039,6 +4039,51 @@ class TestServeStopSignal:
             restore()
         assert {signum: signal.getsignal(signum) for signum in expected} == before
 
+    def test_a_restore_refusal_is_logged_not_raised(self, caplog: Any) -> None:
+        """A restore that ``signal.signal`` refuses must not escape.
+
+        The one caller is serve's cleanup tail, whose ``finally`` resumes
+        the deferred signals around the restore: a raise here (e.g. a
+        restore run off the main thread, where ``signal.signal`` raises
+        ``ValueError``) skipped ``_resume_signals`` and stranded the stop
+        signals blocked with ``_STOP_DEFERRED`` set — and abandoned every
+        arm after the refused one.  Each arm is now attempted, a refusal
+        is logged with the signum named, and the handler stays installed
+        visibly rather than the mask stranding silently.
+        """
+        import signal
+        import threading
+
+        from recoverage import cli
+
+        previous = signal.getsignal(signal.SIGTERM)
+        restore = cli._stop_on_sigterm()
+        errors: list[BaseException] = []
+
+        def restore_off_thread() -> None:
+            try:
+                restore()
+            except BaseException as exc:
+                errors.append(exc)
+
+        thread = threading.Thread(target=restore_off_thread)
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            thread.start()
+            thread.join(timeout=10)
+        try:
+            assert not thread.is_alive()
+            assert errors == [], f"restore raised off the main thread: {errors!r}"
+            assert any(
+                getattr(r, "log_fields", {}).get("event") == "stop_handler_restore_failed"
+                for r in caplog.records
+            )
+            assert "could not restore" in caplog.text
+        finally:
+            # The off-thread restore was refused, so the handler is still
+            # ours; restore it here on the main thread.
+            restore()
+        assert signal.getsignal(signal.SIGTERM) is previous
+
 
 class TestAllowRemoteWithoutRemoteBind:
     """The acknowledgment that does nothing.

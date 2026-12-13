@@ -1110,12 +1110,33 @@ def _sweep_stale_candidates(directory: Path) -> None:
     a failed removal warns and names the file; it must not block the
     write the sweep precedes.
     """
-    with os.scandir(directory) as entries:
-        stale = [
-            Path(entry.path)
-            for entry in entries
-            if entry.name.startswith(".candidate-") and entry.name.endswith(_ARCHIVE_SUFFIX)
-        ]
+    try:
+        with os.scandir(directory) as entries:
+            stale = [
+                Path(entry.path)
+                for entry in entries
+                if entry.name.startswith(".candidate-") and entry.name.endswith(_ARCHIVE_SUFFIX)
+            ]
+    except OSError as exc:
+        # The listing is the sweep's only input: an unreadable directory
+        # (permissions, a racing rmdir) must not block the write the sweep
+        # precedes — the write itself will surface the same failure with
+        # its own context if the directory is truly unusable.  Warn with
+        # the directory named so a stranded candidate is diagnosable, the
+        # same ruling the per-file removal below holds.
+        _log.warning(
+            "backup: cannot list %r to sweep stale staging files (%s: %s); "
+            "continuing without the sweep",
+            str(directory),
+            type(exc).__name__,
+            exc,
+            extra=metrics.log_fields(
+                event="backup_cleanup_failed",
+                path=str(directory),
+                error=f"{type(exc).__name__}: {exc}",
+            ),
+        )
+        return
     for path in stale:
         try:
             path.unlink()
@@ -1148,7 +1169,40 @@ def _verify_published_backup(
     try:
         info = _verify_backup_unlocked(destination)
     except BackupError as exc:
-        _atomic_write(destination, previous, overwrite=True)
+        try:
+            _atomic_write(destination, previous, overwrite=True)
+        except BaseException as rollback_exc:
+            # The rollback IS the recovery: a failure here leaves the
+            # unverified archive under its final name, which a freshness
+            # monitor reading mtime alone calls fresh.  Chaining from the
+            # rollback failure alone would hide the verify failure that
+            # forced it, and letting the rollback error escape bare would
+            # hide both causes behind one OSError — so the refusal names
+            # both and chains from the rollback error, with the verify
+            # failure in the message and the log.
+            _log.warning(
+                "backup: replacement at %r failed verification (%s) and "
+                "restoring the previous archive also failed (%s: %s); the "
+                "slot now holds the unverified archive and must not be "
+                "trusted as a recovery point",
+                str(destination),
+                exc,
+                type(rollback_exc).__name__,
+                rollback_exc,
+                extra=metrics.log_fields(
+                    event="backup_verify_failed_rollback_failed",
+                    path=str(destination),
+                    archive=destination.name,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+            )
+            raise BackupError(
+                f"replacement at {destination} failed verification ({exc}) "
+                f"and restoring the previous archive failed "
+                f"({type(rollback_exc).__name__}: {rollback_exc}); the slot "
+                "holds the unverified archive and must not be trusted as a "
+                "recovery point"
+            ) from rollback_exc
         _log.warning(
             "backup: replacement at %r failed verification (%s); "
             "restored the previous verified archive",
