@@ -3909,10 +3909,17 @@ def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, A
         if start_value.bit_length() <= safe_bits or spellable(start_value)
         else None,
         "end": end_value if end_value.bit_length() <= safe_bits or spellable(end_value) else None,
-        "span": span_value
-        if span_value.bit_length() <= safe_bits or spellable(span_value)
-        else None,
     }
+    # The default span is not spelled: every reader defaults a missing span
+    # to 1 (the SPA's `cell.span ?? 1`, Potato's `cell.get("span", 1)`), and
+    # most cells carry it, so spelling it cost ~9 B raw per cell on the
+    # largest payload the dashboard sends.  Only the plain int 1 is omitted;
+    # any other value -- including a non-int a hostile document spelled --
+    # keeps its key so the readers' own coercion still sees it.
+    if not (type(span_value) is int and span_value == 1):
+        obj["span"] = (
+            span_value if span_value.bit_length() <= safe_bits or spellable(span_value) else None
+        )
     # `state` is a vocabulary word (rebrew's KNOWN_CELL_STATES plus
     # "library"): ASCII, surrogate-free, finite by construction, so the
     # `_plain` sanitizer is the identity on it and per cell over a 40k-cell
@@ -3978,11 +3985,18 @@ def cells_json(cells: Sequence[Cell], library: frozenset[str] = frozenset()) -> 
             "end": end_value
             if end_value.bit_length() <= safe_bits or spellable(end_value)
             else None,
-            "span": span_value
-            if span_value.bit_length() <= safe_bits or spellable(span_value)
-            else None,
             "state": cell.state,
         }
+        # As in `_cell_json`: the default span is not spelled.
+        if not (type(span_value) is int and span_value == 1):
+            obj = {
+                "start": obj["start"],
+                "end": obj["end"],
+                "span": span_value
+                if span_value.bit_length() <= safe_bits or spellable(span_value)
+                else None,
+                "state": cell.state,
+            }
         # The string arm of `_plain`, inlined as in `_cell_json`: the
         # fields are typed `str` by rebrew's reader, and a non-`str`
         # value still takes `_plain` element for element.

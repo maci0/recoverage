@@ -10,11 +10,12 @@
 import { MSG, encodeUrlValue, hex } from "@/lib/format";
 
 /** One coverage cell, in spatial order. Optional keys are omitted by the
- * server rather than sent as null (`server._cell_json`). */
+ * server rather than sent as null (`server._cell_json`); the default
+ * `span: 1` is omitted the same way, and every reader defaults it back. */
 export type Cell = {
   start: number;
   end: number;
-  span: number;
+  span?: number;
   state: string;
   /** The function(s) covering the cell: a name, or a VA spelling. */
   functions?: Array<string | number>;

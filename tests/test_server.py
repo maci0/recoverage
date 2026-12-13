@@ -1465,7 +1465,7 @@ class TestCoverageVersionGate:
             functions=[{"va": 0x1000, "name": "f", "status": "EXACT", "size": 1}],
         )
         stored = json.loads(srv.cells_json(snap.sections[".text"].cells))
-        assert stored == [{"start": 0, "end": 1, "span": 1, "state": "exact"}]
+        assert stored == [{"start": 0, "end": 1, "state": "exact"}]
         assert "id" not in stored[0]
         assert srv._bucket_row(snap.sections[".text"])["exact"] == 1
 
@@ -1492,10 +1492,33 @@ class TestCoverageVersionGate:
         )
         text = srv.cells_json([cell])
         stored = json.loads(text)
-        assert stored == [{"start": 0, "end": 1, "span": 1, "state": "exact", "label": "bad\ufffd"}]
+        assert stored == [{"start": 0, "end": 1, "state": "exact", "label": "bad\ufffd"}]
         text.encode("utf-8")  # must not raise
         assert srv._plain("a\ud800b\udfff") == "a\ufffdb\ufffd"
         assert srv._plain({"k\udcff": "v\udcff"}) == {"k\ufffd": "v\ufffd"}
+
+    def test_cells_json_omits_only_the_default_span(self) -> None:
+        """`span: 1` is the reader default, so it is not spelled; any other
+        value keeps its key, in cells_json and _cell_json alike."""
+        import recoverage.server as srv
+        from recoverage.server import Cell
+
+        def one(span: int) -> Cell:
+            return Cell(
+                start=0,
+                end=16,
+                span=span,
+                state="exact",
+                label="",
+                functions=(),
+                parent_function=None,
+            )
+
+        assert json.loads(srv.cells_json([one(1)])) == [{"start": 0, "end": 16, "state": "exact"}]
+        assert srv._cell_json(one(1)) == {"start": 0, "end": 16, "state": "exact"}
+        for span in (0, 2, 65535):
+            assert json.loads(srv.cells_json([one(span)]))[0]["span"] == span
+            assert srv._cell_json(one(span))["span"] == span
 
     def test_plain_keeps_dict_keys_hashable(self) -> None:
         """A tuple key must stay a valid dict key, not become a list.

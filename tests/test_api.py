@@ -6662,10 +6662,10 @@ class TestKnownSchemaContract:
         seen = {k for sec in data["sections"].values() for cell in sec["cells"] for k in cell}
         assert seen and "id" not in seen
         # The spine every consumer reads is always present.  The remaining
-        # fields (functions/label/parent_function) are OMITTED when they carry
-        # no information. CELLS_JSON_OBJECT_SQL drops null and empty
-        # values, so they cannot be asserted unconditionally here.
-        assert {"start", "end", "span", "state"} <= seen
+        # fields (functions/label/parent_function) are OMITTED when they
+        # carry no information, and so is the default span (see
+        # test_cells_json_omits_only_the_default_span).
+        assert {"start", "end", "state"} <= seen
 
 
 class TestServedCellsComeFromTheSnapshot:
