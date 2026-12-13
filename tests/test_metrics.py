@@ -1147,6 +1147,9 @@ class TestProcessGrowthIsBounded:
         # deadline.  The cap bounds a burst of DISTINCT keys after a rebuild
         # between registration and the deadline.
         "recoverage.api._DATA_CACHE_BUILDING": ("_DATA_CACHE_BUILDING_MAX", "count"),
+        # The deferred browser opener's per-URL latch: pruned past its TTL
+        # and evicted oldest past its count cap on every claim.
+        "recoverage.cli._OPENED_URLS": ("_OPENED_URL_MAX_ENTRIES", "count"),
         # One row per CONNECTED client, capped by the refusal at the transport
         # rather than by an eviction.
         "recoverage.api._SSE_CLIENTS": ("_SSE_MAX_CLIENTS", "peers"),
