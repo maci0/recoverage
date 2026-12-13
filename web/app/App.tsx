@@ -1462,6 +1462,15 @@ export function App() {
                   // what conveys the closed state (ARIA 1.2 combobox pattern;
                   // WCAG 4.1.2).
                   aria-controls={resultsOpen && searchResults.length > 0 ? "search-results-list" : undefined}
+                  // `aria-owns` is the other half of the ARIA 1.2 combobox
+                  // contract: the listbox is a DOM sibling (a child of the
+                  // search box, outside the field's own subtree), so without
+                  // it a screen reader in browse mode has no tree path from
+                  // the combobox to its options and `aria-expanded` alone
+                  // names a popup it never surfaces in the virtual buffer
+                  // (WCAG 4.1.2). `aria-controls` already names it; `owns`
+                  // is what places it under the combobox.
+                  aria-owns={resultsOpen && searchResults.length > 0 ? "search-results-list" : undefined}
                   aria-autocomplete="list"
                   aria-activedescendant={resultsOpen && activeRow !== null ? searchResultOptionId(activeRow) : undefined}
                   onChange={(event) => {

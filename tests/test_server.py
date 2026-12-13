@@ -6540,6 +6540,13 @@ class TestSpaNumericBoundaries:
         # Every RENDERED use goes through the clamp. The raw state still drives
         # the arrows (whose modulo keeps them in range) and the resets.
         assert "aria-activedescendant" in source
+        # The ARIA 1.2 combobox owns its listbox (`aria-owns`): the listbox is
+        # a DOM sibling outside the field's subtree, so `aria-controls` alone
+        # names a popup a browse-mode reader never traverses into (WCAG 4.1.2).
+        assert "aria-owns" in source, (
+            "the combobox names its listbox with aria-controls but does not own "
+            "it, so the options are unreachable in the virtual buffer"
+        )
         assert "searchResultOptionId(activeResult)" not in source
         assert "searchResults[activeResult]" not in source
         assert "activeIndex={activeResult}" not in source

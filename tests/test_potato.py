@@ -3371,6 +3371,19 @@ class TestSectionHeadingEscapesTitle:
     def test_plain_title_is_unchanged(self) -> None:
         assert "Original Bytes" in _section_heading("Original Bytes")
 
+    def test_pane_headings_sit_under_the_page_outline(self) -> None:
+        """A pane is an ``<h3>`` under the page's ``<h2>``, not a second ``<h2>``.
+
+        Every pane this heading draws sits inside the detail panel under its
+        ``Block Details`` ``<h2>`` (or the functions list head), so an ``<h2>``
+        skipped a level in the outline heading navigation walks (WCAG 1.3.1).
+        The escape tests above still hold at the new level.
+        """
+        html = _section_heading("Assembly")
+        assert "<h3>" in html and "</h3>" in html
+        assert "<h2>" not in html
+        assert "<h2>" in _section_heading("Assembly", level=2)
+
 
 class TestSectionTabAccesskey:
     """A one-character section name indexes past the end of the string and

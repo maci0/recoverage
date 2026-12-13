@@ -641,20 +641,25 @@ _FALLBACK_MARK = f'<img src="{MARK_ON_DARK_SVG}" width="32" height="32" alt="" d
 # ── HTML Helpers ────────────────────────────────────────────────────────────────────────
 
 
-def _section_heading(title: str) -> str:
-    """Render a section heading with the coverage-cell mark + title text.
+def _section_heading(title: str, *, level: int = 3) -> str:
+    """Render a subordinate pane heading with the coverage-cell mark + title text.
 
     ``title`` is escaped here, not by the caller: the heading is built by
     string concatenation into element content, so a caller that forgot the
     escape would emit a DB-sourced section or file name as live markup.
     Callers pass the raw text.
+
+    ``level`` defaults to 3: every pane this draws sits under the page's
+    ``<h2>`` (the panel head, or the functions list head), so an ``<h2>``
+    here skipped a level in the outline a screen-reader user navigates by
+    (WCAG 1.3.1).  The one caller that legitimately needs ``<h2>`` passes it.
     """
     return (
         f'<table role="presentation" border="0" cellpadding="0" cellspacing="4"><tr>'
         f'<td valign="middle"><img src="{MARK_ON_DARK_SVG}"'
         f' width="20" height="20" border="0" alt="" decoding="async"></td>'
         f'<td valign="middle">'
-        f'<h2><font size="3">{_esc(title)}</font></h2>'
+        f'<h{level}><font size="3">{_esc(title)}</font></h{level}>'
         f"</td></tr></table><br>"
     )
 
