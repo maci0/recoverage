@@ -597,6 +597,36 @@ class TestApiHealth:
         assert data["db"]["exists"] is False
         assert "mtime" not in data["db"]
 
+    def test_health_degraded_when_shell_asset_missing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """/api/health names a degraded SPA shell, not a healthy dashboard.
+
+        A bad deploy dropping ``app.js`` inlines ``""`` for it, so ``/``
+        renders a page that cannot function while every coverage check
+        above stays green: without this arm health answered healthy
+        beside an empty script tag.  The probe names the missing files
+        and the ``shell.assets`` block carries the same names.
+        """
+        import recoverage.ui as ui
+
+        (tmp_path / "index.html").write_text(
+            "<!-- INJECT_CSS --><!-- INJECT_JS -->", encoding="utf-8"
+        )
+        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        status, headers, body = wsgi_get("/api/health")
+        assert status.startswith("200")
+        data = json.loads(decode_body(body, headers))
+        assert data["status"] == "degraded", data
+        assert data["shell"] == {"assets": ["app.js", "style.css"]}, data
+
+    def test_health_names_shell_assets_when_whole(self) -> None:
+        """The shell block is present and empty when every asset reads."""
+        status, headers, body = wsgi_get("/api/health")
+        assert status.startswith("200")
+        data = json.loads(decode_body(body, headers))
+        assert data["shell"] == {"assets": []}, data
+
 
 class TestHealthActiveConfig:
     """/api/health reports the settings the RUNNING process resolved."""

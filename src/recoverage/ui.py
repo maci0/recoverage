@@ -172,6 +172,40 @@ INDEX_LOCK = threading.Lock()
 _INDEX_SOURCES = ("index.html", "style.css", "app.js")
 _INDEX_GENERATION: tuple[str, tuple[tuple[int, int] | None, ...]] | None = None
 
+#: The shell is a degraded build while any of its three sources is
+#: unreadable: ``index.html`` missing refuses the page outright, and
+#: ``style.css``/``app.js`` missing inlines as ``""`` (a usable page that
+#: cannot function).  :func:`shell_asset_status` names which, so the
+#: health probe can say the dashboard's own page is degraded -- every
+#: other health reason there is about the coverage documents, so a
+#: missing packaged asset read ``healthy`` while ``/`` served an empty
+#: script tag.
+_INDEX_REQUIRED = ("index.html", "app.js", "style.css")
+
+
+def shell_asset_status() -> tuple[str, ...]:
+    """Names of shell assets unreadable right now; empty is a whole shell.
+
+    Reads no cache: a degraded build is memoized for the generation it
+    was built under, so the status a cached payload was filed under is
+    the one at build time, and this probe re-reads the stamps beside it.
+    A file that appeared since the cached build still reads present here,
+    so health recovers on the asset's return even before the next ``/``
+    hit rebuilds the memo; the reverse (a file deleted after a whole
+    build) reads degraded here while ``/`` still serves the cached whole
+    shell until its generation moves -- the probe is then early, never
+    silent, which is the direction a health verdict may err in.
+    """
+    assets = _assets_dir()
+    missing: list[str] = []
+    for name in _INDEX_REQUIRED:
+        try:
+            (assets / name).stat()
+        except OSError, ValueError:
+            missing.append(name)
+    return tuple(missing)
+
+
 #: One template comment, never the two injection placeholders the shell is
 #: assembled through: they are replaced after the strip, so naming them here
 #: is what keeps the strip from eating the holes it exists to fill.
@@ -250,6 +284,11 @@ def _read_index_payload() -> bytes:
             _metrics.log_safe(str(assets / "style.css")),
             type(exc).__name__,
             _metrics.log_safe(str(exc)),
+            extra=_metrics.log_fields(
+                event="spa_shell_degraded",
+                asset="style.css",
+                error=type(exc).__name__,
+            ),
         )
         css = ""
     try:
@@ -265,6 +304,11 @@ def _read_index_payload() -> bytes:
             _metrics.log_safe(str(assets / "app.js")),
             type(exc).__name__,
             _metrics.log_safe(str(exc)),
+            extra=_metrics.log_fields(
+                event="spa_shell_degraded",
+                asset="app.js",
+                error=type(exc).__name__,
+            ),
         )
         js = ""
     # The shell's comments are for the reader of the template, not the wire:
@@ -289,7 +333,8 @@ def _read_index_payload() -> bytes:
     if "<!-- INJECT_CSS -->" in html or "<!-- INJECT_JS -->" in html:
         _log.warning(
             "SPA shell carries no complete inlined bundle (INJECT placeholder left in shell); "
-            "the payload budget cannot judge this shell"
+            "the payload budget cannot judge this shell",
+            extra=_metrics.log_fields(event="spa_shell_degraded", asset="injected-bundle"),
         )
     return encoded
 
@@ -424,6 +469,9 @@ def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None
             b"<!-- INJECT_CSS -->" in payload or b"<!-- INJECT_JS -->" in payload,
             len(payload),
             {name: len(bodies[name]) for name in sorted(SUPPORTED_ENCODINGS)},
+            extra=_metrics.log_fields(
+                event="spa_payload_budget_undecided", payload_bytes=len(payload)
+            ),
         )
         return
     if any(not bodies[name] for name in SUPPORTED_ENCODINGS):
@@ -432,6 +480,9 @@ def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None
             "(payload %d B, bodies %s); the shell was not measured",
             len(payload),
             {name: len(bodies[name]) for name in sorted(SUPPORTED_ENCODINGS)},
+            extra=_metrics.log_fields(
+                event="spa_payload_budget_undecided", payload_bytes=len(payload)
+            ),
         )
         # No return here: an empty body must not mask an over-budget sibling.
         # The undecided arm above says this run measured nothing for the
@@ -452,6 +503,12 @@ def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None
         " (see docs/DESIGN.md, 'First Draw Without a Render-Blocking Request')",
         _TCP_CWND_BUDGET,
         over,
+        extra=_metrics.log_fields(
+            event="spa_payload_over_budget",
+            payload_bytes=len(payload),
+            budget_bytes=_TCP_CWND_BUDGET,
+            over=over,
+        ),
     )
 
 
@@ -529,6 +586,7 @@ def warm_index_cache() -> None:
         _log.warning(
             "SPA shell cache warm-up failed; the first index request builds it instead",
             exc_info=True,
+            extra=_metrics.log_fields(event="spa_shell_warmup_failed"),
         )
 
 

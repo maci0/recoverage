@@ -200,6 +200,28 @@ def register_cache_invalidator(invalidate: Callable[[], None]) -> None:
             _EXTRA_INVALIDATORS.append(invalidate)
 
 
+#: Probes /api/health consults for the dashboard's own page.  ``ui`` owns
+#: the SPA shell assets and ``api`` cannot import it (same route level),
+#: so the composition root registers ``ui.shell_asset_status`` here, the
+#: same wiring :func:`register_cache_invalidator` uses for invalidation.
+_SHELL_PROBES: list[Callable[[], tuple[str, ...]]] = []
+_SHELL_PROBES_LOCK = threading.Lock()
+
+
+def register_shell_probe(probe: Callable[[], tuple[str, ...]]) -> None:
+    """Consult *probe* in /api/health for the SPA shell's completeness.
+
+    Idempotent per callable, like :func:`register_cache_invalidator`:
+    the composition root imports ``webapp`` once, but reloads re-run the
+    import, and the list is process-lifetime.  A probe that raises is
+    swallowed by the caller (health answers degraded, never a 500 over
+    its own probe), so registration promises availability, not safety.
+    """
+    with _SHELL_PROBES_LOCK:
+        if probe not in _SHELL_PROBES:
+            _SHELL_PROBES.append(probe)
+
+
 def _clear_derived_caches() -> None:
     """Drop every cache derived from the coverage documents or the binaries.
 
@@ -2007,6 +2029,29 @@ def handle_api_health() -> bytes:
             reasons.append("the DB watcher is not running while event-stream clients are connected")
         else:
             reasons.append("the DB watcher is not running")
+    # The dashboard's own page: every other check above is about the
+    # coverage documents, so a packaged asset gone missing (a bad deploy
+    # that dropped ``app.js``) read healthy while ``/`` served an empty
+    # script tag -- a page that renders but cannot function.  The probe
+    # is ``ui.shell_asset_status``, registered by the composition root
+    # because ``api`` and ``ui`` are sibling route modules.  A probe
+    # raising is a degraded shell, never a 500 out of the health probe
+    # itself, and an unregistered probe (a mounted ``api`` app that
+    # never imported ``webapp``) decides nothing, like the stream
+    # watcher above.
+    with _SHELL_PROBES_LOCK:
+        shell_probes = tuple(_SHELL_PROBES)
+    shell_missing: list[str] = []
+    for probe in shell_probes:
+        try:
+            shell_missing.extend(probe())
+        except Exception:
+            shell_missing.append("shell probe failed")
+    if shell_missing:
+        reasons.append(
+            f"SPA shell degraded: unreadable assets {', '.join(sorted(set(shell_missing)))} "
+            "(see shell.assets)"
+        )
     # A 5xx storm the RED counters already count: every other check above
     # stays green through one (documents parse, watcher alive, no cap hit),
     # so without this the probe reports healthy beside a failing API.
@@ -2086,6 +2131,11 @@ def handle_api_health() -> bytes:
             # run is invisible in every other block here, because the gate
             # answers 401/429 and neither is a 5xx.
             "auth": auth,
+            # The shell assets / itself serves: names only, like the
+            # db block's basename rule, so the verdict above can be
+            # checked against the files it judged without this block
+            # becoming a second absolute path to the assets directory.
+            "shell": {"assets": sorted(shell_missing)},
         },
         Cache_Control=CACHE_NO_STORE,
     )

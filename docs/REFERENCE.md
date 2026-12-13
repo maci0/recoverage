@@ -686,7 +686,8 @@ duration; a request slower than a second is one `WARNING` line at any level.
   },
   "connections": {"open": 3, "max": 128, "refused": 0},
   "auth": {"failures": 0, "throttled": 0, "locked_peers": 0},
-  "caches": {"data_payload": {"hits": 10, "misses": 2}}
+  "caches": {"data_payload": {"hits": 10, "misses": 2}},
+  "shell": {"assets": []}
 }
 ```
 
@@ -695,7 +696,10 @@ The example omits `version`, `db`, `extras`, `targets_count`, `cors` and
 `invalid_durations`, `stale_claims`, `transport_rejected`); read the live
 response for the full shape. `connections` is the wider admission cap (open
 against `max`, with lifetime `refused`), and `auth` is the token gate
-(`failures`, `throttled`, and the live `locked_peers` gauge).
+(`failures`, `throttled`, and the live `locked_peers` gauge). `shell`
+lists packaged SPA assets (`index.html`, `app.js`, `style.css`) that are
+unreadable right now; a non-empty list degrades the probe, because the
+dashboard page that serves those assets cannot function whole.
 
 Routes are counted by their rule, never by the raw path, so the map stays
 bounded whatever a caller asks for. The snapshot is taken before the reading

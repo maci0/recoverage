@@ -2661,6 +2661,7 @@ def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int, int] | None
             _log_safe(str(path)),
             type(exc).__name__,
             _log_safe(str(exc)),
+            extra=metrics.log_fields(event="binary_stamp_undecided", error=type(exc).__name__),
         )
         return None
     return (

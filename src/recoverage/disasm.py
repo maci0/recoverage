@@ -556,7 +556,8 @@ def _counted_disassemble(
                 warn_countless = True
     if warn_countless:
         _log.warning(
-            "disassembly memo has no cache_info; hit/miss counter decides nothing for this process"
+            "disassembly memo has no cache_info; hit/miss counter decides nothing for this process",
+            extra=metrics.log_fields(event="disassembly_counter_unavailable"),
         )
     if before is not None and cache_info is not None:
         _count_memo_call(before, cache_info())
@@ -629,6 +630,9 @@ def _counted_disassemble(
                     "repeated invalidation; answering empty for target %s",
                     attempts,
                     target,
+                    extra=metrics.log_fields(
+                        event="disassembly_retry_exhausted", target=target, attempts=attempts
+                    ),
                 )
                 return ""
 

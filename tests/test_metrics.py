@@ -1212,9 +1212,13 @@ class TestProcessGrowthIsBounded:
         # caller. A request can name only a wire op, and the op table is the
         # enumeration that closes it.
         "recoverage.ops._REQUEST_FIELDS": ("", "imports"),
-        # The ops log-recovery latch: one fixed "recovery" key holding the
-        # pre-detach (propagate, level), set on first once-spent attach and
-        # popped on restore, so the key space is closed by the code itself.
+        # Logger state the ops log handler displaced: a one-cell memo keyed
+        # by purpose (`_attach_ops_log_handler` records its single
+        # "recovery" entry, detach pops it), so it holds at most one entry
+        # by construction, like the one-slot memo above. The purpose key is
+        # a literal in this module, not a caller-supplied value. It holds
+        # the displaced (propagate, level) pair, replaced whole at attach
+        # and popped whole at detach, never keyed on caller input.
         "recoverage.ops._OPS_LOG_PRIOR": ("", "imports"),
         # Per-binary sha256 digests keyed on the file's stat stamp, cleared
         # whole once `_FILE_HASH_MAX` entries accumulate: the stamp is
@@ -1278,12 +1282,12 @@ class TestProcessGrowthIsBounded:
         # and cleared on the next successful listing or on the absent
         # case, so it holds at most one entry by construction.
         "recoverage.documents._STAT_KEY_LIST_FAILURE": ("", "imports"),
-        # Logger state the ops log handler displaced: a one-cell memo keyed
-        # by purpose (`_attach_ops_log_handler` records its single
-        # "recovery" entry, detach pops it), so it holds at most one entry
-        # by construction, like the one-slot memo above. The purpose key is
-        # a literal in this module, not a caller-supplied value.
-        "recoverage.ops._OPS_LOG_PRIOR": ("", "imports"),
+        # The shell-asset probes /api/health consults, registered once by
+        # the composition root at import like the invalidators above: the
+        # list is closed by the import graph, which
+        # `tests/test_import_graph.py` already holds acyclic and
+        # level-ordered.
+        "recoverage.api._SHELL_PROBES": ("", "imports"),
     }
 
     #: For each `keys` row, the function that turns a request-supplied value

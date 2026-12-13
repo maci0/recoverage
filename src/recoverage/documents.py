@@ -767,7 +767,10 @@ def _prune(root: Path) -> None:
         scan = os.scandir(root)
     except OSError as exc:
         _log.warning(
-            "coverage cache: cannot list %r to prune it: %r", str(root), str(exc.strerror or exc)
+            "coverage cache: cannot list %r to prune it: %r",
+            str(root),
+            str(exc.strerror or exc),
+            extra=metrics.log_fields(event="coverage_cache_prune_failed", error=type(exc).__name__),
         )
         return
     with scan:
@@ -791,6 +794,9 @@ def _prune(root: Path) -> None:
                     "coverage cache: cannot stat %r while pruning: %r",
                     entry.path,
                     str(exc.strerror or exc),
+                    extra=metrics.log_fields(
+                        event="coverage_cache_prune_failed", error=type(exc).__name__
+                    ),
                 )
                 continue
             if is_tmp:

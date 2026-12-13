@@ -41,7 +41,7 @@ lazy import bottle
 
 import recoverage.api as _api  # mounts /api/* routes on server.app
 import recoverage.potato as _potato  # mounts /potato on server.app
-import recoverage.ui  # noqa: F401  # mounts /files, /src, /original and static routes
+import recoverage.ui  # mounts /files, /src, /original and static routes
 from recoverage.config import RecoError
 from recoverage.metrics import log_safe as _log_safe
 from recoverage.server import _html_error, _json_err, app, request
@@ -57,6 +57,7 @@ __all__ = ["RecoError", "app"]
 # work (a rebuilt grid), which decides whether the drop still happens --
 # never that it is fast.
 _api.register_cache_invalidator(_potato.clear_cells_cache)
+_api.register_shell_probe(recoverage.ui.shell_asset_status)
 
 _CATCHALL_METHODS = frozenset({"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"})
 
