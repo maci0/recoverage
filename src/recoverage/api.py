@@ -56,6 +56,7 @@ from recoverage.server import (
     origin_is_this_dashboard,
     path_param,
     query_param,
+    query_param_present,
     request,
     resolve_targets,
     response,
@@ -1767,6 +1768,12 @@ def handle_api_events() -> Any:
             503,
             {
                 "error": "too many event-stream clients",
+                # Not the 503 default (`db_unavailable`): the documents are
+                # fine, the stream cap is full.  The admission-cap refusal
+                # in devserver spells the same condition `rate_limited`
+                # on its 503, so a client branching on `code` reads one
+                # answer for "try again later" on both caps.
+                "code": "rate_limited",
                 "detail": f"max {_SSE_MAX_CLIENTS} concurrent /api/events connections",
                 # Ceiled (never truncated) via _retry_after_seconds, so a
                 # sub-second poll interval (0.01s in tests) cannot send
@@ -2613,7 +2620,12 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
     # spaces, so `?index=%C2%A01` (NBSP + 1) read as "on" where the same
     # padding on `?status=` was part of the value and answered 400.
     index_flag = _server.strip_ascii_whitespace(query_param("index"))
-    if index_flag not in ("", "0", "1"):
+    # A present-but-blank flag is not the absent default: `?index=` (and
+    # `?index=%20`, trimmed to blank) used to read as "include", answering
+    # 200 with the full payload beside a `?limit=` blank that is a 400.
+    # Present-vs-absent is read apart (`query_param_present`), as on the
+    # Origin gate, because query_param folds both to "".
+    if index_flag not in ("0", "1") and (index_flag or query_param_present("index")):
         return _json_err(
             400,
             {
@@ -2631,7 +2643,8 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
     # Same contract as `?index=`: a value outside the flag's two spellings is
     # a 400, not a silent full payload.
     cells_flag = _server.strip_ascii_whitespace(query_param("cells"))
-    if cells_flag not in ("", "0", "1"):
+    # Same present-but-blank refusal as `?index=` above.
+    if cells_flag not in ("0", "1") and (cells_flag or query_param_present("cells")):
         return _json_err(
             400,
             {

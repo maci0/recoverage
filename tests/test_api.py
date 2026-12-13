@@ -6878,9 +6878,11 @@ class TestSseClientCap:
             # The SSE-cap arm's own envelope, not any 503 (a db_unavailable
             # 503 would pass on status alone while the cap never engaged).
             data = json.loads(decode_body(body, headers))
-            # 503's default code is db_unavailable (server._STATUS_ERROR_CODES),
-            # so the error/detail strings are what name the cap arm.
-            assert data["code"] == "db_unavailable"
+            # Not the 503 default (`db_unavailable`, reserved for unreadable
+            # documents): the cap refusal spells `rate_limited`, as the
+            # devserver admission cap does for the same condition, so a
+            # client branching on `code` can tell "retry later" from "db down".
+            assert data["code"] == "rate_limited"
             assert data["error"] == "too many event-stream clients"
             assert f"max {api._SSE_MAX_CLIENTS}" in data["detail"]
         finally:
@@ -9471,6 +9473,24 @@ class TestDataSearchIndexOptOut:
             payload = json.loads(decode_body(body, headers))
             assert payload["code"] == "bad_request"
             assert payload["error"] == "invalid index"
+
+    def test_a_present_but_blank_flag_is_a_400(self) -> None:
+        """`?index=`/`?cells=` present-but-blank refuse, like `?limit=`.
+
+        An absent flag reads its default; a present blank used to read as
+        that same default (200, full payload) beside a `?limit=` blank
+        that is a 400 naming the field.  Same present-vs-absent split as
+        the Origin gate, through ``query_param_present``.
+        """
+        api._clear_data_cache()
+        target = require_target()
+        for flag in ("index", "cells"):
+            for spelling in (f"{flag}=", f"{flag}=%20"):
+                status, headers, body = wsgi_get(f"/api/targets/{target}/data?{spelling}")
+                assert status.startswith("400"), spelling
+                payload = json.loads(decode_body(body, headers))
+                assert payload["code"] == "bad_request"
+                assert payload["error"] == f"invalid {flag}"
 
     def test_a_unicode_space_padded_flag_is_a_400(self) -> None:
         """`?index=`/`?cells=` trim ASCII edges only, like `?section=`.

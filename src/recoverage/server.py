@@ -1283,6 +1283,18 @@ def query_param(name: str, default: str = "") -> str:
     return decode_query_value(request.query.get(name, default))
 
 
+def query_param_present(name: str) -> bool:
+    """Whether the query string carries *name* at all, blank included.
+
+    :func:`query_param` cannot answer that: ``?index=`` and an absent
+    ``index`` both read as ``""``.  A flag whose absent spelling is its
+    default must not admit the blank spelling as that same default:
+    ``?limit=`` is a 400 on the functions list, so ``?index=``/``?cells=``
+    read the same way here.  The mirror of :func:`header_present`.
+    """
+    return name in request.query
+
+
 class RequestBodyError(RecoError):
     """The request body could not be handed to the caller as bytes.
 

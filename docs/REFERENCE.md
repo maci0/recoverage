@@ -603,9 +603,9 @@ else in the query string is ignored.
 | `/api/targets/<target>/data` | `cells` | `1` | `0` omits every section's `cells` (the index-only request), `1` includes them | any other value |
 | `/api/targets/<target>/functions` | `status` | no filter | rebrew's function-status vocabulary, matched case-sensitively | any other value |
 | `/api/targets/<target>/functions` | `search` | no filter | up to 500 graphemes | anything longer |
-| `/api/targets/<target>/functions` | `sort` | `va` | `va`, `name`, `size`, `status`, `symbol`, `module`, `similarity`, `global`, `global_address`, each optionally suffixed `:asc` or `:desc` (or a leading `-` for descending) | an unknown column or direction |
-| `/api/targets/<target>/functions` | `limit` | `50` | clamped to 1..500 | never; an unparseable value falls back to the default |
-| `/api/targets/<target>/functions` | `offset` | `0` | clamped to 0..10000000 | never; an unparseable value falls back to the default |
+| `/api/targets/<target>/functions` | `sort` | `va` | `va`, `name`, `size`, `status`, `symbol`, `module`, `similarity`, `global`, `global_address`, each optionally suffixed `:asc` or `:desc` | an unknown column or direction |
+| `/api/targets/<target>/functions` | `limit` | `50` | clamped to 1..500 | unparseable (400) |
+| `/api/targets/<target>/functions` | `offset` | `0` | clamped to 0..10000000 | unparseable (400) |
 | `/api/targets/<target>/asm` | `va` | required | hex with or without `0x`, or a decimal address | unparseable (400) or outside the section (422) |
 | `/api/targets/<target>/asm` | `size` | required | 1..4096, decimal or `0x`-prefixed hex; clamped to what the section holds from `va` | zero, negative or unparseable |
 | `/api/targets/<target>/asm` | `section` | `.text` | one section name | an unknown name is a 404 |
@@ -620,9 +620,10 @@ An enum the server does not have (`status`, `sort`, `format`, `index`,
 `cells`) is a
 400: the caller asked for a value the server cannot honour, and answering 200
 with an empty, differently-shaped or differently-ordered body reads as "there
-are none". A numeric parameter that only bounds the page (`limit`, `offset`)
-falls back to its default instead, because the response shape and its meaning
-are the same either way.
+are none". A present-but-unparseable paging value (`limit`, `offset`) is a
+400 too: defaulting it would re-read the first page forever on a typo'd
+query. Out-of-range numeric values are clamped instead (see below), and
+an absent parameter still reads its default.
 
 `status` is matched case-sensitively against rebrew's vocabulary, which is
 spelled in upper case: `EXACT` filters, `exact` is a 400. The set is read
@@ -756,6 +757,9 @@ request parser answers before a route exists (`request_timeout`,
 constraint at fault, and some errors add one more key (`retry_after`, on a
 429 and on the 503 `/api/events` answers once its connection cap is full),
 which is the same whole number of seconds the `Retry-After` header carries.
+That cap refusal carries `code` `rate_limited` (the admission cap's spelling
+for the same condition), not the 503 default `db_unavailable`, which is
+reserved for unreadable coverage documents.
 
 A wrong verb on a real path answers **405 with an `Allow` header**; a path no
 route matches answers **404**. A `405` never means "not found" here.
@@ -791,7 +795,7 @@ Query-parameter rules, the same on every endpoint:
   end, or the section has no file backing to slice.
 - `/functions` (list) takes `limit` (1..500, default 50) and `offset`
   (0..10000000, default 0). A numeric value outside its range is clamped, an
-  unparseable one falls back to the default, and the response echoes the
+  unparseable one is a 400, and the response echoes the
   `limit` and `offset` actually used.
 - `/functions` (POST) takes `{"vas": [...]}`, at most 500 entries, each a hex
   string (with or without `0x`) or an integer. The bundled HTTP listener exposes an empty body when both framing headers are absent. Only a single `chunked` transfer coding is supported, matched case-insensitively; unsupported or malformed `Transfer-Encoding` headers are refused with 400 and `Connection: close` before reading the body. A body shorter than its declared `Content-Length` is refused with 400 and
