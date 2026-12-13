@@ -27,7 +27,7 @@ workload the shipped shell never was.
 
 Run it from the repository root through the locked interpreter:
 
-    uv run --frozen --extra dev python tools/payload_budget.py
+    uv run --frozen --extra dev --no-env-file --config-file uv.toml python tools/payload_budget.py
 """
 
 from __future__ import annotations

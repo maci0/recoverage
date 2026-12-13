@@ -15,6 +15,7 @@ import fnmatch
 import gzip
 import importlib.util
 import io
+import json
 import os
 import re
 import stat
@@ -1543,6 +1544,17 @@ class TestReproducibleBuild:
             "uv_sync.sh no longer pins uv.toml, so the CI sync honours the runner's home config"
         )
         assert "--config-file uv.toml" in _CI_YML, "ci.yml's direct uv calls no longer pin uv.toml"
+        scripts = json.loads((_ROOT / "package.json").read_text(encoding="utf-8"))["scripts"]
+        for name, command in scripts.items():
+            if "uv run" in command:
+                assert "--config-file uv.toml" in command, (
+                    f"package.json script {name!r} no longer pins uv.toml, so a home "
+                    "uv config steers the one uv invocation outside the Makefile"
+                )
+                assert "--no-env-file" in command, (
+                    f"package.json script {name!r} no longer refuses a project env "
+                    "file, so a checked-out `.env` steers that uv run"
+                )
         uv_toml = (_ROOT / "uv.toml").read_text(encoding="utf-8")
         settings = [
             ln.strip()

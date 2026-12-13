@@ -1,7 +1,8 @@
 # Checked-in empty uv configuration.
 #
-# Every uv invocation the Makefile and the CI uv-sync action make passes
-# `--config-file uv.toml`, which pins config discovery to this file: uv
+# Every uv invocation the Makefile, the CI uv-sync action and
+# package.json's `lint:html` make passes `--config-file uv.toml`, which
+# pins config discovery to this file: uv
 # does not read `~/.config/uv/uv.toml` (a per-user index-url there
 # redirected the PEP 517 backend fetch under `uv build`) and does not
 # honor an ambient `UV_CONFIG_FILE`. `[tool.uv]` in pyproject.toml is
