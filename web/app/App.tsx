@@ -1633,7 +1633,15 @@ export function App() {
           its start (WCAG 2.4.1). A programmatic destination only, so it is not
           a tab stop. */}
       <main
-        className="flex flex-col gap-6 px-4 py-6 lg:flex-row lg:items-start lg:px-6"
+        // Bottom padding only while the fixed notice floats over the foot of
+        // the viewport: the notice is out of flow, so without reserved space
+        // it covers the panel's last lines (and the page's) at the moment the
+        // reader scrolls there to read what the notice is about. Reserved
+        // only while shown, so no blank tail is left after it expires.
+        className={cn(
+          "flex flex-col gap-6 px-4 py-6 lg:flex-row lg:items-start lg:px-6",
+          notice !== null && "pb-24",
+        )}
         id="main-content"
         tabIndex={-1}
       >

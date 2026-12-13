@@ -9422,6 +9422,18 @@ class TestSpaSearchIsACombobox:
         assert "disabled=" not in block
         assert 'value={copyVA ?? ""}' in block
 
+    def test_a_shown_notice_reserves_space_so_it_covers_nothing(self) -> None:
+        """The notice floats fixed over the foot of the viewport, out of
+        flow: with no reserved space it covered the panel's last lines —
+        and the page's — exactly when the reader scrolled there to read
+        what the notice was about. `<main>` carries bottom padding only
+        while a notice is shown, so nothing is hidden under it and no
+        blank tail is left behind after it expires."""
+        app = _web("App.tsx")
+        main_cls = app.index('id="main-content"')
+        block = app[max(0, main_cls - 600) : main_cls]
+        assert 'notice !== null && "pb-24"' in block
+
 
 class TestSpaNamedControls:
     """A control in the tab order and in a screen reader's link list needs a
