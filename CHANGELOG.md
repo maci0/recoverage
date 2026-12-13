@@ -5,6 +5,23 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Every `RecoError` subclass is importable from the top-level `recoverage` package: `ConflictError`, `InvalidRequestError`, `NotFoundError` and `SourceRefusedError` from `recoverage.ops`, and `RequestBodyMalformedError` and `RequestBodyTooLargeError` from `recoverage.server`, join the subclasses already exported there, so `except RecoError` and `except <specific subclass>` can both name the class from the one import. The module-level imports (`from recoverage.ops import InvalidRequestError`) are unchanged.
+
+### Changed
+
+- `RECOVERAGE_SNAPSHOTS` and `RECOVERAGE_BACKUP_DIR` values carrying leading or trailing whitespace are now refused at startup with a named error instead of naming a directory with spaces in its path, which read as a healthy empty dashboard. Unset the variable or remove the padding; an unset or unpadded value behaves as before.
+- `recoverage ops call` now validates the `RECOVERAGE_*` environment (unknown variables and the snapshot override) before reading its request, and exits with a message on stderr when it is invalid, matching the dashboard commands instead of serving live projects under a misspelled `RECOVERAGE_SNAPSHOTS`.
+
+### Fixed
+
+- A repeat backup to an explicitly chosen path over unchanged coverage documents now succeeds by verifying the existing archive instead of refusing it; a repeat over changed documents is still refused rather than replaced.
+- Restoring a backup now refuses member names Windows treats as devices (`CON`, `NUL`, `COM1`–`COM9`), alternate-data-stream names, and names ending in a dot or space, which previously restored on POSIX and failed opaquely on Windows.
+- An empty `NO_COLOR` spelling now disables color output, as the `no-color.org` convention reserves: presence of the variable, not a non-empty value, is the switch.
+- Disassembly of a big-endian binary now reads the image width from the endianness the ELF header declares instead of always reading little-endian.
+- An empty section and an empty Potato function list now name the next step (the sibling sections, or the map) instead of only reporting that nothing was found; closing a detail panel returns focus to its invoker, and Potato links stay visible under forced-colors mode.
+
 ## [11.3.0] - 2026-12-12
 
 - Publish the current coverage tools after checking compatibility with the pinned Rebrew release.
