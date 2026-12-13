@@ -69,6 +69,20 @@ After: it refuses before binding unless `RECOVERAGE_ALLOW_REMOTE=1` is set
 Do: bind loopback, or set `RECOVERAGE_ALLOW_REMOTE=1` in the environment of
 the ops process.
 
+### A repeated-character token is refused at startup
+
+Before: `RECOVERAGE_TOKEN` for `serve` and `RECOVERAGE_OPS_TOKEN` for
+`ops serve` were refused only below 32 bytes, so a 32-byte value built
+from one repeated character passed.
+
+After: both are also refused when built from fewer than eight distinct
+characters, with the same named startup error. An unset or empty
+dashboard token is unchanged.
+
+Do: replace the value with a generated token (for example
+`openssl rand -hex 32`); a value with eight or more distinct characters
+is unchanged.
+
 ### Padded snapshot and backup paths are refused
 
 Before: a `RECOVERAGE_SNAPSHOTS` or `RECOVERAGE_BACKUP_DIR` value with

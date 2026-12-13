@@ -25,6 +25,10 @@ if importlib.util.find_spec("rebrew.coverage.input_contract") is None:
     contract_module_level_gate()
 
 START_TIMEOUT = 30.0
+# A token that clears the length and variety floors (config.validate_token
+# refuses a repeated low-variety value), for tests whose subject is some
+# other refusal downstream of token validation.
+_VALID_OPS_TOKEN = "tK9xQ2m7Vp4Lz8Nr6Bw3Hs5Yd1Fj0CeAu4Gk7Rq2"
 SPAN_KIND_SERVER = 2  # OTLP SpanKind
 CALL_TIMEOUT = 60.0
 
@@ -414,7 +418,7 @@ def test_serve_counts_a_non_utf8_token_by_its_bytes(tmp_path: Path) -> None:
             "--workspace",
             str(tmp_path / "missing"),
         ],
-        env={**os.environ, "RECOVERAGE_OPS_TOKEN": "t" * 40 + "ÿ"},
+        env={**os.environ, "RECOVERAGE_OPS_TOKEN": _VALID_OPS_TOKEN + "ÿ"},
         capture_output=True,
         text=True,
         timeout=START_TIMEOUT,
@@ -438,7 +442,7 @@ def test_serve_accepts_a_base64_token(tmp_path: Path) -> None:
             "--workspace",
             str(tmp_path / "missing"),
         ],
-        env={**os.environ, "RECOVERAGE_OPS_TOKEN": "t" * 40 + "+/=;%"},
+        env={**os.environ, "RECOVERAGE_OPS_TOKEN": "tK9xQ2m7Vp4Lz8Nr6Bw3Hs5Yd1Fj0CeAu4Gk7Rq2+/=;%"},
         capture_output=True,
         text=True,
         timeout=START_TIMEOUT,
@@ -450,7 +454,7 @@ def test_serve_accepts_a_base64_token(tmp_path: Path) -> None:
 
 
 def test_serve_refuses_a_short_token_and_a_missing_workspace(tmp_path: Path) -> None:
-    for token, extra in (("short", ["--workspace", str(tmp_path)]), ("t" * 40, [])):
+    for token, extra in (("short", ["--workspace", str(tmp_path)]), (_VALID_OPS_TOKEN, [])):
         result = subprocess.run(
             [sys.executable, "-m", "recoverage", "ops", "serve", "--port", "0", *extra],
             env={**os.environ, "RECOVERAGE_OPS_TOKEN": token},
@@ -495,7 +499,7 @@ def test_serve_startup_refusals_follow_the_global_json_choice(
     assert result.exit_code == ops.EXIT_ERROR, result.output
     assert "Error: RECOVERAGE_OPS_TOKEN" in result.stderr
     # A bad --workspace (behind a valid token) envelopes the same way.
-    monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", "t" * 40)
+    monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", _VALID_OPS_TOKEN)
     result = runner.invoke(
         root_app,
         ["-o", "json", "ops", "serve", "--port", "18099", "--workspace", str(tmp_path / "nope")],
@@ -607,7 +611,7 @@ def test_serve_shutdown_continues_cleanup_after_a_drain_failure(
 
 
 def test_serve_refuses_a_padded_token(tmp_path: Path) -> None:
-    for token in (" " + "t" * 40, "t" * 40 + " ", "t" * 20 + " " + "t" * 19):
+    for token in (" " + _VALID_OPS_TOKEN, _VALID_OPS_TOKEN + " ", "t" * 20 + " " + "t" * 19):
         result = subprocess.run(
             [
                 sys.executable,
@@ -787,7 +791,7 @@ def test_serve_refuses_an_endpoint_that_is_not_an_http_url(tmp_path: Path) -> No
             ],
             env={
                 **os.environ,
-                "RECOVERAGE_OPS_TOKEN": "t" * 40,
+                "RECOVERAGE_OPS_TOKEN": _VALID_OPS_TOKEN,
                 "RECOVERAGE_OTLP_ENDPOINT": endpoint,
             },
             capture_output=True,
@@ -804,7 +808,7 @@ def test_serve_refuses_a_plain_http_remote_collector_without_the_opt_in(tmp_path
     """Plain http to a remote collector needs REBREW_OTLP_ALLOW_HTTP=1; the refusal names it."""
     env = {
         **os.environ,
-        "RECOVERAGE_OPS_TOKEN": "t" * 40,
+        "RECOVERAGE_OPS_TOKEN": _VALID_OPS_TOKEN,
         "RECOVERAGE_OTLP_ENDPOINT": "http://otelcol:4318",
     }
     env.pop("REBREW_OTLP_ALLOW_HTTP", None)
@@ -854,7 +858,7 @@ def test_serve_names_a_mistyped_http_opt_in_value(tmp_path: Path) -> None:
     """A malformed REBREW_OTLP_ALLOW_HTTP value is reported as malformed, not as missing."""
     env = {
         **os.environ,
-        "RECOVERAGE_OPS_TOKEN": "t" * 40,
+        "RECOVERAGE_OPS_TOKEN": _VALID_OPS_TOKEN,
         "RECOVERAGE_OTLP_ENDPOINT": "http://otelcol:4318",
         "REBREW_OTLP_ALLOW_HTTP": "flase",
     }

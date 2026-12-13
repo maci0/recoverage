@@ -1181,7 +1181,7 @@ class TestConfigCommand:
 
         from recoverage.cli import app
 
-        short = "Ab0" * 10 + "x"
+        short = "xK9mQ2vP8zL4nB7wR5tY3hJ6sD1fG0a"  # 31 chars, high variety: length is the refusal
         monkeypatch.setenv("RECOVERAGE_TOKEN", short)
         result = CliRunner().invoke(app, ["config"])
         assert result.exit_code == 2
@@ -1193,6 +1193,33 @@ class TestConfigCommand:
         assert result.exit_code == 2
         assert "--token" in _plain(result.output)
         monkeypatch.setenv("RECOVERAGE_TOKEN", short + "y")
+        result = CliRunner().invoke(app, ["config"])
+        assert result.exit_code == 0
+        assert "token=set" in result.output
+
+    def test_a_repeated_low_variety_token_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """32 bytes of one character pass the length floor and fail variety.
+
+        The throttle answers 429 but still compares every guess, and
+        ``"x" * 32`` is in every placeholder-secret dictionary; rebrew's
+        ops-token rule refuses it, and the dashboard token shares the
+        validator, so it refuses it too -- from the environment and the
+        ops spelling alike.  A generated token clears the floor trivially.
+        """
+        from typer.testing import CliRunner
+
+        from recoverage.cli import app
+
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "x" * 32)
+        result = CliRunner().invoke(app, ["config"])
+        assert result.exit_code == 2
+        assert "RECOVERAGE_TOKEN" in _plain(result.output)
+        assert "low-variety" in _plain(result.output)
+        assert "x" * 32 not in result.output
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "ab" * 16)
+        result = CliRunner().invoke(app, ["config"])
+        assert result.exit_code == 2
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "9f3ka8zzq1m7x2vbd4e6h0os5rtyuipq")
         result = CliRunner().invoke(app, ["config"])
         assert result.exit_code == 0
         assert "token=set" in result.output

@@ -172,10 +172,14 @@ def _color_off() -> bool:
 
 def _secho(message: str, **styles: Any) -> None:
     # ESC and C1 bytes in document text drive the operator's terminal
-    # (clear screen, OSC title/clipboard); tab, LF and CR keep their
-    # structural use (the multi-line refusal above).  The sanitizer is a
-    # no-op on clean text, so styled literals are untouched.
-    message = "".join(ch if ch in "\t\n\r" else metrics.terminal_safe(ch) for ch in message)
+    # (clear screen, OSC title/clipboard); tab and LF keep their
+    # structural use (the multi-line refusal above).  CR has no structural
+    # use in a message this program builds -- LF separates its lines -- and
+    # in a value riding the message it returns the cursor to column zero
+    # and overwrites what was printed, so it takes the sanitizer like
+    # every other control.  The sanitizer is a no-op on clean text, so
+    # styled literals are untouched.
+    message = "".join(ch if ch in "\t\n" else metrics.terminal_safe(ch) for ch in message)
     foreground = styles.get("fg")
     if isinstance(foreground, str) and foreground in RICH_STYLES:
         styles["fg"] = tuple(bytes.fromhex(RICH_STYLES[foreground].removeprefix("#")))
@@ -3744,16 +3748,26 @@ def check(
             # beside the document below (stderr, last line the error
             # envelope when the run fails), so it is not repeated here.
             if not json_output:
+                # terminal_safe on the target id: it is a value out of a
+                # coverage document, and _secho's LF exemption would let a
+                # newline in it forge a second verdict line in the output
+                # a CI reader scans for PASS -- the same spelling the
+                # stats table applies to the same value.
                 _secho(
-                    f"SKIP: {tid} has no section {section}",
+                    f"SKIP: {metrics.terminal_safe(tid)} has no section {section}",
                     fg=typer.colors.YELLOW,
                 )
             continue
         if json_output:
             continue
         for verdict in by_target.get(tid, ()):
+            # terminal_safe on both document values: a target id or section
+            # name carrying a newline would forge a second PASS/FAIL line
+            # in the output a CI reader scans, beside the real verdict --
+            # the stats table sanitizes the same values for the same reason.
             _secho(
-                f"{verdict.status}: {tid} {verdict.section} {verdict.human}",
+                f"{verdict.status}: {metrics.terminal_safe(tid)} "
+                f"{metrics.terminal_safe(verdict.section)} {verdict.human}",
                 fg=_VERDICT_COLORS[verdict.status],
             )
 
@@ -3775,7 +3789,11 @@ def check(
         # empties stderr keeps the envelope and a reader who empties
         # stdout keeps the JSON.
         for tid in outcome.skipped_targets:
-            _secho(f"SKIP: {tid} has no section {section}", fg=typer.colors.YELLOW, err=True)
+            _secho(
+                f"SKIP: {metrics.terminal_safe(tid)} has no section {section}",
+                fg=typer.colors.YELLOW,
+                err=True,
+            )
         typer.echo(_dumps(document))
     if outcome.reason is not None:
         _fail(

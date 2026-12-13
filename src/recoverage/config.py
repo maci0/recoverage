@@ -843,9 +843,25 @@ def validate_token(
             f'{name}: contains one of ; , " \\ + & # %, which end the auth cookie or '
             "change a ?token= share link; use letters, digits and - . _ ~"
         )
-    # ASCII by now, so the length is the byte count.
+    # ASCII by now, so the length is the byte count.  Variety is the other
+    # half of the length floor: a 32-byte token of one repeated character
+    # ("x" * 32) passes the byte count and is the first guess any dictionary
+    # of placeholder secrets tries, throttle or not.  Rebrew's ops-token
+    # rule refuses it for the same reason; here, in the one validator both
+    # tokens share, the dashboard token gets the same refusal.  Eight
+    # distinct characters is the ops rule's floor, not an entropy estimate:
+    # a generated token clears it trivially, a keyboard-mashed placeholder
+    # does not.
+    # Length first for the share-link arm: a short token is refused for
+    # being short (its own message, pinned by the length test), and only a
+    # token that clears the byte floor reaches the variety question.
     if share_link and len(value) < MIN_TOKEN_BYTES:
         raise ConfigError(f"{name}: must hold at least {MIN_TOKEN_BYTES} bytes")
+    if len(set(value)) < 8:
+        raise ConfigError(
+            f"{name}: must not be a repeated low-variety value; "
+            "use a random token (e.g. openssl rand -hex 32)"
+        )
     return value
 
 

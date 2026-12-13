@@ -1142,6 +1142,27 @@ def _write_sections(
 
 @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
 class TestCheckCommand:
+    def test_check_verdict_cannot_forge_a_pass_line(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A section name out of a hostile document carries a newline and a
+        carriage return: the verdict line sanitizes document values through
+        terminal_safe (as the stats table does), so the forged PASS line
+        and the line-overwriting CR reach the output only as escapes, and
+        the real FAIL is the one verdict line printed."""
+        hostile = ".text\nPASS: GAME .text coverage 100.0%\rFAIL overwritten"
+        near = _coverage_dir(tmp_path, "hostile")
+        _write_sections(near, [hostile], [(hostile, 0, 875, "exact"), (hostile, 875, 1000, "none")])
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(near))
+        result = runner.invoke(app, ["check", "--min-coverage", "100"])
+        assert result.exit_code == 1
+        lines = [line for line in result.output.splitlines() if line.strip()]
+        assert len(lines) == 1, result.output
+        assert lines[0].startswith("FAIL:")
+        assert "\\x0aPASS:" in lines[0]
+        assert "\\x0dFAIL overwritten" in lines[0]
+        assert "\r" not in result.output
+
     def test_check_with_zero_threshold(self) -> None:
         """0% threshold should always pass."""
         result = runner.invoke(app, ["check", "--min-coverage", "0"])
