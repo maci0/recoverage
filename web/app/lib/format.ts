@@ -560,6 +560,42 @@ export function plural(
   return forms[category] ?? forms.other ?? "";
 }
 
+/** The default-locale list formatter, resolved once. `Intl.ListFormat` is
+ * the platform's own list joining: the conjunction and punctuation between
+ * items (`a, b, and c`, `a, b og c`) are the reader's locale's, where a bare
+ * `", "` join hardcodes the English separator, drops the pre-final
+ * conjunction, and reads the same in every locale. */
+const _DEFAULT_LIST_FORMAT = new Intl.ListFormat(undefined, { style: "long" });
+const _listFormatCache = new Map<string, Intl.ListFormat>();
+
+function _listFormat(locale?: string | ReadonlyArray<string>): Intl.ListFormat {
+  if (locale === undefined) {
+    return _DEFAULT_LIST_FORMAT;
+  }
+  const key = _localeCacheKey(locale);
+  let format = _cacheGet(_listFormatCache, key);
+  if (format === undefined) {
+    format = new Intl.ListFormat(_localeList(locale), { style: "long" });
+    _cachePut(_listFormatCache, key, format);
+  }
+  return format;
+}
+
+/** A list of names or labels in the reader's locale, joined the way that
+ * locale joins them. The items are document text (owners, users, file
+ * names) or this page's own labels (active filters): `Intl.ListFormat`
+ * supplies only the separators, and each item keeps its own spelling and
+ * direction, so a bidirectional name inside a list is isolated by the
+ * caller where the sentence needs it (`isolate`), exactly as before. An
+ * empty list renders empty, so the `|| fallback` a caller layers on the
+ * result keeps working. */
+export function listJoin(
+  items: ReadonlyArray<string>,
+  locale?: string | ReadonlyArray<string>,
+): string {
+  return _listFormat(locale).format(items);
+}
+
 /** The noun forms `byteCount` and `secondsLabel` select between. Hoisted
  * constants: both helpers render per row in a list, and spelling the object
  * at the call site allocated one per row for no variation between calls.

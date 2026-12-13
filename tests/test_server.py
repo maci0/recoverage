@@ -7378,7 +7378,7 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         if node is None:
             skip_or_fail_without_node()
         driver = (
-            "import { plural, reading } from "
+            "import { listJoin, plural, reading } from "
             + json.dumps((WEB_APP / "lib" / "format.ts").resolve().as_uri())
             + ";\n"
             "const forms = { zero: 'zero', one: 'one', two: 'two', few: 'few',"
@@ -7543,6 +7543,33 @@ class TestSpaCountsAgreeWithTheReadersLocale:
             "the matched-function count is unguarded"
         )
         assert "plural(matchedFunctions," in strip, "the matched-function count is unrouted"
+
+    def test_lists_are_joined_through_the_locales_own_formatter(self) -> None:
+        """The Owner/Users/Declarations rows and the filter line join with
+        `Intl.ListFormat`, so the conjunction between items (`a, b, and c`,
+        `a, b og c`) is the reader's locale's: a bare `", "` join hardcoded
+        the English separator and dropped the pre-final conjunction in
+        every locale, beside a panel whose every other number already went
+        through `count`/`byteCount`/`percent1`."""
+        driver = (
+            "out.lists = Object.fromEntries(['en-US', 'da-DK', 'ar-EG'].map("
+            "(loc) => [loc, listJoin(['a', 'b', 'c'], loc)]));\n"
+            "out.emptyList = listJoin([], 'en-US');\n"
+        )
+        rendered = self._render(driver)
+        lists = rendered["lists"]
+        assert isinstance(lists, dict)
+        assert lists["en-US"] == "a, b, and c"
+        assert lists["da-DK"] == "a, b og c"
+        assert rendered["emptyList"] == ""
+        # The surfaces read through the helper rather than joining by hand,
+        # so a new surface cannot reintroduce the hardcoded separator.
+        panel = _web("components/CoveragePanel.tsx")
+        assert "listJoin(fn.owners" in panel, "the Owner row no longer uses listJoin"
+        assert 'join(", ")' not in panel, "the panel still hardcodes a separator"
+        app = _web("App.tsx")
+        filtered = app.split("Filtered by", 1)[1].split("`", 1)[0] if "Filtered by" in app else ""
+        assert "listJoin(" in filtered, "the filter line no longer uses listJoin"
 
     def test_the_data_inspector_reads_its_floats_through_the_helper(self) -> None:
         """`toPrecision` is the one number formatter left in the tree with no

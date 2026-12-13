@@ -1507,7 +1507,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
     % else:
   <tr>
     <td valign="top" width="100%">
-      <table role="presentation" id="map" width="100%" border="1" cellpadding="0" cellspacing="0" bgcolor="{{PANEL_COLOR}}" bordercolor="{{BORDER_COLOR}}">        <tr><td id="map-header" bgcolor="{{RAISED_COLOR}}" cellpadding="8">&nbsp;<font color="{{MUTED_COLOR}}" size="2"><b>Coverage Map - {{section}}</b></font> <font color="{{MUTED_COLOR}}" size="2"> ({{block_count}} blocks)</font>
+      <table role="presentation" id="map" width="100%" border="1" cellpadding="0" cellspacing="0" bgcolor="{{PANEL_COLOR}}" bordercolor="{{BORDER_COLOR}}">        <tr><td id="map-header" bgcolor="{{RAISED_COLOR}}" cellpadding="8">&nbsp;<font color="{{MUTED_COLOR}}" size="2"><b>Coverage Map - {{section}}</b></font> <font color="{{MUTED_COLOR}}" size="2"> ({{block_count_label}})</font>
         % if sec_stats.get('total', 0) > 0:
           <br>&nbsp;<font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">E:<font color="{{STATE_INK['exact']}}">{{sec_stats['exact']}}</font> R:<font color="{{STATE_INK['reloc']}}">{{sec_stats['reloc']}}</font> N:<font color="{{STATE_INK['near_match']}}">{{sec_stats['near_match']}}</font> S:<font color="{{STATE_INK['stub']}}">{{sec_stats['stub']}}</font> P:<font color="{{STATE_INK['padding']}}">{{sec_stats.get('padding', 0)}}</font> &#x2502; {{"{:.1f}".format(sec_stats.get('pct_1dp', sec_stats.get('pct', 0)))}}% covered</font>
         % end
@@ -1531,7 +1531,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
           <table id="grid-container" tabindex="-1" border="1" cellpadding="8" cellspacing="0" bordercolor="{{BORDER_COLOR}}" bgcolor="{{BG_COLOR}}" width="100%">
           <!-- Labels the grid for the "[Skip to grid]" target, which lands here.
                It deliberately does NOT repeat the panel header directly above
-               ("Coverage Map - {{section}} ({{block_count}} blocks)"): rendered
+               ("Coverage Map - {{section}} ({{block_count_label}})"): rendered
                back to back, the two read as the same heading printed twice. -->
           <caption align="top"><font size="2" color="{{MUTED_COLOR}}">Click a block, or move to one with Tab and press Enter, to inspect it. Each block's link reads out its address range and state.</font></caption>
           <tr><td>
@@ -4531,7 +4531,7 @@ def _render_potato_inner(
         INACTIVE_R=INACTIVE_R,
         INACTIVE_MID=INACTIVE_MID,
         sec_stats=sec_stats,
-        block_count=block_count,
+        block_count_label=_block_count_label(block_count),
         grid_html=grid_html,
         functions_html=functions_html,
         panel_html=panel_html,
@@ -4670,6 +4670,25 @@ def _similarity_pct(fraction: Any) -> str | None:
     if fraction < 0 or fraction > 1:
         return None
     return f"{pct_1dp(fraction * 100):.1f}%"
+
+
+def _block_count_label(block_count: int) -> str:
+    """The map header's block count: grouped digits and a singular noun
+    at one.
+
+    A bare ``{{block_count}}`` printed ``38919 blocks`` beside the header
+    above it, which groups its ``sec_size`` through ``{:,}``, and
+    ``1 blocks`` for a one-cell section: the SPA spells the same count
+    through ``format.count`` + ``format.plural`` (locale digits, and a
+    noun that agrees), so the two surfaces disagreed about the same
+    number on the same page shape. Potato serves a fixed English page
+    (``lang="en"``, and ``_similarity_pct`` records the same: the reader's
+    own tools re-render the machine-readable value), so the grouping is
+    the en-US ``,`` this page's other counts already use and the noun
+    rule is the English singular at exactly one.
+    """
+    noun = "block" if block_count == 1 else "blocks"
+    return f"{block_count:,} {noun}"
 
 
 def _panel_fn_attach_verify(coverage: CoverageSnapshot, fn_data: dict[str, Any]) -> None:

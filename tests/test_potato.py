@@ -406,6 +406,24 @@ def test_cell_less_section_renders_an_empty_grid(
     assert "(0 blocks)" in html
 
 
+def test_the_map_header_block_count_is_grouped_and_agrees() -> None:
+    """`_block_count_label` groups its digits and agrees its noun.
+
+    The bare interpolation printed ``38919 blocks`` beside a header that
+    groups ``sec_size`` through ``{:,}``, and ``1 blocks`` for a one-cell
+    section. The SPA spells the same count through `format.count` +
+    `format.plural`; Potato serves a fixed English page, so the grouping
+    is the en-US ``,`` the page's other counts use and the singular is
+    English's at exactly one.
+    """
+    from recoverage.potato import _block_count_label
+
+    assert _block_count_label(0) == "0 blocks"
+    assert _block_count_label(1) == "1 block"
+    assert _block_count_label(2) == "2 blocks"
+    assert _block_count_label(38919) == "38,919 blocks"
+
+
 def test_progress_bar_segments_share_one_denominator():
     """Every segment of a progress bar is a share of ONE denominator.
 

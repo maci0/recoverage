@@ -19,6 +19,7 @@ import {
   dateTime,
   hex,
   isolate,
+  listJoin,
   similarityPct,
   sourceFileUrl,
   toVa,
@@ -285,10 +286,10 @@ export function FunctionMeta({
         <MetaItem label="Type">
           {storageLabel}
         </MetaItem>
-        <MetaItem label="Owner">{fn.owners?.join(", ") || ownerLabel}</MetaItem>
-        <MetaItem label="Users">{fn.referenced_in?.join(", ") || MSG.NA}</MetaItem>
+        <MetaItem label="Owner">{listJoin(fn.owners ?? []) || ownerLabel}</MetaItem>
+        <MetaItem label="Users">{listJoin(fn.referenced_in ?? []) || MSG.NA}</MetaItem>
         <MetaItem label="Declarations">
-          {fn.declared_in?.join(", ") || fn.files?.join(", ") || MSG.NA}
+          {listJoin(fn.declared_in ?? []) || listJoin(fn.files ?? []) || MSG.NA}
         </MetaItem>
       </dl>
     );

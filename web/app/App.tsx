@@ -22,7 +22,7 @@ import {
   foldForSearch,
   hex,
   isolate,
-  plural,
+  listJoin, plural,
   toVa,
   trimSearch,
 } from "@/lib/format";
@@ -2078,7 +2078,7 @@ function describeMapArea(
     return `${isolate(active.name)} holds no coverage blocks.`;
   }
   const filtered =
-    filters.size > 0 ? ` Filtered by ${[...filters].toSorted((a, b) => a.localeCompare(b)).join(", ")}.` : "";
+    filters.size > 0 ? ` Filtered by ${listJoin([...filters].toSorted((a, b) => a.localeCompare(b)))}.` : "";
   return `${isolate(active.name)} map, ${count(active.cells.length)} ${plural(
     active.cells.length,
     { one: "block", other: "blocks" },
