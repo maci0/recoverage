@@ -1190,10 +1190,13 @@ def _format_va(val: int | str) -> str:
 
     ``server.hex_addr`` for every value that IS a number, so a document's
     negative ``va`` does not render as ``0x-0000001`` here while every other
-    surface spells it as the unsigned bits of the same value. A string that
-    already carries a prefix is passed through: it is a document's own
-    spelling, and second-guessing one the writer chose is not this
-    function's call.
+    surface spells it as the unsigned bits of the same value. A well-formed
+    ``0x``-prefixed string is passed through: it is a document's own spelling,
+    and second-guessing one the writer chose is not this function's call. A
+    prefixed spelling with the sign inside it (``0x-1``, the shape
+    ``f"{v:08x}"`` puts on a negative) is the one exception: it is not a hex
+    address, so it takes the same unsigned reading instead of reaching the
+    panel verbatim beside the masked spellings every other surface carries.
     """
     if isinstance(val, bool):
         return str(val)
@@ -1202,13 +1205,18 @@ def _format_va(val: int | str) -> str:
     if not isinstance(val, str):
         return str(val)
     s = val
-    if s.startswith(("0x", "0X")):
+    if s.startswith(("0x", "0X")) and s[2:3] not in ("-", "+"):
         return s
-    # int() also takes "_" separators, surrounding whitespace and digits
-    # from every Unicode Nd set ("١٢٣"), none of which a VA column spells;
-    # parse_ascii_int is the one integer parse, with strip_sign keeping
-    # the negative reading hex_addr already takes for an int.
-    sign, digits = strip_sign(s)
+    # A signed prefix (``-0x1``) and the signed-inside spelling (``0x-1``)
+    # both name a negative address: strip the sign and the prefix in either
+    # order, then let ``hex_addr`` take the unsigned reading.
+    if s.startswith(("0x", "0X")):
+        sign, digits = strip_sign(s[2:])
+    else:
+        sign, digits = strip_sign(s)
+        if digits.startswith(("0x", "0X")):
+            inner_sign, digits = strip_sign(digits[2:])
+            sign *= inner_sign
     try:
         return hex_addr(sign * parse_ascii_int(digits))
     except ValueError:

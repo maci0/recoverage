@@ -2840,6 +2840,22 @@ class TestFormatVa:
     def test_hex_prefix_passthrough(self) -> None:
         assert _format_va("0xDEADBEEF") == "0xDEADBEEF"
 
+    def test_signed_prefixed_spellings_take_the_unsigned_reading(self) -> None:
+        """``0x-1``/``-0x1`` are not hex addresses and must not pass through.
+
+        ``f"{-1:08x}"`` spells ``-0000001``, so a document carrying that
+        shape (or a sign before the prefix) rendered ``0x-1`` verbatim in
+        the panel while every other surface printed ``0xffffffff`` for the
+        same value -- a string no debugger resolves. Both signed shapes
+        take the masked reading; a well-formed prefix still passes through.
+        """
+        assert _format_va("0x-1") == "0xffffffff"
+        assert _format_va("-0x1") == "0xffffffff"
+        assert _format_va("0x+1") == "0x00000001"
+        assert _format_va("+0x1") == "0x00000001"
+        assert _format_va("0x-") == "0x-"
+        assert _format_va("-0x") == "-0x"
+
     def test_non_numeric_string(self) -> None:
         assert _format_va("not_a_number") == "not_a_number"
 
