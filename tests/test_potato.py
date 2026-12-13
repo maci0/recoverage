@@ -644,9 +644,14 @@ def test_null_columns_section_renders_grid(tmp_path: Path, monkeypatch: pytest.M
     assert len(re.findall(r"<td\b", sizing_row)) == _MAX_RENDERED_COLUMNS, (
         "NULL columns did not fall back to the capped default width"
     )
-    # Both cells are drawn as links, not dropped by the fallback.
+    # Both cells are drawn as links, not dropped by the fallback. Each lands
+    # on `#panel`, the detail the click asked for, below the map.
     assert (
-        len(re.findall(r'href="\?target=NULLCOLS_POTATO&section=\.text&idx=\d+"', grid.group(1)))
+        len(
+            re.findall(
+                r'href="\?target=NULLCOLS_POTATO&section=\.text&idx=\d+#panel"', grid.group(1)
+            )
+        )
         == 2
     )
 
@@ -2350,6 +2355,11 @@ def test_clickable_asm_addresses(monkeypatch: pytest.MonkeyPatch) -> None:
     # matched, so the assertion held even with the ASM address unlinked.
     assert f'href="?target={target}&search=0x10001000"' in html
     assert f'href="?target={target}&search=0x10001010"' in html
+    # Both arms name the jump in a hover title, as the grid cells beside the
+    # pane name theirs: an address a reader cannot tell is clickable is
+    # decoration, and the jump is the only way the operand is useful.
+    assert 'title="Jump to address 0x10001000"' in html
+    assert 'title="Jump to address 0x10001010"' in html
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
@@ -3688,7 +3698,10 @@ class TestGridFitsADesktopWindow:
             spans = [int(v) for v in re.findall(r'colspan="(\d+)"', row)]
             assert sum(spans) == _MAX_RENDERED_COLUMNS, row[:120]
         # Every block is still drawn: 100 alternating cells, none merged.
-        assert len(re.findall(r'href="\?target=WIDE&section=\.text&idx=\d+"', grid.group(1))) == 100
+        assert (
+            len(re.findall(r'href="\?target=WIDE&section=\.text&idx=\d+#panel"', grid.group(1)))
+            == 100
+        )
 
 
 class TestGridWrapsACellWiderThanTheLattice:
@@ -3736,7 +3749,7 @@ class TestGridWrapsACellWiderThanTheLattice:
             64,
         )
         # Every piece links the same cell, so the whole run stays reachable.
-        assert re.findall(r'href="([^"]*)"', html) == ["?target=t&section=.text&idx=0"] * 4
+        assert re.findall(r'href="([^"]*)"', html) == ["?target=t&section=.text&idx=0#panel"] * 4
 
     def test_an_ordinary_cell_is_one_cell_still(self) -> None:
         html = self._grid(

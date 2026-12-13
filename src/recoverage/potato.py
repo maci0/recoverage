@@ -864,16 +864,26 @@ def _highlight_asm(text: str, target: str) -> str:
     # disassembly quoted it several hundred times over identical input).
     quoted_target = fs_url_quote(target)
 
+    # ``title="Jump to address …"`` on both arms: the grid cells beside this
+    # pane already name their destination in a hover title, and an address
+    # link with none reads as plain coloured text until the hover — a reader
+    # who cannot tell the address is clickable does not click it, misses the
+    # jump, and reads the operand as decoration. The SPA's `.asm-link`
+    # buttons name the same action. The address is hex digits, so it needs
+    # no escaping beyond the quote the attribute already carries.
     def _addr_link(addr: str) -> str:
+        stripped = addr.strip()
         return (
-            f'<a href="?target={quoted_target}&search={fs_url_quote(addr.strip())}">'
+            f'<a href="?target={quoted_target}&search={fs_url_quote(stripped)}"'
+            f' title="Jump to address {_esc(stripped)}">'
             f'<font color="{MUTED_COLOR}">{_esc(addr)}</font></a>'
         )
 
     def _link_hex_refs(html: str) -> str:
         return _HEX_ADDR_RE.sub(
             lambda m: (
-                f'<a href="?target={quoted_target}&search={fs_url_quote(m.group(0))}">'
+                f'<a href="?target={quoted_target}&search={fs_url_quote(m.group(0))}"'
+                f' title="Jump to address {m.group(0)}">'
                 f"{m.group(0)}</a>"
             ),
             html,
@@ -3628,7 +3638,14 @@ def _coverage_map(
             _has_search and (not funcs or not any(fn in search_matched_fns for fn in funcs))
         )
         bgcolor = BG_COLOR if dimmed else COLORS.get(state, _none_color)
-        link = f"{link_prefix}&idx={orig_idx}{link_suffix}"
+        # ``#panel``, not ``#sel``: the reader clicked a cell to READ its
+        # detail, and the panel is below the map on this surface, so landing
+        # on the outlined cell in the map left the click looking like it did
+        # nothing — the SPA scrolls the panel into view on the same tap for
+        # the same reason. Prev/Next and the Parent link keep ``#sel``:
+        # there the reader is already in the panel, walking blocks, and the
+        # outline in the map is the next thing they need to see.
+        link = f"{link_prefix}&idx={orig_idx}{link_suffix}#panel"
         # hex_addr at width 1: the shortest spelling (this title is on every cell
         # of the page), and the unsigned reading of a negative VA. The verdict
         # word is a pure function of the state string, and a page carries a

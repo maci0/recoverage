@@ -1873,16 +1873,30 @@ function MapArea({
     );
   }
   if (noTargets) {
+    // The empty-project card names the same next action its sibling empty
+    // states do: Retry only re-reads the same documents, so a reader whose
+    // first build has not run had no path onward from this card except the
+    // topbar Regenerate — beside a target picker that is not rendered here.
+    // Portable mode cannot build from here, so it keeps Retry alone, as the
+    // section-empty card below keeps its portable copy alone.
     return (
       <div className="flex max-w-empty flex-col items-start gap-2 border-t-2 border-border-strong px-1 py-6 text-data text-text-muted">
         <p className="m-0 text-intro font-semibold text-text">No coverage available</p>
         <p className="m-0 max-w-empty">
-          Check the project configuration and target binaries, or the selected offline
-          snapshots. Project input changes refresh the view automatically.
+          {portable
+            ? "Check the project configuration and target binaries, or the selected offline snapshots. Project input changes refresh the view automatically."
+            : "Check the project configuration and target binaries, or the selected offline snapshots. Project input changes refresh the view automatically. Use Regenerate to run the analysis now."}
         </p>
-        <Button size="sm" onClick={onRetry}>
-          Retry
-        </Button>
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+          {!portable && (
+            <Button size="sm" disabled={regenBusy} onClick={onRegenerate}>
+              {regenBusy ? MSG.REGEN_IN_PROGRESS : <>Regenerate</>}
+            </Button>
+          )}
+        </div>
       </div>
     );
   }
