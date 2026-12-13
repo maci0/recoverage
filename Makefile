@@ -200,7 +200,7 @@ help:
 		'  make clean              # remove caches and build artifacts' \
 		'' \
 		'Bootstrap (clean clone):' \
-		'  1. Install uv $(UV_VERSION) (https://docs.astral.sh/uv/); Python $(PYTHON_VERSION) is pinned in .python-version' \
+		'  1. Install uv $(UV_VERSION) (https://docs.astral.sh/uv/getting-started/installation/); Python $(PYTHON_VERSION) is pinned in .python-version' \
 		'  2. make setup           # installs the public hash-pinned Rebrew release archive' \
 		'  3. Install bun $(BUN_PIN) (package.json packageManager) and Node.js $(NODE_VERSION) (.node-version) on PATH:' \
 		'     make test/test-one/web-lint require them (RECOVERAGE_REQUIRE_BUN/NODE=1) and' \
@@ -232,7 +232,7 @@ warn-uv-version: ensure-uv
 	  echo "ERROR: uv $$uv_ver is not the pinned uv $(UV_VERSION) (Makefile UV_VERSION; ci.yml installs the same)."; \
 	  echo "A different uv resolves and caches the lockfile differently, so 'make setup' here"; \
 	  echo "installs bytes CI never verified from the same uv.lock. Install uv $(UV_VERSION)"; \
-	  echo "(https://docs.astral.sh/uv/), or override deliberately: make setup UV_VERSION=$$uv_ver"; \
+	  echo "from https://docs.astral.sh/uv/getting-started/installation/ (that version, not latest), or override deliberately: make setup UV_VERSION=$$uv_ver"; \
 	  exit 1; \
 	fi
 

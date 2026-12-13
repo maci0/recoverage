@@ -39,11 +39,13 @@ $env:PYTHONHASHSEED = "0"
 uv sync --locked --extra dev
 $env:RECOVERAGE_REQUIRE_BUN = "1"; $env:RECOVERAGE_REQUIRE_NODE = "1"
 $env:RECOVERAGE_REQUIRE_CAPSTONE = "1"; $env:RECOVERAGE_REQUIRE_CONTRACT = "1"
+$env:RECOVERAGE_REQUIRE_DB = "1"
 uv run --frozen --extra dev python -m pytest tests/ --ignore=tests/test_playwright.py
 ```
 
 (`RECOVERAGE_REQUIRE_*` is what `make test` sets; without it the same run
-succeeds but skips the bun/node/capstone proofs instead of refusing them.)
+succeeds but skips the bun/node/capstone/contract/db proofs instead of
+refusing them.)
 
 For explicit upstream development, `make clone-rebrew` uses the guarded
 `tools/ci_clone_rebrew.sh` tag/commit pin. The helper refuses to overwrite
@@ -64,6 +66,12 @@ and the rendered dashboard pages, including embedded CSS. The runner also
 checks the document doctype, title, and duplicate IDs. Biome checks syntax,
 selected HTML accessibility rules, and unknown CSS names. Its coverage differs
 from validator.nu's full HTML conformance and CSS property-value validation.
+
+Optional: HTML Tidy 5 (`tidy -version` reporting 5.x) on `PATH` enables the
+tidy arm of `test_potato.py::test_rendering_paths`; without it those 24 cases
+xfail INCONCLUSIVE (the render assertions still run) and no CI job installs
+tidy, so Biome remains the HTML gate. Install with your package manager
+(e.g. `apt install tidy`, `brew install tidy`) only if you want that arm.
 
 `make shell-lint` and `make yaml-lint` need `shellcheck` 0.9.0 and
 `yamllint` 1.33.0 on `PATH` (the `SHELLCHECK_VERSION`/`YAMLLINT_VERSION` pins

@@ -1754,9 +1754,14 @@ def test_rendering_paths(url, name, must_contain, must_not_contain):
         # reddening every unchanged build; it xfails loudly instead,
         # after the render assertions above have judged what they can,
         # so the no-verdict arm stays visible in the summary and is
-        # never merged as a pass. Strict xfail: once tidy is installed
-        # a pass here is a signal, not a silent upgrade to green.
-        pytest.xfail(f"INCONCLUSIVE html5 tidy not available on {name}: {err}")
+        # never merged as a pass. This runtime xfail is not strict
+        # (pytest has no strict runtime xfail): once tidy is installed
+        # the arm judges for real and a pass replaces the xfail, which
+        # is the signal to read, not a silent upgrade to green.
+        pytest.xfail(
+            f"INCONCLUSIVE html5 tidy ({err}) on {name}; "
+            "install HTML Tidy 5 to judge this arm (CONTRIBUTING)"
+        )
     if ok is False:
         pytest.fail(f"Tidy error on {name}: {err[:150]}")
 
