@@ -1349,7 +1349,7 @@ class TestReproducibleBuild:
         local file outside the tree, whose contents no lockfile describes."""
         for target in ("web-build", "web-dev", "web-lint", "typecheck-web", "regen-oxlint"):
             recipe = _MAKEFILE.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
-            assert "bun install --frozen-lockfile" in recipe, (
+            assert "bun install --frozen-lockfile --ignore-scripts" in recipe, (
                 f"{target} no longer installs with the frozen lockfile"
             )
             assert 'BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"' in recipe, (

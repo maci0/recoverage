@@ -107,16 +107,49 @@ jobs:
           # yamllint is fetched as the pinned wheel and hash-checked, like
           # shellcheck below: a version pin alone lets the index serve
           # different bytes under the same version, so the sha256 the
-          # Makefile pins beside the version is the gate. uv installs the
-          # verified wheel with its dependencies resolved from the lock of
-          # the index at install time.
+          # Makefile pins beside the version is the gate. The wheel's own
+          # dependencies install under the same rule: a constraints file
+          # carrying the Makefile's pathspec pin (hash) and the pyyaml
+          # version+hash the project lock pins, installed with
+          # --require-hashes, so the resolve at install time cannot drift
+          # past bytes this tree reviewed -- a bare `uv tool install` of
+          # the verified wheel would name only yamllint and resolve the
+          # rest from whatever the index serves that day.
           ver="$(sed -n 's/^YAMLLINT_VERSION ?= //p' Makefile)"
           url="$(sed -n 's/^YAMLLINT_WHEEL_URL ?= //p' Makefile)"
           want="$(sed -n 's/^YAMLLINT_SHA256 ?= //p' Makefile)"
+          pspec_ver="$(sed -n 's/^PATHSPEC_VERSION ?= //p' Makefile)"
+          pspec_url="$(sed -n 's/^PATHSPEC_WHEEL_URL ?= //p' Makefile)"
+          pspec_want="$(sed -n 's/^PATHSPEC_SHA256 ?= //p' Makefile)"
+          # pyyaml's pin is read out of uv.lock (version + the manylinux
+          # wheel hash the runner installs), so this job holds no second
+          # copy of it to drift.
+          pyyaml_ver="$(sed -n '/^name = "pyyaml"$/,/^$/p' uv.lock \
+            | sed -n 's/^version = "\(.*\)"$/\1/p')"
+          # First manylinux x86_64 wheel in the block is cp315 non-t;
+          # uv.lock lists cp315 before cp315t.
+          pyyaml_want="$(sed -n '/^name = "pyyaml"$/,/^$/p' uv.lock \
+            | grep 'manylinux2014_x86_64' | head -n 1 \
+            | sed -n 's/.*sha256:\([0-9a-f]*\)".*/\1/p')"
+          if [ -z "$ver" ] || [ -z "$url" ] || [ -z "$want" ] \
+            || [ -z "$pspec_ver" ] || [ -z "$pspec_url" ] \
+            || [ -z "$pspec_want" ] || [ -z "$pyyaml_ver" ] \
+            || [ -z "$pyyaml_want" ]; then
+            echo "::error::a lint pin did not read; refusing unpinned install"
+            exit 1
+          fi
           tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
           curl -fsSL --retry 3 -o "$tmp/yamllint.whl" "$url"
           echo "${want}  $tmp/yamllint.whl" | sha256sum -c -
-          uv tool install --force "$tmp/yamllint.whl"
+          curl -fsSL --retry 3 -o "$tmp/pathspec.whl" "$pspec_url"
+          echo "${pspec_want}  $tmp/pathspec.whl" | sha256sum -c -
+          printf '%s\n' \
+            "pathspec==${pspec_ver} --hash=sha256:${pspec_want}" \
+            "pyyaml==${pyyaml_ver} --hash=sha256:${pyyaml_want}" \
+            > "$tmp/constraints.txt"
+          uv tool install --force --require-hashes \
+            --constraints "$tmp/constraints.txt" "$tmp/yamllint.whl"
           uv tool dir --bin >> "$GITHUB_PATH"
       - run: |
           set -euo pipefail
@@ -129,6 +162,7 @@ jobs:
           url="https://github.com/koalaman/shellcheck/releases/download/v${ver}/shellcheck-v${ver}.linux.x86_64.tar.xz"
           want="$(sed -n 's/^SHELLCHECK_SHA256 ?= //p' Makefile)"
           tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
           curl -fsSL --retry 3 -o "$tmp/sc.tar.xz" "$url"
           echo "${want}  $tmp/sc.tar.xz" | sha256sum -c -
           tar -xJf "$tmp/sc.tar.xz" -C "$tmp"
@@ -228,7 +262,7 @@ jobs:
           if [ "${{ steps.cache-node-modules.outputs.cache-hit }}" = "true" ]; then
             echo "node_modules cache: exact hit (key matched bun.lock + package.json)"
           else
-            echo "node_modules cache: miss — bun install will fetch from the registry"
+            echo "node_modules cache: miss — bun install --ignore-scripts fetches"
           fi
       - name: "Lint JS/TS (oxlint: Rika-Labs strict + anti-slop) and HTML/CSS (Biome)"
         # make web-lint owns the install, the bun preflight and both
@@ -529,7 +563,7 @@ jobs:
           if [ "${{ steps.cache-node-modules.outputs.cache-hit }}" = "true" ]; then
             echo "node_modules cache: exact hit (key matched bun.lock + package.json)"
           else
-            echo "node_modules cache: miss — bun install will fetch from the registry"
+            echo "node_modules cache: miss — bun install --ignore-scripts fetches"
           fi
       - uses: ./.github/actions/uv-sync
         with:

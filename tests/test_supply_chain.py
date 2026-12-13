@@ -2269,7 +2269,7 @@ class TestPythonAnalysisIsEnforced:
         assert "YAMLLINT_WHEEL_URL" in code, (
             "the lint job no longer fetches the yamllint wheel the Makefile pins"
         )
-        assert code.count("sha256sum -c") >= 2, (
+        assert code.count("sha256sum -c") >= 3, (
             "the lint job fetches yamllint without verifying its sha256"
         )
         assert code.index("SHELLCHECK_VERSION") < code.index("make shell-lint"), (
@@ -2277,6 +2277,33 @@ class TestPythonAnalysisIsEnforced:
         )
         assert code.index("YAMLLINT_VERSION") < code.index("make yaml-lint"), (
             "yamllint is installed after `make yaml-lint` runs"
+        )
+        # yamllint's own dependencies ride the same hash rule: the verified
+        # wheel alone names only yamllint, and a bare `uv tool install`
+        # resolves pathspec/pyyaml from whatever the index serves that day,
+        # so the job carries their pins and installs under
+        # --require-hashes. pyyaml's pin is read out of uv.lock, the one
+        # place it is written; pathspec's is the Makefile's, beside
+        # yamllint's, and both bumps move there.
+        pathspec_digest = re.search(r"^PATHSPEC_SHA256 \?= ([0-9a-f]{64})$", makefile, re.MULTILINE)
+        assert pathspec_digest, "the Makefile no longer pins PATHSPEC_SHA256 as a sha256"
+        pathspec_ver = re.search(r"^PATHSPEC_VERSION \?= (\S+)$", makefile, re.MULTILINE)
+        assert pathspec_ver, "the Makefile no longer pins PATHSPEC_VERSION"
+        pathspec_url = re.search(r"^PATHSPEC_WHEEL_URL \?= (\S+)$", makefile, re.MULTILINE)
+        assert pathspec_url and pathspec_ver.group(1) in pathspec_url.group(1), (
+            "the pathspec wheel URL does not name the pinned version; "
+            "a bump that missed it installs the old release"
+        )
+        for name in ("PATHSPEC_VERSION", "PATHSPEC_WHEEL_URL", "PATHSPEC_SHA256"):
+            assert name in code, (
+                "the lint job no longer installs yamllint's dependencies "
+                f"at the Makefile pin ({name})"
+            )
+        assert "--require-hashes" in code, (
+            "the lint job resolves yamllint's dependencies without hash enforcement"
+        )
+        assert "uv.lock" in code and "pyyaml" in code, (
+            "the lint job no longer reads the lock's pyyaml pin for yamllint's dependencies"
         )
 
 

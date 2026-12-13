@@ -330,7 +330,7 @@ web-build: ensure-bun ensure-node
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache" UV_CACHE_DIR="$(CURDIR)/.uv-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache" "$(CURDIR)/.uv-cache"; \
 	umask 022; \
-	bun install --frozen-lockfile; \
+	bun install --frozen-lockfile --ignore-scripts; \
 	bun run build:web
 
 # The frontend edit loop. CONTRIBUTING describes it, but as prose the
@@ -344,7 +344,7 @@ web-dev: ensure-bun
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	bun install --frozen-lockfile; \
+	bun install --frozen-lockfile --ignore-scripts; \
 	bun run dev:web
 
 # Match CI's invocation so a local pass and a CI pass mean the same thing.
@@ -448,7 +448,16 @@ type-check: ensure-rebrew
 # release; bump both together). A version pin alone lets an index serve
 # different bytes under the same version, so both fetches are
 # hash-checked: the version names the release, the sha256 is the bytes.
+# yamllint's own dependencies ride the same rule: the lint job installs
+# them with `--require-hashes` against a constraints file written from
+# the three pins below (pathspec, the one yamllint names; pyyaml, which
+# the project lock already pins and the job reads out of uv.lock), so a
+# resolve at install time cannot drift past them either. A bump of any
+# of the three moves its pin here and nothing else.
 YAMLLINT_WHEEL_URL ?= https://files.pythonhosted.org/packages/32/96/3edfe8f713e7ce29cceb73f505a21ba702d0ac98acf7298ef6bbc35dbff8/yamllint-1.33.0-py3-none-any.whl
+PATHSPEC_VERSION ?= 1.1.1
+PATHSPEC_WHEEL_URL ?= https://files.pythonhosted.org/packages/f1/d9/7fb5aa316bc299258e68c73ba3bddbc499654a07f151cba08f6153988714/pathspec-1.1.1-py3-none-any.whl
+PATHSPEC_SHA256 ?= a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b189
 # Locally each target preflights only the tool it runs and names its pin;
 # ensure-shellcheck's override spells the deliberate escape.
 SHELLCHECK_VERSION ?= 0.9.0
@@ -477,7 +486,7 @@ ensure-yamllint:
 	@set -eu; \
 	if ! command -v yamllint >/dev/null 2>&1; then \
 	  echo "ERROR: yamllint not on PATH (required by 'make yaml-lint')."; \
-	  echo "Install yamllint $(YAMLLINT_VERSION) (uv tool install yamllint==$(YAMLLINT_VERSION), brew install yamllint)."; \
+	  echo "Install yamllint $(YAMLLINT_VERSION) (uv tool install --require-hashes --constraints from uv.lock pyyaml + PATHSPEC pins, brew install yamllint)."; \
 	  exit 1; \
 	fi; \
 	have=$$(yamllint --version 2>/dev/null | awk '{print $$2}'); \
@@ -506,7 +515,7 @@ web-lint: ensure-bun ensure-rebrew
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	bun install --frozen-lockfile; \
+	bun install --frozen-lockfile --ignore-scripts; \
 	bun run lint
 
 # The TypeScript gate. web/tsconfig.json is strict plus noUncheckedIndexedAccess,
@@ -519,7 +528,7 @@ typecheck-web: ensure-bun
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	bun install --frozen-lockfile; \
+	bun install --frozen-lockfile --ignore-scripts; \
 	bun run typecheck:web
 
 # The bun the bundle is built with builds a committed artifact, so a different
@@ -602,7 +611,7 @@ regen-oxlint: ensure-rebrew ensure-bun
 	export LC_ALL=C TZ=UTC BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
 	umask 022; \
-	bun install --frozen-lockfile; \
+	bun install --frozen-lockfile --ignore-scripts; \
 	$(UV_RUN) python tools/flatten_rikalabs_strict.py
 
 # The other generated record a re-vendor leaves stale, for the vendored plugin
