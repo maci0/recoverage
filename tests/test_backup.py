@@ -2478,6 +2478,66 @@ class TestBackupFreshness:
         with pytest.raises(BackupError, match="overdue"):
             check_backup_freshness(out)
 
+    def test_a_corrupt_slot_beside_a_fresh_stamped_set_is_refused(
+        self, db: Path, tmp_path: Path
+    ) -> None:
+        """A corrupt explicit slot beside a healthy stamped set fails the
+        monitor by name: the stamped age verdict passed while the slot an
+        operator restores from was unreadable, so the daily monitor and the
+        weekly ``verify-backups`` sweep disagreed on the same directory."""
+        out = tmp_path / "backups"
+        out.mkdir()
+        slot = out / "nightly.tar"
+        write_backup(db, slot)
+        write_backup(db, out)
+        slot.write_bytes(b"not a tar")
+        with pytest.raises(BackupError, match=r"nightly\.tar.*does not verify"):
+            check_backup_freshness(out)
+
+    def test_a_stale_slot_beside_a_fresh_stamped_set_is_not_overdue(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Verify, not age, for a slot beside stamped archives: an old but
+        sound copy is a stale copy, not a stopped schedule -- the stamped
+        arm is the schedule's age index, so a fresh stamped set passes
+        over a verifiable slot however old its manifest reads."""
+        out = tmp_path / "backups"
+        out.mkdir()
+        slot = out / "nightly.tar"
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_600_000_000.0)
+        write_backup(db, slot)
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.0)
+        write_backup(db, out)
+        check_backup_freshness(out)
+
+    def test_verify_names_the_paths_an_archive_left_out(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``verify`` on an archive it did not just write names what the
+        archive does not carry, in text and JSON alike: ``BackupInfo``
+        recomputes ``left_out`` on read-back, but the command dropped it,
+        so a re-proof of a copied real export read as self-contained."""
+        db = tmp_path / "db"
+        db.mkdir()
+        write_coverage(db, "FAKEDLL", {}, functions=[], paths={"originalDll": "game.exe"})
+        archive = tmp_path / "snap.tar"
+        write_backup(db, archive)
+        result = runner.invoke(app, ["verify", str(archive), "--json"])
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.stdout)["left_out"] == [
+            {"document": "coverage-FAKEDLL.toml", "key": "originalDll", "path": "game.exe"},
+            {
+                "document": "coverage-FAKEDLL.toml",
+                "key": "sourceRoot (implied)",
+                "path": "/src/FAKEDLL",
+            },
+        ]
+        result = runner.invoke(app, ["verify", str(archive)])
+        assert result.exit_code == 0, result.output
+        text = result.output + str(result.stderr or "")
+        assert "Left out (back these up with the project):" in text
+        assert "coverage-FAKEDLL.toml originalDll game.exe" in text
+
     @pytest.mark.parametrize("bound", [float("inf"), float("nan"), -1.0])
     def test_a_non_finite_or_negative_bound_is_refused(self, tmp_path: Path, bound: float) -> None:
         """inf/nan compare False against every age, so an unguarded bound

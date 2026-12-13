@@ -206,7 +206,10 @@ the directory does not exist, holds no stamped archive, or its newest
 archive is older than
 .BI \-\-max\-age\-hours
 (default 25, one missed nightly run plus slack), or when any stamped
-archive does not verify. The monitor for a scheduled
+archive does not verify, or -- in a mixed directory -- any unstamped
+.B *.tar
+slot beside the stamped set does not verify (its age does not gate the
+stamped arm). The monitor for a scheduled
 .B backup
 job, which exits 0 only while it runs. Writes nothing and needs no
 .BR RECOVERAGE_SNAPSHOTS .
@@ -220,8 +223,10 @@ has not re-read since. Exits 1 naming the member whose size or digest
 disagrees, and 0 only when a restore could load it. Writes nothing and
 needs no
 .BR RECOVERAGE_SNAPSHOTS .
+Text output names the project paths the archive does not carry, recomputed
+from the archived documents.
 .B \-\-json
-writes the verified members and their digests as JSON.
+writes the verified members, their digests and the paths left out as JSON.
 .TP
 .B restore\-drill
 Prove an archive restores, into a fresh drill directory, serving nothing

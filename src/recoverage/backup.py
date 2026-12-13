@@ -2670,6 +2670,27 @@ def _manifest_created_dt(created: str) -> datetime | None:
         return None
 
 
+def _unstamped_archives(directory: Path) -> list[Path]:
+    """Every regular unstamped ``*.tar`` slot in *directory*, name order.
+
+    A symlink is not a slot, matching :func:`_stamped_archives`.  An
+    unreadable directory propagates its ``OSError`` to the caller that
+    already names it, exactly as a stamped listing does.
+    """
+    unstamped: list[Path] = []
+    with os.scandir(directory) as scan:
+        for entry in scan:
+            if not entry.name.endswith(_ARCHIVE_SUFFIX):
+                continue
+            if _archive_stamp_instant(entry.name) is not None:
+                continue
+            if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                continue
+            unstamped.append(Path(entry.path))
+    unstamped.sort(key=lambda p: p.name)
+    return unstamped
+
+
 def _newest_unstamped_archive(directory: Path) -> Path | None:
     """Newest regular non-stamped ``*.tar`` archive, or None.
 
@@ -3029,6 +3050,25 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
             raise BackupError(
                 f"backup {archive} in {directory} does not verify and cannot be restored: {exc}"
             ) from exc
+    # A mixed directory -- a stamped schedule plus an explicit rolling slot
+    # an operator also restores from -- needs the same read-back for the
+    # slot, or a corrupt ``nightly.tar`` passes this monitor beside a
+    # healthy stamped set and fails only at its restore.  Age still reads
+    # the stamped arm alone: the fallback's manifest-age verdict gates a
+    # directory with no stamped archive only, so a fresh slot cannot
+    # mask an overdue stamped set, and an old slot beside a fresh stamped
+    # set is a stale copy, not a stopped schedule.
+    try:
+        unstamped = _unstamped_archives(directory)
+    except OSError as exc:
+        raise _cannot_list_backups(directory, exc) from exc
+    for archive in unstamped:
+        try:
+            _verify_backup_unlocked(archive)
+        except BackupError as exc:
+            raise BackupError(
+                f"backup {archive} in {directory} does not verify and cannot be restored: {exc}"
+            ) from exc
     # The filename stamp is the age index above, but it is only a name:
     # a restored or renamed archive whose bytes are weeks old under a
     # fresh-looking stamp passed this monitor as a just-taken backup
@@ -3111,20 +3151,10 @@ def verify_all_backups(directory: Path) -> list[Path]:
             stamped = _stamped_archives(directory)
         except OSError as exc:
             raise _cannot_list_backups(directory, exc) from exc
-        unstamped: list[Path] = []
         try:
-            with os.scandir(directory) as scan:
-                for entry in scan:
-                    if not entry.name.endswith(_ARCHIVE_SUFFIX):
-                        continue
-                    if _archive_stamp_instant(entry.name) is not None:
-                        continue
-                    if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
-                        continue
-                    unstamped.append(Path(entry.path))
+            unstamped = _unstamped_archives(directory)
         except OSError as exc:
             raise _cannot_list_backups(directory, exc) from exc
-        unstamped.sort(key=lambda p: p.name)
         if not stamped and not unstamped:
             raise _no_stamped_backup(directory)
         for _instant, _name, archive in stamped:

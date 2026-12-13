@@ -202,14 +202,23 @@ alone let a corrupt or truncated archive -- including one a failed
 `backup` verify left behind -- pass the monitor and then fail the restore,
 and that includes the oldest retained archive, the recovery point a
 logical-corruption restore reaches for -- a monitor that passes while it
-is corrupt reports fresh backups with no usable recovery point. The
+is corrupt reports fresh backups with no usable recovery point. A mixed
+directory (a stamped schedule plus an explicit rolling slot beside it)
+also reads back every unstamped slot, so a corrupt `nightly.tar` fails the
+daily monitor rather than only the weekly sweep or its own restore; the
+slot's age is not the stamped arm's, so a fresh slot cannot mask an
+overdue stamped set and an old sound slot beside a fresh stamped set
+passes on verify alone. The
 explicit-`--to` fallback reads only that newest archive back; it has no
 retained set. A symlink
 named like a stamped archive never counts as a backup. A schedule that
 runs less often than daily passes its own `--max-age-hours`. Between
 drills, run `recoverage verify /srv/backups/nightly.tar` to re-prove an
 archive older runs wrote or that was copied to another volume; it writes
-nothing and needs no `RECOVERAGE_SNAPSHOTS` selection. The weekly
+nothing, needs no `RECOVERAGE_SNAPSHOTS` selection, and names what the
+archive left out (`Left out` on stderr, `left_out` in `--json`), recomputed
+from the archived documents so a copied real export never re-proves as
+self-contained. The weekly
 `verify-backups` cron line above re-proves the whole retention set
 independently of the daily freshness monitor, which now reads the same
 set back: a corrupt archive fails a scheduled job with its own log line,

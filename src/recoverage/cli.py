@@ -4037,6 +4037,7 @@ def verify(
     the portable snapshot directory.
     """
     from recoverage.backup import BackupError, verify_backup
+    from recoverage.metrics import log_safe as _log_safe
 
     _use_utf8_stdout()
     _use_utf8_stderr()
@@ -4047,7 +4048,7 @@ def verify(
     except BackupError as exc:
         _fail(f"Error: {exc}", str(exc), 1, as_json)
     if as_json:
-        typer.echo(_archive_json(info))
+        typer.echo(_archive_json(info, left_out=True))
         return
     _secho(
         f"Verified backup: {info.path}, {_counted(len(info.members), 'document', 'documents')}, "
@@ -4055,6 +4056,10 @@ def verify(
         fg=typer.colors.GREEN,
         err=True,
     )
+    if info.left_out:
+        # Document-derived text: a path can carry a line break.
+        lines = [f"  {_log_safe(' '.join(row))}" for row in info.left_out]
+        typer.echo("\n".join(["Left out (back these up with the project):", *lines]), err=True)
 
 
 @app.command("verify-backups")

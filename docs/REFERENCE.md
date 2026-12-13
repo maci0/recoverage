@@ -342,6 +342,8 @@ Check every member of a backup archive against its manifest without restoring
 it: the standalone proof a scheduled job or a drill runs against an archive
 older runs wrote or that was copied elsewhere. Exits 1 naming the member whose
 size or digest disagrees; writes nothing and needs no `RECOVERAGE_SNAPSHOTS`.
+Text and `--json` both name the project paths the archive does not carry
+(`Left out` / `left_out`), recomputed from the archived documents.
 
 ```bash
 recoverage verify /srv/backups/nightly.tar
@@ -369,8 +371,10 @@ Refuse when a backup directory has no fresh backup. Exits 1 when
 the newest stamped archive is older than `--max-age-hours` (default 25),
 when the directory holds none, or when it does not exist, naming the
 directory and the age so a cron alert says where the backup was expected.
-It also verifies every stamped archive before reporting fresh. A directory
-whose schedule writes one explicit archive (`backup --to nightly.tar`)
+It also verifies every stamped archive before reporting fresh, and in a
+mixed directory every unstamped `*.tar` slot beside them (age still reads
+the stamped arm, so a fresh slot cannot mask an overdue stamped set). A
+directory whose schedule writes one explicit archive (`backup --to nightly.tar`)
 has no stamp to age, so the newest `*.tar` is aged by its manifest
 `created` and read back instead; it refuses a corrupt one by name. Writes
 nothing and needs no `RECOVERAGE_SNAPSHOTS`.
