@@ -389,6 +389,37 @@ def test_a_failed_cache_fsync_warns_once(
     )
 
 
+def test_cache_unlink_failure_escapes_a_hostile_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A cache path carrying a line break cannot forge a second log line.
+
+    The slot path is built from the coverage directory's name, and a
+    directory name is filesystem input: ``"bad\\nforged"`` is a legal name
+    an archive or a checkout can carry.  The unlink-failure debug line
+    renders the path as a ``%r`` argument, and ``repr`` of a str with a
+    real newline spells ``\\n`` — but the escape is the argument's own
+    doing only when applied to the raw value; sanitising first keeps the
+    one-line guarantee ``metrics.log_safe`` exists for, at every call
+    site that takes a path.
+    """
+    hostile = tmp_path / "bad\nforged-line"
+    hostile.mkdir()
+
+    def _boom(self: Path, *, missing_ok: bool = False) -> None:
+        raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr(Path, "unlink", _boom)
+    with caplog.at_level(logging.DEBUG, logger="recoverage"):
+        documents._unlink_quiet(hostile, "slot")
+    messages = [rec.getMessage() for rec in caplog.records if "cannot remove" in rec.getMessage()]
+    assert messages, caplog.text
+    assert all("\n" not in message for message in messages), messages
+    assert "forged-line" in messages[0]
+
+
 def test_a_relative_xdg_cache_home_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CACHE_HOME", "relative/cache")
     monkeypatch.delenv("LOCALAPPDATA", raising=False)

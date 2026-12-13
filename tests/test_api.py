@@ -597,6 +597,37 @@ class TestApiHealth:
         assert data["db"]["exists"] is False
         assert "mtime" not in data["db"]
 
+    def test_health_degraded_reason_names_only_the_basename(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A degraded health probe logs its reason; the reason must not carry
+        the absolute coverage path.
+
+        ``db.path`` on the wire is the basename only for exactly this reason
+        (a polled endpoint must not leak the operator's home-directory
+        layout), and the transition log line is the same surface through
+        another door: ``_log_health_status`` renders the reason both as
+        the message and as the structured ``reason`` field.
+        """
+        import recoverage.api as api
+        import recoverage.server as server_mod
+        from recoverage import metrics
+
+        missing = Path("/nonexistent/private/coverage-dir")
+        monkeypatch.setattr(api, "coverage_source", lambda: missing)
+        monkeypatch.setattr(server_mod, "coverage_source", lambda: missing)
+        monkeypatch.setattr(api, "_health_reported", None)
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            status, _headers, _body = wsgi_get("/api/health")
+        assert status.startswith("200")
+        logged = "\n".join(rec.getMessage() for rec in caplog.records)
+        assert "no coverage-*.toml document in coverage-dir" in logged
+        assert "/nonexistent/private" not in logged
+        reasons = [
+            getattr(rec, metrics.LOG_FIELDS_ATTR, {}).get("reason", "") for rec in caplog.records
+        ]
+        assert all("/nonexistent/private" not in str(reason) for reason in reasons)
+
     def test_health_degraded_when_shell_asset_missing(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:

@@ -1937,7 +1937,7 @@ def handle_api_health() -> bytes:
             # the reader skipped it (with a warning of its own) and there is
             # nothing to serve.  Reporting only the missing-directory case
             # would call that deployment healthy.
-            reasons.append(f"no readable coverage-*.toml in {db}")
+            reasons.append(f"no readable coverage-*.toml in {db.name}")
         elif broken:
             reasons.append(
                 f"{len(broken)} unreadable coverage "
@@ -1945,7 +1945,7 @@ def handle_api_health() -> bytes:
                 f"{_metrics.log_safe(', '.join(broken))}"
             )
     else:
-        reasons.append(f"no coverage-*.toml document in {db}")
+        reasons.append(f"no coverage-*.toml document in {db.name}")
     if (
         mtime_ns is not None
         and stamp is not None

@@ -588,7 +588,10 @@ def _unlink_quiet(path: Path, what: str) -> None:
         path.unlink(missing_ok=True)
     except OSError as exc:
         _log.debug(
-            "coverage cache: cannot remove %s %r: %r", what, str(path), str(exc.strerror or exc)
+            "coverage cache: cannot remove %s %r: %r",
+            what,
+            metrics.log_safe(str(path)),
+            metrics.log_safe(str(exc.strerror or exc)),
         )
 
 
@@ -683,7 +686,7 @@ def _warn_fsync_failed_once(path: Path, exc: OSError, *, opening: bool = False) 
         metrics.log_safe(str(path)),
         " to fsync" if opening else "",
         type(exc).__name__,
-        exc.strerror or exc,
+        metrics.log_safe(str(exc.strerror or exc)),
         extra=metrics.log_fields(
             event="document_cache_fsync_failed",
             path=str(path),
@@ -711,9 +714,9 @@ def _warn_utime_failed_once(slot: Path, exc: OSError) -> None:
     _log.warning(
         "coverage cache: cannot record the read of slot %s (%s: %s); a "
         "read-only cache root will age slots out and re-parse documents",
-        slot,
+        metrics.log_safe(str(slot)),
         type(exc).__name__,
-        exc.strerror or exc,
+        metrics.log_safe(str(exc.strerror or exc)),
         extra=metrics.log_fields(
             event="document_cache_utime_failed",
             path=str(slot),
@@ -758,7 +761,10 @@ def _prune(root: Path) -> None:
         # escape a maintenance sweep whose whole contract is best-effort
         # deletion: a frozen or bad wall clock must skip the prune, not
         # abort it (and the write that triggered it).
-        _log.debug("coverage cache: cannot prune %r from a non-finite wall clock", str(root))
+        _log.debug(
+            "coverage cache: cannot prune %r from a non-finite wall clock",
+            metrics.log_safe(str(root)),
+        )
         return
     try:
         seconds, remainder = divmod(now, 1.0)
@@ -767,7 +773,10 @@ def _prune(root: Path) -> None:
         # ``math.isfinite`` accepts a ``Decimal`` clock, but ``divmod``
         # against a float raises TypeError on one: the finite check above
         # is necessary, not sufficient, for the conversion below.
-        _log.debug("coverage cache: cannot prune %r from a wall clock it cannot convert", str(root))
+        _log.debug(
+            "coverage cache: cannot prune %r from a wall clock it cannot convert",
+            metrics.log_safe(str(root)),
+        )
         return
     # ``scandir`` rather than ``iterdir`` + ``Path.stat``: the latter builds
     # a ``Path`` and re-joins the name per entry, and this sweep runs on
@@ -794,8 +803,8 @@ def _prune(root: Path) -> None:
     except OSError as exc:
         _log.warning(
             "coverage cache: cannot list %r to prune it: %r",
-            str(root),
-            str(exc.strerror or exc),
+            metrics.log_safe(str(root)),
+            metrics.log_safe(str(exc.strerror or exc)),
             extra=metrics.log_fields(event="coverage_cache_prune_failed", error=type(exc).__name__),
         )
         return
@@ -818,8 +827,8 @@ def _prune(root: Path) -> None:
             except OSError as exc:
                 _log.warning(
                     "coverage cache: cannot stat %r while pruning: %r",
-                    entry.path,
-                    str(exc.strerror or exc),
+                    metrics.log_safe(entry.path),
+                    metrics.log_safe(str(exc.strerror or exc)),
                     extra=metrics.log_fields(
                         event="coverage_cache_prune_failed", error=type(exc).__name__
                     ),
@@ -1374,8 +1383,8 @@ def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
             # is parsed instead, and its own error, if any, is the one reported.
             _log.warning(
                 "coverage cache: discarding the cached parse of %r: %r",
-                str(path),
-                str(exc),
+                metrics.log_safe(str(path)),
+                metrics.log_safe(str(exc)),
                 extra=metrics.log_fields(
                     event="document_cache_discarded",
                     path=str(path),
