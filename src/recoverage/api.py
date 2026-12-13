@@ -411,7 +411,11 @@ def _regen_replay_response(key: str) -> bytes:
     taken, and a duplicate that reached the second read (below) must get the
     same body and the same log line as one that reached the first.
     """
-    _log.info("Regen %s already completed; answering the retry without re-running", key)
+    _log.info(
+        "Regen %s already completed; answering the retry without re-running",
+        key,
+        extra=_metrics.log_fields(event="regen_replayed", key=key),
+    )
     return _json_ok({"ok": True}, Idempotent_Replay="true")
 
 
@@ -424,7 +428,11 @@ def _regen_in_progress_response(key: str) -> HTTPResponse:
     for that key holds the lock, so the 202 cannot be a lie about work that is
     not under way.
     """
-    _log.info("Regen %s is still running; answering the retry as in progress", key)
+    _log.info(
+        "Regen %s is still running; answering the retry as in progress",
+        key,
+        extra=_metrics.log_fields(event="regen_in_progress", key=key),
+    )
     return _server._json_accepted(
         {"ok": True, "in_progress": True},
         Idempotent_Replay="in-progress",

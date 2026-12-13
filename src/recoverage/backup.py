@@ -1870,6 +1870,11 @@ def _newest_archive_age_hours_locked(directory: Path) -> float | None:
         "age decides nothing (system clock or archive name untrusted)",
         str(directory),
         -age,
+        extra=metrics.log_fields(
+            event="backup_future_stamp",
+            path=str(directory),
+            future_hours=-age,
+        ),
     )
     return None
 

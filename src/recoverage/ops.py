@@ -1429,6 +1429,12 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
         )
         return 500, error_body(ENGINE_ERROR, f"{name} produced a reply that is not JSON", 500)
     if len(reply) > MAX_REPLY_BYTES:
+        _log.error(
+            "%s produced a reply exceeding %d bytes",
+            name,
+            MAX_REPLY_BYTES,
+            extra=metrics.log_fields(event="ops_reply_too_large", op=name, reply_bytes=len(reply)),
+        )
         return 500, error_body(ENGINE_ERROR, f"reply exceeds {MAX_REPLY_BYTES} bytes", 500)
     return 200, reply
 
