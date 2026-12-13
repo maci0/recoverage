@@ -10510,3 +10510,210 @@ class TestRelativeTextRedaction:
             ),
             label="TestRelativeTextRedaction.test_no_absolute_root_survives_and_unaffected_text_is_unchanged",
         )
+
+
+# ── validate_bind: the structural floor under --bind / RECOVERAGE_BIND ──────
+#
+# TestConfigEnvParsers fuzzed config.bind() through latin-1 env bytes, which
+# never spells the Unicode hidden-whitespace set, the shell metacharacters
+# the Windows opener arm refuses, or a link-local zone.  validate_bind is
+# the last check before socket.bind()/cmd /c start, so a survivor must be
+# an answerable address: no whitespace/control/hidden char, no
+# _NOT_IN_AN_ADDRESS char, "%" only inside an IPv6 literal, ":" only as
+# IPv6 syntax (never host:port).  Pair oracle restates that floor
+# independently; any exception other than ConfigError is a crash.
+
+_BIND_SEEDS: tuple[bytes, ...] = (
+    b"127.0.0.1",
+    b"::1",
+    b"::",
+    b"fe80::1%1",
+    b"fe80::1%25eth0",
+    b"host.lan",
+    b"a-b_c",
+    b"0.0.0.0%eth0",
+    b"127.0.0.1:8001",
+    b"localhost/api",
+    b"ho@st",
+    b"ho#st",
+    b"a&b",
+    b'a"b',
+    b"\xef\xbb\xbf127.0.0.1",
+    "host\u200bname".encode(),
+    "lo\u200dcalhost".encode(),
+    b"127.0.0.1 ",
+    b" 127.0.0.1",
+    b"127.0.0.1\x00",
+    b"",
+    b" ",
+)
+_BIND_TOKENS: tuple[bytes, ...] = (
+    b"127.0.0.1",
+    b"::1",
+    b"fe80::1%eth0",
+    b"%",
+    b"%25",
+    b":",
+    b"::",
+    b"@",
+    b"/",
+    b"?",
+    b"#",
+    b'"',
+    b"&",
+    b"|",
+    b"<",
+    b">",
+    b"^",
+    b"`",
+    b"'",
+    b";",
+    b"(",
+    b")",
+    b"[",
+    b"]",
+    b"{",
+    b"}",
+    b"!",
+    b"$",
+    b"*",
+    b"~",
+    b"\\",
+    b" ",
+    b"\t",
+    b"\x00",
+    b"\x7f",
+    b"\xc2\x85",
+    b"\xef\xbb\xbf",
+    "\u200b".encode(),
+    "\u200d".encode(),
+    "\u2060".encode(),
+    "é".encode(),
+    b"host",
+    b".lan",
+    b"-",
+    b"_",
+)
+
+
+class TestValidateBind:
+    """``config.validate_bind`` never admits what no resolver/cmd can answer."""
+
+    def test_a_survivor_is_an_answerable_address_or_loud(self) -> None:
+        def check(data: bytes) -> None:
+            raw = data.decode("utf-8", "surrogateescape")
+            try:
+                value = config.validate_bind(raw, "--bind")
+            except config.ConfigError:
+                return
+            except BaseException as exc:
+                raise AssertionError(
+                    f"validate_bind raised {type(exc).__name__}: {exc} for {raw!r}"
+                ) from exc
+            assert value == raw, f"{raw!r}: returned {value!r}"
+            assert value, f"{raw!r}: empty bind admitted"
+            assert not any(ch.isspace() for ch in value), f"{raw!r}: whitespace survived"
+            assert not config._carries_whitespace_or_control(value), f"{raw!r}: control survived"
+            assert not config._carries_hidden_whitespace(value), f"{raw!r}: hidden char survived"
+            refused = set(value) & config._NOT_IN_AN_ADDRESS
+            assert not refused, f"{raw!r}: refused-set char survived: {sorted(refused)!r}"
+            if "%" in value:
+                ipaddress.IPv6Address(value)
+            if ":" in value:
+                ipaddress.IPv6Address(value)
+
+        _fuzz(
+            list(_BIND_SEEDS),
+            check,
+            iterations=400,
+            struct_tokens=_BIND_TOKENS,
+            num_tokens=_BIND_TOKENS,
+            label="TestValidateBind.test_a_survivor_is_an_answerable_address_or_loud",
+        )
+
+
+# ── _safe_etag: injectivity across the part/type boundary ─────────────────
+#
+# The validator guards every conditional GET. Two different part lists
+# sharing one tag means a client holding page A's body is answered 304 for
+# page B. Unit tests pin a few hand-picked collisions; no campaign drove
+# mutated part boundaries. Oracle: re-derive the tag from the documented
+# length-prefixed, type-tagged framing and compare exactly, plus the pair
+# property that splitting a part at its separator (or shifting a boundary
+# between adjacent parts) changes the tag. The framing digest is
+# re-stated here, not imported, so a framing regression cannot agree
+# with itself.
+
+_ETAG_SEEDS: tuple[bytes, ...] = (
+    b"1|T|functions|exact|a|va:asc|5|3",
+    b"a|b|c",
+    b"None",
+    b"True|1",
+    b"a\x00b",
+    b"",
+    b"va:asc",
+    b"0x10001000",
+)
+_ETAG_TOKENS: tuple[bytes, ...] = (
+    b"|",
+    b"\x00",
+    b"None",
+    b"True",
+    b"1",
+    b"0",
+    b"a",
+    b"va:asc",
+    b"5",
+    b":",
+    "é".encode(),
+    b"\xff",
+    b"",
+)
+
+
+class TestSafeEtagFraming:
+    """``server._safe_etag`` is injective over (types, parts) and never raises."""
+
+    def test_the_tag_names_exactly_one_part_list(self) -> None:
+        def oracle(parts: tuple[Any, ...]) -> str:
+            def tag(part: Any) -> str:
+                if part is None:
+                    return "n"
+                if isinstance(part, bool):
+                    return "b"
+                if isinstance(part, int):
+                    return "t"
+                return "s"
+
+            payload = "\0".join(f"{tag(p)}{len(str(p))}:{p}" for p in parts)
+            return '"' + hashlib.sha256(srv.fs_text_bytes(payload)).hexdigest()[:32] + '"'
+
+        def check(data: bytes) -> None:
+            text = data.decode("utf-8", "surrogateescape")
+            try:
+                got = srv._safe_etag(1, "T", text, 5, 3)
+            except BaseException as exc:
+                raise AssertionError(
+                    f"_safe_etag raised {type(exc).__name__}: {exc} for {text!r}"
+                ) from exc
+            assert got == oracle((1, "T", text, 5, 3)), f"{text!r}: tag {got!r} != oracle"
+            assert re.fullmatch(r'"[0-9a-f]{32}"', got), f"{text!r}: malformed tag {got!r}"
+            if text:
+                assert got != srv._safe_etag(1, "T" + text, "", 5, 3), (
+                    f"{text!r}: boundary shift kept tag"
+                )
+            assert got != srv._safe_etag(1, "T", text + "a", 5, 3), f"{text!r}: suffix kept tag"
+            if text:
+                left, right = text[: len(text) // 2], text[len(text) // 2 :]
+                assert srv._safe_etag(1, "T", left, right, 3) != srv._safe_etag(1, "T", text, 3), (
+                    f"{text!r}: split parts collide with joined part"
+                )
+
+        _fuzz(
+            list(_ETAG_SEEDS),
+            check,
+            iterations=300,
+            struct_tokens=_ETAG_TOKENS,
+            num_tokens=_ETAG_TOKENS,
+            label="TestSafeEtagFraming.test_the_tag_names_exactly_one_part_list",
+        )
