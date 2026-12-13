@@ -1138,6 +1138,9 @@ class TestProcessGrowthIsBounded:
         "recoverage.api._REGEN_ACTIVE_KEYS": ("_REGEN_LEDGER_MAX_ENTRIES", "count"),
         # URLs whose browser launch is claimed, keyed by URL; expiry on the
         # TTL and oldest-first eviction at the count cap bound the claim.
+        # The browser-opener dedup ledger, keyed on the opened URL: expired
+        # claims are pruned on the next claim and the oldest claim is evicted
+        # past the count cap, the regen ledger's own two bounds.
         "recoverage.cli._OPENED_URLS": ("_OPENED_URL_MAX_ENTRIES", "count"),
         # The /data single-flight claim. A live leader's claim is never
         # dropped on size — that would run a second build beside it — so the
@@ -1147,9 +1150,6 @@ class TestProcessGrowthIsBounded:
         # deadline.  The cap bounds a burst of DISTINCT keys after a rebuild
         # between registration and the deadline.
         "recoverage.api._DATA_CACHE_BUILDING": ("_DATA_CACHE_BUILDING_MAX", "count"),
-        # The deferred browser opener's per-URL latch: pruned past its TTL
-        # and evicted oldest past its count cap on every claim.
-        "recoverage.cli._OPENED_URLS": ("_OPENED_URL_MAX_ENTRIES", "count"),
         # One row per CONNECTED client, capped by the refusal at the transport
         # rather than by an eviction.
         "recoverage.api._SSE_CLIENTS": ("_SSE_MAX_CLIENTS", "peers"),
