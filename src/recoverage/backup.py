@@ -238,7 +238,7 @@ _FILE_LOCK_TLS = threading.local()
 
 
 @contextlib.contextmanager
-def _backup_file_lock(db_dir: Path) -> Generator[None]:
+def _backup_file_lock(db_dir: Path, *, read_only_ok: bool = False) -> Generator[None]:
     """Hold the cross-process advisory lock for *db_dir* (blocking).
 
     Blocking (unlike the regen lock, which refuses): a backup/restore retry
@@ -263,6 +263,22 @@ def _backup_file_lock(db_dir: Path) -> Generator[None]:
     hold on the same directory yields without a second descriptor, so the
     coverage lock and an archive lock on that same directory compose instead
     of self-deadlocking.
+
+    ``read_only_ok`` is the arm for a directory the operation only reads
+    (the backup's coverage directory): a read-only snapshot export --
+    removable media mounted read-only, a copied-out tree staged beside
+    its backups -- cannot hold a lock file, yet backing it up is exactly
+    the operation that must not refuse.  The writer this lock serializes
+    the read against (a restore into that directory) needs a writable
+    directory to publish into at all, so on a directory no process can
+    write there is no writer to exclude and the hold degrades to a
+    no-op -- the same degradation :func:`_archive_dir_lock` already
+    applies to a read-only archive directory.  A directory that is
+    writable but cannot take the lock file (a transient error) still
+    refuses: only the no-write-access case falls back, judged by
+    :func:`os.access` exactly as the archive-directory arm judges it.
+    Callers that publish into the directory never pass it: their refusal
+    names the remedy instead (make the directory writable).
     """
     file_key = str(db_dir.resolve())
     file_depths: dict[str, int] = getattr(_FILE_LOCK_TLS, "depths", None) or {}
@@ -278,14 +294,28 @@ def _backup_file_lock(db_dir: Path) -> Generator[None]:
         return
     file_depths[file_key] = 1
     try:
-        with _backup_file_lock_locked(db_dir):
+        try:
+            with _backup_file_lock_locked(db_dir):
+                yield
+        except BackupError:
+            # The read-only arm (see the docstring): a directory no
+            # process can write holds no lock file and can host no
+            # writer to exclude, so the read proceeds under the
+            # in-process locks alone.  Judged by `os.access`, never by
+            # the error alone: a writable directory whose lock file
+            # failed for a transient reason still refuses rather than
+            # silently losing coordination.
+            if not read_only_ok or os.access(db_dir, os.W_OK):
+                raise
             yield
     finally:
         file_depths.pop(file_key, None)
 
 
 @contextlib.contextmanager
-def _backup_file_locks(*dirs: Path) -> Generator[None]:
+def _backup_file_locks(
+    *dirs: Path, read_only_dirs: frozenset[Path] = frozenset()
+) -> Generator[None]:
     """Hold every directory's file lock, acquired in resolved-path order.
 
     Two-directory operations (backup: coverage dir + archive dir; restore:
@@ -309,7 +339,13 @@ def _backup_file_locks(*dirs: Path) -> Generator[None]:
     ordered = [d for _spelling, d in sorted({str(d.resolve()): d for d in dirs}.items())]
     with contextlib.ExitStack() as stack:
         for directory in ordered:
-            stack.enter_context(_backup_file_lock(directory))
+            # A caller-held read-only directory (the backup's coverage
+            # dir: see `_backup_file_lock`'s `read_only_ok` arm) degrades
+            # to a no-op hold when no process can write it; every other
+            # directory keeps the refusing hard lock.
+            stack.enter_context(
+                _backup_file_lock(directory, read_only_ok=directory in read_only_dirs)
+            )
         yield
 
 
@@ -577,7 +613,7 @@ def _cannot_list_backups(directory: Path, exc: OSError) -> BackupError:
 
 
 def _cannot_use_backup_dir(db_dir: Path, exc: OSError) -> BackupError:
-    return BackupError(f"cannot use {db_dir} as a backup directory: {exc}")
+    return BackupError(f"cannot use {db_dir} as a backup directory: {exc}; make it writable")
 
 
 class _BoundedTarInfo(tarfile.TarInfo):
@@ -1779,7 +1815,12 @@ def write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
         archive_dir = destination
     else:
         archive_dir = destination.parent
-    with _BACKUP_LOCK, _backup_file_locks(db_dir, archive_dir):
+    # The coverage directory is only read here, so it may be read-only
+    # (snapshot media mounted read-only beside its backups): its hold
+    # degrades to a no-op where no process can write it, and the archive
+    # directory -- the one this operation publishes into -- keeps the
+    # refusing hard lock.
+    with _BACKUP_LOCK, _backup_file_locks(db_dir, archive_dir, read_only_dirs=frozenset((db_dir,))):
         return _write_backup(db_dir, destination)
 
 

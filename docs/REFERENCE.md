@@ -283,9 +283,10 @@ and recomputes them before reporting success, so a green exit means a restore
 could read it rather than that a write returned. The archive itself is written
 through a temp file, fsynced, and only then published by an atomic rename, so
 a crash mid-run leaves the previous backup rather than a truncated one.
-On POSIX, publication also attempts to sync the directory entry; a failure
-is logged as a warning. Windows does not attempt directory sync. Without a
-successful directory sync, a power loss can still lose the published name.
+On POSIX, publication also syncs the directory entry, and a failure there
+refuses the run: a backup that reports success over a name a crash could
+lose is a hypothesis, not a recovery point. Windows does not attempt
+directory sync.
 
 Reading an archive refuses any member larger than 1 GiB, including `manifest.json`,
 and bounds PAX and GNU extension headers to the same limit before reading their
@@ -296,7 +297,11 @@ the manifest is excluded from that aggregate payload budget.
 that exists, or any path ending in `/`, which is created. The
 default directory is `$RECOVERAGE_BACKUP_DIR`, else a `backups/` beside the
 portable snapshot directory, never inside it, because the next run would copy the
-previous archive as if it were a document. Exits 1 when there is nothing to
+previous archive as if it were a document. The snapshot directory itself may be
+read-only (removable media staged beside its backups): backup only reads it, so
+the cross-process lock there degrades to a no-op where no process can write it;
+the archive directory -- the one backup publishes into -- must be writable, and
+a refusal on either names that remedy. Exits 1 when there is nothing to
 back up: an empty archive verifies, and restoring one empties the dashboard,
 so a failed build must read as an alert rather than as a green run.
 

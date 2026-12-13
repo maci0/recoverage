@@ -3385,3 +3385,94 @@ def test_replace_with_retry_retries_only_the_windows_refusal(
     backup._replace_with_retry(src, dst)
     assert dst.read_text(encoding="utf-8") == "payload"
     assert len(calls) == 3  # 1 posix refusal + 1 nt refusal + 1 nt success
+
+
+class TestReadOnlySnapshotBackup:
+    """Backup of a read-only snapshot directory, and the remedy refusals.
+
+    `recoverage backup` only reads the coverage directory, but taking the
+    cross-process lock there created its lock file inside it, so a
+    read-only snapshot export (media mounted read-only, staged beside its
+    backups) refused the backup with a permission error -- the one copy
+    of that tree could not be archived at all.  The source hold now
+    degrades to a no-op exactly where no process can write the directory
+    (the degradation `_archive_dir_lock` already applies to a read-only
+    archive directory); destinations the operation publishes into keep
+    the hard refusal, which names the remedy.
+    """
+
+    def _read_only(self, directory: Path) -> None:
+        for entry in directory.iterdir():
+            if entry.is_file():
+                entry.chmod(0o444)
+        directory.chmod(0o555)
+
+    def _restore_writable(self, directory: Path) -> None:
+        directory.chmod(0o755)
+        for entry in directory.iterdir():
+            if entry.is_file():
+                entry.chmod(0o644)
+
+    def test_a_read_only_snapshot_directory_can_be_backed_up(
+        self, db: Path, tmp_path: Path
+    ) -> None:
+        """The read-only arm: backup reads the tree, so it must not need
+        to create its lock file inside it.  Mirrors the archive-directory
+        degradation (`_archive_dir_lock`): a directory no process can
+        write cannot be mid-restore either."""
+        if os.name != "posix":
+            pytest.skip("read-only directory bits are POSIX-only in this test")
+        archive_dir = tmp_path / "backups"
+        archive_dir.mkdir()
+        self._read_only(db)
+        try:
+            info = write_backup(db, archive_dir)
+        finally:
+            self._restore_writable(db)
+        assert info.path.is_file()
+        assert [m[0] for m in info.members] == [d.name for d in sorted(db.glob("coverage-*.toml"))]
+        # The read issued no lock file into the read-only tree.
+        assert not (db / ".recoverage-backup.lock").exists()
+
+    def test_a_writable_snapshot_directory_still_takes_the_lock(
+        self, db: Path, tmp_path: Path
+    ) -> None:
+        """The writable arm is unchanged: the lock file is created for
+        the hold and removed on clean exit (the suite's pre-existing
+        invariant), never left as a member-shaped stray."""
+        info = write_backup(db, tmp_path / "backups")
+        assert info.path.is_file()
+        assert not (db / ".recoverage-backup.lock").exists()
+
+    def test_a_read_only_restore_destination_refuses_naming_the_remedy(
+        self, archive: Path, tmp_path: Path
+    ) -> None:
+        """Restore publishes into its destination, so the refusal stands --
+        but it names the remedy instead of only the permission error."""
+        if os.name != "posix":
+            pytest.skip("read-only directory bits are POSIX-only in this test")
+        destination = tmp_path / "restore-target"
+        destination.mkdir()
+        destination.chmod(0o555)
+        try:
+            with pytest.raises(BackupError, match=r"make it writable"):
+                restore_backup(archive, destination)
+        finally:
+            destination.chmod(0o755)
+
+    def test_a_read_only_drill_directory_refuses_naming_the_remedy(
+        self, archive: Path, tmp_path: Path
+    ) -> None:
+        """The drill publishes into its directory like a restore does."""
+        if os.name != "posix":
+            pytest.skip("read-only directory bits are POSIX-only in this test")
+        from recoverage.backup import drill_restore
+
+        drill = tmp_path / "drill"
+        drill.mkdir()
+        drill.chmod(0o555)
+        try:
+            with pytest.raises(BackupError, match=r"make it writable"):
+                drill_restore(archive, drill)
+        finally:
+            drill.chmod(0o755)

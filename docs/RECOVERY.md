@@ -122,6 +122,14 @@ offsite copy in any disaster that matters (malicious deletion, fat-finger
 `rm`, a bad deploy of the backup job itself). The operator states which
 one they run; if neither, the accepted risk is instance loss only.
 
+The snapshot directory may be read-only — removable media mounted
+read-only, or a copied-out export staged beside the backups it feeds.
+Backup only reads it, so its cross-process lock degrades to a no-op
+there: a directory no process can write cannot be mid-restore either.
+The archive directory still must be writable (that is where the archive
+lands), and the same holds for a restore or drill destination. A refusal
+on either names the directory and the remedy: make it writable.
+
 ```cron
 CRON_TZ=UTC
 17 3 * * * RECOVERAGE_SNAPSHOTS=/srv/snapshots RECOVERAGE_BACKUP_DIR=/srv/backups recoverage backup --json >> /var/log/recoverage-backup.log 2>&1
