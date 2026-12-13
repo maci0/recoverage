@@ -547,7 +547,11 @@ def spdx_document(rows: list[tuple[Shipped, str, str]]) -> dict[str, Any]:
                 "SPDXID": f"SPDXRef-Package-{_spdx_id(entry.package)}",
                 "name": entry.package,
                 "versionInfo": spec.rsplit("@", 1)[1],
-                "downloadLocation": "NOASSERTION",
+                # The recorded upstream, not NOASSERTION: a scanner resolving
+                # the package by its download location fetches exactly the
+                # tarball bun.lock verified, and a NOASSERTION entry forces
+                # it to guess the origin from the name alone.
+                "downloadLocation": entry.homepage,
                 "filesAnalyzed": False,
                 "primaryPackagePurpose": "LIBRARY",
                 "supplier": "NOASSERTION",
@@ -556,6 +560,13 @@ def spdx_document(rows: list[tuple[Shipped, str, str]]) -> dict[str, Any]:
                 "copyrightText": "NOASSERTION",
                 "homepage": entry.homepage,
                 "checksums": [_checksum(digest)],
+                "externalRefs": [
+                    {
+                        "referenceCategory": "PACKAGE-MANAGER",
+                        "referenceType": "purl",
+                        "referenceLocator": (f"pkg:npm/{entry.package}@{spec.rsplit('@', 1)[1]}"),
+                    }
+                ],
                 "comment": (f"bun.lock integrity {digest}; compiled into {_destinations(entry)}"),
             }
             for entry, spec, digest in rows

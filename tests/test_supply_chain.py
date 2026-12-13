@@ -4093,6 +4093,40 @@ class TestBrowserSpdxExport:
             "a shipped package has no DESCRIBES relationship, so a reader never reaches it"
         )
 
+    def test_every_package_names_where_it_was_downloaded_from(self) -> None:
+        """`downloadLocation` is the recorded upstream, and a purl names the resolved build.
+
+        A scanner that resolves a package by its download location fetches the
+        bytes bun.lock verified; `NOASSERTION` left it to guess the origin
+        from the name alone, so two packages spelled alike resolved to
+        whichever the registry served first. The purl carries the exact
+        version bun.lock pinned for the same reason `versionInfo` does: a
+        range is not an inventory entry.
+        """
+        module = _js_inventory_module()
+        assert module.SHIPPED, "the shipped inventory is empty, so the origin gate checks nothing"
+        document = module.spdx_document(module.resolve())
+        for entry in module.SHIPPED:
+            package = next(pkg for pkg in document["packages"] if pkg["name"] == entry.package)
+            assert package["downloadLocation"] == entry.homepage, (
+                f"the SPDX entry for {entry.package} does not name where it was downloaded from"
+            )
+            assert package["downloadLocation"] != "NOASSERTION", (
+                f"the SPDX entry for {entry.package} leaves its origin to a scanner's guess"
+            )
+            refs = [
+                ref
+                for ref in package.get("externalRefs", [])
+                if ref.get("referenceCategory") == "PACKAGE-MANAGER"
+                and ref.get("referenceType") == "purl"
+            ]
+            assert len(refs) == 1, (
+                f"the SPDX entry for {entry.package} carries no purl a scanner can resolve"
+            )
+            assert refs[0]["referenceLocator"] == (
+                f"pkg:npm/{entry.package}@{_locked_version(entry.package)}"
+            ), f"the purl for {entry.package} does not name the version bun.lock pinned"
+
     def test_every_package_carries_the_digest_bun_lock_pinned(self) -> None:
         """The tarball digest, in the hex spelling a checksum field takes."""
         module = _js_inventory_module()
