@@ -68,7 +68,11 @@ def publish_lock(target: pathlib.Path) -> Generator[None]:
         import fcntl
 
         while True:
-            handle = lock_path.open("a+")
+            # Binary, like the Windows arm below and the regen/backup
+            # locks: a text open takes the locale encoding, which is not
+            # UTF-8 on every host this runs on, and the lock file's bytes
+            # are never text anyway.
+            handle = lock_path.open("a+b")
             try:
                 fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
                 held = os.fstat(handle.fileno())
