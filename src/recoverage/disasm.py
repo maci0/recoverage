@@ -185,7 +185,12 @@ def binary_width_bits(data: bytes) -> int:
     if len(data) >= 4 and data[:4] == b"\x7fELF":
         if len(data) < 0x14:
             return _width_fallback(data, "truncated ELF header")
-        machine = int.from_bytes(data[0x12:0x14], "little")
+        # EI_DATA (offset 5) is the encoding the header itself declares:
+        # 1 = little-endian, 2 = big-endian.  Reading ``e_machine`` always
+        # little-endian misread every big-endian ELF (62 read as 0x3e00),
+        # reporting a declared 64-bit image as undecidable.
+        byteorder = "big" if data[5] == 2 else "little"
+        machine = int.from_bytes(data[0x12:0x14], byteorder)
         if machine == _ELF_MACHINE_X86_64:
             return 64
         return _width_fallback(data, "ELF machine outside the x86 family")

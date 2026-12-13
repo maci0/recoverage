@@ -7207,9 +7207,11 @@ class TestImageWidthIsReadFromTheContainerHeader:
     _pe = staticmethod(pe_image)
 
     @staticmethod
-    def _elf(machine: int) -> bytes:
+    def _elf(machine: int, byteorder: str = "little") -> bytes:
         head = bytearray(b"\x7fELF\x02\x01\x01" + bytes(14))
-        head[0x12:0x14] = machine.to_bytes(2, "little")
+        if byteorder == "big":
+            head[5] = 2  # EI_DATA: the header declares its own encoding
+        head[0x12:0x14] = machine.to_bytes(2, byteorder)
         return bytes(head).ljust(64, b"\x00")
 
     @pytest.mark.parametrize(
@@ -7306,6 +7308,14 @@ class TestImageWidthIsReadFromTheContainerHeader:
         # than guessing a width for an architecture it cannot decode.
         assert disasm.binary_width_bits(self._pe(0xAA64)) == disasm._DEFAULT_WIDTH_BITS
         assert disasm.binary_width_bits(self._elf(183)) == disasm._DEFAULT_WIDTH_BITS
+
+    def test_a_big_endian_elf_machine_field_is_read_big_endian(self) -> None:
+        """EI_DATA=2 declares big-endian; reading ``e_machine`` little-endian
+        turned 62 into 0x3e00 and reported a declared x86-64 image undecidable."""
+        import recoverage.disasm as disasm
+
+        assert disasm.binary_width_bits(self._elf(62, "big")) == 64
+        assert disasm.binary_width_bits(self._elf(3, "big")) == disasm._DEFAULT_WIDTH_BITS
 
 
 class TestCapstoneCapabilityProbe:

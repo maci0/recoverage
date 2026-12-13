@@ -90,6 +90,35 @@ def _name_key(name: str) -> str:
     return unicodedata.normalize("NFC", name).casefold()
 
 
+#: Windows device stems: a member named for one (with any extension, any case)
+#: opens the device instead of a file on a Windows restore target.
+_WINDOWS_DEVICE_STEMS: Final = frozenset(
+    {"con", "prn", "aux", "nul", "clock$"}
+    | {f"com{i}" for i in range(1, 10)}
+    | {f"lpt{i}" for i in range(1, 10)}
+)
+
+
+def _is_windows_safe_member_name(name: str) -> bool:
+    """Whether *name* names an ordinary file on Windows as well as POSIX.
+
+    ``PureWindowsPath(name).name`` only splits on separators: it passes
+    ``CON``, ``con.txt`` (any extension names the device), and a name ending
+    in a dot or space, which Win32 strips -- so ``coverage-x.toml.`` and
+    ``coverage-x.toml`` are one file there, and a restore joining either
+    would silently write the other.  A ``:`` would name an alternate data
+    stream rather than the file.  Refusing here keeps a backup written on
+    POSIX restorable on Windows (a claimed platform), instead of failing
+    the restore with an opaque device/permission error.
+    """
+    if name != name.rstrip(" ."):
+        return False
+    if ":" in name or "\x00" in name:
+        return False
+    stem = name.split(".", 1)[0].casefold()
+    return stem not in _WINDOWS_DEVICE_STEMS
+
+
 #: The manifest's own name inside the archive.  Every other member is named by
 #: :data:`COVERAGE_GLOB`, so a member that is neither is this one.
 MANIFEST_NAME: Final = "manifest.json"
@@ -1512,6 +1541,7 @@ def _read_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
             if (
                 Path(name).name != name
                 or PureWindowsPath(name).name != name
+                or not _is_windows_safe_member_name(name)
                 or name == MANIFEST_NAME
             ):
                 raise BackupError(f"{path}: member name {name!r} is not a safe flat member name")

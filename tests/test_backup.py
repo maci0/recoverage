@@ -1340,6 +1340,21 @@ class TestRestoreBackup:
             restore_backup(evil, db)
         assert not (db.parent / "escaped.toml").exists()
 
+    @pytest.mark.parametrize(
+        "name", ["CON", "con.txt", "COM1.toml", "aux", "coverage-game.toml.", "coverage-game.toml "]
+    )
+    def test_a_windows_device_or_trailing_name_cannot_be_restored(self, name: str) -> None:
+        """Win32 opens a device name (any extension) and strips trailing dots/spaces.
+
+        ``PureWindowsPath(name).name`` splits only on separators, so both
+        spellings passed the flat-name check; a POSIX-written backup naming
+        one then failed -- or silently folded onto another member -- on the
+        Windows restore target CI claims to support.
+        """
+        assert not backup._is_windows_safe_member_name(name)
+        assert backup._is_windows_safe_member_name("coverage-game.toml")
+        assert backup._is_windows_safe_member_name("coverage-CON.toml")
+
     def test_a_manifest_member_absent_from_the_archive_is_refused(
         self, db: Path, archive: Path, tmp_path: Path
     ) -> None:

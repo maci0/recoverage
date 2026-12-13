@@ -5520,7 +5520,8 @@ def _declared_width(data: bytes) -> int | None:
     reads, and the documented floor is then the contract.
     """
     if data[:4] == b"\x7fELF" and len(data) >= 0x14:
-        return 64 if int.from_bytes(data[0x12:0x14], "little") == ELF_X86_64 else None
+        order = "big" if data[5] == 2 else "little"  # EI_DATA
+        return 64 if int.from_bytes(data[0x12:0x14], order) == ELF_X86_64 else None
     if len(data) >= 0x40 and data[:2] == b"MZ":
         offset = int.from_bytes(data[0x3C:0x40], "little", signed=True)
         if offset < 0 or offset + 6 > len(data) or data[offset : offset + 4] != b"PE\x00\x00":
