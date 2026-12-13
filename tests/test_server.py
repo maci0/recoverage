@@ -3414,7 +3414,7 @@ class TestSecurityHeaders:
         script_src = csp.split("script-src ", 1)[1].split(";", 1)[0]
         assert "'unsafe-inline'" not in script_src
 
-    def test_csp_hashes_the_served_inline_scripts(self) -> None:
+    def test_csp_hashes_the_served_inline_scripts(self, monkeypatch: Any) -> None:
         """``script-src`` names the shell's inline scripts by their hashes.
 
         ``'unsafe-inline'`` would run ANY injected inline script with the
@@ -3424,12 +3424,25 @@ class TestSecurityHeaders:
         inlined bundle -- must hash to a source in the policy that same
         response carries, and no ``'unsafe-inline'`` may appear in
         ``script-src`` (``style-src`` keeps its own, for the inlined sheet).
+
+        The shell memo is cleared first so this test publishes the real
+        shipped shell itself: an earlier test may have published a
+        tmp-asset shell (and restored the payload memo without restoring
+        the CSP hashes that publication registered), and the invariant
+        under test is served-body <-> same-response policy, not whatever
+        stale global an earlier test left behind.
         """
         import base64
         import hashlib
         import re
 
         from conftest import wsgi_get
+
+        import recoverage.ui as ui
+
+        monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
+        monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
+        monkeypatch.setattr(ui, "_INDEX_GENERATION", None)
 
         _, headers, body = wsgi_get("/")
         csp = headers.get("Content-Security-Policy", "")
@@ -3441,6 +3454,55 @@ class TestSecurityHeaders:
         for script in scripts:
             digest = base64.b64encode(hashlib.sha256(script).digest()).decode("ascii")
             assert f"'sha256-{digest}'" in script_src, script[:80]
+
+    def test_a_discarded_shell_build_cannot_replace_the_csp_hashes(
+        self, monkeypatch: Any, tmp_path: Path
+    ) -> None:
+        """Building a shell does not trust it; publishing it does.
+
+        A build over a patched asset directory (or a cold-miss build that
+        loses a generation race) produces a payload nobody serves.
+        Registering its scripts at build time replaced the served shell's
+        hashes with the discarded one's -- the dashboard then ran under a
+        policy naming scripts it never served and blocking the ones it
+        did.  Registration happens only at the publish sites, from the
+        published payload's own bytes.
+        """
+        import base64
+        import hashlib
+
+        import recoverage.server as srv
+        import recoverage.ui as ui
+
+        def digest_of(script: bytes) -> str:
+            return "'sha256-" + base64.b64encode(hashlib.sha256(script).digest()).decode() + "'"
+
+        # A real shell is published first (the served generation).
+        monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
+        monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
+        monkeypatch.setattr(ui, "_INDEX_GENERATION", None)
+        ui.warm_index_cache()
+        served_csp = srv.dashboard_csp()
+        assert "sha256-" in served_csp
+
+        # A discarded build over foreign assets changes nothing.
+        (tmp_path / "index.html").write_text(
+            "<html><script>var discarded = 1;</script><!-- INJECT_CSS --><!-- INJECT_JS --></html>",
+            encoding="utf-8",
+        )
+        (tmp_path / "app.js").write_text("console.log('discarded');", encoding="utf-8")
+        (tmp_path / "style.css").write_text("body{}", encoding="utf-8")
+        monkeypatch.setattr(ui, "assets_dir", lambda: tmp_path)
+        discarded = ui._build_index_payload()
+        assert b"discarded" in discarded
+        assert srv.dashboard_csp() == served_csp
+        assert digest_of(b"var discarded = 1;") not in served_csp
+
+        # Publishing that payload (the memo files it as served) does
+        # register its scripts -- the hash follows the publication, not
+        # the build.
+        ui._register_published_shell_scripts(discarded)
+        assert digest_of(b"var discarded = 1;") in srv.dashboard_csp()
 
     @pytest.mark.parametrize(
         "path",

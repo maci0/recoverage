@@ -348,13 +348,14 @@ def _read_index_payload() -> bytes:
     safe_js = re.sub(r"</script", r"<\\/script", js.strip(), flags=re.IGNORECASE)
     html = html.replace("<!-- INJECT_CSS -->", f"<style>{safe_css}</style>")
     html = html.replace("<!-- INJECT_JS -->", f"<script>{safe_js}</script>")
-    # The CSP hashes name the bytes actually spliced (post-escape), so the
-    # policy and the shell cannot drift: see server.register_script_hash.
-    # Every inline ``<script>`` in the finished shell is hashed -- the
-    # template's own boot/theme/watchdog blocks as well as the bundle --
-    # because a hash that named only the bundle would block the template
-    # scripts the shell cannot boot without.
-    register_script_hash(re.findall(r"<script>(.*?)</script>", html, flags=re.DOTALL))
+    # CSP registration is deliberately NOT here: building a payload does
+    # not publish it (a cold-miss caller can lose a generation race, a
+    # test can build over a patched asset directory and discard the
+    # result), and a build-time replace would leave the policy naming the
+    # discarded shell's scripts while the published shell runs under a
+    # hash it never registered -- scriptless, or trusting scripts nobody
+    # serves.  The publish sites below register the hashes of the exact
+    # payload they file as the served shell.
     encoded = html.encode("utf-8")
     # A template revised to drop a placeholder inlines nothing for that
     # bundle (no sibling read failed, so the arms above said nothing) and
@@ -393,6 +394,27 @@ def _build_index_payload_with_bodies(
 
 
 _real_build_index_payload = _build_index_payload
+
+
+def _register_published_shell_scripts(payload: bytes) -> None:
+    """Name the CSP hashes of the shell *payload* being published as served.
+
+    Called only at the sites that file ``payload`` as
+    ``CACHED_INDEX_PAYLOAD`` under ``INDEX_LOCK``, and only for the real
+    builder's payloads: a patched builder (the tests' counting stub) is
+    not a function of the asset files, generation ``None`` keys on no
+    asset stat, and its payloads carry no inline scripts to hash -- so
+    registering them would replace the real shell's hashes with an empty
+    set (or a stub script's).  The texts are the payload's own
+    ``<script>`` bodies as served bytes, which is what the browser hashes;
+    the breakout escape ``_read_index_payload`` splices already ran, so
+    no body holds a literal ``</script>`` terminator to end a match
+    early.  Every inline script is hashed -- the template's boot/theme/
+    watchdog blocks as well as the inlined bundle -- because a hash that
+    named only the bundle would block the template scripts the shell
+    cannot boot without.
+    """
+    register_script_hash(re.findall(rb"<script>(.*?)</script>", payload, flags=re.DOTALL))
 
 
 def _index_generation() -> tuple[str, tuple[tuple[int, int] | None, ...]] | None:
@@ -614,6 +636,13 @@ def warm_index_cache() -> None:
             _INDEX_GENERATION = generation
             CACHED_INDEX_COMPRESSED.clear()
             CACHED_INDEX_COMPRESSED.update(variants)
+            if _build_index_payload is _real_build_index_payload:
+                # Published above: name this payload's scripts under the
+                # policy, from the payload itself (see
+                # _register_published_shell_scripts) -- not at build time,
+                # where a discarded build could replace the hashes of the
+                # shell actually being served.
+                _register_published_shell_scripts(payload)
     except Exception:
         _log.warning(
             "SPA shell cache warm-up failed; the first index request builds it instead",
@@ -682,6 +711,13 @@ def handle_index() -> bytes:
             # Both publish sites hold INDEX_LOCK across the pair, so the
             # swap is atomic to readers.
             CACHED_INDEX_COMPRESSED.clear()
+            if _build_index_payload is _real_build_index_payload:
+                # Published above: name this payload's scripts under the
+                # policy, from the payload itself (see
+                # _register_published_shell_scripts) -- not at build time,
+                # where a discarded build could replace the hashes of the
+                # shell actually being served.
+                _register_published_shell_scripts(payload_local)
         if bodies_local is not None:
             body, encoding = select_static_variant(bodies_local, accept_encoding, payload_local)
         else:

@@ -6388,24 +6388,34 @@ _INERT_CSP = "default-src 'none'; sandbox; base-uri 'none'; form-action 'none'"
 _SCRIPT_HASH = ""
 
 
-def register_script_hash(scripts: str | Collection[str]) -> None:
+def register_script_hash(scripts: str | Collection[bytes | str]) -> None:
     """Register the CSP hashes of the exact inline-script texts in the shell.
 
     Each *scripts* entry is one ``<script>`` element's text content -- the
     hand-written boot/theme shells in the template and the inlined bundle,
     each after ``ui``'s breakout escape -- because the hash must name the
-    bytes the browser hashes, not the asset files'.  A re-register of the
-    same texts is a no-op in effect (the digests are a function of them),
-    so concurrent shell builds cannot leave the policy naming a script
-    that is not the one being served.  Registration REPLACES the set: a
-    rebuild that dropped a shell script must drop its hash with it, or the
-    policy would keep trusting a script the shell no longer holds.
+    bytes the browser hashes, not the asset files'.  Bytes entries are
+    hashed as served (the shell's own bytes); string entries encode as
+    UTF-8, which is what an already-UTF-8 shell's scripts hash to either
+    way.  A re-register of the same texts is a no-op in effect (the
+    digests are a function of them), so concurrent shell builds cannot
+    leave the policy naming a script that is not the one being served.
+    Registration REPLACES the set: a rebuild that dropped a shell script
+    must drop its hash with it, or the policy would keep trusting a
+    script the shell no longer holds.  Callers register only a payload
+    they publish as the served shell (``ui`` registers at its
+    publication sites, not at build time), so a built-but-discarded
+    payload -- a loser of a generation race, a shell built over a
+    patched asset directory and never filed -- cannot replace the hashes
+    of the shell actually being served and leave it scriptless.
     """
     global _SCRIPT_HASH
-    texts = (scripts,) if isinstance(scripts, str) else scripts
+    texts = (scripts,) if isinstance(scripts, (str, bytes)) else scripts
     _SCRIPT_HASH = " ".join(
         "'sha256-"
-        + base64.b64encode(hashlib.sha256(text.encode("utf-8")).digest()).decode("ascii")
+        + base64.b64encode(
+            hashlib.sha256(text if isinstance(text, bytes) else text.encode("utf-8")).digest()
+        ).decode("ascii")
         + "'"
         for text in texts
     )
