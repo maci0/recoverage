@@ -367,7 +367,7 @@ web-dev: ensure-bun
 # `uv run pytest` would still fall back to whatever `pytest` happens to be on
 # the contributor's PATH, testing the tree against an unpinned global. The
 # module form runs the locked interpreter or fails loudly.
-test: ensure-rebrew ensure-node
+test: ensure-rebrew ensure-bun ensure-node
 	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 $(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
 	status=$$?; \
 	$(UV_RUN) python tools/summarize_pytest_junit.py; \
@@ -383,7 +383,7 @@ test: ensure-rebrew ensure-node
 # missing, and CONTRIBUTING promises the skip names the command that fixes it.
 # Without -rs pytest reports only "1 skipped", so the promise was invisible and
 # the run ended in make's bare "Error 5" with nothing above it to explain.
-test-one: ensure-rebrew ensure-node
+test-one: ensure-rebrew ensure-bun ensure-node
 	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short
 
 # The browser tests need the playwright extra (not in the dev extra), the
@@ -562,7 +562,7 @@ ensure-bun:
 	  echo "ERROR: bun not on PATH (package.json's packageManager field pins the version)."; \
 	  echo "Install that bun (https://bun.sh), then re-run the make target you just ran."; \
 	  echo "The targets that need it: web-build, web-dev, web-lint, typecheck-web,"; \
-	  echo "regen-oxlint and build (which runs web-build)."; \
+	  echo "regen-oxlint, test, test-one and build (which runs web-build)."; \
 	  exit 1; \
 	fi; \
 	have=$$(bun --version 2>/dev/null || echo unknown); \
@@ -744,7 +744,7 @@ license-inventory: ensure-rebrew
 # Everything CI checks, in one local command, so nothing fails only after push.
 all: setup format-check lint type-check shell-lint yaml-lint test web-lint typecheck-web \
 	build check-bundle-clean browser-sbom browser-sbom-spdx python-sbom license-inventory smoke smoke-fail payload-budget
-	@printf '%s\n' 'all checks passed (CI: lint, web-lint, test, build, smoke)'
+	@printf '%s\n' 'all checks passed (CI: lint, web-lint, test, build, smoke, sbom)'
 
 clean:
 	rm -rf .pytest_cache .pytest-tmp test-results .pyre_configuration .ruff_cache .mypy_cache .scratch \

@@ -1524,6 +1524,17 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "skip green inside a real project instead of refusing the "
                 "verdict; conftest's runtest hook is the refusal"
             )
+            assert "ensure-bun" in recipe[0], (
+                f"`make {target}` sets RECOVERAGE_REQUIRE_BUN=1 but does not "
+                "depend on ensure-bun, so a missing or unpinned bun is found "
+                "only after the suite runs, as bun proof failures deep in "
+                "the output instead of one refusal naming the pin"
+            )
+            assert "ensure-node" in recipe[0], (
+                f"`make {target}` sets RECOVERAGE_REQUIRE_NODE=1 but does not "
+                "depend on ensure-node, so a missing or unpinned node is "
+                "found only after the suite runs instead of at the gate"
+            )
         test_job = _jobs()["test"]
         for var in (
             "RECOVERAGE_REQUIRE_CAPSTONE",
@@ -4253,6 +4264,27 @@ class TestArtifactProvenanceIsAttested:
             text = _jobs()[job]
             assert "attestations: write" in text, f"the {job} job lost attestations: write"
             assert "id-token: write" in text, f"the {job} job lost id-token: write"
+
+    def test_the_attestation_is_skipped_only_on_a_fork_pull_request(self) -> None:
+        """A fork PR's read-only token cannot mint an attestation.
+
+        ``actions/attest`` needs ``id-token: write``; GitHub downgrades the
+        token to read-only on a pull request from a fork, so an unguarded
+        step reddens that job on every fork contribution even though the
+        build itself passed. The guard names exactly that case: same-repo
+        PRs, pushes and manual runs still attest, and dropping it returns
+        the false-red job with nothing naming why.
+        """
+        ci = _CI_YML.read_text(encoding="utf-8")
+        steps = ci.count("actions/attest@")
+        guards = ci.count(
+            "if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork"
+        )
+        assert steps == 2, "the attestation steps moved; re-scope this guard count"
+        assert guards == steps, (
+            "an attestation step lost its fork pull-request guard, so a fork PR "
+            "cannot mint provenance and its job reads red on a passing build"
+        )
 
 
 class TestVendoredLintPlugin:
