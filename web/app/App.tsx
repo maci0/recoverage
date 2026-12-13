@@ -1607,11 +1607,10 @@ export function App() {
           className="min-w-0 flex-1"
           id="section-panel"
           role="tabpanel"
-          // The tab that selected this panel names it (WCAG 4.1.2). A target
-          // whose document names no section renders no tab to point at, and
-          // an `aria-labelledby` naming a missing id names nothing.
-          aria-labelledby={names.length > 0 ? `section-tab-${active?.name ?? section}` : undefined}
-          aria-label={names.length > 0 ? undefined : "Coverage map"}
+          // The tab that selected this panel names it (WCAG 4.1.2): the one the panel SHOWS
+          // (`active`), not the requested `section`, which moves first on a switch.
+          aria-labelledby={active !== null && names.includes(active.name) ? `section-tab-${active.name}` : undefined}
+          aria-label={active !== null && names.includes(active.name) ? undefined : "Coverage map"}
         >
           {!blank && (
             <StatsStrip

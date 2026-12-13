@@ -284,7 +284,13 @@
     background-color: var(--color-fail-soft);
   }
 
-  /* An address inside a disassembly line is a jump target. */
+  /* An address inside a disassembly line is a jump target. The panel-address
+     buttons carry `min-h-6` utilities; the inline ones in a listing line have
+     no utility to carry, so the floor lives here (WCAG 2.5.8): the button is
+     a 24px-tall inline-flex target whose text still sits on the code line's
+     baseline box, and `negative` horizontal margins keep the listing's
+     columns where they were. Adjacent addresses on a line stay distinct
+     targets because the text between them is at least a space wide. */
   .asm-link {
     color: inherit;
     text-decoration: underline;
@@ -293,8 +299,13 @@
     background: none;
     border: 0;
     padding: 0;
+    margin-inline: -2px;
     font: inherit;
     cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    vertical-align: middle;
   }
 
   .asm-link:hover {
