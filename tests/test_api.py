@@ -4233,6 +4233,23 @@ class TestBatchFunctionLookup:
         assert data["code"] == "bad_request"
         assert "not-a-va" in data["detail"]
 
+    def test_batch_invalid_va_headline_does_not_echo_the_value(self) -> None:
+        """One `error` headline per fault class, like every sibling refusal.
+
+        The rejected value is caller input: it belongs in `detail` (where
+        the unparseable arm already spells it), never in `error`, so two
+        different bad VAs answer the same headline a client can match on.
+        """
+        target = require_target()
+        for entry in ("not-a-va", "0xZZZ", "x" * 5000):
+            status, headers, body = self._post(target, json.dumps({"vas": [entry]}))
+            assert status.startswith("400"), entry[:20]
+            data = json.loads(decode_body(body, headers))
+            assert data["error"] == "invalid VA", entry[:20]
+            assert data["code"] == "bad_request"
+        # The value itself is still reported, in `detail`.
+        assert "not-a-va" in data["detail"] or "xxxxxxxx" in data["detail"]
+
     def test_batch_nested_va_returns_a_bounded_error(self) -> None:
         target = require_target()
         nested = b"[" * 200 + b"0" + b"]" * 200

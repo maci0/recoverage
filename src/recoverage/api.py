@@ -18,7 +18,6 @@ import threading
 lazy import json
 lazy import math
 lazy import queue
-lazy import reprlib
 lazy from collections.abc import Callable, Generator, Mapping, Sequence
 lazy from datetime import datetime
 lazy from heapq import nlargest, nsmallest
@@ -3114,7 +3113,14 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
         )
 
     def invalid_va(entry: Any, detail: str) -> HTTPResponse:
-        return _json_err(400, {"error": f"invalid VA: {reprlib.repr(entry)}", "detail": detail})
+        # Static headline, like every other `error` label in the envelope
+        # (`_target_not_found` and siblings): the rejected value is
+        # caller-supplied input and belongs in `detail`, never in `error`,
+        # so a client can match one headline per fault class instead of
+        # parsing its own input back out of the message.  The unparseable
+        # string arm already spells the value in `detail`; the int and
+        # non-scalar arms name the constraint there instead.
+        return _json_err(400, {"error": "invalid VA", "detail": detail})
 
     va_ints: list[int] = []
     for entry in vas:
