@@ -314,7 +314,10 @@ not one atomic swap of the whole directory. A handled failure attempts to restor
 the originals. If rollback also fails, the error names the staging directory
 retaining them; a process or machine crash can also leave an interrupted restore.
 Inspect its `previous/` files and complete manual recovery before removing the
-staging directory and retrying, as described in [the recovery runbook](RECOVERY.md).
+staging directory and retrying, as described in [the recovery runbook](RECOVERY.md)
+— or re-run with `--force`, which discards the leftover staging directory
+(warning by name) and converges on the archive's state, since `--force` already
+authorizes discarding the pre-restore originals it holds.
 
 `--force` replaces differing archived files and removes stale coverage documents;
 the refusal names every file it would overwrite or remove. Canonical live verdicts
@@ -372,8 +375,11 @@ Prove a backup archive restores, into a fresh drill directory, serving
 nothing live. The archive is verified in full, restored into the empty
 `--into` directory, and the restored set is read back through the coverage
 loader the dashboard serves, so a restore landing bytes the reader refuses
-is a drill failure. Refuses a drill directory that already holds files, and
-neither reads nor requires `RECOVERAGE_SNAPSHOTS`, the drill target is
+is a drill failure. Refuses a drill directory that already holds files —
+except a rerun converging on its own first run: a directory holding exactly
+the archive's members (a completed drill) or a strict subset of them, byte
+for byte (a drill killed mid-publish), is completed to the archive's set
+instead of refused. Neither reads nor requires `RECOVERAGE_SNAPSHOTS`, the drill target is
 `--into`, so it cannot point at the live directory by mistake. Exits 1
 naming the archive or directory on a corrupt archive, a dirty drill
 directory, or a restored set no reader can serve.

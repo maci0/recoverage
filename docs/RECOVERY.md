@@ -60,7 +60,13 @@ back; if rollback also fails, the error names the directory retaining the origin
 files. A process or machine crash can leave a `.restore-*` directory behind;
 restore refuses while one is present; its `previous/` files are the only copy of
 the pre-restore documents, so inspect them, restore those files by hand if needed,
-remove the directory, then retry before serving the exports.
+remove the directory, then retry before serving the exports. The one exception
+is a retry with `--force`: it discards the leftover staging directory (warning
+by name) and converges on the archive's state, because `--force` already
+authorizes discarding the pre-restore originals the leftover holds. A drill
+killed mid-publish likewise converges on rerun when the directory holds a
+strict subset of the archive's members, byte for byte; any other entry or
+differing document still refuses as a dirty drill.
 Offline readers detect restored files automatically. `regen` refuses offline
 mode because only Rebrew can derive a fresh export from the original inputs.
 

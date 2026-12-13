@@ -1762,6 +1762,38 @@ class TestRestoreDrill:
         assert second.exit_code == 1, second.output
         assert "already holds" in second.output
 
+    def test_a_drill_killed_mid_publish_converges_on_rerun(self, tmp_path: Path) -> None:
+        """A drill that died between two renames reruns to the one-run state.
+
+        The first run landed one of two documents and was killed before
+        the second: the directory holds a strict subset, byte for byte.
+        That is a partial first run, not a dirty drill — the rerun
+        publishes only the missing member and leaves the landed one
+        (mtime included) untouched, exactly as one uninterrupted run
+        would have left it.
+        """
+        source = tmp_path / "source"
+        for target in ("AAA", "BBB"):
+            write_coverage(source, target, {})
+        archive = tmp_path / "multi.tar"
+        write_backup(source, archive)
+        drill = tmp_path / "drill"
+        first = runner.invoke(app, ["restore-drill", str(archive), "--into", str(drill)])
+        assert first.exit_code == 0, first.output
+        landed = drill / "coverage-AAA.toml"
+        landed_stamp = (landed.read_bytes(), landed.stat().st_mtime_ns)
+        (drill / "coverage-BBB.toml").unlink()
+        second = runner.invoke(app, ["restore-drill", str(archive), "--into", str(drill)])
+        assert second.exit_code == 0, second.output
+        assert (landed.read_bytes(), landed.stat().st_mtime_ns) == landed_stamp
+        assert sorted(entry.name for entry in drill.iterdir()) == [
+            "coverage-AAA.toml",
+            "coverage-BBB.toml",
+        ]
+        assert (drill / "coverage-BBB.toml").read_bytes() == (
+            source / "coverage-BBB.toml"
+        ).read_bytes()
+
     def test_drill_does_not_need_a_snapshot_selection(
         self, archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1879,6 +1911,51 @@ class TestBackupCli:
         with pytest.raises(BackupError, match="interrupted restore"):
             restore_backup(archive, db)
         assert (leftover / "previous" / "coverage-a.toml").read_bytes() == b"original"
+
+    def test_a_forced_rerun_converges_through_a_leftover_staging_directory(
+        self, tmp_path: Path
+    ) -> None:
+        """A killed restore blocks every rerun forever unless the retry can clear it.
+
+        The crash landed one member and died before the other: the
+        destination holds the partially published set and the staging
+        copy of the pre-restore original. A non-forced rerun still
+        refuses — its ``previous/`` may be the only copy of that
+        state — but the forced rerun the refusal itself points at must
+        converge: discard the leftover (named in a warning) and land
+        the archive's bytes, which is exactly the discard a completed
+        forced restore performs on the originals it replaced.
+        """
+        source = tmp_path / "source"
+        for target in ("AAA", "BBB"):
+            write_coverage(source, target, {})
+        archive = tmp_path / "backup.tar"
+        write_backup(source, archive)
+        destination = tmp_path / "destination"
+        destination.mkdir()
+        (destination / "coverage-AAA.toml").write_bytes(b"partially published\n")
+        leftover = destination / ".restore-deadbeef"
+        (leftover / "previous").mkdir(parents=True)
+        (leftover / "previous" / "coverage-AAA.toml").write_bytes(b"original AAA\n")
+        with pytest.raises(BackupError, match="interrupted restore"):
+            restore_backup(archive, destination)
+        assert (leftover / "previous" / "coverage-AAA.toml").read_bytes() == b"original AAA\n"
+        restore_backup(archive, destination, force=True)
+        assert not leftover.exists()
+        assert sorted(p.name for p in destination.iterdir()) == [
+            "coverage-AAA.toml",
+            "coverage-BBB.toml",
+        ]
+        for target in ("AAA", "BBB"):
+            assert (destination / f"coverage-{target}.toml").read_bytes() == (
+                source / f"coverage-{target}.toml"
+            ).read_bytes()
+        # And a third run is the ordinary forced no-op, mtime included.
+        before = {p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in destination.iterdir()}
+        restore_backup(archive, destination, force=True)
+        assert {
+            p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in destination.iterdir()
+        } == before
 
     @pytest.mark.parametrize("bad_name", [[], {}], ids=["array", "object"])
     @pytest.mark.parametrize("command", ["verify", "restore"])

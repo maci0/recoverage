@@ -28,7 +28,10 @@ Four properties the format has, and why each is here:
   publication. Original documents are kept until the last replacement succeeds
   and restored on a handled failure; a failed rollback retains them for manual
   recovery. Stop readers during restore: publication is per file, and a process
-  or machine crash can leave an interrupted restore's staging directory behind.
+  or machine crash can leave an interrupted restore's staging directory behind:
+  a rerun refuses while it stands, except a forced one, which discards it
+  (warning by name) and converges on the archive's state — force already
+  authorizes discarding the pre-restore originals it holds.
 * **A restore will not roll coverage backwards silently.**  It refuses, before
   writing anything, when a document already in the coverage directory differs
   from the one the archive holds unless the caller passes ``force``.  Restoring
@@ -2089,11 +2092,19 @@ def drill_restore(archive: Path, drill_dir: Path) -> list[Path]:
     replayed by its scheduler, a retry after the first answer was lost)
     converges when the directory already holds exactly this archive's
     members byte for byte — the proof the operator asked for is still
-    true, and the first run already landed it. Any other entry, or a
-    document whose bytes differ from the archive's, is refused as a
-    dirty drill: converging on a subset of the directory by deleting
-    what a retry did not write could drop an operator's files, so the
-    refusal stays the answer for everything but the converged state.
+    true, and the first run already landed it. The rerun of a drill
+    killed mid-publish converges too: a strict subset of the archive's
+    members, each already holding the archive's bytes, is a partial
+    first run, and the restore below publishes only the missing
+    members (the matching ones stay untouched by the idempotent-skip
+    in :func:`_restore_backup`), leaving the directory holding exactly
+    the archive's members — the same state one uninterrupted run
+    reaches, so a crash-restarted drill is indistinguishable from one
+    that never died. Any other entry, or a document whose bytes differ
+    from the archive's, is refused as a dirty drill: converging on a
+    subset of the directory by deleting what a retry did not write
+    could drop an operator's files, so the refusal stays the answer
+    for everything but the converged and partial states.
     """
     # Verify here, once: the comparison below needs the archive's member
     # bytes, and the restore reuses this verified pull instead of opening
@@ -2159,6 +2170,14 @@ def _drill_under_lock(
         if entries:
             if _is_converged_drill(entries, members):
                 return [drill_dir / name for name in sorted(members)]
+            if _is_partial_drill(entries, members):
+                # A first run killed mid-publish (its process died
+                # between two member renames): it landed a strict
+                # subset, byte for byte. Fall through to the restore,
+                # which skips the members already holding the archive's
+                # bytes and publishes only the missing ones, so the
+                # rerun converges on exactly the state one run leaves.
+                return _restore_backup(archive, drill_dir, info=info, members=members)
             listed = ", ".join(str(p) for p in entries[:5])
             more = "" if len(entries) <= 5 else f", and {len(entries) - 5} more"
             raise BackupError(
@@ -2198,6 +2217,33 @@ def _is_converged_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
     return True
 
 
+def _is_partial_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
+    """Whether *entries* are a non-empty strict subset of *members*, byte for byte.
+
+    The state a drill killed between two member renames leaves: some
+    members landed, the rest never did, every landed one unmodified
+    since (a tampered or extra entry is a dirty drill, not a partial
+    one). Exactly one shape qualifies — no extra names, no differing
+    bytes, nothing missing from the archive's side — so adopting it
+    can only complete a publish the archive itself defines, never
+    merge a foreign file into the proof. The empty directory is not
+    partial (it is the fresh drill the caller already allows), and the
+    full set is :func:`_is_converged_drill`'s case, checked first.
+    """
+    if not entries or not {entry.name for entry in entries} < set(members):
+        return False
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_file():
+            return False
+        want = members[entry.name]
+        try:
+            if not _bytes_equal(entry, want):
+                return False
+        except OSError:
+            return False
+    return True
+
+
 def restore_backup(archive: Path, db_dir: Path, *, force: bool = False) -> list[Path]:
     """Put every verified member of *archive* into *db_dir*; return the paths.
 
@@ -2211,11 +2257,18 @@ def restore_backup(archive: Path, db_dir: Path, *, force: bool = False) -> list[
     binaries as well as coverage documents.
 
     A leftover staging directory from a killed restore (process or machine
-    crash between publication steps) is refused rather than overwritten: its
-    ``previous/`` files hold the originals the interrupted run had already
-    moved, and deleting them to start again would discard the only copy of
-    the pre-restore state.  The error names the directory; recovery is to
-    inspect ``previous/`` and retry after it is cleared by hand.
+    crash between publication steps) is refused rather than overwritten —
+    except under ``force``, where the interrupted run's outcome is already
+    decided: the caller has asked for the archive's state over whatever
+    differs in *db_dir*, and the pre-restore originals in ``previous/`` are
+    exactly what ``force`` discards everywhere else. A forced rerun
+    therefore converges straight through the leftover instead of demanding
+    a manual clear that discards the same bytes, naming the retained
+    directory in a warning. Without ``force`` the refusal stands: its
+    ``previous/`` files may be the only copy of the pre-restore state, and
+    a non-forced rerun must never silently destroy it. The error names the
+    directory; recovery is to inspect ``previous/`` and retry after it is
+    cleared by hand, or re-run with ``--force`` to discard it.
 
     Coverage documents in *db_dir* the archive does not hold are removed
     (under ``force``) as part of the restore: the restored set is the
@@ -2242,13 +2295,46 @@ def _restore_backup(
 ) -> list[Path]:
     if db_dir.is_dir():
         for leftover in sorted(db_dir.glob(".restore-*")):
-            if leftover.is_dir():
+            if not leftover.is_dir():
+                continue
+            if not force:
                 raise BackupError(
                     f"refusing to restore: {leftover} from an interrupted restore is "
                     f"still present in {db_dir}; its previous/ files are the only copy "
                     "of the pre-restore documents. Inspect it, restore those files "
-                    "by hand if needed, then remove it and retry"
+                    "by hand if needed, then remove it and retry, or re-run with "
+                    "--force to discard it"
                 )
+            # A forced rerun of a killed restore converges through the
+            # leftover: force already authorizes discarding every
+            # pre-restore original in db_dir, and previous/ holds those
+            # same originals for members the killed run had already
+            # replaced — but not for the members it died before reaching,
+            # whose originals still sit in db_dir itself and are replaced
+            # (and saved) by this run. Dropping the whole leftover here is
+            # therefore the same discard a completed forced restore
+            # performs, and the only way the rerun the refusal's own
+            # message points at (--force) can ever succeed. Named in a
+            # warning, because the discarding is the one irreversible
+            # step and the bytes it drops are the only copy that remains
+            # of the pre-restore documents the killed run had moved.
+            _log.warning(
+                "Discarding interrupted-restore staging %r under --force: "
+                "its previous/ originals are replaced by %s",
+                str(leftover),
+                str(archive),
+                extra=metrics.log_fields(
+                    event="restore_leftover_discarded",
+                    path=str(leftover),
+                    error="forced rerun discards pre-restore originals",
+                ),
+            )
+            try:
+                shutil.rmtree(leftover)
+            except OSError as exc:
+                raise BackupError(
+                    f"cannot discard interrupted-restore staging {leftover}: {exc}"
+                ) from exc
     if members is None or info is None:
         # Under the archive-directory lock (innermost, after the
         # caller's destination locks -- the same order write_backup's
