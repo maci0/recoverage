@@ -1972,6 +1972,25 @@ def test_function_list_empty_result_names_the_next_step():
     assert "[Clear filter]" in filtered
 
 
+def test_function_list_empty_without_criteria_names_the_next_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A list emptied by no criterion names the section and the way onward.
+
+    The search and status arms above already named their next step; the third
+    arm said only "No functions found.", so a section holding no functions at
+    all read as a broken list rather than as a fact about the section, with
+    no path to the map beside it. Its own document, because the shared
+    fixture's `.data` filters functions by VA range and its one global is
+    outside every function's range, so it lists none either way round.
+    """
+    _write_doc(tmp_path, monkeypatch, "EMPTY_POTATO", {".bss": {"va": 0x2000, "size": 64}})
+    html = render_potato_url("/potato?target=EMPTY_POTATO&section=.bss&view=functions")
+    assert "No functions in this section." in html
+    assert "[Grid View]" in html
+    assert "No functions found." not in html
+
+
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
 def test_search_status_counts_the_rows_the_function_list_prints():
     """The status line sits above both views, so the list has to fill it in.

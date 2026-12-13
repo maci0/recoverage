@@ -1685,6 +1685,11 @@ export function App() {
           </p>
           {!holdMapArea && (
             <MapArea
+              sectionNames={names}
+              onSelectSection={(next) => {
+                setSection(next);
+                setSelectedIndex(null);
+              }}
               noTargets={noTargets}
               unreadable={unreadable}
               targetUnreadable={targetUnreadable}
@@ -1792,6 +1797,12 @@ function Mark(): ComponentChildren {
  * hand. `section` is narrowed to the row the map area resolved, and
  * `onGridReady` is required here because the shell always supplies it. */
 type MapAreaProps = Omit<CoverageMapProps, "section" | "onGridReady"> & {
+  /** Every section the target names, in tab order. The empty-section state
+   * offers the sibling tabs as buttons, so the next step is a click beside
+   * the message rather than a trip back to the topbar row above it. */
+  sectionNames: ReadonlyArray<string>;
+  /** Switch to a sibling section, clearing any selection the dead section held. */
+  onSelectSection: (name: string) => void;
   noTargets: boolean;
   /** Every document the server could not read. */
   unreadable: ReadonlyArray<UnreadableDocument>;
@@ -1814,6 +1825,8 @@ type MapAreaProps = Omit<CoverageMapProps, "section" | "onGridReady"> & {
 };
 
 function MapArea({
+  sectionNames,
+  onSelectSection,
   noTargets,
   unreadable,
   targetUnreadable,
@@ -1927,6 +1940,12 @@ function MapArea({
   // above: its header row is already on the tab bar, so the reader's
   // section exists and the emptiness is its content, not a missing build.
   if (active !== null && active.cells !== undefined && active.cells.length === 0) {
+    // The sibling tabs as buttons, not just words naming them: this stack sits
+    // below the topbar, and on a narrow viewport the tab row is a scroll away,
+    // so "pick another section tab" read as an instruction to go hunting for
+    // the control it named. Each button switches in place, clearing the
+    // selection exactly as the tab itself does.
+    const siblings = sectionNames.filter((name) => name !== active.name);
     return (
       <div className="flex max-w-empty flex-col items-start gap-2 border-t-2 border-border-strong px-1 py-6 text-data text-text-muted">
         <p className="m-0 text-intro font-semibold text-text">
@@ -1934,9 +1953,25 @@ function MapArea({
         </p>
         <p className="m-0 max-w-empty">
           This section exists for {target} but holds no coverage blocks.
-          Pick another section tab, or check whether the build that wrote
-          this target covered it.
+          {siblings.length > 0
+            ? " Pick another section:"
+            : " Check whether the build that wrote this target covered it."}
         </p>
+        {siblings.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {siblings.map((name) => (
+              <Button
+                key={name}
+                size="sm"
+                variant="ghost"
+                className="font-mono"
+                onClick={() => onSelectSection(name)}
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
+        ) : null}
       </div>
     );
   }

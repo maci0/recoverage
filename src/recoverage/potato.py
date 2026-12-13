@@ -4088,8 +4088,17 @@ def _render_function_list(
                 "</font></td></tr>"
             )
         else:
+            # No search and no status criterion emptied this list, so the
+            # cause is the section itself rather than a query the reader set:
+            # saying only that nothing was found left the next step unstated,
+            # while the two arms above name theirs. The grid view of this same
+            # (section, target) is the way onward the reader already has.
             parts.append(
-                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions found.</font></td></tr>'
+                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions in this section. '
+                f"The map and its blocks are on the "
+                f'<a href="{_build_url(target, section, active_filters)}">'
+                f'<font color="{ACCENT_COLOR}">[Grid View]</font></a>.'
+                "</font></td></tr>"
             )
     else:
         # One row's link differs from the next only in the quoted name; the
