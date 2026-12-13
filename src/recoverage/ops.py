@@ -1499,6 +1499,15 @@ def dispatch_json(config: WorkerConfig, name: str, request: Mapping[str, Any]) -
         return status, body
 
 
+#: Logger state the ops log handler displaced, restored on detach. One
+#: cell keyed by purpose (mirroring the signal-restore cells beside it):
+#: attach records ``(propagate, level)`` of the ``recoverage`` logger
+#: before it overrides either, detach puts them back, and a repeated
+#: detach finds the cell empty and does nothing. Module-lifetime, so a
+#: process that attaches and dies never grows it.
+_OPS_LOG_PRIOR: dict[str, tuple[bool, int]] = {}
+
+
 def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
     """Route ``recoverage`` logs to stderr, stamped with the transport ids.
 
@@ -1520,6 +1529,17 @@ def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
     logger and handler so ``serve`` can detach them on shutdown; a second
     attach replaces the first (same name, dropped first) rather than
     stacking duplicates.
+
+    Re-execution safety: attach records the logger state it displaces
+    (``propagate`` and ``level``) in ``_OPS_LOG_PRIOR`` and detach
+    (:func:`_detach_ops_log_handler`) puts it back, so a second
+    ``ops serve``/``ops call`` in one process -- an embedding caller, a
+    test runner -- converges on the state one run leaves rather than
+    stranding ``propagate=False`` (every later ``recoverage`` line then
+    bypasses the root handler the host configured, silently) and a
+    stuck ``INFO`` level. A re-attach while attached first restores
+    the recorded prior state, so the baseline it records is the host's,
+    never this module's own first-attach values.
     """
     from rebrew import ops as rebrew_ops
     from rebrew import telemetry
@@ -1550,6 +1570,17 @@ def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
             tr_id = telemetry.current_trace_id()
             return f"{req_id} {tr_id} {line}" if tr_id != "-" else f"{req_id} {line}"
 
+    log: logging.Logger = logging.getLogger("recoverage")
+    # A re-attach while attached (second ops call/serve in one process
+    # without an intervening detach) restores the recorded host state
+    # first, so stacking no longer strands twice: the prior-state cell
+    # below then records the host's values, not our own first attach's.
+    prior = _OPS_LOG_PRIOR.pop("recovery", None)
+    if prior is not None:
+        for existing in list(log.handlers):
+            if existing.get_name() == "recoverage-ops":
+                log.removeHandler(existing)
+        log.propagate, log.level = prior
     handler = _OpsStderrHandler()
     handler.set_name("recoverage-ops")
     handler.setFormatter(
@@ -1557,15 +1588,50 @@ def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
     )
     handler.addFilter(_ClockStampedFilter())
     handler.setLevel(logging.INFO)
-    log: logging.Logger = logging.getLogger("recoverage")
     for existing in list(log.handlers):
         if existing.get_name() == "recoverage-ops":
             log.removeHandler(existing)
+    _OPS_LOG_PRIOR["recovery"] = (log.propagate, log.level)
     if log.level == logging.NOTSET:
         log.setLevel(logging.INFO)
     log.addHandler(handler)
     log.propagate = False
     return log, handler
+
+
+def _detach_ops_log_handler(log: logging.Logger, handler: logging.Handler) -> None:
+    """Undo :func:`_attach_ops_log_handler`, restoring the host's logger state.
+
+    Removing the handler alone is not the undo: attach also set
+    ``propagate=False`` and raised the level to at least INFO, and
+    leaving either behind strands the process -- every later
+    ``recoverage`` line bypasses the root handler a dashboard ``serve``
+    or an embedding host configured (``propagate=False`` is permanent
+    until someone resets it), and the level stays pinned after the run
+    that needed it ends. Restore is identity-guarded like the signal
+    restores beside it: it runs only while the installed handler is
+    still the one this attach installed, so a repeated detach, or a
+    detach after a successor attach replaced it, is a no-op rather
+    than peeling the successor's state. The handler is closed after
+    removal (``_StderrHandler.close`` never closes the shared stream).
+    """
+    if _ops_log_installed_handler() is not handler:
+        log.removeHandler(handler)
+        return
+    log.removeHandler(handler)
+    prior = _OPS_LOG_PRIOR.pop("recovery", None)
+    if prior is not None:
+        log.propagate, log.level = prior
+    handler.close()
+
+
+def _ops_log_installed_handler() -> logging.Handler | None:
+    """The ``recoverage-ops`` handler currently on the ``recoverage`` logger."""
+    log: logging.Logger = logging.getLogger("recoverage")
+    for existing in log.handlers:
+        if existing.get_name() == "recoverage-ops":
+            return existing
+    return None
 
 
 def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
@@ -2158,8 +2224,9 @@ def serve_command(
         # Detach our log handler so a second serve in this process (an
         # embedding caller, a test) does not stack handlers and duplicate
         # every line. The cleanup steps above run under it, so it goes
-        # only after them.
-        _ops_log.removeHandler(_ops_log_handler)
-        _ops_log_handler.close()
+        # only after them. Detach also restores the propagate/level the
+        # attach displaced, so the host's root handler sees recoverage
+        # lines again instead of the stranded propagate=False.
+        _detach_ops_log_handler(_ops_log, _ops_log_handler)
         if cleanup_error is not None:
             raise cleanup_error

@@ -3,6 +3,7 @@
 import http.client
 import importlib.util
 import json
+import logging
 import os
 import re
 import secrets
@@ -819,6 +820,67 @@ def test_serve_logs_each_request_and_refusal_in_the_log_format(tmp_path: Path) -
     )
     assert any(access.match(line) for line in lines), lines
     assert any(refused.match(line) for line in lines), lines
+
+
+def test_ops_log_attach_detach_converges_on_a_second_run() -> None:
+    """A second attach/detach leaves the host logger exactly as one run did.
+
+    Attach overrides ``propagate`` and the level; detach must put the
+    host's values back. Removing only the handler stranded
+    ``propagate=False``, so every later ``recoverage`` line bypassed the
+    root handler the host configured and never reached the log again.
+    """
+    log: logging.Logger = logging.getLogger("recoverage")
+    root: logging.Logger = logging.getLogger()
+    saved = (log.propagate, log.level, list(log.handlers), root.level)
+    # The process state at entry is whatever a previous test left (a
+    # subprocess-driven ops serve restores its own logger, an in-process
+    # one may not have run yet): start from the pristine host state this
+    # test judges the restore against, and put the entry state back after.
+    log.propagate = True
+    log.level = logging.NOTSET
+    for existing in list(log.handlers):
+        if existing.get_name() == "recoverage-ops":
+            log.removeHandler(existing)
+    ops._OPS_LOG_PRIOR.clear()
+    witness: list[str] = []
+
+    class _Witness(logging.Handler):
+        @override
+        def emit(self, record: logging.LogRecord) -> None:
+            witness.append(record.getMessage())
+
+    host = _Witness()
+    host.setLevel(0)
+    root.addHandler(host)
+    root.setLevel(0)
+    try:
+        for _run in range(2):
+            ops_log, handler = ops._attach_ops_log_handler()
+            assert ops_log.propagate is False
+            assert [h.get_name() for h in ops_log.handlers] == ["recoverage-ops"]
+            ops._detach_ops_log_handler(ops_log, handler)
+            # A repeated detach is a no-op, not a second restore.
+            ops._detach_ops_log_handler(ops_log, handler)
+            assert ops_log.propagate is True
+            assert ops_log.level == logging.NOTSET
+            ops_log.info("after-detach")
+        assert witness == ["after-detach", "after-detach"]
+        # Attach twice without detach (a second ops call in one process):
+        # one handler, and detaching the newest still restores once.
+        first_log, first_handler = ops._attach_ops_log_handler()
+        second_log, second_handler = ops._attach_ops_log_handler()
+        assert [h.get_name() for h in second_log.handlers] == ["recoverage-ops"]
+        ops._detach_ops_log_handler(second_log, second_handler)
+        assert second_log.propagate is True
+        assert second_log.level == logging.NOTSET
+        # Detaching the replaced handler afterwards peels nothing.
+        ops._detach_ops_log_handler(first_log, first_handler)
+        assert first_log.propagate is True
+        assert first_log.level == logging.NOTSET
+    finally:
+        root.removeHandler(host)
+        log.propagate, log.level, log.handlers, root.level = saved
 
 
 def _get(port: int, path: str, token: str) -> tuple[int, str, bytes]:
