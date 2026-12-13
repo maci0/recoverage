@@ -218,8 +218,8 @@ make lint                   # uv run --frozen --extra dev python -m ruff check s
 make type-check             # uv run --frozen --extra dev ty check (src/ + tools/ + the annotated test modules, strict)
 make format-check           # uv run --frozen --extra dev python -m ruff format --check src/ tests/ tools/
 make format                 # uv run --frozen --extra dev python -m ruff format (writes)
-make shell-lint             # shellcheck -x tools/*.sh .github/actions/*/*.sh (needs shellcheck on PATH)
-make yaml-lint              # yamllint -c .yamllint.yaml .github/ (needs yamllint on PATH)
+make shell-lint             # shellcheck --severity=style -x tools/*.sh .github/actions/*/*.sh (needs shellcheck 0.9.0 on PATH)
+make yaml-lint              # yamllint -c .yamllint.yaml .github/ .yamllint.yaml renovate.json (needs yamllint 1.33.0 on PATH)
 make web-build              # bun install --frozen-lockfile && bun run build:web (the dashboard bundle)
 make web-dev                # bun install --frozen-lockfile && bun run dev:web (the frontend edit loop)
 make web-lint               # bun install --frozen-lockfile && bun run lint
@@ -241,7 +241,7 @@ make license-inventory      # the license every package the resolved tree
                             #   not permissive (tools/license_inventory.py)
 make all                    # every check CI runs, one command
 
-# Frontend lint detail (requires bun and java on PATH)
+# Frontend lint detail (requires bun and Node.js on PATH; no Java)
 bun run lint                # oxlint (Rika-Labs strict preset + vendored anti-slop) + Biome HTML/CSS
 bun run lint:js             # oxlint only (warnings fail, unused directives reported)
 bun run lint:html           # Biome: static assets + served pages (SPA shell, Potato Mode)

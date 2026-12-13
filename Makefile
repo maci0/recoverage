@@ -145,7 +145,7 @@ help:
 		'  make type-check         # ty over src/, tools/ and the shared fixtures (CI lint job)' \
 		'  make format             # ruff format (writes)' \
 		'  make format-check       # ruff format --check src/ tests/ tools/ (CI lint job)' \
-		'  make web-lint           # oxlint + Nu Html Checker (CI web-lint job)' \
+		'  make web-lint           # oxlint + pinned Biome HTML/CSS (CI web-lint job)' \
 		'  make typecheck-web      # tsc --noEmit over web/ (CI web-lint job)' \
 		'  make web-build          # rebuild the committed bundle in src/recoverage/assets' \
 		'  make web-dev            # vite dev server for web/ on 127.0.0.1:5173 (see CONTRIBUTING)' \

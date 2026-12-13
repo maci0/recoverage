@@ -62,16 +62,18 @@ checks the document doctype, title, and duplicate IDs. Biome checks syntax,
 selected HTML accessibility rules, and unknown CSS names. Its coverage differs
 from validator.nu's full HTML conformance and CSS property-value validation.
 
-`make shell-lint` and `make yaml-lint` need `shellcheck` and `yamllint` on
-`PATH`; both ship on the pinned CI runner image, and each target names the one
-that is missing. They cover the two non-Python source sets ruff does not see:
-the `tools/*.sh` scripts and the `.github/` Actions definitions. Those two
-linters are the one part of the pipeline whose version the tree does not pin,
-so a Linux job names its runner image (`ubuntu-24.04`) rather than following
-`ubuntu-latest`: the image is where they come from, and a fleet update that
-added or dropped a rule would change what `make lint` accepts with no commit
-to review. Bump the label in `.github/workflows/ci.yml` the way you bump an
-action pin.
+`make shell-lint` and `make yaml-lint` need `shellcheck` 0.9.0 and
+`yamllint` 1.33.0 on `PATH` (the `SHELLCHECK_VERSION`/`YAMLLINT_VERSION` pins
+in the `Makefile`); each target refuses a wrong version and names the one
+tool that is missing, as CI's image supplies the former and CI installs the
+pinned latter ahead of its image copy. They cover the two non-Python source
+sets ruff does not see: the `tools/*.sh` scripts and the `.github/` Actions
+definitions. A Linux job names its runner image (`ubuntu-24.04`) rather than
+following `ubuntu-latest`: the image is where shellcheck comes from, and a
+fleet update that added or dropped a rule would change what `make lint`
+accepts with no commit to review. Bump the label in
+`.github/workflows/ci.yml` the way you bump an action pin, and bump the
+Makefile pins with it.
 
 ## The edit-test loop
 
@@ -197,8 +199,8 @@ Each target is the command CI runs:
 | `make format-check` | lint | `ruff format --check src/ tests/ tools/` |
 | `make lint` | lint | `ruff check src/ tests/ tools/` |
 | `make type-check` | lint | `ty check` (paths and settings in `pyproject.toml [tool.ty]`) |
-| `make shell-lint` | lint | `shellcheck -x tools/*.sh .github/actions/*/*.sh` |
-| `make yaml-lint` | lint | `yamllint -c .yamllint.yaml .github/` |
+| `make shell-lint` | lint | `shellcheck --severity=style -x tools/*.sh .github/actions/*/*.sh` |
+| `make yaml-lint` | lint | `yamllint -c .yamllint.yaml .github/ .yamllint.yaml renovate.json` |
 | `make test` | test | `pytest tests/ -v --ignore=tests/test_playwright.py` (plus `pyproject.toml` addopts: `-rs --durations=25`, so skip reasons and per-test times print on every full-suite run) |
 | `make web-lint` | web-lint | `bun install --frozen-lockfile && bun run lint` |
 | `make typecheck-web` | web-lint | `bun install --frozen-lockfile && bun run typecheck:web` (`tsc --noEmit`) |
