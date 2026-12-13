@@ -71,7 +71,8 @@ recoverage/
 │                           # gen_full_fold.py (writes the SPA FULL_FOLD table),
 │                           # flatten_rikalabs_strict.py, normalize_sdist.py,
 │                           # check_wheel_assets.py, vendor_manifest.py,
-│                           # bundled_js_inventory.py, license_inventory.py
+│                           # bundled_js_inventory.py, license_inventory.py,
+│                           # summarize_pytest_junit.py (JUnit summary for make test/CI)
 ├── tests/
 │   ├── conftest.py           # Shared fixtures (WSGI request helpers, session document build)
 │   ├── coverage_fixture.py   # Builders for synthetic coverage documents, and the shared
@@ -111,6 +112,7 @@ recoverage/
 │   ├── test_concurrency.py   # Barrier-driven races: /data single flight, cache invalidation
 │   │                         #   under load, counter balance, the admission cap, the auth window
 │   ├── test_import_graph.py  # In-package import graph: level order + acyclicity
+│   ├── test_summarize_pytest_junit.py # JUnit summarizer: declared counts vs testcase elements
 │   ├── test_frontend_import_graph.py  # web/app import graph: directory levels + acyclicity
 │   └── test_playwright.py    # Browser integration tests
 └── src/recoverage/
@@ -145,6 +147,7 @@ recoverage/
     ├── ui.py                # UI routes (/, static files)
     ├── potato.py            # Potato Mode renderer + the /potato route
     ├── webapp.py            # Composition root: imports api+ui+potato so app has every route
+    ├── py.typed             # PEP 561 marker (empty; ships in the wheel/sdist)
     └── assets/
         ├── index.html       # SPA shell
         ├── style.css        # built Tailwind output, generated, never hand-edited
@@ -369,8 +372,11 @@ come from: `shellcheck` and `yamllint`, which gate `tools/*.sh` and `.github/`
 in the `lint` job, and `diffoscope`, which the `build` job calls when two
 builds disagree. A fleet update that added or dropped a rule, or removed a tool,
 would change what `make lint` accepts with no commit to review. The macOS and
-Windows matrix entries keep floating labels: they exercise the cross-platform
-claim and run no pinned tool out of the image.
+Windows matrix entries name their runner images (`macos-15`, `windows-2025`),
+never the moving `macos-latest`/`windows-latest` labels: they exercise the
+cross-platform claim and run no pinned tool out of the image, but a fleet
+moving-label update would still change the platform under test with no commit
+to review (`TestToolchainPins`).
 
 ## Releases
 
@@ -643,7 +649,7 @@ Optional extras:
 - `pygments>=2.21.0,<3` (Potato Mode syntax highlighting)
 - `playwright` (browser tests: `playwright>=1.62,<2`, `pytest-playwright>=0.9.0,<1`; `tests/test_playwright.py` is excluded from the default `addopts`)
 
-Dev extra (`.[dev]`, what CI installs): `ty>=1.14,<3`, `packaging>=26.3,<27`, `pytest>=9.1.1,<10`, `ruff>=0.16.7,<1`.
+Dev extra (`.[dev]`, what CI installs): `ty==1.3.0`, `packaging>=26.3,<27`, `pytest>=9.1.1,<10`, `ruff>=0.16.7,<1`.
 
 `src/recoverage/py.typed` is the PEP 561 marker and ships in both artifacts
 through `[tool.setuptools.package-data]`, so the annotations the ty gate
@@ -1612,8 +1618,9 @@ explicit upstream development only; it is never the default package source.
   is `server.AUTH_COOKIE_NAME`, which `_require_auth` reads it back under. Its
   `Secure` attribute, and the `Strict-Transport-Security` the after_request
   hook sends beside it, are read off the request through
-  `server.request_is_https` (`wsgi.url_scheme`, or `X-Forwarded-Proto` behind a
-  TLS-terminating proxy) rather than fixed: the bundled listener speaks no TLS
+  `server.request_is_https` (`wsgi.url_scheme` alone; a client-supplied
+  `X-Forwarded-Proto` is ignored, so a TLS-terminating proxy must set
+  `wsgi.url_scheme` itself) rather than fixed: the bundled listener speaks no TLS
   and serves a loopback bind over http, where a constant `Secure` would stop
   the cookie being stored at all, and a constant absence of one hands the token
   to whoever was on the wire the moment a reader followed an http link to a host
