@@ -2140,7 +2140,14 @@ def _newest_unstamped_archive(directory: Path) -> Path | None:
         created_dt = _manifest_created_dt(info.created)
         if created_dt is None:
             continue
-        if best is None or created_dt > best[0]:
+        # The name breaks an equal-instant tie, so the winner is a function
+        # of the directory's contents alone: ``scandir`` order is the
+        # filesystem's, and a strict ``>`` kept whichever of two equally
+        # new archives it met first -- the same directory listing in a
+        # different order answered a different newest backup, which a
+        # replay from a seed cannot reproduce.  The greatest name wins,
+        # matching the stamped arm's sort, where the stamp is the name.
+        if best is None or (created_dt, path.name) > (best[0], best[1].name):
             best = (created_dt, path)
     if best is not None:
         return best[1]

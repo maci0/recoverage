@@ -6,6 +6,7 @@ import contextlib
 import contextvars
 import hashlib
 import os
+import struct
 import threading
 lazy from collections.abc import Generator
 lazy from pathlib import Path
@@ -134,6 +135,51 @@ def _stat_identity(st: os.stat_result, path: str) -> int:
     if st.st_ino:
         return st.st_ino
     return int.from_bytes(hashlib.sha256(os.fsencode(path)).digest()[:8], "big")
+
+
+# Signed 64-bit range -- the width ``hash()`` returned on this platform and
+# the range every stem here already spans, so a consumer's memo key, its
+# int-typed slots and its equality arm read these exactly as they read the
+# ``st_ino`` above.  A value past it would widen a tuple a test (or a
+# serialized key) spells at this width.
+_IDENTITY_INT64 = struct.Struct(">q")
+
+#: Domain tag for the identity digest below.  A fixed literal, not a
+#: process, host or version value: the identity is a pure function of the
+#: path spelling, and any input from the environment would be the leak
+#: named in :func:`_path_identity` wearing a different coat.
+_PATH_IDENTITY_SALT = b"recoverage:path-identity:v1\x00"
+
+
+def _path_identity(path: str) -> int:
+    """A stable signed-64 identity for *path*, for a stat with no inode.
+
+    Windows reports ``st_ino`` as 0 in some shapes (a file opened through a
+    path the shell has not resolved, a network share, a FAT volume), and the
+    identity above is what memo keys, the binary stamp and the config
+    fingerprint compare on: 0 there filed every such file under one identity,
+    so two distinct paths read as one file -- the same collision the
+    dev-and-ctime companions exist to stop, at the root instead of beside it.
+
+    The value is the first eight bytes of a SHA-256 over a fixed domain tag
+    and the path's own bytes (``os.fsencode`` -- the inverse of the decode a
+    filename arrived through, so an undecodable byte hashes apart instead of
+    raising, the rule ``server.fs_text_bytes`` holds for every filename
+    digest).  It is deliberately NOT ``hash(path)``: CPython seeds ``hash(str)``
+    from ``PYTHONHASHSEED`` once at startup, so the identity moved per process
+    and the same run replayed under another seed filed the same file under a
+    different key -- a divergence with no input difference behind it, which a
+    seeded replay cannot tell from a real change.  A salted process hash and
+    a fixed digest answer apart even where both are stable within one
+    process, and only the digest is a function of the path alone.
+
+    Eight bytes, read signed: a collision needs two paths sharing a 64-bit
+    prefix, and the stamp this feeds always rides beside ``st_dev``, the
+    mtimes and the size, so a prefix collision alone decides nothing -- the
+    same accepted bound ``server._snapshot_db_mtime`` states for its digest.
+    """
+    digest = hashlib.sha256(_PATH_IDENTITY_SALT + os.fsencode(path)).digest()
+    return _IDENTITY_INT64.unpack(digest[: _IDENTITY_INT64.size])[0]
 
 
 def config_fingerprint(root: Path) -> tuple[int, int, int, int, int] | None:

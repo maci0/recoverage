@@ -11,6 +11,54 @@ from recoverage import _paths, config
 from recoverage._paths import coverage_source, project_dir
 
 
+class TestStatIdentity:
+    """The ino-0 fallback is a function of the path alone, in every process.
+
+    ``hash(str)`` is seeded from ``PYTHONHASHSEED`` at startup, so the old
+    fallback filed the same file under a different identity in a process
+    seeded differently -- a divergence with no input difference behind it,
+    which a replay from a seed cannot tell from a real change.  The pinned
+    digest answers the same value in every process, two distinct paths
+    still answer apart (the ino-0 collision the fallback exists to refuse),
+    and a surrogate-spelled (non-UTF-8) name hashes by its own bytes
+    instead of raising, the rule every filename digest here holds.
+    """
+
+    def test_a_stat_without_an_inode_answers_by_the_path_digest(self, tmp_path: Path) -> None:
+        # A real stat with its inode zeroed: the stub below would not type-
+        # check against ``os.stat_result``, and a fake would pin the stub.
+        real = tmp_path / "game.dll"
+        real.write_bytes(b"x")
+        st = real.stat()
+        # ``stat_result`` fields: mode, ino, dev, nlink, uid, gid, size,
+        # atime, mtime, ctime -- the inode is index 1.
+        _fields = (st[0], 0, *st[2:])
+        zero_ino = type(st)(_fields)  # type: ignore[arg-type]
+        assert _paths._stat_identity(zero_ino, "/proj/game.dll") == _paths._path_identity(
+            "/proj/game.dll"
+        )
+        assert _paths._stat_identity(zero_ino, "/proj/a.dll") != _paths._stat_identity(
+            zero_ino, "/proj/b.dll"
+        )
+
+    def test_the_identity_is_the_path_digest_not_the_process_hash(self) -> None:
+        # ``hash()`` differs across seeds by construction; restating it here
+        # would pass in this process and fail nowhere else, which is why the
+        # pin is the digest: it is the function of the path alone.
+        import hashlib
+        import struct
+
+        digest = hashlib.sha256(_paths._PATH_IDENTITY_SALT + b"/proj/game.dll").digest()
+        expected = struct.unpack(">q", digest[:8])[0]
+        assert _paths._path_identity("/proj/game.dll") == expected
+
+    def test_an_undecodable_name_hashes_by_its_bytes(self) -> None:
+        spelled = "/proj/coverage-ga\udcff.toml"  # surrogateescape U+DCFF
+        identity = _paths._path_identity(spelled)
+        assert isinstance(identity, int)
+        assert identity != _paths._path_identity("/proj/coverage-ga.toml")
+
+
 class TestCoverageSource:
     def test_finds_containing_project(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

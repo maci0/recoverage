@@ -1830,6 +1830,28 @@ class TestBackupFreshness:
         os.utime(hand_made, (1_900_000_000, 1_900_000_000))
         assert backup._newest_stamped_archive(out) == stamped
 
+    def test_equal_created_instants_break_the_tie_on_the_name(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Two unstamped archives stamped in the same instant: the newest is
+        the greatest name, whichever a ``scandir`` met first.
+
+        ``scandir`` order is the filesystem's, so a strict ``>`` on the
+        instant alone kept whichever archive it met first and the same
+        directory answered a different newest backup in a different order
+        -- a divergence with no input difference behind it, which a replay
+        from a seed cannot reproduce.  Frozen at one instant, both archives
+        carry the same ``created``; the name is the tie-break the stamped
+        arm already uses (its stamp is its name), so the answer is a
+        function of the contents alone.
+        """
+        out = tmp_path / "backups"
+        out.mkdir()
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.0)
+        write_backup(db, out / "aaa-nightly.tar")
+        write_backup(db, out / "zzz-nightly.tar")
+        assert backup._newest_unstamped_archive(out) == out / "zzz-nightly.tar"
+
     def test_an_unreadable_directory_is_not_an_empty_one_for_unstamped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

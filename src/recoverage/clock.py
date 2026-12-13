@@ -36,14 +36,16 @@ for the whole remaining time to the deadline, the bound without the slices.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
 import threading
 from collections.abc import Callable
 from typing import Any, override
+lazy import subprocess
 lazy import time
 
-__all__ = ["Timer", "monotonic", "sleep", "wait_event", "wall_time"]
+__all__ = ["Timer", "monotonic", "poll", "sleep", "wait_event", "wall_time"]
 
 _LOG = logging.getLogger("recoverage")
 
@@ -162,6 +164,126 @@ def sleep(seconds: float) -> None:
 
 
 _REAL_SLEEP = sleep
+
+
+def poll(proc: Any, timeout: float, *, quantum: float = _MAX_PARK_SECONDS) -> bool:
+    """Wait up to *timeout* for *proc* to exit, on the injected clock.
+
+    A ``proc.wait(timeout=...)`` takes a real duration: a replay driven by
+    the patched clock still parked for the wall-clock interval, and the
+    reap it bounds could neither be shortened nor driven from the clock
+    its own deadline is read from -- the same leak :func:`wait_event`
+    exists to close for an event, one seam over.  Here the deadline is a
+    reading of :func:`monotonic` taken once before the loop, each park is
+    a ``proc.wait`` of at most *quantum* real seconds (the slice every
+    other poll on this module parks in, ``_MAX_PARK_SECONDS`` by
+    default), and the loop ends on the clock's reading, so advancing the
+    clock past the deadline ends it however the process stands.
+
+    Returns True once *proc* has exited (``proc.poll() is not None``),
+    False when the deadline passed first.  An already-exited process
+    answers True without parking.  *timeout* rides the same finite
+    collapse :func:`wait_event` applies to its duration arms: a negative
+    value is already expired, NaN answers at once, and a non-finite or
+    non-numeric *quantum* parks on the process's own exit with no slice
+    cap -- in every case no exception escapes a wait whose whole
+    contract is bounding one.
+
+    *proc* is duck-typed (``poll()`` plus ``wait(timeout=)``) so the
+    browser opener's ``Popen`` and a test's stub drive the same code; the
+    real ``wait`` only ever carries the slice, never the caller's
+    interval.
+
+    A proc with no ``poll`` at all (a test stub shaped like the old
+    ``wait``-only doubles) cannot be sliced, so it keeps the one
+    ``wait(timeout=)`` it always had: ``TimeoutExpired`` is False, any
+    return is True, and an ``OSError`` from the wait propagates to the
+    caller that already handles it.  Production ``Popen`` always carries
+    ``poll``, so the sliced arm is the one that runs there.
+    """
+    span = _duration(timeout)
+    if not callable(getattr(proc, "poll", None)):
+        try:
+            if span == _DURATION_UNBOUNDED:
+                proc.wait()
+            else:
+                proc.wait(timeout=span)
+        except subprocess.TimeoutExpired:
+            return False
+        return True
+    loop = _WrapWait(proc, monotonic() + span, quantum)
+    return loop.run()
+
+
+def _duration(value: float) -> float:
+    """A finite, non-negative duration from *value*, per :func:`wait_event`.
+
+    NaN and every negative read as already expired (0.0); infinity reads
+    as no bound.  The arithmetic is guarded because ``float('inf')`` and
+    ``10**400`` both reach here from a caller spelling a bound, and an
+    ``OverflowError`` out of a duration reader is a wait that escaped
+    its contract.
+    """
+    try:
+        span = float(value)
+    except OverflowError, TypeError, ValueError:
+        return 0.0
+    if not span >= 0:  # NaN, or already past
+        return 0.0
+    if math.isfinite(span) and span > _MAX_SPAN_SECONDS:
+        # Past every horizon a clock here can reach: the same collapse
+        # :func:`wait_event` applies to a remaining past the span, rather
+        # than a day-slice loop no patched clock can step to the end of.
+        return 0.0
+    return span
+
+
+_DURATION_UNBOUNDED = math.inf
+
+
+class _WrapWait:
+    """Poll *proc* to exit in *quantum* slices of its real ``wait``.
+
+    The slice loop :func:`poll` runs: a proc that exits inside a slice
+    answers True at once, however far the clock still has to run, and a
+    bad *quantum* (NaN, infinity, a value a real ``wait`` refuses) never
+    reaches the ``wait`` at all -- without a finite slice the loop parks
+    on the process's own exit, the same no-slice arm :func:`wait_event`
+    takes.  Kept apart from :func:`poll` so the loop is one object a
+    test can step without a clock behind it.
+    """
+
+    __slots__ = ("_deadline", "_proc", "_quantum")
+
+    def __init__(self, proc: Any, deadline: float, quantum: float) -> None:
+        self._proc = proc
+        self._deadline = deadline
+        try:
+            slice_cap = float(quantum)
+        except OverflowError, TypeError, ValueError:
+            slice_cap = _DURATION_UNBOUNDED
+        if not slice_cap > 0 or slice_cap == math.inf:
+            slice_cap = _DURATION_UNBOUNDED
+        self._quantum = slice_cap
+
+    def run(self) -> bool:
+        """Drive the slice loop to exit or deadline; True iff *proc* exited."""
+        proc = self._proc
+        while True:
+            if proc.poll() is not None:
+                return True
+            remaining = self._deadline - monotonic()
+            if remaining <= 0:
+                return False
+            if self._quantum == _DURATION_UNBOUNDED:
+                proc.wait()
+                return proc.poll() is not None
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=min(remaining, self._quantum))
+            if proc.poll() is not None:
+                return True
+            if self._deadline - monotonic() <= 0:
+                return False
 
 
 def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -> bool:

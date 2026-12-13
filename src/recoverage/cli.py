@@ -1470,7 +1470,15 @@ def _kill_and_reap(proc: subprocess.Popen[bytes]) -> None:
                 ),
             )
     try:
-        proc.wait(timeout=_BROWSER_OPEN_TIMEOUT_SECONDS)
+        # On the clock seam, not a bare ``proc.wait``: a real-duration wait
+        # parks for the wall-clock interval however a replay's clock is
+        # driven, so the reap past SIGKILL was the one wait in this module
+        # a patched clock could not end -- see ``clock.poll``.
+        if not clock.poll(proc, _BROWSER_OPEN_TIMEOUT_SECONDS):
+            raise subprocess.TimeoutExpired(
+                proc.args if isinstance(getattr(proc, "args", None), (str, list)) else (),
+                _BROWSER_OPEN_TIMEOUT_SECONDS,
+            )
     except subprocess.TimeoutExpired:
         _log.warning(
             "Browser opener pid %s did not exit within %.1fs of SIGKILL; leaving it unreaped",
@@ -1564,7 +1572,15 @@ def _open_and_reap(url: str, args: list[str]) -> bool:
             return False
         return True
     try:
-        proc.wait(timeout=_BROWSER_OPEN_TIMEOUT_SECONDS)
+        # Bounded on the clock seam for the same reason as the reap in
+        # ``_kill_and_reap``: the deadline is read off ``clock.monotonic``
+        # and the process is parked in slices, so a driven clock ends the
+        # wait at the same simulated instant in every run.
+        if not clock.poll(proc, _BROWSER_OPEN_TIMEOUT_SECONDS):
+            raise subprocess.TimeoutExpired(
+                proc.args if isinstance(getattr(proc, "args", None), (str, list)) else (),
+                _BROWSER_OPEN_TIMEOUT_SECONDS,
+            )
     except subprocess.TimeoutExpired:
         _kill_and_reap(proc)
     except (OSError, subprocess.SubprocessError) as exc:

@@ -481,6 +481,97 @@ class TestWaitEventFiniteBounds:
         assert clock.wait_event(unset, Fraction(-1), quantum=0.01) is False  # type: ignore[arg-type]
 
 
+class TestPollBounds:
+    """``clock.poll`` bounds a process wait by the injected clock.
+
+    A bare ``proc.wait(timeout=...)`` takes a real duration, so a replay
+    driven by the patched clock still parked for the wall-clock interval
+    and the reap it bounds could be ended only by real time passing --
+    the same leak ``wait_event`` closes for an event, one seam over.  Here
+    the deadline is a reading of ``monotonic`` and each park is one slice
+    of the real ``wait``: advancing the patched clock past the deadline
+    ends the wait however the process stands, and a process that exits
+    inside a slice answers at once however far the clock still has to run.
+    """
+
+    def test_a_driven_clock_ends_a_wait_on_a_live_process(self, monkeypatch: Any) -> None:
+        now = [100.0]
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+        waits: list[float | None] = []
+
+        class _LiveProc:
+            def poll(self) -> None:
+                return None
+
+            def wait(self, timeout: float | None = None) -> int:
+                waits.append(timeout)
+                now[0] += 10.0  # each slice advances the simulated clock
+                raise subprocess.TimeoutExpired(cmd="opener", timeout=timeout or 0)
+
+        assert clock.poll(_LiveProc(), 25.0, quantum=10.0) is False  # type: ignore[arg-type]
+        # Three slices: 10 + 10 + the 5 remaining.  No slice ever carried
+        # more than the quantum -- the caller's interval never reached the
+        # real wait whole.
+        assert waits == [10.0, 10.0, 5.0], waits
+
+    def test_an_exited_process_answers_without_parked_slices(self, monkeypatch: Any) -> None:
+        now = [0.0]
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+
+        class _DoneProc:
+            def poll(self) -> int:
+                return 0
+
+            def wait(self, timeout: float | None = None) -> int:
+                raise AssertionError("an exited process must not be waited on")
+
+        assert clock.poll(_DoneProc(), 25.0) is True  # type: ignore[arg-type]
+
+    def test_a_process_exiting_mid_wait_answers_true(self, monkeypatch: Any) -> None:
+        now = [0.0]
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+        exits = [False]
+
+        class _ExitsProc:
+            def poll(self) -> int | None:
+                return 0 if exits[0] else None
+
+            def wait(self, timeout: float | None = None) -> int:
+                exits[0] = True
+                return 0
+
+        assert clock.poll(_ExitsProc(), 25.0, quantum=10.0) is True  # type: ignore[arg-type]
+
+    def test_a_proc_with_no_poll_keeps_the_single_wait(self) -> None:
+        """A stub shaped like the old ``wait``-only doubles keeps working.
+
+        Production ``Popen`` always carries ``poll``; the doubles in the
+        opener tests do not.  Without the fall-through they would raise
+        ``AttributeError`` out of a wait whose contract is bounding one,
+        and the callers that already handle ``TimeoutExpired``/``OSError``
+        would never see them.
+        """
+
+        class _StubProc:
+            def wait(self, timeout: float | None = None) -> int:
+                raise subprocess.TimeoutExpired(cmd="opener", timeout=timeout or 0)
+
+        assert clock.poll(_StubProc(), 0.3) is False  # type: ignore[arg-type]
+
+    @pytest.mark.parametrize("timeout", [-1.0, float("nan")])
+    def test_an_expired_timeout_answers_at_once(self, timeout: float, monkeypatch: Any) -> None:
+        monkeypatch.setattr(clock, "monotonic", lambda: 50.0)
+
+        class _LiveProc:
+            def poll(self) -> None:
+                return None
+
+            def wait(self, timeout: float | None = None) -> int:
+                raise AssertionError("an expired wait must not park")
+
+        assert clock.poll(_LiveProc(), timeout) is False  # type: ignore[arg-type]
+
+
 class TestSleepAndTimerFiniteBounds:
     """``sleep``/``Timer`` refuse no park differently: a bad interval parks 0.
 
