@@ -8251,6 +8251,16 @@ class TestSpaNamedControls:
         hl = _web("lib/highlight.ts")
         assert ">$<address></button>" in hl
 
+    def test_closing_the_panel_returns_focus_to_the_map_cell(self) -> None:
+        """The close control unmounts with the panel; without a return the
+        reader's place is lost to <body> (WCAG 2.4.3). The cell that opened
+        the panel is remembered by the grid selection and its search jump."""
+        app = _web("App.tsx")
+        assert "panelReturnFocus" in app
+        assert "gridFocus.current?.(back)" in app
+        assert "panelReturnFocus.current = next" in app
+        assert "panelReturnFocus.current = local" in app
+
 
 class TestClockSeam:
     """Every window in the request path reads ``recoverage.clock``.

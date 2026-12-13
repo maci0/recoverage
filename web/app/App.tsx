@@ -267,6 +267,10 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const gridFocus = useRef<((index: number) => void) | null>(null);
+  // The map cell a panel close returns focus to (WCAG 2.4.3 focus order):
+  // the close control unmounts with the panel, so without this the reader's
+  // place is lost to <body> and the next Tab restarts at the topbar.
+  const panelReturnFocus = useRef<number | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
   const noticeTimer = useRef<number | null>(null);
   const topbarRef = useRef<HTMLElement | null>(null);
@@ -1060,6 +1064,7 @@ export function App() {
     setResultsOpen(false);
     setActiveResult(null);
     if (local >= 0) {
+      panelReturnFocus.current = local;
       setSelectedIndex(local);
       gridFocus.current?.(local);
       return;
@@ -1171,7 +1176,13 @@ export function App() {
   // switching tabs was the intended escape. Every other panel here leaves on a
   // click outside or on Escape, so this was the one dead end in the flow.
   const onGridSelect = useCallback((index: number): void => {
-    setSelectedIndex((current) => (current === index ? null : index));
+    setSelectedIndex((current) => {
+      const next = current === index ? null : index;
+      // Remember the cell that opened the panel so its Close can return
+      // focus to the map cell (WCAG 2.4.3); a toggle-off clears it.
+      panelReturnFocus.current = next;
+      return next;
+    });
   }, []);
 
   // A target list that failed to load is the failure, not an empty project:
@@ -1728,7 +1739,14 @@ export function App() {
             target={target}
             parentVaFor={parentVaFor}
             onJumpToAddress={jumpToAddress}
-            onClose={() => setSelectedIndex(null)}
+            onClose={() => {
+              setSelectedIndex(null);
+              const back = panelReturnFocus.current;
+              panelReturnFocus.current = null;
+              if (back !== null) {
+                gridFocus.current?.(back);
+              }
+            }}
             hiddenWhenStacked={mapPending || holdMapArea}
           />
         )}

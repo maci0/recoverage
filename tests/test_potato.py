@@ -5881,6 +5881,16 @@ class TestRenderedPageNamesAndStates:
         html = self._render(tmp_path, monkeypatch, "")
         assert "press Enter" in html
 
+    def test_forced_colors_keeps_links_distinguishable(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """High-contrast mode replaces the palette: a link coloured only by
+        ``<font>``/``link=`` must opt back into the platform colours and a
+        focus ring to stay visible (WCAG 1.4.11)."""
+        html = self._render(tmp_path, monkeypatch, "")
+        assert "@media (forced-colors:active)" in html
+        assert "forced-color-adjust:auto" in html
+
     def test_progress_bar_exposes_its_value_to_assistive_technology(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
