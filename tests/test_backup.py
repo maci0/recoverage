@@ -3158,3 +3158,38 @@ class TestAtomicWriteOverwriteConsumesTemp:
             "the fabricated-path sentinel is back; an overwrite must consume "
             "its temp name with None, not park it on an absolute spelling"
         )
+
+
+def test_replace_with_retry_retries_only_the_windows_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A restore rename onto a still-open destination clears on ``nt``.
+
+    Windows refuses ``MoveFileEx`` onto a file another process holds open
+    (sharing violation) where POSIX renames unconditionally, so the bare
+    renames in the restore publish/rollback path aborted the whole
+    restore on Windows for a transient lock. Off ``nt`` a
+    ``PermissionError`` is a real refusal and propagates at once.
+    """
+    src = tmp_path / "staged"
+    dst = tmp_path / "coverage-A.toml"
+    src.write_text("payload", encoding="utf-8")
+    real_replace = Path.replace
+    calls: list[int] = []
+
+    def locked_twice(path: Path, target: Path) -> Path:
+        calls.append(1)
+        if len(calls) <= 2:
+            raise PermissionError(13, "Permission denied")
+        return real_replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", locked_twice)
+    monkeypatch.setattr(backup.os, "name", "posix")
+    monkeypatch.setattr(backup.clock, "sleep", lambda _seconds: None)
+    with pytest.raises(PermissionError):
+        backup._replace_with_retry(src, dst)
+    assert len(calls) == 1
+    monkeypatch.setattr(backup.os, "name", "nt")
+    backup._replace_with_retry(src, dst)
+    assert dst.read_text(encoding="utf-8") == "payload"
+    assert len(calls) == 3  # 1 posix refusal + 1 nt refusal + 1 nt success

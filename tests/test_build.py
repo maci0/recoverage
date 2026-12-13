@@ -19,6 +19,7 @@ import json
 import os
 import re
 import stat
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -2458,3 +2459,62 @@ class TestReproducibleBuild:
             assert good.read_bytes() != before, "the readable sibling was left as it was"
             with tarfile.open(good, "r:gz") as tar:
                 assert all(m.mtime == EPOCH for m in tar), "the sibling was left unstamped"
+
+
+class TestPublisherReplaceRetry:
+    """The four generator publishers share one Windows rename retry."""
+
+    def test_publishers_route_the_rename_through_the_retry(self) -> None:
+        """No generator publisher renames onto its output with a bare replace.
+
+        Windows refuses a rename onto a target another process still
+        holds open where POSIX renames unconditionally; the SBOM tool
+        already retried that refusal, so the other publishers (the fold
+        table, the oxlint preset, the vendor manifest, the sdist
+        normalizer) use the same shared ``replace_with_retry`` instead
+        of failing the publish on a transient lock.
+        """
+        for name in (
+            "gen_full_fold.py",
+            "flatten_rikalabs_strict.py",
+            "vendor_manifest.py",
+            "normalize_sdist.py",
+        ):
+            text = (_ROOT / "tools" / name).read_text(encoding="utf-8")
+            assert "replace_with_retry(" in text, name
+            assert ".replace(" not in text.replace("replace_with_retry(", ""), name
+
+    def test_the_retry_clears_a_transient_windows_refusal(self, tmp_path: Path) -> None:
+        """Two sharing violations then success publish; off ``nt`` they propagate."""
+        sys.path.insert(0, str(_ROOT / "tools"))
+        try:
+            from _publish_lock import replace_with_retry
+        finally:
+            sys.path.remove(str(_ROOT / "tools"))
+        src = tmp_path / "tmp"
+        dst = tmp_path / "out"
+        src.write_text("payload", encoding="utf-8")
+        real_replace = Path.replace
+        calls: list[int] = []
+
+        def locked_twice(path: Path, target: Path) -> Path:
+            calls.append(1)
+            if len(calls) <= 2:
+                raise PermissionError(13, "Permission denied")
+            return real_replace(path, target)
+
+        original_name = os.name
+        original_replace = Path.replace
+        Path.replace = locked_twice  # ty: ignore[invalid-assignment] - simulated refusal
+        try:
+            os.name = "posix"
+            with pytest.raises(PermissionError):
+                replace_with_retry(src, dst)
+            assert len(calls) == 1
+            os.name = "nt"  # ty: ignore[invalid-assignment] - simulated platform
+            replace_with_retry(src, dst)
+        finally:
+            os.name = original_name
+            Path.replace = original_replace
+        assert dst.read_text(encoding="utf-8") == "payload"
+        assert len(calls) == 3  # 1 posix refusal + 1 nt refusal + 1 nt success

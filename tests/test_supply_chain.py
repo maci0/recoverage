@@ -650,6 +650,12 @@ class TestQualifiedFlirtWheel:
         # No ABI or libc term: a 3.15t or musl host can match, and that match
         # is not a qualification of those builds.
         assert "glibc" not in _FLIRT_MARKER and "musllinux" not in _FLIRT_WHEEL
+        # The README install section names both unqualified matches, so a
+        # musl or free-threaded reader is told to build the sdist instead
+        # of importing a glibc extension that cannot load there.
+        readme = _README.read_text(encoding="utf-8")
+        assert "musl (Alpine)" in readme and "free-threaded" in readme
+        assert "--no-binary python-flirt" in readme
 
     def test_the_lock_sends_3_16_and_other_platforms_to_the_sdist(self) -> None:
         """The locked fork for 3.16, macOS and Windows is the maintained sdist."""

@@ -180,6 +180,15 @@ _BACKUP_LOCK_NAME: Final = ".recoverage-backup.lock"
 _BACKUP_LOCK_TIMEOUT_SECONDS: Final = 300.0
 _BACKUP_LOCK_POLL_SECONDS: Final = 0.05
 
+#: Windows refuses a rename onto a file another process still holds open
+#: (editor, AV, a reader); the refusal clears when that handle closes.
+#: POSIX renames over an open file unconditionally, so a bare rename in
+#: the restore publish/rollback path is a race on ``nt`` alone. Retrying
+#: on ``clock`` keeps that transient refusal from aborting a restore
+#: mid-publish; the last refusal still propagates.
+_REPLACE_ATTEMPTS: Final = 10
+_REPLACE_BACKOFF_SECONDS: Final = 0.05
+
 #: The Windows arm locks the first byte of the file, so it must exist before
 #: ``msvcrt.locking`` can lock it (the Microsoft CRT refuses to lock a byte
 #: past end-of-file; ``regen._LOCK_BYTE`` is the same constant).
@@ -1015,6 +1024,24 @@ def _verify_published_backup(
     return replace(info, left_out=left_out)
 
 
+def _replace_with_retry(src: Path, dst: Path) -> None:
+    """Rename *src* over *dst*, retrying the transient Windows refusal.
+
+    On non-Windows this is one ``Path.replace``. On Windows a
+    ``PermissionError`` is retried with a short ``clock`` backoff; any
+    other error, and the last refusal, propagates unchanged.
+    """
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            src.replace(dst)
+        except PermissionError:
+            if os.name != "nt" or attempt == _REPLACE_ATTEMPTS - 1:
+                raise
+            clock.sleep(_REPLACE_BACKOFF_SECONDS * (attempt + 1))
+        else:
+            return
+
+
 def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
     """Publish *data* at *path* through a temp file in the same directory.
 
@@ -1060,7 +1087,7 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         if overwrite:
-            tmp.replace(path)
+            _replace_with_retry(tmp, path)
             # The temp name no longer exists: it IS *path* now. Mark it
             # consumed (None, not a fabricated absolute path) so neither
             # cleanup arm unlinks a name this publish never owned. A
@@ -3158,18 +3185,18 @@ def _restore_backup(
                 written.append(destination)
                 continue
             if destination.exists() or destination.is_symlink():
-                destination.replace(previous / name)
+                _replace_with_retry(destination, previous / name)
                 saved.append(destination)
                 # Sync the saved link before publishing over its old name:
                 # a crash between the two renames must not lose the only
                 # copy of the pre-restore document with it.
                 _fsync_dir(previous)
-            (staging / name).replace(destination)
+            _replace_with_retry(staging / name, destination)
             published.append(destination)
             written.append(destination)
             _fsync_dir(db_dir)
         for destination in stale:
-            destination.replace(previous / destination.name)
+            _replace_with_retry(destination, previous / destination.name)
             saved.append(destination)
             _fsync_dir(previous)
         _fsync_dir(db_dir)
@@ -3184,7 +3211,7 @@ def _restore_backup(
                 rollback_errors.append(str(rollback_error))
         for destination in reversed(saved):
             try:
-                (previous / destination.name).replace(destination)
+                _replace_with_retry(previous / destination.name, destination)
                 _fsync_dir(previous)
             except OSError as rollback_error:
                 rollback_errors.append(str(rollback_error))

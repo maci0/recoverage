@@ -25,6 +25,9 @@ from __future__ import annotations
 
 import re
 import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 lazy import contextlib
 lazy import gzip
 lazy import io
@@ -32,7 +35,8 @@ lazy import os
 lazy import tarfile
 lazy import tempfile
 lazy import zlib
-lazy from pathlib import Path
+
+from _publish_lock import replace_with_retry
 
 #: Modes a normalized member is recorded with, by path alone. Reading the
 #: executable bit off the incoming member made the sdist bytes a function of
@@ -189,7 +193,7 @@ def normalize_archive(path: Path, epoch: int) -> None:
     # The bytes are normalized either way; the file's own mode was not, so a
     # consumer or a `make build` rerun read a mode no other dist file has.
     tmp.chmod(0o644)
-    tmp.replace(path)
+    replace_with_retry(tmp, path)
 
 
 def _refuse(raw: str) -> None:

@@ -31,6 +31,34 @@ from collections.abc import Generator
 #: acquisition on a fresh tree seeds it.
 _LOCK_BYTE = b"\x00"
 
+#: Windows refuses a rename onto a target another process still holds open
+#: (the destination is briefly locked by an editor, AV scanner or a reader),
+#: and the refusal clears when that handle closes. POSIX renames over an
+#: open file unconditionally, so a bare ``Path.replace`` is a race on ``nt``
+#: that was already retried in ``bundled_js_inventory.py`` alone.
+_NT_REPLACE_ATTEMPTS = 10
+_NT_REPLACE_BACKOFF_SECONDS = 0.05
+
+
+def replace_with_retry(src: pathlib.Path, dst: pathlib.Path) -> None:
+    """Rename *src* over *dst*, retrying the transient Windows refusal.
+
+    On non-Windows this is one ``Path.replace``. On Windows a
+    ``PermissionError`` (sharing violation / access denied from
+    ``MoveFileEx``) is retried with a short backoff; any other error, and
+    the last refusal, propagates unchanged so a real permission problem
+    still fails loudly instead of spinning.
+    """
+    for attempt in range(_NT_REPLACE_ATTEMPTS):
+        try:
+            src.replace(dst)
+        except PermissionError:
+            if os.name != "nt" or attempt == _NT_REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(_NT_REPLACE_BACKOFF_SECONDS * (attempt + 1))
+        else:
+            return
+
 
 @contextlib.contextmanager
 def publish_lock(target: pathlib.Path) -> Generator[None]:

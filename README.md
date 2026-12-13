@@ -88,6 +88,14 @@ directory is `.venv/bin` on Linux and macOS and `.venv\Scripts` on Windows:
 
 Run the server from your Rebrew project directory to view its canonical coverage.
 
+On glibc Linux x86_64 with CPython 3.15 the dependency pins select a
+prebuilt `python-flirt` manylinux wheel; on every other host — including
+musl (Alpine) and free-threaded builds, whose markers PEP 508 cannot
+distinguish — that package is built from its maintained sdist instead.
+A musl or 3.15t host that matches the wheel marker is not qualified:
+installing there fails to import the glibc extension, so build the
+sdist (`uv pip install --no-binary python-flirt ...`) on such a host.
+
 To work on recoverage itself, start with
 [CONTRIBUTING.md](https://github.com/maci0/recoverage/blob/main/CONTRIBUTING.md).
 

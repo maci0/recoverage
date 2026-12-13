@@ -36,7 +36,7 @@ import unicodedata
 # but not when loaded by file location (tests do); insert our own dir so the
 # sibling import resolves either way.
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from _publish_lock import publish_lock
+from _publish_lock import publish_lock, replace_with_retry
 
 _ROOT = pathlib.Path(__file__).resolve().parent.parent
 _FORMAT_TS = _ROOT / "web" / "app" / "lib" / "format.ts"
@@ -262,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
                         file=sys.stderr,
                     )
                     return 1
-                pathlib.Path(tmp_name).replace(_FORMAT_TS)
+                replace_with_retry(pathlib.Path(tmp_name), _FORMAT_TS)
             except BaseException:
                 pathlib.Path(tmp_name).unlink(missing_ok=True)
                 raise

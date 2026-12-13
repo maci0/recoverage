@@ -1415,3 +1415,41 @@ def test_a_live_snapshot_failing_the_integrity_checks_is_unreadable(
     assert sorted(snapshots2) == ["GOOD"]
     assert unreadable2 == unreadable
     assert len(documents._LIVE_CHECKED) == 2
+
+
+def test_replace_with_retry_retries_only_the_windows_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On ``nt`` a destination locked by another process refuses once and clears.
+
+    ``MoveFileEx`` fails with a sharing violation while the slot is open
+    elsewhere; POSIX renames over an open file, so the bare rename the
+    cache write used succeeded on Linux and failed the whole write on
+    Windows. The retry must clear a transient refusal, must not spin on
+    a persistent one, and must not retry at all off ``nt`` (where a
+    ``PermissionError`` is a real refusal, not a closing handle).
+    """
+    src = tmp_path / "tmp"
+    dst = tmp_path / "slot"
+    src.write_text("payload", encoding="utf-8")
+    real_replace = Path.replace
+    calls: list[int] = []
+
+    def locked_twice(path: Path, target: Path) -> Path:
+        calls.append(1)
+        if len(calls) <= 2:
+            raise PermissionError(13, "Permission denied")
+        return real_replace(path, target)
+
+    # Off nt: the refusal propagates on the first attempt.
+    monkeypatch.setattr(Path, "replace", locked_twice)
+    monkeypatch.setattr(documents.os, "name", "posix")
+    monkeypatch.setattr(documents.clock, "sleep", lambda _seconds: None)
+    with pytest.raises(PermissionError):
+        documents._replace_with_retry(src, dst)
+    assert len(calls) == 1
+    # On nt: the same refusal is retried until the handle closes.
+    monkeypatch.setattr(documents.os, "name", "nt")
+    documents._replace_with_retry(src, dst)
+    assert dst.read_text(encoding="utf-8") == "payload"
+    assert len(calls) == 3  # 1 posix refusal + 1 nt refusal + 1 nt success

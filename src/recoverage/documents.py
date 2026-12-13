@@ -120,6 +120,13 @@ _TMP_SUFFIX: Final = ".tmp"
 #: account; at 2-10 MB a slot it bounds the directory near half a gigabyte.
 _CACHE_MAX_SLOTS: Final = 64
 
+#: Windows refuses a rename onto a slot another process still holds open
+#: (reader, editor, AV); the refusal clears when that handle closes.
+#: POSIX renames over an open file unconditionally. Retrying keeps a
+#: transient refusal from failing the cache write on ``nt``.
+_REPLACE_ATTEMPTS: Final = 10
+_REPLACE_BACKOFF_SECONDS: Final = 0.05
+
 #: Age in seconds past which a temp file is a killed write's leftover rather
 #: than a write in progress (a 10 MB write takes milliseconds).
 _STALE_TMP_SECONDS: Final = 3600
@@ -911,6 +918,24 @@ def _prune(root: Path) -> None:
                     )
 
 
+def _replace_with_retry(src: Path, dst: Path) -> None:
+    """Rename *src* over *dst*, retrying the transient Windows refusal.
+
+    On non-Windows this is one ``Path.replace``. On Windows a
+    ``PermissionError`` is retried with a short ``clock`` backoff; any
+    other error, and the last refusal, propagates unchanged.
+    """
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            src.replace(dst)
+        except PermissionError:
+            if os.name != "nt" or attempt == _REPLACE_ATTEMPTS - 1:
+                raise
+            clock.sleep(_REPLACE_BACKOFF_SECONDS * (attempt + 1))
+        else:
+            return
+
+
 def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
     global _WRITE_WARNED
     root = cache_dir()
@@ -942,7 +967,7 @@ def _write_cached(path: Path, digest: str, doc: dict[str, Any]) -> None:
             fh.flush()
             os.fsync(fh.fileno())
         slot = _slot(root, path)
-        Path(tmp_name).replace(slot)
+        _replace_with_retry(Path(tmp_name), slot)
         _fsync_dir(root)
         tmp_name = None
         # The sweep stats every slot per write, and a cold load writes

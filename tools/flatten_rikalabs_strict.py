@@ -32,7 +32,7 @@ lazy from typing import Any, cast
 # ``tools/`` is on ``sys.path`` when run as a script but not when loaded by
 # file location; insert our own dir so the sibling import resolves either way.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _publish_lock import publish_lock
+from _publish_lock import publish_lock, replace_with_retry
 
 REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 TOOLS_DIR = REPO_ROOT / "tools"
@@ -218,7 +218,7 @@ def _run() -> int:
         # committed preset private to its builder (`git` keeps only the
         # exec bit, so status stays clean while the mode flips).
         tmp.chmod(0o644)
-        tmp.replace(OUT)
+        replace_with_retry(tmp, OUT)
     except BaseException:
         # Best effort, and it must not REPLACE what is unwinding: an OSError
         # out of the unlink would hide the dump error that explains it.  The

@@ -19,16 +19,20 @@ passes.
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 from typing import TypedDict
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 lazy import argparse
 lazy import contextlib
 lazy import fnmatch
 lazy import hashlib
 lazy import json
 lazy import os
-lazy import sys
 lazy import tempfile
+
+from _publish_lock import replace_with_retry
 
 REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
 TOOLS_DIR = REPO_ROOT / "tools"
@@ -180,7 +184,7 @@ def main(argv: list[str] | None = None) -> int:
                 out.flush()
                 os.fsync(out.fileno())
             tmp.chmod(0o644)
-            tmp.replace(MANIFEST)
+            replace_with_retry(tmp, MANIFEST)
         except BaseException:
             with contextlib.suppress(OSError):
                 tmp.unlink(missing_ok=True)
