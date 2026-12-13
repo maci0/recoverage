@@ -3914,15 +3914,22 @@ def _cell_json(
     # every offset a real image carries.
     spellable = _json_spellable_int
     safe_bits = _JSON_INT_SAFE_BITS
+    plain = _plain
+
+    def _offset(value: Any) -> Any:
+        # A plain int takes the spellable test inline below; any other type
+        # takes `_plain`, as the string arm below takes it for a non-`str`:
+        # rebrew's reader coerces ints at load, so only a hand-built cell
+        # reaches that arm, and `_plain` is the answer every neighbouring
+        # spelling already gives it (a str stays a str, a bool stays a bool).
+        if type(value) is int:
+            return value if value.bit_length() <= safe_bits or spellable(value) else None
+        return plain(value)
+
     start_value = cell.start
     end_value = cell.end
     span_value = cell.span
-    obj: dict[str, Any] = {
-        "start": start_value
-        if start_value.bit_length() <= safe_bits or spellable(start_value)
-        else None,
-        "end": end_value if end_value.bit_length() <= safe_bits or spellable(end_value) else None,
-    }
+    obj: dict[str, Any] = {"start": _offset(start_value), "end": _offset(end_value)}
     # The default span is not spelled: every reader defaults a missing span
     # to 1 (the SPA's `cell.span ?? 1`, Potato's `cell.get("span", 1)`), and
     # most cells carry it, so spelling it cost ~9 B raw per cell on the
@@ -3930,9 +3937,7 @@ def _cell_json(
     # any other value -- including a non-int a hostile document spelled --
     # keeps its key so the readers' own coercion still sees it.
     if not (type(span_value) is int and span_value == 1):
-        obj["span"] = (
-            span_value if span_value.bit_length() <= safe_bits or spellable(span_value) else None
-        )
+        obj["span"] = _offset(span_value)
     # `state` is a vocabulary word (rebrew's KNOWN_CELL_STATES plus
     # "library"): ASCII, surrogate-free, finite by construction, so the
     # `_plain` sanitizer is the identity on it and per cell over a 40k-cell
@@ -3945,7 +3950,6 @@ def _cell_json(
     # around the same `isascii()` test this spells out.  A value that is
     # not a plain `str` still takes `_plain`, so a hand-built cell keeps
     # the old answer element for element.
-    plain = _plain
     if cell.functions:
         obj["functions"] = [
             name if type(name) is str and name.isascii() else plain(name) for name in cell.functions
