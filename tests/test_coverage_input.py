@@ -163,7 +163,23 @@ def test_verification_record_set_requires_qualified_exact_results():
         "result_digest": "b" * 64,
     }
     assert verification_records_digest([]) == hashlib.sha256(b"[]").hexdigest()
-    assert len(verification_records_digest([row])) == 64
+    # Exact digest, not just length: a digest that silently dropped a
+    # qualifying field (``source``, ``va``, ``result_digest``...) would
+    # still be 64 hex chars while binding a different record set, letting
+    # an execution envelope verify against records it never committed to.
+    expected_row_digest = hashlib.sha256(
+        json.dumps([row], sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    assert verification_records_digest([row]) == expected_row_digest
+    # Field sensitivity: changing any binding field must change the digest.
+    for field, forged_value in (
+        ("source", "src/other.c"),
+        ("va", 4097),
+        ("result_digest", "c" * 64),
+    ):
+        assert verification_records_digest([{**row, field: forged_value}]) != expected_row_digest, (
+            field
+        )
     for forged in (
         {**row, "source": "../other"},
         {**row, "status": "RELOC"},

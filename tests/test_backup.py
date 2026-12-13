@@ -22,6 +22,7 @@ would not have, and they are the ones an incident needs:
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -168,7 +169,10 @@ class TestWriteBackup:
         name, size, digest = info.members[0]
         document = db / name
         assert size == document.stat().st_size
-        assert len(digest) == 64
+        # Exact digest, not just length: a wrong-but-64-hex digest would
+        # pass a length check while verify/restore refused (or, worse,
+        # accepted) a document the backup never actually held.
+        assert digest == hashlib.sha256(document.read_bytes()).hexdigest()
         assert info.total_bytes == size
 
     def test_two_targets_are_both_covered(self, tmp_path: Path) -> None:
@@ -1216,7 +1220,9 @@ class TestRestoreBackup:
 
         monkeypatch.setattr(backup.tarfile, "open", counting_open)
         written = restore_backup(archive, db)
-        assert written
+        # Exact name, not truthiness: ``assert written`` passes if any
+        # path was restored, even the wrong document.
+        assert [path.name for path in written] == ["coverage-FAKEDLL.toml"]
         assert reads == 1
 
     def test_restores_every_document_after_the_directory_is_wiped(
@@ -2137,8 +2143,11 @@ class TestBackupCli:
         result = runner.invoke(app, ["backup", "--to", str(tmp_path / "s.tar"), "--json"])
         assert result.exit_code == 0, result.output
         payload = json.loads(result.output)
-        assert payload["members"][0]["name"].endswith(".toml")
-        assert len(payload["members"][0]["sha256"]) == 64
+        member = payload["members"][0]
+        assert member["name"] == "coverage-FAKEDLL.toml"
+        # Exact digest of the document on disk, not just a 64-char string:
+        # a scheduled job keying on this digest must get the bytes' hash.
+        assert member["sha256"] == hashlib.sha256((db / member["name"]).read_bytes()).hexdigest()
 
     def test_backup_of_nothing_exits_one(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
