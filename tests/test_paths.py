@@ -34,18 +34,11 @@ class TestStatIdentity:
         # atime, mtime, ctime -- the inode is index 1.
         _fields = (st[0], 0, *st[2:])
         zero_ino = type(st)(_fields)
-        # ``_stat_identity``'s fallback is the path digest itself (unsigned
-        # first eight bytes of its SHA-256), while ``_path_identity`` reads
-        # the same eight bytes signed under a domain salt, so the two
-        # answer apart by construction: pin each to its own digest instead
-        # of equating them.
-        import hashlib as _hashlib
-
-        expected_stat = int.from_bytes(
-            _hashlib.sha256(os.fsencode("/proj/game.dll")).digest()[:8], "big"
-        )
+        # ``_stat_identity``'s fallback is ``_path_identity`` itself: the
+        # signed, domain-tagged digest of the spelling.
+        expected_stat = _paths._path_identity("/proj/game.dll")
         assert _paths._stat_identity(zero_ino, "/proj/game.dll") == expected_stat
-        assert _paths._stat_identity(zero_ino, "/proj/game.dll") != _paths._path_identity(
+        assert _paths._stat_identity(zero_ino, "/proj/game.dll") == _paths._path_identity(
             "/proj/game.dll"
         )
         assert _paths._stat_identity(zero_ino, "/proj/a.dll") != _paths._stat_identity(
@@ -357,7 +350,7 @@ class TestStatIdentityIsSeedIndependent:
 
     def test_zero_inode_falls_back_to_a_stable_digest_of_the_spelling(self) -> None:
         spelling = r"C:\project\rebrew-project.toml"
-        expected = int.from_bytes(hashlib.sha256(os.fsencode(spelling)).digest()[:8], "big")
+        expected = _paths._path_identity(spelling)
         # Real ``stat_result`` objects with the inode field (index 1) set,
         # so the stub ``_stat_identity`` reads is the type it declares.
         zero_ino = os.stat_result((0, 0, 0, 0, 0, 0, 0, 0, 0, 0))

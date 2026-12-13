@@ -134,7 +134,7 @@ def _stat_identity(st: os.stat_result, path: str) -> int:
     """
     if st.st_ino:
         return st.st_ino
-    return int.from_bytes(hashlib.sha256(os.fsencode(path)).digest()[:8], "big")
+    return _path_identity(path)
 
 
 # Signed 64-bit range -- the width ``hash()`` returned on this platform and
