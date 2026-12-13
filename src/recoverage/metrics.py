@@ -500,8 +500,7 @@ class RequestStats:
             elif not rule_matched and len(self._by_route) >= ROUTE_LABEL_MAX:
                 return
             else:
-                while len(self._by_route) >= ROUTE_LABEL_MAX:
-                    del self._by_route[next(iter(self._by_route))]
+                evict_oldest(self._by_route, ROUTE_LABEL_MAX)
                 route_row = self._by_route[route] = _RouteRow()
             route_row.requests += 1
             if is_error:

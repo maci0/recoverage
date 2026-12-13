@@ -165,8 +165,7 @@ def _width_fallback(data: bytes, reason: str) -> int:
         key = b""
     with _WIDTH_LOCK:
         if key not in _WIDTH_FALLBACK_WARNED:
-            if len(_WIDTH_FALLBACK_WARNED) >= _WIDTH_FALLBACK_WARNED_MAX:
-                del _WIDTH_FALLBACK_WARNED[next(iter(_WIDTH_FALLBACK_WARNED))]
+            metrics.evict_oldest(_WIDTH_FALLBACK_WARNED, _WIDTH_FALLBACK_WARNED_MAX)
             _WIDTH_FALLBACK_WARNED[key] = None
             warn = True
         else:

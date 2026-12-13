@@ -710,14 +710,19 @@ _FSYNC_WARNED_MAX = 64
 _FSYNC_WARNED_LOCK = threading.Lock()
 
 
-def _warn_fsync_failed_once(path: Path, exc: OSError, *, opening: bool = False) -> None:
-    key = (str(path), opening)
+def _warn_once(key: tuple[object, object]) -> bool:
+    """Whether to warn for *key*: first sighting per process, bounded."""
     with _FSYNC_WARNED_LOCK:
         if key in _FSYNC_WARNED:
-            return
-        if len(_FSYNC_WARNED) >= _FSYNC_WARNED_MAX:
-            del _FSYNC_WARNED[next(iter(_FSYNC_WARNED))]
+            return False
+        metrics.evict_oldest(_FSYNC_WARNED, _FSYNC_WARNED_MAX)
         _FSYNC_WARNED[key] = None
+    return True
+
+
+def _warn_fsync_failed_once(path: Path, exc: OSError, *, opening: bool = False) -> None:
+    if not _warn_once((str(path), opening)):
+        return
     _log.warning(
         "coverage cache: cannot %s directory %s%s (%s: %s); a slot rename "
         "may not survive a crash and the document will be re-parsed",
@@ -743,13 +748,8 @@ def _warn_utime_failed_once(slot: Path, exc: OSError) -> None:
     with nothing saying why.  One line per process is enough to name
     the cause; the read itself still serves.
     """
-    key: tuple[object, object] = ("utime", str(slot))
-    with _FSYNC_WARNED_LOCK:
-        if key in _FSYNC_WARNED:
-            return
-        if len(_FSYNC_WARNED) >= _FSYNC_WARNED_MAX:
-            del _FSYNC_WARNED[next(iter(_FSYNC_WARNED))]
-        _FSYNC_WARNED[key] = None
+    if not _warn_once(("utime", str(slot))):
+        return
     _log.warning(
         "coverage cache: cannot record the read of slot %s (%s: %s); a "
         "read-only cache root will age slots out and re-parse documents",

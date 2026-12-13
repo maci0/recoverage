@@ -1182,7 +1182,7 @@ _IDENTITY_ETAGS: dict[tuple[str, Any], str] = {}
 #: a NEW error type for the same file (a permission change, say) is a new
 #: failure and logs again.  Cleared under ``_STATIC_LOCK`` whenever an asset
 #: is served, so a healed file that breaks again logs again too.
-_UNREADABLE_ASSET_WARNED: set[tuple[str, str]] = set()
+_UNREADABLE_ASSET_WARNED: dict[tuple[str, str], None] = {}
 
 _STATIC_TYPES = {
     ".js": "application/javascript; charset=utf-8",
@@ -1229,9 +1229,8 @@ def _unreadable_asset(filename: str, exc: OSError) -> HTTPResponse:
     key = (filename, type(exc).__name__)
     with _STATIC_LOCK:
         first = key not in _UNREADABLE_ASSET_WARNED
-        if len(_UNREADABLE_ASSET_WARNED) >= _UNREADABLE_ASSET_WARNED_MAX:
-            _UNREADABLE_ASSET_WARNED.discard(next(iter(_UNREADABLE_ASSET_WARNED)))
-        _UNREADABLE_ASSET_WARNED.add(key)
+        _metrics.evict_oldest(_UNREADABLE_ASSET_WARNED, _UNREADABLE_ASSET_WARNED_MAX)
+        _UNREADABLE_ASSET_WARNED[key] = None
     if first:
         _log.warning(
             "Static asset %s unreadable: %s: %s",
@@ -1253,9 +1252,8 @@ def _note_asset_served(filename: str) -> None:
     return is bottle's own 404/304 spelling, so it does not clear.
     """
     with _STATIC_LOCK:
-        _UNREADABLE_ASSET_WARNED.difference_update(
-            [key for key in _UNREADABLE_ASSET_WARNED if key[0] == filename]
-        )
+        for key in [key for key in _UNREADABLE_ASSET_WARNED if key[0] == filename]:
+            del _UNREADABLE_ASSET_WARNED[key]
 
 
 @app.get(
