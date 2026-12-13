@@ -442,6 +442,64 @@ def _dumps(payload: Any) -> str:
         return _encode_wire_value(payload)
 
 
+#: The click ``show`` methods as they stood before any hook in this
+#: process wrapped them, keyed by exception class. A sibling package
+#: sharing typer's vendored click classes (``rebrew.cli`` shares them,
+#: and ``recoverage.ops`` loads ``rebrew.ops``, which loads ``rebrew.cli``)
+#: installs its own ``show`` on top of this one, reading JSON intent its
+#: own way (first ``-o`` wins in its argv scan). Re-asserting this hook
+#: after such an import must wrap these pre-hook originals, not the
+#: foreign hook: the foreign layer would otherwise still envelope a
+#: rejection this argv spelled as text (`-o json -o bogus`), and a stale
+#: ``json`` choice from an earlier in-process invocation would envelope
+#: through the foreign layer even where this hook had already refused.
+#: The pre-hook ``show``/``__init__`` originals are stored as attributes
+#: on the exception classes themselves (``_recoverage_show_original``,
+#: ``_recoverage_init_original``), populated once at first install: at
+#: most one entry per class, and no module-level container to bound.
+#: Same pre-hook capture for typer's ``rich_format_error`` and for the
+#: exception ``__init__``: the sibling package re-wraps the rich
+#: formatter lazily, when the first click exception is constructed, so
+#: re-asserting at import time alone loses the next error to it. The
+#: ``__init__`` wrap below re-asserts both hooks at every construction
+#: -- after the sibling's own wrap has run (its ``__init__`` calls into
+#: ours) and before typer looks the formatter up at format time. The
+#: stored originals keep the re-assert a wrap of the true click/typer
+#: functions, never of the sibling's hook, so exactly one JSON decision
+#: -- this argv's last ``-o``, as both formatters here read it -- sits
+#: on top whichever library was imported last.
+_RICH_FORMAT_ERROR_ORIGINAL: Any = None
+
+
+def _true_original(candidate: Any) -> Any:
+    """Unwrap foreign hook layers to the function this hook may wrap.
+
+    This package and rebrew's CLI both hook the shared typer click
+    classes by wrapping the current callable and stashing the wrapped
+    one as an ``_orig`` default argument. When the sibling was imported
+    first, the first capture here would stash its hook as the
+    "original" and every re-assert would wrap it again, leaving its
+    JSON decision under ours. Following ``__defaults__`` to the callable
+    a foreign hook captured reaches the true click/typer function,
+    which is the only wrap the re-assert may sit on. A hook of ours
+    stops the walk: its stash is already a pre-hook original.
+    """
+    seen: set[int] = set()
+    current = candidate
+    while id(current) not in seen:
+        seen.add(id(current))
+        if getattr(current, "_recoverage_hook", False):
+            break
+        defaults = getattr(current, "__defaults__", None) or ()
+        nested = defaults[-1] if defaults and callable(defaults[-1]) else None
+        if nested is None or nested is current:
+            break
+        if getattr(nested, "__module__", None) == __name__:
+            break
+        current = nested
+    return current
+
+
 def _install_click_error_hook() -> None:
     """JSON mode turns Click errors into the stderr envelope. Text mode stays human.
 
@@ -451,31 +509,67 @@ def _install_click_error_hook() -> None:
     raises. ``_click`` is a private namespace, so a typer release that
     moves it must fail here loudly rather than install a hook that never
     fires; the floor in pyproject.toml holds the release that provides it.
+
+    Safe to re-run: a foreign hook installed over ours (see
+    stored pre-hook originals) is replaced by a fresh wrap of the true
+    click originals, so the JSON decision -- this argv's last ``-o``,
+    as ``rich_format_error`` below already reads it -- stays the one on
+    top whichever library was imported last.
     """
     from typer import rich_utils
     from typer._click.exceptions import ClickException
     from typer._click.exceptions import UsageError as ClickUsageError
 
     for cls in (ClickException, ClickUsageError):
-        original = cls.show
-        if getattr(original, "_recoverage_hook", False):
-            continue
+        original = cls.__dict__.get("_recoverage_show_original") or _true_original(cls.show)
+        setattr(cls, "_recoverage_show_original", original)  # noqa: B010 - see pre-hook capture note above
+        if not getattr(cls.show, "_recoverage_hook", False):
 
-        def show(self: ClickException, file: Any = None, _orig: Any = original) -> None:
-            if _json_on(False):
-                kind = "usage" if isinstance(self, ClickUsageError) else "failure"
-                _write_error(kind, self.format_message(), "")
-                return
-            _orig(self, file=file)
+            def show(self: ClickException, file: Any = None, _orig: Any = original) -> None:
+                # Same decision as rich_format_error below: the argv scanner
+                # outranks a stored choice, which an earlier in-process
+                # invocation may have left at ``json``.
+                if _argv_requests_json() or (
+                    _output_choice.get() == "json" and not _argv_names_output()
+                ):
+                    kind = "usage" if isinstance(self, ClickUsageError) else "failure"
+                    _write_error(kind, self.format_message(), "")
+                    return
+                _orig(self, file=file)
 
-        setattr(show, "_recoverage_hook", True)  # noqa: B010 - dynamic attribute ty cannot declare on a plain function
-        setattr(cls, "show", show)  # noqa: B010 - replacing click's method ty rejects as an assignment
+            setattr(show, "_recoverage_hook", True)  # noqa: B010 - dynamic attribute ty cannot declare on a plain function
+            setattr(cls, "show", show)  # noqa: B010 - replacing click's method ty rejects as an assignment
+        # Re-assert at every construction: the sibling package wraps the
+        # rich formatter from its own __init__ hook, which runs before
+        # this one (its wrapper calls into ours), so by the time the
+        # true __init__ returns the formatter must already be ours again
+        # for typer's format-time lookup. Only classes defining their
+        # own __init__ get a wrap; an inherited one is reached through
+        # the base class's wrap.
+        if "__init__" in cls.__dict__:
+            init_original = (
+                cls.__dict__.get("_recoverage_init_original") or cls.__dict__["__init__"]
+            )
+            setattr(cls, "_recoverage_init_original", init_original)  # noqa: B010 - see pre-hook capture note above
+            if not getattr(cls.__dict__["__init__"], "_recoverage_hook", False):
+
+                def init_hook(
+                    self: Any, *args: Any, _orig: Any = init_original, **kwargs: Any
+                ) -> None:
+                    _orig(self, *args, **kwargs)
+                    _install_click_error_hook()
+
+                setattr(init_hook, "_recoverage_hook", True)  # noqa: B010 - dynamic attribute ty cannot declare on a plain function
+                setattr(cls, "__init__", init_hook)  # noqa: B010 - replacing click's method ty rejects as an assignment
 
     # Typer routes ClickException through rich_utils.rich_format_error when
     # rich is present, bypassing .show(). Hook that path too so JSON mode
     # emits the stderr envelope for parse errors.
-    original_rich = rich_utils.rich_format_error
-    if not getattr(original_rich, "_recoverage_hook", False):
+    global _RICH_FORMAT_ERROR_ORIGINAL
+    if _RICH_FORMAT_ERROR_ORIGINAL is None:
+        _RICH_FORMAT_ERROR_ORIGINAL = _true_original(rich_utils.rich_format_error)
+    original_rich = _RICH_FORMAT_ERROR_ORIGINAL
+    if not getattr(rich_utils.rich_format_error, "_recoverage_hook", False):
 
         def rich_format_error(self: ClickException) -> None:
             # Root-level parse errors arrive before the callback sets

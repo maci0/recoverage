@@ -483,7 +483,28 @@ def _archive_dir_lock(archive_dir: Path) -> Generator[None]:
     # on every path.  Total order, every path: ``_BACKUP_LOCK`` -> flock
     # -> ``_ARCHIVE_DIR_LOCK``.
 
-    with _BACKUP_LOCK, _backup_file_lock(archive_dir), _ARCHIVE_DIR_LOCK:
+    # A read-only archive directory (removable media mounted read-only, a
+    # copied-out backup volume) cannot take the flock's lock file, yet the
+    # read-only sweeps -- ``verify``, ``verify-backups``, ``check-backup``,
+    # whose help promises "It writes nothing" -- are exactly the operations
+    # an operator runs against one.  The coordination this lock buys is
+    # against a concurrent prune, and a directory no process here can
+    # write cannot be pruned in, so the sweep proceeds under the in-process
+    # locks alone.  Writers keep the refusal: ``write_backup`` and restore
+    # reach this lock only to mutate, and their own writes fail on the
+    # same directory with the BackupError that names it.  Only the
+    # acquisition failure falls back, and only where the directory itself
+    # refuses writes -- a transient lock-file error on a writable
+    # directory still refuses rather than silently losing coordination.
+    stack = contextlib.ExitStack()
+    with stack:
+        stack.enter_context(_BACKUP_LOCK)
+        stack.enter_context(_ARCHIVE_DIR_LOCK)
+        try:
+            stack.enter_context(_backup_file_lock(archive_dir))
+        except BackupError:
+            if os.access(archive_dir, os.W_OK):
+                raise
         depths[key] = depths.get(key, 0) + 1
         try:
             yield
