@@ -55,10 +55,13 @@ declare where it sits.
 Public library surface
 ----------------------
 ``recoverage.RecoError`` (and its subclasses, listed in ``__all__``), the
-``configure_security`` startup policy, and ``recoverage.app`` — the fully
-wired WSGI application to mount — are the names a library consumer reaches
-for first.  Every name is imported lazily so ``recoverage`` itself stays
-importable without its heavy dependencies (Bottle, Rebrew).
+``configure_security`` startup policy (with its ``allowed_hosts``/
+``cors_enabled``/``cors_allowed_origins`` readers) and ``configure_startup``/
+``startup_config`` (the startup settings ``/api/health`` reports), and
+``recoverage.app`` — the fully wired WSGI application to mount — are the
+names a library consumer reaches for first.  Every name is imported lazily
+so ``recoverage`` itself stays importable without its heavy dependencies
+(Bottle, Rebrew).
 """
 
 from __future__ import annotations
@@ -84,8 +87,10 @@ if TYPE_CHECKING:
         RequestBodyTooLargeError,
         allowed_hosts,
         configure_security,
+        configure_startup,
         cors_allowed_origins,
         cors_enabled,
+        startup_config,
     )
     from recoverage.ui import MissingAssetError
     from recoverage.webapp import app
@@ -120,8 +125,10 @@ _LAZY_ORIGINS: dict[str, str] = {
     "LOOPBACK_HOSTS": "recoverage.server",
     "allowed_hosts": "recoverage.server",
     "configure_security": "recoverage.server",
+    "configure_startup": "recoverage.server",
     "cors_allowed_origins": "recoverage.server",
     "cors_enabled": "recoverage.server",
+    "startup_config": "recoverage.server",
     "app": "recoverage.webapp",
 }
 
@@ -136,8 +143,9 @@ def __getattr__(name: str) -> object:
     ``RequestBodyError``, ``RequestBodyMalformedError`` and
     ``RequestBodyTooLargeError``) from their own modules, ``app`` from
     :mod:`recoverage.webapp` (the composition root that mounts every route),
-    and ``configure_security``/``LOOPBACK_HOSTS``/``cors_enabled``/
-    ``cors_allowed_origins``/``allowed_hosts`` from :mod:`recoverage.server`;
+    and ``configure_security``/``configure_startup``/``LOOPBACK_HOSTS``/
+    ``cors_enabled``/``cors_allowed_origins``/``allowed_hosts``/
+    ``startup_config`` from :mod:`recoverage.server`;
     each is imported only on first access so importing ``recoverage`` does
     not pay for Bottle or Rebrew.
 
@@ -185,6 +193,8 @@ __all__ = [
     "allowed_hosts",
     "app",
     "configure_security",
+    "configure_startup",
     "cors_allowed_origins",
     "cors_enabled",
+    "startup_config",
 ]

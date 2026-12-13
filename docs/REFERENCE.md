@@ -865,8 +865,9 @@ Two things the CLI does are yours to do when you mount the app yourself:
   `recoverage.cors_allowed_origins()` and `recoverage.allowed_hosts()`
   (also on `recoverage.server`); `allowed_hosts=None` there means no Host
   validation, an empty sequence means reject every Host.
-  `configure_startup(...)` publishes the settings `/api/health` reports;
-  skip it and the health block's `config` reads `null` rather than a
+  `recoverage.configure_startup(...)` publishes the settings `/api/health`
+  reports (read back with `recoverage.startup_config()`, `None` until it
+  runs); skip it and the health block's `config` reads `null` rather than a
   configuration that was never resolved.
 - **Transport bounds.** The admission cap (`RECOVERAGE_MAX_CONNECTIONS`), the
   per-connection deadline (`RECOVERAGE_CLIENT_TIMEOUT`) and keep-alive framing

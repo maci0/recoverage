@@ -109,6 +109,11 @@ _PACKAGE_EXPORTS = frozenset(
         "SourceRefusedError",
         "app",
         "configure_security",
+        "configure_startup",
+        "cors_allowed_origins",
+        "cors_enabled",
+        "allowed_hosts",
+        "startup_config",
     }
 )
 
@@ -479,3 +484,28 @@ def test_an_unconfigured_mount_is_the_documented_posture() -> None:
     assert server.allowed_hosts() is None, "an unset Host allowlist means no Host validation"
     assert server.cors_enabled() is False
     assert server.cors_allowed_origins() == ()
+
+
+def test_the_documented_mount_surface_is_top_level() -> None:
+    """Every startup helper docs/REFERENCE.md tells a WSGI host to call is top-level.
+
+    ``configure_security`` and its three readers were exported from
+    ``recoverage`` while its sibling ``configure_startup`` (and any read-back
+    for it) stayed only on the routeless ``recoverage.server`` kernel, so the
+    documented mount walkthrough could not be written against the one import
+    the README snippet shows. Pin the pair together: the top-level names the
+    walkthrough names, each resolving to the ``server`` function.
+    """
+    import recoverage
+
+    for name in (
+        "configure_security",
+        "allowed_hosts",
+        "cors_enabled",
+        "cors_allowed_origins",
+        "configure_startup",
+        "startup_config",
+    ):
+        assert name in recoverage.__all__, f"{name} missing from recoverage.__all__"
+        assert getattr(recoverage, name) is getattr(server, name)
+    assert server.startup_config() is server.ACTIVE_CONFIG

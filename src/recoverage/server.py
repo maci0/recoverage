@@ -242,16 +242,16 @@ def configure_security(
     from recoverage.config import ConfigError, validate_token
 
     validate_token(auth_token or None, name="auth_token")
-    if isinstance(cors_allowed_origins, (str, bytes)) or isinstance(allowed_hosts, (str, bytes)):
-        raise ConfigError(
-            "cors_allowed_origins/allowed_hosts: pass a collection of strings, not one string"
-        )
+    if isinstance(cors_allowed_origins, (str, bytes)):
+        raise ConfigError("cors_allowed_origins: pass a collection of strings, not one string")
+    if isinstance(allowed_hosts, (str, bytes)):
+        raise ConfigError("allowed_hosts: pass a collection of strings, not one string")
     normalized: list[str] = []
     for origin in cors_allowed_origins:
         candidate = _normalize_origin(origin)
         if not candidate or candidate != origin:
             raise ConfigError(
-                f"auth_token/cors_allowed_origins: {origin!r} is not an origin a "
+                f"cors_allowed_origins: {origin!r} is not an origin a "
                 "browser could send (scheme://host[:port])"
             )
         normalized.append(candidate)
@@ -302,6 +302,21 @@ def configure_startup(settings: Mapping[str, str]) -> None:
     """
     global ACTIVE_CONFIG
     ACTIVE_CONFIG = MappingProxyType(dict(settings))
+
+
+def startup_config() -> Mapping[str, str] | None:
+    """The startup settings :func:`configure_startup` published, or ``None``.
+
+    The read-back beside :func:`configure_startup`, shaped like the
+    ``allowed_hosts``/``cors_enabled``/``cors_allowed_origins`` readers beside
+    :func:`configure_security`: a host that publishes its rendered settings
+    can ask what is installed without reaching for the mutable
+    :data:`ACTIVE_CONFIG` global on this (routeless) module.  ``None`` until
+    :func:`configure_startup` runs, which only a real ``serve`` (or a host
+    that chooses to) does; a mounted app that never published one reports
+    ``None`` rather than a re-resolved default nobody set.
+    """
+    return ACTIVE_CONFIG
 
 
 def _origin_candidate(value: str) -> str:
