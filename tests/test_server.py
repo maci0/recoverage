@@ -2853,7 +2853,7 @@ class TestStaticAssetRevalidation:
     def test_the_print_sheet_loads_off_the_critical_path(self) -> None:
         """The print stylesheet is reader-initiated work, fetched once idle.
 
-        It was a `media="print"` link in the head: 633 B brotli and a request
+        It was a `media="print"` link in the head: 840 B brotli and a request
         ahead of the fonts and the `/api/targets` preload first paint waits
         on, for styles no screen frame reads. The shell now creates the link
         on `requestIdleCallback` (with a `beforeprint` arm so a print issued

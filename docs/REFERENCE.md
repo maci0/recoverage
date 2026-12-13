@@ -121,9 +121,11 @@ token shorter than 32 bytes, a
 `RECOVERAGE_SNAPSHOTS` that is a file rather than the portable snapshot directory, or a
 misspelled `RECOVERAGE_*` name (`RECOVERAGE_PRT`) exits 2 with the
 variable named, instead of starting with a default you did not ask for. The
-same check runs for every command that reads the environment (`stats`,
-`export`, `check`, `open`, `regen`), so a typo cannot quietly leave those on
-their defaults. The `--port`, `--min-coverage` and `--token` flags are held to
+same check runs for every command that reads the environment (`serve`,
+`config`, `stats`, `export`, `check`, `open`, `regen`, and the backup
+commands), so a typo cannot quietly leave those on their defaults. `schema`
+is the one exception: it prints the CLI document without reading the
+environment, so a typo rides along unseen there. The `--port`, `--min-coverage` and `--token` flags are held to
 the floor their variables get, so a non-ASCII digit, a `1_0` spelling or a
 padded token is the same exit 2 whichever source it came through.
 `RECOVERAGE_PORT=0` binds a free port, and the banner, `/api/health` and the

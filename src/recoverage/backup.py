@@ -2253,14 +2253,16 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
 def verify_all_backups(directory: Path) -> list[Path]:
     """Verify every stamped archive in *directory*; return their paths.
 
-    The one-pass monitor :func:`check_backup_freshness` verifies the newest
-    archive and the oldest retained one.  Retention keeps 30: a corrupt
-    archive between those edges — the one a logical-corruption restore
-    would reach for (``docs/RECOVERY.md``:
-    "restoring the oldest archive that predates it") — is invisible until
-    that restore, and the next backup's prune can delete the good
-    archives around it.  A drill or a scheduled re-proof calls this so
-    all 30 are read back, not only the newest.
+    The one-pass monitor :func:`check_backup_freshness` verifies every
+    stamped archive in the retention set, newest and oldest included.
+    Retention keeps 30: ``check-backup`` already reads back every one of
+    them, so this command is the explicit proof a drill or a scheduled
+    re-proof runs on its own, rather than the monitor's only coverage of
+    the archives between the newest and the oldest retained one; a corrupt
+    archive in that middle range fails here instead of surfacing at the
+    restore that reaches for it (``docs/RECOVERY.md``: "restoring the
+    oldest archive that predates it"), after the next backup's prune can
+    delete the good archives around it.
     """
     if not directory.is_dir():
         raise _no_backup_dir(directory)
