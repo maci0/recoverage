@@ -29,7 +29,7 @@ import tomllib
 from itertools import pairwise
 from pathlib import Path
 from types import ModuleType
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 from conftest import skip_or_fail_without_bun
@@ -5439,6 +5439,63 @@ class TestPythonDependencyLicenses:
             assert "license-inventory" in doc, (
                 "the license record of the Python half is unreachable from the documentation"
             )
+
+
+class TestLockedTreesCarryNoPrerelease:
+    """Neither resolved lockfile carries a pre-release version.
+
+    `bun.lock` resolves transitives a parent's range can move on a
+    re-lock (a beta of a shared helper is the shape), and `uv.lock`
+    resolves the Python tree the same way below its manifest floors
+    (`>=2.0.0b0` is refused there, but a transitive beta needs no
+    floor at all). Both locks then carry a digest happily, so no
+    integrity gate notices the version stopped being stable. A
+    pre-release entering either resolved tree is a decision to make
+    in the open, named here, rather than one a re-resolution makes
+    silently. Peer-range spellings in `bun.lock` (`^11.0.0-0`,
+    `2.0.0-beta.2` as an alternative) are ranges a parent declares,
+    not versions the lock resolved, so only the resolved
+    `name@version` head of each JS entry is judged.
+    """
+
+    # `gensync@1.0.0-beta.2` is the one resolved pre-release: `@babel/core`
+    # (via `@preact/preset-vite`) declares `gensync: ^1.0.0-beta.2`, so the
+    # beta is the parent's own floor, hash-pinned in the lock, incompatible
+    # with upgrade-in-this-pass scope. Recorded here so a second beta
+    # cannot join silently; leave when `@babel/core` moves to a stable
+    # gensync, and the both-ways set read below forces that removal.
+    _JS_PRERELEASE_EXCEPTIONS: ClassVar[frozenset[str]] = frozenset({"gensync@1.0.0-beta.2"})
+
+    def test_no_locked_javascript_package_is_a_prerelease(self) -> None:
+        packages = _bun_lock()["packages"]
+        assert packages, "bun.lock records no packages"
+        prereleases = {
+            entry[0]
+            for entry in packages.values()
+            if re.search(r"-(alpha|beta|rc|preview|canary|next|dev)\b", entry[0].rsplit("@", 1)[-1])
+        }
+        exceptions = set(self._JS_PRERELEASE_EXCEPTIONS)
+        assert prereleases == exceptions, (
+            f"bun.lock resolves pre-release versions: {sorted(prereleases)}; "
+            f"recorded exceptions: {sorted(exceptions)}; "
+            "record a new exception here with its reason, or remove the stale one"
+        )
+
+    def test_no_locked_python_package_is_a_prerelease(self) -> None:
+        from packaging.version import Version
+
+        lock = _uv_lock()
+        resolved = [package for package in lock["package"] if "version" in package]
+        assert resolved, "uv.lock records no versioned packages"
+        prereleases = {
+            f"{package['name']}=={package['version']}"
+            for package in resolved
+            if Version(package["version"]).is_prerelease
+        }
+        assert not prereleases, (
+            f"uv.lock resolves pre-release versions: {sorted(prereleases)}; "
+            "record the exception here with its reason, or bound the parent that forces it"
+        )
 
 
 class TestNarrowingATestRunReachesPytest:

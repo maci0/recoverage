@@ -7,6 +7,10 @@
 # treats the flag's value as a package spec on install (measured:
 # `GET https://registry.npmjs.org/bunfig.toml`). The registry below
 # is bun's own default, restated so a home override cannot redirect
-# installs off bun.lock; keep it the only setting here.
+# installs off bun.lock; keep it the only setting here beside
+# `ignore-scripts`, which restates the Makefile/CI `--ignore-scripts`
+# flag in the checked-in config so a bare `bun install` outside those
+# recipes cannot run a package's postinstall either.
 [install]
 registry = "https://registry.npmjs.org/"
+ignore-scripts = true

@@ -329,7 +329,7 @@ and the absence of default path or editable dependencies.
 The `sbom` job carries the second half of the inventory as well.
 `uv export` reads `uv.lock`, which knows nothing about the browser bundle, and
 the wheel ships that bundle: `make web-build` compiles preact, highlight.js,
-tailwindcss, clsx, tailwind-merge and class-variance-authority into
+tailwindcss, clsx and class-variance-authority into
 `src/recoverage/assets/`, which `package-data` globs. So the job also runs
 `tools/bundled_js_inventory.py` (stdlib only, hence `setup-python` there rather
 than a synced env) and uploads the result as `recoverage-browser-sbom`. That
