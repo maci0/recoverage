@@ -2189,7 +2189,8 @@ def _newest_unstamped_archive(directory: Path) -> Path | None:
     is not a backup, matching :func:`_stamped_archives`.
     """
     try:
-        entries = list(os.scandir(directory))
+        with os.scandir(directory) as scan:
+            entries = list(scan)
     except OSError as exc:
         # Same rule as :func:`_newest_stamped_archive`: an unreadable
         # directory is not an empty one.  Returning None here would let
@@ -2612,14 +2613,15 @@ def verify_all_backups(directory: Path) -> list[Path]:
             raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
         unstamped: list[Path] = []
         try:
-            for entry in os.scandir(directory):
-                if not entry.name.endswith(_ARCHIVE_SUFFIX):
-                    continue
-                if _archive_stamp_instant(entry.name) is not None:
-                    continue
-                if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
-                    continue
-                unstamped.append(Path(entry.path))
+            with os.scandir(directory) as scan:
+                for entry in scan:
+                    if not entry.name.endswith(_ARCHIVE_SUFFIX):
+                        continue
+                    if _archive_stamp_instant(entry.name) is not None:
+                        continue
+                    if entry.is_symlink() or not entry.is_file(follow_symlinks=False):
+                        continue
+                    unstamped.append(Path(entry.path))
         except OSError as exc:
             raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
         unstamped.sort(key=lambda p: p.name)
