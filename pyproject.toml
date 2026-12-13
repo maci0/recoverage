@@ -398,6 +398,19 @@ select = [
     # them rather than relying on review to notice the shape. PGH004 is
     # the rest of the PGH group the blanket-`noqa` ban already belongs to.
     "SIM108", "RET504", "PGH004",
+    # pydocstyle layout codes that ran clean on the whole tree: summary
+    # placement (D212), blank lines around classes/functions (D211, D201,
+    # D204), section indentation (D214, D215), quote and tab spelling
+    # (D300, D206), and the whitespace/period shapes (D200, D207, D208,
+    # D400). Each is exercised by the tree's docstrings (hundreds of
+    # multi-line summaries and sectioned docstrings), so selecting one
+    # checks a convention the tree already holds rather than restating a
+    # default. The docstring-presence half of pydocstyle (D100-D107,
+    # D205, D209, D213, D401, D403...) is not here: presence and imperative
+    # mood are this tree's review work, not a gate, and D213 contradicts
+    # D212 outright.
+    "D200", "D201", "D204", "D206", "D207", "D208", "D211", "D212", "D214",
+    "D215", "D300", "D400",
 ]
 # `ignore` is the one severity-downgrade list here, and the reason each entry
 # is in it is held by `recorded` in
@@ -480,15 +493,21 @@ missing-override-decorator = "error"
 # The remaining stable rules ty defaults to `warn` or `ignore`, each run
 # with it at `error` over the whole gate before being written here: the
 # tree passed, so the rule stays on rather than waiting for a first
-# violation to arrive unnoticed. The rules not in this list
-# (`division-by-zero`, `disjoint-cast`, `dynamic-function-decorator-return`,
+# violation to arrive unnoticed. `division-by-zero` and `unsound-yield`
+# were grouped with the exceptions below and have since been promoted:
+# both run clean at `error` over the whole gate (a literal zero divisor
+# and an unsound yield are each a defect class nothing here does), so
+# they are errors like the rest. The rules still not in this list
+# (`disjoint-cast`, `dynamic-function-decorator-return`,
 # `redundant-condition-strict`, `truthiness-test-of-none-union`,
-# `unsound-assignment`, `unsound-return`, `unsound-yield`) judge values
-# only the `Any`/`Unknown` narrowing of untyped boundaries can settle
-# (bottle's untyped decorators hand those back), so promoting them is the
-# work of narrowing those boundaries, not a config line. Error-default
-# rules (the rest ty already fails on) need no line: restating a default
-# reads as coverage where there is none to add.
+# `unsound-assignment`, `unsound-return`) judge values only the
+# `Any`/`Unknown` narrowing of untyped boundaries can settle (bottle's
+# untyped decorators hand those back), so promoting them is the work of
+# narrowing those boundaries, not a config line. Error-default rules
+# (the rest ty already fails on) need no line: restating a default reads
+# as coverage where there is none to add.
+division-by-zero = "error"
+unsound-yield = "error"
 invalid-ignore-comment = "error"
 unknown-rule-in-ignore-comment = "error"
 renamed-rule-in-ignore-comment = "error"

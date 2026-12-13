@@ -121,9 +121,12 @@ export default defineConfig({
     // Script loading has no non-Promise await; new Promise(resolve) on
     // el.onload is the standard idiom.
     "promise/avoid-new": "off",
-    // Plain-object dictionaries cleared via delete; a TypeScript-targeted
-    // rule with no type info here.
-    "typescript/no-dynamic-delete": "off",
+    // Ran clean over the whole frontend when promoted from off: the maps
+    // this tree clears are cleared by rebuilding or reassigning, so a
+    // computed `delete` is a new habit the lint now refuses. Without type
+    // info the rule only fires on a variable-key delete, which is exactly
+    // the case worth naming.
+    "typescript/no-dynamic-delete": "error",
     // The rule's suggested fix (Number(x) for parseFloat(x)) breaks computed
     // CSS lengths: Number("12px") is NaN while parseFloat("12px") is 12.
     "unicorn/prefer-number-coercion": "off",

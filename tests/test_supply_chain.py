@@ -2052,6 +2052,8 @@ class TestPythonAnalysisIsEnforced:
             "call-to-function-with-unknown-signature",
             "missing-type-argument",
             "possibly-unresolved-reference",
+            "division-by-zero",
+            "unsound-yield",
         ):
             assert rules.get(rule) == "error", f"{rule} dropped back from error"
 
@@ -2089,7 +2091,24 @@ class TestPythonAnalysisIsEnforced:
         dropping one is a silent weakening of the gate, so it needs the
         same recorded reason an `ignore` entry needs."""
         selected = self._ruff()["select"]
-        for code in ("FIX", "NPY", "SLOT", "TC010"):
+        for code in (
+            "FIX",
+            "NPY",
+            "SLOT",
+            "TC010",
+            "D200",
+            "D201",
+            "D204",
+            "D206",
+            "D207",
+            "D208",
+            "D211",
+            "D212",
+            "D214",
+            "D215",
+            "D300",
+            "D400",
+        ):
             assert code in selected, (
                 f"{code} is not selected in [tool.ruff.lint]; it ran clean when it "
                 "joined, so removing it needs a recorded finding behind the removal"
