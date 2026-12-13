@@ -656,6 +656,49 @@ _KEEPALIVE_IDLE_SECONDS = 15
 # parsed as a truncated request.
 _MAX_REQUEST_LINE = 65536
 
+#: The machine-readable ``code`` of a transport-level refusal, one per status
+#: the stdlib parser can answer with.  :meth:`_QuietTimeoutRequestHandler.
+#: send_error` writes the documented ``{"error", "code", "detail"}`` envelope
+#: ``server._json_err`` returns for every app-level refusal, so a client
+#: parsing that contract gets it on a 414/431/411/413/400/501/505 the parser
+#: refused before a route existed exactly as on one a handler refused; every
+#: code a handler already answers with keeps its spelling in
+#: ``server._STATUS_ERROR_CODES`` beside these, so the two maps cannot drift
+#: into two vocabularies for one status (``tests/test_lifecycle.py`` and
+#: ``tests/test_fuzz.py`` pin the equality).
+_TRANSPORT_ERROR_CODES: dict[int, str] = {
+    400: "bad_request",
+    408: "request_timeout",
+    411: "length_required",
+    413: "payload_too_large",
+    414: "uri_too_long",
+    431: "headers_too_large",
+    501: "not_implemented",
+    505: "http_version_not_supported",
+}
+
+
+def _transport_error_body(code: int, reason: str) -> bytes:
+    """The refusal body for *code*, in the app's error envelope, built once per call.
+
+    :meth:`_QuietTimeoutRequestHandler.send_error` shapes it from the
+    request the parser refused and *reason* (the parser's own message, or
+    the stdlib's default for the status); the keys are the documented trio
+    ``server._json_err`` returns and nothing names the peer, the request
+    line or the exception, so no transport input reaches the body.  A status
+    outside :data:`_TRANSPORT_ERROR_CODES` (a caller passing an odd code)
+    answers ``internal``, the same fallback the app envelope uses for a
+    status with no named code.
+    """
+    return json.dumps(
+        {
+            "error": reason,
+            "code": _TRANSPORT_ERROR_CODES.get(code, "internal"),
+            "detail": "",
+        }
+    ).encode("utf-8")
+
+
 #: Status codes whose response carries no body by definition (RFC 9110 15), so a
 #: missing Content-Length on one is correct and the connection stays usable.
 #: Strings, because the wire status line is the only place they are read.
@@ -685,6 +728,39 @@ class _QuietTimeoutRequestHandler(WSGIRequestHandler):
     @override
     def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
         pass
+
+    @override
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
+        """Answer a transport refusal in the app's JSON error envelope.
+
+        The stdlib default writes an HTML page, which is the one refusal
+        shape in the package a client parsing the documented
+        ``{"error", "code", "detail"}`` contract (``server._json_err``)
+        cannot read: a 414 for an over-long request line, a 431 for
+        oversized headers, a 400/501/505 for a line ``parse_request``
+        refuses -- every one of them before a route exists, so none of
+        them reaches the app's envelope.  This override keeps the status
+        line, the ``Connection: close`` and the log line the stdlib
+        writes (the operator trace :meth:`log_error` above carries) and
+        swaps only the body: :func:`_transport_error_body`, whose
+        ``error`` is the caller's *message* or the stdlib's default
+        reason for *code*, exactly the string the status line already
+        carried.  Nothing else the parser read reaches the wire, so a
+        request line a peer crafted cannot reflect itself into the body,
+        and the refusal closes the connection as the stdlib's did, since
+        the stream past a refused line has no framing left to trust.
+        """
+        shortmsg = self.responses.get(code, ("???", "???"))[0]
+        reason = message if message is not None else shortmsg
+        self.log_error("code %d, message %s", code, reason)
+        body = _transport_error_body(code, reason)
+        self.send_response(code, reason)
+        self.send_header("Connection", "close")
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
 
     # `format` is the stdlib override contract (http.server's log_error
     # signature names the printf template `format`).

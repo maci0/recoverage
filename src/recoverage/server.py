@@ -4873,6 +4873,14 @@ _STATUS_ERROR_CODES: dict[int, str] = {
     500: "internal",
     501: "not_implemented",
     503: "db_unavailable",
+    # Transport-level refusals: the request never reaches a route, so
+    # devserver writes this envelope itself; these spellings are its
+    # `_TRANSPORT_ERROR_CODES`, and the two maps are held equal by test.
+    408: "request_timeout",
+    411: "length_required",
+    414: "uri_too_long",
+    431: "headers_too_large",
+    505: "http_version_not_supported",
 }
 
 

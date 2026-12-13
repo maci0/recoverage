@@ -993,6 +993,23 @@ class TestApiFunctions:
             for column in api._ALLOWED_SORT:
                 assert column in data["detail"], value
 
+    def test_a_unicode_space_around_a_sort_is_not_trimmed_away(self) -> None:
+        """``?sort=<NBSP>name`` is a rejected query, like the unpadded typo.
+
+        The trim is the ASCII-trim ?status= and ?search= read through
+        (`server.strip_ascii_whitespace`); the plain ``str.strip`` that
+        followed it also removed U+00A0/U+FEFF, so this spelling answered
+        the sorted page while the identical typo without the space
+        answered 400 -- two answers for one question, decided by a
+        character the enum never owned.
+        """
+        target = require_target()
+        for value in ("\u00a0name", "\ufeffname"):
+            status, headers, body = wsgi_get(f"/api/targets/{target}/functions?sort={quote(value)}")
+            assert status.startswith("400"), value
+            data = json.loads(decode_body(body, headers))
+            assert data["code"] == "bad_request", value
+
     def test_an_absent_or_empty_sort_is_the_default(self) -> None:
         """No preference is spelled by leaving the parameter out or empty."""
         target = require_target()

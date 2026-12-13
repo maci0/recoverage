@@ -2783,7 +2783,13 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
                 "detail": f"max {_MAX_SEARCH_CHARS} characters",
             },
         )
-    sort_param = _server.strip_ascii_whitespace(query_param("sort", "va")).strip()  # field:dir
+    # ASCII trim only, like ?status=/?search= above: `?sort=` is an enum the
+    # server owns, not a document value, but the plain ``str.strip`` that
+    # followed the ASCII one also removed U+00A0/U+FEFF, so a sort spelled
+    # around one (`?sort=<NBSP>name`) answered the sorted page the writer
+    # meant to ask for -- and a 400 only for the unpadded typo.  One trim,
+    # the server's, for every enum this handler reads.
+    sort_param = _server.strip_ascii_whitespace(query_param("sort", "va"))  # field:dir
     try:
         limit = min(
             max(_page_int(query_param("limit", str(_DEFAULT_PAGE_LIMIT))), 1),

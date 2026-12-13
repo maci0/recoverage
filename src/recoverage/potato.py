@@ -306,9 +306,16 @@ def _parse_filters(filter_str: str) -> set[str]:
     An unknown name matches no cell state, so keeping it would dim every
     painted block and light no pill: a map that looks broken, with the "All"
     link the reader has to find to undo it.  Dropping it leaves the view
-    unfiltered, which is what the name was worth.
+    unfiltered, which is what the name was worth.  Each name is trimmed
+    with :func:`server.strip_ascii_whitespace`, the one trim every query
+    value on this surface reads through: the plain ``str.strip`` it used
+    also removed U+00A0/U+2000-U+200A/U+3000/U+FEFF, so a filter spelled
+    around one of those spaces activated a pill the writer never named --
+    the same question-changing trim the search term's rule exists to stop.
     """
-    return {f.strip() for f in filter_str.split(",") if f.strip()} & set(FILTER_STATES)
+    return {
+        strip_ascii_whitespace(f) for f in filter_str.split(",") if strip_ascii_whitespace(f)
+    } & set(FILTER_STATES)
 
 
 # Struct format tuples for Data Inspector: (min_bytes, label, struct_format)

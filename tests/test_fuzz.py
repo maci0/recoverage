@@ -5377,6 +5377,17 @@ class TestRequestLineParser:
                 assert answer.startswith(b"HTTP/1.1 414"), (
                     f"an over-long request line answered {answer[:40]!r}"
                 )
+                # The refusal carries the app's JSON error envelope, not the
+                # stdlib HTML page: a client parsing the documented
+                # {"error", "code", "detail"} contract reads the same shape
+                # here as on every app-level refusal.
+                _status_line, _, _rest = answer.partition(b"\r\n")
+                _headers, _sep, _wire_body = _rest.partition(b"\r\n\r\n")
+                assert _sep, answer[:200]
+                assert b"application/json" in _headers.lower(), _headers
+                _payload = json.loads(_wire_body)
+                assert _payload["code"] == "uri_too_long", _payload
+                assert _payload["detail"] == "", _payload
             if answer:
                 head, _, _rest = answer.partition(b"\r\n\r\n")
                 assert head, f"an empty response head for {data[:80]!r}"

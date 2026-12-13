@@ -1668,6 +1668,81 @@ class TestClientConnectionDeadline:
         # before logging, and a newline in it would forge a second entry.
         assert "\n" not in rejections[0].message
 
+    def test_a_transport_rejection_carries_the_json_error_envelope(
+        self,
+    ) -> None:
+        """A 414 answers the documented ``{"error", "code", "detail"}`` body.
+
+        Every app-level refusal writes that envelope (`server._json_err`);
+        the 414 is the one refusal in the package the stdlib parser used to
+        answer with an HTML page, so a client parsing the documented
+        contract got no ``code`` on exactly the refusals it is likeliest to
+        meet first (an over-long line, oversized headers).  The status,
+        the log line and the connection close are unchanged -- only the
+        body shape joins the contract every sibling refusal already had.
+        """
+        import json
+        import threading
+
+        server = devserver._ThreadingWSGIServer(
+            ("127.0.0.1", 0), devserver._QuietTimeoutRequestHandler
+        )
+        server.block_on_close = False
+        port = server.server_address[1]
+        accept_thread = threading.Thread(
+            target=lambda: server.serve_forever(poll_interval=0.01), daemon=True
+        )
+        accept_thread.start()
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+                sock.settimeout(5)
+                sock.sendall(b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\n\r\n")
+                chunks: list[bytes] = []
+                while True:
+                    try:
+                        part = sock.recv(65536)
+                    except TimeoutError, ConnectionError, OSError:
+                        break
+                    if not part:
+                        break
+                    chunks.append(part)
+                reply = b"".join(chunks)
+        finally:
+            server.shutdown()
+            server.server_close()
+            accept_thread.join(timeout=5)
+            assert not accept_thread.is_alive()
+        head, sep, body = reply.partition(b"\r\n\r\n")
+        assert sep, reply[:200]
+        assert b"414" in head.split(b"\r\n", 1)[0], reply[:200]
+        assert b"application/json" in head.lower(), head
+        assert b"connection: close" in head.lower(), head
+        # Content-Length names the body the client is handed, framed whole.
+        length = [
+            int(line.split(b":", 1)[1])
+            for line in head.split(b"\r\n")
+            if line.lower().startswith(b"content-length:")
+        ]
+        assert length and length[0] == len(body), (head, body[:200])
+        payload = json.loads(body)
+        assert payload["code"] == "uri_too_long", payload
+        assert payload["detail"] == "", payload
+        assert payload["error"] == "URI Too Long", payload
+        assert set(payload) == {"error", "code", "detail"}, payload
+
+    def test_transport_error_codes_match_the_app_envelope_vocabulary(self) -> None:
+        """One status, one ``code`` spelling, on both sides of the route line.
+
+        The transport writes its refusals itself (no route exists yet), so
+        its code map is a second copy of the app envelope's; the two agree
+        on every shared status or a client branching on ``code`` reads two
+        answers for one refusal.
+        """
+        import recoverage.server as server_mod
+
+        for status, code in devserver._TRANSPORT_ERROR_CODES.items():
+            assert server_mod._STATUS_ERROR_CODES[status] == code, status
+
 
 class TestCloneScriptAsideClaim:
     def test_the_old_tree_aside_never_uses_mktemp_u(self) -> None:

@@ -721,7 +721,10 @@ is sent with `Cache-Control: no-store`:
 `code` is the stable machine-readable key: `bad_request`, `unauthorized`,
 `forbidden`, `not_found`, `method_not_allowed`, `payload_too_large`,
 `unsupported_media_type`, `unprocessable_entity`, `rate_limited`, `internal`,
-`not_implemented`, `db_unavailable`. `detail` names the parameter or
+`not_implemented`, `db_unavailable`, and the transport-level refusals the
+request parser answers before a route exists (`request_timeout`,
+`length_required`, `uri_too_long`, `headers_too_large`,
+`http_version_not_supported`), which carry the same envelope. `detail` names the parameter or
 constraint at fault, and some errors add one more key (`retry_after`, on a
 429 and on the 503 `/api/events` answers once its connection cap is full),
 which is the same whole number of seconds the `Retry-After` header carries.

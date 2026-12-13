@@ -5310,6 +5310,21 @@ class TestFilterKeysCoverTheLegend:
         assert _parse_filters("exact,bogus") == {"exact"}
         assert _state_survives_filter("exact", _parse_filters("bogus"))
 
+    def test_a_unicode_space_around_a_filter_name_does_not_activate_it(self) -> None:
+        """``?filter=<NBSP>exact`` names no pill, like every other unknown name.
+
+        The trim is the ASCII-trim every other query value on this surface
+        reads through (`server.strip_ascii_whitespace`): the plain
+        ``str.strip`` also removed U+00A0/U+FEFF, so a name spelled around
+        one activated the pill -- the question-changing trim the search
+        term's rule exists to stop, on the filter parameter.
+        """
+        from recoverage.potato import _parse_filters
+
+        assert _parse_filters("\u00a0exact") == set()
+        assert _parse_filters("\ufeffexact") == set()
+        assert _parse_filters(" exact ") == {"exact"}
+
     def test_the_per_page_lit_set_answers_what_the_per_cell_test_answers(self) -> None:
         """The grid resolves the filter union once; it must not drift from the
         per-cell form, which the SPA parity tests read as the spec."""
