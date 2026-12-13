@@ -785,7 +785,8 @@ def _load_coverage_or_exit(
     a ``load_project_coverage`` fingerprint walk live), so a second read for
     the rows paid that walk twice per command for one build's data.
     """
-    from recoverage.server import _log_safe, _unreadable_rows
+    from recoverage.metrics import log_safe as _log_safe
+    from recoverage.server import _unreadable_rows
 
     _check_env_or_exit(json_output=json_output)
     p = coverage_source_or_exit(json_output=json_output)
@@ -1978,6 +1979,7 @@ def serve(
     starts.
     """
     import recoverage.server as _server
+    from recoverage._paths import project_dir as _project_dir
     from recoverage.devserver import (
         _KeepAliveRequestHandler,
         _server_class_for,
@@ -1985,11 +1987,7 @@ def serve(
         on_listening,
         resolve_listen_port,
     )
-    from recoverage.server import (
-        LOOPBACK_HOSTS,
-        _assets_dir,
-        _project_dir,
-    )
+    from recoverage.server import LOOPBACK_HOSTS, _assets_dir
     from recoverage.webapp import app as bottle_app
 
     # The banner echoes the assets and coverage source, and the warnings
@@ -2897,7 +2895,7 @@ def regen(
     Exits 1 when the refresh fails. With --json, a successful refresh writes
     {"status":"ok"} to stdout and errors use the stderr envelope.
     """
-    from recoverage.server import _project_dir
+    from recoverage._paths import project_dir as _project_dir
 
     _use_utf8_stdout()
     _use_utf8_stderr()
@@ -3003,7 +3001,7 @@ def backup(
         err=True,
     )
     if info.left_out:
-        from recoverage.server import _log_safe
+        from recoverage.metrics import log_safe as _log_safe
 
         # Document-derived text: a path can carry a line break.
         lines = [f"  {_log_safe(' '.join(row))}" for row in info.left_out]

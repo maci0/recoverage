@@ -42,7 +42,6 @@ from recoverage.server import (
     _log_safe,
     _newest_mtime_ns,
     _painted_bucket_row,
-    _project_dir,
     _section_summary,
     _snapshot_db_mtime,
     _touch,
@@ -87,6 +86,7 @@ from recoverage.server import (
 )
 lazy from recoverage import __version__
 lazy from recoverage._paths import coverage_source
+lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.config import parse_ascii_int, strip_sign
 lazy from recoverage.disasm import disassembly_available, get_disassembly
 lazy from recoverage.reporting import copy_json_value, coverage_pct, pct_1dp, truncate_text

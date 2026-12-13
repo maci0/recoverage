@@ -1410,7 +1410,7 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
                 extra=metrics.log_fields(event="ops_failed", op=name),
             )
         elif exc.status >= 500:
-            from recoverage.server import _log_safe
+            from recoverage.metrics import log_safe as _log_safe
 
             _log.error(
                 "%s refused (%d): %s",

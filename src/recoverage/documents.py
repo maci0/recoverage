@@ -1412,13 +1412,62 @@ def _current(db_dir: Path) -> _State:
 
 
 def target_key(target: str) -> str:
-    """The fold coverage target identity uses: NFC composition, then case.
+    """The canonical identity of a target id, for every join between spellings.
 
-    Kept here beside the fold on spellings because ``documents`` cannot import
-    ``server`` (the level order the import-graph test pins forbids it); the
-    two must agree, and ``TestTargetIdentityIsOneFold`` holds them together.
+    A target id reaches this package from two sources that are not required to
+    agree on case: ``rebrew-project.toml`` spells it under ``[targets.<id>]``,
+    and the last build spells it in ``db/coverage-<id>.toml``.  Nothing in
+    either vocabulary constrains the case, so a project that configures
+    ``[targets.game]`` and builds a target whose id is ``GAME`` carries two
+    spellings of one target.
+
+    On a case-sensitive filesystem those are two files, and the second is
+    honestly a target that was never built.  On a case-INSENSITIVE one — macOS's
+    default APFS and HFS+, every Windows volume — the coverage directory's glob
+    returns the file ONCE, so the document-derived list holds only ``GAME`` and
+    the config-derived list only ``game``.  Every join that compared the two
+    with ``==`` then failed: ``coverage_for("game")`` missed the map and
+    returned a snapshot with no sections, and ``/api/targets/game/stats``
+    answered **200 with every figure zero** for a target whose coverage was on
+    disk.  The data was unreachable by every id the dashboard listed, and the
+    one a reader saw was indistinguishable from a fresh checkout.
+
+    Folding both sides is what makes the answer the same on every host, and
+    ``str.casefold`` rather than ``str.lower`` because this is the same folding
+    ``server.fold_text`` applies to every name the SPA searches, and ``ß`` /
+    ``SS`` is a target id the same way it is a symbol name.
+
+    The identity is a COMPARISON key, never a displayed one:
+    ``server.resolve_targets`` keeps emitting each id in its own spelling, so
+    the target picker still shows what the config wrote and what the file is
+    called.  Kept here beside the fold on spellings because ``documents``
+    cannot import ``server`` (the level order the import-graph test pins
+    forbids it); ``TestTargetIdentityIsOneFold`` holds the two together.
     """
     return unicodedata.normalize("NFC", target).casefold()
+
+
+def section_key(name: str) -> str:
+    """The canonical identity of a section name, for every join between spellings.
+
+    A section name reaches this package from the coverage document (the PE
+    image's spelling, as rebrew stored it) and from a query string (the
+    reader's spelling, percent-decoded UTF-8).  Neither side is required to
+    agree on normalization form: a document built on macOS can carry the NFD
+    spelling of a name with combining marks while the SPA sends NFC, and
+    byte equality then answers 404 for a section that is there.  NFC is the
+    one composition both sides can be brought to without changing meaning;
+    case is deliberately not folded, because section names are case-sensitive
+    identifiers here (``.text`` and ``.TEXT`` are different rows), unlike
+    target ids which join across two sources that spell case freely.
+
+    Beside :func:`target_key`: both are folds on document spellings, and
+    ``documents`` is the level that cannot import ``server``.
+    """
+    # ASCII is a fixed point of NFC (no ASCII sequence composes or
+    # decomposes), so the common section name skips the normalize call;
+    # a non-ASCII spelling takes the full path element for element.
+    return name if name.isascii() else unicodedata.normalize("NFC", name)
 
 
 def _target_collision_failures(key: tuple[_StatKey, ...]) -> dict[str, str]:
@@ -1477,8 +1526,8 @@ def _rebuild(db_dir: Path, key: tuple[_StatKey, ...]) -> _State:
     def unreadable(name: str, target: str, path: Path, reason: str) -> None:
         # %r, not %s: a filename can carry a line break (legal on ext4), and
         # the parse error quotes document values.  repr escapes every
-        # character that ends a log line, the guarantee server._log_safe
-        # gives the request path, which this level cannot import.
+        # character that ends a log line, the guarantee metrics.log_safe
+        # gives every level that can import it.
         failures[name] = reason
         _log.warning(
             "skipping unreadable coverage document %r: %r",

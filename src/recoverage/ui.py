@@ -22,6 +22,7 @@ lazy import rcssmin
 lazy from bottle import static_file
 lazy from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError
 
+from recoverage._paths import project_dir as _project_dir
 from recoverage.config import RecoError
 from recoverage.server import (
     CACHE_REVALIDATE,
@@ -33,7 +34,6 @@ from recoverage.server import (
     _header,
     _if_none_match_matches,
     _opened_file_etag,
-    _project_dir,
     _safe_etag,
     app,
     compress_payload,

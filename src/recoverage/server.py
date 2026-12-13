@@ -59,7 +59,9 @@ from recoverage import clock, config, metrics
 from recoverage.config import RecoError, parse_ascii_int
 from recoverage.reporting import coverage_pct, truncate_text
 lazy from recoverage._paths import config_fingerprint, coverage_source
+lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.documents import COVERAGE_GLOB, load_all, snapshot_set, versions
+lazy from recoverage.documents import section_key as _documents_section_key
 lazy from recoverage.documents import target_key as _documents_target_key
 
 
@@ -1673,24 +1675,9 @@ def _unreadable_rows(rows: tuple[tuple[str, str, str], ...]) -> list[dict[str, s
     return [{"file": name, "target": target, "error": reason} for name, target, reason in rows]
 
 
-def section_key(name: str) -> str:
-    """The canonical identity of a section name, for every join between spellings.
-
-    A section name reaches this package from the coverage document (the PE
-    image's spelling, as rebrew stored it) and from a query string (the
-    reader's spelling, percent-decoded UTF-8).  Neither side is required to
-    agree on normalization form: a document built on macOS can carry the NFD
-    spelling of a name with combining marks while the SPA sends NFC, and
-    byte equality then answers 404 for a section that is there.  NFC is the
-    one composition both sides can be brought to without changing meaning;
-    case is deliberately not folded, because section names are case-sensitive
-    identifiers here (``.text`` and ``.TEXT`` are different rows), unlike
-    target ids which join across two sources that spell case freely.
-    """
-    # ASCII is a fixed point of NFC (no ASCII sequence composes or
-    # decomposes), so the common section name skips the normalize call;
-    # a non-ASCII spelling takes the full path element for element.
-    return name if name.isascii() else unicodedata.normalize("NFC", name)
+#: Re-exported so api/potato keep joining through ``server.section_key``
+#: while the fold lives beside ``target_key`` in ``documents``.
+section_key = _documents_section_key  # noqa: TID255 -- re-export resolves at load, by design
 
 
 def target_key(target: str) -> str:
@@ -2326,15 +2313,6 @@ def _assets_dir() -> Path:
     return assets
 
 
-def _project_dir() -> Path:
-    from rebrew.workspace import WorkspaceNotFound, find_root
-
-    try:
-        return find_root()
-    except WorkspaceNotFound:
-        return Path.cwd().resolve()
-
-
 # ── DLL loading ────────────────────────────────────────────────────
 
 DLL_DATA: dict[str, bytes | None] = {}
@@ -2467,26 +2445,10 @@ _RESOLVED_TARGETS_CACHE_LOCK = threading.RLock()
 
 _log = logging.getLogger("recoverage")
 
-# Control characters (C0, DEL, C1) and the two Unicode line terminators,
-# which would otherwise let a crafted URL or header forge multi-line entries
-# in the request log (%0A in the path percent-decodes to a raw newline).  Each
-# is replaced by its \xNN escape so the offending request stays identifiable
-# while remaining one log line.  C1 and U+2028/U+2029 are in the table for the
-# same reason as C0: every consumer that breaks a log on \n breaks on them
-# too, and a percent-escaped %C2%85 (NEL) or %E2%80%A8 reaches _log_safe
-# decoded.  Bidi controls stay out: they reorder a line rather than split it,
-# so escaping them is a log-injection question, not a line-splitting one.
-_LOG_CONTROL_CHARS = (
-    {c: f"\\x{c:02x}" for c in range(32)}
-    | {127: "\\x7f"}
-    | {c: f"\\x{c:02x}" for c in range(0x80, 0xA0)}
-    | {0x2028: "\\x2028", 0x2029: "\\x2029"}
-)
-
-
-def _log_safe(value: str) -> str:
-    """Escape line-breaking control characters in untrusted text for the log."""
-    return value.translate(_LOG_CONTROL_CHARS)
+#: Alias so the request path's own spelling keeps one name while the
+#: definition lives in the leaf every level can import
+#: (:func:`recoverage.metrics.log_safe`).
+_log_safe = metrics.log_safe
 
 
 def peer_label() -> str:

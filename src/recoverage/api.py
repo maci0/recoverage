@@ -47,7 +47,6 @@ from recoverage.server import (
     _json_ok,
     _json_ok_precompressed,
     _peer_is_loopback,
-    _project_dir,
     _snapshot_db_mtime,
     _target_filename,
     app,
@@ -70,6 +69,7 @@ lazy from recoverage import config as _config
 lazy from recoverage import metrics as _metrics
 lazy from recoverage import reporting as _reporting
 lazy from recoverage._paths import coverage_source
+lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.disasm import (
     _target_width_bits,
     capstone_unavailable_reason,
@@ -3057,7 +3057,7 @@ def handle_api_functions_batch(target: str) -> bytes | HTTPResponse:
         # loop changes the cwd or the project — the value is a per-request
         # invariant repeated per hit.  Hoisted verbatim: every hit reads the
         # same Path the first hit would have read.
-        project_dir = _server._project_dir()
+        project_dir = _project_dir()
         # Documentation inputs are per-batch invariants, hoisted the way
         # *project_dir* above already was: the resolved source root, the
         # loaded metadata table, and the two store/project resolutions the
@@ -3151,7 +3151,7 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
                     fn_json,
                     target=target,
                     paths=coverage.paths,
-                    project_dir=_server._project_dir(),
+                    project_dir=_project_dir(),
                 )
                 cached = _store_function_body(key, json.dumps(fn_json).encode("utf-8"))
             return _json_ok(cached, **headers)

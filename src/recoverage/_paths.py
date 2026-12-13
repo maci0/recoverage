@@ -9,7 +9,7 @@ import threading
 lazy from collections.abc import Generator
 lazy from pathlib import Path
 
-lazy from rebrew.workspace import CONFIG_NAME, find_root, read_config
+lazy from rebrew.workspace import CONFIG_NAME, WorkspaceNotFound, find_root, read_config
 
 lazy from recoverage import config
 
@@ -37,6 +37,22 @@ def project_override(root: Path) -> Generator[None]:
         yield
     finally:
         _project_override.reset(token)
+
+
+def project_dir() -> Path:
+    """The containing project root, or the cwd resolved when none contains it.
+
+    The one resolution every containment base, the config fingerprint and
+    the regen lock root read: this module already owns ``coverage_source``'s
+    live walk, so the cwd fallback spelling lives beside it rather than in
+    ``server`` (which routes every module's import through it).  A consumer
+    that needs the patched-resolver seam rebinds it under its own
+    ``_project_dir`` name.
+    """
+    try:
+        return find_root()
+    except WorkspaceNotFound:
+        return Path.cwd().resolve()
 
 
 def config_fingerprint(root: Path) -> tuple[int, int, int, int] | None:

@@ -713,9 +713,10 @@ class _QuietTimeoutRequestHandler(WSGIRequestHandler):
         ``send_error`` logs the text with its own ``%s`` (the version number,
         the one unquoted value, is digits by the time it gets there).  This
         module does not escape the text
-        itself, and cannot without reaching up into ``server`` for
-        ``_log_safe`` — an edge the level order forbids a transport leaf to
-        take.  So the guarantee rests on the stdlib's formatting, not on this
+        itself: ``metrics.log_safe`` is in a leaf this level may import,
+        but the peer and reason here are already quoted above, so escaping
+        them again would double-escape.  So the guarantee rests on the
+        stdlib's formatting, not on this
         code: a caller that passes a raw string as *args* would put unescaped
         request bytes in the log, and a new one has to keep passing the
         request's bytes through a repr.  There is no request id to carry: the

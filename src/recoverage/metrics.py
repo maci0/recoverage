@@ -706,6 +706,35 @@ REGEN = RegenStats()
 #: against the same constant the request path does rather than spelling it.
 LOG_FIELDS_ATTR: Final = "log_fields"
 
+# Control characters (C0, DEL, C1) and the two Unicode line terminators,
+# which would otherwise let a crafted URL or header forge multi-line entries
+# in the log (%0A in the path percent-decodes to a raw newline).  Each is
+# replaced by its \xNN escape so the offending request stays identifiable
+# while remaining one log line.  C1 and U+2028/U+2029 are in the table for
+# the same reason as C0: every consumer that breaks a log on \n breaks on
+# them too, and a percent-escaped %C2%85 (NEL) or %E2%80%A8 reaches
+# ``log_safe`` decoded.  Bidi controls stay out: they reorder a line rather
+# than split it, so escaping them is a log-injection question, not a
+# line-splitting one.
+_LOG_CONTROL_CHARS = (
+    {c: f"\\x{c:02x}" for c in range(32)}
+    | {127: "\\x7f"}
+    | {c: f"\\x{c:02x}" for c in range(0x80, 0xA0)}
+    | {0x2028: "\\x2028", 0x2029: "\\x2029"}
+)
+
+
+def log_safe(value: str) -> str:
+    """Escape line-breaking control characters in untrusted text for the log.
+
+    The one spelling every level below ``server`` can reach: ``metrics``
+    already owns :data:`LOG_FIELDS_ATTR`, so the log-field vocabulary and
+    its escaping sit in the one leaf a transport module may import, rather
+    than forcing ``documents``, ``cli`` and ``ops`` to reach up into the
+    kernel for a ``str.translate``.
+    """
+    return value.translate(_LOG_CONTROL_CHARS)
+
 
 def log_fields(**fields: object) -> dict[str, dict[str, object]]:
     """The ``extra=`` for a record that is not a request or a regen line.

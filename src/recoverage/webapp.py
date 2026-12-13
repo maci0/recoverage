@@ -43,7 +43,8 @@ import recoverage.api as _api  # mounts /api/* routes on server.app
 import recoverage.potato as _potato  # mounts /potato on server.app
 import recoverage.ui  # noqa: F401  # mounts /files, /src, /original and static routes
 from recoverage.config import RecoError
-from recoverage.server import _json_err, _log_safe, app, request
+from recoverage.metrics import log_safe as _log_safe
+from recoverage.server import _json_err, app, request
 
 __all__ = ["RecoError", "app"]
 
