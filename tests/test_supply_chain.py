@@ -1583,16 +1583,46 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "input-contract modules skip green on an old rebrew instead of "
                 "refusing the verdict"
             )
-            assert "RECOVERAGE_REQUIRE_TIDY=1" in recipe[0], (
-                f"`make {target}` does not set RECOVERAGE_REQUIRE_TIDY=1, so its "
-                "tidy validity arm xfails INCONCLUSIVE green without HTML Tidy 5 "
-                "instead of refusing the verdict"
-            )
-            assert "ensure-tidy" in recipe[0], (
-                f"`make {target}` sets RECOVERAGE_REQUIRE_TIDY=1 but does not "
-                "depend on ensure-tidy, so a missing tidy is found only as "
-                "INCONCLUSIVE cases deep in the output instead of at the gate"
-            )
+            if target == "test":
+                assert "RECOVERAGE_REQUIRE_TIDY=1" in recipe[0], (
+                    f"`make {target}` does not set RECOVERAGE_REQUIRE_TIDY=1, so its "
+                    "tidy validity arm xfails INCONCLUSIVE green without HTML Tidy 5 "
+                    "instead of refusing the verdict"
+                )
+                assert "ensure-tidy" in recipe[0], (
+                    f"`make {target}` sets RECOVERAGE_REQUIRE_TIDY=1 but does not "
+                    "depend on ensure-tidy, so a missing tidy is found only as "
+                    "INCONCLUSIVE cases deep in the output instead of at the gate"
+                )
+            else:
+                # `make test-one` sets the knob conditionally: tidy is
+                # required only when the selection includes
+                # tests/test_potato.py (or the whole suite). A single
+                # non-potato file must run without HTML Tidy 5, which
+                # fresh clones rarely have; the full gate (`make test`)
+                # above still refuses it unconditionally.
+                assert "TEST_ONE_REQUIRE_TIDY := 1" in makefile, (
+                    "`make test-one` does not set RECOVERAGE_REQUIRE_TIDY=1 "
+                    "in its conditional tidy arm, so a potato selection "
+                    "xfails INCONCLUSIVE green without HTML Tidy 5 "
+                    "instead of refusing the verdict"
+                )
+                assert "RECOVERAGE_REQUIRE_TIDY=$(TEST_ONE_REQUIRE_TIDY)" in recipe[0], (
+                    "`make test-one` does not forward the conditional tidy "
+                    "knob to pytest, so a potato selection would xfail "
+                    "INCONCLUSIVE green without HTML Tidy 5"
+                )
+                assert "TEST_ONE_TIDY_DEP := ensure-tidy" in makefile, (
+                    "`make test-one` does not invoke ensure-tidy in its "
+                    "conditional tidy arm, so a missing tidy on a potato "
+                    "selection is found only as INCONCLUSIVE cases deep "
+                    "in the output instead of at the gate"
+                )
+                assert "filter" in makefile and "test_potato.py" in makefile, (
+                    "`make test-one` does not gate tidy on the potato "
+                    "selection, so a non-potato single file is refused "
+                    "for a tool it never exercises"
+                )
             assert "RECOVERAGE_REQUIRE_DB=1" in recipe[0], (
                 f"`make {target}` does not set RECOVERAGE_REQUIRE_DB=1, so its "
                 "HAS_DB-gated campaigns (api/potato/server/cli/fuzz/concurrency) "

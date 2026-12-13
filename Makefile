@@ -417,8 +417,34 @@ test: ensure-rebrew ensure-bun ensure-node ensure-tidy
 # missing, and CONTRIBUTING promises the skip names the command that fixes it.
 # Without -rs pytest reports only "1 skipped", so the promise was invisible and
 # the run ended in make's bare "Error 5" with nothing above it to explain.
-test-one: ensure-rebrew ensure-bun ensure-node ensure-tidy
-	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1 RECOVERAGE_REQUIRE_TIDY=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short --junitxml=test-results/test-one.xml; \
+# Tidy is required only when the selection includes the potato rendering
+# paths (`tests/test_potato.py`): every other single file runs the render
+# assertions without the tidy arm, so a fresh clone without HTML Tidy 5 can
+# still run `make test-one T=tests/test_api.py`. The knob is set
+# unconditionally in the recipe shell when the target names that file (or
+# is empty, the whole suite), matching the test's own demand. A static
+# conditional (not a shell sub-make) keeps `make -n` honest: GNU make
+# executes recipes containing `$(MAKE)` even under `-n`.
+ifeq ($(filter %test_potato.py %test_potato.py::%,$(T) $(FLAGS)),)
+ifeq ($(T),)
+TEST_ONE_REQUIRE_TIDY := 1
+else ifeq ($(T),tests)
+TEST_ONE_REQUIRE_TIDY := 1
+else ifeq ($(T),tests/)
+TEST_ONE_REQUIRE_TIDY := 1
+else
+TEST_ONE_REQUIRE_TIDY := 0
+endif
+else
+TEST_ONE_REQUIRE_TIDY := 1
+endif
+ifeq ($(TEST_ONE_REQUIRE_TIDY),1)
+TEST_ONE_TIDY_DEP := ensure-tidy
+else
+TEST_ONE_TIDY_DEP :=
+endif
+test-one: ensure-rebrew ensure-bun ensure-node $(TEST_ONE_TIDY_DEP)
+	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1 RECOVERAGE_REQUIRE_TIDY=$(TEST_ONE_REQUIRE_TIDY) $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short --junitxml=test-results/test-one.xml; \
 	status=$$?; \
 	$(UV_RUN) python tools/summarize_pytest_junit.py test-results/test-one.xml; \
 	summary_status=$$?; \

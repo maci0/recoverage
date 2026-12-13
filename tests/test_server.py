@@ -7945,8 +7945,10 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         helper has to be reachable from each of the surfaces that renders a
         count rather than present in the module alone."""
         app = _web("App.tsx")
+        map_area = _web("components/MapArea.tsx")
         for relative in (
             "App.tsx",
+            "components/MapArea.tsx",
             "components/SearchResults.tsx",
             "components/StatsStrip.tsx",
         ):
@@ -7956,10 +7958,10 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         # Each surface's own count, named so a surface that stopped calling
         # the helper cannot pass on a sibling's use of it.
         assert "plural(matchedNames.size" in app, "the search count is unrouted"
-        assert "active.cells.length" in app, "the map's block count is unrouted"
+        assert "active.cells.length" in map_area, "the map's block count is unrouted"
         # The helper's own call: `plural(\n    active.cells.length,` spans a
         # line break, so match the pair rather than either half of it.
-        assert "plural(\n    active.cells.length" in app, (
+        assert "plural(\n    active.cells.length" in map_area, (
             "the map's block count no longer goes through the helper"
         )
         assert "plural(hidden," in _web("components/SearchResults.tsx"), (
@@ -7968,10 +7970,10 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         # The unreadable-document counts are the same shape in the branch the
         # singular sentence does not cover: a bare "coverage documents" beside
         # the count read "1 coverage documents" at exactly one.
-        assert "plural(unreadable.length," in app, "the unreadable count is unrouted"
-        assert "plural(documents.length," in app, "the unreadable-notice count is unrouted"
-        assert "${count(unreadable.length)} coverage documents" not in app
-        assert "${count(documents.length)} coverage documents" not in app
+        assert "plural(unreadable.length," in map_area, "the unreadable count is unrouted"
+        assert "plural(documents.length," in map_area, "the unreadable-notice count is unrouted"
+        assert "${count(unreadable.length)} coverage documents" not in map_area
+        assert "${count(documents.length)} coverage documents" not in map_area
         # The hidden count is arithmetic on a caller-supplied total: a
         # non-finite or fractional spelling read raw spells "Infinity more
         # matches" (or a fraction of one) beside the list, and a negative
@@ -8020,8 +8022,12 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         panel = _web("components/CoveragePanel.tsx")
         assert "listJoin(fn.owners" in panel, "the Owner row no longer uses listJoin"
         assert 'join(", ")' not in panel, "the panel still hardcodes a separator"
-        app = _web("App.tsx")
-        filtered = app.split("Filtered by", 1)[1].split("`", 1)[0] if "Filtered by" in app else ""
+        map_area = _web("components/MapArea.tsx")
+        filtered = (
+            map_area.split("Filtered by", 1)[1].split("`", 1)[0]
+            if "Filtered by" in map_area
+            else ""
+        )
         assert "listJoin(" in filtered, "the filter line no longer uses listJoin"
 
     def test_the_data_inspector_reads_its_floats_through_the_helper(self) -> None:
@@ -8486,9 +8492,9 @@ class TestSpaLayoutAndFeedback:
     def test_section_cell_failure_is_reported_with_a_retry(self) -> None:
         coverage = _web("hooks/useCoverage.ts")
         assert "setCellError({" in coverage
-        app = _web("App.tsx")
-        assert "Could not load the" in app
-        assert "ensureCells(active.name)" in app
+        map_area = _web("components/MapArea.tsx")
+        assert "Could not load the" in map_area
+        assert "ensureCells(active.name)" in map_area
 
     def test_a_jump_to_an_uncovered_address_says_so(self) -> None:
         app = _web("App.tsx")
@@ -8624,8 +8630,8 @@ class TestSpaLayoutAndFeedback:
         off-screen; the empty state itself now carries the same action,
         so the next step is one click from where the reader is standing.
         """
-        app = _web("App.tsx")
-        empty = app.split("No coverage data for", 1)[1]
+        map_area = _web("components/MapArea.tsx")
+        empty = map_area.split("No coverage data for", 1)[1]
         assert "onRegenerate" in empty
         assert ">Regenerate<" in empty
 
@@ -8715,10 +8721,14 @@ class TestSpaLayoutAndFeedback:
         failure keeps the fail-soft card.
         """
         app = _web("App.tsx")
+        map_area = _web("components/MapArea.tsx")
         assert "py-12" not in app, "a map state still stamps the centered empty-state card"
+        assert "py-12" not in map_area, "a map state still stamps the centered empty-state card"
         assert (
             "text-center"
-            not in app.split("function MapArea", 1)[1].split("function UnreadableList", 1)[0]
+            not in map_area.split("export function MapArea", 1)[1].split(
+                "export function UnreadableList", 1
+            )[0]
         ), "a map state is still centered"
         # The three quiet cards read their rule off EMPTY_CARD_CLASS, spelled
         # once above MapArea, so the pin follows the constant rather than the
@@ -8727,10 +8737,10 @@ class TestSpaLayoutAndFeedback:
         # `EMPTY_CARD_CLASS`, defined above MapArea; the card the reader sees
         # is that constant's value, so pin the value rather than the inline
         # spelling the split used to read.
-        empty_class = re.search(r'const EMPTY_CARD_CLASS\s*=\s*"([^"]*)"', app, re.DOTALL)
+        empty_class = re.search(r'const EMPTY_CARD_CLASS\s*=\s*"([^"]*)"', map_area, re.DOTALL)
         assert empty_class is not None, "EMPTY_CARD_CLASS is gone"
         assert "border-t-2 border-border-strong" in empty_class.group(1), empty_class.group(1)
-        empty = app.split("No coverage available", 1)[0].rsplit("<div", 1)[1]
+        empty = map_area.split("No coverage available", 1)[0].rsplit("<div", 1)[1]
         assert "EMPTY_CARD_CLASS" in empty, empty
         # The three empty cards share EMPTY_CARD_CLASS; the "No coverage
         # available" card names it, so resolve the constant rather than
@@ -8738,18 +8748,15 @@ class TestSpaLayoutAndFeedback:
         # `<div>` cannot see through the name, so it reads the constant
         # the card carries instead.
         if "EMPTY_CARD_CLASS" in empty:
-            empty_class = app.split("const EMPTY_CARD_CLASS =", 1)[1].split(";", 1)[0]
-            empty = empty_class + empty
+            start = map_area.index("const EMPTY_CARD_CLASS")
+            empty = map_area[start : map_area.index(";", start)]
             assert "py-12" not in empty, empty
         assert "border-t-2 border-border-strong" in empty, empty
-        # The class is a named constant now; the spellings ahead of the JSX
-        # use are the same constant the empty states render with.
-        assert "border-t-2 border-border-strong" in empty or "EMPTY_CARD_CLASS" in empty, empty
-        const = app.split("const EMPTY_CARD_CLASS", 1)[1].split(";", 1)[0]
-        assert "border-t-2 border-border-strong" in const, const
-        broken = app.split("The coverage document could not be read", 1)[0].rsplit("<div", 1)[1]
+        broken = map_area.split("The coverage document could not be read", 1)[0].rsplit("<div", 1)[
+            1
+        ]
         assert "border-t-2 border-st-fail" in broken, broken
-        pending = app.split("function pending", 1)[1]
+        pending = map_area.split("export function pending", 1)[1]
         assert "rounded-card" not in pending, pending
 
 
@@ -8931,8 +8938,9 @@ class TestSpaBidirectionalText:
         assert "const title = isolate(fn?.name ?? subject);" in panel
         assert "setModal({ title: `${heading}: ${title}`" in panel
         app = _web("App.tsx")
-        assert "Loading ${isolate(active.name)}" in app
-        assert "Could not load the {isolate(active.name)} map" in app
+        map_area = _web("components/MapArea.tsx")
+        assert "Loading ${isolate(active.name)}" in map_area
+        assert "Could not load the {isolate(active.name)} map" in map_area
         # The reader's own query is document-shaped text too (an RTL or
         # mixed-direction term reorders against the English around it), so
         # every sentence that quotes it isolates it the same way.
@@ -8944,16 +8952,16 @@ class TestSpaBidirectionalText:
         # that is a set the reader never reads. The collator is the
         # base-sensitivity one SearchResults ranks by, not a bare
         # `localeCompare` (variant sensitivity, collator built per compare).
-        assert "BY_LABEL_COLLATOR.compare(a, b)" in app
-        assert 'new Intl.Collator(undefined, { sensitivity: "base" })' in app
+        assert "BY_LABEL_COLLATOR.compare(a, b)" in map_area
+        assert 'new Intl.Collator(undefined, { sensitivity: "base" })' in map_area
         # A target/section name inside a sentence the page owns takes its
         # own direction (`dir="auto"` on the inline element), like the
         # standalone `dir="auto"` values above: an Arabic target id in
         # "No coverage data for …" reorders against the English around it
         # without it.
-        assert '<span className="font-mono" dir="auto">{target}</span>' in app
-        assert '<span className="font-mono" dir="auto">{active.name}</span>' in app
-        assert 'This section exists for <span dir="auto">{target}</span>' in app
+        assert '<span className="font-mono" dir="auto">{target}</span>' in map_area
+        assert '<span className="font-mono" dir="auto">{active.name}</span>' in map_area
+        assert 'This section exists for <span dir="auto">{target}</span>' in map_area
         # The verified byte delta goes through `byteCount`, like every
         # other byte amount: a bare `Δ${count(...)} B` loses the sign's
         # grouping/plural and hardcodes the suffix beside the helper.
@@ -9142,7 +9150,7 @@ class TestSpaSearchIsACombobox:
         failure cards above and below it — same shape, same retry — carried
         `role="alert"`. The failure says so, or a screen reader hears a load
         that never lands."""
-        app = _web("App.tsx")
+        app = _web("components/MapArea.tsx")
         start = app.index("Could not load the")
         block = app[max(0, start - 400) : start + 400]
         assert 'role="alert"' in block
@@ -10826,7 +10834,7 @@ class TestSpaFirstPaint:
         assert "rounded: {" in button and 'chip: "rounded-chip"' in button, (
             "the Button recipe lost its rounded axis"
         )
-        app = _web("App.tsx")
+        app = _web("App.tsx") + _web("components/MapArea.tsx")
         for site in re.findall(r"<Button\b[^>]*>", app, re.DOTALL):
             assert "rounded-" not in site.split("className=", 1)[-1], (
                 f"a Button call site overrides the radius beside the recipe: {site[:120]}"
@@ -10849,7 +10857,7 @@ class TestSpaFirstPaint:
         """
         tokens = _web("system/tokens.css")
         assert "--container-empty:" in tokens, "the empty stack names no palette measure"
-        app = _web("App.tsx")
+        app = _web("components/MapArea.tsx")
         assert app.count("max-w-empty") >= 3, "the empty stacks do not read the palette measure"
         # The three stacks whose guidance line is the verb-led heading's own
         # measure: no targets, a declared-but-empty target, and an empty
@@ -10880,7 +10888,7 @@ class TestSpaFirstPaint:
         tokens = _web("system/tokens.css")
         assert "--container-prose: 46ch;" in tokens
         assert "--max-width-*: initial;" in _web("index.css")
-        app = _web("App.tsx")
+        app = _web("App.tsx") + _web("components/MapArea.tsx")
         assert app.count("max-w-prose") == 4, "a max-w-prose surface lost its palette measure"
         emitted = (REPO_ROOT / "src" / "recoverage" / "assets" / "style.css").read_text(
             encoding="utf-8"
