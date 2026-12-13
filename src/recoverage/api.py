@@ -3086,7 +3086,15 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
                 "detail": f"unknown fields: {', '.join(unknown)}; expected only vas",
             },
         )
-    vas = payload.get("vas")
+    if "vas" not in payload:
+        return [], _json_err(
+            400,
+            {
+                "error": "vas is required",
+                "detail": 'expected {"vas": ["0x10001000", ...]}',
+            },
+        )
+    vas = payload["vas"]
     if not isinstance(vas, list):
         return [], _json_err(
             400,

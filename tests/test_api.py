@@ -4197,7 +4197,7 @@ class TestBatchFunctionLookup:
             ("not json at all", "Body must be a JSON object"),
             ("", "Body must be a JSON object"),
             (json.dumps([1, 2, 3]), "Body must be a JSON object"),
-            (json.dumps({}), "vas must be an array"),
+            (json.dumps({}), "vas is required"),
             (json.dumps({"vas": "0x10001000"}), "vas must be an array"),
             (json.dumps({"vas": []}), "vas must not be empty"),
         ],
