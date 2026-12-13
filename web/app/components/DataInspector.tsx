@@ -56,7 +56,7 @@ export function DataInspector({
   missing: string;
 }): ComponentChildren {
   if (items === null || items.length === 0) {
-    return <div className="rounded-action border border-border bg-code p-3 text-micro text-text-muted">{missing}</div>;
+    return <div className="rounded-hair border border-border bg-code p-3 text-micro text-text-muted">{missing}</div>;
   }
   return (
     <dl className={META_GRID}>

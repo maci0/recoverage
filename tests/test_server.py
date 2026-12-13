@@ -9663,22 +9663,31 @@ class TestMtimeNsToUtc:
 
 
 class TestSpaBenchCornerIsPinned:
-    """The map, panel and modal share the 1px bench corner, not a card radius.
+    """Every non-control box shares the 1px bench corner, not a card radius.
 
     The token file is a verbatim brand copy whose comment still promises
-    `radius-action` for these boxes; the shipped surfaces read
-    `rounded-hair` instead, which is the deliberate bench look (the modal
-    lifts on its shadow, not on a softened corner). Pin the shipped choice
-    so a later token pass cannot re-soften the three main boxes to the
-    stock card radius unnoticed, in the direction the copy's comment drifted.
+    `radius-action` for panels; the shipped surfaces read `rounded-hair`
+    instead, which is the deliberate bench look (a floating box lifts on
+    its shadow, not on a softened corner). `radius-action` stays the
+    control corner (`rounded-control` on buttons and fields); a notice,
+    code pane, search popover or map that takes it reads as a stock card
+    the library demo would have softened. Pin every shipped box so a
+    later pass cannot re-soften one surface at a time unnoticed, in the
+    direction the copy's comment drifted.
     """
 
-    def test_the_three_bench_boxes_read_the_hairline_corner(self) -> None:
-        for rel in (
-            "components/CoverageMap.tsx",
-            "components/CoveragePanel.tsx",
-            "components/CodeModal.tsx",
-        ):
+    _BENCH_BOXES = (
+        "App.tsx",
+        "components/CoverageMap.tsx",
+        "components/CoveragePanel.tsx",
+        "components/CodeModal.tsx",
+        "components/SearchResults.tsx",
+        "components/HighlightedCode.tsx",
+        "components/DataInspector.tsx",
+    )
+
+    def test_every_bench_box_reads_the_hairline_corner(self) -> None:
+        for rel in self._BENCH_BOXES:
             src = _web(rel)
             assert "rounded-hair" in src, f"{rel} lost the bench corner"
             assert "rounded-action" not in src, (
