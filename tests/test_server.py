@@ -4961,7 +4961,10 @@ class TestSummaryHoldsOnlyTheTextFigures:
         ):
             status, headers, body = wsgi_get(f"/potato?target=T&section={section}")
             assert status.startswith("200"), (section, status)
-            assert f'aria-valuetext="{header},' in decode_body(body, headers).decode(), section
+            # The figure rides the bar image's alt text (see
+            # test_potato.py's progressbar test): the same sentence, at
+            # the same place, now on the element a reader actually meets.
+            assert f'alt="{header},' in decode_body(body, headers).decode(), section
 
 
 class TestLibraryRowsPaintAsLibrary:
@@ -11261,7 +11264,11 @@ class TestSpaPaneFetchPriority:
         """
         app = _web("App.tsx")
         assert "onMouseEnter={() => coverage.ensureCells(name)}" in app
-        assert "onFocus={() => coverage.ensureCells(name)}" in app
+        # Focus carries BOTH intents now: automatic activation (APG tabs:
+        # focusing a tab selects its section, so the arrow-key walk and a
+        # click land on the same state) and the prefetch below.
+        assert "onFocus={() => {" in app
+        assert "coverage.ensureCells(name)" in app
 
     def test_no_cell_fetch_carries_the_search_index(self) -> None:
         """The index grows with the function count; the paint never reads it.

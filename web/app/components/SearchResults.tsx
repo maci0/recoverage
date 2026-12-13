@@ -109,6 +109,9 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
       <p className="m-0 flex items-center gap-2 border-0 border-b border-border px-3 py-2 text-micro text-text-muted" aria-hidden="true">
         <span className="min-w-0">{status}</span>
         {onRetry === undefined ? null : (
+          // The visible label leads the accessible name (WCAG 2.5.3):
+          // "Retry" first, the reason after it, so a voice-control user
+          // can say the word they see.
           <Button
             size="sm"
             className="ms-auto"

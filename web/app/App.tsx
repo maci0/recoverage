@@ -582,9 +582,8 @@ export function App() {
   const active = sections[section] ?? sections[names[0] ?? ""] ?? null;
 
   /** The arrow keys move the section selection, as a tablist promises: they
-   * wrap, skip nothing, and land the focus on the tab they selected, which is
-   * the only way a keyboard user learns the tab row moved at all. Home and
-   * End are the row's own ends. */
+   * wrap, skip nothing, and are AUTOMATIC activation (APG tabs, WCAG 2.1.1),
+   * so the focus landing is the confirmation. Home/End are the row's ends. */
   const onSectionTabKeyDown = (
     event: TargetedKeyboardEvent<HTMLButtonElement>,
     name: string,
@@ -911,7 +910,10 @@ export function App() {
   const indexReady = coverage.searchIndexState === "ready";
   const searchStatus = useMemo(() => {
     if (query === "") {
-      return null;
+      // Empty, not null: a null arm unmounted the live region on clear,
+      // so the next query's first sentence had no region to carry it
+      // (WCAG 4.1.3).
+      return "";
     }
     if (!indexReady) {
       if (coverage.searchIndexState === "failed") {
@@ -1372,7 +1374,12 @@ export function App() {
                   tabIndex={current ? 0 : -1}
                   aria-controls="section-panel"
                   onMouseEnter={() => coverage.ensureCells(name)}
-                  onFocus={() => coverage.ensureCells(name)}
+                  // Automatic activation (APG tabs): focus selects, as the
+                  // arrow-key handler above does.
+                  onFocus={() => {
+                    if (name !== section) { setSection(name); setSelectedIndex(null); }
+                    coverage.ensureCells(name);
+                  }}
                   onClick={() => {
                     setSection(name);
                     setSelectedIndex(null);
@@ -1504,7 +1511,7 @@ export function App() {
             <div className="sr-only" role="status" aria-live="polite">
               {searchStatus}
             </div>
-            {resultsOpen && searchStatus !== null && (
+            {resultsOpen && searchStatus !== "" && (
               <SearchResults
                 status={searchStatus}
                 results={searchResults}
@@ -1562,6 +1569,7 @@ export function App() {
               // fail: it stays visible (no layout shift) and the title names
               // why it is off.
               disabled={busy || portable}
+              aria-busy={busy ? true : undefined}
               onClick={reload}
             >
               {busy ? MSG.REGEN_IN_PROGRESS : "Regenerate"}
