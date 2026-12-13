@@ -520,7 +520,7 @@ class TestDeclaredFloorsAreRecorded:
             for name, floor in (
                 line.split(">=", 1)
                 for line in _DECLARED_FLOORS.read_text(encoding="utf-8").splitlines()
-                if line.strip()
+                if line.strip() and not line.startswith("#")
             )
         }
         unreleased_claimed = {

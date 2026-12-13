@@ -22,6 +22,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The `capstone` extra floor is raised from `capstone>=5.0,<6` to `capstone>=5.0.9,<6`: a deployment pinned to a `capstone` older than 5.0.9 in the `capstone` extra no longer resolves. The default install (without the extra) is unchanged.
 - The `typer` floor is raised from `typer>=0.27.2,<1` to `typer>=0.29.3,<1`: a deployment pinned to a `typer` older than 0.29.3 no longer resolves. The JSON error hook patches the exceptions in typer's vendored `typer._click` namespace, which first ships in 0.29.3; below it the hook named the public `click` classes typer never raises, so JSON-mode parse errors went un-enveloped.
 - Removed `recoverage.backup::verify_archive_command`, a thin wrapper with no caller in this tree; call `recoverage.backup.verify_backup` instead, which verifies an archive without restoring it and takes the same directory lock the wrapper took when the archive's directory exists. The `recoverage verify` command is unchanged.
+- A missing file on `/src/<path>`, `/original/<path>` and `/files/<target>/source/<path>` now answers the `{"error", "code", "detail"}` JSON 404 envelope (with `Cache-Control: no-store`) instead of the framework's HTML error page; a consumer keying on the HTML body for "not found" must key on the envelope now, as every other failure on those routes already required.
+- `recoverage ops serve` now refuses a present-but-empty `RECOVERAGE_OPS_ALLOWED_HOSTS` or `RECOVERAGE_OTLP_ENDPOINT` at startup (the variable unset still leaves OTLP export off and the allowed-hosts list empty); an empty value previously read as "off" while the rest of the environment treats set-but-empty as unconfigured. Unset the variable or give it a value.
 
 ### Changed
 

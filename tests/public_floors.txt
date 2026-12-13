@@ -4,7 +4,9 @@ rcssmin>=1.1
 rich>=15.0.0
 typer>=0.27.2
 zstandard>=0.22
-capstone>=5.0.9
+# `capstone` is intentionally absent from this baseline: its declared
+# floor at v11.3.0 was `5.0` and the pending raise to `5.0.9` is recorded
+# in [Unreleased]; a line here would mask that raise.
 cffi>=2.0.0
 playwright>=1.62
 pytest>=9.1.1
