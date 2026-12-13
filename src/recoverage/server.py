@@ -111,27 +111,20 @@ def _documents_guard[T](call: Callable[[], T]) -> T:
 _ZSTD_COMPRESSOR_TLS = threading.local()
 
 
-def _get_zstd_compressor() -> zstd.ZstdCompressor:
-    compressor = getattr(_ZSTD_COMPRESSOR_TLS, "compressor", None)
-    if compressor is None:
-        compressor = _ZSTD_COMPRESSOR_TLS.compressor = zstd.ZstdCompressor(level=3)
-    return compressor
+def _get_zstd_compressor(static: bool = False) -> zstd.ZstdCompressor:
+    """Thread-local zstd compressor: level 3 dynamic, else static effort.
 
-
-def _get_zstd_static_compressor() -> zstd.ZstdCompressor:
-    """The thread-local level-19 compressor :func:`compress_static_body` reuses.
-
-    A fresh ``ZstdCompressor(level=19)`` per call allocated a new context
-    (measured ~20% of a small static fill's compress time, output
-    byte-identical when reused across sizes).  Thread-local for the same
-    reason as the dynamic compressor above: one instance per request thread,
-    never shared across threads.
+    A fresh compressor per call allocated a new context (measured ~20% of
+    a small static fill's compress time, output byte-identical when reused
+    across sizes).  Thread-local: one instance per request thread, never
+    shared across threads.
     """
-    compressor = getattr(_ZSTD_COMPRESSOR_TLS, "static_compressor", None)
+    attr = "static_compressor" if static else "compressor"
+    compressor = getattr(_ZSTD_COMPRESSOR_TLS, attr, None)
     if compressor is None:
-        compressor = _ZSTD_COMPRESSOR_TLS.static_compressor = zstd.ZstdCompressor(
-            level=ZSTD_STATIC_LEVEL
-        )
+        level = ZSTD_STATIC_LEVEL if static else 3
+        compressor = zstd.ZstdCompressor(level=level)
+        setattr(_ZSTD_COMPRESSOR_TLS, attr, compressor)
     return compressor
 
 
@@ -2793,20 +2786,6 @@ _config_error_seq = 0
 _config_error_next = 0
 
 
-def _config_read_ok(fingerprint: tuple[int, int, int, int, int] | None) -> bool:
-    """Whether the project config was read successfully at *fingerprint*.
-
-    True exactly when :data:`_TOML_CONFIG_CACHE` holds the memoized parse for
-    that stat, which after :func:`_get_targets_config` means the read
-    SUCCEEDED — a failure publishes nothing, so a memo derived from the
-    degraded list (:data:`_RESOLVED_TARGETS_CACHE`) is not filed under a
-    fingerprint that has never produced a complete one.  Read under the same
-    lock that fills the memo, so a publish cannot race the read it describes.
-    """
-    with _RESOLVED_TARGETS_CACHE_LOCK:
-        return _TOML_CONFIG_CACHE is not None and fingerprint == _TOML_CACHE_MTIME
-
-
 def _next_config_error_seq() -> int:
     """The next config-verdict sequence, stamped at decision time.
 
@@ -3102,7 +3081,13 @@ def resolve_targets(
         # already holds its snapshots read.
         targets_list = _merge_targets(snapshots)
 
-        if _snapshot_db_mtime() == key[1] and (portable or _config_read_ok(key[0])):
+        # A memo derived from the degraded (config-unreadable) list is not
+        # filed under a fingerprint that never produced a complete one: the
+        # read succeeded exactly when the memo holds that fingerprint.
+        config_read_ok = portable or (
+            _TOML_CONFIG_CACHE is not None and key[0] == _TOML_CACHE_MTIME
+        )
+        if _snapshot_db_mtime() == key[1] and config_read_ok:
             _RESOLVED_TARGETS_CACHE = (key, targets_list)
         # Copy out for the same reason as the cache-hit arms above: this
         # thread's list may be the very object just filed in the memo.
@@ -3757,7 +3742,7 @@ def compress_static_variants(body: bytes, accept_encoding: str) -> tuple[bytes, 
 def compress_static_body(body: bytes, encoding: str) -> bytes:
     """Compress *body* once, at static effort, in *encoding*."""
     if encoding == "zstd":
-        return _get_zstd_static_compressor().compress(body)
+        return _get_zstd_compressor(static=True).compress(body)
     if encoding == "br":
         return cast("bytes", brotli.compress(body, quality=BROTLI_STATIC_QUALITY))
     return gzip.compress(body, compresslevel=GZIP_STATIC_LEVEL)
@@ -3977,18 +3962,6 @@ FUNCTION_SORT_FIELDS: dict[str, str] = {
 }
 
 
-def _size_sort_key(fn: Function) -> Any:
-    """``size`` order, with the NULL ordering both lists have always had.
-
-    An unknown size sorts before every known one, so a global whose size rebrew
-    could not determine stays where it was rather than raising a comparison
-    against an int.  The leading flag is what carries that: ``(0, 0)`` against
-    ``(1, n)`` is decided on the flag, so the unsized row never meets the int.
-    Every other column is a non-optional attribute, so it needs no such arm.
-    """
-    return (0, 0) if fn.size is None else (1, fn.size)
-
-
 def function_sort_key(field: str) -> Callable[[Function], Any]:
     """The key *field* orders a function list by, resolved once per list.
 
@@ -3998,12 +3971,13 @@ def function_sort_key(field: str) -> Callable[[Function], Any]:
     lookup plus a branch per row is half the cost of the sort itself (measured
     4.5 ms of a 10.7 ms request against a 6000-function match set).
 
-    The key is the bare attribute for every column but ``size``, where the flag
-    tuple above is the value.  That is the same order the 1-tuple wrapper gave:
-    it compared identically, and comparing the value costs no allocation.
+    The key is the bare attribute for every column but ``size``, where an
+    unknown size sorts before every known one (``(0, 0)`` vs ``(1, n)``, so the
+    unsized row never meets an int comparison); every other column is a
+    non-optional attribute and needs no such arm.
     """
     if field == "size":
-        return _size_sort_key
+        return lambda fn: (0, 0) if fn.size is None else (1, fn.size)
     return attrgetter(FUNCTION_SORT_FIELDS.get(field, "va"))
 
 
@@ -5817,11 +5791,6 @@ def _is_cors_preflight() -> bool:
 _UNGATED_ASSETS = frozenset({"/archivo.woff2", "/jetbrains-mono.woff2"})
 
 
-def _is_ungated_asset() -> bool:
-    """Whether this request fetches one of :data:`_UNGATED_ASSETS`."""
-    return request.method in ("GET", "HEAD") and request.path in _UNGATED_ASSETS
-
-
 def _require_auth() -> None:
     """Enforce the configured bearer token, or pass when none is set.
 
@@ -5842,7 +5811,11 @@ def _require_auth() -> None:
     another client's count.
     """
     _, _, auth_token, _ = _security_snapshot()
-    if not auth_token or _is_cors_preflight() or _is_ungated_asset():
+    if (
+        not auth_token
+        or _is_cors_preflight()
+        or (request.method in ("GET", "HEAD") and request.path in _UNGATED_ASSETS)
+    ):
         return
 
     # The peer key for the throttle. REMOTE_ADDR is the socket peer here (the

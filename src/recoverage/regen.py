@@ -67,12 +67,6 @@ _LOCK_BYTE = b"\x00"
 _PROJECT_LOCK_TLS = threading.local()
 
 
-def _project_lock_depths() -> dict[Path, int]:
-    depths: dict[Path, int] = getattr(_PROJECT_LOCK_TLS, "depths", None) or {}
-    _PROJECT_LOCK_TLS.depths = depths
-    return depths
-
-
 @contextmanager
 def _project_lock(root: Path) -> Generator[None]:
     """Hold an exclusive, non-blocking lock for *root* across processes.
@@ -87,7 +81,8 @@ def _project_lock(root: Path) -> Generator[None]:
     root.mkdir(parents=True, exist_ok=True)
     lock_path = root / ".recoverage-regen.lock"
     key = lock_path.resolve()
-    depths = _project_lock_depths()
+    depths: dict[Path, int] = getattr(_PROJECT_LOCK_TLS, "depths", None) or {}
+    _PROJECT_LOCK_TLS.depths = depths
     if depths.get(key, 0) > 0:
         depths[key] += 1
         try:

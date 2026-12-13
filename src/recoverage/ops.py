@@ -1626,7 +1626,10 @@ def _detach_ops_log_handler(log: logging.Logger, handler: logging.Handler) -> No
     than peeling the successor's state. The handler is closed after
     removal (``_StderrHandler.close`` never closes the shared stream).
     """
-    if _ops_log_installed_handler() is not handler:
+    installed = next(
+        (h for h in log.handlers if h.get_name() == "recoverage-ops"), None
+    )
+    if installed is not handler:
         log.removeHandler(handler)
         return
     log.removeHandler(handler)
@@ -1634,15 +1637,6 @@ def _detach_ops_log_handler(log: logging.Logger, handler: logging.Handler) -> No
     if prior is not None:
         log.propagate, log.level = prior
     handler.close()
-
-
-def _ops_log_installed_handler() -> logging.Handler | None:
-    """The ``recoverage-ops`` handler currently on the ``recoverage`` logger."""
-    log: logging.Logger = logging.getLogger("recoverage")
-    for existing in log.handlers:
-        if existing.get_name() == "recoverage-ops":
-            return existing
-    return None
 
 
 def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:

@@ -424,14 +424,11 @@ def parse_ascii_int(text: str, base: int = 10) -> int:
     return int(text, base)
 
 
-#: The character classes :func:`_carries_control_char` refuses: the C0
-#: controls (through the last one, U+001F), DEL, and the C1 controls
-#: (through U+009F).  A request header, a query value and a cookie are
-#: latin-1 over the wire, so no carrier can spell any of them, and a
-#: setting that holds one could never be presented.  Spelled as one
-#: compiled class so the scan runs in C over the whole value instead of
-#: a Python ``ord`` per character; the ranges are code points, so the
-#: class answers exactly the per-character predicate it replaced.
+#: C0 controls, DEL and C1 controls.  A request header, a query value and a
+#: cookie are latin-1 over the wire, so no carrier can spell any of them, and a
+#: setting that holds one could never be presented.  Spelled as one compiled
+#: class so the scan runs in C over the whole value instead of a Python
+#: ``ord`` per character.
 _CONTROL_CHAR_RE: Final = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 #: Characters no IPv4 literal and no hostname can carry, so a value holding one
@@ -512,15 +509,6 @@ def _as_int(name: str, raw: str) -> int:
         raise ConfigError(message) from None
 
 
-def _carries_control_char(value: str) -> bool:
-    """True if *value* holds a C0 control, DEL or a C1 control.
-
-    One spelling for the three string settings that share the floor, so
-    tightening the range is one edit rather than three.
-    """
-    return _CONTROL_CHAR_RE.search(value) is not None
-
-
 #: Characters no carrier can spell faithfully that ``str.isspace`` does not
 #: name: U+FEFF (ZERO WIDTH NO-BREAK SPACE; ``str.strip`` removes it, so a
 #: trailing one is a lockout waiting to happen) and its zero-width kin.  A
@@ -537,7 +525,7 @@ _HIDDEN_WHITESPACE_RE: Final = re.compile("[\ufeff\u200b\u200c\u200d\u2060]")
 #: ``validate_bind`` and ``validate_token``.  ``\s`` on a ``str`` pattern
 #: matches exactly the code points ``str.isspace`` names (verified over
 #: every scalar value), so this class answers ``any(ch.isspace()) or
-#: _carries_control_char`` in one C scan instead of two passes, the first
+#: _CONTROL_CHAR_RE.search`` in one C scan instead of two passes, the first
 #: of them Python-level per character.
 _WHITESPACE_OR_CONTROL_RE: Final = re.compile(r"[\s\x00-\x08\x0e-\x1f\x7f-\x9f]")
 
@@ -867,7 +855,7 @@ def cors_origins() -> list[str]:
     for item in (strip_ascii_whitespace(part) for part in raw.split(",")):
         if not item:
             continue
-        if _carries_control_char(item):
+        if _CONTROL_CHAR_RE.search(item):
             raise ConfigError(f"RECOVERAGE_CORS_ORIGIN: {item!r} contains a control character")
         origins.append(item)
     if not origins:
