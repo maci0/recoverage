@@ -5479,6 +5479,23 @@ class TestSpaStateVocabulary:
         missing = sorted(known_cell_states() - set(_packed_slots()))
         assert missing == [], f"cell states the map paints as undocumented: {missing}"
 
+    def test_status_ink_covers_every_function_status(self) -> None:
+        """Every status `?status=` accepts paints in a verdict ink, not muted.
+
+        `api._FUNCTION_STATUSES` is rebrew's vocabulary plus UNKNOWN, and
+        `canonical_fn_status` serves only those spellings, so a status the
+        panel's STATUS_INK table does not name read muted beside the same
+        word in Potato Mode's problem ink (INVALID_VA, MISSING_FILE,
+        MISSING_SIZE, SKIP, UNKNOWN did). A rebrew status added without a
+        row here fails this pin rather than inheriting the muted fallback.
+        """
+        from recoverage import api as _api
+
+        panel = _web("components/CoveragePanel.tsx")
+        inked = set(re.findall(r'\["([A-Z_]+)", "text-st-', panel))
+        missing = sorted(set(_api._FUNCTION_STATUSES) - inked)
+        assert missing == [], f"function statuses with no verdict ink: {missing}"
+
     def test_verified_is_not_packed_as_none(self) -> None:
         slots = _packed_slots()
         assert slots["verified"] == 1

@@ -1215,6 +1215,11 @@ def test_spa_status_ink_memo_matches_the_direct_fold(tmp_path: Path) -> None:
         "LIBRARY": "text-st-library",
         "COMPILE_ERROR": "text-st-fail",
         "EXTRACT_ERROR": "text-st-fail",
+        "INVALID_VA": "text-st-fail",
+        "MISSING_FILE": "text-st-fail",
+        "MISSING_SIZE": "text-st-fail",
+        "SKIP": "text-st-fail",
+        "UNKNOWN": "text-st-fail",
     }
     cases: list[tuple[str, str]] = []
     for spelling, ink in verdicts.items():

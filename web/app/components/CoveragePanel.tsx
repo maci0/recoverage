@@ -107,6 +107,11 @@ const STATUS_INK = new Map<string, string>([
   ["LIBRARY", "text-st-library"],
   ["COMPILE_ERROR", "text-st-fail"],
   ["EXTRACT_ERROR", "text-st-fail"],
+  ["INVALID_VA", "text-st-fail"],
+  ["MISSING_FILE", "text-st-fail"],
+  ["MISSING_SIZE", "text-st-fail"],
+  ["SKIP", "text-st-fail"],
+  ["UNKNOWN", "text-st-fail"],
 ]);
 
 /** The ink for each status spelling, folded once per distinct status.
