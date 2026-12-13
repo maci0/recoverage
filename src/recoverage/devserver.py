@@ -14,7 +14,6 @@ than on the adapter around them.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import logging
 import os
@@ -695,9 +694,23 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         # moves on, which is the right trade for a connection already
         # turned away.  The previous timeout is not restored: the socket
         # is shut down immediately below and serves no request.
-        with contextlib.suppress(OSError):
+        try:
             request.settimeout(_REFUSAL_SEND_TIMEOUT_SECONDS)
             request.sendall(_REFUSAL_WIRE)
+        except OSError as exc:
+            _log.debug(
+                "Refusal 503 to %s could not be sent (%s: %s); the connection "
+                "is closed anyway and the peer sees a network fault rather "
+                "than the busy verdict",
+                peer,
+                type(exc).__name__,
+                exc,
+                extra=metrics.log_fields(
+                    event="connection_refusal_send_failed",
+                    peer=peer,
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+            )
         # One snapshot for the line and its fields: reading the cap (and the
         # gauge) twice could file a refusal against a cap that was replaced
         # between the reads, so the operator's log, the structured fields and

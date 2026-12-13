@@ -14,7 +14,6 @@ project inputs.
 
 from __future__ import annotations
 
-import contextlib
 import errno
 import logging
 import os
@@ -166,8 +165,17 @@ def _project_lock(root: Path) -> Generator[None]:
                 yield
             finally:
                 depths.pop(key, None)
-                with contextlib.suppress(OSError):
+                try:
                     msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                except OSError as exc:
+                    _log.warning(
+                        "Cannot unlock project lock %r (%s: %s); closing the "
+                        "descriptor still releases it, but the failed unlock "
+                        "is named here",
+                        str(lock_path),
+                        type(exc).__name__,
+                        exc,
+                    )
     finally:
         handle.close()
 

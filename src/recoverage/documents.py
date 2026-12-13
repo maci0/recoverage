@@ -708,8 +708,20 @@ def _fsync_dir(path: Path) -> None:
     except OSError as exc:
         _warn_fsync_failed_once(path, exc)
     finally:
-        with contextlib.suppress(OSError):
+        try:
             os.close(fd)
+        except OSError as exc:
+            _log.warning(
+                "Cannot close directory descriptor for %s after fsync: %s: %s",
+                str(path),
+                type(exc).__name__,
+                str(exc),
+                extra=metrics.log_fields(
+                    event="document_cache_fsync_failed",
+                    path=str(path),
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+            )
 
 
 #: Paths whose fsync failure has already warned this process (see

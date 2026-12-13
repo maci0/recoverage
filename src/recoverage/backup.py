@@ -469,8 +469,22 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
             yield
         finally:
             handle.seek(0)
-            with contextlib.suppress(OSError):
+            try:
                 msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+            except OSError as exc:
+                _log.warning(
+                    "Cannot unlock backup lock %r (%s: %s); closing the "
+                    "descriptor still releases it, but the failed unlock is "
+                    "named here",
+                    str(lock_path),
+                    type(exc).__name__,
+                    exc,
+                    extra=metrics.log_fields(
+                        event="backup_lock_unlock_failed",
+                        path=str(lock_path),
+                        error=f"{type(exc).__name__}: {exc}",
+                    ),
+                )
     finally:
         handle.close()
         # Fails while another process holds the file open (Windows opens
@@ -1020,8 +1034,22 @@ def _sync_pruned_dir(path: Path) -> None:
     alone; every publish, replace, and restore sync goes through
     :func:`_fsync_dir` and fails on error.
     """
-    with contextlib.suppress(BackupError):
+    try:
         _fsync_dir(path)
+    except BackupError as exc:
+        # _fsync_dir already warned; name what it was: a pruned name may
+        # resurrect, which the next prune re-lists -- visible here only.
+        _log.warning(
+            "backup: directory sync after pruning %r failed (%s); a pruned "
+            "name may resurrect and will be re-listed by the next prune",
+            str(path),
+            exc,
+            extra=metrics.log_fields(
+                event="backup_prune_sync_failed",
+                path=str(path),
+                error=f"{type(exc).__name__}: {exc}",
+            ),
+        )
 
 
 def _backup_exists(path: Path) -> BackupError:
