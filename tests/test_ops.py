@@ -367,6 +367,60 @@ class TestTargetResolution:
         (record,) = [r for r in caplog.records if r.name == "recoverage"]
         assert record.getMessage() == "recoverage.coverage_gate failed"
         assert record.exc_info and record.exc_info[0] is RuntimeError
+        fields = record.__dict__["log_fields"]
+        assert fields["event"] == "ops_failed"
+        assert fields["status"] == 500
+        assert fields["code"] == body["error"]
+        assert isinstance(fields["duration_ms"], float)
+
+    def test_a_refusal_is_logged_with_status_and_duration(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A 5xx refusal carries the same pivot fields as ``ops_ok``.
+
+        Success logged status+duration; every refusal logged only op (and
+        code on one arm), so an operator filtering structured fields for
+        slow/failing ops found successes but not the failures they were
+        hunting -- the MELT pivot broke exactly on the lines that matter.
+        """
+        monkeypatch.setattr(
+            documents,
+            "snapshot_set",
+            lambda _source: ({}, (("coverage-FAKEDLL.toml", PROJECT, "bad"),), ()),
+        )
+        with caplog.at_level("ERROR", logger="recoverage"):
+            body = _refusal(_gate(project))
+        (record,) = [r for r in caplog.records if r.name == "recoverage"]
+        fields = record.__dict__["log_fields"]
+        assert fields["event"] == "ops_refused"
+        assert fields["status"] == 500
+        assert fields["code"] == body["error"]
+        assert isinstance(fields["duration_ms"], float)
+
+    def test_a_broken_clock_omits_duration_rather_than_poisoning_the_line(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A non-finite clock read omits ``duration_ms``; it never writes NaN."""
+        from recoverage import ops
+
+        assert ops._op_duration_ms(float("nan")) is None
+        # Integration arm, driven clock: started reads 0.0, duration reads NaN.
+        from recoverage import clock
+
+        reads = iter([0.0, float("nan")])
+        monkeypatch.setattr(clock, "monotonic", lambda: next(reads, float("nan")))
+        monkeypatch.setattr(
+            documents,
+            "snapshot_set",
+            lambda _source: ({}, (("coverage-FAKEDLL.toml", PROJECT, "bad"),), ()),
+        )
+        with caplog.at_level("ERROR", logger="recoverage"):
+            body = _refusal(_gate(project))
+        (record,) = [r for r in caplog.records if r.name == "recoverage"]
+        fields = record.__dict__["log_fields"]
+        assert body["status"] == 500
+        assert fields["status"] == 500
+        assert fields["duration_ms"] is None
 
     def test_an_engine_failure_is_logged_once_beside_a_polling_watcher(
         self, project: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

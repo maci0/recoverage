@@ -1684,6 +1684,23 @@ def _detach_ops_log_handler(log: logging.Logger, handler: logging.Handler) -> No
     handler.close()
 
 
+def _op_duration_ms(started: float) -> float | None:
+    """Elapsed ms for a refusal line's fields, or None on a broken clock.
+
+    The success line rounds raw ``monotonic()`` arithmetic; a refusal
+    must not: a NaN/inf/negative read would put a non-JSON token in the
+    structured fields (``server.request_log_fields`` / ``regen_log_fields``
+    both omit it via ``finite_duration``). Filtering here keeps the
+    refusal pivotable by duration exactly like ``ops_ok`` without
+    filing a broken read as a measured time.
+    """
+    from recoverage import clock as _clock
+    from recoverage.metrics import finite_duration
+
+    elapsed_ms = finite_duration((_clock.monotonic() - started) * 1000.0)
+    return round(elapsed_ms, 1) if elapsed_ms is not None else None
+
+
 def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
     """Answer one call: ``(200, reply)`` or ``(status, refusal)``.
 
@@ -1724,7 +1741,13 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
                 "%s failed",
                 name,
                 exc_info=exc.__cause__,
-                extra=metrics.log_fields(event="ops_failed", op=name),
+                extra=metrics.log_fields(
+                    event="ops_failed",
+                    op=name,
+                    code=exc.code,
+                    status=exc.status,
+                    duration_ms=_op_duration_ms(started),
+                ),
             )
         elif exc.status >= 500:
             from recoverage.metrics import log_safe as _log_safe
@@ -1734,7 +1757,13 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
                 name,
                 exc.status,
                 _log_safe(str(exc)),
-                extra=metrics.log_fields(event="ops_refused", op=name, code=exc.code),
+                extra=metrics.log_fields(
+                    event="ops_refused",
+                    op=name,
+                    code=exc.code,
+                    status=exc.status,
+                    duration_ms=_op_duration_ms(started),
+                ),
             )
         location = exc.location if isinstance(exc, SourceRefusedError) else None
         return exc.status, error_body(exc.code, detail, exc.status, location=location)
@@ -1757,7 +1786,11 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
                 type(exc).__name__,
                 _log_safe(str(exc)),
                 extra=metrics.log_fields(
-                    event="ops_invalid_input", op=name, error=f"{type(exc).__name__}: {exc}"
+                    event="ops_invalid_input",
+                    op=name,
+                    error=f"{type(exc).__name__}: {exc}",
+                    status=400,
+                    duration_ms=_op_duration_ms(started),
                 ),
             )
             return 400, error_body(
@@ -1768,7 +1801,12 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
         _log.exception(
             "%s produced a reply that is not JSON",
             name,
-            extra=metrics.log_fields(event="ops_invalid_reply", op=name),
+            extra=metrics.log_fields(
+                event="ops_invalid_reply",
+                op=name,
+                status=500,
+                duration_ms=_op_duration_ms(started),
+            ),
         )
         return 500, error_body(ENGINE_ERROR, f"{name} produced a reply that is not JSON", 500)
     if len(reply) > MAX_REPLY_BYTES:
@@ -1776,7 +1814,13 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
             "%s produced a reply exceeding %d bytes",
             name,
             MAX_REPLY_BYTES,
-            extra=metrics.log_fields(event="ops_reply_too_large", op=name, reply_bytes=len(reply)),
+            extra=metrics.log_fields(
+                event="ops_reply_too_large",
+                op=name,
+                status=500,
+                duration_ms=_op_duration_ms(started),
+                reply_bytes=len(reply),
+            ),
         )
         return 500, error_body(ENGINE_ERROR, f"reply exceeds {MAX_REPLY_BYTES} bytes", 500)
     # The success arm's one line: an operator answering "did this op run, how
