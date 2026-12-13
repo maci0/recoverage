@@ -1162,6 +1162,14 @@ class TestEnvironmentInstalls:
         assert len(exports) == 1, f"expected one uv export in the Makefile, found {exports}"
         assert "--frozen" in exports[0] and "--locked" not in exports[0], exports[0]
         assert "--all-extras" in exports[0] and "--hashes" in exports[0], exports[0]
+        # The artifact is written by `uv export` itself, so the pinned-uv gate
+        # rides it exactly as it rides `build`: a floating uv prints a
+        # requirements header the pinned one never verified.
+        python_sbom_rule = re.search(r"^python-sbom:[^\n]*$", makefile, re.MULTILINE)
+        assert python_sbom_rule and "warn-uv-version" in python_sbom_rule.group(0), (
+            "python-sbom does not refuse an unpinned uv, so the SBOM a release "
+            "ships is written by whichever uv is on PATH"
+        )
         assert re.search(r"^python-sbom:", makefile, re.MULTILINE), (
             "the Makefile no longer defines the target that runs the export"
         )

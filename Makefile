@@ -127,7 +127,15 @@ REBREW_FLOOR ?= 6.148.2
 # builds under, so a release from an sdist unpack is never silently stamped
 # 1980-01-01T00:00:00Z.
 FALLBACK_SOURCE_DATE_EPOCH = 315532800
-SOURCE_DATE_EPOCH ?= $(shell if out=$$(git log -1 --format=%ct 2>/dev/null) && [ -n "$$out" ]; then printf '%s' "$$out"; else printf '%s\n' 'WARNING: git log -1 --format=%ct failed or printed nothing; stamping artifacts with FALLBACK_SOURCE_DATE_EPOCH=$(FALLBACK_SOURCE_DATE_EPOCH) (1980-01-01T00:00:00Z), not the HEAD commit date.' >&2; printf '%s' '$(FALLBACK_SOURCE_DATE_EPOCH)'; fi)
+# An empty SOURCE_DATE_EPOCH is "set but empty" -- how a unit file, a
+# container env and a CI job spell "not configured" -- and `?=` treats it as
+# set, exporting '' to setuptools, whose `int(os.environ["SOURCE_DATE_EPOCH"])`
+# raises ValueError out of bdist_wheel (measured: a traceback, no artifact) and
+# to normalize_sdist.py, which refuses '' the same way. Treat empty exactly as
+# unset so the git/fallback logic below runs, in both spellings.
+ifeq ($(strip $(SOURCE_DATE_EPOCH)),)
+SOURCE_DATE_EPOCH := $(shell if out=$$(git log -1 --format=%ct 2>/dev/null) && [ -n "$$out" ]; then printf '%s' "$$out"; else printf '%s\n' 'WARNING: git log -1 --format=%ct failed or printed nothing; stamping artifacts with FALLBACK_SOURCE_DATE_EPOCH=$(FALLBACK_SOURCE_DATE_EPOCH) (1980-01-01T00:00:00Z), not the HEAD commit date.' >&2; printf '%s' '$(FALLBACK_SOURCE_DATE_EPOCH)'; fi)
+endif
 
 # Single-file / nodeid override for the edit-test loop:
 #   make test-one T=tests/test_api.py
@@ -708,7 +716,7 @@ browser-sbom-spdx: ensure-uv
 # own today, but a non-C locale's collation or a 077 umask on a redirected
 # file made the recipe's output a function of the caller's shell, exactly
 # what `browser-sbom`/`browser-sbom-spdx` above already guard against.
-python-sbom: ensure-uv
+python-sbom: ensure-uv warn-uv-version
 	@$(SET_STRICT) \
 	export LC_ALL=C TZ=UTC; \
 	umask 022; \

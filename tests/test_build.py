@@ -1887,6 +1887,20 @@ class TestReproducibleBuild:
         assert "git log -1 --format=%ct" in _MAKEFILE
         assert "date +%s" not in _MAKEFILE
 
+    def test_an_empty_source_date_epoch_is_treated_as_unset(self) -> None:
+        """`SOURCE_DATE_EPOCH=` is "not configured", not a stamp.
+
+        `?=` treats an empty environment value as set, so the empty string
+        reached setuptools (`int('')` -> ValueError out of bdist_wheel, a
+        traceback in place of an artifact) and the normalizer alike. The
+        Makefile must treat empty exactly as unset and fall through to the
+        git/fallback logic, in both spellings.
+        """
+        assert "ifeq ($(strip $(SOURCE_DATE_EPOCH)),)" in _MAKEFILE, (
+            "an empty SOURCE_DATE_EPOCH is exported verbatim instead of "
+            "falling through to the commit/fallback stamp"
+        )
+
     def test_an_unreadable_head_commit_announces_the_fallback_stamp(self) -> None:
         """A tree with no readable HEAD commit stamps 1980-01-01, and said so nowhere.
 
