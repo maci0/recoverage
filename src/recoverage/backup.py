@@ -83,6 +83,24 @@ from recoverage.config import RecoError, json_depth_exceeds
 lazy from recoverage import clock, metrics
 lazy from recoverage.documents import COVERAGE_GLOB
 
+__all__ = [
+    "BACKUP_OVERDUE_HOURS",
+    "DEFAULT_BACKUP_SUBDIR",
+    "FORMAT_VERSION",
+    "MANIFEST_NAME",
+    "BackupError",
+    "BackupInfo",
+    "backup_dir_from_env",
+    "check_backup_freshness",
+    "default_backup_dir",
+    "drill_restore",
+    "newest_archive_age_hours",
+    "restore_backup",
+    "verify_all_backups",
+    "verify_backup",
+    "write_backup",
+]
+
 _log = logging.getLogger("recoverage")
 
 

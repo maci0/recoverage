@@ -147,8 +147,9 @@ def __getattr__(name: str) -> object:
     """Lazy attribute access for the public library surface.
 
     ``RecoError``/``ConfigError`` come from :mod:`recoverage.config`, the
-    thirteen remaining error subclasses (``BackupError``, ``CapstoneUnavailableError``,
-    ``MissingAssetError``, ``ConflictError``, ``InvalidRequestError``, ``NotFoundError``,
+    fourteen remaining error subclasses (``BackupError``, ``CapstoneUnavailableError``,
+    ``CoverageDocumentError``, ``MissingAssetError``, ``ConflictError``,
+    ``InvalidRequestError``, ``NotFoundError``,
     ``OpsError``, ``SourceRefusedError``, ``RegenBusyError``, ``RegenError``,
     ``RequestBodyError``, ``RequestBodyMalformedError`` and
     ``RequestBodyTooLargeError``) from their own modules, ``app`` from

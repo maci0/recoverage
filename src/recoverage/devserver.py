@@ -30,6 +30,13 @@ lazy from wsgiref.types import InputStream
 
 from recoverage import clock, config, metrics
 
+__all__ = [
+    "configure_transport",
+    "listen_family",
+    "on_listening",
+    "resolve_listen_port",
+]
+
 if TYPE_CHECKING:
     # _typeshed ships with mypy, not with CPython: the annotations below are
     # strings (from __future__ import annotations) and the casts are string
@@ -424,7 +431,12 @@ def resolve_listen_port(port: int, host: str) -> int:
     if isinstance(port, bool) or not isinstance(port, int):
         raise TypeError(f"port must be an int, not {type(port).__name__}: {port!r}")
     if not config.MIN_PORT <= port <= config.MAX_PORT:
-        raise ValueError(f"port {port} is not in the range {config.MIN_PORT}-{config.MAX_PORT}")
+        # ConfigError (a ValueError): the documented floor for a bad port is
+        # the config error, so a library caller catching RecoError sees this
+        # refusal too, beside the TypeError above for a non-int port.
+        raise config.ConfigError(
+            f"port {port} is not in the range {config.MIN_PORT}-{config.MAX_PORT}"
+        )
     if port != config.MIN_PORT:
         return port
     with socket.socket(listen_family(host)) as probe:

@@ -56,6 +56,33 @@ from recoverage.status_colors import RICH_STYLES
 # The log shape lives in the leaf (see logging_setup); these
 # assignments keep the names reachable -- and defined -- here, where
 # `serve`, the ops callback and the tests have always read them.
+__all__ = [
+    "LOG_DATEFMT",
+    "LOG_FORMAT",
+    "ClockStampedFilter",
+    "ExportFormat",
+    "StructuredFormatter",
+    "app",
+    "backup",
+    "check",
+    "check_backup",
+    "config_cmd",
+    "coverage_source_or_exit",
+    "dashboard_url",
+    "export",
+    "main",
+    "open_browser",
+    "open_cmd",
+    "regen",
+    "restore",
+    "restore_drill",
+    "schema_cmd",
+    "serve",
+    "stats",
+    "verify",
+    "verify_backups",
+]
+
 LOG_FORMAT = _logging_setup.LOG_FORMAT
 LOG_DATEFMT = _logging_setup.LOG_DATEFMT
 ClockStampedFilter = _logging_setup.ClockStampedFilter

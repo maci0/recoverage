@@ -60,6 +60,19 @@ lazy import recoverage.server as _server
 #: cwds), so a reader either sees a memo keyed on its own cwd and resolver
 #: or misses and takes the locked path; the lock guards the miss path's
 #: check-then-publish so concurrent misses cannot file past each other.
+__all__ = [
+    "CACHED_INDEX_COMPRESSED",
+    "CACHED_INDEX_PAYLOAD",
+    "INDEX_LOCK",
+    "MissingAssetError",
+    "handle_index",
+    "serve_repo_file",
+    "serve_static_asset",
+    "serve_target_binary",
+    "serve_target_source",
+    "warm_index_cache",
+]
+
 _REPO_ROOT_MEMO: tuple[str, object, dict[str, Path]] | None = None
 _REPO_ROOT_LOCK = threading.Lock()
 

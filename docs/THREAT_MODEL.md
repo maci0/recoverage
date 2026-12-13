@@ -145,7 +145,7 @@ where named below (the shell-health row, the normalized CORS echo, the
 widened log/CSV/terminal sets, the injective ETag fold); the drifted
 `:NNNN` pointers in this pass are re-located. `SECURITY.md` still names
 the shipped tag (`v11.3.0`, `__version__ = "11.3.0"`,
-`src/recoverage/__init__.py:183`) and the 11.x line.
+`src/recoverage/__init__.py:184`) and the 11.x line.
 Twenty-third pass at HEAD `60ada47e` (2026-12-13): the changes between
 `ab36e822` and HEAD were re-checked against the model below. The range is
 thirteen commits (`cd15bd6b`, `c75c7a6b`, `b653442e`, `6af81917`, `9c428f48`,

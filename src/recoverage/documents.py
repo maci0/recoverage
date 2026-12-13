@@ -85,6 +85,20 @@ lazy from recoverage import clock, metrics
 # of them joinable to the request that produced it.  One logger name across the
 # package is what carries the correlation into every module; pinned by
 # tests/test_metrics.py::TestRequestId.
+__all__ = [
+    "COVERAGE_GLOB",
+    "cache_dir",
+    "load_all",
+    "refused",
+    "relative_text",
+    "section_key",
+    "snapshot_set",
+    "source_refusal",
+    "target_key",
+    "unreadable",
+    "versions",
+]
+
 _log = logging.getLogger("recoverage")
 
 #: Glob rebrew's writer names its documents with.

@@ -21,6 +21,14 @@ lazy from recoverage import config
 #: dashboard's readers, not for a request that names a live project.  A
 #: ContextVar keeps that scope per request instead of a module global the next
 #: call would inherit.
+__all__ = [
+    "coverage_source",
+    "current_project_override",
+    "project_dir",
+    "project_override",
+    "reset_override_cache",
+]
+
 _project_override: contextvars.ContextVar[Path | None] = contextvars.ContextVar(
     "recoverage_project_override", default=None
 )

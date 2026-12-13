@@ -28,6 +28,45 @@ lazy from recoverage import clock
 
 # The package logger, NOT getLogger(__name__): see documents.py. Every module
 # logs on the one "recoverage" logger so the request-id filter reaches them.
+__all__ = [
+    "AUTH",
+    "CACHES",
+    "CACHE_NAMES",
+    "CONNECTIONS",
+    "DATA_PAYLOAD_CACHE",
+    "DISASSEMBLY_CACHE",
+    "DOCUMENT_CACHE",
+    "ERROR_WINDOW_SECONDS",
+    "LATENCY_WINDOW",
+    "LOG_FIELDS_ATTR",
+    "MS_DIGITS",
+    "P50",
+    "P95",
+    "POTATO_CACHE",
+    "RATE_DIGITS",
+    "REFUSAL_WINDOW_SECONDS",
+    "REGEN",
+    "REQUESTS",
+    "REVALIDATION_CACHE",
+    "ROUTE_LABEL_MAX",
+    "SLOW_REQUEST_MS",
+    "STATS_CACHE",
+    "UNBOUNDED_ROUTES",
+    "AuthStats",
+    "CacheStats",
+    "ConnectionStats",
+    "RegenStats",
+    "RequestStats",
+    "finite_duration",
+    "finite_elapsed_ms",
+    "finite_elapsed_s",
+    "log_fields",
+    "log_safe",
+    "regen_log_fields",
+    "route_label",
+    "status_bucket",
+]
+
 _log = logging.getLogger("recoverage")
 
 #: A request slower than this is counted separately and logged at WARNING.

@@ -36,6 +36,35 @@ from recoverage.config import ConfigError
 #: path.  _threshold_rational reads every member exactly, so callers
 #: pass the value they hold instead of casting it to float (which
 #: collapsed 57.500000000000000001 to 57.5 at the call site).
+__all__ = [
+    "CONTENT_TYPES",
+    "CSV_HEADER",
+    "EXPORT_FORMATS",
+    "SECTION_COLUMNS",
+    "ExportFormat",
+    "GateOutcome",
+    "MinCoverage",
+    "Verdict",
+    "VerdictStatus",
+    "copy_json_value",
+    "coverage_pct",
+    "csv_row",
+    "csv_safe",
+    "csv_text",
+    "gate",
+    "grapheme_len",
+    "json_text",
+    "markdown_lines",
+    "markdown_text",
+    "md_safe",
+    "pct_1dp",
+    "render_export",
+    "section_row",
+    "section_verdict",
+    "truncate_graphemes",
+    "truncate_text",
+]
+
 MinCoverage = float | int | Decimal | Fraction
 
 #: Per-section values the table, CSV and Markdown renders all print, in the

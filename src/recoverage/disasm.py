@@ -19,6 +19,17 @@ from recoverage import metrics
 from recoverage.config import RecoError
 from recoverage.server import binary_stamp, hex_addr, load_dll
 
+__all__ = [
+    "CapstoneUnavailableError",
+    "binary_width_bits",
+    "capstone_unavailable_reason",
+    "clear_disassembly_cache",
+    "clear_width_cache",
+    "disassembly_available",
+    "get_capstone_md",
+    "get_disassembly",
+]
+
 _log = logging.getLogger("recoverage")
 
 #: Whether a capstone distribution is on the path at all.  NOT the capability

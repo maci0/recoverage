@@ -81,6 +81,21 @@ lazy from recoverage.regen import (
     run_regen,
 )
 
+__all__ = [
+    "handle_api_asm",
+    "handle_api_bytes",
+    "handle_api_data",
+    "handle_api_events",
+    "handle_api_function",
+    "handle_api_functions_batch",
+    "handle_api_functions_list",
+    "handle_api_health",
+    "handle_api_stats",
+    "handle_api_targets",
+    "handle_regen",
+    "register_cache_invalidator",
+]
+
 _log = logging.getLogger("recoverage")
 
 

@@ -25,6 +25,12 @@ lazy from pathlib import Path
 
 from recoverage.config import RecoError
 
+__all__ = [
+    "RegenBusyError",
+    "RegenError",
+    "run_regen",
+]
+
 _log = logging.getLogger("recoverage")
 
 

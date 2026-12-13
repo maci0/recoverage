@@ -7,6 +7,10 @@ lazy from typing import Any, cast
 lazy from recoverage import __version__
 lazy from recoverage.reporting import copy_json_value
 
+__all__ = [
+    "build_schema",
+]
+
 _RETRY = (
     " No idempotency key is accepted, so a retry is not a safe substitute for"
     " knowing whether the first run finished."
