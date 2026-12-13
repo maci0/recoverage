@@ -1274,6 +1274,12 @@ class TestProcessGrowthIsBounded:
         # and cleared on the next successful listing or on the absent
         # case, so it holds at most one entry by construction.
         "recoverage.documents._STAT_KEY_LIST_FAILURE": ("", "imports"),
+        # Logger state the ops log handler displaced: a one-cell memo keyed
+        # by purpose (`_attach_ops_log_handler` records its single
+        # "recovery" entry, detach pops it), so it holds at most one entry
+        # by construction, like the one-slot memo above. The purpose key is
+        # a literal in this module, not a caller-supplied value.
+        "recoverage.ops._OPS_LOG_PRIOR": ("", "imports"),
     }
 
     #: For each `keys` row, the function that turns a request-supplied value
