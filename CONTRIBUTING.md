@@ -232,7 +232,7 @@ Each target is the command CI runs:
 | `make web-lint` | web-lint | `bun install --frozen-lockfile && bun run lint` |
 | `make typecheck-web` | web-lint | `bun install --frozen-lockfile && bun run typecheck:web` (`tsc --noEmit`) |
 | `make web-build` | build | `bun install --frozen-lockfile && bun run build:web` (rebuilds `src/recoverage/assets/app.js`, `style.css` and `highlight.js`) |
-| `make build` | build | `make web-build`, then `uv build` (reproducible) and `tools/normalize_sdist.py` |
+| `make build` | build | `make web-build`, then `uv build` (reproducible), `tools/normalize_wheel.py` and `tools/normalize_sdist.py` |
 | `make check-bundle-clean` | build | `git status --porcelain -- src/recoverage/assets` |
 | `make smoke` | smoke | `python tools/smoke.py` |
 | `make smoke-fail` | smoke | `python tools/smoke.py --expect-failure` |

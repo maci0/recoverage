@@ -76,7 +76,7 @@ recoverage/
 │                           # _serve_harness.py, oxlint/, ci_clone_rebrew.sh,
 │                           # gen_full_fold.py (writes the SPA FULL_FOLD table),
 │                           # flatten_rikalabs_strict.py, normalize_sdist.py,
-│                           # check_wheel_assets.py, vendor_manifest.py,
+│                           # normalize_wheel.py, check_wheel_assets.py, vendor_manifest.py,
 │                           # bundled_js_inventory.py, license_inventory.py,
 │                           # summarize_pytest_junit.py (JUnit summary for make test/CI),
 │                           # _publish_lock.py (shared publish lock for gen_full_fold.py
@@ -113,6 +113,9 @@ recoverage/
 │   │                         #   the public-surface baseline the removals are read against
 │   ├── public_surface.txt    # The package's public module-level surface at the last
 │   │                         #   release that shipped with no unrecorded removal
+│   ├── public_floors.txt     # Declared dependency floors at that release, read against
+│   │                         #   the changelog by test_release.py
+│   ├── fixtures/             # Binary fixtures (coverage/, dispatch/, replication/)
 │   ├── test_supply_chain.py  # Pin contracts: rebrew tag/SHA, one clone mechanism, preset
 │   │                         #   license, declared-vs-imported deps, npm lock pin + integrity,
 │   │                         #   bundled-asset grants
@@ -685,7 +688,7 @@ explicit upstream development only; it is never the default package source.
 - `make build` is the one command that produces the distribution, and it is
   reproducible: `SOURCE_DATE_EPOCH` (the commit's own date, `FALLBACK_SOURCE_DATE_EPOCH`
   when there is no git) plus `LC_ALL=C` and `TZ=UTC` around `uv build`, then
-  `tools/normalize_sdist.py`. `web-build` exports the same two: it is a
+  `tools/normalize_wheel.py` and `tools/normalize_sdist.py`. `web-build` exports the same two: it is a
   prerequisite of `build`, so it runs in its own shell, and the two bundle
   files it writes are packaged inputs rather than a by-product. setuptools
   stamps the *wheel* from
