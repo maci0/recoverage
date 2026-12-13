@@ -1701,6 +1701,33 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "disagree"
             )
 
+    def test_the_ci_tidy_installs_gate_on_html_tidy_5(self) -> None:
+        """Each CI tidy install refuses a non-5 tidy at the step.
+
+        `tidy -version` alone only prints the version: a runner image whose
+        OS repository ships tidy 4 (or macOS's bundled Apple tidy, which
+        reports no version 5 and rejects `<main>`) would pass the install
+        step and redden the Potato validity arm as INCONCLUSIVE xfails
+        under `RECOVERAGE_REQUIRE_TIDY=1`, a failure reading as broken
+        markup rather than a wrong tool. The Makefile's `ensure-tidy`
+        already refuses a non-5 tidy at the door for local gate runs; each
+        per-OS install step carries the same `"version 5"` refusal so the
+        two doors agree. This is also the pinning decision for the one tool
+        CI fetches from the OS package manager: no tidy release tarball
+        with a published digest names a version to hash-pin, so the
+        version gate is the pin, and removing it reopens the silent-strictness
+        gap it closes.
+        """
+        test_job = _jobs()["test"]
+        for os_name in ("Linux", "macOS", "Windows"):
+            step = test_job.split(f"Install HTML Tidy ({os_name})", 1)[1].split("- name:", 1)[0]
+            assert "version 5" in step, (
+                f"the {os_name} tidy install step does not gate on "
+                '"version 5", so a tidy 4 (or Apple tidy) from the OS '
+                "repository passes the step and fails the validity arm "
+                "INCONCLUSIVE instead of at the install"
+            )
+
     def test_every_node_modules_cache_prints_its_verdict(self) -> None:
         """A restored cache says whether it hit, in the job that paid for it.
 

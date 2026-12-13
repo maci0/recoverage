@@ -388,23 +388,42 @@ jobs:
           # pytest recreates --basetemp; a new child inherits the flag.
           "CASE_SENSITIVE_BASETEMP=$dir\pytest" |
             Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      # HTML Tidy 5 is a version floor, not a presence check: the Makefile's
+      # ensure-tidy refuses a non-5 tidy at the door, and each install step
+      # repeats that refusal here, so a runner image shipping tidy 4 (or
+      # macOS's bundled Apple tidy) fails this step naming the floor instead
+      # of reddening the Potato validity arm as 24 INCONCLUSIVE xfails.
+      # tidy is the one tool CI fetches from the OS package manager rather
+      # than a hash-pinned artifact: no release tarball with a published
+      # digest names the version to pin, so the version gate is the pin.
       - name: Install HTML Tidy (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq tidy
-          tidy -version
+          tidy -version | tee /dev/stderr | grep -q "version 5" || {
+            echo "ERROR: not HTML Tidy 5; the validity arm needs a 5.x tidy."
+            exit 1
+          }
       - name: Install HTML Tidy (macOS)
         if: runner.os == 'macOS'
         run: |
           brew install tidy
-          tidy -version
+          # Apple's bundled tidy reports no version 5; brew's does.
+          tidy -version | tee /dev/stderr | grep -q "version 5" || {
+            echo "ERROR: not HTML Tidy 5; brew install tidy, not Apple tidy."
+            exit 1
+          }
       - name: Install HTML Tidy (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           choco install tidy -y --no-progress
-          tidy -version
+          $v = tidy -version 2>&1 | Out-String
+          if ($v -notmatch "version 5") {
+            Write-Error "ERROR: tidy $v is not HTML Tidy 5; the validity arm needs a 5.x tidy."
+            exit 1
+          }
       - name: Run the suite
         # The same command as `make test`, spelled out rather than delegated:
         # this matrix runs on the Windows runner, where make is not part of the
