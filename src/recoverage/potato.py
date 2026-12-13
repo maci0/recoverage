@@ -2627,6 +2627,34 @@ def _va_matches_folded(columns: tuple[str, str] | None, needle: str, match_hex: 
     return needle in columns[0] or needle in columns[1]
 
 
+def _folded_row_matches(
+    row: Any,
+    cols_by_id: Mapping[int, tuple[str, str, str, str]],
+    vas_by_id: Mapping[int, tuple[str, str]] | None,
+    needle: str,
+    match_decimal: bool,
+    match_hex: bool,
+) -> bool:
+    """Whether one folded row matches *needle* by name, decimal VA or hex VA.
+
+    The hex arm is guarded on ``match_hex``/``vas_by_id`` rather than left to
+    :func:`_va_matches_folded`'s own False: calling it per missed row paid a
+    function call (and ``vas_by_id`` is None exactly then) to learn what the
+    guard already knows. The common name search misses on nearly every row
+    of a large target.
+    """
+    cols = cols_by_id[id(row)]
+    return (
+        folded_columns_match(cols, needle)
+        or (match_decimal and folded_decimal_match(cols, needle))
+        or (
+            match_hex
+            and vas_by_id is not None
+            and _va_matches_folded(vas_by_id[id(row)], needle, match_hex)
+        )
+    )
+
+
 class _SearchMatches(set[str]):
     """The capped name set from :func:`_search_functions`, plus the row counts.
 
@@ -2695,21 +2723,7 @@ def _search_functions(coverage: CoverageSnapshot, search_query: str) -> _SearchM
     folded_gl_vas = folded_va_columns(coverage, coverage.globals) if match_hex else None
 
     def _fn_matches(fn: Any) -> bool:
-        cols = folded_fns[id(fn)]
-        return (
-            folded_columns_match(cols, needle)
-            or (match_decimal and folded_decimal_match(cols, needle))
-            # Guarded like the decimal arm above: `_va_matches_folded` answers
-            # False whenever `match_hex` is False, so calling it per missed
-            # row paid a function call (and folded_vas is None exactly then)
-            # to learn what the guard already knows. The common name search
-            # misses on nearly every row of a large target.
-            or (
-                match_hex
-                and folded_vas is not None
-                and _va_matches_folded(folded_vas[id(fn)], needle, match_hex)
-            )
-        )
+        return _folded_row_matches(fn, folded_fns, folded_vas, needle, match_decimal, match_hex)
 
     def _fn_candidates() -> Any:
         for fn in coverage.functions:
@@ -2718,16 +2732,7 @@ def _search_functions(coverage: CoverageSnapshot, search_query: str) -> _SearchM
                 yield fn
 
     def _gl_matches(gl: Any) -> bool:
-        cols = folded_gls[id(gl)]
-        return (
-            folded_columns_match(cols, needle)
-            or (match_decimal and folded_decimal_match(cols, needle))
-            or (
-                match_hex
-                and folded_gl_vas is not None
-                and _va_matches_folded(folded_gl_vas[id(gl)], needle, match_hex)
-            )
-        )
+        return _folded_row_matches(gl, folded_gls, folded_gl_vas, needle, match_decimal, match_hex)
 
     def _gl_candidates() -> Any:
         for gl in coverage.globals:
@@ -4030,19 +4035,7 @@ def _render_function_list(
         folded_vas = folded_va_columns(coverage, coverage.functions) if match_hex else None
 
         def _row_matches(fn: Any) -> bool:
-            cols = folded[id(fn)]
-            return (
-                folded_columns_match(cols, needle)
-                or (match_decimal and folded_decimal_match(cols, needle))
-                # Guarded like the decimal arm: the VA arm answers False
-                # whenever `match_hex` is False, so the call per missed row
-                # bought nothing `folded_vas is None` did not already say.
-                or (
-                    match_hex
-                    and folded_vas is not None
-                    and _va_matches_folded(folded_vas[id(fn)], needle, match_hex)
-                )
-            )
+            return _folded_row_matches(fn, folded, folded_vas, needle, match_decimal, match_hex)
 
         rows = [fn for fn in rows if _row_matches(fn)]
     # The rendered list is capped (same bound as the search above) so a large
