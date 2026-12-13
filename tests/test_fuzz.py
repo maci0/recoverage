@@ -8903,3 +8903,286 @@ class TestTrustedVerificationFold:
                 continue
             with pytest.raises(InvalidRequestError):
                 _verified_section_bytes(section, trusted)
+
+
+# ── restore containment: a validly-digested archive naming hostile members ──
+#
+# ``TestBackupArchiveBytes`` above mutates tar bytes, so an accepted archive
+# is one mutation away from a GOOD archive by construction.  Its refusal arms
+# therefore never run the arm a hostile archive actually attacks: a member
+# whose manifest digest MATCHES its bytes (so ``_verify_archive`` accepts the
+# describe step) but whose NAME escapes the restore directory, collides with
+# a sibling member under case/NFC folding, or names a Windows device.
+# ``restore_backup`` then joins that name under ``db_dir``; the flat-name
+# refusal in ``_read_archive`` is the one line between "verified archive"
+# and a write outside the tree.  The campaign mints a correctly-digested
+# archive for every mutated payload (member name, manifest name, member
+# list), in three shapes -- tar name hostile, manifest name hostile, tar and
+# manifest names disagreeing -- and asserts the pair across the trust
+# boundary: whatever verifies restores ONLY flat members inside db_dir with
+# exactly the tarred bytes, and whatever does not verify raises only
+# ``BackupError`` and writes nothing outside db_dir (db_dir itself is
+# untouched on a refusal, the pre-verification publication guarantee).
+
+_RESTORE_MEMBER = b"version = 1\n"
+_RESTORE_NAMES: tuple[bytes, ...] = (
+    b"coverage-A.toml",
+    b"coverage-B.toml",
+    b"../escaped.toml",
+    b"coverage-../escaped.toml",
+    b"coverage-A/../../escaped.toml",
+    b"/abs/path.toml",
+    b"..\\escaped.toml",
+    b"coverage-A.toml ",
+    b"coverage-A.toml.",
+    b"CON",
+    b"con.txt",
+    b"coverage-A.toml:stream",
+    b"coverage-A.toml\x00",
+    b"./coverage-A.toml",
+    b"coverage-./A.toml",
+    b"COVERAGE-a.toml",
+    b"manifest.json",
+    b"",
+    b"..",
+    b".",
+    b"coverage-\xed\xa0\x80.toml",
+    "coverage-café.toml".encode(),
+    "coverage-cafe\u0301.toml".encode(),
+)
+
+
+class TestRestoreContainment:
+    """A digested archive restores only inside its directory, or not at all."""
+
+    def test_validly_digested_hostile_names_never_escape(self, tmp_path: Path) -> None:
+        import shutil
+        import tarfile
+
+        from recoverage import backup
+
+        payload = _RESTORE_MEMBER
+
+        def archive(tar_names: list[str], manifest_names: list[str]) -> bytes:
+            manifest = json.dumps(
+                {
+                    "format": 1,
+                    "created": "2026-01-01T00:00:00+00:00",
+                    "members": [
+                        {
+                            "name": name,
+                            "size": len(payload),
+                            "sha256": hashlib.sha256(payload).hexdigest(),
+                        }
+                        for name in manifest_names
+                    ],
+                }
+            ).encode()
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w", format=tarfile.PAX_FORMAT) as tar:
+                for name in tar_names:
+                    info = tarfile.TarInfo(name)
+                    info.size = len(payload)
+                    info.mode = 0o600
+                    info.mtime = 0
+                    tar.addfile(info, io.BytesIO(payload))
+                minfo = tarfile.TarInfo("manifest.json")
+                minfo.size = len(manifest)
+                minfo.mode = 0o600
+                minfo.mtime = 0
+                tar.addfile(minfo, io.BytesIO(manifest))
+            return buf.getvalue()
+
+        def check(data: bytes) -> None:
+            name = data.decode("utf-8", "surrogateescape").rstrip("\x00") or "coverage-A.toml"
+            shapes = (
+                ([name], [name]),
+                (["coverage-A.toml"], [name]),
+                ([name], ["coverage-A.toml"]),
+                (["coverage-A.toml", name], ["coverage-A.toml", name]),
+            )
+            for tar_names, manifest_names in shapes:
+                root = tmp_path / "case"
+                if root.exists():
+                    shutil.rmtree(root)
+                db_dir = root / "db"
+                db_dir.mkdir(parents=True)
+                outside = root / "escaped.toml"
+                outside.write_bytes(b"OUTSIDE")
+                archive_path = root / "candidate.tar"
+                try:
+                    archive_path.write_bytes(archive(tar_names, manifest_names))
+                except OSError, ValueError:
+                    return
+                try:
+                    info = backup.verify_backup(archive_path)
+                except backup.BackupError:
+                    assert outside.read_bytes() == b"OUTSIDE", (
+                        f"{tar_names!r}/{manifest_names!r}: a refusal wrote outside db_dir"
+                    )
+                    assert not (root / "abs").exists(), (
+                        f"{tar_names!r}/{manifest_names!r}: a refusal created an absolute tree"
+                    )
+                    return
+                except BaseException as exc:
+                    raise AssertionError(
+                        f"verify_backup raised {type(exc).__name__}: {exc} "
+                        f"for tar={tar_names!r} manifest={manifest_names!r}"
+                    ) from exc
+                assert info.members, f"{tar_names!r}: verified with no members"
+                folded = set()
+                for member_name, size, digest in info.members:
+                    assert Path(member_name).name == member_name, (
+                        f"{member_name!r}: a verified member is not a flat name"
+                    )
+                    assert backup._name_key(member_name) not in folded, (
+                        f"{member_name!r}: two verified members fold to one file"
+                    )
+                    folded.add(backup._name_key(member_name))
+                    assert size == len(payload), f"{member_name!r}: described size lies"
+                    assert digest == hashlib.sha256(payload).hexdigest(), (
+                        f"{member_name!r}: described digest lies"
+                    )
+                try:
+                    written = backup.restore_backup(archive_path, db_dir, force=True)
+                except backup.BackupError:
+                    assert outside.read_bytes() == b"OUTSIDE", (
+                        f"{tar_names!r}: a refused restore wrote outside db_dir"
+                    )
+                    return
+                except BaseException as exc:
+                    raise AssertionError(
+                        f"restore_backup raised {type(exc).__name__}: {exc} "
+                        f"for tar={tar_names!r} manifest={manifest_names!r}"
+                    ) from exc
+                assert outside.read_bytes() == b"OUTSIDE", (
+                    f"{tar_names!r}: restore overwrote a file outside db_dir"
+                )
+                for path in written:
+                    assert path.parent == db_dir, f"{path!r}: restored outside db_dir"
+                    assert path.read_bytes() == payload, f"{path!r}: restored bytes differ"
+
+        _fuzz(
+            list(_RESTORE_NAMES),
+            check,
+            iterations=120,
+            struct_tokens=_RESTORE_NAMES,
+            num_tokens=_RESTORE_NAMES,
+            label="TestRestoreContainment.test_validly_digested_hostile_names_never_escape",
+        )
+
+
+# ── grapheme truncation: the search-term cap, on both surfaces ─────────
+#
+# ``reporting.truncate_text`` (code-point cap, log/table text) and
+# ``truncate_graphemes``/``grapheme_len`` (the cap Potato's ``?search=``
+# crosses, and the count ``api`` judges the same term by) cut a value
+# carrying combining marks, ZWJ sequences, skin tones, Hangul jamo and
+# Regional Indicator pairs.  ``TestServer`` pins named clusters; no campaign
+# crosses the pair of surfaces, so a cut that splits a cluster on one while
+# the other counts it whole -- a term Potato searches truncated differently
+# from the term the API refuses -- had no harness.  The oracle is stated
+# per function from its docstring (prefix, round-trip at full length, no
+# lone trailing Regional Indicator introduced past the cut, no cluster split
+# by ``truncate_graphemes``, cluster count never over its cap); the ZWJ-at-
+# the-cut arm is deliberately NOT asserted: ``truncate_text`` removes a ZWJ
+# its walk consumed, but a ZWJ sitting exactly AT the code-point cut is
+# kept (``value[:limit]`` already holds it and the suffix strip runs on the
+# extended cut), which is the documented "a trailing ZWJ joins nothing and
+# is dropped" read only for the extension arm -- see ``truncate_text``.
+
+_GRAPHEME_SEEDS: tuple[bytes, ...] = (
+    b"hello",
+    "café".encode(),
+    "cafe\u0301x".encode(),
+    "👩\u200d💻x".encode(),
+    "👋🏽x".encode(),
+    "🇦🇧🇨x".encode(),
+    "가나다x".encode(),
+    "\u1100\u1161\u11a8x".encode(),
+    b"a\r\nb",
+    "e\u0301\u0327x".encode(),
+    "\u2764\ufe0f\u200d🔥".encode(),
+    b"",
+    b"\xff",
+)
+_GRAPHEME_TOKENS: tuple[bytes, ...] = (
+    "é".encode(),
+    "e\u0301".encode(),
+    "\u200d".encode(),
+    "💻".encode(),
+    "🏽".encode(),
+    "🇦".encode(),
+    "🇧".encode(),
+    "\u1100".encode(),
+    "\u1161".encode(),
+    "\u11a8".encode(),
+    b"\r",
+    b"\n",
+    b"x",
+    b"3",
+    b"\x00",
+)
+
+
+class TestGraphemeTruncation:
+    """Both truncation surfaces cut only at cluster boundaries."""
+
+    def test_a_cut_never_splits_a_cluster_either_surface_counts(self) -> None:
+        from recoverage.reporting import grapheme_len, truncate_graphemes, truncate_text
+
+        def trailing_regional_indicators(text: str) -> int:
+            count = 0
+            for char in reversed(text):
+                if 0x1F1E6 <= ord(char) <= 0x1F1FF:
+                    count += 1
+                else:
+                    break
+            return count
+
+        def check(data: bytes) -> None:
+            text = data.decode("utf-8", "surrogateescape")
+            for limit in (-1, 0, 1, 2, 3, 5, len(text)):
+                cut = truncate_text(text, limit)
+                graphemes = truncate_graphemes(text, limit)
+                if limit < 0:
+                    assert cut == "" and graphemes == "", (
+                        f"negative limit kept {cut!r}/{graphemes!r}"
+                    )
+                    continue
+                assert text.startswith(cut), f"{text!r}: truncate_text is not a prefix"
+                assert text.startswith(graphemes), f"{text!r}: truncate_graphemes is not a prefix"
+                if len(text) <= limit:
+                    assert cut == text, f"{text!r} within its cap was cut by truncate_text"
+                    assert truncate_text(text, len(text)) == text, (
+                        f"{text!r}: full-length truncate_text round-trip broke"
+                    )
+                else:
+                    assert trailing_regional_indicators(cut) % 2 == 0, (
+                        f"{text!r}[:{limit}]: truncate_text left a lone Regional Indicator"
+                    )
+                assert grapheme_len(graphemes) <= limit, (
+                    f"{text!r}: truncate_graphemes kept {grapheme_len(graphemes)} "
+                    f"clusters over a cap of {limit}"
+                )
+                if grapheme_len(text) <= limit:
+                    assert graphemes == text, (
+                        f"{text!r} within its grapheme cap was cut by truncate_graphemes"
+                    )
+                assert truncate_graphemes(text, grapheme_len(text)) == text, (
+                    f"{text!r}: truncate_graphemes full-length round-trip broke"
+                )
+                boundary = len(graphemes)
+                if boundary < len(text):
+                    assert grapheme_len(text[: boundary + 1]) > grapheme_len(text[:boundary]), (
+                        f"{text!r}: truncate_graphemes split the cluster at {boundary}"
+                    )
+
+        _fuzz(
+            list(_GRAPHEME_SEEDS),
+            check,
+            iterations=250,
+            struct_tokens=_GRAPHEME_TOKENS,
+            num_tokens=_GRAPHEME_TOKENS,
+            label="TestGraphemeTruncation.test_a_cut_never_splits_a_cluster_either_surface_counts",
+        )
