@@ -1,13 +1,15 @@
 /* Print: a coverage map ends up in status reports, so paper gets the map and
  * the reading matter, not the controls.  Loaded with media="print", so none of
- * this counts against the inlined first-packet budget. */
+ * this counts against the inlined first-packet budget.  Paper colours are the
+ * light halves of the brand tokens, named at each rule: the print sheet is a
+ * surface of the same product, not a stock black-on-white fallback. */
 
 @page { margin: 14mm; }
 
 body {
-  background: #fff !important;
+  background: #ffffff !important; /* `--color-surface`, light */
   background-image: none !important;
-  color: #000;
+  color: #0a0a0b; /* `--color-text`, light */
   text-shadow: none;
 }
 
@@ -23,21 +25,24 @@ body {
 #main-content { display: block; padding: 0; }
 
 .map, .panel {
-  border: 1px solid #999;
+  /* The panel rule must read on paper, so it takes the muted ink (7.12:1 on
+     surface) rather than `--color-border-strong` (1.43:1, a hairline meant
+     to sit beside ink fills on screen). */
+  border: 1px solid #55585f; /* `--color-text-muted`, light */
   box-shadow: none;
-  background: #fff;
+  background: #ffffff; /* `--color-surface`, light */
   break-inside: avoid;
 }
 
 .panel { margin-top: 10mm; }
-.panel-head { position: static; background: #fff; }
+.panel-head { position: static; background: #ffffff; /* `--color-surface`, light */ }
 
 /* The canvas map keeps its status colour: the whole point of printing this
  * is the colour distribution.  print-color-adjust asks the browser not to
  * strip it. */
 .grid {
-  background: #fff;
-  border-color: #999;
+  background: #ffffff; /* `--color-surface`, light */
+  border-color: #55585f; /* `--color-text-muted`, light: a rule that must read on paper */
   animation: none;
   break-inside: avoid;
 }
@@ -51,14 +56,14 @@ body {
   max-height: none;
   overflow: visible;
   white-space: pre-wrap;
-  border-color: #999;
-  background: #fff;
+  border-color: #55585f; /* `--color-text-muted`, light: a rule that must read on paper */
+  background: #ffffff; /* `--color-surface`, light */
   break-inside: avoid;
 }
 
-.meta-item { border-color: #ccc; background: #fff; break-inside: avoid; }
-.meta-label, .meta-value, .section-title-text, .panel-title, .title { color: #000; text-shadow: none; }
+.meta-item { border-color: #d5d8de; /* `--color-border-strong`, light: a hairline, not a rule */ background: #ffffff; /* `--color-surface`, light */ break-inside: avoid; }
+.meta-label, .meta-value, .section-title-text, .panel-title, .title { color: #0a0a0b; /* `--color-text`, light */ text-shadow: none; }
 
 /* Source links are useless as underlined blue on paper; print the target. */
-.source-link { color: #000; text-decoration: underline; }
-.source-link::after { content: " (" attr(href) ")"; font-size: 10px; color: #444; }
+.source-link { color: #0a0a0b; /* `--color-text`, light */ text-decoration: underline; }
+.source-link::after { content: " (" attr(href) ")"; font-size: 10px; color: #55585f; /* `--color-text-muted`, light */ }

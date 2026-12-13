@@ -5591,6 +5591,20 @@ class TestPageIdentityMatchesTheSpa:
         assert '<link rel="icon" href="{{R_LOGO_SVG}}">' in potato._PAGE_SRC
         assert "data:image/svg+xml,%3Csvg" not in potato._PAGE_SRC
 
+    def test_the_favicon_lit_cell_flips_with_the_scheme(self) -> None:
+        """The lit cell is the accent token in each scheme, not a fixed green.
+
+        Ink and unlit cells already flipped with `prefers-color-scheme`;
+        the lit cell carried the light accent (#0f7a42) on every tab strip,
+        so a dark tab showed the dimmer green the light scheme uses beside
+        the dark scheme's own accent (#3fbf7a). The mark is one drawing in
+        two schemes, so the lit cell flips with the other two.
+        """
+        favicon = _favicon_svg()
+        assert ".a{fill:#0f7a42}" in favicon
+        assert ".a{fill:#3fbf7a}" in favicon
+        assert 'class="a"' in favicon
+
     def test_the_shared_logo_is_the_spa_favicon(self) -> None:
         """R_LOGO_SVG is the same drawing, not a lookalike."""
         from recoverage import potato
@@ -5692,6 +5706,23 @@ class TestSelectionIsOneControlState:
         active = re.search(r'active:\s*"([^"]+)"', _button_tsx())
         assert active is not None
         assert {"bg-surface-3", "border-control-line-hover"} <= set(active.group(1).split())
+
+    def test_potato_pill_corners_are_the_control_radius(self) -> None:
+        """A fully-rounded pill is the stock silhouette the ladder refuses.
+
+        The SPA control takes `--radius-control` (9px, the rung below the
+        10px action maximum); a cap rounded at half the 32px height (16px)
+        outranked every container on the page and contradicted the comment
+        over the caps, which says the pills draw the SPA's control. The cap
+        SVG spells the corner in its width and arc radii.
+        """
+        from recoverage import potato
+
+        assert potato._PILL_CORNER == 9
+        for name in ("ACTIVE_L", "ACTIVE_R", "INACTIVE_L", "INACTIVE_R"):
+            svg = base64.b64decode(getattr(potato, name).split(",", 1)[1]).decode("utf-8")
+            assert f'width="{potato._PILL_CORNER}"' in svg, name
+            assert "A8.5,8.5" in svg, name
 
     @pytest.mark.parametrize(
         ("names", "fill", "edge"),

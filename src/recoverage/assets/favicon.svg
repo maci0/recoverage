@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24">
-  <!-- The relumea mark (BRAND.md section 2). Ink and unlit cells follow the tab bar scheme. -->
-  <style>.i{fill:#0a0a0b}.u{fill:#d5d8de}@media (prefers-color-scheme:dark){.i{fill:#ededef}.u{fill:#3a3a42}}</style>
-  <rect class="i" x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect class="i" x="9" y="1.5" width="6" height="6" rx="1.5" /><rect fill="#0f7a42" x="16.5" y="1.5" width="6" height="6" rx="1.5" />
+  <!-- The relumea mark (BRAND.md section 2). Ink, unlit and lit cells follow the tab bar scheme: the lit cell is the accent token in each scheme. -->
+  <style>.i{fill:#0a0a0b}.u{fill:#d5d8de}.a{fill:#0f7a42}@media (prefers-color-scheme:dark){.i{fill:#ededef}.u{fill:#3a3a42}.a{fill:#3fbf7a}}</style>
+  <rect class="i" x="1.5" y="1.5" width="6" height="6" rx="1.5" /><rect class="i" x="9" y="1.5" width="6" height="6" rx="1.5" /><rect class="a" x="16.5" y="1.5" width="6" height="6" rx="1.5" />
   <rect class="i" x="1.5" y="9" width="6" height="6" rx="1.5" /><rect class="u" x="9" y="9" width="6" height="6" rx="1.5" /><rect class="u" x="16.5" y="9" width="6" height="6" rx="1.5" />
   <rect class="i" x="1.5" y="16.5" width="6" height="6" rx="1.5" /><rect class="u" x="9" y="16.5" width="6" height="6" rx="1.5" /><rect class="u" x="16.5" y="16.5" width="6" height="6" rx="1.5" />
 </svg>

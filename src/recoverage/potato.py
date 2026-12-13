@@ -423,13 +423,22 @@ def _progress_svg(segments: tuple[tuple[str, float], ...]) -> str:
     return _svg_uri("".join(svg))
 
 
+# The control corner (`--radius-control`, 9px): the top rung of a ladder that
+# stops at 10px (`--radius-action`). A cap rounded at half the pill's height
+# (16px) outranked every container on the page, which is the stock pill
+# silhouette the brand ladder exists to refuse.
+_PILL_CORNER = 9
+
+
 def _make_pill_caps(height: int, fill_hex: str, border_hex: str) -> tuple[str, str]:
     """Generate left-cap and right-cap SVG data URIs for a pill shape."""
-    radius = height // 2
-    r = radius - 0.5
+    c = _PILL_CORNER
+    r = c - 0.5
     h1 = height - 0.5
-    left_svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{radius}" height="{height}" viewBox="0 0 {radius} {height}"><path d="M{radius},0.5 A{r},{r} 0 0,0 {radius},{h1}" fill="{fill_hex}" stroke="{border_hex}" stroke-width="1"/></svg>'
-    right_svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{radius}" height="{height}" viewBox="0 0 {radius} {height}"><path d="M0,0.5 A{r},{r} 0 0,1 0,{h1}" fill="{fill_hex}" stroke="{border_hex}" stroke-width="1"/></svg>'
+    y1 = c - 0.5
+    y2 = height - c + 0.5
+    left_svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{c}" height="{height}" viewBox="0 0 {c} {height}"><path d="M{c},0.5 A{r},{r} 0 0,0 0.5,{y1} L0.5,{y2} A{r},{r} 0 0,0 {c},{h1} Z" fill="{fill_hex}" stroke="{border_hex}" stroke-width="1"/></svg>'
+    right_svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{c}" height="{height}" viewBox="0 0 {c} {height}"><path d="M0,0.5 A{r},{r} 0 0,1 {c - 0.5},{y1} L{c - 0.5},{y2} A{r},{r} 0 0,1 0,{h1} Z" fill="{fill_hex}" stroke="{border_hex}" stroke-width="1"/></svg>'
 
     return _svg_uri(left_svg), _svg_uri(right_svg)
 
@@ -461,24 +470,24 @@ INACTIVE_MID = _make_pill_mid_tile(32, "#131316", "#767681")
 # follows the OS theme on the tab strip.
 R_LOGO_SVG = (
     "data:image/svg+xml;base64,"
-    "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIg"
-    "aGVpZ2h0PSIzMiIgdmlld0JveD0iMCAwIDI0IDI0Ij4KICA8IS0tIFRoZSByZWx1bWVh"
-    "IG1hcmsgKEJSQU5ELm1kIHNlY3Rpb24gMikuIEluayBhbmQgdW5saXQgY2VsbHMgZm9s"
-    "bG93IHRoZSB0YWIgYmFyIHNjaGVtZS4gLS0+CiAgPHN0eWxlPi5pe2ZpbGw6IzBhMGEw"
-    "Yn0udXtmaWxsOiNkNWQ4ZGV9QG1lZGlhIChwcmVmZXJzLWNvbG9yLXNjaGVtZTpkYXJr"
-    "KXsuaXtmaWxsOiNlZGVkZWZ9LnV7ZmlsbDojM2EzYTQyfX08L3N0eWxlPgogIDxyZWN0"
-    "IGNsYXNzPSJpIiB4PSIxLjUiIHk9IjEuNSIgd2lkdGg9IjYiIGhlaWdodD0iNiIgcng9"
-    "IjEuNSIgLz48cmVjdCBjbGFzcz0iaSIgeD0iOSIgeT0iMS41IiB3aWR0aD0iNiIgaGVp"
-    "Z2h0PSI2IiByeD0iMS41IiAvPjxyZWN0IGZpbGw9IiMwZjdhNDIiIHg9IjE2LjUiIHk9"
-    "IjEuNSIgd2lkdGg9IjYiIGhlaWdodD0iNiIgcng9IjEuNSIgLz4KICA8cmVjdCBjbGFz"
-    "cz0iaSIgeD0iMS41IiB5PSI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI2IiByeD0iMS41IiAv"
-    "PjxyZWN0IGNsYXNzPSJ1IiB4PSI5IiB5PSI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI2IiBy"
-    "eD0iMS41IiAvPjxyZWN0IGNsYXNzPSJ1IiB4PSIxNi41IiB5PSI5IiB3aWR0aD0iNiIg"
-    "aGVpZ2h0PSI2IiByeD0iMS41IiAvPgogIDxyZWN0IGNsYXNzPSJpIiB4PSIxLjUiIHk9"
-    "IjE2LjUiIHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+PHJlY3QgY2xhc3M9"
-    "InUiIHg9IjkiIHk9IjE2LjUiIHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+"
-    "PHJlY3QgY2xhc3M9InUiIHg9IjE2LjUiIHk9IjE2LjUiIHdpZHRoPSI2IiBoZWlnaHQ9"
-    "IjYiIHJ4PSIxLjUiIC8+Cjwvc3ZnPgo="
+    "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVp"
+    "Z2h0PSIzMiIgdmlld0JveD0iMCAwIDI0IDI0Ij4KICA8IS0tIFRoZSByZWx1bWVhIG1hcmsg"
+    "KEJSQU5ELm1kIHNlY3Rpb24gMikuIEluaywgdW5saXQgYW5kIGxpdCBjZWxscyBmb2xsb3cg"
+    "dGhlIHRhYiBiYXIgc2NoZW1lOiB0aGUgbGl0IGNlbGwgaXMgdGhlIGFjY2VudCB0b2tlbiBp"
+    "biBlYWNoIHNjaGVtZS4gLS0+CiAgPHN0eWxlPi5pe2ZpbGw6IzBhMGEwYn0udXtmaWxsOiNk"
+    "NWQ4ZGV9LmF7ZmlsbDojMGY3YTQyfUBtZWRpYSAocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFy"
+    "ayl7Lml7ZmlsbDojZWRlZGVmfS51e2ZpbGw6IzNhM2E0Mn0uYXtmaWxsOiMzZmJmN2F9fTwv"
+    "c3R5bGU+CiAgPHJlY3QgY2xhc3M9ImkiIHg9IjEuNSIgeT0iMS41IiB3aWR0aD0iNiIgaGVp"
+    "Z2h0PSI2IiByeD0iMS41IiAvPjxyZWN0IGNsYXNzPSJpIiB4PSI5IiB5PSIxLjUiIHdpZHRo"
+    "PSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+PHJlY3QgY2xhc3M9ImEiIHg9IjE2LjUiIHk9"
+    "IjEuNSIgd2lkdGg9IjYiIGhlaWdodD0iNiIgcng9IjEuNSIgLz4KICA8cmVjdCBjbGFzcz0i"
+    "aSIgeD0iMS41IiB5PSI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI2IiByeD0iMS41IiAvPjxyZWN0"
+    "IGNsYXNzPSJ1IiB4PSI5IiB5PSI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI2IiByeD0iMS41IiAv"
+    "PjxyZWN0IGNsYXNzPSJ1IiB4PSIxNi41IiB5PSI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI2IiBy"
+    "eD0iMS41IiAvPgogIDxyZWN0IGNsYXNzPSJpIiB4PSIxLjUiIHk9IjE2LjUiIHdpZHRoPSI2"
+    "IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+PHJlY3QgY2xhc3M9InUiIHg9IjkiIHk9IjE2LjUi"
+    "IHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+PHJlY3QgY2xhc3M9InUiIHg9IjE2"
+    "LjUiIHk9IjE2LjUiIHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+Cjwvc3ZnPgo="
 )
 
 # The topbar mark: the same drawing with the dark-ground fills fixed (ink
