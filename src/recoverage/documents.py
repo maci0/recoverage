@@ -492,45 +492,65 @@ def _unlink_if_unchanged(path: Path, what: str, *, ino: int, mtime_ns: int, size
 def _fsync_dir(path: Path) -> None:
     """fsync a directory so a rename inside it survives a power loss.
 
-    A failure is logged, not swallowed: the cache slot the rename just
-    published is the parse a later start reads, and an unsynced directory
-    entry is the "the slot was written, there is nothing there" case a
-    crash leaves behind.  The cache stays best effort -- the failure
-    cannot fail the load that triggered the write -- but it must be
-    visible, the same rule ``backup._fsync_dir`` holds.
+    A failure is logged, not swallowed, but only once per path per
+    process (the ``_WRITE_WARNED`` pattern): the cache slot the rename
+    just published is the parse a later start reads, and an unsynced
+    directory entry is the "the slot was written, there is nothing
+    there" case a crash leaves behind.  The cache stays best effort --
+    the failure cannot fail the load that triggered the write, and the
+    cache re-derives on loss -- but it must be visible, the same rule
+    ``backup._fsync_dir`` holds, throttled because the document cache
+    fsyncs per parsed doc, not per backup: an unwritable cache
+    directory put a slot rename beyond the fsync's reach while every
+    later write reported success, so a crash silently lost slots the
+    operator believed durable.
     """
     if os.name == "nt":
         return
     try:
         fd = os.open(path, os.O_RDONLY)
     except OSError as exc:
-        _log.warning(
-            "coverage cache: cannot open directory %r to fsync: %r",
-            str(path),
-            str(exc),
-            extra=metrics.log_fields(
-                event="cache_fsync_failed",
-                path=str(path),
-                error=f"{type(exc).__name__}: {exc}",
-            ),
-        )
+        _warn_fsync_failed_once(path, exc, opening=True)
         return
     try:
         os.fsync(fd)
     except OSError as exc:
-        _log.warning(
-            "coverage cache: cannot fsync directory %r: %r",
-            str(path),
-            str(exc),
-            extra=metrics.log_fields(
-                event="cache_fsync_failed",
-                path=str(path),
-                error=f"{type(exc).__name__}: {exc}",
-            ),
-        )
+        _warn_fsync_failed_once(path, exc)
     finally:
         with contextlib.suppress(OSError):
             os.close(fd)
+
+
+#: Paths whose fsync failure has already warned this process (see
+#: :func:`_fsync_dir`).  Keyed on the directory spelling so a second cache
+#: root still warns once.
+_FSYNC_WARNED: dict[str, None] = {}
+_FSYNC_WARNED_MAX = 64
+_FSYNC_WARNED_LOCK = threading.Lock()
+
+
+def _warn_fsync_failed_once(path: Path, exc: OSError, *, opening: bool = False) -> None:
+    key = str(path)
+    with _FSYNC_WARNED_LOCK:
+        if key in _FSYNC_WARNED:
+            return
+        if len(_FSYNC_WARNED) >= _FSYNC_WARNED_MAX:
+            del _FSYNC_WARNED[next(iter(_FSYNC_WARNED))]
+        _FSYNC_WARNED[key] = None
+    _log.warning(
+        "coverage cache: cannot %s directory %s%s (%s: %s); a slot rename "
+        "may not survive a crash and the document will be re-parsed",
+        "open" if opening else "fsync",
+        path,
+        " to fsync" if opening else "",
+        type(exc).__name__,
+        exc.strerror or exc,
+        extra=metrics.log_fields(
+            event="document_cache_fsync_failed",
+            path=str(path),
+            error=f"{type(exc).__name__}: {exc.strerror or exc}",
+        ),
+    )
 
 
 def _prune(root: Path) -> None:
@@ -601,7 +621,7 @@ def _prune(root: Path) -> None:
     try:
         scan = os.scandir(root)
     except OSError as exc:
-        _log.debug("coverage cache: cannot list %s to prune it: %s", root, exc.strerror or exc)
+        _log.warning("coverage cache: cannot list %s to prune it: %s", root, exc.strerror or exc)
         return
     with scan:
         for entry in scan:
@@ -620,7 +640,7 @@ def _prune(root: Path) -> None:
                 # Removed by another process's prune between the listing and here.
                 continue
             except OSError as exc:
-                _log.debug(
+                _log.warning(
                     "coverage cache: cannot stat %s while pruning: %s",
                     entry.path,
                     exc.strerror or exc,

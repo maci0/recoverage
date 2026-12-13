@@ -2407,7 +2407,7 @@ def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int] | None:
         # indistinguishable from absent. Say so on the log (deciding nothing),
         # the way devserver's undecided bind arms do, rather than letting a
         # later verdict read the fallback as a resolution.
-        _log.debug(
+        _log.warning(
             "binary stamp for %s undecided (%s: %s); deciding nothing, "
             "treating the binary as unstamped for this read",
             _log_safe(str(path)),
@@ -2973,20 +2973,26 @@ def _is_known_target(target: str) -> bool:
             if entry.get("id") == target:
                 return True
     except Exception as exc:  # no project / empty coverage set
-        _log.debug(
+        _log.warning(
             "resolve_targets unavailable for target %s: %s: %s",
             _log_safe(target),
             type(exc).__name__,
             _log_safe(str(exc)),
+            extra=metrics.log_fields(
+                event="known_target_unavailable", source="resolve_targets", target=_log_safe(target)
+            ),
         )
     try:
         config_targets = _get_targets_config()
     except Exception as exc:  # harnes tests with no project: no config
-        _log.debug(
+        _log.warning(
             "targets config unavailable for target %s: %s: %s",
             _log_safe(target),
             type(exc).__name__,
             _log_safe(str(exc)),
+            extra=metrics.log_fields(
+                event="known_target_unavailable", source="targets_config", target=_log_safe(target)
+            ),
         )
         config_targets = {}
     return target in config_targets or not config_targets

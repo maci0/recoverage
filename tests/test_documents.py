@@ -294,6 +294,34 @@ def test_an_unwritable_cache_still_serves_and_warns_once(
     assert caplog.text.count("coverage cache: cannot write") == 1
 
 
+def test_a_failed_cache_fsync_warns_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A cache slot rename the directory fsync cannot reach still warns.
+
+    The slot write reported success before; an fsync that failed left the
+    persisted parse one crash from vanishing with no line saying why.
+    """
+    if os.name == "nt":
+        pytest.skip("no directory fsync on Windows")
+    monkeypatch.setattr(documents, "_FSYNC_WARNED", {})
+
+    def _boom(fd: int) -> None:
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(documents.os, "fsync", _boom)
+    with caplog.at_level(logging.WARNING, logger="recoverage"):
+        documents._fsync_dir(tmp_path)
+        documents._fsync_dir(tmp_path)
+    assert caplog.text.count("cannot fsync directory") == 1
+    assert any(
+        getattr(rec, metrics.LOG_FIELDS_ATTR, {}).get("event") == "document_cache_fsync_failed"
+        for rec in caplog.records
+    )
+
+
 def test_a_relative_xdg_cache_home_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("XDG_CACHE_HOME", "relative/cache")
     monkeypatch.delenv("LOCALAPPDATA", raising=False)

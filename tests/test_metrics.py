@@ -1113,6 +1113,9 @@ class TestProcessGrowthIsBounded:
         # Headers whose width fell back to the default and were logged once;
         # the oldest entry goes first past the bound, like the width memo.
         "recoverage.disasm._WIDTH_FALLBACK_WARNED": ("_WIDTH_FALLBACK_WARNED_MAX", "count"),
+        # Cache directories whose fsync failed and were warned once; the
+        # oldest entry goes first past the bound, like the width fallback set.
+        "recoverage.documents._FSYNC_WARNED": ("_FSYNC_WARNED_MAX", "count"),
         # Per-binary loaded-data wrappers keyed on id(data); a full map is
         # dropped whole at this bound (wrappers are cheap to remake).
         "recoverage.disasm._LOADED_DATA_WRAPPERS": ("_LOADED_DATA_WRAPPERS_MAX", "count"),

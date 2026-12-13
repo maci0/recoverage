@@ -806,7 +806,7 @@ def _trusted_snapshot(root: Path, target: str, trusted: Any) -> Any:
     except SourceRefusal as exc:
         raise SourceRefusedError(
             relative_text(str(exc), root), root=root, source=(exc.path, exc.line)
-        ) from None
+        ) from exc
 
 
 def _verified_ranges(trusted: Any) -> list[tuple[int, int]]:
@@ -1056,7 +1056,7 @@ def coverage_plan(config: WorkerConfig, request: PlanRequest) -> Mapping[str, An
             "config": config_view,
         }
     except CoverageInputError as exc:
-        raise _invalid(str(exc)) from None
+        raise _invalid(str(exc)) from exc
 
 
 def coverage_gate(
@@ -1284,25 +1284,25 @@ def _answer(config: WorkerConfig, name: str, body: bytes) -> Mapping[str, Any]:
                         except (KeyError, TypeError, ValueError) as exc:
                             raise _invalid(
                                 f"verification_records entry is malformed: {exc}"
-                            ) from None
+                            ) from exc
                         reply = op.run(config, staged, trusted)
                         validate()
                     except CoverageInputError as exc:
-                        raise ConflictError(str(exc)) from None
+                        raise ConflictError(str(exc)) from exc
                     else:
                         return reply
             except RebrewOpsError as exc:
-                raise OpsError(str(exc), code=exc.code, status=exc.status) from None
+                raise OpsError(str(exc), code=exc.code, status=exc.status) from exc
         with worker_address_comments():
             return op.run(config, request)
     except OpsError:
         raise
     except WorkerAddressCommentPatternError as exc:
-        raise _invalid(str(exc)) from None
+        raise _invalid(str(exc)) from exc
     except typer.Exit as exc:
         raise OpsError(
             f"recoverage refused {name} (exit {exc.exit_code})", code=ENGINE_ERROR
-        ) from None
+        ) from exc
     except Exception as exc:  # the engine is a trust boundary: answer a fixed detail
         raise OpsError(f"{name} failed; the worker log has the cause") from exc
 
