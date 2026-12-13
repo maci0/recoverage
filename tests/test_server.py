@@ -2919,6 +2919,10 @@ class TestStaticAssetRevalidation:
         _, headers, body = wsgi_get("/", headers={"Accept-Encoding": "gzip"})
         html = decode_body(body, headers).decode("utf-8")
         boot = html.split('<div id="boot">', 1)[1].split("</div>", 1)[0]
+        # The boot wordmark is the page's h1 before the bundle mounts, so the
+        # heading outline is present from first paint (WCAG 1.3.1).
+        assert '<h1 class="boot-word">' in boot
+        assert '<p class="boot-word">' not in boot
         assert "recoverage" in boot
         assert 'class="boot-mark" aria-hidden="true"' in boot
         # The mark is nine cells, one of them lit.
@@ -8340,6 +8344,24 @@ class TestSpaNamedControls:
         panel = _web("components/CoveragePanel.tsx")
         assert "<h3" in panel
         assert "<h4" not in panel
+
+    def test_the_code_dialog_title_is_a_heading(self) -> None:
+        """The dialog's labelledby target is its `h2`, so heading navigation
+        reaches the pane the reader opened (WCAG 1.3.1 / 2.4.6). A span
+        labelled the dialog for a reader who landed on it but left no
+        heading entry."""
+        modal = _web("components/CodeModal.tsx")
+        assert "<h2 id={titleId}" in modal
+        assert "<span id={titleId}" not in modal
+
+    def test_the_search_and_target_fields_grow_past_one_line(self) -> None:
+        """Neither field is fixed-height: `h-8` clips wrapped text and a
+        two-line accessible name at large text sizes (WCAG 1.4.4 / 1.4.10).
+        `min-h-8` floors the box the way `Button`'s sizes do."""
+        app = _web("App.tsx")
+        assert 'className="min-h-8 w-full min-w-0 rounded-control' in app
+        assert 'className="min-h-8 w-full min-w-0 max-w-full rounded-control' in app
+        assert 'className="h-8 w-full' not in app
 
     def test_the_disassembly_link_still_carries_its_own_text(self) -> None:
         """The name is added; the address it names is still on screen, so the

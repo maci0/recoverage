@@ -1402,7 +1402,7 @@ export function App() {
                 <input
                   id="search-input"
                   type="text"
-                  className="h-8 w-full min-w-0 rounded-control border border-control-line bg-surface ps-8 pe-2 text-data text-text hover:border-control-line-hover data-filled:pe-32"
+                  className="min-h-8 w-full min-w-0 rounded-control border border-control-line bg-surface ps-8 pe-2 text-data text-text hover:border-control-line-hover data-filled:pe-32"
                   // With a term typed, `data-filled` widens the end padding so
                   // the text stays clear of the count and Clear drawn there.
                   data-filled={trimmedQuery === "" ? undefined : ""}
@@ -1526,7 +1526,7 @@ export function App() {
                 empty, or failed to load, removes it. */}
             {!noTargets && loadError === null && (
               <select
-                className="h-8 w-full min-w-0 max-w-full rounded-control border border-control-line bg-surface px-2 font-mono text-micro text-text hover:border-control-line-hover sm:w-auto"
+                className="min-h-8 w-full min-w-0 max-w-full rounded-control border border-control-line bg-surface px-2 font-mono text-micro text-text hover:border-control-line-hover sm:w-auto"
                 aria-label="Target binary"
                 value={target}
                 disabled={targets.length === 0}

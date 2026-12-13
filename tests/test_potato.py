@@ -6007,6 +6007,13 @@ class TestRenderedPageNamesAndStates:
         html = self._render(tmp_path, monkeypatch, "")
         assert "@media (forced-colors:active)" in html
         assert "forced-color-adjust:auto" in html
+        # A cell link's bgcolor is forced away in this mode, so without an
+        # outline every verdict cell reads as the same blank (WCAG 1.4.11).
+        assert "#grid a{outline:1px solid ButtonText" in html
+        assert "#grid #sel a{outline:2px solid Highlight" in html
+        # The form controls carry the same 24px floor as the lattice cells
+        # (WCAG 2.5.8); a bare input could be shorter than the floor alone.
+        assert "input,select{min-height:24px}" in html
 
     def test_progress_bar_exposes_its_value_to_assistive_technology(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

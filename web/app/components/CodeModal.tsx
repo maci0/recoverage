@@ -189,9 +189,13 @@ export function CodeModal({
     >
       <div className="modal-content flex max-h-full w-full max-w-shell flex-col overflow-hidden rounded-hair border border-border bg-surface shadow-lift">
         <div className="modal-header flex items-center gap-3 border-b border-border bg-raised px-4 py-3">
-          <span id={titleId} className="modal-title min-w-0 font-mono text-data font-semibold wrap-anywhere">
+          {/* An h2, not a span: the dialog is the page's top-level heading
+              while open, and a span leaves heading navigation (WCAG 1.3.1)
+              with no entry for the pane the reader opened. `m-0` resets the
+              UA heading margin the span never had. */}
+          <h2 id={titleId} className="modal-title m-0 min-w-0 font-mono text-data font-semibold wrap-anywhere">
             {title === "" ? "Code viewer" : title}
-          </span>
+          </h2>
           <div className="modal-actions ms-auto flex gap-2">
             <CopyButton label="Copy" value={text} ariaLabel="Copy the code" />
             <Button ref={closeRef} className="modal-close" size="sm" onClick={onClose}>
