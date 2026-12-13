@@ -440,6 +440,10 @@ class TestRbrewPin:
         assert uv.get("require-build-hashes") is True
         # The lock pins the backend by hash in every default sync; Rebrew's build matches it.
         assert "setuptools==84.2.1" in manifest["dependency-groups"]["build"]
+        # No build-group member floats unbounded: `cffi>=2.0.0b0` alone let a
+        # future major into the hashed source build with no manifest edit.
+        for spec in manifest["dependency-groups"]["build"]:
+            assert "<" in spec or "==" in spec, f"build dependency {spec!r} has no upper bound"
         assert "build" in uv["default-groups"]
         assert uv["extra-build-dependencies"] == {
             "rebrew": [{"requirement": "setuptools", "match-runtime": True}]

@@ -193,7 +193,7 @@ requires-dist = [
 [dependency-groups]
 # Locked by hash for every source build: the backend of this package and of Rebrew's archive, and the build
 # requirements of zstandard, which ships no cp315 wheel (its [build-system] requires).
-build = ["cffi>=2.0.0b0", "packaging", "setuptools==84.2.1"]
+build = ["cffi>=2.0.0b0,<3", "packaging>=26.3,<27", "setuptools==84.2.1"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

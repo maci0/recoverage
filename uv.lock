@@ -827,8 +827,8 @@ provides-extras = ["dev", "capstone", "playwright", "pygments"]
 
 [package.metadata.requires-dev]
 build = [
-    { name = "cffi", specifier = ">=2.0.0b0" },
-    { name = "packaging" },
+    { name = "cffi", specifier = ">=2.0.0b0,<3" },
+    { name = "packaging", specifier = ">=26.3,<27" },
     { name = "setuptools", specifier = "==84.2.1" },
 ]
 

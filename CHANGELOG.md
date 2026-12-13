@@ -16,6 +16,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The default `build` dependency group no longer leaves `cffi` and `packaging` unbounded: `cffi>=2.0.0b0,<3` and `packaging>=26.3,<27` now carry the same upper bounds as every other declared dependency, so a source build cannot silently take a new major of either for the hashed build backend.
 - A repeat backup to an explicitly chosen path over unchanged coverage documents now succeeds by verifying the existing archive instead of refusing it; a repeat over changed documents is still refused rather than replaced.
 - Restoring a backup now refuses member names Windows treats as devices (`CON`, `NUL`, `COM1`–`COM9`), alternate-data-stream names, and names ending in a dot or space, which previously restored on POSIX and failed opaquely on Windows.
 - An empty `NO_COLOR` spelling now disables color output, as the `no-color.org` convention reserves: presence of the variable, not a non-empty value, is the switch.
