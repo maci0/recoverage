@@ -8706,12 +8706,15 @@ class TestSpaLayoutAndFeedback:
         assert "border-t-2 border-border-strong" in empty_class.group(1), empty_class.group(1)
         empty = app.split("No coverage available", 1)[0].rsplit("<div", 1)[1]
         assert "EMPTY_CARD_CLASS" in empty, empty
-        # The three empty cards spell their shared class once, as
-        # EMPTY_CARD_CLASS; a slice ending at the `<div>` cannot see through
-        # the name, so it reads the constant the card carries instead.
+        # The three empty cards share EMPTY_CARD_CLASS; the "No coverage
+        # available" card names it, so resolve the constant rather than
+        # requiring the literal class on the div. A slice ending at the
+        # `<div>` cannot see through the name, so it reads the constant
+        # the card carries instead.
         if "EMPTY_CARD_CLASS" in empty:
             start = app.index("const EMPTY_CARD_CLASS")
             empty = app[start : app.index(";", start)]
+            assert "py-12" not in empty, empty
         assert "border-t-2 border-border-strong" in empty, empty
         broken = app.split("The coverage document could not be read", 1)[0].rsplit("<div", 1)[1]
         assert "border-t-2 border-st-fail" in broken, broken

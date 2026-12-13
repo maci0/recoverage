@@ -95,10 +95,13 @@ _ELF_MACHINE_I386 = 3
 
 #: Memoized load verdict + its lock.  The probe imports capstone once per
 #: process, so the cost is paid by the first caller (health, /asm, a Potato
-#: panel) and every later caller reads the answer.
+#: panel) and every later caller reads the answer.  One tuple behind one
+#: name: the ``(_probed, _probe_reason)`` pair was two globals published in
+#: two stores, and the lock-free fast path could read ``_probed is True``
+#: beside a stale ``_probe_reason`` — a healthy verdict served for a broken
+#: install (or the reverse) until the slow path re-read it.
 _probe_lock = threading.Lock()
-_probe_reason: str | None = None  # None once probed: either healthy or broken
-_probed = False
+_probe_verdict: tuple[bool, str | None] = (False, None)
 
 #: Headers whose width fell back to the default, already warned about, so the
 #: unreadable-header arm logs once per distinct header rather than once per
@@ -322,14 +325,16 @@ def capstone_unavailable_reason() -> str | None:
     failed import per process rather than one per request, and a working one
     costs one import total.
     """
-    global _probe_reason, _probed
+    global _probe_verdict
     if not _CAPSTONE_INSTALLED:
         return "capstone is not installed"
-    if _probed:
-        return _probe_reason
+    probed, reason0 = _probe_verdict
+    if probed:
+        return reason0
     failed: str | None = None
     with _probe_lock:
-        if not _probed:
+        probed, _ = _probe_verdict
+        if not probed:
             reason: str | None = None
             try:
                 _new_cs()
@@ -340,14 +345,14 @@ def capstone_unavailable_reason() -> str | None:
                 # this reason rather than a bare "not installed".
                 reason = f"{type(exc).__name__}: {exc}"
                 failed = reason
-            # Publish flag and reason together, last: a fast-path reader
-            # outside the lock must never see _probed set beside the stale
-            # (None) reason, and the warning below fires after the lock is
-            # released so it never acquires logging's lock under _probe_lock
+            # Publish flag and reason as ONE tuple under one name: a
+            # fast-path reader outside the lock reads both fields from a
+            # single load, so it can never see probed beside a stale
+            # reason.  The warning below fires after the lock is released
+            # so it never acquires logging's lock under _probe_lock
             # (the order every logging -> package-lock path inverts).
-            _probe_reason = reason
-            _probed = True
-        verdict = _probe_reason
+            _probe_verdict = (True, reason)
+        verdict = _probe_verdict[1]
     if failed is not None:
         _log.warning(
             "capstone is installed but unusable: %s",

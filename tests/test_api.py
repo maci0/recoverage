@@ -8028,8 +8028,7 @@ class TestCapstoneCapabilityProbe:
         import recoverage.disasm as disasm
 
         monkeypatch.setattr(disasm, "_CAPSTONE_INSTALLED", True)
-        monkeypatch.setattr(disasm, "_probed", False)
-        monkeypatch.setattr(disasm, "_probe_reason", None)
+        monkeypatch.setattr(disasm, "_probe_verdict", (False, None))
         # Handles cached by an earlier test would short-circuit the probe.
         # The cache is keyed by image width (see disasm.get_capstone_md), so
         # it is emptied wholesale rather than per width.
