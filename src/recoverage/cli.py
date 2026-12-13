@@ -37,6 +37,7 @@ from recoverage.documents import COVERAGE_GLOB, snapshot_set
 from recoverage.reporting import (
     CSV_HEADER,
     Verdict,
+    VerdictStatus,
     csv_row,
     gate,
     markdown_text,
@@ -491,10 +492,10 @@ class ExportFormat(enum.StrEnum):
 
 
 # Verdict colors for `check` output — one emit site colors every verdict.
-_VERDICT_COLORS: dict[str, str] = {
-    "PASS": typer.colors.GREEN,
-    "SKIP": typer.colors.YELLOW,
-    "FAIL": typer.colors.RED,
+_VERDICT_COLORS: dict[VerdictStatus, str] = {
+    VerdictStatus.PASS: typer.colors.GREEN,
+    VerdictStatus.SKIP: typer.colors.YELLOW,
+    VerdictStatus.FAIL: typer.colors.RED,
 }
 
 # ONE spelling of the operator-facing rebuild advice so it cannot drift

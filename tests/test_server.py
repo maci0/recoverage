@@ -72,6 +72,7 @@ from coverage_fixture import (
     cell,
     coverage_dir,
     known_cell_states,
+    known_storage_kinds,
     rebrew_export,
     write_coverage,
 )
@@ -5603,6 +5604,37 @@ class TestSpaStateVocabulary:
         inked = set(re.findall(r'\["([A-Z_]+)", "text-st-', panel))
         missing = sorted(set(_api._FUNCTION_STATUSES) - inked)
         assert missing == [], f"function statuses with no verdict ink: {missing}"
+
+    def test_storage_kind_labels_cover_every_validated_kind(self) -> None:
+        """The SPA panel labels every storage_kind rebrew validates.
+
+        ``server._STORAGE_KIND_LABELS`` is the Python spelling; the SPA's
+        ``STORAGE_KIND_LABELS`` map in CoveragePanel.tsx is its twin.
+        ``object`` (the ordinary data symbol) is deliberately absent from
+        both and reads as "Global variable"; any other kind rebrew adds
+        without a row in either map would silently inherit that default
+        on the panel, so both unlabelled sets must be exactly
+        ``{object}`` and the two maps must spell the same labels.
+        """
+        import recoverage.server as srv
+
+        kinds = known_storage_kinds()
+        assert kinds - set(srv._STORAGE_KIND_LABELS) == {"object"}, (
+            f"storage kinds with no panel label (render as 'Global variable'): "
+            f"{sorted(kinds - set(srv._STORAGE_KIND_LABELS))}"
+        )
+        assert tuple(sorted(srv.DATA_STORAGE_KIND_TYPES)) == tuple(sorted(kinds))
+        panel = _web("components/CoveragePanel.tsx")
+        spa_labels = dict(re.findall(r'^\s+(\w+): "([^"]+)",$', panel, re.MULTILINE))
+        spa_labels = {
+            kind: label
+            for kind, label in spa_labels.items()
+            if kind in kinds and label in srv._STORAGE_KIND_LABELS.values()
+        }
+        assert spa_labels == dict(srv._STORAGE_KIND_LABELS), (
+            f"SPA storage labels drifted from server's: {spa_labels!r} "
+            f"vs {dict(srv._STORAGE_KIND_LABELS)!r}"
+        )
 
     def test_verified_is_not_packed_as_none(self) -> None:
         slots = _packed_slots()

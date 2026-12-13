@@ -54,7 +54,13 @@ from conftest import (
     skip_or_fail_without_bun,
     wsgi_get,
 )
-from coverage_fixture import cell, coverage_dir, known_cell_states, write_coverage
+from coverage_fixture import (
+    cell,
+    coverage_dir,
+    known_cell_states,
+    known_storage_kinds,
+    write_coverage,
+)
 from rebrew.coverage.toml import CoverageSnapshot, load_coverage_from
 
 from recoverage.potato import (
@@ -5327,6 +5333,20 @@ class TestCellStateVocabularyCoverage:
 
         missing = sorted(known_cell_states() - set(COLORS))
         assert missing == [], f"cell states with no color (render as undocumented): {missing}"
+
+    def test_storage_kind_labels_cover_every_validated_kind(self) -> None:
+        """Every storage_kind rebrew validates is labelled or deliberately default.
+
+        ``server._STORAGE_KIND_LABELS`` is the one spelling both panels
+        read. ``object`` is the ordinary data symbol and deliberately
+        absent (it reads as "Global variable"); any other kind rebrew
+        adds without a row here would silently inherit that default on
+        both panels, so the unlabelled set must be exactly ``{object}``.
+        """
+        from recoverage.server import _STORAGE_KIND_LABELS
+
+        assert known_storage_kinds() - set(_STORAGE_KIND_LABELS) == {"object"}
+        assert "object" not in _STORAGE_KIND_LABELS
 
     def test_verified_renders_as_a_match_not_a_gap(self) -> None:
         """build_db counts 'verified' as exact; it must not read as 'none'."""

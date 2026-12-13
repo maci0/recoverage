@@ -1276,6 +1276,30 @@ class TestCheckCommand:
         assert verdict.human == "coverage 50.00% >= 50.00%"
         assert verdict.document()["coverage_pct"] == 50.0
 
+    def test_verdict_status_is_the_closed_gate_vocabulary(self) -> None:
+        """``Verdict.status`` is a StrEnum over exactly PASS/FAIL/SKIP.
+
+        The constructors, the ``gate`` FAIL compare and the ``check``
+        colour map once agreed on three bare literals by memory: a
+        fourth outcome added at one site would KeyError the colour map
+        and silently pass the compares that read the others.  Pinning
+        the members, their served spellings and the colour map's keys
+        keeps the set one definition: ``document()`` still serialises
+        the plain word, and every member has a colour.
+        """
+        import json
+
+        from recoverage.cli import _VERDICT_COLORS
+        from recoverage.reporting import VerdictStatus, gate
+
+        assert set(VerdictStatus.__members__) == {"PASS", "FAIL", "SKIP"}
+        assert {member.value for member in VerdictStatus} == {"PASS", "FAIL", "SKIP"}
+        assert set(_VERDICT_COLORS) == set(VerdictStatus)
+        stats = [("t", {"sections": {".text": {"covered_bytes": 50, "total_bytes": 100}}})]
+        [verdict] = gate(stats, min_coverage=50.0).verdicts
+        assert verdict.status is VerdictStatus.PASS
+        assert json.loads(json.dumps(verdict.document()))["status"] == "PASS"
+
     def test_a_non_finite_threshold_fails_and_names_itself(self) -> None:
         """NaN/inf thresholds meet nothing, and the line quotes them as given.
 

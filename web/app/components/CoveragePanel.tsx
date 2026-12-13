@@ -25,8 +25,19 @@ import {
   trimSearch,
 } from "@/lib/format";
 import { STATE_LABEL, stateSlot } from "@/states";
+
 import { Icon } from "@/system/icons/Icon";
 import type { IconName } from "@/system/icons/paths";
+
+// Spelled as server._STORAGE_KIND_LABELS spells them (see the call site):
+// "object", the ordinary data symbol, is absent on purpose and reads as
+// the default. The vocabulary pins name this map against rebrew's set.
+const STORAGE_KIND_LABELS = {
+  import: "Import pointer",
+  span: "Layout span",
+  literal: "Compiler literal",
+  alias: "Storage view",
+} as const satisfies Readonly<Record<string, string>>;
 
 /** One block's address range, spelled once for the Range row and Copy VA:
  * both callers read the same cell on the same render, so each paid two
@@ -237,28 +248,19 @@ export function FunctionMeta({
   onJumpToAddress: (address: number) => void;
 }): ComponentChildren {
   if (fn.isGlobal === true) {
-    let storageLabel = "Global variable";
-    switch (fn.storage_kind) {
-      case "import": {
-        storageLabel = "Import pointer";
-        break;
-      }
-      case "span": {
-        storageLabel = "Layout span";
-        break;
-      }
-      case "literal": {
-        storageLabel = "Compiler literal";
-        break;
-      }
-      case "alias": {
-        storageLabel = "Storage view";
-        break;
-      }
-      default: {
-        break;
-      }
-    }
+    // Spelled as the Python panels spell it (server._STORAGE_KIND_LABELS):
+    // a kind outside the map -- "object", the ordinary data symbol -- reads
+    // as the default, and the vocabulary pins in test_server.py /
+    // test_potato.py name every kind rebrew validates as labelled or
+    // deliberately default, so a new kind fails there first.
+    const storageKind = fn.storage_kind ?? "";
+    const storageLabel =
+      storageKind === "import" ||
+      storageKind === "span" ||
+      storageKind === "literal" ||
+      storageKind === "alias"
+        ? STORAGE_KIND_LABELS[storageKind]
+        : "Global variable";
     let ownerLabel = "Unknown";
     if (fn.storage_kind === "span") {
       ownerLabel = "Layout span";

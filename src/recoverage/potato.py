@@ -27,6 +27,7 @@ from bottle import HTTPResponse, SimpleTemplate
 lazy from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, Function
 
 from recoverage.server import (
+    _STORAGE_KIND_LABELS,
     CACHE_NO_STORE,
     CACHE_REVALIDATE,
     FUNCTION_SORT_COLUMNS,
@@ -5146,12 +5147,11 @@ def _render_panel(
             # hex everywhere else on the page (the function list, the search
             # box, the functions detail table).
             storage_kind = gl_data["storage_kind"]
-            gl_data["type"] = {
-                "import": "Import pointer",
-                "span": "Layout span",
-                "literal": "Compiler literal",
-                "alias": "Storage view",
-            }.get(storage_kind, "Global variable")
+            # The label spellings live beside the vocabulary they spell
+            # (``server._STORAGE_KIND_LABELS``): a kind rebrew validates
+            # either earns a row there or deliberately reads as the
+            # default below, so the two panels cannot disagree over one.
+            gl_data["type"] = _STORAGE_KIND_LABELS.get(storage_kind, "Global variable")
             owner_label = "Unknown"
             if storage_kind == "span":
                 owner_label = "Layout span"

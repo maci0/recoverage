@@ -250,6 +250,29 @@ def cell(start: int, end: int, state: str, **extra: Any) -> dict[str, Any]:
 
 
 _KNOWN_CELL_STATES: frozenset[str] | None = None
+_KNOWN_STORAGE_KINDS: frozenset[str] | None = None
+
+
+def known_storage_kinds() -> frozenset[str]:
+    """Every ``storage_kind`` vocabulary rebrew validates, lowercase.
+
+    The vocabulary is rebrew's, not this package's: ``rebrew.metadata.data``
+    publishes ``DATA_STORAGE_KINDS`` and validates a hand-written data row
+    against it (normalising case before the check), so a kind this package's
+    panels do not label is a rebrew addition this package has not caught up
+    with, not a spelling this package invented.  Read rather than restated,
+    like :func:`known_cell_states`: a rename fails the import instead of
+    skipping the gate, and a new kind fails the pin that names it.
+
+    Memoized for the same reason :func:`known_cell_states` is.
+    """
+    global _KNOWN_STORAGE_KINDS
+    with _CACHE_LOCK:
+        if _KNOWN_STORAGE_KINDS is None:
+            from rebrew.metadata.data import DATA_STORAGE_KINDS
+
+            _KNOWN_STORAGE_KINDS = frozenset(DATA_STORAGE_KINDS)
+        return _KNOWN_STORAGE_KINDS
 
 
 def known_cell_states() -> frozenset[str]:

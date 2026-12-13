@@ -14,6 +14,7 @@ surfaces instead of three.
 
 from __future__ import annotations
 
+import enum
 import json
 import unicodedata
 from collections.abc import Iterable, Iterator, Mapping
@@ -709,13 +710,32 @@ def render_export(output_format: str, stats: Iterable[Mapping[str, Any]]) -> str
     raise ValueError(f"unknown export format: {output_format}")
 
 
+class VerdictStatus(enum.StrEnum):
+    """One section's gate outcome word, and the closed set every switch on it reads.
+
+    A ``StrEnum`` so the served spelling is unchanged: ``document()``
+    still serialises ``"PASS"`` / ``"FAIL"`` / ``"SKIP"``, ``cli`` still
+    prints the word, and ``_VERDICT_COLORS`` still keys on it.  What it
+    buys is that the set is one definition beside the only three
+    constructors that produce it, instead of three literals each site
+    had to agree on by memory: a fourth outcome added at one site would
+    KeyError the colour map and silently pass the two string compares
+    that read the others.  ``__members__`` is every spelling a document
+    or the terminal can carry, pinned beside the constructors.
+    """
+
+    PASS = "PASS"  # noqa: S105  # a verdict word, not a credential
+    FAIL = "FAIL"
+    SKIP = "SKIP"
+
+
 @dataclass(frozen=True)
 class Verdict:
     """One section's gate outcome: the document row and the human line."""
 
     target: str
     section: str
-    status: str
+    status: VerdictStatus
     # Frozen at construction (see ``__post_init__``): a frozen dataclass
     # over a bare dict still shares a mutable mapping every reader of
     # ``document()`` on another thread could rewrite.
@@ -955,7 +975,7 @@ def section_verdict(
         return Verdict(
             target,
             section,
-            "FAIL",
+            VerdictStatus.FAIL,
             {"reason": "no tracked cells; coverage is not recorded for this section"},
             "has no tracked cells; coverage is not recorded for this section",
         )
@@ -963,7 +983,7 @@ def section_verdict(
         return Verdict(
             target,
             section,
-            "SKIP",
+            VerdictStatus.SKIP,
             {"reason": "no tracked cells; coverage is not recorded"},
             "has no tracked cells; coverage is not recorded",
         )
@@ -1026,14 +1046,14 @@ def section_verdict(
         return Verdict(
             target,
             section,
-            "FAIL",
+            VerdictStatus.FAIL,
             {"coverage_pct": shown},
             f"coverage {shown_text}% < {threshold_text}%",
         )
     return Verdict(
         target,
         section,
-        "PASS",
+        VerdictStatus.PASS,
         {"coverage_pct": shown},
         f"coverage {shown_text}% >= {threshold_text}%",
     )
@@ -1152,7 +1172,7 @@ def gate(
                 _threshold_spelling=threshold_text,
                 _threshold_places=threshold_places,
             )
-            if verdict.status == "FAIL":
+            if verdict.status == VerdictStatus.FAIL:
                 failed = True
             verdicts.append(verdict)
 

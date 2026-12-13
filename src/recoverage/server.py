@@ -18,6 +18,7 @@ import threading
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from operator import attrgetter, itemgetter
+from types import MappingProxyType
 from typing import Any, Final, Literal, NamedTuple, cast, get_args, override
 lazy import gzip
 lazy import hashlib
@@ -28,7 +29,6 @@ lazy import math
 lazy import unicodedata
 lazy from collections import deque
 lazy from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
-lazy from types import MappingProxyType
 lazy from urllib.parse import quote, unquote, urlsplit
 
 from bottle import BaseResponse, Bottle, HTTPResponse, request, response
@@ -42,6 +42,7 @@ from rebrew.coverage.toml import (
     Global,
 )
 from rebrew.metadata.bindings import DATA_KINDS
+from rebrew.metadata.data import DATA_STORAGE_KINDS
 from rebrew.metadata.functions import canonical_status
 lazy import brotli
 lazy import zstandard as zstd
@@ -1930,6 +1931,31 @@ def _etag_or_304(snap: tuple[int, int] | None, *parts: object) -> str | None:
 #: ways.  Sorted, so the name is stable in a traceback; a set would answer the
 #: same and read worse.
 DATA_MARKER_TYPES: tuple[str, ...] = tuple(sorted(DATA_KINDS))
+
+#: The ``storage_kind`` vocabulary :func:`global_json` serves, read off
+#: rebrew's ``DATA_STORAGE_KINDS`` rather than re-spelled, so a kind rebrew
+#: adds is served the day it lands instead of only after a panel here catches
+#: up.  The panels' label maps are this package's spelling choice (which
+#: kinds earn a word beside "Global variable"), so they stay local: a kind
+#: outside ``_STORAGE_KIND_LABELS`` reads as the default label there, and
+#: ``tests/test_potato.py`` / ``tests/test_server.py`` pin that every kind
+#: rebrew validates is either labelled or deliberately the default, so a new
+#: kind fails a test instead of silently inheriting one.
+DATA_STORAGE_KIND_TYPES: tuple[str, ...] = tuple(sorted(DATA_STORAGE_KINDS))
+
+#: ``storage_kind`` -> panel label for the kinds that are not plain globals.
+#: ``object`` (rebrew's ordinary data symbol) is deliberately absent: it is
+#: the default, and naming it here would only restate the fallback both
+#: panels take.  Every other kind rebrew validates has a row, pinned by the
+#: vocabulary tests beside :data:`DATA_STORAGE_KIND_TYPES`.
+_STORAGE_KIND_LABELS: Mapping[str, str] = MappingProxyType(
+    {
+        "import": "Import pointer",
+        "span": "Layout span",
+        "literal": "Compiler literal",
+        "alias": "Storage view",
+    }
+)
 
 #: Same membership as DATA_MARKER_TYPES, as a set for the per-row predicate
 #: below: ``in`` on a 4-tuple is a linear scan, and ``function_rows`` runs it
