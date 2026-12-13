@@ -4,7 +4,7 @@
 # is the one step that keeps the committed assets matching web/.
 .PHONY: help setup clean build check-bundle-clean web-build web-dev test test-one test-browser fuzz lint format format-check web-lint smoke smoke-fail \
 	shell-lint yaml-lint type-check all ensure-uv ensure-rebrew warn-uv-version clone-rebrew ensure-shellcheck ensure-yamllint \
-	ensure-bun ensure-node regen-oxlint vendor-manifest regen-full-fold typecheck-web payload-budget browser-sbom browser-sbom-spdx python-sbom license-inventory
+	ensure-bun ensure-node regen-oxlint vendor-manifest regen-full-fold typecheck-web payload-budget backup-drill browser-sbom browser-sbom-spdx python-sbom license-inventory
 
 # Force POSIX sh for recipes (ignore a caller-exported SHELL=bash).  Version
 # compares use ``sort -t. -k…n`` (POSIX), not GNU ``sort -V``.
@@ -197,6 +197,7 @@ help:
 		'  make smoke              # boot the dashboard against a sample db and probe it' \
 		'  make smoke-fail         # the same probe against a corrupt db: must degrade, not lie' \
 		'  make payload-budget     # re-derive the inlined shell size at each static encoding' \
+		'  make backup-drill       # write a verified archive, drill-restore it, read it back (CI smoke job)' \
 		'  make browser-sbom       # list the npm packages compiled into the shipped browser assets' \
 		'  make browser-sbom-spdx  # the same list as an SPDX 2.3 document a scanner reads' \
 		'  make python-sbom        # print the resolved Python tree (uv.lock, every extra, hashed)' \

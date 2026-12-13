@@ -5461,3 +5461,69 @@ class TestTyperPrivateClickBinding:
         assert VendoredUsage.__module__ == "typer._click.exceptions"
         assert issubclass(VendoredUsage, VendoredClick)
         assert VendoredClick.__mro__[1].__module__ == "typer.exceptions"
+
+
+class TestMakefileTargetsRunUnconditionally:
+    """Every Makefile target is phony and named in `make help`.
+
+    No target here produces a file named after itself, so make judges
+    each one by the tree beside it: a stray file or directory called
+    `backup-drill` (a scratch copy, a tool output, a checkout artifact)
+    made `make backup-drill` read as up to date and skipped the drill
+    CI's smoke job gates merges on, with the recipe never running and
+    nothing saying so. The Makefile header states the same hazard for
+    `web-build`; this holds it for every target, and holds `make help`
+    to the same list so a target a contributor cannot discover is named
+    on the next edit that adds one.
+    """
+
+    @staticmethod
+    def _phony_and_targets() -> tuple[set[str], set[str], str]:
+        lines = _MAKEFILE.read_text(encoding="utf-8").splitlines()
+        phony: set[str] = set()
+        for index, line in enumerate(lines):
+            if not line.startswith(".PHONY:"):
+                continue
+            phony.update(line.removesuffix("\\").removeprefix(".PHONY:").split())
+            following = index + 1
+            while following < len(lines) and lines[following].startswith("\t"):
+                phony.update(lines[following].removesuffix("\\").split())
+                following += 1
+            break
+        text = "\n".join(lines)
+        targets = set(re.findall(r"^([a-z][a-z0-9-]*):", text, re.MULTILINE))
+        help_start = text.index("\nhelp:\n")
+        help_end = text.index("\n# Every recipe that shells out", help_start)
+        return phony, targets, text[help_start:help_end]
+
+    def test_every_target_is_declared_phony(self) -> None:
+        phony, targets, _help = self._phony_and_targets()
+        missing = sorted(targets - phony)
+        assert not missing, (
+            f"Makefile targets {missing} are not .PHONY, so a same-named file "
+            "in the tree makes make consider them up to date and skip their "
+            "recipes; add them to the .PHONY list at the top of the Makefile"
+        )
+
+    def test_every_phony_name_is_a_target(self) -> None:
+        phony, targets, _help = self._phony_and_targets()
+        stale = sorted(phony - targets)
+        assert not stale, (
+            f".PHONY names {stale}, which no Makefile target defines; "
+            "remove the stale entries with the target that went"
+        )
+
+    def test_help_names_every_contributor_target(self) -> None:
+        _phony, targets, help_section = self._phony_and_targets()
+        unlisted = sorted(
+            target
+            for target in targets
+            if not target.startswith("ensure-")
+            and target not in ("help", "warn-uv-version")
+            and f"make {target}" not in help_section
+        )
+        assert not unlisted, (
+            f"Makefile targets {unlisted} are not named in `make help`, "
+            "so a contributor cannot discover them; add a help line beside "
+            "the target that adds them"
+        )
