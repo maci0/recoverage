@@ -132,8 +132,14 @@ every request's `project_dir`; `--allowed-hosts` and `--concurrency` bound who
 may call and how many calls run at once. The dashboard's `--token` takes the
 same 32-byte floor when set (`config.MIN_TOKEN_BYTES`, `config.validate_token`,
 `src/recoverage/config.py`); it is optional on a loopback bind and required
-beside a CLI remote bind. The ops surface has no `--allow-remote`
-acknowledgement: its remote posture is whatever `--host` was passed. The model
+beside a CLI remote bind. Since `c3d0b94b` the ops surface takes the same
+acknowledgement the dashboard's bind takes: a non-loopback `--host` refuses
+before binding unless `--allow-remote` (or `RECOVERAGE_ALLOW_REMOTE=1`,
+`config.allow_remote`, `src/recoverage/config.py`) is set
+(`serve_command`, `src/recoverage/ops.py`; loopback membership is
+`server.LOOPBACK_HOSTS`, read by value), and the token is already mandatory,
+so both halves of the dashboard gate are met here. The acknowledgement is
+the env var only -- `ops serve` declares no `--allow-remote` flag. The model
 carries this as boundary 10, risk 15 and unmitigated 18.
 
 ## Threat model
