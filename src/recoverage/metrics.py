@@ -242,6 +242,25 @@ def _finite_instant(value: float) -> float | None:
         return None
 
 
+def _stamped_recently(last: float | None, window_seconds: float) -> bool:
+    """Whether *last* falls inside the last *window_seconds*, judged off one read.
+
+    ``None`` stamps and a broken (non-finite) clock read both answer
+    False: no instant can be judged, so the window decides nothing
+    beside the lifetime counter that still names the event.  ``0 <=
+    elapsed``: a clock that stepped backwards names an event in its
+    future, not its window -- admitting the negative delta read an
+    event stamped an hour ahead as "just happened" for as long as the
+    step lasted.
+    """
+    if last is None:
+        return False
+    now = _finite_instant(clock.monotonic())
+    if now is None:
+        return False
+    return 0.0 <= now - last <= window_seconds
+
+
 def finite_elapsed_s(elapsed: object) -> float | None:
     """*elapsed* seconds if it can be quoted, else ``None`` (decides nothing).
 
@@ -551,19 +570,7 @@ class RequestStats:
         """
         with self._lock:
             last = self._last_error_at
-        if last is None:
-            return False
-        now = _finite_instant(clock.monotonic())
-        if now is None:
-            # A broken clock read decides nothing (see refused_recently):
-            # the lifetime counters still name the errors, but no window
-            # can be judged from a reading that names no instant.
-            return False
-        # ``0 <= elapsed``: a clock that stepped backwards names an error
-        # in its future, not its window -- admitting the negative delta
-        # read an error stamped an hour ahead as "just failed" for as
-        # long as the step lasted.
-        return 0.0 <= now - last <= ERROR_WINDOW_SECONDS
+        return _stamped_recently(last, ERROR_WINDOW_SECONDS)
 
     def note_transport_rejection(self) -> None:
         """Record one request the HTTP transport refused before any route ran.
@@ -1214,20 +1221,7 @@ class ConnectionStats:
         """Whether the cap refused a connection in the last :data:`REFUSAL_WINDOW_SECONDS`."""
         with self._lock:
             last = self._last_refused
-        if last is None:
-            return False
-        now = _finite_instant(clock.monotonic())
-        if now is None:
-            # A broken clock read decides nothing: the refusal happened
-            # (the counter moved), but no window can be judged from a
-            # reading that names no instant. Answering False beside the
-            # counter is the inconclusive spelling, never a crash.
-            return False
-        # ``0 <= elapsed``: a clock that stepped backwards names a refusal
-        # in its future, not its window -- admitting the negative delta
-        # read a refusal stamped an hour ahead as "just refused" for as
-        # long as the step lasted.
-        return 0.0 <= now - last <= REFUSAL_WINDOW_SECONDS
+        return _stamped_recently(last, REFUSAL_WINDOW_SECONDS)
 
     def reset(self) -> None:
         """Zero the lifetime refusal count and the cap.

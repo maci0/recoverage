@@ -322,7 +322,7 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
         # A path that is a file, or sits under one, or cannot be created:
         # the caller reports this as a backup failure naming the directory,
         # never as a bare traceback out of the lock acquisition.
-        raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
+        raise _cannot_use_backup_dir(db_dir, exc) from exc
     if not db_dir.is_dir():
         raise BackupError(f"cannot use {db_dir} as a backup directory: not a directory")
     lock_path = db_dir / _BACKUP_LOCK_NAME
@@ -340,7 +340,7 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
                 # An unwritable or root-owned directory: the same
                 # caller-visible failure as the mkdir above, not a
                 # traceback out of the acquisition.
-                raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
+                raise _cannot_use_backup_dir(db_dir, exc) from exc
             try:
                 try:
                     fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -380,7 +380,7 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
     try:
         handle = lock_path.open("a+b")
     except OSError as exc:
-        raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
+        raise _cannot_use_backup_dir(db_dir, exc) from exc
     try:
         deadline = clock.monotonic() + _BACKUP_LOCK_TIMEOUT_SECONDS
         handle.seek(0)
@@ -570,6 +570,14 @@ def _no_backup_dir(directory: Path) -> BackupError:
 
 def _no_stamped_backup(directory: Path) -> BackupError:
     return BackupError(f"no stamped backup in {directory}; no backup has been taken there")
+
+
+def _cannot_list_backups(directory: Path, exc: OSError) -> BackupError:
+    return BackupError(f"cannot list backups in {directory}: {exc}")
+
+
+def _cannot_use_backup_dir(db_dir: Path, exc: OSError) -> BackupError:
+    return BackupError(f"cannot use {db_dir} as a backup directory: {exc}")
 
 
 class _BoundedTarInfo(tarfile.TarInfo):
@@ -2819,7 +2827,7 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
     try:
         stamped = _stamped_archives(directory)
     except OSError as exc:
-        raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
+        raise _cannot_list_backups(directory, exc) from exc
     for _instant, _name, archive in stamped:
         if archive == newest:
             continue
@@ -2910,7 +2918,7 @@ def verify_all_backups(directory: Path) -> list[Path]:
         try:
             stamped = _stamped_archives(directory)
         except OSError as exc:
-            raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
+            raise _cannot_list_backups(directory, exc) from exc
         unstamped: list[Path] = []
         try:
             with os.scandir(directory) as scan:
@@ -2923,7 +2931,7 @@ def verify_all_backups(directory: Path) -> list[Path]:
                         continue
                     unstamped.append(Path(entry.path))
         except OSError as exc:
-            raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
+            raise _cannot_list_backups(directory, exc) from exc
         unstamped.sort(key=lambda p: p.name)
         if not stamped and not unstamped:
             raise _no_stamped_backup(directory)

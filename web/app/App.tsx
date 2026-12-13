@@ -1810,6 +1810,12 @@ function Mark(): ComponentChildren {
  * reaches it through the type instead of through a spelling kept in step by
  * hand. `section` is narrowed to the row the map area resolved, and
  * `onGridReady` is required here because the shell always supplies it. */
+
+/** The empty-state card's outer class, spelled once for the three cards
+ * (no targets, empty target, empty section) that differ only in copy. */
+const EMPTY_CARD_CLASS =
+  "flex max-w-empty flex-col items-start gap-2 border-t-2 border-border-strong px-1 py-6 text-data text-text-muted";
+
 type MapAreaProps = Omit<CoverageMapProps, "section" | "onGridReady"> & {
   /** Every section the target names, in tab order. The empty-section state
    * offers the sibling tabs as buttons, so the next step is a click beside
@@ -1897,7 +1903,7 @@ function MapArea({
     // Portable mode cannot build from here, so it keeps Retry alone, as the
     // section-empty card below keeps its portable copy alone.
     return (
-      <div className="flex max-w-empty flex-col items-start gap-2 border-t-2 border-border-strong px-1 py-6 text-data text-text-muted">
+      <div className={EMPTY_CARD_CLASS}>
         <p className="m-0 text-intro font-semibold text-text">No coverage available</p>
         <p className="m-0 max-w-empty">
           {portable
@@ -1950,7 +1956,7 @@ function MapArea({
     // the next action that writes it — naming it is what gives the reader a
     // path onward instead of a dead end.
     return (
-      <div className="flex max-w-empty flex-col items-start gap-2 border-t-2 border-border-strong px-1 py-6 text-data text-text-muted">
+      <div className={EMPTY_CARD_CLASS}>
         <p className="m-0 text-intro font-semibold text-text">
           No coverage data for <span className="font-mono" dir="auto">{target}</span>
         </p>
@@ -1978,7 +1984,7 @@ function MapArea({
     // selection exactly as the tab itself does.
     const siblings = sectionNames.filter((name) => name !== active.name);
     return (
-      <div className="flex max-w-empty flex-col items-start gap-2 border-t-2 border-border-strong px-1 py-6 text-data text-text-muted">
+      <div className={EMPTY_CARD_CLASS}>
         <p className="m-0 text-intro font-semibold text-text">
           No blocks in <span className="font-mono" dir="auto">{active.name}</span>
         </p>

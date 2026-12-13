@@ -40,6 +40,11 @@ const STORAGE_KIND_LABELS = {
   alias: "Storage view",
 } as const satisfies Readonly<Record<string, string>>;
 
+/** The ghost VA jump button's class, spelled once for its three call sites
+ * (global VA, function VA, parent VA), which differ only in label and click. */
+const VA_JUMP_CLASS =
+  "meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent";
+
 /** One block's address range, spelled once for the Range row and Copy VA:
  * both callers read the same cell on the same render, so each paid two
  * `hex` calls for the identical strings. Verbatim: same base arithmetic,
@@ -276,7 +281,7 @@ export function FunctionMeta({
           <Button
             variant="ghost"
             size="sm"
-            className="meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent"
+            className={VA_JUMP_CLASS}
             title={`Jump the map to ${vaHex}`}
             aria-label={`Jump the map to ${vaHex}`}
             onClick={() => onJumpToAddress(va)}
@@ -357,7 +362,7 @@ export function FunctionMeta({
         <Button
           variant="ghost"
           size="sm"
-          className="meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent"
+          className={VA_JUMP_CLASS}
           title={`Jump the map to ${addressHex}`}
           aria-label={`Jump the map to ${addressHex}`}
           onClick={() => onJumpToAddress(addressVa)}
@@ -528,7 +533,7 @@ function PanelMeta({
             <Button
               variant="ghost"
               size="sm"
-              className="meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent"
+              className={VA_JUMP_CLASS}
               title={`Jump the map to ${parent}`}
               aria-label={`Jump the map to ${parent}`}
               onClick={() => onJumpToAddress(parentVa)}
