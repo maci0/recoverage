@@ -59,7 +59,7 @@ lazy from collections.abc import Generator, Mapping
 lazy from typing import Any, Final
 
 from rebrew.coverage.db import KNOWN_CELL_STATES
-from rebrew.coverage.toml import Cell, CoverageSnapshot, CoverageTomlError, snapshot_from_document
+from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, snapshot_from_document
 lazy from rebrew.coverage.project import (
     ProjectCoverageError,
     ProjectCoverageView,
@@ -848,43 +848,20 @@ def _parse_toml(path: Path, data: bytes, digest: str) -> dict[str, Any]:
 _CELL_STATE_KNOWN = frozenset(KNOWN_CELL_STATES)
 
 
-def _check_cell(path: Path, cell: Cell, name: str, size: int, known: Any = None) -> None:
-    """Raise ``CoverageTomlError`` when *cell* breaks a per-cell rule.
-
-    *known* is the vocabulary set the loop caller already holds; the checks
-    below are the same four, in the same order, the inlined loops raise.
-    """
-    known = _CELL_STATE_KNOWN if known is None else known
-    state = cell.state
-    if state not in known and state.strip().casefold() not in known:
-        raise CoverageTomlError(
-            f"{path}: cell {cell.start}..{cell.end} in section {name!r} has unknown state {state!r}"
-        )
-    if cell.start < 0 or cell.end < cell.start:
-        raise CoverageTomlError(
-            f"{path}: cell {cell.start}..{cell.end} in section {name!r} is reversed"
-        )
-    if cell.span < 1:
-        raise CoverageTomlError(
-            f"{path}: cell {cell.start}..{cell.end} in section {name!r} has span {cell.span} < 1"
-        )
-    if size > 0 and cell.end > size:
-        raise CoverageTomlError(
-            f"{path}: cell {cell.start}..{cell.end} runs past the end of section "
-            f"{name!r} ({size} bytes)"
-        )
-
-
-def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
+def _validate_cells(path: Path, cells: Any, name: str, size: int) -> bool:
     """Raise on a bad cell in *cells*; return True when the stored order broke.
 
-    ``_check_cell`` inlined here, so a bad cell raises the same error it
-    raised via the helper; the inline only removes the per-cell call frame
-    over a 40k-cell section, which the helper's own tests already pin.  The
-    rationale for each rule lives beside the caller in ``_check_cells``.
-    Sortedness is judged on the stored order alongside validation, as
-    before: an inversion stops here and the caller re-validates the sorted
-    copy (``_check_sorted_cells``).
+    The one spelling of the per-cell rules: both passes in
+    :func:`_check_cells` run this loop (the stored order first, then the
+    sorted copy when an inversion stopped it), so the checks cannot drift
+    between passes the way three hand copies did.  The loop is inlined
+    rather than calling a per-cell helper only to remove the per-cell call
+    frame over a 40k-cell section.  The rationale for each rule lives
+    beside the caller in ``_check_cells``.  Sortedness is judged alongside
+    validation: an inversion stops here, before that cell's overlap check,
+    and the caller re-validates the sorted copy.  On a sorted copy the
+    inversion test can never fire, so the sorted pass reuses the same loop
+    unchanged.
     """
     known = _CELL_STATE_KNOWN
     # ``size`` is fixed for the section, so ``size > 0`` is hoisted out of the
@@ -940,44 +917,10 @@ def _check_first_cell(path: Path, cells: Any, name: str, size: int) -> bool:
 
 
 def _check_sorted_cells(path: Path, cells: Any, name: str, size: int) -> None:
-    """Re-validate *cells* sorted and refuse an overlap, as ``_check_cells`` did.
-
-    ``_check_cell`` inlined for the same reason as ``_check_first_cell``.
-    """
-    known = _CELL_STATE_KNOWN
-    bounded = size > 0
-    previous_end = -1
-    for cell in sorted(cells, key=lambda c: (c.start, c.end)):
-        # Verbatim locals for the fields the checks read repeatedly, as in
-        # ``_check_first_cell``: same tests, same error text, fewer
-        # attribute reads per cell on the sorted re-validation pass.
-        state = cell.state
-        start = cell.start
-        end = cell.end
-        if state not in known and state.strip().casefold() not in known:
-            raise CoverageTomlError(
-                f"{path}: cell {start}..{end} in section {name!r} has unknown state {state!r}"
-            )
-        if start < 0 or end < start:
-            raise CoverageTomlError(f"{path}: cell {start}..{end} in section {name!r} is reversed")
-        if cell.span < 1:
-            raise CoverageTomlError(
-                f"{path}: cell {start}..{end} in section {name!r} has span {cell.span} < 1"
-            )
-        if bounded and end > size:
-            raise CoverageTomlError(
-                f"{path}: cell {start}..{end} runs past the end of section {name!r} ({size} bytes)"
-            )
-        if start == end:
-            continue
-        if previous_end >= 0 and start < previous_end:
-            raise CoverageTomlError(
-                f"{path}: cell {start}..{end} in section {name!r} overlaps "
-                f"a cell ending at {previous_end}"
-            )
-        # end >= previous_end here: reaching this line means the cell did
-        # not overlap the running maximum, so it starts at or after it.
-        previous_end = end
+    """Re-validate *cells* sorted and refuse an overlap, as ``_check_cells`` did."""
+    # The sorted copy cannot invert, so ``_validate_cells``'s True return
+    # is unreachable here; the loop itself is the same one spelling.
+    _validate_cells(path, sorted(cells, key=lambda c: (c.start, c.end)), name, size)
 
 
 def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
@@ -1047,7 +990,7 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
         # normalizes span to >= 1 (rebrew ``normalize_cell_row``
         # ``max(span, 1)``); a raw 0/negative span is the one surface
         # that would disagree with every lattice reader.
-        if not _check_first_cell(path, cells, name, size):
+        if not _validate_cells(path, cells, name, size):
             continue
         _check_sorted_cells(path, cells, name, size)
     return snapshot

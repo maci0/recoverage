@@ -3884,7 +3884,9 @@ def _measure(value: Any) -> int | float | None:
     return cast("int | float | None", _plain(value))
 
 
-def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, Any]:
+def _cell_json(
+    cell: Cell, library: frozenset[str] = frozenset(), *, _fast_empty_library: bool = False
+) -> dict[str, Any]:
     """One coverage cell as the SPA and Potato Mode read it.
 
     The optional keys are OMITTED rather than null, and every consumer reads
@@ -3892,6 +3894,11 @@ def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, A
     them.  Keeping the omission keeps the served bytes of a multi-megabyte
     payload down.  *library* (:func:`library_keys`) paints a cell naming a LIBRARY
     row as ``library``; the ops replies pass none and keep rebrew's state.
+
+    ``_fast_empty_library`` is :func:`cells_json`'s private fast path: with
+    an empty *library* the painted state is ``cell.state`` verbatim, so the
+    call and its branch are skipped.  It is keyword-only and never passed
+    by other callers, so the two spellings stay one object builder.
     """
     # The int arm of `_plain`, inlined for the offsets: rebrew's reader
     # coerces them with no range bound, and a hex spelling past the
@@ -3930,7 +3937,7 @@ def _cell_json(cell: Cell, library: frozenset[str] = frozenset()) -> dict[str, A
     # "library"): ASCII, surrogate-free, finite by construction, so the
     # `_plain` sanitizer is the identity on it and per cell over a 40k-cell
     # section it was a call plus an `isascii()` scan for nothing.
-    obj["state"] = painted_state(cell, library)
+    obj["state"] = cell.state if _fast_empty_library else painted_state(cell, library)
     # The string arm of `_plain`, inlined: `Cell.functions` is a
     # `tuple[str, ...]` and `label`/`parent_function` are `str` (rebrew
     # coerces both at load), so the per-element `_plain` walk over a
@@ -3964,67 +3971,15 @@ def cells_json(cells: Sequence[Cell], library: frozenset[str] = frozenset()) -> 
     instead of re-encoding it.  ``ensure_ascii=False`` emits UTF-8 rather
     than escapes.
     """
-    if library:
-        return json.dumps(
-            [_cell_json(cell, library) for cell in cells],
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-    # The empty-library arm is the ops ``/data`` case and the default: every
-    # cell paints as its own state (see ``painted_state``), so the per-cell
-    # call and its library branch are work that cannot reach the output.
-    # The dicts built here are ``_cell_json``'s object verbatim, key order
-    # included, so the served bytes do not move.
-    plain = _plain
-    spellable = _json_spellable_int
-    safe_bits = _JSON_INT_SAFE_BITS
-    out: list[dict[str, Any]] = []
-    append = out.append
-    for cell in cells:
-        start_value = cell.start
-        end_value = cell.end
-        span_value = cell.span
-        obj: dict[str, Any] = {
-            "start": start_value
-            if start_value.bit_length() <= safe_bits or spellable(start_value)
-            else None,
-            "end": end_value
-            if end_value.bit_length() <= safe_bits or spellable(end_value)
-            else None,
-            "state": cell.state,
-        }
-        # As in `_cell_json`: the default span is not spelled.
-        if not (type(span_value) is int and span_value == 1):
-            obj = {
-                "start": obj["start"],
-                "end": obj["end"],
-                "span": span_value
-                if span_value.bit_length() <= safe_bits or spellable(span_value)
-                else None,
-                "state": cell.state,
-            }
-        # The string arm of `_plain`, inlined as in `_cell_json`: the
-        # fields are typed `str` by rebrew's reader, and a non-`str`
-        # value still takes `_plain` element for element.
-        if cell.functions:
-            obj["functions"] = [
-                name if type(name) is str and name.isascii() else plain(name)
-                for name in cell.functions
-            ]
-        if cell.label:
-            obj["label"] = (
-                cell.label
-                if type(cell.label) is str and cell.label.isascii()
-                else plain(cell.label)
-            )
-        if cell.parent_function:
-            obj["parent_function"] = (
-                cell.parent_function
-                if type(cell.parent_function) is str and cell.parent_function.isascii()
-                else plain(cell.parent_function)
-            )
-        append(obj)
-    return json.dumps(out, ensure_ascii=False, separators=(",", ":"))
+    # One builder for both arms: ``_cell_json`` with the empty-library fast
+    # path only skips ``painted_state``'s empty-library branch, which cannot
+    # reach the output. Key order and span omission live in that one
+    # spelling, so the arms cannot drift apart as two hand copies did.
+    return json.dumps(
+        [_cell_json(cell, library, _fast_empty_library=not library) for cell in cells],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
 
 
 def function_json(fn: Function) -> dict[str, Any]:

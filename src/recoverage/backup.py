@@ -2274,6 +2274,27 @@ def _drill_under_lock(
     return _restore_backup(archive, drill_dir, info=info, members=members)
 
 
+def _drill_entries_match_members(entries: list[Path], members: dict[str, bytes]) -> bool:
+    """Whether every *entry* is a regular file holding its *members* bytes.
+
+    The shared body of the converged and partial drill verdicts: a
+    symlink or a directory is not a document this restore writes, and a
+    differing or unreadable byte is a dirty drill, not a match. Callers
+    settle the name set first (exact for converged, non-empty strict
+    subset for partial), so this only answers the bytes.
+    """
+    for entry in entries:
+        if entry.is_symlink() or not entry.is_file():
+            return False
+        want = members[entry.name]
+        try:
+            if not _bytes_equal(entry, want):
+                return False
+        except OSError:
+            return False
+    return True
+
+
 def _is_converged_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
     """Whether *entries* are exactly *members*, byte for byte.
 
@@ -2286,16 +2307,7 @@ def _is_converged_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
     """
     if {entry.name for entry in entries} != set(members):
         return False
-    for entry in entries:
-        if entry.is_symlink() or not entry.is_file():
-            return False
-        want = members[entry.name]
-        try:
-            if not _bytes_equal(entry, want):
-                return False
-        except OSError:
-            return False
-    return True
+    return _drill_entries_match_members(entries, members)
 
 
 def _is_partial_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
@@ -2313,16 +2325,7 @@ def _is_partial_drill(entries: list[Path], members: dict[str, bytes]) -> bool:
     """
     if not entries or not {entry.name for entry in entries} < set(members):
         return False
-    for entry in entries:
-        if entry.is_symlink() or not entry.is_file():
-            return False
-        want = members[entry.name]
-        try:
-            if not _bytes_equal(entry, want):
-                return False
-        except OSError:
-            return False
-    return True
+    return _drill_entries_match_members(entries, members)
 
 
 def restore_backup(archive: Path, db_dir: Path, *, force: bool = False) -> list[Path]:
