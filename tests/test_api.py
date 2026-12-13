@@ -235,7 +235,7 @@ class TestRegenOriginValidation:
         # so UTF-8 NBSP bytes arrive as U+00C2 U+00A0 and bottle's re-decode
         # restores the NBSP the handler then trims.
         wire = "\u00a0cross-site\u00a0".encode("utf-8").decode("latin-1")
-        status, _headers, _body = wsgi_post(
+        result = wsgi_post(
             "/api/regen",
             headers={
                 "HTTP_HOST": "127.0.0.1:8001",
@@ -243,7 +243,9 @@ class TestRegenOriginValidation:
                 "HTTP_SEC_FETCH_SITE": wire,
             },
         )
-        assert status.startswith("200"), status
+        # Status alone also passes on a 200-from-elsewhere; the accepted
+        # arm is the stubbed _do_regen's {"ok": True} (assert_regen_accepted).
+        assert_regen_accepted(result)
 
     def test_remote_addr_external_rejected(self) -> None:
         """Non-localhost REMOTE_ADDR should be rejected with 403."""
@@ -4132,12 +4134,17 @@ class TestBatchFunctionLookup:
         a real server hands the handler."""
         target = require_target()
         wire = "\u00a0application/json\u00a0".encode("utf-8").decode("latin-1")
-        status, _headers, _body = wsgi_post(
+        status, headers, body = wsgi_post(
             f"/api/targets/{target}/functions",
             headers={"Content-Type": wire},
             body=json.dumps({"vas": ["0x10001000"]}),
         )
         assert status.startswith("415"), status
+        # The 415 gate, not any other refusal: the envelope names the code
+        # and quotes the media type the gate judged (test_batch_rejects_non_json).
+        data = json.loads(decode_body(body, headers))
+        assert data["code"] == "unsupported_media_type"
+        assert "application/json" in data["detail"]
 
     def test_batch_accepts_json_content_type_variants(self) -> None:
         """A charset parameter and a +json structured suffix are both JSON;
@@ -7606,10 +7613,14 @@ class TestRepoFileCompression:
     ) -> None:
         """A project .html/.svg the browser would render is text/plain, compressed or not."""
         src = self._project(tmp_path, monkeypatch)
-        (src / name).write_text("<script>alert(1)</script>\n", encoding="utf-8")
-        status, response_headers, _body = wsgi_get(f"/src/demo/{name}", headers)
+        payload = b"<script>alert(1)</script>\n"
+        (src / name).write_bytes(payload)
+        status, response_headers, body = wsgi_get(f"/src/demo/{name}", headers)
         assert status.startswith("200"), status
         assert response_headers["Content-Type"].startswith("text/plain"), response_headers
+        # The file's own bytes, decoded off whatever encoding arm answered:
+        # a 200 serving another file (or nothing) passed on the header alone.
+        assert decode_body(body, response_headers) == payload
 
     def test_revalidating_a_text_file_answers_304_with_no_body(
         self, tmp_path: Path, monkeypatch: Any
@@ -7732,9 +7743,12 @@ class TestRepoFileCompression:
             (src / name).write_bytes(b"/* body */\n" * 200)
 
         for name in ("main.c", "header.h", "exports.def", "boiler.inc", "stub.asm"):
-            status, headers, _body = wsgi_get(f"/src/demo/{name}", _ACCEPT_ALL_ENCODINGS)
+            status, headers, body = wsgi_get(f"/src/demo/{name}", _ACCEPT_ALL_ENCODINGS)
             assert status.startswith("200"), name
             assert headers["Content-Type"].startswith("text/plain"), name
+            # This name's own bytes: a 200 serving a sibling fixture's
+            # body passed on the header alone.
+            assert decode_body(body, headers) == b"/* body */\n" * 200, name
 
     def test_an_unlisted_suffix_is_never_host_guessed_as_a_document(
         self, tmp_path: Path, monkeypatch: Any

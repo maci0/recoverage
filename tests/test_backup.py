@@ -2302,7 +2302,7 @@ class TestBackupFreshness:
         assert list(out.glob("*")) == []
 
     def test_an_explicit_archive_only_directory_is_fresh_by_its_manifest(
-        self, tmp_path: Path
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A ``--to nightly.tar`` schedule writes no stamped name, so the
         stamped-only monitor refused a fresh backup the runbook told the
@@ -2314,8 +2314,30 @@ class TestBackupFreshness:
         build_synthetic_coverage(db)
         out = tmp_path / "backups"
         out.mkdir()
-        write_backup(db, out / "nightly.tar")
+        archive = out / "nightly.tar"
+        write_backup(db, archive)
+        # A bare no-raise passes even if the fallback is deleted and the
+        # stamped arm reads mtime instead: pin the arm actually taken by
+        # spying on the read-back, and set the file's mtime far in the
+        # past — a fresh verdict off mtime would refuse this archive,
+        # only the manifest-created arm passes it.
+        verified: list[Path] = []
+        real_verify = backup._verify_backup_unlocked
+
+        def spy(candidate: Path) -> Any:
+            verified.append(candidate)
+            return real_verify(candidate)
+
+        monkeypatch.setattr(backup, "_verify_backup_unlocked", spy)
+        os.utime(archive, (1_000_000_000, 1_000_000_000))
         check_backup_freshness(out)
+        # Read back (at least once) and only that archive: a stamped-arm
+        # verdict would have verified a stamped name, there is none here.
+        assert verified and set(verified) == {archive}
+        # The manifest the fallback aged by is the one just written: its
+        # created instant is fresh, which is what let the check pass
+        # despite the 2001 mtime above.
+        assert verify_backup(archive).created
 
     def test_an_overdue_explicit_archive_is_not_fresh_by_its_mtime(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
