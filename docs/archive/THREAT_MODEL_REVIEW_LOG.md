@@ -147,3 +147,93 @@ invisible CORS-origin characters (`config.path_setting_error`,
 (The twenty-fifth pass's `RECOVERAGE_DEV_API` claim was qualified by
 `654fd34a` in the twenty-sixth pass; see the header of
 [THREAT_MODEL.md](../THREAT_MODEL.md).)
+
+Twenty-sixth pass at HEAD `2ed1f011` (2026-12-13): the 23 commits since
+`3cd92987` were re-checked. Six correct claims the older text stated
+wrongly or no longer states at all, in the order the diffs landed:
+`d7234311` finishes the lone-surrogate sweep the sixth pass began
+(`_esc_strict`, `src/recoverage/potato.py:1147`, and `_fallback_head`,
+`src/recoverage/potato.py:247`, both substitute U+FFFD for a surviving
+surrogate before a strict-encode surface sees it; `server._plain`'s
+sanitize arm is `src/recoverage/server.py:4072`): the sixth-pass text at
+the server `_plain` row and the recurrence entry below said only
+`_plain`. `2a22d940` gives the Windows browser opener its real contract
+(`cli.open_browser`, `src/recoverage/cli.py:1786`, risk 16 below): an
+embedded quote (or a control character) in the URL is REFUSED outright
+and the URL is wrapped once in quotes (with the empty argument
+`cmd /c start` requires), because `cmd` has no in-token quote escape, so
+no doubling or backslash-escaping can keep the rest of the URL inside
+the token. `654fd34a` gives the dev proxy the validation the
+twenty-fifth pass said it lacked: `RECOVERAGE_DEV_API` now parses in
+`web/vite.config.ts:112` (`devApiOrigin`, exact `scheme://host[:port]`,
+no path/query/fragment/userinfo, empty refused) BEFORE any proxy is
+built, and its known-var membership is pinned at
+`tests/test_config.py:462`; `make web-build` unsets it so a
+builder-local value cannot be baked into the shipped bundle.
+`ca38d283` moves `config._relative_patterns` to
+`documents._relative_patterns` (`src/recoverage/documents.py:241`) with
+literal-text arms, so a relative cache path containing regex
+metacharacters redacts exactly and cannot leak its own tail;
+`documents.cache_dir` (`src/recoverage/documents.py:460`) now takes
+`%LOCALAPPDATA%` only when absolute (a relative value is ignored, like
+the XDG arm). `7843b770` widens the backup placement refusal by one
+level: `backup._require_outside_coverage_dir`
+(`src/recoverage/backup.py:1443`) refuses a destination inside the
+coverage directory itself and warns when the archive lands anywhere in
+its parent tree (`event=backup_shares_failure_domain`), so the default
+sibling `backups/` no longer reads as a covered layout.
+`06abcfec` seals the build-host env leak: `MANIFEST.in` excludes
+`.env`/`.env.*` from the sdist (`.env.example` re-included) and `UV_RUN`
+gains `--no-env-file`, so a checkout carrying a local env file cannot
+bake builder-local values into a shipped archive. `830465db` retries
+`actions/upload-artifact` (`overwrite: true`, so a re-run cannot fail on
+the artifact name it already holds) and puts the verified
+`shellcheck` on `GITHUB_PATH` in the lint job. The remaining commits are
+tests, CI name/expectation hardening, and `41dac966`/`54427420`
+handle-promptness only (Windows rename retry in
+`backup._replace_with_retry`/`documents._replace_with_retry`/
+`tools/_publish_lock.py:replace_with_retry`); no entry point, trust
+boundary or mitigation moved, so the risk ranking is unchanged except
+risk 16 below.
+
+Twenty-fifth pass (archived; see `docs/archive/THREAT_MODEL_REVIEW_LOG.md`) at HEAD `3cd92987` (2026-12-13): the six commits between
+`3d260b38` and HEAD (`e4a87703`, `c19562be`, `9e49c67b`, `168588b9`,
+`6d07bad9`, `3cd92987`) were re-checked against the model below.
+`3cd92987` refuses invisible-padded path settings and
+invisible characters in a CORS allowlist origin: `config.path_setting_error`
+(`src/recoverage/config.py:543`, `_HIDDEN_WHITESPACE_RE` — a BOM-prefixed
+or zero-width-padded `RECOVERAGE_SNAPSHOTS`/`RECOVERAGE_BACKUP_DIR`/backup
+`--to` is refused at startup instead of naming a directory no tool can
+open, and the same helper backs `config.check_snapshot_override` and
+`backup.default_backup_dir`), and `cli._is_browser_origin`
+(`src/recoverage/cli.py:1883`, an invisible arm beside its whitespace/arm
+checks, so an origin a browser can never send is refused rather than
+installed as a dead allowlist entry). `e4a87703` refuses a mixed-build
+backup and clears stale symlink restores (`backup._document_token`
+`src/recoverage/backup.py:1160` fingerprints every member's stat before
+the bytes copy; `backup._members` `:1193` refuses a build whose token
+moved mid-read and re-checks after; `backup._restore_backup` `:2943`
+removes a dangling-symlink destination a restore would otherwise write
+through rather than over). `9e49c67b` guards float scaling overflow with
+finite checks before `math.ceil` on the health staleness/future lines
+(`api.handle_api_health`, `src/recoverage/api.py:1860`: an untrusted
+mtime past the finite range degrades health instead of raising out of
+the probe) and caps the SPA bytes fetch to the JS safe-integer range, comparing
+the `Content-Range` reply in `BigInt`
+(`fetchBytesSlice`, `web/app/api.ts:544`). `168588b9` answers a
+present-but-blank `?index=`/`?cells=` flag with the same 400 any other
+non-flag value gets instead of defaulting it to 1
+(`server.query_param_present`, `src/recoverage/server.py:1286`;
+`api.handle_api_data`, `src/recoverage/api.py:2590`), and gives the
+`/api/events` SSE-cap refusal the documented `rate_limited` code
+(`api.handle_api_events`, `src/recoverage/api.py:1712`, `_SSE_MAX_CLIENTS`,
+the same spelling `devserver` uses for its connection cap, so a client
+branches on one code for both saturation refusals). `6d07bad9` brands the
+browser error page with the relumea mark (`server._error_page`,
+`src/recoverage/server.py`) and is recorded here for the page's sake; it
+changes no boundary. `c19562be` binds the `check-backup` overdue default
+to its owner constant (`backup.BACKUP_OVERDUE_HOURS`,
+`src/recoverage/backup.py`; `cli.check_backup_command`), so the CLI
+cannot drift a second spelling of the freshness bound. No entry point
+moves in this range; the invisible-string, mixed-snapshot, blank-flag
+and overflow classes are named where they land below.

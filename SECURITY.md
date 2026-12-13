@@ -148,8 +148,8 @@ same 32-byte floor when set (`config.MIN_TOKEN_BYTES`, `config.validate_token`,
 `src/recoverage/config.py`); it is optional on a loopback bind and required
 beside a CLI remote bind. Since `c3d0b94b` the ops surface takes the same
 acknowledgement the dashboard's bind takes: a non-loopback `--host` refuses
-before binding unless `--allow-remote` (or `RECOVERAGE_ALLOW_REMOTE=1`,
-`config.allow_remote`, `src/recoverage/config.py`) is set
+before binding unless `RECOVERAGE_ALLOW_REMOTE=1`
+(`config.allow_remote`, `src/recoverage/config.py`) is set
 (`serve_command`, `src/recoverage/ops.py`; loopback membership is
 `server.LOOPBACK_HOSTS`, read by value), and the token is already mandatory,
 so both halves of the dashboard gate are met here. The acknowledgement is
