@@ -701,23 +701,31 @@ ensure-node:
 	  exit 1; \
 	fi
 
-# HTML Tidy 5 is the validity arm of test_potato.py::test_rendering_paths:
+# HTML Tidy 5.8.0 is the validity arm of test_potato.py::test_rendering_paths:
 # without it the arm decides nothing, so the gate targets refuse a missing
-# or non-5 tidy at the door (RECOVERAGE_REQUIRE_TIDY=1 then fails the cases
-# rather than xfail-reading-covered) instead of discovering it as 24
+# or non-5.8.0 tidy at the door (RECOVERAGE_REQUIRE_TIDY=1 then fails the
+# cases rather than xfail-reading-covered) instead of discovering it as 24
 # INCONCLUSIVE xfails after the suite runs. Apple tidy (macOS) reports no
-# version 5 and rejects <main>, so it is refused by name.
+# version 5 and rejects <main>, so it is refused by name. Exact, not a
+# floor: 5.6.0 and 5.8.0 report different diagnostics for the same markup,
+# so "any 5.x" let the validity verdict follow whichever tidy the OS
+# repository happened to serve that run. CI installs the same pin (apt
+# `tidy=5.8.0-*`, brew `tidy`, choco `--version 5.8.0`, each gated on the
+# exact version string); tests/test_supply_chain.py holds the three in
+# step. Homebrew ships no 5.8.0 keg, so the macOS arm installs the current
+# `tidy` formula and the exact-version gate is what refuses a bump.
+TIDY_VERSION ?= 5.8.0
 ensure-tidy:
 	@$(SET_STRICT) \
 	if ! command -v tidy >/dev/null 2>&1; then \
-	  echo "ERROR: html5 tidy not on PATH; install HTML Tidy 5 (apt install tidy / brew install tidy), then re-run the make target you just ran."; \
+	  echo "ERROR: html5 tidy not on PATH; install HTML Tidy $(TIDY_VERSION) (apt install tidy=$(TIDY_VERSION)-* / brew install tidy), then re-run the make target you just ran."; \
 	  echo "Without it the tidy arm of test_rendering_paths decides nothing and a gate run fails those cases as INCONCLUSIVE instead of passing silently."; \
 	  exit 1; \
 	fi; \
 	have=$$(tidy -version 2>&1 || true); \
 	case "$$have" in \
-	  *"version 5"*) ;; \
-	  *) echo "ERROR: $$have is not HTML Tidy 5; the validity arm needs a 5.x tidy (brew install tidy on macOS, not the bundled Apple tidy)."; exit 1 ;; \
+	  *"version $(TIDY_VERSION)"*) ;; \
+	  *) echo "ERROR: $$have is not HTML Tidy $(TIDY_VERSION); the validity arm needs exactly that tidy (brew install tidy on macOS, not the bundled Apple tidy)."; exit 1 ;; \
 	esac
 
 # tools/oxlint/rikalabs-strict.json is generated from the installed

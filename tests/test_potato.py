@@ -207,8 +207,13 @@ def _have_html5_tidy() -> bool:
             "HTML tidy did not answer `tidy -version` within 5s; refusing to skip"
         ) from None
     text = b"".join((proc.stdout, proc.stderr)).decode("utf-8", "replace").lower()
-    if "version 5" not in text:
-        print("html5 tidy not available (tidy is not version 5); the tidy check decides nothing")  # noqa: T201 -- same refusal, named for the reader
+    # Exact 5.8.0, the Makefile's TIDY_VERSION: a 5.x with different
+    # diagnostics is a different verdict over the same markup, so it
+    # decides nothing here either (pinned by test_supply_chain.py).
+    if "version 5.8.0" not in text:
+        print(  # noqa: T201 -- same refusal, named for the reader
+            "html5 tidy not available (tidy is not version 5.8.0); the tidy check decides nothing"
+        )
         return False
     return True
 

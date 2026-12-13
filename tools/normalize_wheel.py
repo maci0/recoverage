@@ -12,9 +12,9 @@ member to 0o644 (directories to 0o755) and every timestamp to
 wheel stays installable. Like the sdist twin it also pins the fields
 ``zipfile`` otherwise inherits from the build host: members are written
 in sorted order (``bdist_wheel`` walks the tree, so its order follows
-the filesystem's), ``create_system`` is 3 (Unix) rather than the host's
-0-or-3 default, and deflate runs at one fixed level rather than the
-``ZipFile`` default. Without those, one wheel normalized on Windows
+the filesystem's), ``RECORD`` rows sort with them, ``create_system`` is
+3 (Unix) rather than the host's 0-or-3 default, and deflate runs at
+one fixed level rather than the ``ZipFile`` default. Without those, one wheel normalized on Windows
 and one on POSIX under the same epoch still hashed differently. A
 wheel carrying a member twice is refused rather than collapsed: the
 payload dict would keep the last copy and ship it as the only one.
@@ -107,6 +107,14 @@ def normalize_wheel(path: Path, epoch: int) -> None:
             if row and row[0] in out_payloads and len(row) >= 2:
                 row = [row[0], _record_hash(out_payloads[row[0]]), row[2] if len(row) > 2 else ""]
             fixed.append(row)
+        # RECORD rows in sorted order, like the members beside them: wheel
+        # builders walk the tree, so the incoming row order follows the
+        # filesystem's, and a second build that enumerated it differently
+        # would ship a different RECORD under identical members. The members
+        # above already sort; the rows are the one place the enumeration
+        # order survived into the normalized bytes. RECORD's own hash-less
+        # row sorts lexicographically with the rest, like any other row.
+        fixed.sort(key=lambda row: row[0] if row else "")
         buf = io.StringIO()
         csv.writer(buf, lineterminator="\n").writerows(fixed)
         out_payloads[record_name] = buf.getvalue().encode("utf-8")

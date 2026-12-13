@@ -37,6 +37,14 @@ const outDir = resolve(import.meta.dirname, "../src/recoverage/assets");
 /** Everything the dashboard bundle and the highlighter bundle agree on. */
 export const shared = {
   root: import.meta.dirname,
+  // `mode` spelled, not inherited: Vite derives it from the ambient
+  // NODE_ENV (unset means production for `build`, so the pin below agrees
+  // with the committed bundle), and a builder exporting
+  // NODE_ENV=development otherwise bundled a development build through
+  // `make build`, whose recipe pins NODE_ENV only for the targets it
+  // remembers. The explicit mode makes the bundle a function of web/ and
+  // bun.lock alone on every entry point (`bun run build:web` included).
+  mode: "production",
   plugins: [preact(), tailwindcss()],
   // `@/` is the alias the components import through; tsconfig carries it for
   // tsc and Vite needs it spelled out for both dev and build.

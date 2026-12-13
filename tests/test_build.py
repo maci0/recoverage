@@ -76,6 +76,7 @@ _ENTRIES = (
     (f"{_ROOT_NAME}/src/recovery", 0o755, b"print('x')\n"),
     (f"{_ROOT_NAME}/.github/actions/uv-sync/uv_sync.sh", 0o644, b"#!/bin/sh\n"),
     (f"{_ROOT_NAME}/tools/gen_full_fold.py", 0o644, b"#!/usr/bin/env python3\n"),
+    (f"{_ROOT_NAME}/tools/ci_clone_rebrew.sh", 0o755, b"#!/bin/sh\n"),
 )
 
 
@@ -470,9 +471,8 @@ class TestShippedAssetsReachTheWheel:
             build(backward, list(reversed(declared)), 0)
             wheel_normalizer.normalize_wheel(forward, EPOCH)
             wheel_normalizer.normalize_wheel(backward, EPOCH)
-            # RECORD rows follow the member order written into each fixture,
-            # and pinning the member order does not rewrite them, so compare
-            # the payload members and the RECORD row SET.
+            # Whole wheels byte-identical: RECORD rows sort with the members
+            # they hash, so no enumeration order survives into the bytes.
             with (
                 zipfile.ZipFile(forward) as a,
                 zipfile.ZipFile(backward) as b,
@@ -496,6 +496,9 @@ class TestShippedAssetsReachTheWheel:
                 a_rows = set(a.read(a_record).decode("utf-8").splitlines())
                 b_rows = set(b.read(b_record).decode("utf-8").splitlines())
                 assert a_rows == b_rows, (a_rows, b_rows)
+                assert forward.read_bytes() == backward.read_bytes(), (
+                    "normalized wheels differ by incoming RECORD row order"
+                )
                 assert {i.create_system for i in a.infolist()} == {3}
                 for info in a.infolist():
                     assert info.compress_type in (
@@ -626,6 +629,7 @@ class TestSdistContents:
             "include .github/actions/uv-sync/uv_sync.sh",
             "include tools/_publish_lock.py",
             "include tools/check_wheel_assets.py",
+            "include tools/gen_full_fold.py",
             "include tools/normalize_sdist.py",
             "include tools/normalize_wheel.py",
             "recursive-include web *",
@@ -1924,6 +1928,14 @@ class TestReproducibleBuild:
                 f"web-build runs {call!r} without unsetting RECOVERAGE_DEV_API, "
                 "so an ambient dev-proxy value changes or rejects the bundle"
             )
+        # The mode lives in the Vite config too, so a `bun run build:web`
+        # outside the recipe (which pins NODE_ENV) cannot inherit an
+        # ambient NODE_ENV=development bundle.
+        vite = (_ROOT / "web/vite.config.ts").read_text(encoding="utf-8")
+        assert 'mode: "production"' in vite, (
+            "web/vite.config.ts does not pin the build mode, so an ambient "
+            "NODE_ENV changes the bundle outside `make web-build`"
+        )
 
     def test_no_bun_invocation_loads_a_local_env_file(self) -> None:
         """Bun auto-loads a local env file into `process.env` by discovery.
@@ -2573,8 +2585,11 @@ class TestReproducibleBuild:
         assert modes[f"{_ROOT_NAME}/pyproject.toml"] == 0o644
         assert modes[f"{_ROOT_NAME}/.github/actions/uv-sync/uv_sync.sh"] == 0o755
         # Tracked executable in the index, like uv_sync.sh: recorded executable
-        # by path even when it arrived 0644.
+        # by path even when it arrived 0644. The 100644 clone script (run via
+        # `bash script`) stays data even when the checkout that built the
+        # fixture had it executable.
         assert modes[f"{_ROOT_NAME}/tools/gen_full_fold.py"] == 0o755
+        assert modes[f"{_ROOT_NAME}/tools/ci_clone_rebrew.sh"] == 0o644
         assert bodies == {name: body for name, _, body in _ENTRIES if body is not None}
 
     def test_normalized_modes_do_not_depend_on_the_input_modes(self) -> None:

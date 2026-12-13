@@ -29,7 +29,9 @@ include bunfig.toml
 # through the recipe that produced them. Only the build recipe's own
 # inputs ship: Makefile, the two version pins it reads, the bun manifest
 # and uv lockfiles, uv_sync.sh (the sync `make build`'s trailing `uv run`
-# reaches through), web/, and the two tools `build` invokes plus the
+# reaches through), web/, the three tools `build` invokes,
+# `gen_full_fold.py` (the tracked executable `regen-full-fold` runs, whose
+# exec bit the sdist normalizer preserves) plus the
 # `_publish_lock.py` helper `normalize_sdist.py` imports. The rest of
 # tools/ (lint, smoke, SBOM generators) and the test suite stay out, on
 # the `prune tests` rationale below.
@@ -48,6 +50,7 @@ include uv.lock
 include .github/actions/uv-sync/uv_sync.sh
 include tools/_publish_lock.py
 include tools/check_wheel_assets.py
+include tools/gen_full_fold.py
 include tools/normalize_sdist.py
 include tools/normalize_wheel.py
 recursive-include web *
