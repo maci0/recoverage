@@ -178,6 +178,13 @@ CRON_TZ=UTC
 15 5 1 * * recoverage verify-backups /srv/backups
 ```
 
+`make backup-drill` (in `make all` and CI, so it runs on every merge) is the
+synthetic counterpart: it builds the sample coverage in a scratch tree,
+writes and verifies an archive there, drill-restores it into a fresh
+directory and reads the restored set back through the coverage loader --
+no operator archive to name, and no live `RECOVERAGE_SNAPSHOTS` selection
+touched. See *Restore drills* below.
+
 `check-backup` exits 1 when the backup directory does not exist, holds no
 stamped archive -- and no explicit-`--to` archive to age by its manifest
 `created` -- or its newest archive is older than `--max-age-hours`

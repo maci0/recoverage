@@ -3075,6 +3075,14 @@ def _restore_backup(
                 raise BackupError(
                     f"cannot discard interrupted-restore staging {leftover}: {exc}"
                 ) from exc
+            # The rmtree above removed the staging entry from its parent:
+            # sync that removal before the publish below, or a crash
+            # resurrects the ``.restore-*`` name and resurrects the
+            # ``previous/`` the crash also discarded with it -- the forced
+            # rerun that finally discarded the only copy of the
+            # pre-restore documents would report success over a directory
+            # a crash then reads as an interrupted restore again.
+            _fsync_dir(db_dir)
     if members is None or info is None:
         # Under the archive-directory lock (innermost, after the
         # caller's destination locks -- the same order write_backup's
@@ -3200,6 +3208,16 @@ def _restore_backup(
     previous = staging / "previous"
     try:
         previous.mkdir()
+        # The staging entry and its ``previous/`` are directory entries
+        # too: sync where they were created before the first original is
+        # moved into ``previous/``, or a crash loses the staging name and
+        # the only copy that held it, and the pre-restore document moved
+        # into a directory whose own entry never reached disk reads as
+        # published-over-then-gone rather than recoverable. The per-file
+        # sync the loop repeats after each save proves the file's link is
+        # durable; this one proves the directory holding it is.
+        _fsync_dir(db_dir)
+        _fsync_dir(staging)
         # Finish every allocation before replacing any original document.
         for name, data in members.items():
             if name not in unchanged:

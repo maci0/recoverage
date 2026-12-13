@@ -2675,6 +2675,72 @@ class TestBackupCli:
         restore_backup(archive, destination)
         assert destination in synced
 
+    def test_restore_syncs_staging_creation_before_the_first_publish(
+        self, db: Path, archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The staging entry and its ``previous/`` reach disk before any
+        document is moved into them.
+
+        The per-file sync after each save proves the saved file's link,
+        not the directory holding it: without syncing the staging
+        creation, a crash loses the ``.restore-*`` name and the
+        ``previous/`` inside it, and the pre-restore document it moved
+        reads as published-over-then-gone. Observed order, not just
+        presence: the destination sync must precede the first
+        ``previous/`` sync (the first save), not follow it.
+        """
+        destination = tmp_path / "staging" / "db"
+        destination.mkdir(parents=True)
+        synced: list[Path] = []
+        real_fsync_dir = backup._fsync_dir
+
+        def observed(path: Path) -> None:
+            synced.append(path)
+            real_fsync_dir(path)
+
+        monkeypatch.setattr(backup, "_fsync_dir", observed)
+        restore_backup(archive, destination)
+        # A fresh destination has no original to save into ``previous/``,
+        # so the staging sync is the first directory sync this restore
+        # makes and it precedes every publish sync of the destination.
+        assert synced[0] == destination, synced
+        assert any(p.name.startswith(".restore-") for p in synced), synced
+
+    def test_a_forced_discard_of_a_leftover_syncs_before_the_publish(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Discarding an interrupted staging dir is a directory-entry
+        removal, synced before the rerun publishes over it.
+
+        Without the sync a crash resurrects the ``.restore-*`` name (and
+        its discarded ``previous/``) over a completed forced restore, so
+        the next restore refuses on a leftover whose payload the discard
+        already threw away. The discard's sync must land before the
+        first published member's sync.
+        """
+        source = tmp_path / "source"
+        for target in ("AAA", "BBB"):
+            write_coverage(source, target, {})
+        archive = tmp_path / "backup.tar"
+        write_backup(source, archive)
+        destination = tmp_path / "destination"
+        destination.mkdir()
+        (destination / "coverage-AAA.toml").write_bytes(b"partially published\n")
+        leftover = destination / ".restore-deadbeef"
+        (leftover / "previous").mkdir(parents=True)
+        (leftover / "previous" / "coverage-AAA.toml").write_bytes(b"original AAA\n")
+        synced: list[Path] = []
+        real_fsync_dir = backup._fsync_dir
+
+        def observed(path: Path) -> None:
+            synced.append(path)
+            real_fsync_dir(path)
+
+        monkeypatch.setattr(backup, "_fsync_dir", observed)
+        restore_backup(archive, destination, force=True)
+        assert not leftover.exists()
+        assert destination in synced
+
     @pytest.mark.parametrize("bad_name", [[], {}], ids=["array", "object"])
     @pytest.mark.parametrize("command", ["verify", "restore"])
     def test_non_text_manifest_names_use_the_json_error_envelope(

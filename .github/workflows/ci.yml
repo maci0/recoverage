@@ -792,6 +792,13 @@ jobs:
       # notice. Running it here makes the overage fail CI.
       - name: Payload budget (inlined shell at each static encoding)
         run: make payload-budget
+      # A backup never drill-restored is a hypothesis, not a backup
+      # (docs/RECOVERY.md): build the sample coverage, write a verified
+      # archive, drill-restore it into a fresh directory and read it back
+      # through the coverage loader -- synthetic, so it touches no live
+      # snapshot selection.
+      - name: Backup-drill (verified archive drill-restores and loads)
+        run: make backup-drill
 
   sbom:
     # Same gate as `build` and `smoke`: a red test suite must not leave an

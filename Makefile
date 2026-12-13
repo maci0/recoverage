@@ -717,6 +717,15 @@ smoke: ensure-rebrew
 smoke-fail: ensure-rebrew
 	$(UV_RUN) python tools/smoke.py --expect-failure
 
+# The backup that was never restored is a hypothesis (docs/RECOVERY.md):
+# write a verified archive of the sample coverage in a scratch tree, drill-
+# restore it into a fresh directory, and read the restored set back through
+# the coverage loader. Synthetic and self-contained -- it never reads or
+# writes the live RECOVERAGE_SNAPSHOTS selection, so it runs beside a
+# serving instance.
+backup-drill: ensure-rebrew
+	$(UV_RUN) python tools/backup_drill.py
+
 # The numbers docs/DESIGN.md and docs/USER_STORIES.md quote about the inlined
 # shell move with every bundle rebuild, so the document points here rather than
 # at a hand-copied figure.
@@ -792,7 +801,7 @@ license-inventory: ensure-rebrew
 
 # Everything CI checks, in one local command, so nothing fails only after push.
 all: setup format-check lint type-check shell-lint yaml-lint test web-lint typecheck-web \
-	build check-bundle-clean browser-sbom browser-sbom-spdx python-sbom license-inventory smoke smoke-fail payload-budget
+	build check-bundle-clean browser-sbom browser-sbom-spdx python-sbom license-inventory smoke smoke-fail payload-budget backup-drill
 	@printf '%s\n' 'all checks passed (CI: lint, web-lint, test, build, smoke, sbom)'
 
 clean:
