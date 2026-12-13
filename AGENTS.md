@@ -37,7 +37,7 @@ recoverage/
 ├── NOTICE                   # Grants for the third-party browser assets bundled in the wheel
 ├── SECURITY.md             # Supported version line and where a report goes
 ├── package.json            # bun scripts: lint, build:web, dev:web, typecheck:web
-├── .env.example            # Every deployment RECOVERAGE_* setting (the eight RECOVERAGE_REQUIRE_*/DEV_API
+├── .env.example            # Every deployment RECOVERAGE_* setting (the seven RECOVERAGE_REQUIRE_* and DEV_API
 │                           #   harness knobs in config.KNOWN_VARS are deliberately absent), commented, with
 │                           #   the default the server uses. The deployment copy of the surface, drafted from for a
 │                           #   unit file or a container spec; pinned to config.KNOWN_VARS and the
@@ -734,11 +734,11 @@ explicit upstream development only; it is never the default package source.
 - Python 3.15+, ruff for linting, ty for types, 100-char line length.
   The type gate is `[tool.ty.rules]` in `pyproject.toml` over
   `src/recoverage`, `tools/` and the test modules in `[tool.ty.src] include`:
-  every stable rule ty ships is at `error` except the eight that judge
+  every stable rule ty ships is at `error` except the six that judge
   `Any`/`Unknown` values untyped boundaries hand back
-  (`unsound-assignment`, `unsound-return`, `unsound-yield`,
+  (`unsound-assignment`, `unsound-return`,
   `dynamic-function-decorator-return`, `redundant-condition-strict`,
-  `truthiness-test-of-none-union`, `division-by-zero`, `disjoint-cast`),
+  `truthiness-test-of-none-union`, `disjoint-cast`),
   named with the reason there. `unused-ignore-comment` and
   `unused-type-ignore-comment` are `error`, which makes every
   `# ty: ignore[...]` a checked claim: one whose diagnostic is gone fails
@@ -747,11 +747,11 @@ explicit upstream development only; it is never the default package source.
   crossing an untyped boundary (bottle's `headers.get` and
   `SimpleTemplate.render`, `brotli.compress`, `json.load`,
   `socket.getsockname`) are narrowed by an explicit `cast` at the call. `tests/conftest.py`,
-  `tests/coverage_fixture.py` and the test modules that build no fixture and
-  passed the same settings on the day they joined
-  (`test_concurrency`, `test_config`, `test_frontend_import_graph`,
-  `test_import_graph`, `test_lint_html`, `test_ops_serve`, `test_paths`,
-  `test_release`, `test_serve_harness`) are under the gate; the remaining test files
+  `tests/coverage_fixture.py` and every test module in `[tool.ty.src] include`
+  are under the gate; the remaining test files
+  (`test_api`, `test_cli`, `test_fuzz`, `test_lifecycle`, `test_perf`,
+  `test_playwright`, `test_potato`, `test_server`, named with their reasons in
+  `tests/test_supply_chain.py` `_UNTYPED_TEST_MODULES`)
   are outside it until their fixtures carry annotations, so a suppression added
   there belongs with the first ty run that covers it, and the existing
   `# type: ignore[...]` comments there are still the record of what needed
