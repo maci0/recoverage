@@ -3769,7 +3769,7 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
             {
                 "error": "invalid offset",
                 "detail": f"offset {raw_offset!r} is not a byte offset "
-                "(decimal, or 0x-prefixed hexadecimal)",
+                "(decimal, or 0x-prefixed hexadecimal; expected a non-negative offset)",
             },
         )
     # Same blank spelling as ?offset= above: ?size= is equally defaulted

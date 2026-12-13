@@ -9208,6 +9208,24 @@ class TestSliceValidationDetail:
         assert status.startswith("400")
         assert json.loads(decode_body(body, headers))["error"] == "invalid offset"
 
+    def test_invalid_offset_detail_names_the_accepted_range(self) -> None:
+        """An unparseable offset spells the range its sibling spells.
+
+        `?size=abc` answered "invalid size" naming `(decimal, or
+        0x-prefixed hex; 1..4096)`; `?offset=abc` on the same endpoint
+        answered only "(decimal, or 0x-prefixed hexadecimal)" — the
+        constraint half dropped for the offset arm. Both arms of one
+        handler name their range now.
+        """
+        status, headers, body = wsgi_get(
+            "/api/targets/FAKEDLL/sections/.text/bytes?offset=abc&size=4"
+        )
+        assert status.startswith("400")
+        data = json.loads(decode_body(body, headers))
+        assert data["error"] == "invalid offset"
+        assert "abc" in data["detail"]
+        assert "non-negative" in data["detail"]
+
 
 # ── URL component decoding ─────────────────────────────────────────
 
