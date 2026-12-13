@@ -19,6 +19,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import socket
 import threading
 from collections.abc import Callable, Mapping
@@ -2908,3 +2909,59 @@ class TestLoadedDataBuildOutsideLock:
             assert disasm._LOADED_DATA_WRAPPERS.get(id(blob)) is results[0]
         finally:
             disasm._LOADED_DATA_WRAPPERS.clear()
+
+
+class TestUnlistableDirectoryWarning:
+    """The transition-only warning for an unlistable coverage directory.
+
+    ``documents._stat_key`` runs on every request thread, and its slot
+    compare-store was unguarded: a herd released together after the
+    directory became unlistable all read "not yet warned", all stored,
+    and all warned -- the per-request flood the transition-only rule
+    exists to stop, from the herd it was written for.  A plain herd
+    cannot be relied on to land in that window on a fast machine, so the
+    slot's element read is widened deterministically: a list whose
+    ``__getitem__`` pauses after returning the value opens the exact
+    compare-to-store gap between the check and the store.  Unguarded,
+    every herd thread warns; guarded, the first stores under the lock
+    and the rest read its verdict.
+    """
+
+    def test_a_herd_warns_once_for_one_transition(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        import threading as _threading
+
+        class SlowList(list[tuple[str, int | None] | None]):
+            @override
+            def __getitem__(self, index: int) -> tuple[str, int | None] | None:  # ty: ignore[incompatible-method-override]
+                value = super().__getitem__(index)
+                _threading.Event().wait(0.02)
+                return value
+
+        db = Path("/tmp/recoverage-fake-db")
+        monkeypatch.setattr(documents, "_STAT_KEY_LIST_FAILURE", SlowList([None]))
+        real_scandir = os.scandir
+
+        def refuse(path: Any) -> Any:
+            if Path(path) == db:
+                raise PermissionError(13, "Permission denied")
+            return real_scandir(path)
+
+        monkeypatch.setattr(os, "scandir", refuse)
+
+        def worker(index: int) -> None:
+            assert documents._stat_key(db) == ()
+
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            _in_parallel(worker)
+        assert caplog.text.count("cannot list coverage directory") == 1, caplog.text
+        # The transition re-arms on the next success: a second failure
+        # after a healed listing warns again, once.
+        monkeypatch.setattr(os, "scandir", real_scandir)
+        assert documents._stat_key(SYNTHETIC_DB_DIR) is not None
+        monkeypatch.setattr(os, "scandir", refuse)
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            assert documents._stat_key(db) == ()
+        assert caplog.text.count("cannot list coverage directory") == 1, caplog.text

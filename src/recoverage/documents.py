@@ -303,6 +303,12 @@ _GC_PAUSE_WAS_ENABLED = False
 #: health probe follows applies.  A missing directory is not recorded
 #: here -- it is the ordinary absent case and stays silent.
 _STAT_KEY_LIST_FAILURE: list[tuple[str, int | None] | None] = [None]
+#: Guards the compare-store pair on that slot: ``_stat_key`` runs on every
+#: request thread, so without it two threads released together both read
+#: "not yet warned", both store, and both warn -- the per-request flood the
+#: transition-only rule exists to stop, from the herd it was written for.
+#: The warning itself stays outside the lock, as every warn-once site here.
+_STAT_KEY_LIST_FAILURE_LOCK = threading.Lock()
 
 
 @contextlib.contextmanager
@@ -361,7 +367,8 @@ def _stat_key(db_dir: Path) -> tuple[_StatKey, ...]:
     try:
         scan = os.scandir(db_dir)
     except FileNotFoundError:
-        _STAT_KEY_LIST_FAILURE[0] = None
+        with _STAT_KEY_LIST_FAILURE_LOCK:
+            _STAT_KEY_LIST_FAILURE[0] = None
         return ()
     except OSError as exc:
         # An existing-but-unlistable directory is not an absent one: returning
@@ -371,8 +378,11 @@ def _stat_key(db_dir: Path) -> tuple[_StatKey, ...]:
         # would fire on every route).  The sentinel idiom cannot apply:
         # there is no document name to file it under.
         key = (str(db_dir), exc.errno)
-        if _STAT_KEY_LIST_FAILURE[0] != key:
-            _STAT_KEY_LIST_FAILURE[0] = key
+        with _STAT_KEY_LIST_FAILURE_LOCK:
+            warn = _STAT_KEY_LIST_FAILURE[0] != key
+            if warn:
+                _STAT_KEY_LIST_FAILURE[0] = key
+        if warn:
             _log.warning(
                 "cannot list coverage directory %r: %r",
                 str(db_dir),
@@ -384,7 +394,8 @@ def _stat_key(db_dir: Path) -> tuple[_StatKey, ...]:
                 ),
             )
         return ()
-    _STAT_KEY_LIST_FAILURE[0] = None
+    with _STAT_KEY_LIST_FAILURE_LOCK:
+        _STAT_KEY_LIST_FAILURE[0] = None
     with scan:
         for entry in scan:
             name = entry.name
