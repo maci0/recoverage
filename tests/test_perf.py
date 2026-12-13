@@ -309,18 +309,18 @@ def test_parent_index_publish_skips_a_superseded_snapshot():
 
 def test_potato_grid_memo_skips_decode():
     # Count BOTH halves of the derived pair, not one.  ``_load_grid_cells``
-    # projects every cell through ``_cell_json`` and then merges the result
+    # projects every cell through ``cell_json`` and then merges the result
     # into grid rows; the memo caches the pair.  Counting ``_merge_cells``
     # alone passes a render that re-decodes the whole section and then
     # serves cached rows, or one hoisting the projection above the cache
     # check -- half the work the memo exists to skip, invisible to a
-    # merge-only probe.  ``_cell_json`` is ``server``'s, imported into
+    # merge-only probe.  ``cell_json`` is ``server``'s, imported into
     # ``potato``, so patch the name the render path resolves.
     _cold_potato()
     merge_calls = 0
     proj_calls = 0
     orig_merge = _potato._merge_cells
-    orig_proj = _potato._cell_json
+    orig_proj = _potato.cell_json
 
     def counting_merge(*a, **k):
         nonlocal merge_calls
@@ -333,7 +333,7 @@ def test_potato_grid_memo_skips_decode():
         return orig_proj(*a, **k)
 
     _potato._merge_cells = counting_merge  # type: ignore[method-assign]
-    _potato._cell_json = counting_proj  # type: ignore[method-assign]
+    _potato.cell_json = counting_proj  # type: ignore[method-assign]
     try:
         s, h, b = wsgi_get("/potato?target=FAKEDLL&section=.text")
         assert s.startswith("200"), s
@@ -346,7 +346,7 @@ def test_potato_grid_memo_skips_decode():
         s2, h2, b2 = wsgi_get("/potato?target=FAKEDLL&section=.text")
     finally:
         _potato._merge_cells = orig_merge
-        _potato._cell_json = orig_proj
+        _potato.cell_json = orig_proj
     assert s2.startswith("200"), s2
     assert decode_body(b2, h2) == body1
     assert merge_calls == 0, f"grid memo miss: cells re-merged {merge_calls}x"
@@ -364,14 +364,14 @@ def test_potato_section_data_memo_skips_the_cell_walk():
     """
     # Count the walk itself, not its neighbour.  ``load_metadata`` rebuilds
     # the summary blob, but the cost the memo exists to skip is the
-    # per-section ``_section_summary`` walk over every non-``.text`` section
+    # per-section ``section_summary`` walk over every non-``.text`` section
     # (``_load_section_data`` computes it for each); a render that kept the
     # metadata memo and re-walked the sections would read zero here on the
     # old probe and pass.  It is potato's own imported name, so patching it
     # patches the render path.
     # Count the whole cold build, not only the summary walk.  A warm render
     # must skip ``load_metadata`` (the ``_summary`` rebuild) as well as each
-    # ``_section_summary``: counting the walk alone passes a render that
+    # ``section_summary``: counting the walk alone passes a render that
     # hoisted ``load_metadata`` above the cache check and rebuilt the
     # metadata blob on every hit while the summaries still read zero.
     # Both are ``server`` names imported into ``potato``, so patching the
@@ -379,7 +379,7 @@ def test_potato_section_data_memo_skips_the_cell_walk():
     _cold_potato()
     summary_calls = 0
     meta_calls = 0
-    orig_summary = _potato._section_summary
+    orig_summary = _potato.section_summary
     orig_meta = _potato.load_metadata
 
     def counting_summary(*a, **k):
@@ -392,7 +392,7 @@ def test_potato_section_data_memo_skips_the_cell_walk():
         meta_calls += 1
         return orig_meta(*a, **k)
 
-    _potato._section_summary = counting_summary  # type: ignore[method-assign]
+    _potato.section_summary = counting_summary  # type: ignore[method-assign]
     _potato.load_metadata = counting_meta  # type: ignore[method-assign]
     try:
         s, h, b = wsgi_get("/potato?target=FAKEDLL&section=.text")
@@ -405,7 +405,7 @@ def test_potato_section_data_memo_skips_the_cell_walk():
         meta_calls = 0
         s2, h2, b2 = wsgi_get("/potato?target=FAKEDLL&section=.text")
     finally:
-        _potato._section_summary = orig_summary
+        _potato.section_summary = orig_summary
         _potato.load_metadata = orig_meta
         _cold_potato()
     assert s2.startswith("200"), s2
@@ -1954,9 +1954,9 @@ def test_painted_bucket_row_memo_skips_the_library_walk():
 
 
 def test_section_function_name_count_memo_skips_the_cell_walk():
-    """A repeat ``_section_summary`` must not re-walk for ``totalFunctions``.
+    """A repeat ``section_summary`` must not re-walk for ``totalFunctions``.
 
-    The carried-name sum is the one cell walk ``_section_summary`` kept after
+    The carried-name sum is the one cell walk ``section_summary`` kept after
     its byte and count figures moved onto rebrew's derived folds; Potato
     builds one summary per non-``.text`` section per cold section-data
     build.  Counted at the walk itself through a probe section whose cells

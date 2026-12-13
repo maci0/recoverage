@@ -651,6 +651,33 @@ class TestApiHealth:
         assert data["status"] == "degraded", data
         assert data["shell"] == {"assets": ["app.js", "style.css"]}, data
 
+    def test_a_raising_shell_probe_logs_the_cause_and_still_degrades(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A probe that raises is degraded, and the cause reaches the log.
+
+        Without the log arm the only signal was the canned
+        ``shell probe failed`` name in ``shell.assets``: an operator
+        reading the health body could not tell a missing asset from a
+        probe bug, and the log held nothing to hand support.
+        """
+        import recoverage.api as api
+
+        def boom() -> list[str]:
+            raise RuntimeError("asset store exploded")
+
+        monkeypatch.setattr(api, "_SHELL_PROBES", (boom,))
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            status, headers, body = wsgi_get("/api/health")
+        assert status.startswith("200")
+        data = json.loads(decode_body(body, headers))
+        assert data["status"] == "degraded", data
+        assert data["shell"] == {"assets": ["shell probe failed"]}, data
+        logged = "\n".join(rec.getMessage() for rec in caplog.records)
+        assert "shell asset probe failed" in logged
+        assert "RuntimeError" in logged
+        assert "asset store exploded" in logged
+
     def test_health_names_shell_assets_when_whole(self) -> None:
         """The shell block is present and empty when every asset reads."""
         status, headers, body = wsgi_get("/api/health")

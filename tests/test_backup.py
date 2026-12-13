@@ -358,6 +358,34 @@ class TestWriteBackup:
         assert [p.name for p in out.iterdir()] == [first.path.name]
         assert first.path.read_bytes() == first_bytes
 
+    def test_a_staging_cleanup_failure_warns_instead_of_masking_the_publish(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A ``finally`` unlink failure must not replace the publish result.
+
+        The explicit-slot arms removed their staging file with a bare
+        ``unlink`` in ``finally``: a cleanup ``PermissionError`` there
+        replaced the write failure that brought us there (or failed a
+        successful publish at the last step), with no line naming the
+        leftover staging file.  The sibling cleanup arms already
+        warn-and-continue; :func:`backup._remove_staging` is that arm
+        for the publish path, so both ``finally`` blocks call it.
+        """
+        staging = tmp_path / ".candidate-x.tar"
+        staging.write_bytes(b"x")
+
+        def refuse(self: Path, *a: Any, **k: Any) -> None:
+            raise PermissionError("unlink denied")
+
+        monkeypatch.setattr(Path, "unlink", refuse)
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            backup._remove_staging(staging)  # must not raise, must warn
+        assert "cannot remove staged candidate" in caplog.text
+        assert any(
+            getattr(r, "log_fields", {}).get("event") == "backup_cleanup_failed"
+            for r in caplog.records
+        )
+
     def test_a_repeat_write_to_an_explicit_path_replaces_the_slot(
         self, db: Path, tmp_path: Path
     ) -> None:

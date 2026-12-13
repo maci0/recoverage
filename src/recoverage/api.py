@@ -2114,7 +2114,16 @@ def handle_api_health() -> bytes:
     for probe in shell_probes:
         try:
             shell_missing.extend(probe())
-        except Exception:
+        except Exception as exc:
+            _log.warning(
+                "shell asset probe failed (%s: %s); reporting the shell degraded",
+                type(exc).__name__,
+                _metrics.log_safe(str(exc)),
+                extra=_metrics.log_fields(
+                    event="shell_probe_failed",
+                    error=f"{type(exc).__name__}: {exc}",
+                ),
+            )
             shell_missing.append("shell probe failed")
     if shell_missing:
         reasons.append(

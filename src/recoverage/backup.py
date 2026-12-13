@@ -949,6 +949,35 @@ def _stage_verified_candidate(directory: Path, blob: bytes) -> Path:
     return candidate
 
 
+def _remove_staging(staging: Path) -> None:
+    """Remove a staged candidate, warning rather than masking the publish.
+
+    Called from the publish ``finally`` arms: a bare ``unlink`` there lets
+    a cleanup ``OSError`` (EPERM on a read-only directory, a sharing
+    violation) replace the write failure that brought us there, or turn a
+    successful publish into a failed one at the last step.  The sweep in
+    :func:`_sweep_stale_candidates` and the failed-verification arm in
+    :func:`_stage_verified_candidate` already warn-and-continue on the
+    same failure; this is that arm for the publish path.
+    """
+    try:
+        staging.unlink(missing_ok=True)
+    except OSError as exc:
+        _log.warning(
+            "backup: cannot remove staged candidate %r (%s: %s); "
+            "it remains beside the archive and must not be trusted as the new backup",
+            str(staging),
+            type(exc).__name__,
+            exc,
+            extra=metrics.log_fields(
+                event="backup_cleanup_failed",
+                path=str(staging),
+                archive=staging.name,
+                error=f"{type(exc).__name__}: {exc}",
+            ),
+        )
+
+
 def _sweep_stale_candidates(directory: Path) -> None:
     """Remove `.candidate-*` staging files a killed writer left behind.
 
@@ -1803,7 +1832,7 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                         try:
                             _atomic_write(destination, staging.read_bytes(), overwrite=True)
                         finally:
-                            staging.unlink(missing_ok=True)
+                            _remove_staging(staging)
                         _fsync_dir(destination.parent)
                         return _verify_published_backup(destination, left_out, previous)
                     # Different bytes: this run owns the slot.  The new
@@ -1817,7 +1846,7 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                     try:
                         _atomic_write(destination, staging.read_bytes(), overwrite=True)
                     finally:
-                        staging.unlink(missing_ok=True)
+                        _remove_staging(staging)
                     _fsync_dir(destination.parent)
                     return _verify_published_backup(destination, left_out, previous)
                 if not stamped_default:
