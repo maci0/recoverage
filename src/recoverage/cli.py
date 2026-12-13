@@ -1985,6 +1985,41 @@ def _stop_on_sigterm() -> Callable[[], None]:
     return restore
 
 
+class _StderrHandler(logging.StreamHandler[IO[str]]):
+    """The stderr handler `_configure_logging` installs: bound once, quiet once spent.
+
+    `StreamHandler` binds `sys.stderr` once, at construction -- the stream
+    of the run that installed it.  That handler outlives its run in a
+    long-lived process (an embedding caller, a test runner driving the CLI
+    twice), and whoever owned that stream may close it when the run ends.
+    Writing then raises inside logging, which replaces the record with a
+    "--- Logging error ---" traceback on the *current* stderr -- a later,
+    unrelated run's output.  A spent handler must go quiet instead: its
+    stream is closed, its run is over, and the next `_configure_logging`
+    replaces it with a fresh handler bound to the then-current stream.
+    What it must never do is rebind per record to whatever stream is
+    current now: that re-arms a dead run's handler inside a stranger's
+    capture.  `close()` must not close the shared stream either, which a
+    later run in this process still owns.
+    """
+
+    def __init__(self) -> None:
+        super().__init__(sys.stderr)
+
+    @override
+    def emit(self, record: logging.LogRecord) -> None:
+        if getattr(self.stream, "closed", False):
+            return
+        super().emit(record)
+
+    @override
+    def close(self) -> None:
+        # The stream is sys.stderr, owned by the process, not by this
+        # handler: closing it would break every later writer in the
+        # process (the next run's handler binds the same object).
+        logging.Handler.close(self)
+
+
 def _configure_logging(level: int) -> None:
     """Route the root logger to stderr at *level*, with the request-id format.
 
@@ -1997,7 +2032,7 @@ def _configure_logging(level: int) -> None:
     into the traceback line of a failed request.  ``defaults`` fills it in for
     records from loggers the app does not own (bottle, rebrew).
     """
-    handler = logging.StreamHandler()
+    handler = _StderrHandler()
     # The log carries the same untrusted text as stdout (target ids, request
     # paths, the X-Request-ID value), and stderr carries the locale's codec:
     # under LC_ALL=C, or on a Windows code page, encoding a non-ASCII record
@@ -2017,7 +2052,21 @@ def _configure_logging(level: int) -> None:
     # every wall-clock reading this process writes is one a test can drive and
     # a replay reproduces. See ClockStampedFilter.
     handler.addFilter(ClockStampedFilter())
-    logging.basicConfig(handlers=[handler], level=level)
+    # Not basicConfig: it is a no-op once the root logger has any handler, so
+    # a second serve()/ops run in one process (an embedding caller, a test
+    # runner driving the CLI twice) kept the first run's handler, level and
+    # bound stream, and dropped this run's at DEBUG/WARNING silently -- every
+    # later line went to the dead handler, or to a closed stream as a
+    # "Logging error" traceback.  Replace recoverage's own handler instead:
+    # handlers this module installed on a previous call are dropped (never
+    # closed -- that would close the shared sys.stderr), others (a host's, a
+    # test's capture) are left alone, and the level always moves.
+    root = logging.getLogger()
+    for previous in root.handlers[:]:
+        if isinstance(previous, _StderrHandler):
+            root.removeHandler(previous)
+    root.addHandler(handler)
+    root.setLevel(level)
 
 
 def _echo_banner(

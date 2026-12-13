@@ -5485,6 +5485,14 @@ def _auth_throttle(peer: str, now: float, reserve_slot: bool) -> bool:
             not math.isfinite(window[0]) or now - window[0] >= _AUTH_FAIL_WINDOW_SECONDS
         ):
             window.popleft()
+        if not window and not reserve_slot:
+            # The probe found the whole window aged out: it holds no state,
+            # so drop the empty deque rather than leaving one spent entry
+            # per peer seen in the map until the gauge or the cap eviction
+            # sweeps it.  The same expiry both apply; a reserving request
+            # keeps the (now empty) window it appends to.
+            del _auth_failures[peer]
+            return False
         if len(window) >= _AUTH_FAIL_MAX:
             return True
         if reserve_slot:

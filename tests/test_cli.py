@@ -587,6 +587,70 @@ class TestClockStampedFilter:
             root.handlers[:] = previous_handlers
             root.setLevel(previous_level)
 
+    def test_a_second_call_replaces_the_first_handler_and_level(self) -> None:
+        """A repeat `_configure_logging` must not be a silent no-op.
+
+        `logging.basicConfig` ignores every call after the root logger has a
+        handler, so a second serve in one process kept the first run's
+        handler and level and dropped the new one's.  The replacement is
+        recoverage's own handler only: a foreign handler a host installed
+        stays, and no handler accumulates per call.
+        """
+        import logging
+
+        root = logging.getLogger()
+        previous_handlers = root.handlers[:]
+        previous_level = root.level
+        try:
+            root.handlers.clear()
+            cli._configure_logging(logging.WARNING)
+            first = root.handlers[0]
+            foreign = logging.NullHandler()
+            root.addHandler(foreign)
+            cli._configure_logging(logging.DEBUG)
+            assert root.level == logging.DEBUG, "the second call's level was dropped"
+            assert first not in root.handlers, "the first run's handler was left installed"
+            assert foreign in root.handlers, "a foreign handler was removed"
+            assert len(root.handlers) == 2, "handlers accumulated across calls"
+        finally:
+            for handler in root.handlers[:]:
+                root.removeHandler(handler)
+            root.handlers[:] = previous_handlers
+            root.setLevel(previous_level)
+
+    def test_a_spent_handler_goes_quiet_instead_of_tracebacking(self) -> None:
+        """A handler whose stream its owner closed must drop records silently.
+
+        It outlives the run that installed it in a long-lived process; the
+        next run's stderr is a different stream, and writing this handler's
+        record there -- or raising "Logging error" there -- puts one run's
+        lines into another run's output.
+        """
+        import io
+        import logging
+
+        root = logging.getLogger()
+        previous_handlers = root.handlers[:]
+        previous_level = root.level
+        try:
+            root.handlers.clear()
+            cli._configure_logging(logging.WARNING)
+            handler = root.handlers[0]
+            spent = io.StringIO()
+            handler.setStream(spent)
+            spent.close()
+            handler.emit(
+                record := logging.LogRecord(
+                    "recoverage", logging.WARNING, __file__, 1, "spent probe", (), None
+                )
+            )
+            assert record is not None  # emitted without raising
+        finally:
+            for h in root.handlers[:]:
+                root.removeHandler(h)
+            root.handlers[:] = previous_handlers
+            root.setLevel(previous_level)
+
 
 class TestStructuredFormatter:
     """A record's named fields must render as fields, not only as prose.

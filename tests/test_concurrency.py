@@ -654,6 +654,26 @@ class TestAuthThrottle:
         finally:
             _server._auth_failures.clear()
 
+    def test_a_spent_window_is_dropped_by_its_own_peers_probe(self) -> None:
+        """A fully aged-out window holds no state, so the probe drops it.
+
+        Without the drop, one spent entry per distinct peer sat in the map
+        until the health gauge or the new-peer eviction swept it; a peer
+        guessing once per window under fresh addresses filled the cap with
+        spent deques that no live window could reuse until a sweep ran.
+        """
+        peer = "198.51.100.99"
+        now = 5_000.0
+        try:
+            assert not _server._auth_throttle(peer, now, reserve_slot=True)
+            aged = now + _server._AUTH_FAIL_WINDOW_SECONDS + 1.0
+            assert not _server._auth_throttle(peer, aged, reserve_slot=False)
+            assert peer not in _server._auth_failures, (
+                "the spent window was left behind as an empty deque"
+            )
+        finally:
+            _server._auth_failures.clear()
+
 
 class TestSnapshotIndex:
     """``server._snapshot_index``, the by-VA memos keyed on snapshot identity."""
