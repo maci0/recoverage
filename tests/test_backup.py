@@ -351,14 +351,58 @@ class TestWriteBackup:
         assert [p.name for p in out.iterdir()] == [first.path.name]
         assert first.path.read_bytes() == first_bytes
 
-    def test_a_repeat_write_to_an_explicit_path_is_refused(self, db: Path, tmp_path: Path) -> None:
+    def test_a_repeat_write_to_an_explicit_path_replaces_the_slot(
+        self, db: Path, tmp_path: Path
+    ) -> None:
+        """An explicit ``--to`` is a rolling slot the schedule owns.
+
+        ``docs/RECOVERY.md`` schedules ``recoverage backup --to
+        /var/backups/recoverage/nightly.tar`` nightly: at the same path,
+        with changed documents, every run after the first must succeed and
+        leave the newest *verified* archive there -- not refuse forever
+        while ``check-backup`` still reads the stale slot as fresh by
+        mtime.  The replacement is staged, verified, then atomically
+        published, so the slot never holds a half-written archive.
+        """
         path = tmp_path / "snap.tar"
         write_backup(db, path)
-        # Changed documents: the name was chosen, not probed, so the repeat
-        # must refuse rather than replace the earlier backup.
         (db / "coverage-extra.toml").write_text("extra = true\n")
-        with pytest.raises(BackupError, match="already exists"):
+        info = write_backup(db, path)
+        assert info.path == path
+        assert verify_backup(path).members == info.members
+        assert "coverage-extra.toml" in path.read_bytes().decode("utf-8", "surrogateescape")
+        # No staging file is left behind, and no stamped sibling appears:
+        # the slot is the only archive the schedule maintains.
+        assert sorted(p.name for p in path.parent.iterdir()) == ["db", "snap.tar"]
+
+    def test_a_failed_replacement_restores_the_previous_slot_bytes(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A replacement that fails verification restores the previous archive.
+
+        The slot must keep holding the newest *verified* archive: if the
+        published replacement cannot be verified, the previous bytes go
+        back under the final name (atomically) and the failure is raised,
+        so a freshness monitor never reads an unrestorable file as fresh.
+        """
+        path = tmp_path / "snap.tar"
+        write_backup(db, path)
+        previous_bytes = path.read_bytes()
+        (db / "coverage-extra.toml").write_text("extra = true\n")
+        real_verify = backup._verify_backup_unlocked
+        calls = {"n": 0}
+
+        def fail_second_verify(candidate: Path) -> Any:
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise BackupError("simulated post-publish verify failure")
+            return real_verify(candidate)
+
+        monkeypatch.setattr(backup, "_verify_backup_unlocked", fail_second_verify)
+        with pytest.raises(BackupError, match="post-publish"):
             write_backup(db, path)
+        assert path.read_bytes() == previous_bytes
+        assert verify_backup(path).members
 
     def test_a_failed_exclusive_create_publish_leaves_no_partial_destination(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

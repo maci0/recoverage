@@ -46,12 +46,15 @@ Where the archive goes is ``RECOVERAGE_BACKUP_DIR``, or the ``--to`` flag, or
 inside it, because the glob a restore reads would then grow a member that is not
 a coverage document and a later backup would carry the earlier one.
 
-* **Re-running backup is safe.**  A repeat at an explicit ``--to`` file
-  holding identical bytes verifies and returns that archive; one holding
-  different bytes is refused, never overwritten.  A default (stamped)
-  name is retried under the next free suffix — a cron retry or two runs
-  in one instant still produce a verified archive instead of failing on
-  the first run's file.
+* **Re-running backup is safe.**  An explicit ``--to`` file is a rolling
+  slot the schedule owns (the ``--to nightly.tar`` in ``docs/RECOVERY.md``):
+  a repeat run replaces it, but only after the new archive has been built
+  to a temp name and verified, so the slot always holds the newest
+  *verified* archive and never a half-published one; a failure before
+  publication leaves the previous archive in place.  A default (stamped)
+  name is never overwritten — it is retried under the next free suffix —
+  so a cron retry or two runs in one instant still produce a verified
+  archive instead of failing on, or replacing, the first run's file.
 """
 
 from __future__ import annotations
@@ -859,8 +862,81 @@ def _backup_exists(path: Path) -> BackupError:
     )
 
 
-def _atomic_write(path: Path, data: bytes) -> None:
+class _PublishedOverwriteError(Exception):
+    """Control flow: an overwrite publish landed; skip failure cleanup."""
+
+
+_REPLACED_SENTINEL = Path("/nonexistent/.replaced")
+
+
+def _stage_verified_candidate(directory: Path, blob: bytes, members: list[dict[str, Any]]) -> Path:
+    """Write *blob* to a staging file in *directory* and verify it there.
+
+    The explicit-slot replacement in :func:`_write_backup` verifies the
+    candidate *before* the slot is replaced, so a blob that fails
+    verification never reaches the slot name.  The manifest's member
+    digests are checked by :func:`_verify_backup_unlocked`; the digest
+    comparison alone cannot smuggle a corrupt archive past, because the
+    published slot is verified again after publication.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    for attempt in range(1000):
+        candidate = directory / f".candidate-{os.getpid()}-{threading.get_ident()}-{attempt}.tar"
+        try:
+            _atomic_write(candidate, blob)
+            break
+        except BackupError:
+            continue
+    else:
+        raise BackupError(f"cannot stage a backup candidate in {directory}")
+    try:
+        _verify_backup_unlocked(candidate)
+    except BackupError:
+        candidate.unlink(missing_ok=True)
+        raise BackupError(
+            f"staged backup candidate {candidate} failed verification; "
+            "the previous archive is unchanged"
+        ) from None
+    return candidate
+
+
+def _verify_published_backup(
+    destination: Path, left_out: tuple[tuple[str, str, str], ...], previous: bytes
+) -> BackupInfo:
+    """Verify a just-replaced explicit slot; restore *previous* on failure.
+
+    Caller holds the archive-directory lock.  A failed verify restores the
+    previous bytes (the slot's last verified archive) by the same atomic
+    overwrite, so the slot is never left holding an unverified archive
+    under its final name -- which a freshness monitor reading mtime alone
+    would call fresh while it cannot be restored.
+    """
+    try:
+        info = _verify_backup_unlocked(destination)
+    except BackupError:
+        _atomic_write(destination, previous, overwrite=True)
+        _log.warning(
+            "backup: replacement at %r failed verification; restored the previous verified archive",
+            str(destination),
+            extra=metrics.log_fields(
+                event="backup_verify_failed_restored_previous",
+                path=str(destination),
+                archive=destination.name,
+            ),
+        )
+        raise
+    return replace(info, left_out=left_out)
+
+
+def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
     """Publish *data* at *path* through a temp file in the same directory.
+
+    With ``overwrite=False`` (the default) the publish is fail-if-exists: a
+    repeat at a stamped name is refused rather than overwriting the earlier
+    backup.  With ``overwrite=True`` -- the explicit rolling slot a schedule
+    owns (``--to nightly.tar``; see :func:`_write_backup`) -- the temp file
+    lands by ``os.replace``, atomic on POSIX and NTFS, so a reader sees the
+    previous archive or the complete new one, never a torn name.
 
     A half-written backup is the one artifact this whole module exists to
     prevent, so nothing is ever created in place: it lands by ``os.replace``,
@@ -870,16 +946,17 @@ def _atomic_write(path: Path, data: bytes) -> None:
     before the name is published — a rename whose bytes were never flushed is a
     name pointing at nothing after a crash.
 
-    Repeatability: the caller names the destination, and a repeat with the
-    same name is refused rather than overwriting. ``tmp.replace(path)`` would
-    silently replace an archive an earlier run wrote — the same stamp from a
-    frozen/patched clock, a cron retry inside one microsecond, or a deliberate
-    re-run at the same output path — losing the earlier backup. The publish
-    uses ``os.link`` (fail-if-exists) + unlink so the check and the publish
-    are one step, not a check-then-replace race between two backup runs.
+    Repeatability: unless ``overwrite``, a repeat with the same name is
+    refused rather than overwriting -- ``tmp.replace(path)`` would silently
+    replace an archive an earlier run wrote (the same stamp from a
+    frozen/patched clock, a cron retry inside one microsecond, or a
+    deliberate re-run at the same output path), losing the earlier backup.
+    The fail-if-exists publish uses ``os.link`` + unlink so the check and
+    the publish are one step, not a check-then-replace race between two
+    backup runs.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.exists():
+    if not overwrite and path.exists():
         raise _backup_exists(path)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
@@ -895,6 +972,10 @@ def _atomic_write(path: Path, data: bytes) -> None:
             fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
+        if overwrite:
+            tmp.replace(path)
+            tmp = _REPLACED_SENTINEL
+            raise _PublishedOverwriteError
         try:
             os.link(tmp, path)
         except FileExistsError as exc:
@@ -924,6 +1005,10 @@ def _atomic_write(path: Path, data: bytes) -> None:
                 shutil.copyfileobj(src_fh, dst)
                 dst.flush()
                 os.fsync(dst.fileno())
+    except _PublishedOverwriteError:
+        tmp = None  # the temp name now names *path*; nothing to unlink
+        _fsync_dir(path.parent)
+        return
     except BaseException:
         if dst_partial:
             with contextlib.suppress(OSError):
@@ -931,6 +1016,8 @@ def _atomic_write(path: Path, data: bytes) -> None:
         with contextlib.suppress(OSError):
             tmp.unlink()
         raise
+    if tmp is None:
+        return
     try:
         tmp.unlink()
     except OSError as exc:
@@ -1418,17 +1505,17 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                 _atomic_write(destination, blob)
                 break
             except BackupError:
-                # A repeat at an explicit path over identical documents
-                # converged: verify the existing archive instead of refusing.
-                # Identity is the member digests, not the archive bytes --
-                # the manifest's ``created`` stamp is minted per attempt, so
-                # a byte compare refuses every real retry whose clock moved
-                # (only a frozen clock converges), exactly the cron-redelivery
-                # case the stamped path already converges.  The digest read
-                # cannot smuggle a corrupt archive past verification: the
-                # caller re-reads and checks every member below.
-                identical = False
-                if destination.is_file():
+                # An explicit destination is a rolling slot (``--to
+                # nightly.tar`` in docs/RECOVERY.md): a repeat run over
+                # identical member digests converges on the existing
+                # archive instead of re-publishing it, and the digest
+                # read cannot smuggle a corrupt archive past
+                # verification -- the caller re-reads and checks every
+                # member below.  Identity is the member digests, not the
+                # archive bytes: the manifest's ``created`` stamp is
+                # minted per attempt, so a byte compare refuses every
+                # real retry whose clock moved.
+                if not stamped_default and destination.is_file():
                     try:
                         identical = _manifest_digests(destination) == {
                             entry["name"]: entry["sha256"] for entry in manifest["members"]
@@ -1437,8 +1524,24 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                         raise BackupError(
                             f"cannot read existing backup {destination} to check a repeat: {exc}"
                         ) from exc
-                if identical:
-                    return replace(_verify_backup_unlocked(destination), left_out=left_out)
+                    if identical:
+                        return replace(_verify_backup_unlocked(destination), left_out=left_out)
+                    # Different bytes: this run owns the slot.  The new
+                    # blob is verified at a staging name before the
+                    # replace, and the previous bytes are restored if
+                    # the published archive then fails verification, so
+                    # the slot always holds the newest *verified*
+                    # archive and never a half-published one.
+                    previous = destination.read_bytes()
+                    staging = _stage_verified_candidate(
+                        destination.parent, blob, manifest["members"]
+                    )
+                    try:
+                        _atomic_write(destination, staging.read_bytes(), overwrite=True)
+                    finally:
+                        staging.unlink(missing_ok=True)
+                    _fsync_dir(destination.parent)
+                    return _verify_published_backup(destination, left_out, previous)
                 if not stamped_default:
                     raise
                 destination = _default_archive_path(destination.parent, now)

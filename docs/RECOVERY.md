@@ -98,6 +98,7 @@ Nothing in this repo provisions that copy; the operator arranges it.
 CRON_TZ=UTC
 17 3 * * * RECOVERAGE_SNAPSHOTS=/srv/snapshots RECOVERAGE_BACKUP_DIR=/srv/backups recoverage backup --json >> /var/log/recoverage-backup.log 2>&1
 42 4 * * 0 recoverage verify-backups /srv/backups >> /var/log/recoverage-backup.log 2>&1
+42 5 1 * * recoverage restore-drill /srv/backups/coverage-<newest>.tar --into /srv/drill-check >> /var/log/recoverage-backup.log 2>&1
 ```
 
 A schedule that instead writes one explicit archive
@@ -105,10 +106,16 @@ A schedule that instead writes one explicit archive
 same `check-backup /srv/backups` below: with no stamped archive present it
 ages the newest `*.tar` backup by its manifest `created` and reads it
 back, and refuses a corrupt or overdue one. An explicit destination is a
-single operator-chosen file, so retention pruning does not apply to it --
-copy each generation off-host before the next run overwrites it, or use
-the stamped schedule above when the retained set is the logical-corruption
-recovery point.
+rolling slot the schedule owns: each run replaces it -- but only after the
+new archive has been staged, verified, and atomically published, so the
+slot always holds the newest *verified* archive, and a failed replacement
+restores the previous verified bytes under the same name. Retention
+pruning does not apply to a rolling slot, so it is a single recovery
+point: copy each generation off-host before the next run replaces it, or
+use the stamped schedule above when the retained set is the
+logical-corruption recovery point. Do not mix both schedules in one
+directory expecting `check-backup` to verify both: with a stamped archive
+present, the explicit fallback never runs and the slot ages unchecked.
 
 The archive is verified before success is reported. On hosts whose cron lacks
 `CRON_TZ`, configure the daemon’s time zone explicitly. Archive timestamps use UTC.
