@@ -11008,3 +11008,306 @@ class TestStructuredLogFields:
             num_tokens=_NUM_TOKENS,
             label="TestStructuredLogFields.test_message_args_stay_one_line",
         )
+
+
+# ── tar extension headers: ``backup._BoundedTarInfo`` ────────────────────────
+#
+# ``_BoundedTarInfo._proc_member`` is the only guard between a hostile tar's
+# PAX/GNU extension headers and the stdlib, which reads that extension data
+# (long names, long links, pax records) before ``getmembers`` returns.
+# ``TestBackupArchiveBytes`` mutates whole archives byte-wise, but a mutated
+# header almost never stays a valid extension header with a chosen declared
+# size, so the arm that matters -- the size refusal firing BEFORE the stdlib
+# reads the extension bytes -- had only the parametrized unit tests in
+# test_backup.py.  This campaign builds real extension members (all four
+# kinds, declared sizes straddling a small cap) and pins, for every shape:
+#
+# * ``verify_backup`` either verifies with exactly the manifest's members or
+#   raises ``BackupError`` -- never any other exception;
+# * a verified archive's member names are exactly the names the manifest
+#   declares (a GNU longname must not smuggle a different name past the
+#   digest check);
+# * ``_manifest_digests`` agrees: the manifest oracle's map or ``None``,
+#   never a partial map and never a raise.
+
+_TAR_EXT_KINDS: tuple[bytes, ...] = (b"x", b"g", b"L", b"K")  # pax, global pax, longname, longlink
+_TAR_EXT_CAP = 4096
+
+
+def _tar_extension_payload(kind: bytes, size: int, name_hint: bytes) -> bytes:
+    """An extension member body of *size* bytes, valid for *kind*."""
+    if kind in (b"x", b"g"):
+        if size < 16:
+            return b" " * size
+        body = b"A" * max(0, size - 32)
+        record = b" comment=" + body + b"\n"
+        prefix = str(len(record)).encode()
+        record = prefix + record
+        if len(record) != int(prefix):
+            prefix = str(len(record)).encode()
+            record = prefix + record[len(prefix) :]
+        # Pad or trim to the requested declared size exactly: the bound
+        # under test reads the header's size field, so actual-vs-declared
+        # drift here would test nothing.
+        if len(record) < size:
+            record += b"\0" * (size - len(record))
+        return record[:size]
+    return (name_hint + b"\x00").ljust(size, b"\0") if size else b""
+
+
+def _tar_with_extension(
+    kind: bytes, ext: bytes, member_name: str, payload: bytes, manifest: bytes
+) -> bytes:
+    import tarfile
+
+    from recoverage import backup
+
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w", format=tarfile.USTAR_FORMAT) as tar:
+        info = tarfile.TarInfo("extension")
+        info.type = kind
+        info.size = len(ext)
+        tar.addfile(info, io.BytesIO(ext))
+        for filename, data in ((member_name, payload), (backup.MANIFEST_NAME, manifest)):
+            member = tarfile.TarInfo(filename)
+            member.size = len(data)
+            tar.addfile(member, io.BytesIO(data))
+    return buf.getvalue()
+
+
+class TestTarExtensionHeaders:
+    """Extension headers answer only a verified archive or ``BackupError``."""
+
+    def test_extension_headers_never_escape_the_bound(self, tmp_path: Path) -> None:
+        from recoverage import backup
+
+        payload = b"x"
+        digest = hashlib.sha256(payload).hexdigest()
+        manifest = json.dumps(
+            {
+                "format": backup.FORMAT_VERSION,
+                "created": "2026-01-01T00:00:00.000000Z",
+                "members": [{"name": "coverage-x.toml", "size": 1, "sha256": digest}],
+            }
+        ).encode()
+        archive = tmp_path / "extension.tar"
+        original_cap = backup._MAX_MEMBER_BYTES
+        names = (b"coverage-x.toml", b"../evil.toml", b"/abs/path.toml", b"\xff\xfe.toml")
+
+        def check(data: bytes) -> None:
+            backup._MAX_MEMBER_BYTES = _TAR_EXT_CAP
+            try:
+                kind = _TAR_EXT_KINDS[sum(data) % len(_TAR_EXT_KINDS)]
+                size_token = int.from_bytes(hashlib.sha256(data).digest()[:2], "big") % 9000
+                size = (
+                    size_token if size_token % 3 else max(0, _TAR_EXT_CAP + (size_token % 97) - 48)
+                )
+                name_hint = names[sum(data) % len(names)]
+                ext = _tar_extension_payload(kind, size, name_hint)
+                raw = _tar_with_extension(kind, ext, "coverage-x.toml", payload, manifest)
+                _rewrite_file_bytes(archive, raw)
+                try:
+                    info = backup.verify_backup(archive)
+                except backup.BackupError:
+                    info = None
+                except BaseException as exc:
+                    raise AssertionError(
+                        f"kind={kind!r} size={size}: verify_backup raised "
+                        f"{type(exc).__name__}: {exc}"
+                    ) from exc
+                if info is not None:
+                    assert info.members == (("coverage-x.toml", 1, digest),), (
+                        f"kind={kind!r} size={size}: verified members {info.members!r}"
+                    )
+                    _manifest, members = backup._read_archive(archive)
+                    assert members == {"coverage-x.toml": payload}, (
+                        f"kind={kind!r} size={size}: read members {members!r}"
+                    )
+                try:
+                    got = backup._manifest_digests(archive)
+                except BaseException as exc:
+                    raise AssertionError(
+                        f"kind={kind!r} size={size}: _manifest_digests raised "
+                        f"{type(exc).__name__}: {exc}"
+                    ) from exc
+                if size > _TAR_EXT_CAP:
+                    # The extension member itself is over the cap, so no
+                    # reader may answer digests for this archive.  (A
+                    # longname/longlink extension that merely renames the
+                    # next member also lands here: verify refuses, and the
+                    # scan must not answer a map for it either.)
+                    assert got is None, (
+                        f"kind={kind!r} size={size}: over-cap extension answered digests {got!r}"
+                    )
+                    assert info is None, (
+                        f"kind={kind!r} size={size}: over-cap extension verified {info.members!r}"
+                    )
+                elif info is not None:
+                    assert got == {"coverage-x.toml": digest}, (
+                        f"kind={kind!r} size={size}: digests {got!r} != manifest"
+                    )
+            finally:
+                backup._MAX_MEMBER_BYTES = original_cap
+
+        def seeded(kind: bytes, size: int, hint: bytes) -> bytes:
+            return _tar_with_extension(
+                kind, _tar_extension_payload(kind, size, hint), "coverage-x.toml", payload, manifest
+            )
+
+        seeds = [
+            seeded(b"x", 64, names[0]),
+            seeded(b"L", 64, names[1]),
+            seeded(b"K", _TAR_EXT_CAP + 1, names[0]),
+            b"",
+            b"coverage-x.toml",
+        ]
+        _fuzz(
+            seeds,
+            check,
+            iterations=240,
+            struct_tokens=(*_TAR_EXT_KINDS, b"../evil.toml\x00", b"4097 comment=", b"\x00" * 16),
+            num_tokens=(b"0", b"1", b"4095", b"4096", b"4097", b"999999"),
+            label="TestTarExtensionHeaders.test_extension_headers_never_escape_the_bound",
+        )
+        assert original_cap == backup._MAX_MEMBER_BYTES
+
+
+# ── ops wire encoder: ``ops.encode_wire_value`` / ``_plain_decimals`` ───────
+#
+# ``TestOpsDispatch`` drives hand-picked Decimal shapes through
+# ``dispatch_json``, but the pair that decides the coverage gate -- a
+# ``Decimal``'s exact digits surviving the wire spell and coming back through
+# ``parse_float=Decimal`` -- was only asserted as "spelled is a dict".  This
+# campaign derives Python-object requests from the fuzzed wire blob (parsed
+# with ``parse_float=Decimal`` so the digits under test are the blob's own)
+# and pins the encode boundary exactly: a spelled value reads back strict
+# JSON with every Decimal numerically equal, or the encoder raises a
+# documented refusal (``TypeError``/``ValueError``/``OpsError``) -- never a
+# silently wrong spelling.  ``_plain_decimals`` likewise converts a finite
+# in-range Decimal to its float, or refuses with ``InvalidRequestError`` --
+# never a wrong float, never another exception type.
+
+
+class TestOpsWireEncoder:
+    """The Decimal wire spell round-trips exactly or refuses loudly."""
+
+    def test_wire_spelling_round_trips_decimal_digits(self) -> None:
+        from decimal import Decimal
+
+        from recoverage.ops import OpsError, encode_wire_value
+
+        def numbers(node: Any) -> list[Any]:
+            # Integral Decimals spell as JSON ints (``1000``), which
+            # ``parse_float=Decimal`` reads back as ``int``: compare
+            # numerically, collecting both spellings.
+            if type(node) is Decimal or type(node) is int:
+                return [Decimal(node) if type(node) is int else node]
+            if isinstance(node, dict):
+                out: list[Any] = []
+                for item in node.values():
+                    out.extend(numbers(item))
+                return out
+            if isinstance(node, list):
+                out2: list[Any] = []
+                for item in node:
+                    out2.extend(numbers(item))
+                return out2
+            return []
+
+        def check(data: bytes) -> None:
+            try:
+                parsed = json.loads(data.decode("utf-8"), parse_float=Decimal)
+            except Exception:
+                return
+            for value in (parsed, {"v": parsed}, [parsed, Decimal("57.5")]):
+                try:
+                    spelled = encode_wire_value(value)
+                except OpsError, TypeError, ValueError:
+                    continue
+                except RecursionError:
+                    raise AssertionError(f"shallow value hit recursion: {value!r}") from None
+
+                def refuse(token: str) -> Any:
+                    raise ValueError(f"non-strict token {token}")
+
+                back = json.loads(spelled, parse_float=Decimal, parse_constant=refuse)
+                want, got = numbers(value), numbers(back)
+                assert got == want, f"wire spell {spelled[:200]!r} read back {got!r}, want {want!r}"
+
+        seeds = [
+            b'{"min_coverage": 57.500000000000000001}',
+            b'{"v": 1e-999999}',
+            b'{"v": 1e999999}',
+            b'{"v": [1.5, 87.5, 0.00001]}',
+            b'{"v": 1.7976931348623157e308}',
+            b"57.5",
+        ]
+        tokens = (
+            b"1e-999999",
+            b"1e999999",
+            b"57.500000000000000001",
+            b"NaN",
+            b"Infinity",
+            b"1e309",
+            b'"min_coverage": 50',
+            b"9" * 600,
+        )
+        _fuzz(
+            seeds,
+            check,
+            iterations=240,
+            struct_tokens=tokens,
+            num_tokens=_NUM_TOKENS + tokens,
+            label="TestOpsWireEncoder.test_wire_spelling_round_trips_decimal_digits",
+        )
+
+    def test_plain_decimals_spells_or_refuses(self) -> None:
+        from decimal import Decimal
+
+        from recoverage.ops import InvalidRequestError, OpsError, _plain_decimals
+
+        def check(data: bytes) -> None:
+            try:
+                parsed = json.loads(data.decode("utf-8"), parse_float=Decimal)
+            except Exception:
+                return
+            for value in (parsed, {"v": parsed}, [parsed]):
+                try:
+                    got = _plain_decimals(value)
+                except InvalidRequestError, OpsError:
+                    continue
+                except BaseException as exc:
+                    raise AssertionError(
+                        f"_plain_decimals raised {type(exc).__name__}: {exc} for {value!r}"
+                    ) from exc
+
+                def walk(node: Any) -> None:
+                    if type(node) is Decimal:
+                        raise AssertionError(f"Decimal survived _plain_decimals: {node!r}")
+                    if type(node) is float and not math.isfinite(node):
+                        raise AssertionError(f"non-finite float survived: {node!r}")
+                    if isinstance(node, dict):
+                        for item in node.values():
+                            walk(item)
+                    elif isinstance(node, list):
+                        for item in node:
+                            walk(item)
+
+                walk(got)
+
+        seeds = [
+            b'{"a": 1e309}',
+            b'{"a": 87.5}',
+            b'{"a": 1e-999999}',
+            b'{"a": NaN}',
+            b'{"a": 1.7976931348623157e308}',
+            b"1.8e308",
+        ]
+        _fuzz(
+            seeds,
+            check,
+            iterations=240,
+            struct_tokens=(b"1e309", b"1e-999999", b"NaN", b"Infinity", b'"a": 1', b"1.8e308"),
+            num_tokens=_NUM_TOKENS,
+            label="TestOpsWireEncoder.test_plain_decimals_spells_or_refuses",
+        )
