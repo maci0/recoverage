@@ -32,6 +32,50 @@ recoverage config --json   # the same object, for a script to diff
 So a deployment that upgrades onto a raised floor finds out here rather than at
 the next restart.
 
+## [Unreleased]
+
+### A cell's default `span` is no longer spelled
+
+Before: every cell in `/api/targets/<target>/data` carried `span`, and the
+default was `1`.
+
+After: a cell whose `span` is `1` omits the key. A cell with any other
+`span` still spells it.
+
+Do: read a missing `span` as `1` (`cell.span ?? 1`), as the bundled reader
+does. A strict schema requiring the key must make it optional.
+
+### `ops serve` refuses a non-loopback bind without the acknowledgment
+
+Before: `recoverage ops serve --host 0.0.0.0` published the token-authenticated
+ops endpoint on every interface with no confirmation.
+
+After: it refuses before binding unless `RECOVERAGE_ALLOW_REMOTE=1` is set
+(there is no `--allow-remote` flag on `ops serve`).
+
+Do: bind loopback, or set `RECOVERAGE_ALLOW_REMOTE=1` in the environment of
+the ops process.
+
+### Padded snapshot and backup paths are refused
+
+Before: a `RECOVERAGE_SNAPSHOTS` or `RECOVERAGE_BACKUP_DIR` value with
+leading or trailing whitespace named a directory with spaces in its path,
+which read as a healthy empty dashboard.
+
+After: such a value exits at startup with a named error; an unset or
+unpadded value behaves as before.
+
+Do: remove the padding or unset the variable.
+
+### The `capstone` extra floor is 5.0.9
+
+Before: the `capstone` extra declared `capstone>=5.0,<6`.
+
+After: it declares `capstone>=5.0.9,<6`.
+
+Do: upgrade `capstone` to at least 5.0.9 where the extra is used, or install
+without the extra.
+
 ## [11.0.0]
 
 ### A source Rebrew refuses is 422 `source-refused`

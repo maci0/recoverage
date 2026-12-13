@@ -10,11 +10,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Every `RecoError` subclass is importable from the top-level `recoverage` package: `ConflictError`, `InvalidRequestError`, `NotFoundError` and `SourceRefusedError` from `recoverage.ops`, and `RequestBodyMalformedError` and `RequestBodyTooLargeError` from `recoverage.server`, join the subclasses already exported there, so `except RecoError` and `except <specific subclass>` can both name the class from the one import. The module-level imports (`from recoverage.ops import InvalidRequestError`) are unchanged.
 
+### Breaking
+
+- A cell with the default `span` (`1`) no longer spells `span` in `/api/targets/<target>/data` cells: the key is omitted where it was always `1`, so the payload shrinks (~9 B raw per cell on the largest section). A reader that required the key reads a missing `span` as `1`, as the bundled ones do (`cell.span ?? 1`); a cell with any other `span` still spells it.
+- `recoverage ops serve` now refuses a non-loopback `--host` unless `RECOVERAGE_ALLOW_REMOTE=1` is set, matching the dashboard's remote-bind acknowledgment: the ops endpoint is token-authenticated but served over plaintext HTTP, so `--host 0.0.0.0` previously published it on every interface with no confirmation. Bind loopback or set the acknowledgment to keep a remote bind.
+- `RECOVERAGE_SNAPSHOTS` and `RECOVERAGE_BACKUP_DIR` values carrying leading or trailing whitespace are now refused at startup with a named error instead of naming a directory with spaces in its path, which read as a healthy empty dashboard. Unset the variable or remove the padding; an unset or unpadded value behaves as before.
+- The `capstone` extra floor is raised from `capstone>=5.0,<6` to `capstone>=5.0.9,<6`: a deployment pinned to a `capstone` older than 5.0.9 in the `capstone` extra no longer resolves. The default install (without the extra) is unchanged.
+
 ### Changed
 
-- `recoverage ops serve` now refuses a non-loopback `--host` unless `RECOVERAGE_ALLOW_REMOTE=1` is set, matching the dashboard's remote-bind acknowledgment: the ops endpoint is token-authenticated but served over plaintext HTTP, so `--host 0.0.0.0` previously published it on every interface with no confirmation. Bind loopback or set the acknowledgment to keep a remote bind.
 - `check-backup` now verifies every stamped archive in the retention set, not only the newest: a corrupt oldest archive -- the recovery point a logical-corruption restore reaches for -- failed that restore while the freshness monitor still reported fresh. Prune deletions and a completed restore's staging cleanup now fsync the containing directory, and a failed fsync of the portable parse cache's directory is logged instead of swallowed, so a crash cannot resurrect pruned archives or an interrupted-restore leftover over a completed restore.
-- `RECOVERAGE_SNAPSHOTS` and `RECOVERAGE_BACKUP_DIR` values carrying leading or trailing whitespace are now refused at startup with a named error instead of naming a directory with spaces in its path, which read as a healthy empty dashboard. Unset the variable or remove the padding; an unset or unpadded value behaves as before.
 - `recoverage ops call` now validates the `RECOVERAGE_*` environment (unknown variables and the snapshot override) before reading its request, and exits with a message on stderr when it is invalid, matching the dashboard commands instead of serving live projects under a misspelled `RECOVERAGE_SNAPSHOTS`.
 
 ### Fixed
