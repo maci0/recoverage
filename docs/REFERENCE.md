@@ -612,9 +612,8 @@ else in the query string is ignored.
 | `/api/targets/<target>/asm` | `format` | `text` | `text`, `json` | any other value |
 | `/api/targets/<target>/sections/<section>/bytes` | `offset` | `0` | decimal or `0x`-prefixed hex | negative or unparseable (400); past the section end (422) |
 | `/api/targets/<target>/sections/<section>/bytes` | `size` | `256` | 1..4096, decimal or `0x`-prefixed hex | zero, negative or unparseable (400); offset+size past the section end (422) |
-| `/potato` | `capture` | absent | `capture=1` serves the download-capture page | any other value (400) |
 
-A CORS preflight `OPTIONS` on every path needs no token (the browser cannot attach one to a preflight); every other `OPTIONS` stays behind the gate. `/potato?capture=1` is the download-capture page the screenshot scripts drive; any other `capture` value is a 400.
+A CORS preflight `OPTIONS` on every path needs no token (the browser cannot attach one to a preflight); every other `OPTIONS` stays behind the gate. Like every endpoint here, `/potato` ignores query parameters it does not read.
 
 An enum the server does not have (`status`, `sort`, `format`, `index`,
 `cells`) is a
@@ -623,7 +622,13 @@ with an empty, differently-shaped or differently-ordered body reads as "there
 are none". A present-but-unparseable paging value (`limit`, `offset`) is a
 400 too: defaulting it would re-read the first page forever on a typo'd
 query. Out-of-range numeric values are clamped instead (see below), and
-an absent parameter still reads its default.
+an absent parameter still reads its default. A present-but-blank value is a
+400 for the server's own integers and flags (`limit`, `offset`, `index`,
+`cells`) — the same present-vs-absent split as a blank `Origin` on
+`POST /api/regen` — and reads the default for the defaulted slice
+parameters (`offset` and `size` on `/bytes`) and for the string filters
+that treat blank as "no preference" (`status`, `sort`, `search` on the
+function list, `section` on `/data`).
 
 `status` is matched case-sensitively against rebrew's vocabulary, which is
 spelled in upper case: `EXACT` filters, `exact` is a 400. The set is read
@@ -782,6 +787,9 @@ then nothing to revalidate against.
 
 Query-parameter rules, the same on every endpoint:
 
+- A parameter repeated in one query string resolves to its last value
+  (`?limit=1&limit=2` reads 2); parameters the endpoint does not read are
+  ignored.
 - `/asm` requires `va` and `size`, and accepts `format=text` (default) or
   `format=json`. An unrecognized `format` is a 400, not a silent fall back to
   text. `size` is a byte count, decimal or 0x-prefixed, clamped to 4096.

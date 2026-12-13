@@ -1828,6 +1828,21 @@ class TestApiBytes:
         assert data["error"] == "offset beyond section bounds"
         assert data["detail"], "a refusal with no reason is not actionable"
 
+    def test_blank_size_reads_the_default_like_blank_offset(self) -> None:
+        """A present-but-blank `?size=` reads the default, like `?offset=`.
+
+        Both slice parameters are defaulted (absent `?size=` reads 256, absent
+        `?offset=` reads 0), so the blank spelling reads that same default on
+        both. A blank `?size=` used to answer 400 beside a blank `?offset=`
+        that answered 200. The served byte count is the proof: 256.
+        """
+        status, headers, body = self._get("offset=&size=")
+        assert status.startswith("200"), body
+        data = json.loads(decode_body(body, headers))
+        assert data["offset"] == 0
+        assert data["size"] == 256
+        assert len(data["raw"]) == 256
+
 
 class TestRegenRateLimit:
     """Server-side cooldown on /api/regen (the UI throttles, the API must too)."""
@@ -4553,6 +4568,25 @@ class TestErrorResponseShape:
         status, headers, body = wsgi_get(f"/api/targets/{target}/functions/0xdeadbeef")
         data = self._check(status, headers, body, "not_found")
         assert "0xdeadbeef" in data["detail"]
+
+    def test_repeated_query_parameter_resolves_to_its_last_value(self) -> None:
+        """`?limit=1&limit=2` reads 2 on every endpoint (docs/REFERENCE.md).
+
+        The repeated spelling is not refused and does not resolve to the
+        first occurrence: the echoed `limit` is the last value, in both
+        orders, which is the one rule a client merging query strings from
+        two sources can rely on.
+        """
+        target = require_target()
+        status, headers, body = wsgi_get(f"/api/targets/{target}/functions?limit=1&limit=2")
+        assert status.startswith("200"), body
+        data = json.loads(decode_body(body, headers))
+        assert data["limit"] == 2
+        assert len(data["functions"]) == 2
+        status, headers, body = wsgi_get(f"/api/targets/{target}/functions?limit=2&limit=1")
+        assert status.startswith("200"), body
+        data = json.loads(decode_body(body, headers))
+        assert data["limit"] == 1
 
     def test_400_bad_request(self) -> None:
         target = require_target()

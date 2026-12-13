@@ -3701,7 +3701,10 @@ def handle_api_bytes(target: str, section: str) -> bytes | HTTPResponse:
                 "(decimal, or 0x-prefixed hexadecimal)",
             },
         )
-    raw_size = query_param("size", str(_DEFAULT_SLICE_SIZE))
+    # Same blank spelling as ?offset= above: ?size= is equally defaulted
+    # (absent reads _DEFAULT_SLICE_SIZE), so a blank one reads that default
+    # rather than the 400 a non-blank unparseable value gets.
+    raw_size = query_param("size", str(_DEFAULT_SLICE_SIZE)) or str(_DEFAULT_SLICE_SIZE)
     req_size, size_err = _slice_size(raw_size, "invalid size")
     if size_err is not None:
         return size_err
