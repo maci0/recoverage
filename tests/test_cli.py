@@ -1461,6 +1461,24 @@ class TestCheckCommand:
         assert row(float("inf")).endswith("0.00% |")
         assert row("50").endswith("0.00% |")
 
+    def test_markdown_escapes_link_and_html_metacharacters(self) -> None:
+        """A hostile target/section name stays text in the Markdown export.
+
+        ``md_safe`` escaped only backslash, pipe and line breaks, so
+        ``[x](javascript:...)``, ``![x](https://evil)`` and ``<script>``
+        survived verbatim into the export and became a live link, image
+        or raw HTML element in a Markdown viewer.  The delimiters now
+        escape; an ordinary section name is untouched.
+        """
+        from recoverage.reporting import md_safe
+
+        assert md_safe("[x](javascript:alert(1))") == "\\[x\\]\\(javascript:alert\\(1\\)\\)"
+        assert md_safe("![x](https://evil/leak)") == "!\\[x\\]\\(https://evil/leak\\)"
+        assert md_safe("<script>alert(1)</script>") == "\\<script\\>alert\\(1\\)\\</script\\>"
+        assert md_safe("# heading") == "\\# heading"
+        assert md_safe(".text") == ".text"
+        assert md_safe("a|b\\c") == "a\\|b\\\\c"
+
     def test_coverage_pct_answers_zero_for_a_value_with_no_number_spelling(self) -> None:
         """Text/None counts read as no coverage, never as a crash.
 
@@ -2832,9 +2850,11 @@ class TestBrowserOpenerSelection:
 
     def test_windows_takes_cmd_start(self, monkeypatch: Any) -> None:
         """The empty argument is ``start``'s title, not a stray: without it the
-        URL is read as the window title and no browser opens."""
+        URL is read as the window title and no browser opens.  The URL rides
+        double-quoted because ``cmd /c`` re-parses its tail: an unquoted
+        ``&`` in a URL would run a second command."""
         launched, fallback = self._opened(monkeypatch, "Windows", os_name="nt")
-        assert launched == [["cmd", "/c", "start", "", "http://127.0.0.1:8001/"]]
+        assert launched == [["cmd", "/c", "start", "", '"http://127.0.0.1:8001/"']]
         assert fallback == []
 
     @pytest.mark.parametrize("system", ["Linux", "FreeBSD", "OpenBSD", "NetBSD", "SunOS"])

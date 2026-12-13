@@ -1531,7 +1531,16 @@ def open_browser(url: str) -> bool:
     if system == "Darwin":
         return _open_and_reap(url, ["open", url])
     if system == "Windows":
-        return _open_and_reap(url, ["cmd", "/c", "start", "", url])
+        # ``cmd /c start`` re-parses its tail as a ``cmd`` line, so a URL
+        # carrying ``&``, ``|`` or a quote breaks out into a second command.
+        # ``dashboard_url`` spells a validated bind and an int port, so the
+        # URL it builds cannot carry one today -- but ``open_browser`` is the
+        # one opener every caller shares, so quote the URL here rather than
+        # at each caller: ``""`` around it makes ``cmd`` read it as one
+        # argument, and an embedded quote is doubled (``cmd``'s rule).
+        return _open_and_reap(
+            url, ["cmd", "/c", "start", "", f'"{url.replace(chr(34), chr(34) * 2)}"']
+        )
     if os.name == "posix":
         return _open_and_reap(url, ["xdg-open", url])
     try:

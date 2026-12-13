@@ -112,9 +112,17 @@ _CSV_LEADING_STRIP = (
 )
 
 #: Every rewrite :func:`md_safe` makes, in one table: the backslash and pipe
-#: escapes plus the line terminators a Markdown reader breaks on and
-#: `str.splitlines` splits on, beyond the CR and LF the table's own rows are
-#: made of.  A section name or target id carrying U+2028 or U+2029 came from a
+#: escapes plus the Markdown metacharacters a hostile target id or section
+#: name could use to inject markup -- `[`, `]`, `(`, `)`, `<`, `>`, `` ` ``,
+#: `*`, `_` and a leading-`#` heading marker -- and the line terminators a
+#: Markdown reader breaks on and `str.splitlines` splits on, beyond the CR
+#: and LF the table's own rows are made of.  A `[x](javascript:...)` or
+#: `![x](https://evil/leak)` value rendered unescaped becomes a live link or
+#: image in a Markdown viewer, and `<script>`/`<img onerror>` becomes raw
+#: HTML where the viewer allows it; escaping the delimiters keeps the value
+#: printable text.  The `#` arm is safe as a mid-cell escape (`\#` reads as a
+#: literal `#`), so every `#` is escaped rather than only a leading one.
+#: A section name or target id carrying U+2028 or U+2029 came from a
 #: PE image, so it is a value a hostile sample plants, and it turns one table
 #: row into two: the export renders ragged and the row after it reads as a
 #: section that does not exist.  Folding them to a space is what the CR/LF
@@ -128,6 +136,16 @@ _MD_SAFE_TABLE = str.maketrans(
     {
         "\\": "\\\\",
         "|": "\\|",
+        "[": "\\[",
+        "]": "\\]",
+        "(": "\\(",
+        ")": "\\)",
+        "<": "\\<",
+        ">": "\\>",
+        "`": "\\`",
+        "*": "\\*",
+        "_": "\\_",
+        "#": "\\#",
         "\r": " ",
         "\n": " ",
         "\u2028": " ",
@@ -564,11 +582,14 @@ def csv_row(target: str, section: str, sec: Mapping[str, Any]) -> list[Any]:
 
 
 def md_safe(value: str) -> str:
-    """*value* as one Markdown table cell: backslashes and pipes escaped, line breaks folded.
+    """*value* as one Markdown table cell: markup metacharacters escaped, line breaks folded.
 
     One `translate` pass over :data:`_MD_SAFE_TABLE`, so a value holding `\\|`
     becomes `\\\\\\|` in a single scan: escaping the backslash first and then
-    the pipe would re-read the inserted backslash on the next scan.
+    the pipe would re-read the inserted backslash on the next scan.  The
+    metacharacter set (``[]()<>` ``* _ #``) is what stops a hostile target id
+    or section name becoming a link, image, heading or raw-HTML element in a
+    Markdown viewer instead of printed text.
     """
     return value.translate(_MD_SAFE_TABLE)
 
