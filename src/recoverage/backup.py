@@ -1654,7 +1654,10 @@ def _metadata_paths(
     out: list[tuple[str, dict[str, str], str]] = []
     for name, data in documents:
         try:
-            doc = tomllib.loads(data.decode("utf-8"))
+            # ``utf-8-sig``: a BOM'd document parses here exactly as the
+            # serving reader parses it, instead of the backup refusing a
+            # document the dashboard read fine.
+            doc = tomllib.loads(data.decode("utf-8-sig"))
         except (UnicodeError, ValueError, RecursionError) as exc:
             raise BackupError(f"cannot parse coverage document {name}: {exc}") from exc
         metadata = doc.get("metadata", {})

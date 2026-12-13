@@ -1632,3 +1632,17 @@ def test_replace_with_retry_retries_only_the_windows_refusal(
     documents._replace_with_retry(src, dst)
     assert dst.read_text(encoding="utf-8") == "payload"
     assert len(calls) == 3  # 1 posix refusal + 1 nt refusal + 1 nt success
+
+
+def test_a_bom_prefixed_document_parses_like_the_plain_one(tmp_path: Path) -> None:
+    """A UTF-8 BOM is an encoding artefact, not malformed TOML.
+
+    Read as strict UTF-8 the BOM survives as U+FEFF and tomllib refuses it
+    at column 1, so every snapshot-keyed route answered 503 for a document
+    that is valid TOML. utf-8-sig strips the BOM and is plain UTF-8 without
+    one, so the BOM-prefixed and plain spellings parse to one dict.
+    """
+    path = tmp_path / "coverage-GAME.toml"
+    plain = documents._parse_toml(path, b"version = 1\n", "a" * 64)
+    bommed = documents._parse_toml(path, b"\xef\xbb\xbfversion = 1\n", "b" * 64)
+    assert bommed == plain == {"version": 1}

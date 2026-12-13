@@ -575,7 +575,18 @@ export function App() {
 
   const { sections } = coverage;
   const names = useMemo(() => sortedSectionNames(sections), [sections]);
-  const active = sections[section] ?? sections[names[0] ?? ""] ?? null;
+  // The server joins sections on NFC composition (`section_key`), so a
+  // document spelling a name NFD (a macOS-built export) and a link spelling
+  // it NFC name one section there — but this map is keyed by the document's
+  // own spelling, and a raw lookup by the link's spelling missed, fell back
+  // to the first section and rewrote the URL to it. Resolve the requested
+  // spelling against the served names under NFC, and read the row by the
+  // document's spelling. Case stays significant, as `section_key` spells it.
+  const resolvedSection =
+    section === "" || Object.hasOwn(sections, section)
+      ? section
+      : (names.find((name) => name.normalize("NFC") === section.normalize("NFC")) ?? section);
+  const active = sections[resolvedSection] ?? sections[names[0] ?? ""] ?? null;
 
   /** The arrow keys move the section selection, as a tablist promises: they
    * wrap, skip nothing, and are AUTOMATIC activation (APG tabs, WCAG 2.1.1),
@@ -605,19 +616,21 @@ export function App() {
       ?.focus();
   };
 
-  // A section's cells arrive lazily, so switching tabs asks for them.
+  // A section's cells arrive lazily, so switching tabs asks for them. The
+  // resolved spelling, not the requested one: `ensureCells` keys its merge
+  // on the name it is handed, and the row it must fill is the document's.
   useEffect(() => {
-    if (section !== "" && sections[section] !== undefined) {
-      coverage.ensureCells(section);
+    if (resolvedSection !== "" && sections[resolvedSection] !== undefined) {
+      coverage.ensureCells(resolvedSection);
     }
-  }, [coverage, section, sections]);
+  }, [coverage, resolvedSection, sections]);
 
   // A `section` the target does not have (a stale link) falls back to the first.
   useEffect(() => {
-    if (section !== "" && sections[section] === undefined && names.length > 0) {
+    if (section !== "" && sections[resolvedSection] === undefined && names.length > 0) {
       setSection(names[0] ?? "");
     }
-  }, [names, section, sections]);
+  }, [names, resolvedSection, section, sections]);
 
   // The four columns `/api/.../functions?search=` folds the same term over:
   // name, symbol, the decimal VA and the hex spelling. `entry.va` crosses as a

@@ -1404,6 +1404,25 @@ class TestSectionKeyIdentity:
         assert section_key(".text") == ".text"
         assert section_key("") == ""
 
+    def test_the_spa_resolves_the_requested_spelling_by_nfc(self) -> None:
+        """App.tsx resolves a link's section spelling against the served names.
+
+        The server joins on ``section_key`` (NFC, case-sensitive), so an NFC
+        link naming an NFD document section is served. The SPA map is keyed
+        by the document's spelling, and a raw ``sections[section]`` missed,
+        fell back to the first section and rewrote the URL to it. The
+        resolution compares under NFC alone — the ``section_key`` mirror —
+        and reads the row and fetches cells by the document's spelling.
+        """
+        app = _web("App.tsx")
+        assert 'name.normalize("NFC") === section.normalize("NFC")' in app
+        assert "sections[resolvedSection]" in app
+        assert "coverage.ensureCells(resolvedSection)" in app
+        # Case stays significant: no lowercase joins the resolution.
+        resolution = app.split("resolvedSection =")[1].split(";")[0]
+        assert "toLowerCase" not in resolution
+        assert "casefold" not in resolution
+
 
 class TestCanonicalFnStatusDirect:
     """``canonical_fn_status`` never returns "" for an absent status."""
