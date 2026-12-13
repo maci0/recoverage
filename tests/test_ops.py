@@ -52,7 +52,7 @@ def _project(
         'profile = "msvc-6.0"\n'
         'includes = ""\n'
         'libs = ""\n'
-        f"[targets.{target}]\n"
+        f'[targets."{target}"]\n'
         f'binary = "{target}.dll"\n'
         'reversed_dir = "src"\n'
         f'module = "{target}"\n'
@@ -262,6 +262,29 @@ class TestExport:
 
 
 class TestTargetResolution:
+    def test_nfd_config_target_name_resolves_by_digest(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A target the config spells decomposed still resolves by digest.
+
+        The snapshot keys are NFC (``documents`` derives them so from
+        the coverage filename); the config table spells its keys as
+        written, and a project authored on a decomposing filesystem
+        writes the NFD form.  Resolution handed that spelling to the
+        snapshot lookup verbatim and missed a target that is there —
+        coverage-not-found for an existing target — while the digest
+        check joined its table on the same bytes and hit.  Each join
+        now composes on its own side.
+        """
+        import unicodedata as _ud
+
+        decomposed = _ud.normalize("NFD", _ud.normalize("NFC", "caféDLL"))
+        root = _load(_project(tmp_path, target=decomposed), monkeypatch)
+        reply = _reply(_gate(root, min_coverage=0))
+        assert reply["passed"] is True
+        # The gate prints the snapshot's (composed) key, its own spelling.
+        assert {row["target"] for row in reply["results"]} == {_ud.normalize("NFC", decomposed)}
+
     def test_unknown_digest(self, project: Path) -> None:
         request = {**_gate(project), "sha256": "0" * 64}
         body = _refusal(request)

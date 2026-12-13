@@ -961,6 +961,24 @@ class TestTruncateText:
         assert truncate_text("hello", -1) == ""
         assert truncate_text("hello", -5) == ""
 
+    def test_cr_lf_is_kept_together(self) -> None:
+        # CR LF is one grapheme cluster: a cut after the CR leaves a lone
+        # carriage return, which reads as a line break of its own.
+        assert truncate_text("ab\r\ncd", 3) == "ab\r\n"
+        assert truncate_text("ab\r\ncd", 2) == "ab"
+
+    def test_hangul_jamo_syllable_is_kept_together(self) -> None:
+        # A syllable spelled as jamo (the NFD form a decomposed Korean
+        # name carries) is initial + medial + final, all category Lo:
+        # a cut after the initial left an orphaned vowel, and after the
+        # vowel an orphaned final, each rendering as an isolated glyph.
+        syllable = "\u1100\u1161\u11a8"
+        assert truncate_text(syllable + "xyz", 1) == syllable
+        assert truncate_text(syllable + "xyz", 2) == syllable
+        assert truncate_text("x" + syllable + "xyz", 2) == "x" + syllable
+        # An initial after a completed syllable opens a new one.
+        assert truncate_text(syllable + "\u1100\u1161x", 3) == syllable
+
 
 class TestSearchColumnGuards:
     """A skipped address column must be one the term could not have matched.

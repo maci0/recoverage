@@ -1294,6 +1294,40 @@ class TestCheckCommand:
             assert verdict.human == f"coverage 50.00% < {shown}"
             assert outcome.passed is False
 
+    def test_an_nfd_section_request_gates_the_stored_section(self) -> None:
+        """The section join is NFC, in both directions.
+
+        A macOS-side caller spells the name decomposed (NFD) while the
+        document carries NFC — and the reverse.  Byte equality skipped
+        the target whole ("no sections matched"), reporting a section
+        that is there as never checked, ahead of its own verdict.
+        Case remains significant, as ``server.section_key`` spells it.
+        """
+        import unicodedata as _ud
+
+        from recoverage.reporting import gate
+
+        row = {"covered_bytes": 90, "total_bytes": 100}
+        composed = _ud.normalize("NFC", "café")
+        decomposed = _ud.normalize("NFD", composed)
+        for stored, requested in ((composed, decomposed), (decomposed, composed)):
+            outcome = gate(
+                [("t", {"sections": {stored: row}})], min_coverage=80.0, section=requested
+            )
+            assert outcome.passed is True
+            assert outcome.skipped_targets == ()
+            [verdict] = outcome.verdicts
+            assert verdict.status == "PASS"
+            assert verdict.section == stored
+        # A case variant is a different section, not a spelling of it.
+        outcome = gate(
+            [("t", {"sections": {composed: row}})],
+            min_coverage=80.0,
+            section=composed.upper(),
+        )
+        assert outcome.verdicts == ()
+        assert outcome.skipped_targets == ("t",)
+
     def test_the_markdown_verified_percent_floors_like_coverage(self) -> None:
         """99.999 verified percent prints 99.99%, never the rounded-up 100.00%.
 

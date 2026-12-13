@@ -3,6 +3,7 @@
 import hashlib
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -31,7 +32,7 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def request_for(root: Path, store: Path, marker: str) -> dict[str, Any]:
+def request_for(root: Path, store: Path, marker: str, extra_files=()) -> dict[str, Any]:
     _project(root)
     source = root / "src" / "marker.c"
     source.write_text(marker)
@@ -50,6 +51,17 @@ def request_for(root: Path, store: Path, marker: str) -> dict[str, Any]:
         files.append(
             {
                 "path": path.relative_to(root).as_posix(),
+                "digest": key,
+                "size": len(data),
+                "key": key,
+            }
+        )
+    for path_bytes, data in extra_files:
+        key = digest(data)
+        (store / key).write_bytes(data)
+        files.append(
+            {
+                "path": os.fsdecode(path_bytes),
                 "digest": key,
                 "size": len(data),
                 "key": key,
@@ -440,6 +452,43 @@ def test_coverage_plan_reports_staged_readset_and_absences(tmp_path):
 
 
 @retained_unsupported_on_windows
+def test_coverage_plan_sorts_a_non_utf8_source_name(tmp_path):
+    """A source name outside UTF-8 sorts by its bytes, never raises.
+
+    The walk hands names back ``surrogateescape``-decoded; the plan's
+    strict ``encode("utf-8")`` sort key raised ``UnicodeEncodeError``
+    on the first such file (a legal ext4 name) and took the whole plan
+    down.  The key now encodes with the same error handler that decoded
+    the name, so valid UTF-8 sorts byte-identically and the stray byte
+    sorts by its own value.  The stray is staged like every other
+    source: a live-tree file the plan never lists cannot crash it.
+    """
+    workspace = tmp_path / "workspace"
+    store = tmp_path / "store"
+    workspace.mkdir()
+    store.mkdir()
+    stray = workspace / "project" / "src" / os.fsdecode(b"bad\xff.c")
+    stray.parent.mkdir(parents=True)
+    stray.write_text("stray")
+    request = request_for(
+        workspace / "project",
+        store,
+        "retained",
+        extra_files=[(os.fsencode("src/bad\xff.c"), b"stray")],
+    )
+    config = ops.WorkerConfig(workspace=workspace, filestore=store)
+    status, body = call(config, "recoverage.coverage_plan", request)
+    assert status == 200, body
+    assert body["source_paths"] == sorted(
+        body["source_paths"], key=lambda path: path.encode("utf-8", "surrogateescape")
+    )
+    # The wire is JSON, where the name's undecodable byte rides as a
+    # ``\udcff`` escape and the test client's parser takes it as the
+    # latin-1 spelling of the byte.  What the plan owns is the sort:
+    # it answered instead of raising, and the byte ordered the path.
+    assert body["source_paths"][0] == "src/bad\u00ff.c"
+
+
 def test_coverage_plan_shared_dir_is_listed_once_and_in_full(tmp_path):
     """The one-walk plan lists shared sources, whichever way ``shared_dir`` sits.
 

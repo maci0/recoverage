@@ -124,6 +124,38 @@ _MD_SEPARATOR = "|---------|-----:|------:|------:|------:|-----:|-----:|-------
 _MD_SEPARATOR_VERIFIED = _MD_SEPARATOR + "---------------:|-----------:|"
 
 
+def _jamo_class(char: str) -> str:
+    """The Hangul Jamo class of *char* — ``L``, ``V`` or ``T`` — or ``""``.
+
+    The syllable-forming ranges only: choseong (initials), jungseong
+    (medial vowels) and jongseong (finals), extended classes included.
+    """
+    code = ord(char)
+    if 0x1100 <= code <= 0x115F or 0xA960 <= code <= 0xA97C:
+        return "L"
+    if 0x1160 <= code <= 0x11A7 or 0xD7B0 <= code <= 0xD7C6:
+        return "V"
+    if 0x11A8 <= code <= 0x11FF or 0xD7CB <= code <= 0xD7FB:
+        return "T"
+    return ""
+
+
+def _is_hangul_continuation(char: str, previous: str) -> bool:
+    """Whether *char* continues the Hangul syllable *previous* opens.
+
+    A medial vowel joins an initial or a medial; a final joins any jamo
+    (Unicode's grapheme rules GB7/GB8).  An initial never continues.
+    """
+    if not previous:
+        return False
+    klass = _jamo_class(char)
+    if klass == "V":
+        return _jamo_class(previous) in ("L", "V")
+    if klass == "T":
+        return _jamo_class(previous) in ("L", "V", "T")
+    return False
+
+
 def truncate_text(value: str, limit: int) -> str:
     """*value* cut at *limit* code points, without splitting a grapheme cluster.
 
@@ -150,6 +182,13 @@ def truncate_text(value: str, limit: int) -> str:
         if idx > 0 and value[idx - 1] == "\u200d":
             idx += 1
             continue
+        # CR LF is one grapheme cluster: a cut between them leaves a lone
+        # CR, which a terminal (or a log line) reads as a line break of its
+        # own.  Tested before the ASCII arm below, whose ``break`` would
+        # otherwise end the walk on the LF.
+        if char == "\n" and idx > 0 and value[idx - 1] == "\r":
+            idx += 1
+            continue
         if ord(char) < 128:
             break
         category = unicodedata.category(char)
@@ -157,6 +196,15 @@ def truncate_text(value: str, limit: int) -> str:
             unicodedata.combining(char)
             or category in ("Cf", "Mn", "Me", "Mc")
             or (category == "Sk" and "\U0001f3fb" <= char <= "\U0001f3ff")
+            # Hangul Jamo: a syllable is an initial, a medial vowel and an
+            # optional final, all category Lo with combining class zero, so
+            # none of the arms above carries a vowel or final over the cut
+            # and the orphaned jamo renders as an isolated glyph.  A medial
+            # vowel continues an initial or a medial; a final continues any
+            # jamo.  The ranges are the Jamo blocks' L/V/T classes
+            # (U+1100-U+115F and U+A960-U+A97C are L, U+1160-U+11A7 and
+            # U+D7B0-U+D7C6 are V, U+11A8-U+11FF and U+D7CB-U+D7FB are T).
+            or _is_hangul_continuation(char, value[idx - 1] if idx else "")
         ):
             idx += 1
             continue
@@ -944,10 +992,28 @@ def gate(
     for target, data in stats:
         sections = data["sections"]
         if section:
-            if section not in sections:
+            # The join is on NFC composition, as ``server.section_key`` spells
+            # it for the API and Potato: a section name arrives from a
+            # document spelling one way and from a query, a CLI flag or an
+            # ops request spelling the NFD way (what a macOS-side tool
+            # writes), and byte equality then skipped the target whole —
+            # an unrequested section reads as a skip, ahead of the verdict
+            # the named one earned.  Case stays significant, as there.
+            # The stored spelling keys the verdict, so the document's own
+            # name is what the reply prints.
+            wanted = unicodedata.normalize("NFC", section)
+            stored = next(
+                (
+                    name
+                    for name in sections
+                    if name == wanted or unicodedata.normalize("NFC", name) == wanted
+                ),
+                None,
+            )
+            if stored is None:
                 skipped.append(target)
                 continue
-            sections = {section: sections[section]}
+            sections = {stored: sections[stored]}
 
         for sec_name, sec in sections.items():
             checked += 1

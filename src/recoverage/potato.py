@@ -84,6 +84,7 @@ from recoverage.server import (
     verify_by_va,
     verify_payload,
 )
+lazy import recoverage.reporting as _reporting
 lazy from recoverage import __version__
 lazy from recoverage._paths import coverage_source
 lazy from recoverage._paths import project_dir as _project_dir
@@ -1015,10 +1016,18 @@ def _is_continuation(char: str, previous: str = "") -> bool:
     """
     if previous.endswith("\u200d"):
         return True
+    # CR LF is one cluster: a piece opening on the LF rejoins the CR.
+    if char == "\n" and previous.endswith("\r"):
+        return True
     if unicodedata.combining(char):
         return True
     category = unicodedata.category(char)
     if category in ("Cf", "Mn", "Me", "Mc"):
+        return True
+    # Hangul Jamo syllables (see ``reporting._is_hangul_continuation``):
+    # a vowel or final opening a piece rejoins the syllable it belongs to
+    # rather than rendering as an isolated jamo glyph.
+    if _reporting._is_hangul_continuation(char, previous[-1:]):
         return True
     # Emoji modifiers (skin tones) are Sk; they recolour the preceding emoji.
     if category == "Sk" and "\U0001f3fb" <= char <= "\U0001f3ff":

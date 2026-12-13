@@ -47,6 +47,7 @@ import socketserver
 import sys
 import threading
 import typing
+import unicodedata
 from dataclasses import MISSING, dataclass, field, fields, is_dataclass, replace
 from decimal import Decimal
 from functools import cache
@@ -661,6 +662,21 @@ def _file_sha256(path: Path) -> str:
     return spelled
 
 
+def _target_name(target: str) -> str:
+    """A requested target name in the composition the snapshot keys use.
+
+    Snapshots are keyed by the filename's target under NFC composition
+    (``documents`` derives the key that way), and the dashboard brings every
+    other spelling to NFC at ingestion (``server.coverage_for``, the CLI's
+    ``-target``).  An ops request spells the name verbatim, so the NFD form
+    a macOS-side caller sends missed the snapshot, the config table and the
+    failure list alike and answered ``coverage-not-found`` for a target
+    that is there.  ASCII — every target this tree's fixtures name — is a
+    fixed point and skips the call, as ``server.section_key`` does.
+    """
+    return target if target.isascii() else unicodedata.normalize("NFC", target)
+
+
 def _resolve_target(root: Path, sha256: str) -> str:
     """The target of *root* whose binary hashes to *sha256*."""
     from rebrew.config import check_project_address_comment_patterns
@@ -674,6 +690,11 @@ def _resolve_target(root: Path, sha256: str) -> str:
     for name, entry in targets_table(raw).items():
         binary = target_binary(root, entry)
         if binary is not None and binary.is_file() and _file_sha256(binary) == wanted:
+            # The config's own spelling, verbatim: it is the name the
+            # config joins on below, and respelling it here would strand
+            # the join on a table keyed by the written form.  The joins
+            # that need composition (``_check_binary_sha256``,
+            # ``_target_snapshot``) normalize on their own side.
             return name
     raise NotFoundError(
         f"no target of project_dir has a binary with sha256 {wanted}",
@@ -698,7 +719,22 @@ def _check_binary_sha256(root: Path, target: str, sha256: str) -> None:
 
     if not _SHA256.match(sha256):
         raise _invalid("sha256 must be 64 lowercase hexadecimal characters")
-    entry = targets_table(read_config(root)).get(target)
+    # The config table spells its keys as written; the name arrives NFC
+    # (``_target_name`` at the ops that resolve one), so an NFD config
+    # spelling joins on composition here rather than missing the entry
+    # and answering as though the digest matched no target.
+    table = targets_table(read_config(root))
+    entry = table.get(target)
+    if entry is None and not target.isascii():
+        wanted = unicodedata.normalize("NFC", target)
+        entry = next(
+            (
+                value
+                for name, value in table.items()
+                if unicodedata.normalize("NFC", name) == wanted
+            ),
+            None,
+        )
     binary = target_binary(root, entry) if entry is not None else None
     if binary is None or not binary.is_file() or _file_sha256(binary) != sha256:
         raise NotFoundError(
@@ -729,6 +765,11 @@ def _target_snapshot(root: Path, target: str, sha256: str | None = None) -> Any:
                 f"cannot read coverage for project_dir: {relative_text(str(exc), root)}",
                 code=ENGINE_ERROR,
             ) from exc
+        # Snapshot keys and failure targets are NFC spellings (see
+        # ``_target_name``); a caller that arrives here without one — a
+        # direct ``_target_snapshot`` call, a trusted-envelope target — joins
+        # on composition rather than missing a target that is there.
+        target = _target_name(target)
         snapshot = snapshots.get(target)
         if snapshot is None:
             for _name, failed_target, reason in failures:
@@ -761,7 +802,7 @@ def _trusted_snapshot(root: Path, target: str, trusted: Any) -> Any:
     from recoverage.documents import relative_text
 
     try:
-        return trusted_project_coverage(load_config(root, target=target), trusted)
+        return trusted_project_coverage(load_config(root, target=_target_name(target)), trusted)
     except SourceRefusal as exc:
         raise SourceRefusedError(
             relative_text(str(exc), root), root=root, source=(exc.path, exc.line)
@@ -954,7 +995,7 @@ def coverage_plan(config: WorkerConfig, request: PlanRequest) -> Mapping[str, An
             raise CoverageInputError("coverage config escapes snapshot") from None
 
     try:
-        cfg = load_config(root, target=request.rebrew_target)
+        cfg = load_config(root, target=_target_name(request.rebrew_target))
         confined_snapshot_config(cfg, root)
         config_view = {
             "target": cfg.target_name,
@@ -1002,8 +1043,16 @@ def coverage_plan(config: WorkerConfig, request: PlanRequest) -> Mapping[str, An
             )
         )
         return {
-            "readset": plan_coverage_readset(root, request.rebrew_target),
-            "source_paths": sorted(sources, key=lambda path: path.encode("utf-8")),
+            "readset": plan_coverage_readset(root, _target_name(request.rebrew_target)),
+            # ``surrogateescape`` on the way out is the inverse of the
+            # ``os.fsdecode`` a scanned name arrived by: a source file whose
+            # name holds a byte outside UTF-8 (legal on ext4) sorts by that
+            # byte instead of raising ``UnicodeEncodeError`` out of the
+            # strict encode and taking the whole plan down.  Valid UTF-8
+            # sorts byte-identically either way.
+            "source_paths": sorted(
+                sources, key=lambda path: path.encode("utf-8", "surrogateescape")
+            ),
             "config": config_view,
         }
     except CoverageInputError as exc:
@@ -1029,7 +1078,7 @@ def coverage_gate(
             "verified coverage requires retained evidence",
         )
     root = project_root(config, request.project_dir)
-    target = request.rebrew_target or _resolve_target(root, request.sha256)
+    target = _target_name(request.rebrew_target) or _resolve_target(root, request.sha256)
     stats = _target_stats(root, target, trusted, request.sha256)
     # A wire ``Decimal`` threshold reaches ``gate`` unchanged and is
     # compared exactly there; the reply keeps the deciding value exact
@@ -1066,7 +1115,7 @@ def coverage_map(
     from recoverage.server import _bucket_row, _cell_json, _section_row
 
     root = project_root(config, request.project_dir)
-    target = request.rebrew_target or _resolve_target(root, request.sha256)
+    target = _target_name(request.rebrew_target) or _resolve_target(root, request.sha256)
     snap = (
         _target_snapshot(root, target, request.sha256)
         if trusted is None
@@ -1096,7 +1145,7 @@ def coverage_export(
         wanted = ", ".join((*reporting.EXPORT_FORMATS, "decomp.dev"))
         raise _invalid(f"format must be one of {wanted}, got {request.format!r}")
     root = project_root(config, request.project_dir)
-    target = request.rebrew_target or _resolve_target(root, request.sha256)
+    target = _target_name(request.rebrew_target) or _resolve_target(root, request.sha256)
     if request.format == "decomp.dev":
         from rebrew.config import load_config
         from rebrew.coverage.report import decomp_dev_report

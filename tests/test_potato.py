@@ -83,6 +83,7 @@ from recoverage.potato import (
     _load_section_data,
     _panel_fn_source_text,
     _progress_svg,
+    _rejoin_combining,
     _render_original_bytes,
     _search_functions,
     _section_heading,
@@ -753,6 +754,23 @@ def test_wrap_text_never_splits_a_flag_or_a_zwj_sequence():
     wrapped = _wrap_text("a" * 36 + family + "b" * 20, 40)
     assert len(wrapped.split("\n")) == 1  # the cut landed after a joiner
     assert not any(line.endswith(zwj) for line in wrapped.split("\n"))
+
+
+def test_wrap_text_never_splits_cr_lf_or_a_hangul_syllable():
+    """A wrap never separates CR from LF, nor a syllable's jamo.
+
+    CR LF is one cluster, so a line ending on the CR strands a lone
+    carriage return.  A syllable spelled as jamo (the NFD form) is
+    initial + medial + final, all category Lo with combining class
+    zero, so the rejoin's earlier arms carried none of it over a cut
+    and the vowel or final opened the next line as an isolated glyph.
+    Spelled with escapes throughout.
+    """
+    assert _rejoin_combining(["a\r", "\n"]) == ["a\r\n"]
+    syllable = "\u1100\u1161\u11a8"
+    assert _rejoin_combining([syllable[:1], syllable[1:]]) == [syllable]
+    wrapped = _wrap_text("x" * 39 + syllable + "tail", 40)
+    assert not any(line[:1] in ("\u1161", "\u11a8") for line in wrapped.split("\n"))
 
 
 def test_format_hex_dump():
