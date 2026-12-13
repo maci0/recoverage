@@ -5200,7 +5200,11 @@ def _html_error(status: int, detail: str = "") -> bytes:
     the JSON envelope carries for ``/api/*`` (status, title, detail) in a
     document that is lang-tagged, titled, landmarked and themed like the
     401 page below, which it mirrors: ``light-dark()`` pairs copied from
-    the relumea tokens, no external asset behind the auth gate.
+    the relumea tokens, the relumea mark and the brand faces the 401 page
+    loads, both ungated (``_UNGATED_ASSETS``), so a 404 tab is tinted and
+    marked as recoverage rather than repainted in the reader's system face
+    with the browser's default icon -- the generic error page every other
+    dashboard ships, which names no product at all.
 
     Returns the body bytes and finalizes the thread-local ``response``
     (the ``_compressed`` spelling), never a fresh ``HTTPResponse``: an
@@ -5220,18 +5224,36 @@ def _html_error(status: int, detail: str = "") -> bytes:
         '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">'
         '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">'
         f"<title>recoverage · {status} {title}</title>"
+        '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
         "<style>"
         ":root{color-scheme:light dark}"
+        '@font-face{font-family:Archivo;src:url("/archivo.woff2") format("woff2");'
+        "font-weight:100 900;font-display:swap}"
         "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem;"
         "box-sizing:border-box;background:light-dark(#fafafa,#0b0b0c);"
         "color:light-dark(#0a0a0b,#ededef);"
         "font:1rem/1.55 Archivo,Arial,Helvetica Neue,Liberation Sans,sans-serif}"
         "main{max-width:32rem;text-align:center}"
+        ".mark{display:block;margin:0 auto .75rem}"
         "h1{margin:0 0 .25rem;font-size:1.375rem;line-height:1.14}"
         ".muted{margin:0;color:light-dark(#55585f,#a3a3ab)}"
         "a{color:light-dark(#0f7a42,#3fbf7a)}"
         "a:focus-visible{outline:2px solid light-dark(#0f7a42,#3fbf7a);outline-offset:2px}"
+        ".i{fill:light-dark(#0a0a0b,#ededef)}"
+        ".u{fill:light-dark(#d5d8de,#3a3a42)}"
+        ".a{fill:light-dark(#0f7a42,#3fbf7a)}"
         "</style></head><body><main>"
+        '<svg class="mark" width="32" height="32" viewBox="0 0 24 24" aria-hidden="true">'
+        '<rect class="i" x="1.5" y="1.5" width="6" height="6" rx="1.5"/>'
+        '<rect class="i" x="9" y="1.5" width="6" height="6" rx="1.5"/>'
+        '<rect class="a" x="16.5" y="1.5" width="6" height="6" rx="1.5"/>'
+        '<rect class="i" x="1.5" y="9" width="6" height="6" rx="1.5"/>'
+        '<rect class="u" x="9" y="9" width="6" height="6" rx="1.5"/>'
+        '<rect class="u" x="16.5" y="9" width="6" height="6" rx="1.5"/>'
+        '<rect class="i" x="1.5" y="16.5" width="6" height="6" rx="1.5"/>'
+        '<rect class="u" x="9" y="16.5" width="6" height="6" rx="1.5"/>'
+        '<rect class="u" x="16.5" y="16.5" width="6" height="6" rx="1.5"/>'
+        "</svg>"
         f"<h1>{status} {title}</h1>{detail_markup}"
         '<p><a href="/">open the dashboard</a></p>'
         "</main></body></html>"
@@ -5797,10 +5819,14 @@ def _is_cors_preflight() -> bool:
 #: page draws in.  They are OFL fonts, byte-identical in every wheel and
 #: credited in NOTICE, so fetching one tells an unauthenticated peer only that
 #: recoverage is listening, which the 401 page already says.  Gating them left
-#: the one page such a peer sees in a system face.  Nothing read from the
+#: the one page such a peer sees in a system face.  The favicon rides the
+#: same argument for the browser error page: it is a committed brand asset
+#: naming no project, target or document, and a locked-out reader's error
+#: tab carrying the browser's default icon is the generic page this set
+#: exists to prevent.  Nothing read from the
 #: project, the coverage documents or the process is in this set, and a path
 #: joins it only on that same argument (docs/THREAT_MODEL.md, flow 1).
-_UNGATED_ASSETS = frozenset({"/archivo.woff2", "/jetbrains-mono.woff2"})
+_UNGATED_ASSETS = frozenset({"/archivo.woff2", "/jetbrains-mono.woff2", "/favicon.svg"})
 
 
 def _require_auth() -> None:

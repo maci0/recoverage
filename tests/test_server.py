@@ -2136,9 +2136,20 @@ class TestTokenAuthEndpoint:
         assert payload["status"] == "healthy"
         assert payload["version"]
 
-    @pytest.mark.parametrize("path", ["/archivo.woff2", "/jetbrains-mono.woff2"])
-    def test_the_brand_fonts_answer_without_a_token(self, path: str) -> None:
-        """The 401 page draws in these, and a peer reading it has no token."""
+    @pytest.mark.parametrize(
+        ("path", "content_type", "magic"),
+        [
+            ("/archivo.woff2", "font/woff2", b"wOF2"),
+            ("/jetbrains-mono.woff2", "font/woff2", b"wOF2"),
+            ("/favicon.svg", "image/svg+xml", b"<svg"),
+        ],
+    )
+    def test_the_brand_fonts_answer_without_a_token(
+        self, path: str, content_type: str, magic: bytes
+    ) -> None:
+        """The 401 and browser-error pages draw in these, and a peer reading
+        one has no token; the favicon is a committed brand asset on the same
+        argument (no project data), so the error tab carries the mark."""
         from conftest import wsgi_get
 
         import recoverage.server as srv
@@ -2146,15 +2157,13 @@ class TestTokenAuthEndpoint:
         failures = srv.metrics.AUTH.snapshot()["failures"]
         status, headers, body = wsgi_get(path, headers={"Accept": "*/*"})
         assert status.startswith("200"), status
-        assert headers.get("Content-Type") == "font/woff2"
-        assert body[:4] == b"wOF2"
+        assert headers.get("Content-Type") == content_type
+        assert body[:4] == magic
         # A font fetch is not a guess at the token: it charges no failure.
         assert not srv._auth_failures.get(WSGI_PEER)
         assert srv.metrics.AUTH.snapshot()["failures"] == failures
 
-    @pytest.mark.parametrize(
-        "path", ["/style.css", "/app.js", "/highlight.js", "/favicon.svg", "/potato"]
-    )
+    @pytest.mark.parametrize("path", ["/style.css", "/app.js", "/highlight.js", "/potato"])
     def test_every_other_asset_stays_gated(self, path: str) -> None:
         from conftest import decode_body, wsgi_get
 

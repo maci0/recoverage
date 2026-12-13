@@ -7941,11 +7941,16 @@ class TestBrowserErrorPage:
         assert b"&lt;script&gt;" in page
 
     def test_html_error_carries_the_product_identity(self) -> None:
-        """An error page is still a page of this product: chrome and share.
+        """An error page is still a page of this product: chrome, mark, face.
 
         The theme colours are ``--color-bg`` in each scheme (the pair the
         401 page's gate holds against ``tokens.css``), so a tab that lands on
-        a 404 is tinted by the product rather than by the browser's guess."""
+        a 404 is tinted by the product rather than by the browser's guess.
+        The mark and the Archivo face are the 401 page's pair too, both
+        ungated, so the error page is recognizably recoverage with the logo
+        lawfully present rather than the generic centred page every app
+        ships -- and every colour is a ``light-dark()`` token pair, so the
+        mark follows the OS theme the way the favicon does."""
         import recoverage.server as server_mod
 
         page = server_mod._html_error(404, "no such endpoint: /nope")
@@ -7957,6 +7962,16 @@ class TestBrowserErrorPage:
             b'<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">'
             in page
         )
+        assert b'<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
+        assert b'<svg class="mark"' in page
+        assert page.count(b"<rect class=") == 9
+        # The lit cell is the accent; ink and unlit are the favicon's pair.
+        assert b".a{fill:light-dark(#0f7a42,#3fbf7a)}" in page
+        assert b".i{fill:light-dark(#0a0a0b,#ededef)}" in page
+        assert b".u{fill:light-dark(#d5d8de,#3a3a42)}" in page
+        assert b"Archivo" in page and b"system-ui" not in page
+        assert b"/archivo.woff2" in page
+        assert "/favicon.svg" in server_mod._UNGATED_ASSETS
 
     def test_html_error_is_never_cached(self) -> None:
         status, headers, _ = wsgi_request("TRACE", "/")

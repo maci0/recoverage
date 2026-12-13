@@ -1183,13 +1183,14 @@ describe, not a wrong one.
    precedes is authenticated by the same hook, and an exempt preflight does not
    clear the failed-token window (only a verified token does).
    The other requests it passes are a `GET` or `HEAD` of the two brand fonts,
-   `/archivo.woff2` and `/jetbrains-mono.woff2` (`server._UNGATED_ASSETS`),
-   which the 401 page draws in. They are OFL files, byte-identical in every
-   wheel and credited in `NOTICE`, and none of the assets listed below: a peer
-   fetching one learns only that recoverage is listening, which the 401 page
-   already tells it. The fetch neither charges nor clears the failed-token
-   window, and every other static asset (`style.css`, `app.js`, `print.css`,
-   `favicon.svg`) stays gated.
+   `/archivo.woff2` and `/jetbrains-mono.woff2`, and the mark,
+   `/favicon.svg` (`server._UNGATED_ASSETS`), which the 401 page and the
+   browser error page draw in. They are OFL files or a committed brand
+   asset, byte-identical in every wheel and credited in `NOTICE`, none of the
+   assets listed below: a peer fetching one learns only that recoverage is
+   listening, which the 401 page already tells it. The fetch neither charges
+   nor clears the failed-token window, and every other static asset
+   (`style.css`, `app.js`, `print.css`) stays gated.
 2. **App to coverage inputs.** Live reads use Rebrew's shared project reader,
    which validates configured binary, source, inventory, metadata and link inputs
    and isolates failed targets (`coverage_project.load_project_coverage`,
