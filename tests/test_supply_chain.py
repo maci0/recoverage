@@ -1510,6 +1510,37 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "guess rather than the restore's own verdict"
         )
 
+    def test_node_modules_cache_key_names_os_arch_and_a_fallback(self) -> None:
+        """The key carries the runner arch; a prefix fallback keeps it.
+
+        `runner.os` alone lets an arm64 cache restore onto an x64 runner
+        (or the reverse) and install under a native binary built for the
+        other machine: `bun install --frozen-lockfile` then reconciles a
+        tree whose binaries were never built here. The fallback is the
+        same prefix without the hash, so a lockfile bump reconciles the
+        previous tree instead of paying a full registry fetch, and it
+        stops at the arch for the same reason the key carries it.
+        """
+        workflow = _CI_YML.read_text(encoding="utf-8")
+        keys = re.findall(r"key: (bun-\$\{\{ runner\.os \}\}-[^\n]*)", workflow)
+        assert len(keys) == 2, (
+            "a job that restores node_modules no longer keys its cache "
+            "on the runner as it did; the count moved"
+        )
+        for key in keys:
+            assert "${{ runner.arch }}" in key, (
+                "the node_modules cache key does not name the runner arch; "
+                "a tree built for another arch restores onto this runner"
+            )
+            assert "hashFiles('bun.lock', 'package.json')" in key, (
+                "the node_modules cache key no longer hashes the lockfile"
+            )
+        fallbacks = workflow.count("bun-${{ runner.os }}-${{ runner.arch }}-")
+        assert fallbacks >= 2, (
+            "the node_modules cache has no prefix fallback, so a lockfile "
+            "bump pays a full registry fetch every time"
+        )
+
     def test_every_uv_cache_prints_its_verdict(self) -> None:
         """A restored uv cache says whether it hit, in the job that paid for it.
 
@@ -1561,31 +1592,39 @@ class TestToolchainPins:
         green a week earlier. Pinning the label is the same decision as an
         action pin and is reviewed the same way.
 
-        The macOS and Windows matrix entries keep their floating labels: they
-        exist to exercise the claim that the suite runs on all three, they run
-        no pinned tool out of the image, and a version label there would be
-        swapped on a schedule this tree does not own.
+        The macOS and Windows matrix entries name a versioned image for
+        the same reason: `macos-latest` and `windows-latest` move with
+        the fleet, so the same commit can run on a different OS minor
+        (and a different preinstalled toolchain) next week with no
+        commit to review. They run no image-pinned tool the way the
+        Linux lint job does, but the runner is still an input the tree
+        chooses, and a floating label is that choice left to the host.
         """
         workflows = sorted((_ROOT / ".github" / "workflows").glob("*.y*ml"))
         assert workflows, "no workflow to check; the runner-image gate would pass vacuously"
         labelled = 0
+        patterns = (
+            (re.compile(r"ubuntu[-\w.]*"), re.compile(r"ubuntu-\d\d\.\d\d")),
+            (re.compile(r"macos[-\w.]*"), re.compile(r"macos-\d+")),
+            (re.compile(r"windows[-\w.]*"), re.compile(r"windows-\d{4}")),
+        )
         for path in workflows:
             for line in path.read_text(encoding="utf-8").splitlines():
                 # A comment can name the label it forbids, so only the part
                 # of the line the runner reads is checked.
-                label = re.search(r"ubuntu[-\w.]*", line.split("#", 1)[0])
-                if label is None:
-                    continue
-                labelled += 1
-                image = label.group(0)
-                where = f"{path.relative_to(_ROOT)}: {image}"
-                assert not image.endswith("-latest"), (
-                    f"{where} follows the runner fleet; name the image version"
-                )
-                assert re.fullmatch(r"ubuntu-\d\d\.\d\d", image), (
-                    f"{where} is not a versioned image label"
-                )
-        assert labelled, "no ubuntu-* runner label found; the runner-image gate checked nothing"
+                code = line.split("#", 1)[0]
+                for label_re, versioned_re in patterns:
+                    label = label_re.search(code)
+                    if label is None:
+                        continue
+                    labelled += 1
+                    image = label.group(0)
+                    where = f"{path.relative_to(_ROOT)}: {image}"
+                    assert not image.endswith("-latest"), (
+                        f"{where} follows the runner fleet; name the image version"
+                    )
+                    assert versioned_re.fullmatch(image), f"{where} is not a versioned image label"
+        assert labelled, "no versioned runner label found; the runner-image gate checked nothing"
 
     def test_flatten_script_does_not_pin_an_oxlint_version(self) -> None:
         """The preset flattener reads the oxlint version, it does not restate it.
@@ -2191,21 +2230,31 @@ class TestPythonAnalysisIsEnforced:
         """The lint job installs the Makefile pins; it does not inherit the image's.
 
         yamllint already drifted past its pin on the image, so the job
-        installs it with uv. shellcheck matched only by the image's
+        fetches the pinned wheel. shellcheck matched only by the image's
         accident: a fleet update that moved it would change what
         `make shell-lint` accepts with no commit to review, and the
         Makefile's own comment named the image as the pin source while
-        nothing held either literal against the other. Shellcheck is not
-        on PyPI, so the job fetches the release tarball and verifies it
-        against the sha256 the Makefile pins beside the version; a step
-        that dropped the verification fails here instead of linting with
-        whatever the mirror served.
+        nothing held either literal against the other. Neither fetch
+        rides the version alone: the job verifies both against the
+        sha256 the Makefile pins beside the version, so an index serving
+        different bytes under the same version fails the gate instead of
+        linting with whatever the mirror served.
         """
         makefile = _MAKEFILE.read_text(encoding="utf-8")
         version = re.search(r"^SHELLCHECK_VERSION \?= (\S+)$", makefile, re.MULTILINE)
         assert version, "the Makefile no longer pins SHELLCHECK_VERSION"
         digest = re.search(r"^SHELLCHECK_SHA256 \?= ([0-9a-f]{64})$", makefile, re.MULTILINE)
         assert digest, "the Makefile no longer pins SHELLCHECK_SHA256 as a sha256"
+        yamllint_digest = re.search(r"^YAMLLINT_SHA256 \?= ([0-9a-f]{64})$", makefile, re.MULTILINE)
+        assert yamllint_digest, "the Makefile no longer pins YAMLLINT_SHA256 as a sha256"
+        wheel = re.search(r"^YAMLLINT_WHEEL_URL \?= (\S+)$", makefile, re.MULTILINE)
+        assert wheel, "the Makefile no longer pins YAMLLINT_WHEEL_URL"
+        yver = re.search(r"^YAMLLINT_VERSION \?= (\S+)$", makefile, re.MULTILINE)
+        assert yver, "the Makefile no longer pins YAMLLINT_VERSION"
+        assert yver.group(1) in wheel.group(1), (
+            "the yamllint wheel URL does not name the pinned version; "
+            "a bump that missed it installs the old release"
+        )
         lint = _jobs()["lint"]
         code = "\n".join(ln for ln in lint.splitlines() if not ln.lstrip().startswith("#"))
         assert "SHELLCHECK_VERSION" in code and "SHELLCHECK_SHA256" in code, (
@@ -2214,8 +2263,14 @@ class TestPythonAnalysisIsEnforced:
         assert "sha256sum -c" in code, (
             "the lint job fetches shellcheck without verifying its sha256"
         )
-        assert "YAMLLINT_VERSION" in code, (
+        assert "YAMLLINT_VERSION" in code and "YAMLLINT_SHA256" in code, (
             "the lint job no longer installs yamllint at the Makefile pin"
+        )
+        assert "YAMLLINT_WHEEL_URL" in code, (
+            "the lint job no longer fetches the yamllint wheel the Makefile pins"
+        )
+        assert code.count("sha256sum -c") >= 2, (
+            "the lint job fetches yamllint without verifying its sha256"
         )
         assert code.index("SHELLCHECK_VERSION") < code.index("make shell-lint"), (
             "shellcheck is installed after `make shell-lint` runs"

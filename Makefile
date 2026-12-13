@@ -441,15 +441,20 @@ type-check: ensure-rebrew
 # CI installs both pins rather than inheriting the runner image's: a
 # fleet update that added or dropped a rule changed what these targets
 # accept with no commit to review. The image's yamllint drifted past
-# 1.33.0, so the lint job installs that pin with uv; shellcheck is not
-# on PyPI, so the lint job fetches the release tarball and verifies it
-# against SHELLCHECK_SHA256 below (the .linux.x86_64.tar.xz of the same
-# release; bump both together). Locally each target preflights only the
-# tool it runs and names its pin; ensure-shellcheck's override spells
-# the deliberate escape.
+# 1.33.0, so the lint job fetches the pinned wheel and verifies it
+# against YAMLLINT_SHA256 below; shellcheck is not on PyPI, so the lint
+# job fetches the release tarball and verifies it against
+# SHELLCHECK_SHA256 below (the .linux.x86_64.tar.xz of the same
+# release; bump both together). A version pin alone lets an index serve
+# different bytes under the same version, so both fetches are
+# hash-checked: the version names the release, the sha256 is the bytes.
+YAMLLINT_WHEEL_URL ?= https://files.pythonhosted.org/packages/32/96/3edfe8f713e7ce29cceb73f505a21ba702d0ac98acf7298ef6bbc35dbff8/yamllint-1.33.0-py3-none-any.whl
+# Locally each target preflights only the tool it runs and names its pin;
+# ensure-shellcheck's override spells the deliberate escape.
 SHELLCHECK_VERSION ?= 0.9.0
 SHELLCHECK_SHA256 ?= 1204070a34f12131db76b30d20044c26153a3772a1c7d2e51b1e57f2d5cb4105
 YAMLLINT_VERSION ?= 1.33.0
+YAMLLINT_SHA256 ?= 28a19f5d68d28d8fec538a1db21bb2d84c7dc2e2ea36266da8d4d1c5a683814d
 
 ensure-shellcheck:
 	@set -eu; \

@@ -22,6 +22,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - An empty `NO_COLOR` spelling now disables color output, as the `no-color.org` convention reserves: presence of the variable, not a non-empty value, is the switch.
 - Disassembly of a big-endian binary now reads the image width from the endianness the ELF header declares instead of always reading little-endian.
 - An empty section and an empty Potato function list now name the next step (the sibling sections, or the map) instead of only reporting that nothing was found; closing a detail panel returns focus to its invoker, and Potato links stay visible under forced-colors mode.
+- The CI test matrix names versioned macOS and Windows runner images (`macos-15`, `windows-2025`) instead of the floating `macos-latest` and `windows-latest` labels, the `node_modules` cache key carries the runner architecture with a same-arch prefix fallback, and the lint job installs yamllint from the hash-verified pinned wheel instead of an unhashed index resolution, so a CI run no longer depends on which runner image or index bytes the fleet serves that week.
 
 ## [11.3.0] - 2026-12-12
 
