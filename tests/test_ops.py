@@ -542,6 +542,19 @@ class TestRequests:
         assert body["detail"].endswith(woman_technologist)
         assert _bounded(prefix + op).endswith(woman_technologist)
 
+    def test_bounded_keeps_a_non_breaking_space(self) -> None:
+        # ``" ".join(text.split())`` split on the whole Unicode whitespace
+        # set, so a detail holding a non-breaking space read back with an
+        # ordinary one and a detail that was only one became empty.  The
+        # collapse now splits on ASCII whitespace plus the line
+        # terminators only.
+        from recoverage.ops import _bounded
+
+        assert _bounded("a\u00a0b") == "a\u00a0b"
+        assert _bounded("\u00a0") == "\u00a0"
+        assert _bounded("a\u2028b") == "a b"
+        assert _bounded("a\nb  c") == "a b c"
+
     @pytest.mark.parametrize("body", ["not json", "", '{"a": }'])
     def test_not_json(self, project: Path, body: str) -> None:
         refusal = _refusal(body)

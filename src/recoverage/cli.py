@@ -2814,8 +2814,10 @@ def _checked_max_age_hours(value: str, json_output: bool) -> float:
     forever, the one failure ``check-backup`` exists to catch. ``1_0``
     would be read as 10h rather than refused. Only ASCII digits and one
     ASCII dot survive, and the bound must be finite and non-negative.
+    The trim is ASCII-only (``config.strip_ascii_whitespace``), like
+    every numeric spelling here.
     """
-    text = value.strip()
+    text = config.strip_ascii_whitespace(value)
     whole, _dot, frac = text.partition(".")
     parsed: float | None = None
     # A bare-dot spelling (``.5``, ``5.``) is a number to every other
@@ -2864,9 +2866,11 @@ def _checked_min_coverage(value: str, json_output: bool) -> float:
     that is not the number that was typed.  A leading sign is allowed and a
     number outside 0..100 is a usage error the range check reports (the
     docstring's "between 0 and 100" arm), not a parse error; everything
-    after it must be ASCII digits and one ASCII dot.
+    after it must be ASCII digits and one ASCII dot.  The trim is
+    ASCII-only (``config.strip_ascii_whitespace``), like every numeric
+    spelling here.
     """
-    text = value.strip()
+    text = config.strip_ascii_whitespace(value)
     sign = ""
     if text[:1] in ("+", "-"):
         sign, text = text[0], text[1:]
@@ -2952,8 +2956,13 @@ def _exact_min_coverage(value: str, json_output: bool) -> Decimal:
     spells with a long fraction, and building the ``Decimal`` from
     the untrimmed spelling kept a 5000-digit exponent the rational
     comparison would have to carry.
+
+    The trim is ASCII-only (``config.strip_ascii_whitespace``), like
+    every numeric spelling here: ``str.strip()`` also removed Unicode
+    spaces, so a value padded with a non-breaking space parsed while
+    ``--port`` refused the same padding.
     """
-    text = value.strip()
+    text = config.strip_ascii_whitespace(value)
     if text[:1] in ("+", "-"):
         text = text[1:]
     whole, _, frac = text.partition(".")
@@ -2979,7 +2988,7 @@ def _exact_min_coverage(value: str, json_output: bool) -> Decimal:
         # unreachable through ``check``; refuse rather than let a future
         # caller decide on one.
         _fail(
-            f"Error: --min-coverage is not a number: {value.strip()!r}.",
+            f"Error: --min-coverage is not a number: {config.strip_ascii_whitespace(value)!r}.",
             "--min-coverage is not a number",
             2,
             json_output,

@@ -2781,7 +2781,7 @@ def _parse_byte_count(raw: str) -> int:
     A sign is still honoured, because the callers clamp or reject a negative
     value with their own message.
     """
-    sign, text = _config.strip_sign(raw.strip())
+    sign, text = _config.strip_sign(_config.strip_ascii_whitespace(raw))
     if text[:2].lower() == "0x":
         return sign * _config.parse_ascii_int(text[2:], 16)
     return sign * _config.parse_ascii_int(text, 10)
@@ -2795,7 +2795,7 @@ def _page_int(raw: str) -> int:
     turn the :class:`ValueError` into their own default, so the shape of the
     failure never reaches the client.
     """
-    return _config.parse_ascii_int(raw.strip(), 10)
+    return _config.parse_ascii_int(_config.strip_ascii_whitespace(raw), 10)
 
 
 def _slice_size(raw_size: str, parse_error: str) -> tuple[int, HTTPResponse | None]:
@@ -3160,7 +3160,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
             va_ints.append(entry)
         elif isinstance(entry, str):
             try:
-                s = entry.strip()
+                s = _config.strip_ascii_whitespace(entry)
                 # Strip an optional 0x/0X prefix before the base-16 parse, so
                 # "0x1000" and bare "10001000" both land on the same int.
                 if s.lower().startswith("0x"):
@@ -3276,7 +3276,7 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
     """
     target = path_param(target)
     va = path_param(va)
-    value = va.strip()
+    value = _config.strip_ascii_whitespace(va)
     # Same validator contract as /stats, /data, the function list, /asm and
     # /bytes, with one extra dimension: the row is a pure function of the
     # coverage snapshot, the target, the requested spelling and the function
@@ -3413,7 +3413,7 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
             },
         )
 
-    raw_va = va_str.strip()
+    raw_va = _config.strip_ascii_whitespace(va_str)
     size, size_err = _slice_size(size_str, "invalid va or size")
     if size_err is not None:
         return size_err

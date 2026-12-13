@@ -59,7 +59,12 @@ lazy from collections.abc import Generator, Mapping
 lazy from typing import Any, Final
 
 from rebrew.coverage.db import KNOWN_CELL_STATES
-from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, snapshot_from_document
+from rebrew.coverage.toml import (
+    CoverageSnapshot,
+    CoverageTomlError,
+    Section,
+    snapshot_from_document,
+)
 lazy from rebrew.coverage.project import (
     ProjectCoverageError,
     ProjectCoverageView,
@@ -930,6 +935,16 @@ def _parse_toml(path: Path, data: bytes, digest: str) -> dict[str, Any]:
 
 _CELL_STATE_KNOWN = frozenset(KNOWN_CELL_STATES)
 
+#: Every accepted spelling of a cell state mapped to the one the
+#: vocabulary writes: stripped and case-folded, the same fold
+#: :func:`_validate_cells` has always accepted a state by.  The
+#: vocabulary is all lowercase ASCII, so this map is a bijection onto
+#: itself and no two states fold together; a spelling absent here is
+#: the unknown state the validator refuses.
+_CELL_STATE_CANONICAL: Final = MappingProxyType(
+    {state.strip().casefold(): state for state in KNOWN_CELL_STATES}
+)
+
 
 def _validate_cells(path: Path, cells: Any, name: str, size: int) -> bool:
     """Raise on a bad cell in *cells*; return True when the stored order broke.
@@ -1066,17 +1081,54 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
         # ``_bucket_counts`` folds it into ``other`` for CELL counts,
         # but ``Section.buckets`` keys it by the raw state, which no
         # consumer sums.  A case/whitespace spelling of a known state
-        # (``Exact``, ``" exact"`` -- what ``_canonical_cell_state``
-        # folds on write) is served as written: the grid and panel
-        # already fold it for colour, and refusing it would 503 a
-        # document the rest of the package reads.  The writer also
+        # (``Exact``, ``" exact"``) is accepted and canonicalised to
+        # the vocabulary spelling by :func:`_canonicalise_cell_states`
+        # below: serving it as written left Potato (the one surface
+        # folding case, and not whitespace) painting it exact while
+        # the SPA keyed its exact palette to PROBLEM and the stats
+        # buckets rebrew derived at load counted it as ``other``.
+        # The writer also
         # normalizes span to >= 1 (rebrew ``normalize_cell_row``
         # ``max(span, 1)``); a raw 0/negative span is the one surface
         # that would disagree with every lattice reader.
         if not _validate_cells(path, cells, name, size):
             continue
         _check_sorted_cells(path, cells, name, size)
-    return snapshot
+    return _canonicalise_cell_states(snapshot)
+
+
+def _canonicalise_cell_states(snapshot: CoverageSnapshot) -> CoverageSnapshot:
+    """*snapshot* with every cell state in the vocabulary spelling.
+
+    :func:`_validate_cells` has already refused any state that is not a
+    case/whitespace variant of a known one, so every state here folds
+    through ``_CELL_STATE_CANONICAL``.  A snapshot whose states are all
+    already canonical -- the only kind rebrew's writer produces -- is
+    returned unchanged, so the common path costs one folded comparison
+    per cell and no rebuild.  Rebuilding a section re-derives its
+    ``buckets``/``covered_bytes``/``bucket_counts`` in ``__post_init__``
+    (the fold the stats routes serve), which is exactly the derivation
+    the verbatim spelling defeated, so the rebuilt snapshot is the
+    ``dataclasses.replace`` chain, never a hand-copied section.
+    """
+    canonical = _CELL_STATE_CANONICAL
+    needs_rebuild = any(
+        canonical.get(cell.state.strip().casefold(), cell.state) != cell.state
+        for section in snapshot.sections.values()
+        for cell in section.cells
+    )
+    if not needs_rebuild:
+        return snapshot
+    sections: dict[str, Section] = {}
+    for name, section in snapshot.sections.items():
+        cells = tuple(
+            cell
+            if canonical.get(cell.state.strip().casefold(), cell.state) == cell.state
+            else replace(cell, state=canonical[cell.state.strip().casefold()])
+            for cell in section.cells
+        )
+        sections[name] = section if cells == section.cells else replace(section, cells=cells)
+    return replace(snapshot, sections=MappingProxyType(sections))
 
 
 def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:

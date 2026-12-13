@@ -1101,6 +1101,31 @@ def test_a_cell_with_an_unknown_state_makes_the_document_unreadable(db: Path, st
     assert f"has unknown state {state!r}" in why
 
 
+@pytest.mark.parametrize("state", ["Exact", " EXACT ", "exact\u00a0", "\u2003exact"])
+def test_a_case_or_space_spelling_of_a_known_state_is_served_canonically(
+    db: Path, state: str
+) -> None:
+    # The validator has always accepted a case/whitespace spelling of a
+    # known state, but serving it as written split the surfaces: Potato
+    # folds case (not whitespace) for colour, the SPA keys its palette on
+    # the exact string, and the stats buckets rebrew derives at load key
+    # on ``BUCKET_OF_STATE`` exactly -- so "Exact" painted exact in one
+    # place, PROBLEM in another, and counted as ``other`` in a third.
+    # The snapshot is canonicalised at ingestion instead, so every
+    # surface reads the vocabulary spelling and the re-derived buckets
+    # agree with the grid.
+    write_coverage(
+        db, "PADDED", {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, state)]}}
+    )
+
+    snapshot = documents.load_all(db)["PADDED"]
+    section = snapshot.sections[".text"]
+    assert [row.state for row in section.cells] == ["exact"]
+    assert section.bucket_counts["exact"] == 1
+    assert section.bucket_counts["other"] == 0
+    assert documents.unreadable(db) == ()
+
+
 def test_abutting_and_unsorted_cells_are_read(db: Path) -> None:
     write_coverage(
         db,

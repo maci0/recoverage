@@ -306,7 +306,7 @@ class TestLogLevelRejectsBadValues:
         assert "WARNING" in message
         assert message.count("RECOVERAGE_LOG_LEVEL") == 1, message
 
-    @pytest.mark.parametrize("raw", ["-1", "0x10", "1_0", "30.0", "٤٠"])
+    @pytest.mark.parametrize("raw", ["-1", "0x10", "1_0", "30.0", "٤٠", "\u00a0warn", "warn\u2003"])
     def test_a_numeric_lookalike_is_not_a_level(
         self, monkeypatch: pytest.MonkeyPatch, raw: str
     ) -> None:
@@ -381,6 +381,21 @@ class TestRejectsBadValues:
         monkeypatch.setenv("RECOVERAGE_PORT", raw)
         with pytest.raises(config.ConfigError, match="not in the range"):
             config.port()
+
+    @pytest.mark.parametrize("raw", ["\u00a09001", "9001\u2003"])
+    def test_a_unicode_space_padded_port_is_not_an_integer(
+        self, monkeypatch: pytest.MonkeyPatch, raw: str
+    ) -> None:
+        # ``str.strip()`` removed Unicode spaces as well as ASCII ones, so
+        # the environment reader accepted a port the --port flag refused:
+        # one setting, two answers.  Only ASCII padding is trimmed.
+        monkeypatch.setenv("RECOVERAGE_PORT", raw)
+        with pytest.raises(config.ConfigError, match="RECOVERAGE_PORT"):
+            config.port()
+
+    def test_ascii_space_padding_is_still_trimmed(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("RECOVERAGE_PORT", " 9001 ")
+        assert config.port() == 9001
 
     def test_unparseable_bool(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("RECOVERAGE_CORS", "maybe")
@@ -1465,7 +1480,9 @@ class TestFlagIntegersGetTheEnvironmentFloor:
         assert _checked_port(9001) == 9001
         assert _checked_port("0") == 0
 
-    @pytest.mark.parametrize("value", ["1_0", "inf", "nan", "٤٠", "1.2.3", "", "5%"])
+    @pytest.mark.parametrize(
+        "value", ["1_0", "inf", "nan", "٤٠", "1.2.3", "", "5%", "\u00a060", "60\u2003"]
+    )
     def test_min_coverage_rejected(self, value: str) -> None:
         from typer.testing import CliRunner
 

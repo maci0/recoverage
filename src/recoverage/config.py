@@ -291,12 +291,35 @@ _FALSE_VALUES: Final[frozenset[str]] = frozenset({"0", "false", "no", "off"})
 _BOOL_SPELLINGS: Final[str] = ", ".join(sorted(_TRUE_VALUES | _FALSE_VALUES))
 
 #: An integer setting is an ASCII decimal run with an optional sign, optional
-#: surrounding whitespace.  ``int()`` alone is not that test: it reads any
+#: surrounding ASCII whitespace.  ``int()`` alone is not that test: it reads any
 #: Unicode decimal digit, so a fullwidth or Arabic-Indic one in a deployment
 #: variable resolves to a number instead of reporting the mistake.  ``int()``
 #: also accepts ``1_0``, and a run of digits past CPython's conversion limit
 #: raises ValueError from the limit rather than from the parse.
 _ASCII_INT: Final = re.compile(r"\A[+-]?[0-9]+\Z")
+
+#: The ASCII whitespace run every numeric/boolean setting trims at its
+#: edges.  ``str.strip()`` with no argument trims every code point Unicode
+#: calls whitespace, so ``RECOVERAGE_PORT`` spelled with a non-breaking or
+#: em space around the digits was accepted by the environment reader while
+#: the ``--port`` flag (which goes straight to :func:`parse_ascii_int`)
+#: refused the same spelling: one setting, two answers, decided by which
+#: source carried it.  Trimming only ASCII keeps the forgiving ASCII-space
+#: padding both readers already took and refuses the Unicode padding the
+#: flag reader never did.  ``server.strip_ascii_whitespace`` is the same
+#: run for request text; it lives one level up, so the spelling is repeated
+#: here rather than imported down.
+_ASCII_SPACE: Final = " \t\n\r\f\v"
+
+
+def strip_ascii_whitespace(text: str) -> str:
+    """*text* without its leading and trailing ASCII spaces.
+
+    The trim every setting parse reads through: the ASCII run above,
+    never ``str.strip()``'s Unicode set, for the reason that constant
+    records.
+    """
+    return text.strip(_ASCII_SPACE)
 
 
 #: The decimal digits as a membership set for the non-decimal arm of
@@ -453,7 +476,7 @@ def _raw(name: str) -> str | None:
 
 def _as_int(name: str, raw: str) -> int:
     """*raw* as an integer, or a ConfigError naming *name*."""
-    text = raw.strip()
+    text = strip_ascii_whitespace(raw)
     message = f"{name}: {raw!r} is not an integer"
     if not _ASCII_INT.match(text):
         raise ConfigError(message)
@@ -461,7 +484,7 @@ def _as_int(name: str, raw: str) -> int:
     # its digit limit (4300 by default) however many zeros lead it, so
     # a padded spelling of an in-range value ("0"*5000 + "8001") was
     # refused as "not an integer" while ``parse_ascii_int`` on the
-    # request path accepted the same number.  ``str.strip`` above
+    # request path accepted the same number.  The ASCII trim above
     # already removed surrounding whitespace; the sign stays. Leading
     # zeros are padding, not significant digits, so strip the padding
     # after the sign and both surfaces agree on one number; a value
@@ -534,7 +557,7 @@ def _bool_var(name: str) -> bool:
     raw = _raw(name)
     if raw is None:
         return False
-    lowered = raw.strip().lower()
+    lowered = strip_ascii_whitespace(raw).lower()
     if lowered in _TRUE_VALUES:
         return True
     if lowered in _FALSE_VALUES:
@@ -826,7 +849,7 @@ def cors_origins() -> list[str]:
     if raw is None:
         return []
     origins: list[str] = []
-    for item in (part.strip() for part in raw.split(",")):
+    for item in (strip_ascii_whitespace(part) for part in raw.split(",")):
         if not item:
             continue
         if _carries_control_char(item):
@@ -857,7 +880,7 @@ def parse_log_level(raw: str) -> int:
     ``log_level=Level 9999`` as though the operator had asked for a level by
     name.
     """
-    name = raw.strip().upper()
+    name = strip_ascii_whitespace(raw).upper()
     if name in LOG_LEVELS:
         return LOG_LEVELS[name]
     if name.isascii() and name.isdigit():

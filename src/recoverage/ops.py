@@ -244,6 +244,18 @@ def _invalid(detail: str) -> OpsError:
     return InvalidRequestError(detail)
 
 
+#: The line terminators no log line or reply detail may carry, folded to a
+#: space before the ASCII-whitespace collapse below: CR, LF, and the
+#: Unicode line/paragraph separators every viewer breaks on.  ``str.split()``
+#: with no argument folds far more than these: it also splits on a
+#: non-breaking space, so a detail made of one (``"a\u00a0b"``) was rewritten
+#: to ``"a b"`` and a detail that was only one became empty, misquoting the
+#: exception it exists to carry.  Splitting on ASCII whitespace only keeps
+#: the one-line rule and leaves every other space the text spelled.
+_BOUNDED_FOLD = str.maketrans(dict.fromkeys("\r\n\u2028\u2029", " "))
+_BOUNDED_ASCII_WS = re.compile(r"[ \t\r\n\f\v]+")
+
+
 def _bounded(text: str) -> str:
     """*text* on one line, cut at :data:`DETAIL_MAX_CHARS`.
 
@@ -254,10 +266,20 @@ def _bounded(text: str) -> str:
     result may run a few code points past :data:`DETAIL_MAX_CHARS` to keep
     that continuation, the cheaper trade than a severed mark re-colouring or
     re-accenting nothing.
+
+    The one-line collapse splits on ASCII whitespace plus the Unicode
+    line terminators (folded above), never on ``str.split()``'s Unicode
+    set, so a detail holding a non-breaking space keeps it instead of
+    reading back as an ordinary space.
     """
     from recoverage.reporting import truncate_text
 
-    return truncate_text(" ".join(text.split()), DETAIL_MAX_CHARS)
+    folded = text.translate(_BOUNDED_FOLD)
+    # Collapse runs of ASCII whitespace (already folded to spaces above
+    # for the line terminators) by splitting on the ASCII set only, so a
+    # non-breaking space inside the text never becomes a word break.
+    collapsed = [part for part in _BOUNDED_ASCII_WS.split(folded) if part]
+    return truncate_text(" ".join(collapsed), DETAIL_MAX_CHARS)
 
 
 def error_body(
@@ -1713,7 +1735,7 @@ def serve_command(
         )
         raise typer.Exit(EXIT_ERROR)
     try:
-        resolved_port = parse_ascii_int(port.strip())
+        resolved_port = parse_ascii_int(_config.strip_ascii_whitespace(port))
     except ValueError:
         typer.secho(
             f"Error: --port (or {PORT_ENV}) is not an integer",
@@ -1726,7 +1748,7 @@ def serve_command(
         resolved_concurrency = DEFAULT_CONCURRENCY
     else:
         try:
-            resolved_concurrency = parse_ascii_int(concurrency.strip())
+            resolved_concurrency = parse_ascii_int(_config.strip_ascii_whitespace(concurrency))
         except ValueError:
             typer.secho(
                 "Error: --concurrency (or RECOVERAGE_OPS_CONCURRENCY) is not an integer",
@@ -1814,7 +1836,11 @@ def serve_command(
         )
         raise typer.Exit(EXIT_ERROR)
 
-    hosts = frozenset(item.strip().lower() for item in allowed_hosts.split(",") if item.strip())
+    hosts = frozenset(
+        _config.strip_ascii_whitespace(item).casefold()
+        for item in allowed_hosts.split(",")
+        if _config.strip_ascii_whitespace(item)
+    )
     if any(not _ALLOWED_HOST.fullmatch(item) for item in hosts):
         typer.secho(
             "Error: --allowed-hosts must contain exact DNS names and optional ports",
