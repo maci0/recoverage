@@ -1,4 +1,4 @@
-# ReCoverage UI Design Document
+# recoverage UI Design Document
 
 How the dashboard is built. The requirements it implements are
 [USER_STORIES.md](USER_STORIES.md), the operating philosophies are

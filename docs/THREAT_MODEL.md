@@ -1,4 +1,4 @@
-# ReCoverage Threat Model
+# recoverage Threat Model
 
 Scope: the `recoverage` package as shipped (`src/recoverage/`) and the way it is
 started (`recoverage serve` and the sibling commands). Every claim below carries

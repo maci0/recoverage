@@ -1,4 +1,4 @@
-# Recoverage Design Principles
+# recoverage Design Principles
 
 The rules behind the coverage dashboard.
 

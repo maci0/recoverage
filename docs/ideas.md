@@ -1,4 +1,4 @@
-# Recoverage API Improvement Ideas
+# recoverage API Improvement Ideas
 
 Open ideas for extending the recoverage REST API and CLI. Shipped behavior is
 documented in [REFERENCE.md](REFERENCE.md) and recorded in the
