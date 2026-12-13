@@ -1,6 +1,6 @@
 """Potato Mode — zero-JS, server-side HTML renderer for the recoverage dashboard.
 
-Generates complete HTML pages using only HTML attributes for styling (no JS, no external stylesheet, no `style=` attributes; the only embedded CSS is a small focus-outline rule).
+Generates complete HTML pages using only HTML attributes for styling (no JS, no external stylesheet, no `style=` attributes; the only embedded CSS carries the focus ring, the 24px target floor, the grid link sizing and the forced-colors and reduced-motion media rules).
 Uses Bottle's SimpleTemplate engine for layout and Pygments for optional syntax
 highlighting via inline <font> tags.
 """
