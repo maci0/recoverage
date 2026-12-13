@@ -554,7 +554,7 @@ the worker could not classify.
 | `/api/health` | GET | Server version, the settings this process resolved, coverage-source info (`db.unreadable` names failed live targets or unreadable portable documents, and any one degrades the status), installed extras, request/regen/stream/connection counters, cache hit-miss |
 | `/api/targets` | GET | List configured/readable targets, plus failed live targets or unreadable portable documents under `unreadable` (`file`, `target`, `error`; no absolute paths). Revalidates: an `ETag` over the coverage snapshot and the project config's stat, so a repeat is a 304 |
 | `/api/targets/<target>/stats` | GET | Per-section coverage stats with percentages (no query parameters) |
-| `/api/targets/<target>/data` | GET | Section + cell data (`?section=.text` for partial, `?index=0` to omit the search index) |
+| `/api/targets/<target>/data` | GET | Section + cell data (`?section=.text` for partial, `?index=0` to omit the search index, `?cells=0` to omit every section's cells) |
 | `/api/targets/<target>/functions` | GET | Paginated list (`?status=&search=&sort=&limit=&offset=`; a `status` outside rebrew's vocabulary, or a `sort` column the list does not carry, is a 400). Revalidates: an `ETag` over the snapshot and every parameter, so a repeat is a 304 |
 | `/api/targets/<target>/functions` | POST | Batch lookup: `{"vas": [...]}` → function/global details in input order; any other top-level key is a 400 |
 | `/api/targets/<target>/functions/<va>` | GET | Single function/global detail. Revalidates like the list: the tag names the snapshot, the target and the requested spelling |
@@ -589,6 +589,7 @@ else in the query string is ignored.
 |----------|-----------|---------|----------|------------------|
 | `/api/targets/<target>/data` | `section` | all sections | one section name | an unknown name is a 404 |
 | `/api/targets/<target>/data` | `index` | `1` | `0` omits `search_index`, `1` includes it | any other value |
+| `/api/targets/<target>/data` | `cells` | `1` | `0` omits every section's `cells` (the index-only request), `1` includes them | any other value |
 | `/api/targets/<target>/functions` | `status` | no filter | rebrew's function-status vocabulary, matched case-sensitively | any other value |
 | `/api/targets/<target>/functions` | `search` | no filter | up to 500 graphemes | anything longer |
 | `/api/targets/<target>/functions` | `sort` | `va` | `va`, `name`, `size`, `status`, `symbol`, `module`, each optionally suffixed `:asc` or `:desc` | an unknown column or direction |
@@ -601,7 +602,8 @@ else in the query string is ignored.
 | `/api/targets/<target>/sections/<section>/bytes` | `offset` | `0` | decimal or `0x`-prefixed hex | negative or unparseable (400); past the section end (422) |
 | `/api/targets/<target>/sections/<section>/bytes` | `size` | `256` | 1..4096, decimal or `0x`-prefixed hex | zero, negative or unparseable (400); slice past the section end (422) |
 
-An enum the server does not have (`status`, `sort`, `format`, `index`) is a
+An enum the server does not have (`status`, `sort`, `format`, `index`,
+`cells`) is a
 400: the caller asked for a value the server cannot honour, and answering 200
 with an empty, differently-shaped or differently-ordered body reads as "there
 are none". A numeric parameter that only bounds the page (`limit`, `offset`)

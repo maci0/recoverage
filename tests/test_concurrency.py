@@ -188,7 +188,7 @@ class TestDataSingleFlight:
         # every other encoding is still absent and must be minted under the
         # herd.  Asserted rather than assumed: without it the test would pass
         # while never reaching the code it is here to guard.
-        key = (api._snapshot_db_mtime(), "FAKEDLL", ".text", True)
+        key = (api._snapshot_db_mtime(), "FAKEDLL", ".text", True, True)
         assert key in api._DATA_CACHE, "the identity request did not populate the memo"
         assert "gzip" not in api._DATA_CACHE[key]
 
@@ -1257,7 +1257,7 @@ class TestDataEntryPublication:
     def test_concurrent_insert_never_serves_a_torn_entry(self) -> None:
         import recoverage.api as api_mod
 
-        key = (None, "herd-target", None, True)
+        key = (None, "herd-target", None, True, True)
         readers = 8
         writers = 4
         stop = threading.Event()
@@ -1336,7 +1336,7 @@ class TestDataEntryPublication:
     def test_duplicate_insert_keeps_the_first_variant(self) -> None:
         import recoverage.api as api_mod
 
-        key = (None, "dup-target", None, True)
+        key = (None, "dup-target", None, True, True)
         api_mod._cache_data_insert(key, b"raw-a", "gzip", b"body-a")
         api_mod._cache_data_insert(key, b"raw-b", "gzip", b"body-b")
         with api_mod._DATA_CACHE_LOCK:

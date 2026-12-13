@@ -406,9 +406,12 @@ export function useCoverage(target: string, section: string): Coverage {
     [merge, sections, target],
   );
 
-  // The search index, fetched on its own request with no section filter so
-  // the payload carries every section row but no cells: what it adds over an
-  // `index=0` reply is exactly the index and nothing painted. One flight at
+  // The search index, fetched on its own request asking for no cells
+  // (`?cells=0`): the payload carries every section row but no `cells` key,
+  // which `merge` reads as "keep the cells already loaded", so what arrives
+  // is exactly the index and nothing painted. Without the opt-out this
+  // request re-downloaded every section's cells — the multi-megabyte part
+  // of `/data` — to fetch an index that costs a fraction of it. One flight at
   // a time; a settled failure reads "failed" so the next focus/keystroke
   // retries rather than leaving search silently empty, and a token-retired
   // reply (reload/target switch while on the wire) publishes nothing.
@@ -422,7 +425,7 @@ export function useCoverage(target: string, section: string): Coverage {
     setSearchIndexState("loading");
     void (async () => {
       try {
-        const payload = await fetchData(target, null, control.signal, true, priority);
+        const payload = await fetchData(target, null, control.signal, true, priority, false);
         if (!control.signal.aborted && token === reloadTokenRef.current) {
           merge(payload, "", token);
         }

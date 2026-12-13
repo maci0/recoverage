@@ -10220,6 +10220,11 @@ class TestSpaPaneFetchPriority:
         # explicitly (see TestSpaPaneFetchPriority's index test).
         assert 'priority: RequestPriority = "high"' in fetch_data
         assert "priority," in fetch_data
+        # The index request opts out of the cells it already holds: without
+        # `cells=0` it re-downloaded every section's cells (the
+        # multi-megabyte part of `/data`) to fetch the index alone.
+        assert "withCells = true" in fetch_data
+        assert 'query.set("cells", "0")' in fetch_data
 
     def test_section_cells_are_fetched_on_hover_and_focus(self) -> None:
         """/data for a sibling section starts on intent, not on the click.
@@ -10255,7 +10260,7 @@ class TestSpaPaneFetchPriority:
         ensure = hook.split("const ensureSearchIndex = useCallback(", 1)[1].split(
             "\n  }, [indexIsCurrent, merge, target]);", 1
         )[0]
-        assert "fetchData(target, null, control.signal, true" in ensure
+        assert "fetchData(target, null, control.signal, true, priority, false)" in ensure
         # The idle prefetch asks low priority; focus/keystroke (App.tsx) ask
         # the default high, so the prefetch cannot outrank a section switch.
         assert 'ensureSearchIndex("low")' in hook

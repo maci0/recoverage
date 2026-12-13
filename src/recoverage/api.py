@@ -467,10 +467,11 @@ def _record_completed_key(key: str) -> None:
 # without re-serializing.  Compressing the multi-MB payload on every memo hit
 # dominated repeat-request cost (~30-70 ms CPU).
 #
-# The section filter and the search-index opt-out are both part of the key, so
-# the two payload shapes never share a memo entry (and, further down, a
-# validator) even though they are built from the same snapshot.
-_DataKey = tuple[tuple[int, int] | None, str, str | None, bool]
+# The section filter, the search-index opt-out and the cells opt-out are all
+# part of the key, so the payload shapes never share a memo entry (and,
+# further down, a validator) even though they are built from the same
+# snapshot.
+_DataKey = tuple[tuple[int, int] | None, str, str | None, bool, bool]
 _DATA_CACHE: dict[_DataKey, dict[str, bytes]] = {}
 _DATA_CACHE_LOCK = threading.Lock()
 # Upper bound on retained payloads: a long-running server across many rebuilds
@@ -2360,6 +2361,7 @@ def _build_data_raw(
     target: str,
     section_filter: str | None,
     include_search_index: bool = True,
+    include_cells: bool = True,
 ) -> bytes:
     """Serialize the full /data payload (sections + cells + search index).
 
@@ -2371,6 +2373,10 @@ def _build_data_raw(
     *include_search_index* false omits the index (an absent key, the same
     signal `cells` uses), for the section-switch request that only wants one
     more section's cells and already holds the index from the load before it.
+    *include_cells* false omits every section's cells the same way, for the
+    search-index request that already holds them: the cells are the
+    multi-megabyte part of the payload, so re-sending them to fetch the
+    index alone cost more than the index itself.
     """
     data: dict[str, Any] = _server.load_metadata(snap)
 
@@ -2400,9 +2406,11 @@ def _build_data_raw(
     cells_json: dict[str, str | None] = {}
     library = _server.library_keys(snap)
     for name, sec in snap.sections.items():
-        if section_filter and keys[name] != wanted:
+        if not include_cells or (section_filter and keys[name] != wanted):
             # Siblings are omitted (absent key), which is the SPA's lazy-load
-            # signal, not an empty grid.
+            # signal, not an empty grid. With no cells at all (`?cells=0`)
+            # every row omits them, for a caller that already holds them and
+            # came only for the index.
             cells_json[name] = None
         else:
             cells_json[name] = _server.cells_json(sec.cells, library)
@@ -2479,10 +2487,12 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
     """The section rows, their cells, and the target-wide search index.
 
     ``?section=`` narrows the CELLS (every section row is still sent, so the
-    tabs render, and the siblings carry no ``cells`` key), and ``?index=0``
+    tabs render, and the siblings carry no ``cells`` key), ``?index=0``
     omits ``search_index`` for the section-switch request that already holds
-    it.  Both are part of the ``ETag``, so a request that would produce a
-    different payload never answers 304 for one that did not.
+    it, and ``?cells=0`` omits every section's cells for the search-index
+    request that already holds them.  All three are part of the ``ETag``, so
+    a request that would produce a different payload never answers 304 for
+    one that did not.
     """
     target = path_param(target)
     # ASCII whitespace only, like every other query value this package reads:
@@ -2512,6 +2522,24 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
             },
         )
     include_search_index = index_flag != "0"
+    # `?cells=0` is the search-index request: it arrives after the cells are
+    # already on screen and already holds them, so omitting every section's
+    # `cells` key (the same absence a sibling section already uses) leaves
+    # only the envelope and the index it came for. Without it the idle
+    # prefetch re-downloaded the multi-megabyte cells it was merely joining.
+    # Same contract as `?index=`: a value outside the flag's two spellings is
+    # a 400, not a silent full payload.
+    cells_flag = query_param("cells").strip()
+    if cells_flag not in ("", "0", "1"):
+        return _json_err(
+            400,
+            {
+                "error": "invalid cells",
+                "detail": f"cells {cells_flag!r} is not supported; "
+                "expected 0 (omit cells) or 1 (include them, the default)",
+            },
+        )
+    include_cells = cells_flag != "0"
 
     # ETag caching based on the coverage-document fingerprint + target +
     # section.  The token folds every document's content digest, so two
@@ -2527,8 +2555,9 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
         target,
         section_filter,
         include_search_index,
+        include_cells,
     )
-    etag = _etag_or_304(snap, target, section_filter, include_search_index)
+    etag = _etag_or_304(snap, target, section_filter, include_search_index, include_cells)
     headers = _revalidate_headers(etag)
 
     # Serve a memoized payload for an unchanged DB instead of re-running the
@@ -2574,7 +2603,9 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
 
     try:
         with _target_snapshot(target, snap) as coverage:
-            raw_json = _build_data_raw(coverage, target, section_filter, include_search_index)
+            raw_json = _build_data_raw(
+                coverage, target, section_filter, include_search_index, include_cells
+            )
             accept_enc = _header("Accept-Encoding", "")
             body, encoding = compress_payload(raw_json, accept_enc)
             _cache_data_insert(fingerprint, raw_json, encoding, body)

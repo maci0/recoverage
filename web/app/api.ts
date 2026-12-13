@@ -4,8 +4,9 @@
  * names the server serves live in one place.  The payloads are the ones
  * `recoverage.api` builds: `sections` always carries every section row, a
  * `?section=` request omits its siblings' `cells` (an absent key, which is the
- * lazy-load signal, not an empty grid), and `?index=0` omits `search_index` the
- * same way, for the caller that already holds it. */
+ * lazy-load signal, not an empty grid), `?index=0` omits `search_index` the
+ * same way for the caller that already holds it, and `?cells=0` omits every
+ * section's cells for the caller that came only for the index. */
 
 import { MSG, encodeUrlValue, hex } from "@/lib/format";
 
@@ -36,7 +37,7 @@ export type Section = {
   fileOffset: number | null;
   unitBytes: number;
   columns: number;
-  /** Absent when the request named another section. */
+  /** Absent when the request named another section, or asked for no cells. */
   cells?: Array<Cell>;
 };
 
@@ -179,6 +180,7 @@ export async function fetchData(
   signal?: AbortSignal,
   withSearchIndex = true,
   priority: RequestPriority = "high",
+  withCells = true,
 ): Promise<DataPayload> {
   const query = new URLSearchParams();
   if (section !== null) {
@@ -190,6 +192,13 @@ export async function fetchData(
     // fetched separately once the frame is usable (see `ensureSearchIndex`
     // in useCoverage). The server omits the key rather than re-sending it.
     query.set("index", "0");
+  }
+  if (!withCells) {
+    // The index request already holds the cells, so it asks for none: the
+    // cells are the multi-megabyte part of `/data`, and re-sending them to
+    // fetch the index alone cost more than the index itself. The server
+    // omits every `cells` key the same way a sibling section does.
+    query.set("cells", "0");
   }
   const suffix = query.size === 0 ? "" : `?${query.toString()}`;
   // The map cannot paint until these cells land, so the fetch asks high

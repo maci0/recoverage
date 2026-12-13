@@ -5477,7 +5477,7 @@ class TestDataPayloadMemo:
 
         snap = api._snapshot_db_mtime()
         assert snap is not None
-        return (snap, "GAME", None, True)
+        return (snap, "GAME", None, True, True)
 
     def test_concurrent_cold_misses_single_flight(self, tmp_path: Any, monkeypatch: Any) -> None:
         """Simultaneous cold misses share ONE payload build.
@@ -5564,7 +5564,7 @@ class TestDataPayloadMemo:
         _, open_calls, _ = self._gated_open(tmp_path, monkeypatch, never)
         snap = api._snapshot_db_mtime()
         assert snap is not None
-        key: tuple[tuple[int, int], str, None, bool] = (snap, "GAME", None, True)
+        key: tuple[tuple[int, int], str, None, bool, bool] = (snap, "GAME", None, True, True)
         built = threading.Event()
         entered = self._observe_wait(monkeypatch, built)
         api._DATA_CACHE_BUILDING[key] = (
@@ -5618,7 +5618,13 @@ class TestDataPayloadMemo:
 
         snap = api._snapshot_db_mtime()
         assert snap is not None
-        key: tuple[tuple[int, int], str, str | None, bool] = (snap, "GAME", "nope", True)
+        key: tuple[tuple[int, int], str, str | None, bool, bool] = (
+            snap,
+            "GAME",
+            "nope",
+            True,
+            True,
+        )
         built = threading.Event()
         entered = self._observe_wait(monkeypatch, built)
         api._DATA_CACHE_BUILDING[key] = (
@@ -8842,6 +8848,55 @@ class TestDataSearchIndexOptOut:
         status, headers, body = wsgi_get(f"/api/targets/{target}/data")
         assert status.startswith("200"), status
         assert "search_index" in json.loads(decode_body(body, headers))
+
+    def test_cells_zero_omits_every_sections_cells_and_keeps_the_index(self) -> None:
+        """`?cells=0` is the search-index request: it already holds the cells.
+
+        `ensureSearchIndex` fetched the index on a no-section request, which
+        carried every section's cells too — the multi-megabyte part of the
+        payload, already on screen — so the idle prefetch cost more than the
+        index it came for. Every section row omits `cells` (the sibling
+        signal), the index still arrives, and the variant shares no ETag
+        with the full payload, so a conditional full request never 304s on
+        the cells-free validator.
+        """
+        api._clear_data_cache()
+        target = require_target()
+        status, headers, body = wsgi_get(f"/api/targets/{target}/data?index=1&cells=0")
+        assert status.startswith("200"), status
+        payload = json.loads(decode_body(body, headers))
+        assert "search_index" in payload
+        assert payload["sections"]
+        assert all("cells" not in row for row in payload["sections"].values())
+        _, full, _ = wsgi_get(f"/api/targets/{target}/data?index=1")
+        assert headers["Etag"] != full["Etag"]
+        status, _, _ = wsgi_get(
+            f"/api/targets/{target}/data?index=1",
+            headers={"If-None-Match": headers["Etag"]},
+        )
+        assert status.startswith("200"), status
+
+    def test_cells_one_and_an_absent_cells_both_carry_them(self) -> None:
+        api._clear_data_cache()
+        target = require_target()
+        for suffix in ("", "&cells=1", "&cells=%201%20"):
+            status, headers, body = wsgi_get(
+                f"/api/targets/{target}/data?section=.text&index=0{suffix}"
+            )
+            assert status.startswith("200"), (suffix, status)
+            payload = json.loads(decode_body(body, headers))
+            assert payload["sections"][".text"]["cells"], suffix
+
+    def test_an_unrecognised_cells_is_a_400(self) -> None:
+        """Same contract as `?index=`: an unknown spelling is refused."""
+        api._clear_data_cache()
+        target = require_target()
+        for value in ("false", "no", "2", "00"):
+            status, headers, body = wsgi_get(f"/api/targets/{target}/data?cells={value}")
+            assert status.startswith("400"), value
+            payload = json.loads(decode_body(body, headers))
+            assert payload["code"] == "bad_request"
+            assert payload["error"] == "invalid cells"
 
     def test_index_zero_omits_the_index_and_keeps_the_cells(self) -> None:
         api._clear_data_cache()
