@@ -37,6 +37,11 @@ A bounded join on a thread is on the seam too: :func:`join_thread` ends on
 the same clock :func:`poll` bounds a process wait by, so a patched clock
 reclaims a wedged thread at the same simulated instant in every run,
 instead of after real seconds the simulation never intended to spend.
+
+A retrying rename is on the seam too: :func:`replace_with_retry` parks on
+:func:`sleep` between attempts, so a simulation drives the backoff without
+real seconds.  It lives here, beside :func:`sleep`, because every level-0
+caller needs the same transient-Windows refusal handled once.
 """
 
 from __future__ import annotations
@@ -44,13 +49,32 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
+import os
 import threading
 from collections.abc import Callable
-from typing import Any, override
+from pathlib import Path
+from typing import Any, Final, override
 lazy import subprocess
 lazy import time
 
-__all__ = ["Timer", "join_thread", "monotonic", "poll", "sleep", "wait_event", "wall_time"]
+__all__ = [
+    "Timer",
+    "join_thread",
+    "monotonic",
+    "poll",
+    "replace_with_retry",
+    "sleep",
+    "wait_event",
+    "wall_time",
+]
+
+#: Windows refuses a rename onto a file another process still holds open
+#: (editor, AV, a reader) where POSIX renames unconditionally, so a bare
+#: rename is a race on ``nt`` alone.  Retrying on the seam's :func:`sleep`
+#: keeps a transient refusal from failing a publish; the last refusal and
+#: every other error propagate unchanged.
+_REPLACE_ATTEMPTS: Final = 10
+_REPLACE_BACKOFF_SECONDS: Final = 0.05
 
 _LOG = logging.getLogger("recoverage")
 
@@ -77,6 +101,24 @@ _MAX_PARK_SECONDS = 86_400.0
 #: wait any caller here can observe ending, so it reads expired on every
 #: arm -- the same collapse a saturated ``inf`` deadline already gets.
 _MAX_SPAN_SECONDS = 365 * 86_400.0
+
+
+def replace_with_retry(source: Path, target: Path) -> None:
+    """Rename *source* over *target*, retrying the transient Windows refusal.
+
+    On non-Windows this is one Path.replace.  On Windows a
+    PermissionError is retried with a short sleep backoff; any
+    other error, and the last refusal, propagates unchanged.
+    """
+    for attempt in range(_REPLACE_ATTEMPTS):
+        try:
+            source.replace(target)
+        except PermissionError:
+            if os.name != "nt" or attempt == _REPLACE_ATTEMPTS - 1:
+                raise
+            sleep(_REPLACE_BACKOFF_SECONDS * (attempt + 1))
+        else:
+            return
 
 
 def monotonic() -> float:

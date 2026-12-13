@@ -3259,6 +3259,17 @@ def _is_known_target(target: str) -> bool:
     # _find_dll_path still populates the memo; the _DLL_DATA_MAX bound caps it.
 
 
+def _evict_oldest_dll(target: str) -> None:
+    # Drop oldest DLL memo entries past _DLL_DATA_MAX so a large legitimate
+    # target set cannot grow it without limit.  Caller holds DLL_LOCK; the
+    # target-not-present guard keeps the entry being filed from evicting
+    # itself.  The paired stamp entry drops with its bytes.
+    while len(DLL_DATA) >= _DLL_DATA_MAX and target not in DLL_DATA:
+        oldest = next(iter(DLL_DATA))
+        del DLL_DATA[oldest]
+        _DLL_STAMPS.pop(oldest, None)
+
+
 def _cache_dll_unavailable(
     target: str,
     config_fp: _DllSourceKey,
@@ -3300,14 +3311,7 @@ def _cache_dll_unavailable(
             return DLL_DATA[target]
         if not known:
             return None
-        # Bound the memo: drop the oldest entries past _DLL_DATA_MAX so a
-        # large but legitimate target set cannot grow it without limit.
-        # ``target not in DLL_DATA`` is the loop guard, so the oldest key
-        # can never be *target* here.
-        while len(DLL_DATA) >= _DLL_DATA_MAX and target not in DLL_DATA:
-            oldest = next(iter(DLL_DATA))
-            del DLL_DATA[oldest]
-            _DLL_STAMPS.pop(oldest, None)
+        _evict_oldest_dll(target)
         DLL_DATA[target] = None
         if stamp is None:
             _DLL_STAMPS.pop(target, None)
@@ -3467,10 +3471,7 @@ def load_dll(
             # after a stat blip).  Hand these back uncached instead,
             # the same refusal as the config-edit arm above.
             return data
-        while len(DLL_DATA) >= _DLL_DATA_MAX and target not in DLL_DATA:
-            oldest = next(iter(DLL_DATA))
-            del DLL_DATA[oldest]
-            _DLL_STAMPS.pop(oldest, None)
+        _evict_oldest_dll(target)
         DLL_DATA[target] = data
         if stamp is None:
             _DLL_STAMPS.pop(target, None)
