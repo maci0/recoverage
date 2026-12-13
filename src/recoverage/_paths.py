@@ -48,11 +48,65 @@ def project_dir() -> Path:
     ``server`` (which routes every module's import through it).  A consumer
     that needs the patched-resolver seam rebinds it under its own
     ``_project_dir`` name.
+
+    The cwd-is-the-root shape reads the same ``_CACHED_ROOT`` memo
+    :func:`coverage_source` publishes: ``find_root`` re-walks and
+    re-resolves the cwd on every call, and ``project_dir`` runs on every
+    binary-serving request (through ``_find_dll_path``/``load_dll``) to
+    resolve that walk again for a root the previous request already
+    named.  The memo is keyed on the cwd and validated by the same four
+    config-stat fields on every call, so a replaced or deleted config
+    misses and re-walks exactly as before; a cwd below the root keeps
+    today's per-call walk, as there the root config's stamp cannot prove
+    no nearer config appeared.  The no-project fallback is not cached:
+    there is no config stat to validate it against.
     """
+    global _CACHED_ROOT, _CACHE_GENERATION
+    cwd = os.getcwd()  # noqa: PTH109  # hot-path spelling, see coverage_source
+    with _CACHED_LOCK:
+        cached = _CACHED_ROOT
+        root_generation = _CACHE_GENERATION
+    if cached is not None and cached[0] == cwd:
+        try:
+            stamp = os.stat(cached[2])  # noqa: PTH116  # hot-path spelling, see config_fingerprint
+        except OSError:
+            stamp = None
+        if (
+            stamp is not None
+            and stamp.st_mtime_ns == cached[3]
+            and stamp.st_ctime_ns == cached[4]
+            and stamp.st_size == cached[5]
+            and stamp.st_ino == cached[6]
+        ):
+            return cached[1]
+        with _CACHED_LOCK:
+            if _CACHED_ROOT is cached:
+                _CACHED_ROOT = None
+                _CACHE_GENERATION += 1
     try:
-        return find_root()
+        root = find_root()
     except WorkspaceNotFound:
         return Path.cwd().resolve()
+    if str(root) == cwd:
+        try:
+            root_stamp = os.stat(os.path.join(str(root), CONFIG_NAME))  # noqa: PTH116, PTH118
+        except OSError:
+            return root
+        with _CACHED_LOCK:
+            # Same publish rule as coverage_source: only over the entry this
+            # caller read, at the generation it read it under.
+            if _CACHED_ROOT is cached and root_generation == _CACHE_GENERATION:
+                _CACHED_ROOT = (
+                    cwd,
+                    root,
+                    str(root / CONFIG_NAME),
+                    root_stamp.st_mtime_ns,
+                    root_stamp.st_ctime_ns,
+                    root_stamp.st_size,
+                    root_stamp.st_ino,
+                )
+                _CACHE_GENERATION += 1
+    return root
 
 
 def config_fingerprint(root: Path) -> tuple[int, int, int, int] | None:

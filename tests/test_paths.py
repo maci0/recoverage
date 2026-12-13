@@ -5,8 +5,8 @@ from pathlib import Path
 import pytest
 from rebrew.workspace import WorkspaceConfigError, WorkspaceNotFound
 
-from recoverage import config
-from recoverage._paths import coverage_source
+from recoverage import _paths, config
+from recoverage._paths import coverage_source, project_dir
 
 
 class TestCoverageSource:
@@ -18,6 +18,26 @@ class TestCoverageSource:
         nested.mkdir(parents=True)
         monkeypatch.chdir(nested)
         assert coverage_source() == tmp_path.resolve()
+
+    def test_project_dir_root_is_memoized_on_the_config_stat(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The per-request binary path runs project_dir() to resolve a root
+        # the previous request already named; a second call at the root
+        # must answer from the memo keyed on the config stat, not re-walk.
+        (tmp_path / "rebrew-project.toml").write_text('[project]\nname = "live"\n')
+        monkeypatch.chdir(tmp_path)
+        walks: list[int] = []
+        real_find_root = _paths.find_root
+
+        def counting_find_root() -> Path:
+            walks.append(1)
+            return real_find_root()
+
+        monkeypatch.setattr(_paths, "find_root", counting_find_root)
+        assert project_dir() == tmp_path.resolve()
+        assert project_dir() == tmp_path.resolve()
+        assert len(walks) == 1
 
     def test_missing_project_requires_explicit_snapshots(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
