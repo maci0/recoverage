@@ -591,6 +591,18 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/u;
  * (see above), the one group named for a field nothing compares. */
 const NAIVE_STAMP =
   /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(?:[T ](?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2}))?(?:\.(?<fraction>\d+))?)?$/u;
+
+/** A stamp carrying an offset (`Z`, `+HH:MM`, `+HHMM`, and their seconds
+ * spellings): the same calendar fields as `NAIVE_STAMP`, anchored at the
+ * head of the string. It exists so `dateTime` can apply the same
+ * calendar-existence check to an instant it already applies to a wall-clock
+ * reading: `Date` resolves `2026-02-29T00:00:00+00:00` and
+ * `2026-01-01T24:00:00+00:00` leniently onto the next real day/hour instead
+ * of refusing them, and a check scoped to the zone-less shapes left those
+ * offset spellings rendering as a day the document never named. The named
+ * groups mirror `NAIVE_STAMP`'s, so one field reader serves both. */
+const OFFSET_STAMP =
+  /^(?<year>\d{4})-(?<month>\d{2})-(?<day>\d{2})(?:[T ](?<hour>\d{2}):(?<minute>\d{2})(?::(?<second>\d{2}))?(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}(?::?\d{2})?)$/u;
 /** The named groups `NAIVE_STAMP` yields; every optional field is absent when
  * the stamp carries none, which is how the day-only form is told from one with
  * a time of day. */
@@ -667,18 +679,58 @@ export function dateTime(stamp: string): string {
   if (Number.isNaN(parsed.getTime())) {
     return stamp;
   }
-  // Only a stamp that named a wall clock reading can be resolved to a
-  // DIFFERENT one; one carrying an offset names an instant and always
-  // round-trips, so the check below does not apply to it.
-  // SAFETY: NAIVE_STAMP's own groups are the only ones this can produce: every
-  // one is declared in NaiveStamp, and an optional group the stamp does not
-  // carry is ABSENT rather than present-and-undefined, which is what the
-  // `stamp.length < 16` test in the comparison reads.
+  // A stamp naming fields the calendar does not have (`2026-02-29`,
+  // `2026-04-31`, `24:00`) is resolved by `Date` onto the next real
+  // day/hour in either spelling: zone-less, as a wall-clock reading the
+  // reader's zone may also have skipped (the spring-forward gap); with an
+  // offset, as an instant. The offset arm cannot use the reader-zone
+  // round-trip below: the parsed value rendered in the reader's zone
+  // legitimately carries different fields than the literal (an offset
+  // instant in another zone), so existence is judged on the literal
+  // fields alone (see `calendarFieldsExist`).
+  // SAFETY: NAIVE_STAMP's and OFFSET_STAMP's own groups are the only ones
+  // these can produce: every one is declared in NaiveStamp, and an
+  // optional group the stamp does not carry is ABSENT rather than
+  // present-and-undefined, which is what the `stamp.length < 16` test in
+  // the comparison reads.
   const literal = NAIVE_STAMP.exec(anchored)?.groups as NaiveStamp | undefined;
   if (literal !== undefined && !readersClockAgreesWith(parsed, anchored, anchored.length > 18)) {
     return stamp;
   }
+  if (literal === undefined && OFFSET_STAMP.test(anchored) && !calendarFieldsExist(anchored)) {
+    return stamp;
+  }
   return LOCALE_DATE_TIME.format(parsed);
+}
+
+/** Did the calendar fields of an offset stamp name a day and time that
+ * exist? `Date` cannot be asked directly: it resolves a nonexistent day
+ * or a `24:00` hour leniently onto the next real one in the UTC spelling
+ * too (`2026-02-29T00:00:00Z` reads as March 1st). Rebuilding the instant
+ * from the literal fields as UTC and reading them back in UTC is the
+ * same existence question in any fixed offset: the offset shifts the
+ * instant, never which calendar day a field triplet names, so a field
+ * the calendar does not have comes back carrying different fields here
+ * exactly as it would in the stamp's own offset. `setUTCFullYear` after
+ * `Date.UTC` undoes that constructor's 0-99 -> 1900s year mapping, so a
+ * stamp in year 1 is judged in year 1. */
+function calendarFieldsExist(stamp: string): boolean {
+  const year = stampField(stamp, 0) * 100 + stampField(stamp, 2);
+  const month = stampField(stamp, 5);
+  const day = stampField(stamp, 8);
+  const hour = stamp.length >= 16 ? stampField(stamp, 11) : 0;
+  const minute = stamp.length >= 16 ? stampField(stamp, 14) : 0;
+  const second = stamp.length >= 19 && stamp[16] === ":" ? stampField(stamp, 17) : 0;
+  const reread = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+  reread.setUTCFullYear(year);
+  return (
+    reread.getUTCFullYear() === year &&
+    reread.getUTCMonth() + 1 === month &&
+    reread.getUTCDate() === day &&
+    reread.getUTCHours() === hour &&
+    reread.getUTCMinutes() === minute &&
+    reread.getUTCSeconds() === second
+  );
 }
 
 /** Did `Date` resolve the naive stamp `literal` to the reading it names?

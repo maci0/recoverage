@@ -6947,6 +6947,30 @@ class TestSpaRefusesAWallTimeTheReadersZoneCannotPlace:
         "2026-02-30T00:00:00",
     )
 
+    #: The same nonexistent fields spelled WITH an offset. `Date` resolves
+    #: these leniently onto the next real day/hour in the UTC spelling too
+    #: (`2026-02-29T00:00:00Z` is March 1st; 2026 is not a leap year, and
+    #: `24:00` is January 2nd), so the zone-less round-trip above never saw
+    #: them and each rendered as a day the document never named. An offset
+    #: stamp names an instant, so there is no reader-zone gap to judge it
+    #: against: existence is a property of the calendar fields alone, in
+    #: every zone.
+    IMPOSSIBLE_OFFSET_STAMPS: ClassVar[tuple[str, ...]] = (
+        "2026-02-29T00:00:00+00:00",
+        "2026-04-31T12:00:00+00:00",
+        "2026-01-01T24:00:00+00:00",
+        "2026-02-29T12:00:00+05:00",
+        "2026-01-01T24:00:00Z",
+    )
+
+    #: Offset stamps whose fields DO exist, leap day included, in every
+    #: spelling the round-trip must not refuse.
+    POSSIBLE_OFFSET_STAMPS: ClassVar[tuple[str, ...]] = (
+        "2024-02-29T12:00:00+05:00",
+        "2026-03-01T00:30:00+05:00",
+        "0001-01-01T00:00:00+00:00",
+    )
+
     def _render(self, stamp: str, zone: str) -> str:
         bun = shutil.which("bun")
         if bun is None:
@@ -6988,6 +7012,20 @@ class TestSpaRefusesAWallTimeTheReadersZoneCannotPlace:
             for stamp in self.IMPOSSIBLE_DAYS:
                 rendered = self._render(stamp, zone)
                 assert rendered == stamp, f"{zone}: impossible day {stamp} rendered as {rendered!r}"
+
+    def test_an_impossible_offset_stamp_is_refused_everywhere(self) -> None:
+        for zone in ("Europe/Warsaw", "America/New_York", "UTC"):
+            for stamp in self.IMPOSSIBLE_OFFSET_STAMPS:
+                rendered = self._render(stamp, zone)
+                assert rendered == stamp, (
+                    f"{zone}: impossible offset stamp {stamp} rendered as {rendered!r}"
+                )
+
+    def test_a_possible_offset_stamp_is_rendered_everywhere(self) -> None:
+        for zone in ("Europe/Warsaw", "America/New_York", "UTC"):
+            for stamp in self.POSSIBLE_OFFSET_STAMPS:
+                rendered = self._render(stamp, zone)
+                assert rendered != stamp, f"{zone}: a real offset stamp was refused ({rendered!r})"
 
 
 class TestSpaCountsAgreeWithTheReadersLocale:
