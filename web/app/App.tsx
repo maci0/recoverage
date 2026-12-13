@@ -272,6 +272,9 @@ export function App() {
   // place is lost to <body> and the next Tab restarts at the topbar.
   const panelReturnFocus = useRef<number | null>(null);
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
+  // The search field itself, so Clear puts focus back in it (Clear unmounts
+  // with its own click) — the panel close's return, for the field.
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const noticeTimer = useRef<number | null>(null);
   const topbarRef = useRef<HTMLElement | null>(null);
   // The address a jump is waiting on: a sibling section's cells are fetched
@@ -1403,6 +1406,7 @@ export function App() {
                   <Icon name="search" />
                 </span>
                 <input
+                  ref={searchInputRef}
                   id="search-input"
                   type="text"
                   className="min-h-8 w-full min-w-0 rounded-control border border-control-line bg-surface ps-8 pe-2 text-data text-text hover:border-control-line-hover data-filled:pe-32"
@@ -1427,22 +1431,14 @@ export function App() {
                   // announced as an empty popup. `aria-expanded="false"` is
                   // what conveys the closed state (ARIA 1.2 combobox pattern;
                   // WCAG 4.1.2).
-                  aria-controls={
-                    resultsOpen && searchResults.length > 0 ? "search-results-list" : undefined
-                  }
+                  aria-controls={resultsOpen && searchResults.length > 0 ? "search-results-list" : undefined}
                   aria-autocomplete="list"
-                  aria-activedescendant={
-                    resultsOpen && activeRow !== null
-                      ? searchResultOptionId(activeRow)
-                      : undefined
-                  }
+                  aria-activedescendant={resultsOpen && activeRow !== null ? searchResultOptionId(activeRow) : undefined}
                   onChange={(event) => {
                     coverage.ensureSearchIndex();
                     setQuery(event.currentTarget.value);
                     setResultsOpen(true);
-                    // A new term is a new list; the row the arrows were on
-                    // belonged to the old one and would name a row that is no
-                    // longer there.
+                  // A new term is a new list; the row the arrows were on belonged to the old one.
                     setActiveResult(null);
                   }}
                   onFocus={() => {
@@ -1487,6 +1483,7 @@ export function App() {
                       setQuery("");
                       setResultsOpen(false);
                       setActiveResult(null);
+                      searchInputRef.current?.focus();
                     }}
                   >
                     <Icon name="x" />

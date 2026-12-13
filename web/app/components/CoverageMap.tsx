@@ -836,6 +836,18 @@ export function CoverageMap({
         <p className="sr-only" role="status" aria-live="polite">
           {cursor}
         </p>
+        {/* The sighted half of that status: a keyboard walk moves a dashed
+            stroke nobody can read at a glance, and the block it rests on is
+            named only by the sr-only line above and the native tooltip,
+            which a keyboard never triggers. One visible line, spelled by
+            the same `describe`, so the two cannot drift; it renders only
+            once a move has named a block, so the ordinary read of a full
+            map is unchanged. */}
+        {cursor !== "" && (
+          <p className="m-0 border-t border-border px-3 py-2 text-micro text-text-muted">
+            {cursor}
+          </p>
+        )}
       </div>
       {overflows && (
         <p className="m-0 mt-2 text-micro text-text-muted">

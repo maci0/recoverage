@@ -277,6 +277,7 @@ export function FunctionMeta({
             variant="ghost"
             size="sm"
             className="meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent"
+            title={`Jump the map to ${vaHex}`}
             aria-label={`Jump the map to ${vaHex}`}
             onClick={() => onJumpToAddress(va)}
           >
@@ -357,6 +358,7 @@ export function FunctionMeta({
           variant="ghost"
           size="sm"
           className="meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent"
+          title={`Jump the map to ${addressHex}`}
           aria-label={`Jump the map to ${addressHex}`}
           onClick={() => onJumpToAddress(addressVa)}
         >
@@ -527,6 +529,7 @@ function PanelMeta({
               variant="ghost"
               size="sm"
               className="meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent"
+              title={`Jump the map to ${parent}`}
               aria-label={`Jump the map to ${parent}`}
               onClick={() => onJumpToAddress(parentVa)}
             >

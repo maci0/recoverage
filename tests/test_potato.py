@@ -6464,6 +6464,7 @@ class TestHighlightCodeLanesBitExact:
                 r"0x[0-9a-fA-F]+",
                 lambda m: (
                     f'<button type="button" class="asm-link" data-addr="{m.group(0)}" '
+                    f'title="Jump to address {m.group(0)}" '
                     f'aria-label="Jump to address {m.group(0)}">{m.group(0)}</button>'
                 ),
                 html,
