@@ -305,6 +305,7 @@ build: ensure-rebrew ensure-uv warn-uv-version web-build
 	done; \
 	$(UV_HERMETIC_ENV) uv build --config-file uv.toml --python $(PYTHON_VERSION) --out-dir dist --build-constraints build-constraints.txt --clear; \
 	assets=""; for f in $(BUNDLE_ASSETS); do assets="$$assets --asset $$f"; done; \
+	$(UV_RUN) python tools/normalize_wheel.py dist; \
 	$(UV_RUN) python tools/check_wheel_assets.py dist $$assets; \
 	$(UV_RUN) python tools/normalize_sdist.py dist
 

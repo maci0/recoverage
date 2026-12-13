@@ -115,12 +115,28 @@ def _wheel_assets_checker():
     return module
 
 
+def _wheel_normalizer():
+    spec = importlib.util.spec_from_file_location(
+        "normalize_wheel", _ROOT / "tools" / "normalize_wheel.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _declared_assets() -> set[str]:
     """The Makefile's BUNDLE_ASSETS, the one list of shipped bundle files."""
     return set(_MAKEFILE.split("BUNDLE_ASSETS =", 1)[1].split("\n", 1)[0].split())
 
 
-def _build_wheel(path: Path, members: list[str]) -> None:
+def _writestr644(archive: zipfile.ZipFile, name: str, body: bytes = b"") -> None:
+    info = zipfile.ZipInfo(name)
+    info.external_attr = 0o100644 << 16
+    archive.writestr(info, body)
+
+
+def _build_wheel(path: Path, members: list[str], mode: int = 0o100644) -> None:
     """A wheel carrying the named bundle assets plus every required member.
 
     ``check`` also refuses a wheel missing the man page, the license files
@@ -131,11 +147,14 @@ def _build_wheel(path: Path, members: list[str]) -> None:
     """
     with zipfile.ZipFile(path, "w") as archive:
         for member in members:
-            archive.writestr(f"recoverage/assets/{member}", b"")
-        archive.writestr("recoverage/py.typed", b"")
-        archive.writestr("recoverage-0.0.0.data/data/share/man/man1/recoverage.1", b"")
-        archive.writestr("recoverage-0.0.0.dist-info/licenses/LICENSE", b"")
-        archive.writestr("recoverage-0.0.0.dist-info/licenses/NOTICE", b"")
+            info = zipfile.ZipInfo(f"recoverage/assets/{member}")
+            info.external_attr = mode << 16
+            archive.writestr(info, b"")
+        _writestr644(archive, "recoverage/py.typed")
+        _writestr644(archive, "recoverage-0.0.0.data/data/share/man/man1/recoverage.1")
+        _writestr644(archive, "recoverage-0.0.0.dist-info/licenses/LICENSE")
+        _writestr644(archive, "recoverage-0.0.0.dist-info/licenses/NOTICE")
+        _writestr644(archive, "recoverage-0.0.0.dist-info/RECORD", b"")
 
 
 def _build_sdist(
@@ -247,17 +266,17 @@ class TestShippedAssetsReachTheWheel:
             wheel = Path(td) / "recoverage-0.0.0-py3-none-any.whl"
             with zipfile.ZipFile(wheel, "w") as archive:
                 for name in sorted(declared):
-                    archive.writestr(f"{module.ASSET_PREFIX}{name}", b"")
-                archive.writestr(f"{module.ASSET_PREFIX}nested/app.js", b"")
+                    _writestr644(archive, f"{module.ASSET_PREFIX}{name}")
+                _writestr644(archive, f"{module.ASSET_PREFIX}nested/app.js")
                 # The directory entry, spelled with its trailing slash: its
                 # asset suffix is empty, so counting it as a carried file
                 # fails a wheel that ships every declared asset.
                 archive.writestr(f"{module.ASSET_PREFIX}", b"")
-                archive.writestr("recoverage/other/stray.js", b"")
-                archive.writestr("recoverage/py.typed", b"")
-                archive.writestr("recoverage-0.0.0.data/data/share/man/man1/recoverage.1", b"")
-                archive.writestr("recoverage-0.0.0.dist-info/licenses/LICENSE", b"")
-                archive.writestr("recoverage-0.0.0.dist-info/licenses/NOTICE", b"")
+                _writestr644(archive, "recoverage/other/stray.js")
+                _writestr644(archive, "recoverage/py.typed")
+                _writestr644(archive, "recoverage-0.0.0.data/data/share/man/man1/recoverage.1")
+                _writestr644(archive, "recoverage-0.0.0.dist-info/licenses/LICENSE")
+                _writestr644(archive, "recoverage-0.0.0.dist-info/licenses/NOTICE")
             assert module.check(wheel, declared) == [], (
                 "a nested member or one outside the asset prefix was read as a "
                 "top-level bundle asset"
@@ -302,12 +321,12 @@ class TestShippedAssetsReachTheWheel:
                 # write, and the checker, not the writer, is under test.
                 warnings.simplefilter("ignore", UserWarning)
                 for name in sorted(declared):
-                    archive.writestr(f"{module.ASSET_PREFIX}{name}", b"")
-                archive.writestr(f"{module.ASSET_PREFIX}app.js", b"")
-                archive.writestr("recoverage/py.typed", b"")
-                archive.writestr("recoverage-0.0.0.data/data/share/man/man1/recoverage.1", b"")
-                archive.writestr("recoverage-0.0.0.dist-info/licenses/LICENSE", b"")
-                archive.writestr("recoverage-0.0.0.dist-info/licenses/NOTICE", b"")
+                    _writestr644(archive, f"{module.ASSET_PREFIX}{name}")
+                _writestr644(archive, f"{module.ASSET_PREFIX}app.js")
+                _writestr644(archive, "recoverage/py.typed")
+                _writestr644(archive, "recoverage-0.0.0.data/data/share/man/man1/recoverage.1")
+                _writestr644(archive, "recoverage-0.0.0.dist-info/licenses/LICENSE")
+                _writestr644(archive, "recoverage-0.0.0.dist-info/licenses/NOTICE")
             reasons = module.check(wheel, declared)
             assert len(reasons) == 1
             assert "app.js" in reasons[0]
@@ -359,8 +378,8 @@ class TestShippedAssetsReachTheWheel:
             bare = Path(td) / "bare.whl"
             with zipfile.ZipFile(bare, "w") as archive:
                 for name in sorted(declared):
-                    archive.writestr(f"recoverage/assets/{name}", b"")
-                archive.writestr("recoverage-0.0.0.data/data/share/man/man1/recoverage.1", b"")
+                    _writestr644(archive, f"recoverage/assets/{name}")
+                _writestr644(archive, "recoverage-0.0.0.data/data/share/man/man1/recoverage.1")
             reasons = module.check(bare, declared)
             assert len(reasons) == 3, reasons
             joined = " ".join(reasons)
@@ -383,6 +402,43 @@ class TestShippedAssetsReachTheWheel:
         assert "for f in $(BUNDLE_ASSETS); do assets=" in recipe, (
             "the --asset flags are not built from BUNDLE_ASSETS, so a new asset is never asked for"
         )
+        assert (
+            recipe.index("uv build")
+            < recipe.index("normalize_wheel.py")
+            < recipe.index("check_wheel_assets.py")
+        ), "the wheel is checked before its modes are pinned, so drift ships"
+
+    def test_a_wheel_with_loose_member_modes_is_named(self) -> None:
+        """`bdist_wheel` records on-disk modes: under umask 002 the RECORD
+        lands 0o664, under 077 every member lands 0o600 -- readable by
+        nobody but the builder. The recipe's umask pin covers `make build`
+        only; this gate is what a direct `uv build` answers to."""
+        module = _wheel_assets_checker()
+        declared = _declared_assets()
+        with _scratch_dir() as td:
+            wheel = Path(td) / "recoverage-0.0.0-py3-none-any.whl"
+            _build_wheel(wheel, sorted(declared), mode=0o100664)
+            reasons = module.check(wheel, declared)
+            assert len(reasons) == 1, reasons
+            assert "modes outside 0o644" in reasons[0]
+
+    def test_normalize_wheel_pins_modes_and_timestamps(self) -> None:
+        """The wheel twin of the sdist normalizer: modes from any umask
+        land at 0o644, and RECORD hashes still verify after the rewrite."""
+        wheel_normalizer = _wheel_normalizer()
+        declared = _declared_assets()
+        with _scratch_dir() as td:
+            digests = []
+            for mode, name in ((0o100664, "a.whl"), (0o100600, "b.whl")):
+                path = Path(td) / name
+                _build_wheel(path, sorted(declared), mode=mode)
+                wheel_normalizer.normalize_wheel(path, EPOCH)
+                digests.append(path.read_bytes())
+            assert digests[0] == digests[1], "normalized wheels differ by build umask"
+            with zipfile.ZipFile(Path(td) / "a.whl") as archive:
+                modes = {(i.external_attr >> 16) & 0o7777 for i in archive.infolist()}
+                assert archive.testzip() is None
+            assert modes == {0o644}, modes
 
 
 class TestTypingMarker:
@@ -494,6 +550,7 @@ class TestSdistContents:
             "include tools/_publish_lock.py",
             "include tools/check_wheel_assets.py",
             "include tools/normalize_sdist.py",
+            "include tools/normalize_wheel.py",
             "recursive-include web *",
         ):
             assert required in rules, (

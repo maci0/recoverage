@@ -49,6 +49,7 @@ include .github/actions/uv-sync/uv_sync.sh
 include tools/_publish_lock.py
 include tools/check_wheel_assets.py
 include tools/normalize_sdist.py
+include tools/normalize_wheel.py
 recursive-include web *
 
 # Local env files are build-host state: uv/Bun/Vite load them by discovery,

@@ -100,7 +100,30 @@ def check(wheel: Path, declared: set[str]) -> list[str]:
             f"{wheel}: does not ship {sorted(declared - carried)}, which the server reads by name"
         )
     with zipfile.ZipFile(wheel) as archive:
+        infos = archive.infolist()
         names = archive.namelist()
+
+    # Member modes are the wheel half of the reproducibility contract the
+    # recipe pins with `umask 022`: `bdist_wheel` records each member with
+    # the mode it finds on disk, so a builder under another umask ships
+    # members at that mode (0o664 RECORD under 002, 0o600 under 077)
+    # while the pinned recipe ships 0o644 for every regular file. Gate
+    # the bits, not the exact mode: a setuid/setgid/world-writable member
+    # or one readable only by its owner breaks a system install on
+    # another machine, and the group-write bit is what drifted here.
+    def _loose(info: zipfile.ZipInfo) -> bool:
+        mode = (info.external_attr >> 16) & 0o7777
+        # setuid/setgid, any execute bit, group/other write: never on a
+        # shipped data/module file. Owner-unreadable is the absence of
+        # 0o400, so it cannot join the mask.
+        return mode & (0o6000 | 0o111 | 0o022) != 0 or not mode & 0o400
+
+    loose = sorted(info.filename for info in infos if not info.is_dir() and _loose(info))
+    if loose:
+        reasons.append(
+            f"{wheel}: ships {loose} with modes outside 0o644 (group/other"
+            " write or execute, setuid/setgid, owner-unreadable)"
+        )
     for suffix in REQUIRED_SUFFIXES:
         if suffix.startswith("recoverage/"):
             present = suffix in names
