@@ -4,6 +4,38 @@ Scope: the `recoverage` package as shipped (`src/recoverage/`) and the way it is
 started (`recoverage serve` and the sibling commands). Every claim below carries
 a file reference so a later pass can re-verify it. Coverage authority and
 source/refresh boundaries reviewed: 2026-10-16. Last reviewed: 2026-12-13
+Thirty-third pass at HEAD `7321cee5` (2026-12-13): the 10 commits since
+`2707e3f4` were re-checked; no entry point, trust boundary or risk
+ranking moved. `09d576e5` pins Vite to production mode on every entry
+point (`mode: "production"` and the `NODE_ENV` define,
+`web/vite.config.ts:47` and `:57`), ships `tools/gen_full_fold.py`
+beside the three build tools plus `tools/_publish_lock.py` in
+`MANIFEST.in`, and records only tracked executables
+(`tools/normalize_sdist.py:_EXECUTABLE_PATHS`) at `0o755` with sorted
+members; `740db293` pins `LC_ALL: C.UTF-8` / `TZ: UTC` on the sbom
+job (`.github/workflows/ci.yml`) and adds the three uploaded SBOM
+artifacts to `make clean`; `c4b1396b` adds `ignore-scripts = true` to
+`bunfig.toml` so a bare `bun install` outside the Makefile/CI
+`--ignore-scripts` recipes still cannot run a postinstall, and gates
+lock prereleases in `tests/test_supply_chain.py`; `52bb1c36` opens
+`tools/_publish_lock.py:publish_lock` (`:64`) in binary mode (`a+b`,
+`:75`) like the regen/backup locks; `5a512d99` bounds the clone-lock
+wait in `tools/ci_clone_rebrew.sh` by both poll count and a wall-clock
+epoch deadline (`LOCK_TIMEOUT_SECONDS`, default 900, `:267`) so a
+stalled `sleep` cannot stretch the bound, and builds year-0 leap days
+at year 2000 in `calendarFieldsExist` (`web/app/lib/format.ts:912`) so
+`0000-02-29` is not refused as impossible; `b275cc42` adds the
+`og:image` dimensions/type and `twitter:card` `summary_large_image`
+to the shell (`src/recoverage/assets/index.html:23`--`:28`);
+`ba38e9ae` makes the Windows tidy gate `throw` (fail the step) rather
+than `Write-Error`-and-continue in `.github/workflows/ci.yml`;
+`fdc43969` refreshes the payload-size figures only; `c12ec1eb` guards
+the ops dispatch durations (`ops._op_duration_ms`,
+`src/recoverage/ops.py`) and the `serve --regen` elapsed reads
+(`cli._serve_regen`, `src/recoverage/cli.py`) against an overflowing
+patched clock so a broken read omits the duration / closes the
+`in_flight` gauge instead of stranding it. `SECURITY.md` re-checked:
+`11.3.0` line still holds (`src/recoverage/__init__.py:184`).
 Thirty-second pass at HEAD `2707e3f4` (2026-12-13): the 20 commits
 since `8c69a8f0` were re-checked and the live sections corrected where
 the code moved; dated pass paragraphs below are history.
@@ -1042,7 +1074,7 @@ this update does not claim to refresh every older file/line reference below.
 | 8 | Response `detail` fields carry raw exception and request text (filesystem paths, TOML parser messages, echoed user input) to the client | `src/recoverage/server.py`, `src/recoverage/api.py` | Tracebacks never reach a response body (`src/recoverage/server.py`); only the one-line exception class and a rebuild hint do. The batch endpoint keeps caller input out of the `error` headline itself (static `"invalid VA"`, the rejected value only in `detail`, `src/recoverage/api.py`, `504dfe8f`), so the headline stays matchable per fault class; a MISSING `vas` field is its own static `"vas is required"` headline beside the non-array one (`_batch_request_vas`, `src/recoverage/api.py`, `d75ecbb8`) |
 | 9 | Untrusted native binary is parsed in-process by capstone and by the DLL reader | `src/recoverage/server.py`, `src/recoverage/api.py` | `_MAX_DLL_SIZE` (512 MiB, `src/recoverage/server.py`) checked on `stat()` and enforced DURING the read: `server.load_dll` reads in `_DLL_READ_CHUNK` (1 MiB) chunks through the opened descriptor capped at `_MAX_DLL_SIZE + 1` (`src/recoverage/server.py`, `85d6c24`), so a file that grows between stat and read is never materialised past one byte over the cap. On the decode side, a negative VA, file offset or size is refused before a byte is sliced (`disasm._disassemble_loaded`, `src/recoverage/disasm.py`), so a negative index cannot count back from the end of the buffer into unrelated bytes, and the image width comes from a range-checked container header rather than a constant (unmitigated 10) |
 | 10 | No per-client identity: every action is attributable only to a shared token, and only to the socket peer | `src/recoverage/server.py` | Rejected-token and rejected-Host events are logged with the peer address (`src/recoverage/server.py`); regen start, replay, completion and failure are logged (`src/recoverage/api.py`) |
-| 11 | THIRTY `RECOVERAGE_*` environment variables are accepted under the prefix. Ten select the bind address, the token, the snapshot selection, the log level, the CORS allowlist and the transport bounds, so a compromised parent environment silently republishes the project; `RECOVERAGE_TOKEN=` (set but empty) reads as unset rather than rejected. EIGHT of the thirty belong to the ops worker rather than to the dashboard: `RECOVERAGE_OPS_TOKEN`, `RECOVERAGE_OPS_WORKSPACE`, `RECOVERAGE_OPS_FILESTORE`, `RECOVERAGE_OPS_CONCURRENCY`, `RECOVERAGE_OPS_ALLOWED_HOSTS`, `RECOVERAGE_OPS_PORT` and `RECOVERAGE_OPS_HOST` and `RECOVERAGE_OTLP_ENDPOINT`, the OTLP trace sink `ops serve` reads (`src/recoverage/ops.py`), which `ops serve` reads and nothing `serve` resolves. TWELVE are read by nothing in either server and are accepted only so an operator or a tool that exported one can still run a command: `RECOVERAGE_FUZZ_SEED` and `RECOVERAGE_FUZZ_ITERATIONS` (the test suite), the eight `RECOVERAGE_REQUIRE_*` gate switches `make test`/`test-one`/`test-browser` export (`RECOVERAGE_REQUIRE_BUN`, `RECOVERAGE_REQUIRE_CAPSTONE`, `RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS`, `RECOVERAGE_REQUIRE_CONTRACT`, `RECOVERAGE_REQUIRE_DB`, `RECOVERAGE_REQUIRE_NODE`, `RECOVERAGE_REQUIRE_PLAYWRIGHT`, `RECOVERAGE_REQUIRE_TIDY`; read by `tests/conftest.py` and its siblings, never by a server), `RECOVERAGE_DEV_API` (the origin `web/vite.config.ts:112` proxies `/api`, `/files`, `/src` and `/original` to in `make web-dev`; since `654fd34a` it must be an exact `scheme://host[:port]` origin with no path/query/fragment/userinfo, parsed before any proxy is built, and `make web-build` unsets it), and `RECOVERAGE_BACKUP_DIR` (where `recoverage backup` writes, `src/recoverage/backup.py`). Membership in `config.KNOWN_VARS` (`src/recoverage/config.py`) is therefore NOT a claim that a name is a dashboard setting, and a reader who treats the set as the settings table will miscount the environment. An additional environment input outside the prefixed set, `XDG_CACHE_HOME`, selects where a copy of every parsed document is written, and it sits outside the set entirely: no startup validation, no banner line, and a parse cache in whatever directory the parent environment names | `src/recoverage/config.py`, `src/recoverage/cli.py`, `src/recoverage/backup.py`, `src/recoverage/ops.py`, `web/vite.config.ts` | Every value `serve` resolves is validated at startup before the listener binds, and an unrecognised `RECOVERAGE_*` name is a hard startup error (`config.check_unknown_vars`, `src/recoverage/config.py`); a SET-but-empty value is an error everywhere except `RECOVERAGE_TOKEN`, where it means "auth off" on purpose; the ops and tool knobs are validated by their own readers (`ops.serve_command` requires a token of at least `MIN_TOKEN_BYTES` and an existing `--workspace`, `src/recoverage/ops.py`; since `2953ecc5` both ops paths also run `config.check_unknown_vars` and `config.check_snapshot_override` at startup, and `serve_command` reads its env-backed flags through `_flag_or_env` so a set-but-empty `RECOVERAGE_OPS_HOST`/`_PORT`/`_CONCURRENCY` reaches the same validation as a flag value instead of silently defaulting) and by nothing `serve` resolves. `RECOVERAGE_BACKUP_DIR` was accepted by name but REFUSED by the same gate until `86ef853`, which is the one case where the set and the reader disagreed: a deployment whose crontab exported it had every command exit non-zero as a misspelling |
+| 11 | THIRTY `RECOVERAGE_*` environment variables are accepted under the prefix. Ten select the bind address, the token, the snapshot selection, the log level, the CORS allowlist and the transport bounds, so a compromised parent environment silently republishes the project; `RECOVERAGE_TOKEN=` (set but empty) reads as unset rather than rejected. EIGHT of the thirty belong to the ops worker rather than to the dashboard: `RECOVERAGE_OPS_TOKEN`, `RECOVERAGE_OPS_WORKSPACE`, `RECOVERAGE_OPS_FILESTORE`, `RECOVERAGE_OPS_CONCURRENCY`, `RECOVERAGE_OPS_ALLOWED_HOSTS`, `RECOVERAGE_OPS_PORT` and `RECOVERAGE_OPS_HOST` and `RECOVERAGE_OTLP_ENDPOINT`, the OTLP trace sink `ops serve` reads (`src/recoverage/ops.py`), which `ops serve` reads and nothing `serve` resolves. TWELVE are read by nothing in either server and are accepted only so an operator or a tool that exported one can still run a command: `RECOVERAGE_FUZZ_SEED` and `RECOVERAGE_FUZZ_ITERATIONS` (the test suite), the eight `RECOVERAGE_REQUIRE_*` gate switches `make test`/`test-one`/`test-browser` export (`RECOVERAGE_REQUIRE_BUN`, `RECOVERAGE_REQUIRE_CAPSTONE`, `RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS`, `RECOVERAGE_REQUIRE_CONTRACT`, `RECOVERAGE_REQUIRE_DB`, `RECOVERAGE_REQUIRE_NODE`, `RECOVERAGE_REQUIRE_PLAYWRIGHT`, `RECOVERAGE_REQUIRE_TIDY`; read by `tests/conftest.py` and its siblings, never by a server), `RECOVERAGE_DEV_API` (the origin `web/vite.config.ts:120` proxies `/api`, `/files`, `/src` and `/original` to in `make web-dev`; since `654fd34a` it must be an exact `scheme://host[:port]` origin with no path/query/fragment/userinfo, parsed before any proxy is built, and `make web-build` unsets it), and `RECOVERAGE_BACKUP_DIR` (where `recoverage backup` writes, `src/recoverage/backup.py`). Membership in `config.KNOWN_VARS` (`src/recoverage/config.py`) is therefore NOT a claim that a name is a dashboard setting, and a reader who treats the set as the settings table will miscount the environment. An additional environment input outside the prefixed set, `XDG_CACHE_HOME`, selects where a copy of every parsed document is written, and it sits outside the set entirely: no startup validation, no banner line, and a parse cache in whatever directory the parent environment names | `src/recoverage/config.py`, `src/recoverage/cli.py`, `src/recoverage/backup.py`, `src/recoverage/ops.py`, `web/vite.config.ts` | Every value `serve` resolves is validated at startup before the listener binds, and an unrecognised `RECOVERAGE_*` name is a hard startup error (`config.check_unknown_vars`, `src/recoverage/config.py`); a SET-but-empty value is an error everywhere except `RECOVERAGE_TOKEN`, where it means "auth off" on purpose; the ops and tool knobs are validated by their own readers (`ops.serve_command` requires a token of at least `MIN_TOKEN_BYTES` and an existing `--workspace`, `src/recoverage/ops.py`; since `2953ecc5` both ops paths also run `config.check_unknown_vars` and `config.check_snapshot_override` at startup, and `serve_command` reads its env-backed flags through `_flag_or_env` so a set-but-empty `RECOVERAGE_OPS_HOST`/`_PORT`/`_CONCURRENCY` reaches the same validation as a flag value instead of silently defaulting) and by nothing `serve` resolves. `RECOVERAGE_BACKUP_DIR` was accepted by name but REFUSED by the same gate until `86ef853`, which is the one case where the set and the reader disagreed: a deployment whose crontab exported it had every command exit non-zero as a misspelling |
 | 12 | **An offline restore WRITES the selected portable read path from a file the operator supplies, and that file is a tar whose names and sizes the holder chooses.** `recoverage restore` replaces every coverage document the archive names, which is the same path `/api/targets`, `/data`, `/stats` and the Potato map all read, and the dashboard serves the result with no indication that the bytes arrived from an archive rather than from `rebrew coverage export --output <directory>` | `src/recoverage/backup.py` (`restore_backup`, `_read_archive`), `src/recoverage/cli.py` (`restore`), `src/recoverage/backup.py` (`drill_restore`, `1bc9d11`) | Every refusal happens before the first write: the archive is verified in full, every member read, size and digest checked against `manifest.json`, a member absent from the manifest refused, a manifest naming no coverage document refused, and only then is each document replaced through a temp file and an atomic rename, so a restore either lands whole or leaves the previous documents exactly as they were. A member name must be a plain basename AND match the coverage glob (`Path(name).name != name`, `_is_coverage`), so a `../../etc/x` cannot escape the destination. A tar header's declared size is checked against `_MAX_MEMBER_BYTES`/`_MAX_ARCHIVE_BYTES` (1 GiB each) before any member bytes are read, a member that delivers more bytes than its header declares is refused, and a name appearing twice is refused rather than one being picked. The manifest itself is depth-bounded (`config.json_depth_exceeds`, `src/recoverage/config.py`) before `json.loads` allocates it. Since `4117251` `write_backup`/`restore_backup` also take a cross-process advisory lock (`backup._backup_file_lock`, `src/recoverage/backup.py`), and `cli.restore_drill` (`1bc9d11`) exercises the same path against a fresh drill directory rather than the live snapshot directory. The retained-edge prune now verifies before deleting (`155731d`) |
 | 13 | Portable backup archives copy exported reverse-engineering facts outside their snapshot directory, without encryption | `backup.write_backup`, `default_backup_dir`, `backup_dir_from_env` | File modes `0o600` and verified manifest; symlink document refusal (`backup._members`) and fail-closed `_require_outside_coverage_dir` (`src/recoverage/backup.py`, `OSError` → `BackupError`), which since `7843b770` also WARNS when the destination lands anywhere in the coverage directory's parent tree (`event=backup_shares_failure_domain`) — the default sibling `backups/` included — because one recursive deletion of that tree removes data and backup together; archive retention prunes to `_RETENTION_COUNT` (30) stamped archives (`backup._prune_old_archives`), with a prune list or delete failure WARNING-logged rather than swallowed (`backup._prune_old_archives`); filesystem access remains a deployment control |
 
@@ -1570,7 +1602,7 @@ describe, not a wrong one.
    `src/recoverage/documents.py`) is ignored on POSIX so a value carried over
    from a Windows checkout cannot create a relative `C:\...` directory under
    the cwd. `RECOVERAGE_DEV_API` is a build-time Vite proxy setting,
-   validated as an exact origin in `web/vite.config.ts:112` (`654fd34a`);
+   validated as an exact origin in `web/vite.config.ts:120` (`654fd34a`);
    `make web-build` unsets it so a builder-local value never reaches the
    shipped bundle. `backup._require_outside_coverage_dir`
    (`src/recoverage/backup.py`) refuses an archive destination inside
@@ -1682,6 +1714,28 @@ describe, not a wrong one.
     (`MAX_REPLY_BYTES`, `src/recoverage/ops.py`) is the backend's
     `dispatch.MaxReply`, so a reply too large for the caller is refused here
     rather than truncated there.
+11. **Build to runtime.** The Makefile, `bunfig.toml`, `MANIFEST.in` and CI
+   are a trust boundary of their own: a builder's ambient `NODE_ENV`,
+   `LC_ALL`/`TZ`, home bun config or a package `postinstall` script can
+   otherwise change the shipped bytes with no commit touching
+   `src/recoverage/`. Since `09d576e5` Vite is pinned to production on
+   every entry point (`mode: "production"` plus the `NODE_ENV` define,
+   `web/vite.config.ts:47` and `:57`) and `tools/normalize_sdist.py`
+   records only tracked executables at `0o755` (`_EXECUTABLE_PATHS`) with
+   sorted members; since `c4b1396b` a checked-in `bunfig.toml` restates
+   the default registry and `ignore-scripts = true`, so a bare
+   `bun install` outside the `--ignore-scripts` recipes cannot run a
+   postinstall or be redirected off `bun.lock` by `~/.bunfig.toml`; since
+   `740db293` the sbom job pins `LC_ALL: C.UTF-8` / `TZ: UTC`
+   (`.github/workflows/ci.yml`) so a runner-image locale flip cannot move
+   the uploaded inventory bytes; and the clone lock in
+   `tools/ci_clone_rebrew.sh` is bounded by both poll count and a
+   wall-clock epoch deadline (`LOCK_TIMEOUT_SECONDS`, default 900,
+   `:267`, `5a512d99`), while the Windows tidy gate now `throw`s so a
+   failed HTML check fails the step (`ba38e9ae`). A local `make build`
+   still trusts the builder's own toolchain and caches; the boundary
+   claim is narrower -- no ambient variable silently changes what a
+   given commit builds.
 
 ## Assets
 
@@ -1721,12 +1775,14 @@ describe, not a wrong one.
   `4f773296` the sdist carries the build recipe's own inputs (`MANIFEST.in`:
   `Makefile`, `.python-version`, `.node-version`, `package.json`, `bun.lock`,
   `uv.lock`, `.github/actions/uv-sync/uv_sync.sh`, `tools/_publish_lock.py`,
-  `tools/check_wheel_assets.py`, `tools/normalize_sdist.py`, `web/`), so the
-  documented `make build` runs from the published archive -- bundle
-  regeneration and asset checks included -- instead of a bare `uv build`
-  that skips the gates the recipe exists to run. The wheel half moved since
-  `e49efa5e`: `make build` runs `tools/normalize_wheel.py` (`normalize_wheel`,
-  `tools/normalize_wheel.py:57`) before `tools/check_wheel_assets.py`, pinning
+  `tools/check_wheel_assets.py`, `tools/gen_full_fold.py`,
+  `tools/normalize_sdist.py`, `tools/normalize_wheel.py`, `bunfig.toml`,
+  `uv.toml`, `web/`), so the documented `make build` runs from the published
+  archive -- bundle regeneration and asset checks included -- instead of a
+  bare `uv build` that skips the gates the recipe exists to run. The wheel
+  half moved since `e49efa5e`: `make build` runs `tools/normalize_wheel.py`
+  (`normalize_wheel`, `tools/normalize_wheel.py:80`) before
+  `tools/check_wheel_assets.py`, pinning
   every regular member to `0o644` and every timestamp to `SOURCE_DATE_EPOCH`,
   and the checker's mode gate refuses a member outside `0o644` (setuid/setgid,
   execute, group/other write, or owner-unreadable, `tools/check_wheel_assets.py:124`)
@@ -2553,7 +2609,12 @@ generic STRIDE checklist. Each entry names the shipped fix in
   since `81086fff` dispatch logs INFO `ops_ok` (`src/recoverage/ops.py`)
   naming the op, status, duration and reply byte count through
   `metrics.log_fields`, beside the engine-failure / refused / invalid-reply
-  arms (`ops_failed` / `ops_refused` / `ops_invalid_reply`). The `ops serve`
+  arms (`ops_failed` / `ops_refused` / `ops_invalid_reply`); since
+  `c12ec1eb` every arm's duration reads through `ops._op_duration_ms`
+  (`src/recoverage/ops.py:1715`), which omits the field on an overflowing
+  or non-finite clock read instead of logging a false `0`, and the
+  `serve --regen` elapsed reads close the same way
+  (`cli._serve_regen`, `src/recoverage/cli.py:1401`). The `ops serve`
   arm's success line is rebrew's `OpsHandler.log_request` twin, not a line
   this tree writes. What still does not exist is attribution: neither arm
   records WHICH holder of the shared token called, so a leaked token's
