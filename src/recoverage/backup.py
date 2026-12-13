@@ -591,6 +591,14 @@ def backup_dir_from_env(coverage_dir: Path) -> Path:
         return default_backup_dir(coverage_dir)
     if not raw.strip():
         raise BackupError("RECOVERAGE_BACKUP_DIR: set but empty (unset it, or give it a path)")
+    if raw != raw.strip():
+        # The padded spelling names a directory with spaces in it, so the
+        # archive would land where no operator looks: refuse it like
+        # ``config.snapshot_override`` refuses the same padding.
+        raise BackupError(
+            f"RECOVERAGE_BACKUP_DIR: {raw!r} carries leading or trailing whitespace; "
+            "unset it, or give it a path"
+        )
     try:
         return Path(raw).expanduser()
     except RuntimeError:

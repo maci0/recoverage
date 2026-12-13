@@ -115,7 +115,12 @@ _color_disabled: contextvars.ContextVar[bool] = contextvars.ContextVar(
 def _color_off() -> bool:
     if _color_disabled.get():
         return True
-    if os.environ.get("NO_COLOR"):
+    # The no-color.org spec says NO_COLOR is honored whenever the variable
+    # is present, even empty: a unit file spelling ``NO_COLOR=`` to switch
+    # color off must not emit escapes into a log file where they are read
+    # as garbage.  ``"NO_COLOR" in os.environ`` is that presence test;
+    # truthiness of the value is not.
+    if "NO_COLOR" in os.environ:
         return True
     return os.environ.get("TERM") == "dumb"
 

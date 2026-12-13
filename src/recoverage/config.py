@@ -950,13 +950,27 @@ def reset_snapshot_override_cache() -> None:
 
 
 def snapshot_override() -> Path | None:
-    """Explicit portable snapshot directory; unset means live project metadata."""
+    """Explicit portable snapshot directory; unset means live project metadata.
+
+    A value padded with surrounding whitespace is refused, not trimmed: a
+    unit file that carries it by accident names a directory with spaces in
+    its name, which matches no documents and reads as a healthy empty
+    dashboard, while trimming would silently accept a spelling no other
+    path setting here accepts trimmed (a bind address or token carrying
+    the same padding cannot be presented at all).  The banner is the only
+    place the padded path would show, and only after the listener binds.
+    """
     global _SNAPSHOT_OVERRIDE_CACHE, _SNAPSHOT_OVERRIDE_TICKET
     raw = _raw("RECOVERAGE_SNAPSHOTS")
     if raw is None:
         return None
-    if not raw:
+    if not raw.strip():
         raise ConfigError("RECOVERAGE_SNAPSHOTS: set but empty (unset it, or give it a path)")
+    if raw != raw.strip():
+        raise ConfigError(
+            f"RECOVERAGE_SNAPSHOTS: {raw!r} carries leading or trailing whitespace; "
+            "no directory is named that way (unset it, or give it a path)"
+        )
     with _SNAPSHOT_OVERRIDE_CACHE_LOCK:
         cached = _SNAPSHOT_OVERRIDE_CACHE
         if cached is not None and cached[0] == raw:

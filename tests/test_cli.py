@@ -99,6 +99,18 @@ class TestColorOptOut:
         assert result.exit_code == 0
         assert "\x1b[" not in result.output
 
+    @pytest.mark.parametrize("value", ["", "   "])
+    def test_no_color_present_but_empty_still_disables_color(
+        self, value: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The no-color.org spec honors NO_COLOR whenever it is present,
+        even empty: a unit file spelling ``NO_COLOR=`` must not emit
+        escapes into a log file where they read as garbage."""
+        monkeypatch.setenv("NO_COLOR", value)
+        result = runner.invoke(app, ["check", "--min-coverage", "0"], color=True)
+        assert result.exit_code == 0
+        assert "\x1b[" not in result.output
+
     @pytest.mark.parametrize(
         "argv",
         [

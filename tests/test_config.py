@@ -1482,6 +1482,29 @@ class TestEnvValidatedByEveryCommand:
         assert "RECOVERAGE_SNAPSHOTS" in result.output
         assert "Traceback" not in result.output
 
+    @pytest.mark.parametrize("raw", ["  /tmp/x", "/tmp/x  ", "  /tmp/x  "])
+    def test_padded_snapshot_override_is_refused_not_trimmed(
+        self, raw: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A padded path names no directory on disk, so it would read as an
+        empty dashboard rather than the export set the operator meant;
+        trimming it would accept a spelling every other path setting
+        refuses trimmed (a bind or token carrying the same padding cannot
+        be presented at all)."""
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", raw)
+        with pytest.raises(config.ConfigError, match="leading or trailing whitespace"):
+            config.snapshot_override()
+        with pytest.raises(config.ConfigError, match="leading or trailing whitespace"):
+            config.check_snapshot_override()
+        from typer.testing import CliRunner
+
+        from recoverage.cli import app
+
+        result = CliRunner().invoke(app, ["stats"])
+        assert result.exit_code == 2
+        assert "RECOVERAGE_SNAPSHOTS" in result.output
+        assert "Traceback" not in result.output
+
 
 class TestEnvExample:
     """`.env.example` is a deployment artifact, so it is pinned like one.

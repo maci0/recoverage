@@ -452,6 +452,32 @@ class TestProjectConfinement:
         code, _out = _call(_gate(project), "--workspace", "relative")
         assert code == 2
 
+    def test_a_misspelled_recoverage_variable_is_a_startup_refusal(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``ops call`` validates the environment like ``ops serve`` and
+        every dashboard command: a misspelled name must not read as
+        applied while the worker serves live projects.  The refusal is on
+        stderr, never the stdout reply channel."""
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS_PATH", "/tmp/other")
+        body = json.dumps(_gate(project, min_coverage=0))
+        result = runner.invoke(app, ["ops", "call", "recoverage.coverage_gate"], input=body)
+        assert result.exit_code == 2
+        assert "RECOVERAGE_SNAPSHOTS_PATH" in result.output
+        assert "Traceback" not in result.output
+        assert '"passed"' not in result.stdout
+
+    def test_a_padded_snapshots_variable_is_a_startup_refusal(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", f"  {project.parent}  ")
+        body = json.dumps(_gate(project, min_coverage=0))
+        result = runner.invoke(app, ["ops", "call", "recoverage.coverage_gate"], input=body)
+        assert result.exit_code == 2
+        assert "RECOVERAGE_SNAPSHOTS" in result.output
+        assert "leading or trailing whitespace" in result.output
+        assert '"passed"' not in result.stdout
+
     def test_workspace_containing_the_project(self, project: Path) -> None:
         reply = _reply(_gate(project, min_coverage=0), "--workspace", str(project.parent))
         assert reply["passed"] is True

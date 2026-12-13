@@ -1671,6 +1671,17 @@ class TestBackupLocation:
         with pytest.raises(BackupError, match="set but empty"):
             write_backup(db)
 
+    @pytest.mark.parametrize("raw", ["  /tmp/x", "/tmp/x  "])
+    def test_a_padded_environment_is_refused_not_trimmed(
+        self, raw: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A padded path names a directory with spaces in it, so the archive
+        would land where no operator looks; same refusal as the snapshots
+        override."""
+        monkeypatch.setenv("RECOVERAGE_BACKUP_DIR", raw)
+        with pytest.raises(BackupError, match="leading or trailing whitespace"):
+            backup_dir_from_env(tmp_path / "db")
+
 
 class TestRestoreDrill:
     """The drill proves a restore, not merely that an archive exists."""

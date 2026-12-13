@@ -1474,6 +1474,19 @@ def call_command(
     if sys.stdin.isatty():
         sys.stderr.write("error: request must be piped on stdin, not typed\n")
         raise typer.Exit(EXIT_ERROR)
+    # Same fail-fast the dashboard commands and ``ops serve`` apply: a
+    # misspelled RECOVERAGE_* name (above all a padded or padded-over
+    # RECOVERAGE_SNAPSHOTS naming the wrong export set) must not read as
+    # "environment applied" while this worker serves live projects.  The
+    # refusal goes to stderr and never carries the JSON reply envelope:
+    # stdout is this op's reply channel, and the backend would read a
+    # startup refusal as a malformed reply.
+    try:
+        _config.check_unknown_vars()
+        _config.check_snapshot_override()
+    except _config.ConfigError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        raise typer.Exit(EXIT_ERROR) from None
     config = WorkerConfig(
         workspace=_existing_dir(workspace, "--workspace"),
         filestore=_existing_dir(filestore, "--filestore"),
