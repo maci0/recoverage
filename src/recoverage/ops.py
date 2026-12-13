@@ -1618,7 +1618,33 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
             )
         location = exc.location if isinstance(exc, SourceRefusedError) else None
         return exc.status, error_body(exc.code, detail, exc.status, location=location)
-    except TypeError, ValueError:
+    except (TypeError, ValueError) as exc:
+        # One handler, two faults with different owners: a ValueError/
+        # TypeError out of _answer is an input or data failure the caller
+        # can fix (a malformed request value, a document rebrew refused
+        # with a bare ValueError), while one out of the reply encoder is
+        # this worker's own bug. Labelling both "produced a reply that is
+        # not JSON" sent the operator hunting for a reply fault when the
+        # request itself was refused. Split on whether an answer exists:
+        # before one, the exception is a 400-class refusal naming its
+        # cause; after one, it is the invalid-reply 500 as before.
+        if "answer" not in locals():
+            from recoverage.metrics import log_safe as _log_safe
+
+            _log.warning(
+                "%s refused invalid input (%s: %s)",
+                name,
+                type(exc).__name__,
+                _log_safe(str(exc)),
+                extra=metrics.log_fields(
+                    event="ops_invalid_input", op=name, error=f"{type(exc).__name__}: {exc}"
+                ),
+            )
+            return 400, error_body(
+                INVALID_REQUEST,
+                _bounded(f"{type(exc).__name__}: {exc}"),
+                400,
+            )
         _log.exception(
             "%s produced a reply that is not JSON",
             name,

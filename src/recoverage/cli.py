@@ -845,7 +845,21 @@ def _load_coverage_or_exit(
         # failure it explains.
         try:
             broken = _unreadable_rows(snapshot_set(p)[1])
-        except CoverageTomlError:
+        except CoverageTomlError as exc2:
+            # The first failure's message is in ``exc`` below; a second
+            # failure here must not vanish silently, or the operator sees
+            # only the generic hint for what may be a different fault
+            # (the directory became unreadable between the two reads).
+            _log.warning(
+                "second coverage read at %s also failed (%s: %s); reporting the first failure",
+                p,
+                type(exc2).__name__,
+                exc2,
+                extra=metrics.log_fields(
+                    event="second_coverage_read_failed",
+                    error=f"{type(exc2).__name__}: {exc2}",
+                ),
+            )
             broken = []
         if broken:
             # Documents are there and none parses: "no document" and its
@@ -1589,7 +1603,15 @@ def _open_and_reap(url: str, args: list[str]) -> bool:
             )
     except subprocess.TimeoutExpired:
         _kill_and_reap(proc)
-    except (OSError, subprocess.SubprocessError) as exc:
+    except BaseException as exc:
+        # KeyboardInterrupt (Ctrl+C in the terminal running serve) reaches
+        # here too: the child exists and must be killed/reaped on that path
+        # exactly as on a wait failure, or it survives unreaped past the
+        # interrupt. _kill_and_reap never raises, so re-raising after it
+        # preserves the interrupt instead of swallowing it.
+        if not isinstance(exc, (OSError, subprocess.SubprocessError)):
+            _kill_and_reap(proc)
+            raise
         _log.warning(
             "Browser opener %s wait failed (%s: %s); killing and reaping it",
             args[0],

@@ -2750,11 +2750,21 @@ def _page_int(raw: str) -> int:
     """A decimal pagination parameter, or :class:`ValueError` for anything else.
 
     ``?limit=`` and ``?offset=`` are the two integers a page is built from, and
-    they carry no sign and no prefix: an unpadded run of ASCII digits.  Callers
-    turn the :class:`ValueError` into their own default, so the shape of the
-    failure never reaches the client.
+    they carry no sign and no prefix: an unpadded run of ASCII digits.  The
+    functions-list handler turns the :class:`ValueError` into a 400 naming
+    the parameter, so a present-but-unreadable value never silently reads
+    as the default page.
     """
-    return _config.parse_ascii_int(_config.strip_ascii_whitespace(raw), 10)
+    text = _config.strip_ascii_whitespace(raw)
+    # A leading '-' is a number out of range, not an unreadable one: the
+    # handler clamps it (offset -10 -> 0, limit -5 -> 1) with the used
+    # value echoed, exactly as 0 and an over-cap value are clamped. '+'
+    # and every other non-digit still refuse.
+    negative = text.startswith("-")
+    if negative:
+        text = text[1:]
+    value = _config.parse_ascii_int(text, 10)
+    return -value if negative else value
 
 
 def _slice_size(raw_size: str, parse_error: str) -> tuple[int, HTTPResponse | None]:
@@ -2864,19 +2874,46 @@ def handle_api_functions_list(target: str) -> bytes | HTTPResponse:
     # meant to ask for -- and a 400 only for the unpadded typo.  One trim,
     # the server's, for every enum this handler reads.
     sort_param = _server.strip_ascii_whitespace(query_param("sort", "va"))  # field:dir
+    # ?limit=/ ?offset= are the server's own integers, like ?status=/?sort=
+    # below: a value the server cannot read as one is a rejected query
+    # (400), not a silent default page. Falling back answered 200 with
+    # `limit=50` for `?limit=abc`, so a caller paging on a typo'd value
+    # re-read the first page forever believing it had asked for theirs.
+    # An ABSENT parameter still reads its default; present-but-unreadable
+    # (including non-ASCII digits, which _page_int refuses) refuses.
+    # Negative/zero/huge ASCII values keep the clamp below: they are
+    # numbers, merely out of range, and the payload echoes the used value.
+    raw_limit = request.query.get("limit")
     try:
         limit = min(
-            max(_page_int(query_param("limit", str(_DEFAULT_PAGE_LIMIT))), 1),
+            max(_page_int(raw_limit if raw_limit is not None else str(_DEFAULT_PAGE_LIMIT)), 1),
             _MAX_PAGE_LIMIT,
         )
     except ValueError:
-        limit = _DEFAULT_PAGE_LIMIT
+        return _json_err(
+            400,
+            {
+                "error": "invalid limit",
+                "detail": f"limit {raw_limit!r} is not a decimal integer; "
+                f"default {_DEFAULT_PAGE_LIMIT}, max {_MAX_PAGE_LIMIT}",
+            },
+        )
+    raw_offset = request.query.get("offset")
     try:
         # Upper bound keeps a giant ?offset= from naming a page the row loop
         # would have to walk to before it discovered there is nothing there.
-        offset = min(max(_page_int(query_param("offset", "0")), 0), _MAX_PAGE_OFFSET)
+        offset = min(
+            max(_page_int(raw_offset if raw_offset is not None else "0"), 0), _MAX_PAGE_OFFSET
+        )
     except ValueError:
-        offset = 0
+        return _json_err(
+            400,
+            {
+                "error": "invalid offset",
+                "detail": f"offset {raw_offset!r} is not a decimal integer; "
+                f"default 0, max {_MAX_PAGE_OFFSET}",
+            },
+        )
 
     # Same contract as ?status= above, ?format= on /asm and ?index= on /data:
     # the parameter is an enum the server owns, so a value outside it is a

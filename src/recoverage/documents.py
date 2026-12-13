@@ -221,7 +221,11 @@ _LIVE_CHECKED_LOCK = threading.Lock()
 #: The memo is one slot, like ``_STATE``, so the common case (one active
 #: root) always hits.
 _RELATIVE_CACHE: (
-    tuple[Path, tuple[int, int, int], tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...]]
+    tuple[
+        Path,
+        tuple[int, int, int] | None,
+        tuple[tuple[str, re.Pattern[str], re.Pattern[str]], ...],
+    ]
     | None
 ) = None
 _RELATIVE_CACHE_LOCK = threading.Lock()
@@ -255,9 +259,21 @@ def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Patte
         # stats it and rebuilds.
         try:
             st = root.stat()
-            fingerprint = (st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
-        except OSError:
-            fingerprint = (0, 0, 0)
+            fingerprint: tuple[int, int, int] | None = (st.st_ino, st.st_mtime_ns, st.st_ctime_ns)
+        except OSError as exc:
+            # (0, 0, 0) is a REAL fingerprint an empty/absent file stats to,
+            # so an unreadable root (permission, racing unlink) would memoize
+            # under the same key and serve spellings built for a directory
+            # it could not check. None never equals a stored tuple, so the
+            # next call stats again -- and the entry just filed under None
+            # can never hit, rather than hitting spuriously.
+            _log.debug(
+                "stat failed for %s (%s: %s); patterns treated as uncached",
+                root,
+                type(exc).__name__,
+                exc,
+            )
+            fingerprint = None
         if hit is not None and hit[0] == root and hit[1] == fingerprint:
             return hit[2]
         spellings = sorted({str(root), str(root.resolve())}, key=len, reverse=True)

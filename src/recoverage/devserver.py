@@ -627,8 +627,23 @@ class _ThreadingWSGIServer6(_ThreadingWSGIServer):
             # ``socketserver`` has already set ``SO_REUSEADDR`` and created
             # the socket; ``server_bind`` is where the family option must
             # land, before ``bind()`` -- after it, the kernel has decided.
-            with contextlib.suppress(OSError):
+            # A failure here is not benign: Linux defaults V6ONLY off
+            # (dual-stack), so silently continuing binds ``::`` as
+            # dual-stack where the operator asked for IPv6-only -- the
+            # listener then answers on IPv4 too, unannounced. Name it.
+            try:
                 self.socket.setsockopt(socket.IPPROTO_IPV6, v6only, 0)
+            except OSError as exc:
+                _log.warning(
+                    "could not set IPV6_V6ONLY=0 on the IPv6 listener (%s: %s); "
+                    "the bind proceeds with the kernel default, which may be dual-stack",
+                    type(exc).__name__,
+                    exc,
+                    extra=metrics.log_fields(
+                        event="ipv6_v6only_failed",
+                        error=f"{type(exc).__name__}: {exc}",
+                    ),
+                )
         super().server_bind()
 
 

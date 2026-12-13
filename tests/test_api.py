@@ -1112,29 +1112,44 @@ class TestApiFunctions:
         ("query", "field", "expected"),
         [
             ("limit=9999", "limit", 500),
-            ("limit=abc", "limit", 50),
             ("limit=0", "limit", 1),
             ("offset=-10", "offset", 0),
         ],
         ids=[
             "limit-capped-at-500",
-            "limit-invalid-defaults",
             "limit-zero-clamped",
             "offset-negative-clamped",
         ],
     )
-    def test_paging_bounds_are_normalized(self, query: str, field: str, expected: int) -> None:
-        """A paging value the endpoint cannot use is corrected, not refused.
+    def test_numeric_paging_bounds_are_normalized(
+        self, query: str, field: str, expected: int
+    ) -> None:
+        """A numeric paging value out of range is clamped, and echoed.
 
-        The four spellings are the ways a client gets the value wrong: past the
-        cap, not a number, zero, and negative. Each is answered 200 with the
-        field the server actually used.
+        The three spellings are numbers the client got wrong: past the
+        cap, zero, and negative. Each is answered 200 with the field the
+        server actually used, so the correction is visible in the payload.
         """
         target = require_target()
         status, headers, body = wsgi_get(f"/api/targets/{target}/functions?{query}")
         assert status.startswith("200")
         data = json.loads(decode_body(body, headers))
         assert data[field] == expected
+
+    @pytest.mark.parametrize("query", ["limit=abc", "offset=xyz", "limit=1_0"])
+    def test_non_numeric_paging_value_is_a_400(self, query: str) -> None:
+        """A paging value that is not a number is refused, not defaulted.
+
+        ``?limit=abc`` used to answer 200 with limit=50, so a caller paging
+        on a typo'd value re-read the first page forever. Like ``?sort=``
+        and ``?status=``, present-but-unreadable is a 400 naming the field;
+        an absent parameter still reads its default.
+        """
+        target = require_target()
+        status, headers, body = wsgi_get(f"/api/targets/{target}/functions?{query}")
+        assert status.startswith("400"), body
+        data = json.loads(decode_body(body, headers))
+        assert data["error"] in ("invalid limit", "invalid offset")
 
     def test_search_term_is_bounded_in_graphemes_not_code_points(self) -> None:
         """500 graphemes is inside the bound however they are spelled.
