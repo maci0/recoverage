@@ -1606,6 +1606,42 @@ class TestBackupFreshness:
         with pytest.raises(BackupError, match="does not verify"):
             check_backup_freshness(out)
 
+    def test_a_corrupt_older_archive_is_not_fresh(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A corrupt oldest retained archive fails the freshness monitor.
+
+        The oldest retained archive is the recovery point a logical-
+        corruption restore reaches for; a monitor verifying only the
+        newest reports fresh while that point is unusable.
+        """
+        out = tmp_path / "backups"
+        out.mkdir()
+        write_backup(db, out / "coverage-20260101T000000.000000Z.tar")
+        newest = out / "coverage-20260102T000000.000000Z.tar"
+        write_backup(db, newest)
+        (out / "coverage-20260101T000000.000000Z.tar").write_bytes(b"not a tar")
+        inner = backup._archive_stamp_instant(newest.name)
+        assert inner is not None
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: inner.timestamp() + 3600)
+        with pytest.raises(BackupError, match="does not verify"):
+            check_backup_freshness(out)
+
+    def test_the_prune_syncs_the_directory_after_deleting(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A prune's deletions are directory entries, synced like publishes."""
+        backup_dir = tmp_path / "backups"
+        backup_dir.mkdir()
+        for i in range(31):
+            name = f"{backup._ARCHIVE_PREFIX}20240101T000000.{i:06d}Z{backup._ARCHIVE_SUFFIX}"
+            (backup_dir / name).write_bytes(b"x")
+        synced: list[Path] = []
+        monkeypatch.setattr(backup, "_fsync_dir", synced.append)
+        monkeypatch.setattr(backup, "verify_backup", lambda path: BackupInfo(path, "", (), 0))
+        backup._prune_old_archives(backup_dir)
+        assert synced == [backup_dir]
+
     def test_a_symlink_named_like_an_archive_is_not_a_backup(self, tmp_path: Path) -> None:
         """A link is not a backup: counting it let a symlink pass a freshness
         monitor for bytes nobody wrote, while the prune path refuses links."""
@@ -1956,6 +1992,23 @@ class TestBackupCli:
         assert {
             p.name: (p.read_bytes(), p.stat().st_mtime_ns) for p in destination.iterdir()
         } == before
+
+    def test_a_completed_restore_syncs_the_directory_after_staging_cleanup(
+        self, db: Path, archive: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The staging removal is a directory entry, synced like the publish."""
+        destination = tmp_path / "somewhere" / "db"
+        destination.mkdir(parents=True)
+        synced: list[Path] = []
+        real_fsync_dir = backup._fsync_dir
+
+        def observed(path: Path) -> None:
+            synced.append(path)
+            real_fsync_dir(path)
+
+        monkeypatch.setattr(backup, "_fsync_dir", observed)
+        restore_backup(archive, destination)
+        assert destination in synced
 
     @pytest.mark.parametrize("bad_name", [[], {}], ids=["array", "object"])
     @pytest.mark.parametrize("command", ["verify", "restore"])

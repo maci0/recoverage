@@ -1174,9 +1174,11 @@ def _prune_old_archives(archive_dir: Path) -> None:
             ),
         )
         return
+    pruned = False
     for stale_archive in stale:
         try:
             stale_archive.unlink()
+            pruned = True
         except OSError as exc:
             _log.warning(
                 "backup: cannot prune old archive %r: %r",
@@ -1189,6 +1191,12 @@ def _prune_old_archives(archive_dir: Path) -> None:
                     error=f"{type(exc).__name__}: {exc}",
                 ),
             )
+    if pruned:
+        # The deletions are directory entries too: without the sync a
+        # crash resurrects the pruned names over the retained set the
+        # prune just measured, so the next prune re-lists archives this
+        # one already counted as gone.
+        _fsync_dir(archive_dir)
 
 
 def _chunks_match(fh: Any, blob: bytes) -> bool:
@@ -2007,13 +2015,30 @@ def _check_backup_freshness_locked(directory: Path, max_age_hours: float) -> Non
         )
     # Age alone is not freshness: a corrupt or truncated newest archive is the
     # backup that will fail the restore, and it must fail this monitor too.
-    # The check that makes a backup a backup is reading it back.
+    # The check that makes a backup a backup is reading it back. The whole
+    # retention set is read back, not only the newest: the oldest retained
+    # archive is the recovery point a logical-corruption restore reaches
+    # for (``docs/RECOVERY.md``), and a monitor that passes while it is
+    # corrupt reports fresh backups with no usable recovery point.
     try:
         info = _verify_backup_unlocked(newest)
     except BackupError as exc:
         raise BackupError(
             f"newest backup in {directory} does not verify and cannot be restored: {exc}"
         ) from exc
+    try:
+        stamped = _stamped_archives(directory)
+    except OSError as exc:
+        raise BackupError(f"cannot list backups in {directory}: {exc}") from exc
+    for _instant, _name, archive in stamped:
+        if archive == newest:
+            continue
+        try:
+            _verify_backup_unlocked(archive)
+        except BackupError as exc:
+            raise BackupError(
+                f"backup {archive} in {directory} does not verify and cannot be restored: {exc}"
+            ) from exc
     # The filename stamp is the age index above, but it is only a name:
     # a restored or renamed archive whose bytes are weeks old under a
     # fresh-looking stamp passed this monitor as a just-taken backup
@@ -2481,9 +2506,11 @@ def _restore_backup(
             raise BackupError(f"cannot restore {db_dir}: {exc}") from exc
         raise
     finally:
+        staging_removed = False
         if not keep_staging:
             try:
                 shutil.rmtree(staging)
+                staging_removed = True
             except OSError as exc:
                 _log.warning(
                     "Cannot remove restore staging directory %r: %r",
@@ -2495,4 +2522,10 @@ def _restore_backup(
                         error=f"{type(exc).__name__}: {exc}",
                     ),
                 )
+        if staging_removed:
+            # The staging entry is a directory entry too: without the
+            # sync a crash resurrects ``.restore-*`` over a completed
+            # restore, and the next restore refuses on a leftover
+            # whose ``previous/`` the crash also discarded.
+            _fsync_dir(db_dir)
     return written

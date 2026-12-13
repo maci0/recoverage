@@ -490,17 +490,44 @@ def _unlink_if_unchanged(path: Path, what: str, *, ino: int, mtime_ns: int, size
 
 
 def _fsync_dir(path: Path) -> None:
-    """fsync a directory so a rename inside it survives a power loss."""
+    """fsync a directory so a rename inside it survives a power loss.
+
+    A failure is logged, not swallowed: the cache slot the rename just
+    published is the parse a later start reads, and an unsynced directory
+    entry is the "the slot was written, there is nothing there" case a
+    crash leaves behind.  The cache stays best effort -- the failure
+    cannot fail the load that triggered the write -- but it must be
+    visible, the same rule ``backup._fsync_dir`` holds.
+    """
     if os.name == "nt":
         return
     try:
         fd = os.open(path, os.O_RDONLY)
-    except OSError:
+    except OSError as exc:
+        _log.warning(
+            "coverage cache: cannot open directory %r to fsync: %r",
+            str(path),
+            str(exc),
+            extra=metrics.log_fields(
+                event="cache_fsync_failed",
+                path=str(path),
+                error=f"{type(exc).__name__}: {exc}",
+            ),
+        )
         return
     try:
         os.fsync(fd)
-    except OSError:
-        pass
+    except OSError as exc:
+        _log.warning(
+            "coverage cache: cannot fsync directory %r: %r",
+            str(path),
+            str(exc),
+            extra=metrics.log_fields(
+                event="cache_fsync_failed",
+                path=str(path),
+                error=f"{type(exc).__name__}: {exc}",
+            ),
+        )
     finally:
         with contextlib.suppress(OSError):
             os.close(fd)

@@ -343,10 +343,9 @@ recoverage verify /srv/backups/nightly.tar --json
 
 ### `recoverage verify-backups`
 
-Verify every stamped archive in a backup directory, not only the newest.
-`check-backup` reads back only the newest archive, so a corrupt older
-archive, the one a logical-corruption restore would reach for, stays
-invisible until that restore. Exits 1 naming the first archive that fails;
+Verify every stamped archive in a backup directory. A corrupt older
+archive, the one a logical-corruption restore would reach for, fails here
+with its name rather than at that restore. Exits 1 naming the first archive that fails;
 exits 0 only when every stamped archive in the directory is one a restore
 could load. Writes nothing and needs no `RECOVERAGE_SNAPSHOTS`.
 
@@ -361,7 +360,7 @@ Refuse when a backup directory has no fresh stamped backup. Exits 1 when
 the newest stamped archive is older than `--max-age-hours` (default 25),
 when the directory holds none, or when it does not exist, naming the
 directory and the age so a cron alert says where the backup was expected.
-It also verifies the newest archive before reporting fresh; writes nothing
+It also verifies every stamped archive before reporting fresh; writes nothing
 and needs no `RECOVERAGE_SNAPSHOTS`.
 
 ```bash

@@ -3163,8 +3163,7 @@ def verify_backups(
     """Verify every stamped archive in DIRECTORY, not only the newest.
 
     The periodic re-proof a drill runs against the whole retention set:
-    check-backup reads back only the newest archive, so a corrupt
-    older archive -- the one a logical-corruption restore would reach
+    A corrupt older archive -- the one a logical-corruption restore would reach
     for -- stays invisible until that restore. This command exits 1 and
     names the first archive that fails, and exits 0 only when every
     stamped archive in the directory is one a restore could load. It
@@ -3217,7 +3216,7 @@ def check_backup(
     --max-age-hours, when the directory holds none, or when it does not
     exist, naming the directory and the age so a cron alert says where the
     backup was expected. It reads the newest archive's stamped instant
-    (not its mtime) and verifies that archive; it writes nothing and
+    (not its mtime) and verifies every stamped archive; it writes nothing and
     needs no RECOVERAGE_SNAPSHOTS selection.
     """
     from recoverage.backup import BackupError, check_backup_freshness
