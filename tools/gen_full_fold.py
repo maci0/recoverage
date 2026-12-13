@@ -26,6 +26,7 @@ Run it after a Unicode version bump:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import os
 import pathlib
 import sys
@@ -240,7 +241,16 @@ def main(argv: list[str] | None = None) -> int:
                 dir=_FORMAT_TS.parent, prefix=".format.", suffix=".tmp"
             )
             try:
-                with os.fdopen(handle, "w", encoding="utf-8", newline="") as tmp:
+                tmp = os.fdopen(handle, "w", encoding="utf-8", newline="")
+            except BaseException:
+                # ``os.fdopen`` failing leaves the raw descriptor open; the
+                # outer arm unlinks the temp name but not the fd, so one
+                # descriptor strands per failed write.
+                with contextlib.suppress(OSError):
+                    os.close(handle)
+                raise
+            try:
+                with tmp:
                     tmp.write(payload)
                     tmp.flush()
                     os.fsync(tmp.fileno())

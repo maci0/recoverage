@@ -29,6 +29,7 @@ is described to nobody but this project.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import re
 import threading
@@ -639,7 +640,16 @@ def main(argv: list[str] | None = None) -> int:
                 dir=args.output.parent, prefix=".inventory.", suffix=".tmp"
             )
             try:
-                with os.fdopen(handle, "w", encoding="utf-8", newline="") as tmp:
+                tmp = os.fdopen(handle, "w", encoding="utf-8", newline="")
+            except BaseException:
+                # ``os.fdopen`` failing leaves the raw descriptor open; the
+                # outer arm unlinks the temp name but not the fd, so one
+                # descriptor strands per failed write.
+                with contextlib.suppress(OSError):
+                    os.close(handle)
+                raise
+            try:
+                with tmp:
                     tmp.write(body)
                     tmp.flush()
                     os.fsync(tmp.fileno())

@@ -209,7 +209,16 @@ def _run() -> int:
     fd, tmp_name = tempfile.mkstemp(dir=OUT.parent, prefix=f".{OUT.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+        fh = os.fdopen(fd, "w", encoding="utf-8", newline="")
+    except BaseException:
+        # ``os.fdopen`` failing leaves the raw descriptor open; the
+        # except arm below unlinks the temp name but not the fd, so
+        # one descriptor strands per failed write.
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        raise
+    try:
+        with fh:
             json.dump(out, fh, indent=2)
             fh.write("\n")
             fh.flush()

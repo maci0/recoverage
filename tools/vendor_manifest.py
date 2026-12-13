@@ -179,7 +179,16 @@ def main(argv: list[str] | None = None) -> int:
         )
         tmp = Path(tmp_name)
         try:
-            with os.fdopen(handle, "w", encoding="utf-8", newline="") as out:
+            out = os.fdopen(handle, "w", encoding="utf-8", newline="")
+        except BaseException:
+            # ``os.fdopen`` failing leaves the raw descriptor open; the
+            # except arm below unlinks the temp name but not the fd, so
+            # one descriptor strands per failed write.
+            with contextlib.suppress(OSError):
+                os.close(handle)
+            raise
+        try:
+            with out:
                 out.write(body)
                 out.flush()
                 os.fsync(out.fileno())

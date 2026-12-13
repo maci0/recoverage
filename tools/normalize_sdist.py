@@ -191,8 +191,17 @@ def normalize_archive(path: Path, epoch: int) -> None:
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
+        try:
+            raw = os.fdopen(fd, "wb")
+        except BaseException:
+            # ``os.fdopen`` failing leaves the raw descriptor open; the
+            # outer arm unlinks the temp name but not the fd, so one
+            # descriptor strands per failed normalize.
+            with contextlib.suppress(OSError):
+                os.close(fd)
+            raise
         with (
-            os.fdopen(fd, "wb") as raw,
+            raw,
             gzip.GzipFile(
                 filename="", mode="wb", fileobj=raw, compresslevel=GZIP_LEVEL, mtime=0
             ) as dst,
