@@ -17,8 +17,9 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import math
 import sys
-from typing import IO, override
+from typing import IO, Any, override
 
 from recoverage import clock, metrics
 
@@ -98,11 +99,49 @@ class StructuredFormatter(logging.Formatter):
         fields = getattr(record, metrics.LOG_FIELDS_ATTR, None)
         if not fields:
             return message
+        try:
+            items = sorted(fields.items(), key=lambda item: str(item[0]))
+        except Exception:
+            return message
         rendered = " ".join(
-            f"{metrics.log_safe(str(key))}={json.dumps(value)}"
-            for key, value in sorted(fields.items())
+            f"{metrics.log_safe(str(key))}={_json_field(value)}" for key, value in items
         )
         return f"{message} {rendered}"
+
+
+def _json_field(value: Any) -> str:
+    """*value* as one JSON field spelling, or ``null`` when it has none.
+
+    ``json.dumps`` writes the non-JSON ``NaN``/``Infinity`` tokens for a
+    non-finite float, raises ``ValueError`` on an int past the digit limit
+    and ``TypeError`` on bytes/sets/objects — each of which used to raise
+    out of ``format`` and lose the whole record to a "Logging error"
+    traceback.  A value with no strict-JSON spelling renders ``null``,
+    the same "no figure" answer ``server._plain`` gives a payload.
+    """
+    try:
+        return json.dumps(_plain_field(value), allow_nan=False)
+    except TypeError, ValueError, OverflowError, RecursionError:
+        return "null"
+
+
+def _plain_field(value: Any) -> Any:
+    """*value* with every non-finite float / oversize int blanked to None."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return value
+    if isinstance(value, int):
+        try:
+            json.dumps(value)
+        except ValueError:
+            return None
+        return value
+    if isinstance(value, dict):
+        return {str(key): _plain_field(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain_field(item) for item in value]
+    return value
 
 
 class _StderrHandler(logging.StreamHandler[IO[str]]):

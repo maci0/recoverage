@@ -3925,14 +3925,16 @@ def fold_can_match_hex(folded_needle: str) -> bool:
 def fold_can_match_decimal(folded_needle: str) -> bool:
     """:func:`fold_can_match_hex` for a bare decimal number.
 
-    ``str(va)`` is ASCII digits alone, so the folded needle must be ASCII
-    digits.  ``str.isdigit`` also accepts every Unicode ``Nd`` digit, which
+    ``str(va)`` is a ``-`` at most plus ASCII digits — a document VA may be
+    negative, and every reader renders one — so the folded needle must be
+    that shape.  ``str.isdigit`` also accepts every Unicode ``Nd`` digit, which
     the column it guards can never hold: an Arabic-Indic needle passes the
     guard, pays for the folded column and then matches nothing.  ``isascii``
     is what rejects those, and over ASCII ``isdigit`` is exactly ``0``-``9``:
     an empty string is not a digit string on either spelling.
     """
-    return folded_needle.isascii() and folded_needle.isdigit()
+    body = folded_needle[1:] if folded_needle[:1] == "-" else folded_needle
+    return folded_needle.isascii() and body.isdigit()
 
 
 # ── Function list ordering ─────────────────────────────────────────

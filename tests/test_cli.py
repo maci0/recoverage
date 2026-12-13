@@ -807,6 +807,30 @@ class TestStructuredFormatter:
         good = server.request_log_fields(200, 5.0)[server.LOG_FIELDS_ATTR]
         assert good["duration_ms"] == 5.0
 
+    def test_a_non_json_field_value_does_not_lose_the_line(self) -> None:
+        """A formatter that raises on a field value loses the whole record.
+
+        ``logging`` replaces a raising ``format`` with a "Logging error"
+        traceback, so a non-finite float (JSON has no ``NaN`` token a
+        strict aggregator accepts), an int past the digit limit, bytes, or
+        a mixed-type key set must still render the message line, with the
+        offending value spelled safely instead of raising.
+        """
+        for fields in (
+            {"log_fields": {"ratio": float("nan")}},
+            {"log_fields": {"ratio": float("inf")}},
+            {"log_fields": {"count": 10**5000}},
+            {"log_fields": {"blob": b"bytes"}},
+            {"log_fields": {"tags": {"a", "b"}}},
+            {"log_fields": {1: "a", "b": 2}},
+            {"log_fields": {"nested": {"deep": [1, float("nan")]}}},
+        ):
+            line = self._formatted(fields)  # type: ignore[arg-type]
+            assert "boom" in line, fields
+            assert "NaN" not in line
+            assert "Infinity" not in line
+            assert "Logging error" not in line
+
     def test_an_untrusted_arg_cannot_forge_a_second_log_line(self) -> None:
         """A slot path or strerror carrying LF reaching the formatter raw
         used to split one WARNING into two lines, the second reading as a

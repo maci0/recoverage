@@ -1359,6 +1359,26 @@ class TestFoldedSearchColumns:
         assert not fold_can_match_decimal(fold_needle("sub"))
         assert not fold_can_match_decimal(fold_needle("0x401000"))
 
+    def test_a_negative_va_is_searchable_by_its_decimal_spelling(self) -> None:
+        """The guard must not skip a column the term could match.
+
+        The decimal column is ``str(va)``; a document VA may be negative
+        (every reader renders one), so the column holds ``"-5"`` and a
+        search for ``-5`` matched it before the guard was consulted.
+        ``fold_can_match_decimal`` accepted ASCII digits only, so the
+        guarded arm skipped the column and the row was unfindable by the
+        spelling the panel shows.
+        """
+        from recoverage.server import folded_decimal_match
+
+        snap = _snapshot_for({}, functions=[{"va": -5, "name": "neg_fn"}])
+        columns = folded_row_columns(snap, snap.functions)
+        row = columns[id(snap.functions[0])]
+        assert row[3] == "-5", row
+        needle = fold_needle("-5")
+        assert fold_can_match_decimal(needle)
+        assert folded_decimal_match(row, needle)
+
 
 class TestSectionKeyIdentity:
     """``section_key`` joins NFD/NFC spellings but never folds case."""
