@@ -1450,10 +1450,15 @@ class TestListenFamilyHelperThread:
         assert first_fields["decided"] is False
         # The join the FIRST ask actually made carried the patched bound --
         # the work-counter arm, read off the verdict's own run, not a
-        # re-run staged under a recorder installed after it. A join
-        # regressed to 0.35 s (or to the production 5 s) fails here at any
-        # machine load, which no wall-clock arm can promise.
-        assert seen_joins == [bound], seen_joins
+        # re-run staged under a recorder installed after it. ``join_thread``
+        # reads its deadline once and hands the join the remaining time, so
+        # the recorded value is the bound less the microseconds the first
+        # read-and-subtract took: within a millisecond of it, never the
+        # production 5 s, and exactly one join. A join regressed to 0.35 s
+        # (or to the production 5 s) still fails here at any machine load,
+        # which no wall-clock arm can promise.
+        assert len(seen_joins) == 1, seen_joins
+        assert seen_joins[0] is not None and bound - 0.001 < seen_joins[0] <= bound, seen_joins
 
     def test_threaded_and_immediate_answers_agree_on_family(
         self, monkeypatch: pytest.MonkeyPatch

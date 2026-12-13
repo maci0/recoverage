@@ -20,6 +20,7 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -570,6 +571,73 @@ class TestPollBounds:
                 raise AssertionError("an expired wait must not park")
 
         assert clock.poll(_LiveProc(), timeout) is False  # type: ignore[arg-type]
+
+
+class TestJoinThreadBounds:
+    """``clock.join_thread`` bounds a thread join by the injected clock.
+
+    ``Thread.join(timeout=)`` takes a real duration, so the DNS resolve
+    (``devserver._listen_family``) and the watcher stop
+    (``api._stop_db_watcher``) parked for real seconds even when a patched
+    clock had already passed their bound -- a replay from one seed waited
+    however long the wall clock decided, one seam over from the leaks
+    ``wait_event``/``poll`` close.  Advancing the patched clock past the
+    deadline now ends the join however the thread stands; a finished
+    thread answers at once with no park at all.
+    """
+
+    def test_a_driven_clock_ends_a_join_on_a_live_thread(self, monkeypatch: Any) -> None:
+        now = [100.0]
+        monkeypatch.setattr(clock, "monotonic", lambda: now[0])
+        release = threading.Event()
+        thread = threading.Thread(target=lambda: release.wait(timeout=30), daemon=True)
+        thread.start()
+        joins: list[float | None] = []
+        real_join = threading.Thread.join
+
+        def recording_join(
+            self_thread: threading.Thread, timeout: float | None = None, **_kw: Any
+        ) -> None:
+            if self_thread is thread:
+                joins.append(timeout)
+                now[0] += 10.0  # each slice advances the simulated clock
+                # The slice is simulated seconds: park for none of it in
+                # real time, so the test does not spend the 25 s the fake
+                # clock stepped through.
+                real_join(self_thread, 0.0)
+            else:
+                real_join(self_thread, timeout)
+
+        monkeypatch.setattr(threading.Thread, "join", recording_join)
+        try:
+            assert clock.join_thread(thread, 25.0, quantum=10.0) is False
+        finally:
+            release.set()
+            real_join(thread, timeout=5)
+        # Three slices: 10 + 10 + the 5 remaining.  No slice ever carried
+        # more than the quantum -- the caller's interval never reached the
+        # real join whole under a patched clock.
+        assert joins == [10.0, 10.0, 5.0], joins
+
+    def test_a_finished_thread_answers_without_parking(self, monkeypatch: Any) -> None:
+        monkeypatch.setattr(clock, "monotonic", lambda: 0.0)
+        thread = threading.Thread(target=lambda: None)
+        thread.start()
+        thread.join(timeout=5)
+        assert not thread.is_alive()
+        assert clock.join_thread(thread, 25.0) is True
+
+    @pytest.mark.parametrize("timeout", [-1.0, float("nan")])
+    def test_an_expired_timeout_answers_at_once(self, timeout: float, monkeypatch: Any) -> None:
+        monkeypatch.setattr(clock, "monotonic", lambda: 50.0)
+        release = threading.Event()
+        thread = threading.Thread(target=lambda: release.wait(timeout=30), daemon=True)
+        thread.start()
+        try:
+            assert clock.join_thread(thread, timeout) is False
+        finally:
+            release.set()
+            thread.join(timeout=5)
 
 
 class TestSleepAndTimerFiniteBounds:

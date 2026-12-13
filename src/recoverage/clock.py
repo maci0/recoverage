@@ -32,6 +32,11 @@ The quantum only bounds how late a wake is noticed; a set event still wakes at
 once.  Callers that take a small *quantum*, or already shorten their own
 wait, keep their own loop.  A zero *quantum* is not a slice at all: it parks
 for the whole remaining time to the deadline, the bound without the slices.
+
+A bounded join on a thread is on the seam too: :func:`join_thread` ends on
+the same clock :func:`poll` bounds a process wait by, so a patched clock
+reclaims a wedged thread at the same simulated instant in every run,
+instead of after real seconds the simulation never intended to spend.
 """
 
 from __future__ import annotations
@@ -45,7 +50,7 @@ from typing import Any, override
 lazy import subprocess
 lazy import time
 
-__all__ = ["Timer", "monotonic", "poll", "sleep", "wait_event", "wall_time"]
+__all__ = ["Timer", "join_thread", "monotonic", "poll", "sleep", "wait_event", "wall_time"]
 
 _LOG = logging.getLogger("recoverage")
 
@@ -284,6 +289,79 @@ class _WrapWait:
                 return True
             if self._deadline - monotonic() <= 0:
                 return False
+
+
+def join_thread(thread: threading.Thread, timeout: float, *, quantum: float = 0.05) -> bool:
+    """Join *thread*, but no later than *timeout* ahead on this clock.
+
+    ``Thread.join(timeout=)`` takes a real duration, so letting it bound a
+    wait whose deadline a caller read from :func:`monotonic` parked the
+    join for real seconds even under a patched clock: the DNS resolve in
+    ``devserver._listen_family`` and the watcher stop in
+    ``api._stop_db_watcher`` both handed their (possibly patched) bound
+    straight to ``join``, so a replay driven by advancing the clock still
+    spent the full real interval before abandoning the wedged thread --
+    the same leak :func:`wait_event` and :func:`poll` exist to close, one
+    seam over.  Here the deadline is a reading of :func:`monotonic`,
+    each park is a ``join`` of at most *quantum* real seconds (under a
+    patched clock; a real clock advances on its own, so there the whole
+    remaining bound parks in one join, exactly as a bare ``join`` did),
+    and the loop ends on the clock's reading, so advancing a patched
+    clock past the deadline ends the join however the thread stands.
+
+    Returns True once *thread* has finished, False when the deadline
+    passed first.  *timeout* rides the same finite collapse
+    :func:`poll` applies: a negative value and NaN are already expired,
+    infinity joins with no bound, and neither raises out of a join whose
+    whole contract is bounding one.  A thread that is not alive answers
+    True without parking, whatever the timeout spells.
+    """
+    if not thread.is_alive():
+        return True
+    span = _duration(timeout)
+    if span == _DURATION_UNBOUNDED:
+        thread.join()
+        return not thread.is_alive()
+    try:
+        slice_cap = float(quantum)
+    except OverflowError, TypeError, ValueError, ArithmeticError:
+        slice_cap = float("nan")
+    if not slice_cap > 0 or not math.isfinite(slice_cap):
+        slice_cap = _MAX_PARK_SECONDS
+    try:
+        deadline = float(monotonic()) + span
+    except OverflowError, TypeError, ValueError, ArithmeticError:
+        return not thread.is_alive()
+    if not math.isfinite(deadline):
+        thread.join()
+        return not thread.is_alive()
+    real_clock = monotonic is _REAL_MONOTONIC
+    if real_clock:
+        # One join carrying the caller's whole bound, exactly as a bare
+        # ``join(timeout=)`` did: the real clock advances on its own, so
+        # slicing only re-reads it, and the bound a caller spelled reaches
+        # the join unaltered (the work-counter arm in the DNS tests records
+        # that one call).  A remaining past the platform park range cannot
+        # be handed whole, so only that arm slices (day-long parks,
+        # re-reading between them, as ``wait_event`` does).
+        while thread.is_alive():
+            try:
+                remaining = deadline - float(monotonic())
+            except OverflowError, TypeError, ValueError, ArithmeticError:
+                return not thread.is_alive()
+            if not remaining > 0 or remaining > _MAX_SPAN_SECONDS:
+                return not thread.is_alive()
+            thread.join(timeout=min(remaining, _MAX_PARK_SECONDS))
+        return True
+    while thread.is_alive():
+        try:
+            remaining = deadline - float(monotonic())
+        except OverflowError, TypeError, ValueError, ArithmeticError:
+            return not thread.is_alive()
+        if not remaining > 0 or remaining > _MAX_SPAN_SECONDS:
+            return not thread.is_alive()
+        thread.join(timeout=min(remaining, slice_cap, _MAX_PARK_SECONDS))
+    return True
 
 
 def wait_event(event: threading.Event, deadline: float, quantum: float = 0.05) -> bool:

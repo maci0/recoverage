@@ -1509,7 +1509,10 @@ def _stop_db_watcher() -> None:
     # the reference alone is not clobbered.
     if thread is None:
         return
-    thread.join(timeout=_DB_WATCHER_JOIN_TIMEOUT)
+    # On the clock seam, like the DNS resolve join in ``devserver``: a
+    # patched clock ends this join at the simulated bound instead of
+    # after real seconds (see :func:`recoverage.clock.join_thread`).
+    clock.join_thread(thread, _DB_WATCHER_JOIN_TIMEOUT)
     if thread.is_alive():
         _log.warning(
             "DB watcher did not stop within %.1fs; leaving it referenced "

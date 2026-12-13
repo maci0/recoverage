@@ -354,7 +354,10 @@ def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
         target=_resolve, args=(cancel, result, errors), daemon=True, name="recoverage-dns-resolve"
     )
     thread.start()
-    thread.join(timeout=_LISTEN_FAMILY_TIMEOUT_SECONDS)
+    # On the clock seam: a patched clock ends this join at the simulated
+    # bound, where ``join(timeout=)`` alone parked real seconds the replay
+    # never intended to spend (see :func:`recoverage.clock.join_thread`).
+    clock.join_thread(thread, _LISTEN_FAMILY_TIMEOUT_SECONDS)
     if thread.is_alive():
         cancel.set()
         _log.error(
