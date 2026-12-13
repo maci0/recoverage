@@ -43,6 +43,21 @@ _GATE_ENV = (
 
 _BUN_SKIP_REASON = "bun not on PATH; install the bun pinned in package.json and re-run"
 _NODE_SKIP_REASON = "node not on PATH; install Node.js and re-run"
+_MAKE_SKIP_REASON = "make not on PATH; install make and re-run (the build gate needs it)"
+
+
+def skip_or_fail_without_make() -> NoReturn:
+    """Fail where the suite is the gate, skip where it is a bare probe.
+
+    The poisoned-environment build proof dry-runs `make -n build`; a bare
+    skip there read green under `make test` (which sets the REQUIRE knobs)
+    while the proof never ran -- the same silent green the bun/capstone
+    knobs refuse. Any gate knob failing it, not only a make knob (none
+    exists), keeps one `_GATE_ENV` definition of "this run is a verdict".
+    """
+    if _GATE_ENV:
+        pytest.fail(_MAKE_SKIP_REASON)
+    pytest.skip(_MAKE_SKIP_REASON)
 
 
 def skip_or_fail_without_bun() -> NoReturn:

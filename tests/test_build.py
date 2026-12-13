@@ -1809,7 +1809,9 @@ class TestReproducibleBuild:
         import subprocess
 
         if shutil.which("make") is None:
-            pytest.skip("make not on PATH")
+            from conftest import skip_or_fail_without_make
+
+            skip_or_fail_without_make()
 
         def uv_lines(env: dict[str, str]) -> list[str]:
             out = subprocess.run(

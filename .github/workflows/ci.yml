@@ -599,6 +599,21 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
+      # Name the reproducibility diagnostic's absence while the job is
+      # still green: `diffoscope` is the field-by-field breakdown the
+      # two-build comparison prints when the archives differ, and the
+      # runner image's copy is the only one this job has. Said only on
+      # the failing run, the absence hid behind `command not found`
+      # until the first irreproducible artifact -- when the breakdown
+      # is the one thing that says what moved.
+      - name: Report diffoscope availability
+        shell: bash
+        run: |
+          if command -v diffoscope >/dev/null 2>&1; then
+            echo "diffoscope: present ($(diffoscope --version 2>/dev/null | head -n 1))"
+          else
+            echo "::notice::diffoscope not on this image; a non-reproducible build would print only its two hashes (see the two-build comparison below)"
+          fi
       # `make build` runs the frontend bundler before it packages, in this
       # tree and in the second one below, and `bun install --frozen-lockfile`
       # is the step that reaches the registry. The same key the web-lint job

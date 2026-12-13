@@ -1623,6 +1623,31 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "skips its proofs green instead of failing"
             )
 
+    def test_a_missing_make_fails_the_gate_instead_of_skipping(self) -> None:
+        """The poisoned-environment build proof must not skip green in the gate.
+
+        `test_the_build_runs_identically_under_a_poisoned_environment`
+        dry-runs `make -n build`; its bare `pytest.skip("make not on PATH")`
+        was the one tool-absence skip in the suite with no gate arm, so a
+        leg (or `make test` PATH) missing make read that proof covered
+        while it never ran. conftest's helper fails it on any gate knob
+        (`_GATE_ENV`) and keeps the bare-probe skip; this pins both the
+        helper and its one call site so neither can be dropped silently.
+        """
+        conftest = (_ROOT / "tests" / "conftest.py").read_text(encoding="utf-8")
+        assert "def skip_or_fail_without_make()" in conftest, (
+            "conftest no longer carries skip_or_fail_without_make, so the "
+            "poisoned-environment build proof can skip green in the gate"
+        )
+        build = (_ROOT / "tests" / "test_build.py").read_text(encoding="utf-8")
+        assert 'pytest.skip("make not on PATH")' not in build, (
+            "test_build.py carries a bare make skip again, so a gate run "
+            "without make passes the build proof without running it"
+        )
+        assert "skip_or_fail_without_make()" in build, (
+            "test_build.py no longer routes its missing-make arm through conftest's gate helper"
+        )
+
     def test_the_ci_test_job_installs_tidy_for_its_validity_arm(self) -> None:
         """The CI test job installs the tidy its gate knob requires.
 
@@ -1733,6 +1758,28 @@ class TestToolchainPins:
     when a literal version comes back, because a second pin is what a bump
     would have to touch and nobody would remember to.
     """
+
+    def test_the_build_job_names_a_missing_diffoscope_before_it_is_needed(self) -> None:
+        """The reproducibility diagnostic's absence is said on a green run.
+
+        The two-build comparison prints `diffoscope`'s breakdown only when
+        the archives differ, so an image carrying no diffoscope reads as
+        covered until the first irreproducible artifact -- when the
+        breakdown is the one output that names what moved, and only the
+        two hashes remain. The availability step names the absence (or
+        the version) while the job is still green, in the build job that
+        owns the diagnostic.
+        """
+        build_job = _jobs()["build"]
+        assert "Report diffoscope availability" in build_job, (
+            "the build job no longer reports diffoscope availability, so a "
+            "missing diagnostic is found only on the failing run it was "
+            "meant to explain"
+        )
+        assert "command -v diffoscope" in build_job, (
+            "the build job's diffoscope report probes no command, so it "
+            "cannot tell a present diagnostic from an absent one"
+        )
 
     def test_the_linux_runner_image_is_named_not_followed(self) -> None:
         """`ubuntu-latest` is a moving label, so no job may name it.
