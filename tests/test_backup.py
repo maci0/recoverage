@@ -1789,6 +1789,22 @@ class TestReferencedInputsStayWithTheProject:
             {"document": "coverage-sample.toml", "key": "sourceRoot", "path": "/src"},
         ]
 
+    def test_a_rebrew_export_rerun_over_one_root_converges(self, tmp_path: Path) -> None:
+        """A second ``rebrew_export`` over one root rebuilds, not crashes.
+
+        The fixture's ``mkdir(parents=True)`` without ``exist_ok`` refused
+        the rerun with ``FileExistsError`` on the directory the first call
+        made, so a parametrized caller rebuilding into one root (or a
+        rerun after a failed build) had to hand-clear the project first.
+        Overwrite writes plus ``exist_ok`` mkdirs converge both calls on
+        the same export bytes.
+        """
+        first = rebrew_export(tmp_path)
+        first_bytes = (first / "coverage-sample.toml").read_bytes()
+        second = rebrew_export(tmp_path)
+        assert second == first
+        assert (second / "coverage-sample.toml").read_bytes() == first_bytes
+
     def test_a_binary_inside_the_export_is_not_archived(self, tmp_path: Path) -> None:
         db = tmp_path / "db"
         db.mkdir()

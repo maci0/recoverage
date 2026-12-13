@@ -597,9 +597,14 @@ def rebrew_export(root: Path, *, kind: str = "FUNCTION") -> Path:
     import subprocess
     import sys
 
+    # Re-runnable over one *root*: a second call rewrites the same project
+    # files in place (``mkdirs`` with ``exist_ok``, ``copyfile`` and the
+    # ``write_text`` calls below all overwrite), so a rerun converges on the
+    # one-run state instead of failing on the directory the first call made.
+    # The export re-run below gets the same overwrite from rebrew itself.
     project = root / "project"
-    (project / "original").mkdir(parents=True)
-    (project / "src").mkdir()
+    (project / "original").mkdir(parents=True, exist_ok=True)
+    (project / "src").mkdir(parents=True, exist_ok=True)
     shutil.copyfile(COMPARISON_FIXTURES / "comparison-reference.elf", project / "original/sample")
     recorded = json.loads((COMPARISON_FIXTURES / "worker-comparisons.json").read_text())
     exact = next(v for v in recorded["outcomes"] if v["result"]["status"] == "EXACT")
