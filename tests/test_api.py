@@ -7972,6 +7972,23 @@ class TestImageWidthIsReadFromTheContainerHeader:
         assert disasm.binary_width_bits(self._pe(0xAA64)) == disasm._DEFAULT_WIDTH_BITS
         assert disasm.binary_width_bits(self._elf(183)) == disasm._DEFAULT_WIDTH_BITS
 
+    def test_a_genuine_32bit_x86_image_is_confident_32_not_a_fallback(self) -> None:
+        """PE I386 and ELF i386 declare 32 bits themselves.
+
+        Only the 64-bit x86 members were named, so a genuine 32-bit x86
+        image took the "machine outside the x86 family" fallback: the
+        width came back right (the fallback IS 32) but the log and the
+        ``binary_width_fallback`` counters claimed undecidable for a
+        header that decided.  A contradictory container (an i386 machine
+        in an ELF64 header) still falls back, named as the contradiction
+        it is.
+        """
+        import recoverage.disasm as disasm
+
+        assert disasm.binary_width_bits(self._pe(0x014C)) == disasm._DEFAULT_WIDTH_BITS
+        assert disasm.binary_width_bits(self._elf(3)) == disasm._DEFAULT_WIDTH_BITS
+        assert disasm.binary_width_bits(self._elf(3, ei_class=2)) == disasm._DEFAULT_WIDTH_BITS
+
     def test_a_big_endian_elf_machine_field_is_read_big_endian(self) -> None:
         """EI_DATA=2 declares big-endian; reading ``e_machine`` little-endian
         turned 62 into 0x3e00 and reported a declared x86-64 image undecidable."""

@@ -1502,6 +1502,30 @@ class TestBindAddressFamily:
     def test_ipv4_and_unresolvable_bind_stay_on_af_inet(self, host: str) -> None:
         assert _server_class_for(host).address_family is socket.AF_INET
 
+    def test_a_scoped_bind_address_translates_the_zone(self) -> None:
+        """``fe80::1%eth0`` binds as a 4-tuple; the zone never reaches the
+        kernel inside the host string.
+
+        ``config.validate_bind`` accepts a scoped IPv6 literal and
+        ``cli.dashboard_url`` already percent-encodes its zone for the
+        browser, but the listener handed ``bind()`` the operator's
+        ``(host, port)`` pair verbatim, and Linux answers EINVAL for a
+        link-local address whose zone was never translated to ``scope_id``
+        -- the same opaque ``serve`` failure an AF_INET class gave ``::1``
+        before the family selection existed.  A numeric zone passes
+        through as the index it is; a ``%25`` zone is the URL spelling of
+        the same separator and names the same interface.
+        """
+        from recoverage.devserver import _scoped_bind_address
+
+        assert _scoped_bind_address("127.0.0.1", 8001) == ("127.0.0.1", 8001)
+        assert _scoped_bind_address("::1", 8001) == ("::1", 8001)
+        assert _scoped_bind_address("fe80::1%1", 8001) == ("fe80::1", 8001, 0, 1)
+        if hasattr(socket, "if_nametoindex"):
+            lo = socket.if_nametoindex("lo")
+            assert _scoped_bind_address("fe80::1%lo", 8001) == ("fe80::1", 8001, 0, lo)
+            assert _scoped_bind_address("fe80::1%25lo", 8001) == ("fe80::1", 8001, 0, lo)
+
     @pytest.mark.skipif(
         not any(
             info[0] is socket.AF_INET6
@@ -1519,6 +1543,36 @@ class TestBindAddressFamily:
             assert server.socket.family is socket.AF_INET6
         finally:
             server.server_close()
+
+    @pytest.mark.skipif(
+        not hasattr(socket, "if_nametoindex")
+        or not any(
+            info[0] is socket.AF_INET6
+            for info in socket.getaddrinfo("::1", None, type=socket.SOCK_STREAM)
+        ),
+        reason="this host has no IPv6 loopback or interface-index lookup",
+    )
+    def test_a_scoped_ipv6_bind_binds_and_listens(self) -> None:
+        """The production class survives a real scoped bind, not just the
+        address translation in isolation.
+
+        ``::1%lo`` names loopback through its interface zone -- legal on
+        every claimed platform, and the spelling whose untranslated form
+        answered EINVAL above.  The port probe shares the translation, so
+        ``--port 0`` on a scoped bind resolves a port off the interface the
+        listener will hold instead of keeping 0.
+        """
+        from recoverage.devserver import resolve_listen_port
+
+        server_class = _server_class_for("::1%lo")
+        assert server_class.address_family is socket.AF_INET6
+        server = server_class(("::1%lo", 0), None)
+        try:
+            assert server.socket.family is socket.AF_INET6
+            assert server.server_address[1] > 0
+        finally:
+            server.server_close()
+        assert resolve_listen_port(0, "::1%lo") > 0
 
 
 class TestListenerReuseOption:

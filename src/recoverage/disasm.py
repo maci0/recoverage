@@ -78,13 +78,20 @@ _PE_HEADER_WINDOW_BYTES = 16
 
 #: The container machine fields, read little-endian at these offsets: PE/COFF
 #: puts a 16-bit ``Machine`` 4 bytes past its ``PE\0\0`` signature, and ELF puts
-#: a 16-bit ``e_machine`` at 0x12 of the file.  Only the 64-bit member of the
-#: x86 family is named, because 32 bits is the answer for everything else this
-#: can decode: another machine has no x86 decoder, and rebrew's own
-#: ``binary_loader`` picks the architecture from the same field, so recoverage
-#: follows the producer rather than guessing wider.
+#: a 16-bit ``e_machine`` at 0x12 of the file.  Both x86 members are named --
+#: AMD64/x86-64 for the wide answer and I386/i386 for a confident 32 -- because
+#: the 32-bit x86 family member declares its own width exactly as the 64-bit
+#: one does.  Naming only the wide member filed every genuine 32-bit x86 image
+#: under the "outside the x86 family" fallback, so the width came back right
+#: (the fallback IS 32) but the log and the ``binary_width_fallback`` event
+#: claimed undecidable for a header that decided.  Another machine (ARM64 and
+#: the rest) has no x86 decoder here, and rebrew's own ``binary_loader`` picks
+#: the architecture from the same field, so recoverage follows the producer
+#: rather than guessing wider for it.
 _PE_MACHINE_AMD64 = 0x8664
+_PE_MACHINE_I386 = 0x014C
 _ELF_MACHINE_X86_64 = 62
+_ELF_MACHINE_I386 = 3
 
 #: Memoized load verdict + its lock.  The probe imports capstone once per
 #: process, so the cost is paid by the first caller (health, /asm, a Potato
@@ -211,6 +218,10 @@ def binary_width_bits(data: bytes) -> int:
             return 64
         if machine == _ELF_MACHINE_X86_64:
             return _width_fallback(data, "ELF64 machine in a 32-bit container")
+        if machine == _ELF_MACHINE_I386 and data[4] == 1:
+            return _DEFAULT_WIDTH_BITS
+        if machine == _ELF_MACHINE_I386:
+            return _width_fallback(data, "ELF32 machine in a 64-bit container")
         return _width_fallback(data, "ELF machine outside the x86 family")
     if len(data) >= 0x40 and data[:2] == b"MZ":
         # e_lfanew is a signed 32-bit file offset; a header that points outside
@@ -224,6 +235,8 @@ def binary_width_bits(data: bytes) -> int:
         machine = int.from_bytes(data[start : start + 2], "little")
         if machine == _PE_MACHINE_AMD64:
             return 64
+        if machine == _PE_MACHINE_I386:
+            return _DEFAULT_WIDTH_BITS
         return _width_fallback(data, "PE machine outside the x86 family")
     return _width_fallback(data, "not a PE or ELF container")
 

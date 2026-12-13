@@ -408,6 +408,37 @@ def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
     return socket.AF_INET, True
 
 
+def _scoped_bind_address(host: str, port: int) -> tuple[str, int, int, int] | tuple[str, int]:
+    """The ``bind()`` address for ``(host, port)`` on this host's socket API.
+
+    A scoped IPv6 literal (``fe80::1%eth0``, the link-local spelling
+    ``config.validate_bind`` deliberately accepts) is not a 2-tuple address:
+    the kernel needs the zone as the fourth ``sockaddr_in6`` field
+    (``scope_id``), and handing ``bind()`` the bare ``(host, port)`` pair
+    with the zone still glued to the host answers ``EINVAL`` on Linux --
+    the same opaque failure the AF_INET class gave an IPv6 literal before
+    :func:`_server_class_for` existed.  A numeric zone (``%1``) passes
+    through ``if_nametoindex`` nowhere: it IS the index, and asking the OS
+    to resolve it as a name is a guaranteed miss.  A name zone resolves
+    through ``if_nametoindex``; a zone neither spelling resolves keeps the
+    ``OSError`` from that call, which names the interface the operator
+    wrote instead of a bare ``Invalid argument`` on the address they wrote.
+
+    Anything without a zone (every IPv4 host, an unscoped IPv6 literal)
+    keeps the plain 2-tuple every other caller already binds.
+    """
+    if "%" not in host:
+        return (host, port)
+    bare, _, zone = host.partition("%")
+    # ``%25`` is the URL spelling of the zone separator (RFC 6874, the one
+    # ``cli.dashboard_url`` writes); a bind spec copied out of a URL carries
+    # it, and ``config.validate_bind`` accepts an IPv6 literal either way,
+    # so both spellings name the same interface.
+    zone = zone.removeprefix("25")
+    scope_id = int(zone) if zone.isdigit() else socket.if_nametoindex(zone)
+    return (bare, port, 0, scope_id)
+
+
 def resolve_listen_port(port: int, host: str) -> int:
     """The port to actually bind: *port*, or one the OS picks when it is 0.
 
@@ -441,7 +472,7 @@ def resolve_listen_port(port: int, host: str) -> int:
         return port
     with socket.socket(listen_family(host)) as probe:
         try:
-            probe.bind((host, config.MIN_PORT))
+            probe.bind(_scoped_bind_address(host, config.MIN_PORT))
         except OSError as exc:
             # An address the probe cannot bind (a host that resolves but is not
             # a local interface, a family the OS refuses). The listener will
@@ -637,6 +668,18 @@ class _ThreadingWSGIServer6(_ThreadingWSGIServer):
 
     @override
     def server_bind(self) -> None:
+        # A scoped bind (``fe80::1%eth0``) binds through its 4-tuple form:
+        # ``socketserver`` stored the operator's ``(host, port)`` pair, and
+        # ``bind()`` on that pair answers EINVAL for a link-local address
+        # whose zone never reached the kernel (see ``_scoped_bind_address``).
+        # Rewriting ``server_address`` here is the one place the zone can be
+        # translated, because ``server_bind`` is the last call before
+        # ``bind()``.  ``socketserver`` re-reads the address through
+        # ``getsockname()`` after, so the published address stays the
+        # kernel's own spelling either way.
+        host, port = self.server_address[0], self.server_address[1]
+        if isinstance(host, str) and "%" in host:
+            self.server_address = _scoped_bind_address(host, int(port))  # type: ignore[assignment]
         v6only = getattr(socket, "IPV6_V6ONLY", None)
         if v6only is not None:
             # ``socketserver`` has already set ``SO_REUSEADDR`` and created
