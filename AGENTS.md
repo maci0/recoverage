@@ -247,6 +247,8 @@ make smoke                  # uv run --frozen --extra dev python tools/smoke.py
 make payload-budget         # the inlined shell's size at each static encoding, which the
                             #   payload budget in docs/DESIGN.md quotes
 make smoke-fail             # same, against a deliberately corrupt db: must degrade, not lie
+make backup-drill           # write a verified archive, drill-restore it, read it back (CI smoke job)
+make regen-full-fold        # regenerate the SPA FULL_FOLD table in web/app/lib/format.ts
 make browser-sbom           # the npm packages compiled into the shipped browser
                             #   assets, with the version and digest bun.lock pinned
                             #   (the sbom job uploads this as recoverage-browser-sbom)

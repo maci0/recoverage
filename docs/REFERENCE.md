@@ -497,7 +497,10 @@ requests (`project_dir`) are unaffected.
 `recoverage ops serve --port N --workspace DIR [--filestore DIR]` answers the same
 ops over HTTP: `POST /<op>` with `Content-Type: application/json` and
 `Authorization: Bearer $RECOVERAGE_OPS_TOKEN` (at least 32 bytes; it is read only
-from the environment). It is rebrew's ops server (`rebrew.ops.OpsServer`) given
+from the environment). `--host` (or `RECOVERAGE_OPS_HOST`, default `127.0.0.1`)
+names the bind address; `--port` reads `RECOVERAGE_OPS_PORT`, `--concurrency`
+reads `RECOVERAGE_OPS_CONCURRENCY`, and `--allowed-hosts` reads
+`RECOVERAGE_OPS_ALLOWED_HOSTS`. It is rebrew's ops server (`rebrew.ops.OpsServer`) given
 recoverage's op table and `dispatch`, so `--allowed-hosts`, `--concurrency`
 (default 2; the next call is refused 503 with `Retry-After`), `/health` and
 `/metrics` behave as in `rebrew ops serve`, with recoverage's ops: a GET on one
