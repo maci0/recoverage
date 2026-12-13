@@ -418,6 +418,14 @@ select = [
     # that silently stops being a raw pattern) is correctness, not style.
     "D200", "D201", "D204", "D206", "D207", "D208", "D211", "D212", "D214",
     "D215", "D300", "D400", "PD", "W605",
+    # pydocstyle section layout (D405-D419 minus D417 undocumented-param,
+    # whose presence half stays review work per the note above): section
+    # name case/colon/underline, blank lines around sections, empty
+    # sections/docstrings, terminal punctuation, signature-in-docstring,
+    # and an overload carrying a docstring. Each ran clean on the whole
+    # tree before being written here.
+    "D402", "D405", "D406", "D408", "D410", "D411", "D412", "D413", "D414",
+    "D415", "D416", "D418", "D419",
 ]
 # `ignore` is the one severity-downgrade list here, and the reason each entry
 # is in it is held by `recorded` in

@@ -8842,7 +8842,9 @@ class TestSpaSearchIsACombobox:
         assert "export function sectionTabNext(" in fmt
         assert 'effective === "ArrowRight") effective = "ArrowLeft"' in fmt
         app = _web("App.tsx")
-        handler = app[app.index("const onSectionTabKeyDown") : app.index("const onSectionTabKeyDown") + 900]
+        handler = app[
+            app.index("const onSectionTabKeyDown") : app.index("const onSectionTabKeyDown") + 900
+        ]
         assert "sectionTabNext(key, at" in handler
         assert "isRtl(null)" in handler
         grid = _web("components/CoverageMap.tsx")
