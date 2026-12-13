@@ -100,7 +100,7 @@ Nothing in this repo provisions that copy; the operator arranges it.
 CRON_TZ=UTC
 17 3 * * * RECOVERAGE_SNAPSHOTS=/srv/snapshots RECOVERAGE_BACKUP_DIR=/srv/backups recoverage backup --json >> /var/log/recoverage-backup.log 2>&1
 42 4 * * 0 recoverage verify-backups /srv/backups >> /var/log/recoverage-backup.log 2>&1
-42 5 1 * * drill_dir=/srv/drill-check-$(date -u +%Y%m); recoverage restore-drill "$(ls -t /srv/backups/coverage-*.tar | head -n 1)" --into "$drill_dir" && rm -rf "$drill_dir" >> /var/log/recoverage-backup.log 2>&1
+42 5 1 * * drill_dir=/srv/drill-check-$(date -u +%Y%m); recoverage restore-drill "$(ls /srv/backups/coverage-*.tar | sort | tail -n 1)" --into "$drill_dir" && rm -rf "$drill_dir" >> /var/log/recoverage-backup.log 2>&1
 ```
 
 A schedule that instead writes one explicit archive
@@ -129,6 +129,11 @@ monitor's age verdict still reads the stamped arm.
 
 The archive is verified before success is reported. On hosts whose cron lacks
 `CRON_TZ`, configure the daemon’s time zone explicitly. Archive timestamps use UTC.
+The drill names the newest archive by its stamped name (`sort`, which for the
+fixed-width UTC stamps IS instant order), never by `ls -t`: file mtimes follow
+the host clock, so a backward clock step between nightly runs leaves the newer
+archive carrying the older mtime and the drill would prove a restore of the
+wrong generation while `check-backup` reads the right one by name.
 Keep the backup volume separate from the snapshot directory: a destination inside
 the coverage directory is refused, because an archive there shares its failure
 domain with the data it protects (one directory deletion removes both). Alert on

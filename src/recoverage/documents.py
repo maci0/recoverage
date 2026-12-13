@@ -760,7 +760,9 @@ def _prune(root: Path) -> None:
     # Temp reaping and foreign-slot dropping ride the same scan.
     stale_cutoff_ns = _STALE_TMP_SECONDS * 1_000_000_000
     slot_len = _SLOT_HEX_CHARS + len(_SLOT_SUFFIX)
-    kept: list[tuple[int, str, str, int, int]] = []
+    # (heap mtime: 0 for a future stamp, else raw, name, path, ino, size,
+    # raw mtime): the raw stamp rides last, for the unlink identity check.
+    kept: list[tuple[int, str, str, int, int, int]] = []
     try:
         scan = os.scandir(root)
     except OSError as exc:
@@ -792,7 +794,22 @@ def _prune(root: Path) -> None:
                 )
                 continue
             if is_tmp:
-                if now_ns - st.st_mtime_ns > stale_cutoff_ns:
+                # A future mtime is an untrusted stamp, not an age: no
+                # writer this sweep can name wrote it in the future, so a
+                # restored tree, a skewed filesystem clock or a ``touch``
+                # carries it.  The negative age already reads as not stale
+                # here, which is the safe direction for a live write (a
+                # forward clock step must not reap one mid-write), but
+                # name it once per sweep instead of letting it sit
+                # unjudgeable in silence on every sweep -- the same
+                # future-stamp refusal ``api``'s health probe and
+                # ``backup``'s freshness monitor make, at sweep volume.
+                if st.st_mtime_ns > now_ns:
+                    _log.debug(
+                        "coverage cache: temp %r is stamped in the future, not reaped",
+                        str(entry.path),
+                    )
+                elif now_ns - st.st_mtime_ns > stale_cutoff_ns:
                     _unlink_if_unchanged(
                         Path(entry.path),
                         "stale temp",
@@ -823,7 +840,29 @@ def _prune(root: Path) -> None:
                 # re-stats against it (see :func:`_unlink_if_unchanged`): a
                 # slot refreshed by a sibling process after this scan statted
                 # it old must survive this sweep's stale verdict.
-                candidate = (st.st_mtime_ns, name, entry.path, ino, st.st_size)
+                #
+                # A future mtime keys the heap at the epoch: an unclamped
+                # future stamp is immortal here -- it outranks every real
+                # slot on every sweep, so the oldest real slot is evicted
+                # in its place and the directory converges on keeping the
+                # one stamp nobody can judge (a restored tree, a skewed
+                # filesystem clock or a ``touch`` all carry one).
+                # Clamping to the sweep reading instead would still rank
+                # it newest -- read as written just now -- so the stamp
+                # is judged unjudgeable-used-oldest: the same refusal
+                # ``api``'s health probe makes (a future stamp is
+                # untrusted, never fresh evidence), applied to the heap
+                # order.  It is displaced by any real slot, and the raw
+                # stamp still rides last in the tuple for the unlink
+                # identity check below.
+                candidate = (
+                    0 if st.st_mtime_ns > now_ns else st.st_mtime_ns,
+                    name,
+                    entry.path,
+                    ino,
+                    st.st_size,
+                    st.st_mtime_ns,
+                )
                 if len(kept) < _CACHE_MAX_SLOTS:
                     heapq.heappush(kept, candidate)
                 elif candidate[:2] > kept[0][:2]:
@@ -832,7 +871,7 @@ def _prune(root: Path) -> None:
                         Path(evicted[2]),
                         "stale slot",
                         ino=evicted[3],
-                        mtime_ns=evicted[0],
+                        mtime_ns=evicted[5],
                         size=evicted[4],
                     )
                 else:

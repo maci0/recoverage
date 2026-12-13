@@ -11432,6 +11432,69 @@ class TestPruneToleratesAClockNoFloatCanHold:
         assert not stale_tmp.exists(), "a working prune left the stale tmp behind"
 
 
+class TestPruneFutureStampedSlotsRankOldest:
+    """A future mtime is untrusted, never the newest evidence.
+
+    One slot stamped ten years ahead (a restored tree, a skewed
+    filesystem clock, a ``touch``) keyed the prune heap on its raw
+    stamp, outranked every real slot on every sweep, and was therefore
+    immortal: the cap evicted the oldest REAL slot in its place, sweep
+    after sweep.  The heap keys it at the epoch instead -- the same
+    future-stamp refusal the health probe makes -- while the raw stamp
+    still rides the tuple for the unlink identity check.
+    """
+
+    def test_a_future_stamped_oldest_slot_is_evicted_first(self, tmp_path: Path) -> None:
+        import os
+        import time
+
+        from recoverage import documents
+
+        root = tmp_path / "cache"
+        root.mkdir()
+        cap = documents._CACHE_MAX_SLOTS
+        now = time.time()
+        names: list[str] = []
+        for i in range(cap + 1):
+            slot = root / f"{i:064x}.json"
+            slot.write_bytes(b"x")
+            names.append(slot.name)
+            stamped = now - (cap - i) * 10
+            os.utime(slot, (stamped, stamped))
+        # The OLDEST real slot, carrying a future stamp instead.
+        os.utime(root / names[0], (now + 10 * 365 * 86400,) * 2)
+        documents._prune(root)
+        survivors = {p.name for p in root.glob("*.json")}
+        assert names[0] not in survivors, "future-stamped slot outranked real slots"
+        assert names[cap] in survivors, "the newest real slot was evicted instead"
+        assert len(survivors) == cap
+
+    def test_a_future_stamped_temp_is_not_reaped_by_age(self, tmp_path: Path) -> None:
+        """The temp arm names a future stamp instead of age-judging it.
+
+        A writer paused across a forward clock step must not have its
+        temp reaped on a negative age misread; the sweep skips and logs
+        it.  Contrast at the end: the same temp stamped stale IS reaped.
+        """
+        import os
+        import time
+
+        from recoverage import documents
+
+        root = tmp_path / "cache"
+        root.mkdir()
+        future_tmp = root / "live.tmp"
+        future_tmp.write_bytes(b"x")
+        future = time.time() + 86_400
+        os.utime(future_tmp, (future, future))
+        documents._prune(root)
+        assert future_tmp.exists(), "future-stamped temp was reaped by age"
+        stale = time.time() - documents._STALE_TMP_SECONDS - 60
+        os.utime(future_tmp, (stale, stale))
+        documents._prune(root)
+        assert not future_tmp.exists(), "the same temp stamped stale was not reaped"
+
+
 class TestRelativePatternsMemoSkipsTheResolve:
     """The per-root memo must spare the repeat ``Path.resolve`` walk.
 
