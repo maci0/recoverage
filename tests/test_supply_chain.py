@@ -1410,6 +1410,17 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "the upload errors on a missing report, so a run cancelled in "
             "setup fails twice and the second failure buries the first"
         )
+        # The warn arm must say what it skipped: without the naming step
+        # the only record of a missing report is the upload action's own
+        # warning buried in its log, and a reader cannot tell a cancelled
+        # leg from a suite that never wrote its times.
+        assert "Name a missing test report before uploading" in test_job, (
+            "the test job's warn-only upload can skip silently, so a leg "
+            "with no JUnit report leaves no named skip on the run page"
+        )
+        assert "skipping the test-results artifact" in test_job and "if: always()" in test_job, (
+            "the missing-report step does not print what it skipped"
+        )
         makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
         assert "--junitxml=test-results/pytest.xml" in makefile, (
             "CI keeps its per-test times but `make test` discards them, so a "
@@ -1496,15 +1507,16 @@ class TestSuiteReportsItsOwnTimeAndSkips:
     def test_documents_case_arms_follow_gate_demand(self) -> None:
         """test_documents arms its case fail arms on any gate-demanding env.
 
-        No gate run sets ``RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS``;
-        `make test`/`test-one` and the CI test job arm
-        ``RECOVERAGE_REQUIRE_BUN=1`` instead (the test above). Keying
-        test_documents' skip arms on the dedicated flag alone let a
+        `make test`/`test-one` and the CI test job now set
+        ``RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1`` directly (and arm
+        ``RECOVERAGE_REQUIRE_BUN=1`` as well). Keying test_documents'
+        skip arms on the dedicated flag alone once let a
         case-insensitive gate leg skip its case proofs green, while
         ``test_clispec`` already widened to ``_GATE_DEMANDS_*``. This
-        names the widening so dropping it here fails in the gate that
-        arms it; test_documents' own planted-fault test drives the
-        helper and the import-time capture.
+        names both the widening and the gate's direct arm so dropping
+        either fails in the gate that arms it; test_documents' own
+        planted-fault test drives the helper and the import-time
+        capture.
         """
         documents = (_ROOT / "tests" / "test_documents.py").read_text(encoding="utf-8")
         assert "_GATE_DEMANDS_CASE_SENSITIVE_FS = _gate_demands_case_sensitive_fs(" in documents, (
@@ -1512,6 +1524,22 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "gate-demanding env; no gate run sets "
             "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS, so a case-insensitive "
             "gate leg skips its case proofs green"
+        )
+        makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
+        for target in ("test", "test-one"):
+            recipe = re.search(rf"^{target}:.*?(?=^\S)", makefile, re.MULTILINE | re.DOTALL)
+            assert recipe and "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1" in recipe[0], (
+                f"`make {target}` does not set "
+                "RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1, so its "
+                "case-identity proofs depend on the RECOVERAGE_REQUIRE_BUN "
+                "widening alone and a case-insensitive checkout skips them "
+                "without naming the case-sensitive demand"
+            )
+        test_job = _jobs()["test"]
+        assert 'RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS: "1"' in test_job, (
+            "the CI test job does not set RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1, "
+            "so a leg whose case-sensitive temp-directory step failed skips "
+            "its target-identity cases without naming that demand"
         )
 
     def test_the_gate_settings_require_capstone_and_node(self) -> None:

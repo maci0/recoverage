@@ -28,15 +28,15 @@ _REQUIRE_CASE_SENSITIVE_FS = os.environ.get("RECOVERAGE_REQUIRE_CASE_SENSITIVE_F
 def _gate_demands_case_sensitive_fs(require_case: bool, require_bun: bool) -> bool:
     """Whether a gate-demanding run must refuse the case-insensitive skip.
 
-    The dedicated flag is set by no gate run: `make test`/`test-one` and
-    the CI test job arm their verdicts with RECOVERAGE_REQUIRE_BUN=1
-    (pinned at tests/test_supply_chain.py), never with the case flag, so
-    a case-insensitive gate leg (Windows CI) skipped this case green and
-    the identity proof never ran on the host it exists for. Any
-    gate-demanding run therefore demands this case too: a leg that
-    cannot hold both spellings fails loudly instead of passing on zero
-    targets, while a plain clone without the gate env still skips and
-    collects.
+    The gate runs set the dedicated flag directly: `make test`/`test-one`
+    and the CI test job arm their verdicts with
+    RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1 (pinned at
+    tests/test_supply_chain.py) alongside RECOVERAGE_REQUIRE_BUN=1, so
+    this case is demanded there by name. The widening below keeps a
+    gate leg armed only by RECOVERAGE_REQUIRE_BUN=1 demanding it too:
+    a case-insensitive gate leg (Windows CI) whose case-sensitive temp
+    step failed must fail loudly instead of passing on zero targets,
+    while a plain clone without the gate env still skips and collects.
     """
     return require_case or require_bun
 

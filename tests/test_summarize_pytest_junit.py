@@ -195,6 +195,11 @@ class TestDeclaredCountsAreReconciled:
             assert result.returncode == 2, result.stdout
             assert "refused" in result.stdout
             assert "skipped" in result.stdout
+            # The refusal names why every case skipped, not only that
+            # none ran: an all-skipped leg that hides the missing tool
+            # or document behind a bare count is a silent skip in the
+            # one line the gate leaves behind.
+            assert "1x why" in result.stdout, result.stdout
             assert "pytest: 1 tests" not in result.stdout
 
     def test_missing_report_exit_propagates_through_make_recipe(self) -> None:

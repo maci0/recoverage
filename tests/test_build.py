@@ -2215,6 +2215,17 @@ class TestReproducibleBuild:
             "the stamp's shell does not check status and non-emptiness, so an "
             "empty successful git log readout would stamp silently"
         )
+        # The git error itself must reach the log, not only the generic
+        # fallback warning: discarding stderr (`2>/dev/null`) hid whether
+        # git was missing, not a repository, or refusing HEAD, so the
+        # fallback read as a plain "no readable HEAD" with nothing to act on.
+        assert "git log -1 --format=%ct 2>/dev/null" not in _MAKEFILE, (
+            "the stamp discards git's own error, so a fallback stamp names "
+            "no readable HEAD but never says why git could not read it"
+        )
+        assert "see any git error above" in _MAKEFILE, (
+            "the fallback warning does not point at the git error it now keeps"
+        )
 
     @pytest.mark.skipif(os.name == "nt", reason="Windows has no POSIX mode bits to pin")
     def test_the_normalized_sdist_lands_at_the_wheel_mode(self) -> None:

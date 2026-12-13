@@ -444,10 +444,21 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
         # callers (`make test`, CI) set RECOVERAGE_REQUIRE_*=1, which
         # turns a missing tool into a failure rather than a skip, so a
         # passing run there cannot legitimately be all-skipped; a
-        # partial skip still summarizes above.
+        # partial skip still summarizes above. Name the reasons: the
+        # refusal is the only line a reader of a green-turned-red leg
+        # gets, and "all skipped" without them says the run was empty
+        # but not what was missing (the tool, the FS, the documents).
+        reasons = (
+            "; ".join(
+                f"{count}x {reason}"
+                for reason, count in sorted(skip_reasons.items(), key=lambda kv: (-kv[1], kv[0]))
+            )
+            or "(no reason recorded)"
+        )
         return _refusal(
             path,
-            f"all {tests} test(s) skipped; a run that did no work is not a passing suite",
+            f"all {tests} test(s) skipped ({reasons}); "
+            "a run that did no work is not a passing suite",
         ), True
     # Only the slowest ten rows are ever rendered (five in markdown), so
     # select them rather than sorting every case. ``nlargest`` is the

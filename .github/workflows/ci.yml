@@ -398,6 +398,14 @@ jobs:
           # so a leg inside a real project fails instead of passing over
           # the api/potato/server/cli/fuzz campaigns it never exercised.
           RECOVERAGE_REQUIRE_DB: "1"
+          # Case-identity checks must run, not skip green: test_clispec /
+          # test_documents widen their fail arm to any gate env, and this
+          # names that demand directly so a leg whose case-sensitive
+          # temp directory step failed still fails by name on the
+          # target-identity cases instead of skipping them. The macOS /
+          # Windows steps above create that directory; Linux runners are
+          # case-sensitive by default.
+          RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS: "1"
         run: >-
           uv run --frozen --extra dev --config-file uv.toml python -m pytest tests/ -v
           --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml
@@ -456,6 +464,20 @@ jobs:
             echo "::warning::suite summary could not be written to the step summary; \
             per-test times and skips for this leg are unrecorded there"
             exit "$tee_status"
+          fi
+      # Say the warn arm out loud before the upload: `warn` alone leaves
+      # the missing-report skip to one grep-able line deep in the action's
+      # own log. This step names what was skipped and why the job still
+      # stands or falls on the summary step above, never on this absence.
+      - name: Name a missing test report before uploading
+        if: always()
+        shell: bash
+        run: |
+          if [ ! -s test-results/pytest.xml ]; then
+            echo "::warning::no JUnit report at test-results/pytest.xml to upload; \
+            skipping the test-results artifact for this leg (a cancelled or \
+            setup-failed run wrote none; the suite-summary step above is the \
+            refusal when the suite itself passed)"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
@@ -587,7 +609,7 @@ jobs:
           # commit stamp had been used. The sbom job's stamp step below is
           # the same refusal, because the same silent fallback there stamps
           # an uploaded artifact with the wall clock.
-          stamp="$(git log -1 --format=%ct 2>/dev/null || true)"
+          stamp="$(git log -1 --format=%ct || true)"
           case "$stamp" in
             ''|*[!0-9]*)
               echo "::error::no commit timestamp (got '${stamp}')"
@@ -851,7 +873,7 @@ jobs:
           # ran and no line saying so — the exact nondeterminism this stamp
           # exists to remove, arriving through the failure path. `make build`
           # cannot reach it because its stamp carries FALLBACK_SOURCE_DATE_EPOCH.
-          stamp="$(git log -1 --format=%ct 2>/dev/null || true)"
+          stamp="$(git log -1 --format=%ct || true)"
           case "$stamp" in
             ''|*[!0-9]*)
               echo "::error::no commit timestamp (got '${stamp}')"

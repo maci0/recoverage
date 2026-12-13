@@ -159,7 +159,7 @@ FALLBACK_SOURCE_DATE_EPOCH = 315532800
 # to normalize_sdist.py, which refuses '' the same way. Treat empty exactly as
 # unset so the git/fallback logic below runs, in both spellings.
 ifeq ($(strip $(SOURCE_DATE_EPOCH)),)
-SOURCE_DATE_EPOCH := $(shell if out=$$(git log -1 --format=%ct 2>/dev/null) && [ -n "$$out" ]; then printf '%s' "$$out"; else printf '%s\n' 'WARNING: git log -1 --format=%ct failed or printed nothing; stamping artifacts with FALLBACK_SOURCE_DATE_EPOCH=$(FALLBACK_SOURCE_DATE_EPOCH) (1980-01-01T00:00:00Z), not the HEAD commit date.' >&2; printf '%s' '$(FALLBACK_SOURCE_DATE_EPOCH)'; fi)
+SOURCE_DATE_EPOCH := $(shell if out=$$(git log -1 --format=%ct) && [ -n "$$out" ]; then printf '%s' "$$out"; else printf '%s\n' 'WARNING: git log -1 --format=%ct failed or printed nothing (see any git error above); stamping artifacts with FALLBACK_SOURCE_DATE_EPOCH=$(FALLBACK_SOURCE_DATE_EPOCH) (1980-01-01T00:00:00Z), not the HEAD commit date.' >&2; printf '%s' '$(FALLBACK_SOURCE_DATE_EPOCH)'; fi)
 endif
 
 # Single-file / nodeid override for the edit-test loop:
@@ -393,7 +393,7 @@ web-dev: ensure-bun
 # the contributor's PATH, testing the tree against an unpinned global. The
 # module form runs the locked interpreter or fails loudly.
 test: ensure-rebrew ensure-bun ensure-node
-	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 $(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
+	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1 $(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
 	status=$$?; \
 	$(UV_RUN) python tools/summarize_pytest_junit.py; \
 	summary_status=$$?; \
@@ -409,7 +409,7 @@ test: ensure-rebrew ensure-bun ensure-node
 # Without -rs pytest reports only "1 skipped", so the promise was invisible and
 # the run ended in make's bare "Error 5" with nothing above it to explain.
 test-one: ensure-rebrew ensure-bun ensure-node
-	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short --junitxml=test-results/test-one.xml; \
+	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short --junitxml=test-results/test-one.xml; \
 	status=$$?; \
 	$(UV_RUN) python tools/summarize_pytest_junit.py test-results/test-one.xml; \
 	summary_status=$$?; \

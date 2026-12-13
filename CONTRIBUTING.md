@@ -39,7 +39,7 @@ $env:PYTHONHASHSEED = "0"
 uv sync --locked --extra dev --config-file uv.toml
 $env:RECOVERAGE_REQUIRE_BUN = "1"; $env:RECOVERAGE_REQUIRE_NODE = "1"
 $env:RECOVERAGE_REQUIRE_CAPSTONE = "1"; $env:RECOVERAGE_REQUIRE_CONTRACT = "1"
-$env:RECOVERAGE_REQUIRE_DB = "1"
+$env:RECOVERAGE_REQUIRE_DB = "1"; $env:RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS = "1"
 uv run --frozen --extra dev --config-file uv.toml python -m pytest tests/ --ignore=tests/test_playwright.py
 ```
 
