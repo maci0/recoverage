@@ -7091,25 +7091,35 @@ class TestCellFillsAreDrawnPerTheme:
 
     def test_every_fill_is_a_light_dark_pair(self) -> None:
         pairs = _token_pairs()
-        for name in self._fills():
+        fills = self._fills()
+        # Eight fills once the unlit ground and padding are quieted (the
+        # ten PALETTE_VARS slots). Guard here, not just in the slot-count
+        # test: an emptied PALETTE_VARS must fail this test too, not pass
+        # it with zero iterations.
+        assert len(fills) == 8, fills
+        for name in fills:
             light, dark = pairs[name]
             assert light != dark, f"{name} is one value read over two grounds"
 
     def test_dark_fills_clear_the_non_text_floor(self) -> None:
         # The floor is judged on the unrounded ratio: rounding first would
         # read a 2.999 fill as 3.0 and pass a fill below the floor.
+        fills = self._fills()
+        assert len(fills) == 8, fills
         low = {
             name: round(ratio, 2)
-            for name in self._fills()
+            for name in fills
             if (ratio := _contrast(_token(name, "dark"), _token("surface", "dark")))
             < self.NON_TEXT_FLOOR
         }
         assert not low, low
 
     def test_light_fills_clear_the_non_text_floor(self) -> None:
+        fills = self._fills()
+        assert len(fills) == 8, fills
         low = {
             name: round(ratio, 2)
-            for name in self._fills()
+            for name in fills
             if (ratio := _contrast(_token(name, "light"), _token("surface", "light")))
             < self.NON_TEXT_FLOOR
         }

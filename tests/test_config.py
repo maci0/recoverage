@@ -627,6 +627,10 @@ class TestUnknownVars:
 
     def test_known_vars_and_prefix_agree(self) -> None:
         """check_unknown_vars can only pass if the reader set is complete."""
+        # Non-empty first: an empty KNOWN_VARS would pass the loop vacuously
+        # while check_unknown_vars then rejected every RECOVERAGE_* variable.
+        assert config.KNOWN_VARS, "KNOWN_VARS is empty, so the prefix loop below proves nothing"
+        assert config.ENV_PREFIX == "RECOVERAGE_"
         for name in config.KNOWN_VARS:
             assert name.startswith(config.ENV_PREFIX)
 

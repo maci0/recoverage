@@ -1379,7 +1379,11 @@ def test_stop_arm_stands_down_while_signals_are_deferred() -> None:
     import recoverage.cli as cli
 
     restore = cli._stop_on_sigterm()
-    sibling = threading.Thread(target=lambda: threading.Event().wait(0.2), daemon=True)
+    # Parked on an event the test sets, not a timed wait: nothing here
+    # needs the sibling to still be alive (or dead) after 0.2s, and a
+    # timed wait races a loaded runner into the wrong interleaving.
+    parked = threading.Event()
+    sibling = threading.Thread(target=parked.wait, daemon=True)
     try:
         handler = signal.getsignal(signal.SIGTERM)
         assert handler is not None and callable(handler)
@@ -1396,6 +1400,7 @@ def test_stop_arm_stands_down_while_signals_are_deferred() -> None:
             cli._resume_signals()
     finally:
         restore()
+        parked.set()
         sibling.join(timeout=2)
 
 

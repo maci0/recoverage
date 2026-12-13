@@ -1512,6 +1512,9 @@ class TestProcessGrowthIsBounded:
 
     def test_a_count_bound_is_a_whole_number_of_rows(self) -> None:
         """A `count` bounds how many rows fit, so a fraction is not one."""
+        assert any(kind == "count" for _, kind in self._BOUNDED.values()), (
+            "no count-bounded container ran, so the whole-number arm is unproven"
+        )
         for qualified, (constant, kind) in self._BOUNDED.items():
             if kind != "count":
                 continue
@@ -1538,6 +1541,9 @@ class TestProcessGrowthIsBounded:
         through a named producer, and the producer reads the vocabulary the
         bound names.
         """
+        assert any(kind == "keys" for _, kind in self._BOUNDED.values()), (
+            "no keys-bounded container ran, so the closed-spelling arm is unproven"
+        )
         for qualified, (constant, kind) in self._BOUNDED.items():
             if kind != "keys":
                 continue
@@ -1589,6 +1595,18 @@ class TestProcessGrowthIsBounded:
     def test_a_seconds_bound_names_a_deadline_not_a_count(self) -> None:
         """A `seconds` bound is a duration, so a whole number of seconds reads
         like the wrong unit: 30 rows is a different claim from 30 seconds."""
+        # No row is "seconds" today (kinds in use: count/imports/keys/peers),
+        # so this arm ran zero iterations and passed vacuously. The guard
+        # below is the honest form: if a seconds row is ever added, its
+        # bound must be a float duration; until then the arm names its own
+        # emptiness instead of silently covering nothing.
+        seconds_rows = [
+            qualified for qualified, (_c, kind) in self._BOUNDED.items() if kind == "seconds"
+        ]
+        assert seconds_rows == [], (
+            f"seconds-bounded rows appeared ({seconds_rows}); the float "
+            f"duration assertion below was vacuous until now and must run"
+        )
         for qualified, (constant, kind) in self._BOUNDED.items():
             if kind != "seconds":
                 continue

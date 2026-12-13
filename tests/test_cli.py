@@ -1859,7 +1859,9 @@ class TestExportCsv:
 class TestExportCsvFormulaInjection:
     """Section names originate in analyzed PE binaries — untrusted input.
     A crafted name must not survive export as a spreadsheet-executable
-    formula (CWE-1236): cells starting with = + - @ are apostrophe-prefixed."""
+    formula (CWE-1236): cells starting with = + - @ | % and tab are
+    apostrophe-prefixed (``reporting._CSV_FORMULA_PREFIXES``), as is a cell
+    whose whitespace-stripped form starts with one of them."""
 
     def _export_rows(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, section: str
@@ -1881,13 +1883,28 @@ class TestExportCsvFormulaInjection:
         sec_col = rows[0].index("section")
         assert rows[1][sec_col] == "'" + evil
 
-    @pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t"])
+    # "|" and "%" are in _CSV_FORMULA_PREFIXES alongside the classic
+    # four plus tab/CR: "|" opens an Excel DDE pipe and "%" feeds
+    # percent-decoding parsers (reporting.py). They were absent here, so
+    # dropping them from the tuple passed this class while the fuzz
+    # campaign's csv_safe oracle (tests/test_fuzz.py) agreed tautologically.
+    @pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "|", "%", "\t", "\r"])
     def test_all_formula_leads_are_escaped(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, prefix: str
     ) -> None:
         rows = self._export_rows(tmp_path, monkeypatch, f"{prefix}evil")
         sec_col = rows[0].index("section")
         assert rows[1][sec_col] == f"'{prefix}evil"
+
+    @pytest.mark.parametrize("lead", ["|", "%"])
+    def test_stripped_formula_leads_are_escaped(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lead: str
+    ) -> None:
+        # The stripped re-check lists | and % too (csv_safe's second arm):
+        # a whitespace-prefixed "%evil" must not slip past the first arm.
+        rows = self._export_rows(tmp_path, monkeypatch, f" {lead}evil")
+        sec_col = rows[0].index("section")
+        assert rows[1][sec_col] == f"' {lead}evil"
 
     @pytest.mark.parametrize("prefix", [" ", "  ", "\n", "\x0b", "\x0c"])
     def test_leading_whitespace_formula_leads_are_escaped(
