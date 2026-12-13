@@ -964,7 +964,18 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
                     total += len(chunk)
             if total == size:
                 etag = _server._safe_etag("repofile", str(candidate), "", digest.hexdigest())
-        except OSError:
+        except OSError as exc:
+            # Bottle must not answer with its own weak stat tag for a file
+            # whose hash could not be computed: a strong etag we could not
+            # mint is no etag.  The missing validator is invisible on the
+            # wire, so the failure is named on the log the way the
+            # compressed arm below names the same unreadability.
+            _log.debug(
+                "Repo file %s: no ETag computed (%s: %s); serving without a validator",
+                _metrics.log_safe(str(candidate)),
+                type(exc).__name__,
+                _metrics.log_safe(str(exc)),
+            )
             etag = False
         return static_file(
             filepath,
