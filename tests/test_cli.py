@@ -2979,12 +2979,22 @@ class TestDashboardUrl:
             ("::", "http://[::1]:8001"),
             # An IPv6 literal has to be bracketed or the port is unreadable.
             ("::1", "http://[::1]:8001"),
+            # A zone id reaches a URL percent-encoded (RFC 6874 ``%25``); a
+            # bare ``%`` in a bracketed host is not a valid escape.
+            ("fe80::1%eth0", "http://[fe80::1%25eth0]:8001"),
+            ("fe80::1%25eth0", "http://[fe80::1%25eth0]:8001"),
             # A named interface is that interface, not loopback.
             ("10.0.0.5", "http://10.0.0.5:8001"),
         ],
     )
     def test_the_url_is_the_address_the_listener_holds(self, bind: str, expected: str) -> None:
         assert cli.dashboard_url(bind, 8001) == expected
+
+    def test_the_probe_decodes_the_zone_id_the_url_carries(self) -> None:
+        """The socket wants the zone itself; the URL carries ``%25``."""
+        candidates, port = cli._probe_candidates(cli.dashboard_url("fe80::1%eth0", 8001))
+        assert candidates == ("fe80::1%eth0",)
+        assert port == 8001
 
     def test_open_reads_the_bind_environment(self, monkeypatch: Any) -> None:
         opened: list[str] = []

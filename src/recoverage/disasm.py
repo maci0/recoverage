@@ -191,8 +191,14 @@ def binary_width_bits(data: bytes) -> int:
         # reporting a declared 64-bit image as undecidable.
         byteorder = "big" if data[5] == 2 else "little"
         machine = int.from_bytes(data[0x12:0x14], byteorder)
-        if machine == _ELF_MACHINE_X86_64:
+        # EI_CLASS (offset 4) is the file's own word size: 2 is ELF64, 1 is
+        # ELF32.  An x86-64 ``e_machine`` in a 32-bit container names no
+        # 64-bit image -- the class, not the machine alone, decides the
+        # width a decoder must use, so the wide answer requires both.
+        if machine == _ELF_MACHINE_X86_64 and data[4] == 2:
             return 64
+        if machine == _ELF_MACHINE_X86_64:
+            return _width_fallback(data, "ELF64 machine in a 32-bit container")
         return _width_fallback(data, "ELF machine outside the x86 family")
     if len(data) >= 0x40 and data[:2] == b"MZ":
         # e_lfanew is a signed 32-bit file offset; a header that points outside

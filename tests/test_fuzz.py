@@ -5723,7 +5723,11 @@ def _declared_width(data: bytes) -> int | None:
     """
     if data[:4] == b"\x7fELF" and len(data) >= 0x14:
         order = "big" if data[5] == 2 else "little"  # EI_DATA
-        return 64 if int.from_bytes(data[0x12:0x14], order) == ELF_X86_64 else None
+        # EI_CLASS (2 is ELF64) is part of the declaration: an x86-64
+        # machine in a 32-bit container names no 64-bit image.
+        if data[4] == 2 and int.from_bytes(data[0x12:0x14], order) == ELF_X86_64:
+            return 64
+        return None
     if len(data) >= 0x40 and data[:2] == b"MZ":
         offset = int.from_bytes(data[0x3C:0x40], "little", signed=True)
         if offset < 0 or offset + 6 > len(data) or data[offset : offset + 4] != b"PE\x00\x00":

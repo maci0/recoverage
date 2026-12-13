@@ -7559,8 +7559,9 @@ class TestImageWidthIsReadFromTheContainerHeader:
     _pe = staticmethod(pe_image)
 
     @staticmethod
-    def _elf(machine: int, byteorder: str = "little") -> bytes:
+    def _elf(machine: int, byteorder: str = "little", ei_class: int = 2) -> bytes:
         head = bytearray(b"\x7fELF\x02\x01\x01" + bytes(14))
+        head[4] = ei_class  # EI_CLASS: 1 is ELF32, 2 is ELF64
         if byteorder == "big":
             head[5] = 2  # EI_DATA: the header declares its own encoding
         head[0x12:0x14] = machine.to_bytes(2, byteorder)
@@ -7668,6 +7669,18 @@ class TestImageWidthIsReadFromTheContainerHeader:
 
         assert disasm.binary_width_bits(self._elf(62, "big")) == 64
         assert disasm.binary_width_bits(self._elf(3, "big")) == disasm._DEFAULT_WIDTH_BITS
+
+    def test_an_x86_64_machine_in_a_32_bit_container_is_not_64_bit(self) -> None:
+        """EI_CLASS is the container's own word size: an ELF32 header naming
+        the x86-64 machine declares no 64-bit image, so the wide answer
+        requires the class as well as the machine."""
+        import recoverage.disasm as disasm
+
+        assert disasm.binary_width_bits(self._elf(62, ei_class=1)) == disasm._DEFAULT_WIDTH_BITS
+        assert disasm.binary_width_bits(self._elf(62, "big", ei_class=1)) == (
+            disasm._DEFAULT_WIDTH_BITS
+        )
+        assert disasm.binary_width_bits(self._elf(62, ei_class=0)) == disasm._DEFAULT_WIDTH_BITS
 
 
 class TestCapstoneCapabilityProbe:

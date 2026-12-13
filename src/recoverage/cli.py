@@ -1326,6 +1326,11 @@ def _probe_candidates(url: str) -> tuple[tuple[str, ...], int]:
     """
     parts = urlsplit(url)
     host = parts.hostname or "127.0.0.1"
+    # ``dashboard_url`` spells a zone id percent-encoded (``%25eth0``, the
+    # RFC 6874 URL form); the socket wants the zone itself, so decode the
+    # one escape a zone id carries before connecting.
+    if "%25" in host:
+        host = host.replace("%25", "%")
     port = parts.port or _DEFAULT_HTTP_PORT
     candidates = [host]
     if host == "localhost":
@@ -1449,7 +1454,14 @@ def dashboard_url(bind: str, port: int) -> str:
     """
     if config.bind_names_every_interface(bind):
         return f"http://[::1]:{port}" if ":" in bind else f"http://127.0.0.1:{port}"
-    return f"http://[{bind}]:{port}" if ":" in bind else f"http://{bind}:{port}"
+    if ":" in bind:
+        # An IPv6 zone id (``fe80::1%eth0``) reaches a URL through its
+        # percent-encoded spelling (``%25``, RFC 6874): a bare ``%`` in a
+        # bracketed host is not a valid URL escape, and browsers refuse or
+        # misread it.  A bind already spelled encoded keeps one escape.
+        zone = bind if "%25" in bind else bind.replace("%", "%25")
+        return f"http://[{zone}]:{port}"
+    return f"http://{bind}:{port}"
 
 
 class _OnceLatch:
@@ -1598,7 +1610,7 @@ def _kill_and_reap(proc: subprocess.Popen[bytes]) -> None:
     if os.name == "posix":
         try:
             os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError) as exc:
+        except OSError as exc:
             # The Windows arm below logs the same kill failing; the POSIX
             # arm must not silently leave a live opener whose wait then
             # times out as though the kill had landed.

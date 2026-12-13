@@ -1250,6 +1250,29 @@ class TestOpenAndReap:
             for record in caplog.records
         ), [record.getMessage() for record in caplog.records]
 
+    @pytest.mark.skipif(os.name != "posix", reason="the killpg branch is POSIX-only")
+    def test_the_posix_kill_never_raises_into_the_caller(
+        self, monkeypatch: Any, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The never-raises contract covers every killpg refusal, not only
+        ESRCH/EPERM: an EINVAL (a pid the kernel rejects) escaped the narrow
+        catch into the daemon Timer / error path that called the reap."""
+        import recoverage.cli as cli
+
+        class _Proc:
+            pid = 4242
+
+            def wait(self, timeout: float | None = None) -> int:
+                return 0
+
+        def invalid_killpg(pid: int, sig: int) -> None:
+            raise OSError(22, "Invalid argument")
+
+        monkeypatch.setattr(cli.os, "killpg", invalid_killpg)
+        with caplog.at_level(logging.WARNING, logger="recoverage"):
+            assert cli._kill_and_reap(_Proc()) is None  # type: ignore[arg-type]
+        assert any("could not be killed" in record.getMessage() for record in caplog.records)
+
     def test_reap_wait_is_bounded(self, monkeypatch: Any, caplog: pytest.LogCaptureFixture) -> None:
         """A SIGKILL that never lands must not trade a hung opener for a
         thread blocked in wait() forever: the reap carries the same bound.
