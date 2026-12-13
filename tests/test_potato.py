@@ -82,6 +82,7 @@ from recoverage.potato import (
     _db_updated_iso,
     _db_updated_label,
     _esc,
+    _esc_strict,
     _format_data_inspector,
     _format_hex_dump,
     _format_va,
@@ -723,6 +724,13 @@ def test_esc():
     assert _esc('"hello"') == "&quot;hello&quot;"
     assert _esc("hello world") == "hello world"
     assert _esc(12345) == "12345"
+    # _esc leaves a lone surrogate in place (the main page spells it back
+    # to its original byte through fs_text_bytes); _esc_strict is the
+    # fallback pages' escaping, whose bodies encode strictly.
+    assert _esc("bad\udcff") == "bad\udcff"
+    assert _esc_strict("bad\udcff") == "bad\ufffd"
+    assert _esc_strict("<\udcff>") == "&lt;\ufffd&gt;"
+    assert _esc_strict("caf\u00e9") == "caf\u00e9"
 
 
 def test_wrap_text():

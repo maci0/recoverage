@@ -7980,6 +7980,23 @@ class TestBrowserErrorPage:
         assert b"/archivo.woff2" in page
         assert "/favicon.svg" in server_mod._UNGATED_ASSETS
 
+    def test_html_error_survives_a_surrogateescape_path(self) -> None:
+        """A request path carrying a byte outside UTF-8 reaches
+        ``_api_error`` holding a lone surrogate (U+DCFF ``surrogateescape``
+        spelling): the page must still answer its 404, with the surrogate
+        read as U+FFFD, instead of the strict encode raising out of the
+        error handler and turning the miss into a 500."""
+        import recoverage.server as server_mod
+
+        page = server_mod._html_error(404, "no such endpoint: /nope\udcff")
+        assert b"no such endpoint: /nope\xef\xbf\xbd" in page
+        # A percent-escaped non-UTF-8 byte is the WSGI-legal spelling of
+        # the same miss: Bottle decodes it latin-1, and the page answers
+        # 404 either way.
+        status, _headers, body = wsgi_request("GET", "/nope%FF")
+        assert status.startswith("404")
+        assert b"no such endpoint" in body
+
     def test_html_error_is_never_cached(self) -> None:
         status, headers, _ = wsgi_request("TRACE", "/")
         assert status.startswith("405")

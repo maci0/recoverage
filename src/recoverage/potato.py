@@ -28,6 +28,7 @@ lazy from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError, Funct
 
 from recoverage.server import (
     _STORAGE_KIND_LABELS,
+    _SURROGATE_RE,
     CACHE_NO_STORE,
     CACHE_REVALIDATE,
     FUNCTION_SORT_COLUMNS,
@@ -1143,6 +1144,25 @@ def _esc(text: object) -> str:
     return s if _esc_clean(s) else _html_escape(s)
 
 
+def _esc_strict(text: object) -> str:
+    """HTML-escape text a strictly-encoded response body carries.
+
+    The main page returns through ``fs_text_bytes``, which spells a lone
+    surrogate back to its original byte, so ``_esc`` leaves one in place
+    and the browser replaces the invalid byte: byte-faithful, and pinned
+    by the highlighter fuzz campaign.  The fallback pages instead return
+    an ``HTTPResponse`` body whose ``str`` Bottle encodes UTF-8 strictly,
+    so the same surrogateescape filename byte (``coverage-GAME\\xdcFF.toml``)
+    raised ``UnicodeEncodeError`` out of the 503 page.  Those pages go
+    through here: a lone surrogate becomes U+FFFD, the ``server._plain``
+    wire policy, and the rest of the escaping is ``_esc``'s.
+    """
+    s = text if type(text) is str else str(text)
+    if not s.isascii():
+        s = _SURROGATE_RE.sub("\ufffd", s)
+    return s if _esc_clean(s) else _html_escape(s)
+
+
 _MAX_RAW_READ = 1 << 20  # 1 MiB — more than any plausible function or data cell
 
 # The panel's disassembly pane reads at most server.MAX_SLICE_SIZE bytes,
@@ -1742,7 +1762,8 @@ def _db_unavailable_page(broken: Sequence[Mapping[str, str]]) -> HTTPResponse:
     """
     if broken:
         items = "".join(
-            f"<li><code>{_esc(doc['file'])}</code>: {_esc(doc['error'])}</li>" for doc in broken
+            f"<li><code>{_esc_strict(doc['file'])}</code>: {_esc_strict(doc['error'])}</li>"
+            for doc in broken
         )
         cause = (
             f"<p>No coverage document could be read:</p><ul>{items}</ul>"
@@ -1784,12 +1805,12 @@ def _no_data_page(target: str, error: str | None) -> str:
         cause = "Check the target configuration and binary, or pick"
     else:
         cause = (
-            f"Coverage inputs for {_esc(target)} cannot be read: {_esc(error)}. "
+            f"Coverage inputs for {_esc_strict(target)} cannot be read: {_esc_strict(error)}. "
             "Fix the reported inputs, or pick"
         )
     return (
-        _fallback_head(f"no data for {target}")
-        + f"<body><main><h1>No data for target {_esc(target)}</h1>"
+        _fallback_head(f"no data for {_SURROGATE_RE.sub('\ufffd', target)}")
+        + f"<body><main><h1>No data for target {_esc_strict(target)}</h1>"
         f'<p>{cause} a built target from <a href="/potato">Potato Mode</a> or '
         '<a href="/">the dashboard</a>.</p></main></body></html>'
     )

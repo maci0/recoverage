@@ -1548,6 +1548,21 @@ class TestCoverageVersionGate:
         text.encode("utf-8")  # must not raise
         assert srv._plain("a\ud800b\udfff") == "a\ufffdb\ufffd"
         assert srv._plain({"k\udcff": "v\udcff"}) == {"k\ufffd": "v\ufffd"}
+        # The state took the same sanitiser: it was the one string field
+        # spelled raw ("vocabulary word by construction"), so an unknown
+        # state carrying a surrogate reached the strict encode unsanitised.
+        state_cell = Cell(
+            start=0,
+            end=1,
+            span=1,
+            state="bad\udcff",
+            label="",
+            functions=(),
+            parent_function=None,
+        )
+        state_text = srv.cells_json([state_cell])
+        assert json.loads(state_text)[0]["state"] == "bad\ufffd"
+        state_text.encode("utf-8")  # must not raise
 
     def test_function_and_global_json_never_leave_a_lone_surrogate(self) -> None:
         """A lone surrogate in a function/global string becomes U+FFFD.

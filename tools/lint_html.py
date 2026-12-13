@@ -255,9 +255,14 @@ def main() -> int:
                 ("potato-500.html", _RENDER_ERROR_BODY),
                 (
                     "browser-405.html",
-                    _html_error(405, "TRACE is not allowed on /; allowed: GET, HEAD").decode(),
+                    _html_error(405, "TRACE is not allowed on /; allowed: GET, HEAD").decode(
+                        "utf-8"
+                    ),
                 ),
-                ("browser-500.html", _html_error(500, "the server log names the cause").decode()),
+                (
+                    "browser-500.html",
+                    _html_error(500, "the server log names the cause").decode("utf-8"),
+                ),
                 ("potato-no-data.html", _no_data_page("SOME_TARGET", None)),
                 ("potato-no-data-unreadable.html", _no_data_page("SOME_TARGET", "<bad>")),
             ):

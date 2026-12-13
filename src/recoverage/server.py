@@ -4207,8 +4207,17 @@ def _cell_json(
     # `state` is a vocabulary word (rebrew's KNOWN_CELL_STATES plus
     # "library"): ASCII, surrogate-free, finite by construction, so the
     # `_plain` sanitizer is the identity on it and per cell over a 40k-cell
-    # section it was a call plus an `isascii()` scan for nothing.
-    obj["state"] = cell.state if _fast_empty_library else painted_state(cell, library)
+    # section it was a call plus an `isascii()` scan for nothing.  The one
+    # spelling that construction does not reach is a state no reader
+    # canonicalised -- an unknown state word a document (or a hand-built
+    # cell) spelled with a lone surrogate: ``cells_json`` serialises with
+    # ``ensure_ascii=False``, so the strict encode in ``_dumps_with_cells``
+    # raised on it and took the whole ``/data`` payload down, where every
+    # other string field here is sanitised.  Known states are ASCII, so
+    # the ``isascii()`` lane below is the identity on them and the
+    # surrogate arm only pays on the spelling that needs it.
+    state = cell.state if _fast_empty_library else painted_state(cell, library)
+    obj["state"] = state if type(state) is str and state.isascii() else plain(state)
     # The string arm of `_plain`, inlined: `Cell.functions` is a
     # `tuple[str, ...]` and `label`/`parent_function` are `str` (rebrew
     # coerces both at load), so the per-element `_plain` walk over a
@@ -5214,7 +5223,14 @@ def _html_error(status: int, detail: str = "") -> bytes:
     the inert policy on exactly these paths).
     """
     title = HTML_ERROR_TITLES.get(status, "Error")
-    detail_text = html.escape(_log_safe(detail))
+    # ``detail`` carries the request path (``_api_error`` spells it), and a
+    # path decoded surrogateescape-style holds lone surrogates (U+DC80..DCFF)
+    # for bytes outside UTF-8: the strict ``.encode()`` below then raises
+    # ``UnicodeEncodeError`` out of the error handler itself, turning the 404
+    # into a 500.  ``_plain``'s string arm is the wire policy for exactly
+    # this (lone surrogate -> U+FFFD, the glyph the browser would have
+    # shown for the raw byte), so the detail takes it before escaping.
+    detail_text = html.escape(_log_safe(cast("str", _plain(detail))))
     detail_markup = f'<p class="muted">{detail_text}</p>' if detail_text else ""
     body = (
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
