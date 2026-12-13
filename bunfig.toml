@@ -1,0 +1,12 @@
+# Checked-in bun configuration.
+#
+# Bun merges `~/.bunfig.toml` under this file rather than replacing
+# it (measured: an empty local bunfig still fetched from a poisoned
+# home registry; re-declaring the default registry here wins).
+# `bun install --config` cannot pin this file instead: bun 1.4.5
+# treats the flag's value as a package spec on install (measured:
+# `GET https://registry.npmjs.org/bunfig.toml`). The registry below
+# is bun's own default, restated so a home override cannot redirect
+# installs off bun.lock; keep it the only setting here.
+[install]
+registry = "https://registry.npmjs.org/"

@@ -67,8 +67,14 @@ UV_SYNC_FLAGS ?= --locked --extra dev
 # `uv export`, which spell `--python` and `--no-env-file` out in their recipes,
 # carry the prefix inline beside the recipe's own pins. `uv_sync.sh` unsets
 # the same set for the CI action, which reaches `uv sync` without the Makefile.
+# UV_CONFIG_FILE is deliberately not unset: every uv invocation spells
+# `--config-file uv.toml` (the checked-in empty config), which outranks
+# the variable and also stops uv discovering `~/.config/uv/uv.toml`,
+# whose index-url redirected the PEP 517 backend fetch under `uv build`
+# (measured). `[tool.uv]` resolution is unaffected: `--config-file`
+# replaces uv.toml discovery, not the project manifest.
 UV_HERMETIC_ENV = env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV -u UV_PROJECT_ENVIRONMENT -u UV_ENV_FILE -u UV_NO_ENV_FILE -u UV_FROZEN -u UV_LOCKED -u UV_NO_CACHE -u UV_OFFLINE -u UV_ISOLATED -u UV_NO_PROJECT -u UV_MANAGED_PYTHON -u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS -u UV_NO_DEFAULT_GROUPS -u UV_NO_DEV -u UV_INDEX_STRATEGY -u UV_INSECURE_HOST -u UV_PRERELEASE -u UV_RESOLUTION -u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES
-UV_RUN = $(UV_HERMETIC_ENV) uv run --frozen --extra dev
+UV_RUN = $(UV_HERMETIC_ENV) uv run --frozen --extra dev --config-file uv.toml
 UV_SYNC = $(UV_HERMETIC_ENV) bash .github/actions/uv-sync/uv_sync.sh
 
 # Stdlib-only inventory tools need no project environment or dependency sync.
@@ -79,7 +85,7 @@ UV_SYNC = $(UV_HERMETIC_ENV) bash .github/actions/uv-sync/uv_sync.sh
 # happened to carry. Deferred (`=`, not `:=`) because PYTHON_VERSION is read
 # further down; every recipe using this runs through `ensure-uv` so a missing
 # uv is named by the preflight, not by `uv: not found`.
-UV_STDLIB = $(UV_HERMETIC_ENV) uv run --no-project --no-env-file --python $(PYTHON_VERSION)
+UV_STDLIB = $(UV_HERMETIC_ENV) uv run --no-project --no-env-file --config-file uv.toml --python $(PYTHON_VERSION)
 PYTHON := python
 
 # The hash seed every Python process in this tree starts with.  CPython
@@ -295,7 +301,7 @@ build: ensure-rebrew ensure-uv warn-uv-version web-build
 	       exit 1;; \
 	  esac; \
 	done; \
-	$(UV_HERMETIC_ENV) uv build --python $(PYTHON_VERSION) --out-dir dist --build-constraints build-constraints.txt --clear; \
+	$(UV_HERMETIC_ENV) uv build --config-file uv.toml --python $(PYTHON_VERSION) --out-dir dist --build-constraints build-constraints.txt --clear; \
 	assets=""; for f in $(BUNDLE_ASSETS); do assets="$$assets --asset $$f"; done; \
 	$(UV_RUN) python tools/check_wheel_assets.py dist $$assets; \
 	$(UV_RUN) python tools/normalize_sdist.py dist
@@ -751,7 +757,7 @@ python-sbom: ensure-uv warn-uv-version
 	@$(SET_STRICT) \
 	export LC_ALL=C TZ=UTC; \
 	umask 022; \
-	$(UV_HERMETIC_ENV) uv export --frozen --no-env-file --python $(PYTHON_VERSION) --all-extras --format requirements-txt --hashes; \
+	$(UV_HERMETIC_ENV) uv export --frozen --no-env-file --config-file uv.toml --python $(PYTHON_VERSION) --all-extras --format requirements-txt --hashes; \
 	ref=$$(sed -n 's/^REBREW_REF="$${REBREW_REF:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \
 	sha=$$(sed -n 's/^REBREW_SHA="$${REBREW_SHA:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \
 	if [ -z "$$ref" ] || [ -z "$$sha" ]; then \

@@ -5081,7 +5081,7 @@ class TestUvSyncRetries:
     def test_a_failed_sync_is_retried_after_a_growing_pause(self, tmp_path: Path) -> None:
         result, calls = self._run(tmp_path, failures=2)
         assert result.returncode == 0, result.stderr
-        sync = "uv sync --locked --extra dev"
+        sync = "uv sync --config-file uv.toml --locked --extra dev"
         assert calls == [sync, "sleep 5", sync, "sleep 10", sync]
 
     @pytest.mark.skipif(STUBS_UNSUPPORTED, reason="POSIX-shell stubs; Windows sync step covers it")

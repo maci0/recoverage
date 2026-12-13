@@ -1507,6 +1507,71 @@ class TestReproducibleBuild:
         stdlib_line = next(ln for ln in _MAKEFILE.splitlines() if ln.startswith("UV_STDLIB ="))
         assert "--no-env-file" in stdlib_line, "UV_STDLIB no longer refuses a project env file"
 
+    def test_every_uv_and_bun_invocation_pins_the_checked_in_config(self) -> None:
+        """A per-user uv/bun config must not steer installs or the build.
+
+        `UV_HERMETIC_ENV` blanks ambient `UV_*` variables, but uv also
+        discovers `~/.config/uv/uv.toml` from the filesystem: an
+        `index-url` there redirected the PEP 517 backend fetch under
+        `uv build` to a dead index (measured), and bun likewise reads
+        `~/.bunfig.toml`. Every uv line spells `--config-file uv.toml`
+        (the checked-in empty config, which outranks `UV_CONFIG_FILE`
+        and replaces home discovery without touching `[tool.uv]`
+        resolution), in the Makefile, `uv_sync.sh` and the workflow's
+        direct uv calls alike. Bun has no usable `--config` on install
+        (bun 1.4.5 reads its value as a package spec, measured), so its
+        pin is the checked-in `bunfig.toml`, which merges over the home
+        file and restates the default registry.
+        """
+        for var in ("UV_RUN", "UV_STDLIB"):
+            line = next(ln for ln in _MAKEFILE.splitlines() if ln.startswith(f"{var} ="))
+            assert "--config-file uv.toml" in line, (
+                f"{var} no longer pins uv.toml, so a home uv config steers it"
+            )
+        build_recipe = _MAKEFILE.split("\nbuild:", 1)[1].split("\n\n", 1)[0]
+        assert "uv build --config-file uv.toml" in build_recipe, (
+            "the bare `uv build` line no longer pins uv.toml"
+        )
+        sbom_recipe = _MAKEFILE.split("\npython-sbom:", 1)[1].split("\n\n", 1)[0]
+        assert "uv export" in sbom_recipe and "--config-file uv.toml" in sbom_recipe, (
+            "the bare `uv export` line no longer pins uv.toml"
+        )
+        sync_script = (_ROOT / ".github" / "actions" / "uv-sync" / "uv_sync.sh").read_text(
+            encoding="utf-8"
+        )
+        assert "uv sync --config-file uv.toml" in sync_script, (
+            "uv_sync.sh no longer pins uv.toml, so the CI sync honours the runner's home config"
+        )
+        assert "--config-file uv.toml" in _CI_YML, "ci.yml's direct uv calls no longer pin uv.toml"
+        uv_toml = (_ROOT / "uv.toml").read_text(encoding="utf-8")
+        settings = [
+            ln.strip()
+            for ln in uv_toml.splitlines()
+            if ln.strip() and not ln.lstrip().startswith("#")
+        ]
+        assert settings == [], (
+            f"uv.toml carries settings {settings!r}; "
+            "a value here is a second source of truth beside [tool.uv]"
+        )
+        bunfig = (_ROOT / "bunfig.toml").read_text(encoding="utf-8")
+        bun_settings = [
+            ln.strip()
+            for ln in bunfig.splitlines()
+            if ln.strip() and not ln.lstrip().startswith("#")
+        ]
+        assert bun_settings == ["[install]", 'registry = "https://registry.npmjs.org/"'], (
+            f"bunfig.toml carries {bun_settings!r}; only the default registry may be restated "
+            "beside bun.lock, so a home bunfig cannot redirect installs"
+        )
+        # No per-target flag: `bun install --config` is unusable on the
+        # pinned bun (the value is read as a package spec), so the pin is
+        # the checked-in bunfig.toml itself, which every install discovers
+        # from the tree root and which restates the default registry so a
+        # merged home override cannot win. Asserted above via its content.
+        assert (_ROOT / "bunfig.toml").is_file(), (
+            "bunfig.toml is gone, so a home bunfig's registry steers every bun install"
+        )
+
     def test_the_build_runs_identically_under_a_poisoned_environment(self) -> None:
         """`make -n build` output is invariant under ambient uv settings.
 

@@ -148,7 +148,7 @@ jobs:
             "pathspec==${pspec_ver} --hash=sha256:${pspec_want}" \
             "pyyaml==${pyyaml_ver} --hash=sha256:${pyyaml_want}" \
             > "$tmp/constraints.txt"
-          uv tool install --force --require-hashes \
+          uv tool install --force --require-hashes --config-file uv.toml \
             --constraints "$tmp/constraints.txt" "$tmp/yamllint.whl"
           uv tool dir --bin >> "$GITHUB_PATH"
       - run: |
@@ -399,7 +399,7 @@ jobs:
           # the api/potato/server/cli/fuzz campaigns it never exercised.
           RECOVERAGE_REQUIRE_DB: "1"
         run: >-
-          uv run --frozen --extra dev python -m pytest tests/ -v
+          uv run --frozen --extra dev --config-file uv.toml python -m pytest tests/ -v
           --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml
           ${{ env.CASE_SENSITIVE_BASETEMP
           && format('--basetemp={0}', env.CASE_SENSITIVE_BASETEMP) || '' }}

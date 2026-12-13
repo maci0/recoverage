@@ -9,6 +9,13 @@
 # the pin ships with the tree it pins.
 include build-constraints.txt
 
+# uv.toml / bunfig.toml pin config discovery for every install and build
+# the Makefile makes (see the UV_HERMETIC_ENV block): a rebuild from this
+# sdist runs the same recipes, so the checked-in configs ship beside the
+# build-constraints pin they sit next to in the tree.
+include uv.toml
+include bunfig.toml
+
 # distutils' default sdist picks up tests/test_*.py and nothing else from
 # tests/, so the archive carried sixteen modules whose conftest.py and
 # coverage_fixture.py were absent: a suite that fails on collection, and

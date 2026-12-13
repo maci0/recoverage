@@ -22,13 +22,16 @@ set -euo pipefail
 # installs the environment is the one the lockfile describes, whichever shell
 # started it. Unsetting, not blanking: uv parses a boolean variable's empty
 # value as a parse error, and an unset variable reads as the flag's default.
+# UV_CONFIG_FILE is deliberately not unset: the sync below spells
+# `--config-file uv.toml` (the checked-in empty config), which outranks
+# the variable and also stops uv discovering `~/.config/uv/uv.toml`.
 unset UV_PYTHON UV_NO_SYNC VIRTUAL_ENV UV_PROJECT_ENVIRONMENT UV_ENV_FILE UV_NO_ENV_FILE UV_FROZEN UV_LOCKED UV_NO_CACHE UV_OFFLINE UV_ISOLATED UV_NO_PROJECT UV_MANAGED_PYTHON UV_NO_MANAGED_PYTHON UV_PYTHON_DOWNLOADS UV_NO_DEFAULT_GROUPS UV_NO_DEV UV_INDEX_STRATEGY UV_INSECURE_HOST UV_PRERELEASE UV_RESOLUTION UV_CONSTRAINT UV_OVERRIDE UV_HERMETIC_ENV_EXCLUDES
 
 MAX_ATTEMPTS=3
 RETRY_BASE_DELAY_SECONDS=5
 
 for ((attempt = 1; attempt <= MAX_ATTEMPTS; attempt++)); do
-  if uv sync "$@"; then
+  if uv sync --config-file uv.toml "$@"; then
     exit 0
   fi
   if ((attempt == MAX_ATTEMPTS)); then
