@@ -282,6 +282,18 @@ def truncate_text(value: str, limit: int) -> str:
         if char == "\n" and idx > 0 and value[idx - 1] == "\r":
             idx += 1
             continue
+        # Indic conjunct (UAX 29 GB9c): a consonant after a virama joins
+        # the cluster the virama hangs from, so a cut between them left a
+        # dangling virama (a half-conjunct glyph) and the cluster count
+        # charged two graphemes for one user-perceived character.  A
+        # virama is a combining-class-9 mark (every Indic virama/halant
+        # and Khmer coeng carries class 9); the consonant is approximated
+        # by any letter, which over-joins only the ill-formed
+        # virama-plus-Latin spelling — kept together rather than split.
+        # Tested before the ASCII arm for the same reason CR LF is.
+        if idx > 0 and unicodedata.combining(value[idx - 1]) == 9 and char.isalpha():
+            idx += 1
+            continue
         if ord(char) < 128:
             break
         category = unicodedata.category(char)
@@ -325,6 +337,12 @@ def _continues_cluster(char: str, previous: str, trailing_ri: int) -> bool:
     # Checked before the ASCII arm, whose False would end the cluster at CR.
     if char == "\n" and previous.endswith("\r"):
         return True
+    # Indic conjunct (truncate_text's arm): a letter after a virama
+    # (combining class 9) continues the cluster, so the count charges
+    # one grapheme for a conjunct.  Before the ASCII arm so a Latin
+    # letter after a virama joins on both walks alike.
+    if previous and unicodedata.combining(previous[-1]) == 9 and char.isalpha():
+        return True
     if ord(char) < 128:
         return False
     category = unicodedata.category(char)
@@ -346,7 +364,8 @@ def grapheme_len(value: str) -> int:
     a character joins the cluster before it after a ZWJ, when it combines
     (a combining class, or category Cf/Mn/Me/Mc), when it is a skin-tone
     modifier, when it is the second Regional Indicator of a flag, when it is
-    the LF of a CR LF pair, or when it is a Hangul medial/final jamo.
+    the LF of a CR LF pair, when it is a Hangul medial/final jamo, or when
+    it is a letter after an Indic virama (GB9c).
     Counting the clusters a term holds -- rather than comparing a
     code-point cut against it -- is what bounds a term by graphemes on
     both search surfaces: a decomposed term of 500 graphemes is 1000 code

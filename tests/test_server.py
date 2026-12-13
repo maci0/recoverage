@@ -733,16 +733,20 @@ class TestDbEtag:
     def test_a_quoted_filename_outside_utf8_resolves_back_to_itself(self) -> None:
         """The read half, which is the only claim the write half makes.
 
-        ``path_param`` returns a segment whose escapes are not valid UTF-8
-        unchanged, so a link built by :func:`fs_url_quote` lands on a path the
-        route cannot resolve - an honest 404 rather than a raise, and the
-        behavior Potato Mode's own query reader now matches.
+        ``path_param`` decodes escapes that are not valid UTF-8 with
+        ``surrogateescape`` — the inverse of :func:`fs_url_quote` and of
+        the ``os.fsdecode`` the name was read with — so a link built by
+        :func:`fs_url_quote` resolves back to the value on the API and
+        file routes exactly as Potato Mode's own query reader already
+        resolved it.  Returning the segment unchanged instead named a
+        literal ``GAME%FF`` no snapshot is keyed by, which answered an
+        unbuilt target's empty snapshot rather than the target on disk.
         """
         import recoverage.server as srv
 
         quoted = srv.fs_url_quote("GAME\udcff")
-        assert srv.path_param(quoted) == quoted
-        # ...and the reader Potato Mode uses round-trips it to the value.
+        assert srv.path_param(quoted) == "GAME\udcff"
+        # ...the same value the reader Potato Mode uses recovers.
         parsed = parse_qs(
             f"target={quoted}", keep_blank_values=True, encoding="utf-8", errors="surrogateescape"
         )
@@ -11221,7 +11225,7 @@ class TestSpaUrlEncodingSurvivesAFilenameOutsideUtf8:
         target = "GAME\udcff"
         encoded = self._encode_in_bun([target])[0]
         assert encoded == "GAME%FF"
-        assert srv.path_param(encoded) == encoded
+        assert srv.path_param(encoded) == target
         assert parse_qs(
             f"target={encoded}",
             keep_blank_values=True,

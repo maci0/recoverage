@@ -3167,12 +3167,12 @@ class TestPathAndQueryDecoders:
             value = data.decode("latin-1")
             decoded = srv.path_param(value)
             assert isinstance(decoded, str), f"{data!r}: {decoded!r}"
-            try:
-                expected = unquote(value, encoding="utf-8", errors="strict")
-            except UnicodeDecodeError:
-                # A segment whose escapes are not UTF-8 is a legal filename on
-                # Linux; it comes back unchanged so the route 404s honestly.
-                expected = value
+            # Not-valid-UTF-8 escapes decode with surrogateescape, the
+            # inverse of fs_url_quote: %FF names the U+DCFF a filename
+            # byte outside UTF-8 was read as, so the segment resolves to
+            # the value the filesystem holds rather than to its own
+            # percent spelling.
+            expected = unquote(value, encoding="utf-8", errors="surrogateescape")
             assert decoded == expected, f"{data!r}: decoded to {decoded!r}, expected {expected!r}"
             if "%" not in value:
                 assert decoded == value, f"{data!r}: a literal segment was rewritten"

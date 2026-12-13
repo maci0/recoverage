@@ -1229,8 +1229,11 @@ explicit upstream development only; it is never the default package source.
   the target picker. The read sides are `potato.render_potato`'s
   `parse_qs(..., errors="surrogateescape")`, the default `replace` spelled
   `GAME%FF` as `GAME�`, so the page resolved no target at all, and
-  `server.path_param`, which leaves the segment percent-encoded rather than
-  raising, an honest 404. Only U+DC80..U+DCFF is recoverable, so
+  `server.path_param`, which decodes with `surrogateescape` (the inverse of
+  `fs_url_quote`) rather than raising or leaving the segment percent-encoded:
+  `GAME%FF` resolves to the `GAME\udcff` target the snapshot is keyed by,
+  where the percent spelling named no target and answered an unbuilt
+  target's empty snapshot. Only U+DC80..U+DCFF is recoverable, so
   `encodeUrlValue` spells anything outside it `%EF%BF%BD` rather than masking a
   high surrogate to `%00` and putting a NUL in a URL. A value that DECODES is
   byte-for-byte what the old call spelled, which is what keeps every URL this

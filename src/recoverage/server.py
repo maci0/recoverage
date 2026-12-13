@@ -856,14 +856,17 @@ def path_param(value: str) -> str:
 
     One pass only, and never a second: the result feeds path containment
     checks, so decoding twice would let ``%252e%252e%252f`` reach them as
-    ``../``.  A segment whose escapes are not valid UTF-8 (a legal
-    non-UTF-8 filename on Linux) is returned unchanged, which 404s honestly
-    instead of raising on a request the server could have served.
+    ``../``.  Escapes that are not valid UTF-8 decode with
+    ``surrogateescape`` — the exact inverse of :func:`fs_url_quote` and of
+    the ``os.fsdecode`` a filename was read with — so the ``%FF`` a link
+    built from a coverage directory's ``GAME\\xff`` name carries resolves
+    to the ``GAME\\udcff`` target the snapshot is keyed by, instead of
+    naming a literal ``GAME%FF`` no snapshot holds (which answered an
+    unbuilt target's empty snapshot, not a miss).  An invalid byte maps
+    to U+DC80..U+DCFF, never to ``.`` or ``/``, so the one-pass decode
+    gains no traversal spelling the strict decode did not already have.
     """
-    try:
-        return unquote(value, encoding="utf-8", errors="strict")
-    except UnicodeDecodeError:
-        return value
+    return unquote(value, encoding="utf-8", errors="surrogateescape")
 
 
 def is_plain_relative(path: PurePath) -> bool:
