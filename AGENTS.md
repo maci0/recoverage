@@ -136,6 +136,9 @@ recoverage/
     │                        #   class, keep-alive handlers, admission cap + socket deadline
     │                        #   (RECOVERAGE_MAX_CONNECTIONS/CLIENT_TIMEOUT)
     ├── clock.py             # The one time source (monotonic / wall-clock) the request path reads
+    ├── logging_setup.py     # The one log shape: layout, clock-stamped filter, structured
+    │                        #   formatter, quiet-once-spent stderr handler (cli re-exports it;
+    │                        #   ops reads it directly, so neither reaches into the other)
     ├── clispec.py           # clispec 0.3 document for the CLI (`recoverage schema`)
     ├── status_colors.py     # Shared status colors (relumea-brand copy)
     ├── metrics.py           # In-process counters: RED requests (REQUESTS) + regen (REGEN), read by /api/health

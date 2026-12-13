@@ -1503,8 +1503,8 @@ def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
     """Route ``recoverage`` logs to stderr, stamped with the transport ids.
 
     The ops group's ``_ops_logging`` callback routes the root logger through
-    ``cli._configure_logging`` for ``serve`` (StructuredFormatter renders
-    ``log_fields``, ClockStampedFilter stamps from ``clock``), but that
+    ``logging_setup.configure_root_logging`` for ``serve`` (StructuredFormatter
+    renders ``log_fields``, ClockStampedFilter stamps from ``clock``), but that
     formatter reads the request id from the dashboard's thread-local,
     which no ops thread ever stamps: every recoverage dispatch line
     rendered ``rid=-`` with no trace_id, so neither the span nor the
@@ -1523,11 +1523,11 @@ def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
     from rebrew import ops as rebrew_ops
     from rebrew import telemetry
 
-    from recoverage.cli import LOG_DATEFMT as _LOG_DATEFMT
-    from recoverage.cli import LOG_FORMAT as _LOG_FORMAT
-    from recoverage.cli import ClockStampedFilter as _ClockStampedFilter
-    from recoverage.cli import StructuredFormatter as _StructuredFormatter
-    from recoverage.cli import _StderrHandler as _OpsStderrHandler
+    from recoverage.logging_setup import LOG_DATEFMT as _LOG_DATEFMT
+    from recoverage.logging_setup import LOG_FORMAT as _LOG_FORMAT
+    from recoverage.logging_setup import ClockStampedFilter as _ClockStampedFilter
+    from recoverage.logging_setup import StructuredFormatter as _StructuredFormatter
+    from recoverage.logging_setup import _StderrHandler as _OpsStderrHandler
 
     _rebrew_request_id = rebrew_ops.request_id
 

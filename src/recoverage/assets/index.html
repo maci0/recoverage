@@ -10,6 +10,18 @@
     <meta name="color-scheme" content="light dark">
     <title>recoverage</title>
     <meta name="description" content="Per-byte coverage map of a binary-matching decompilation project, from rebrew's coverage documents.">
+    <!-- The tab/bookmark/share identity, in the product's own colours: the
+         chrome colour is `--color-bg` in each scheme (tokens.css), the share
+         card carries the wordmark and the mark rather than a stock preview.
+         og:image is relative: the shell is served from whatever host the
+         operator bound, and a link preview resolves it against that host. -->
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="recoverage">
+    <meta property="og:description" content="Per-byte coverage map of a binary-matching decompilation project, from rebrew's coverage documents.">
+    <meta property="og:image" content="/favicon.svg">
+    <meta name="twitter:card" content="summary">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <!-- The print sheet is fetched only once the page is idle (or the reader
          prints), never on the critical path: it is 840 B brotli and a request

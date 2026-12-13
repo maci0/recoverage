@@ -2398,6 +2398,20 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
             f"401 page colours not in the token layer: {sorted(used - published)}"
         )
         bare = re.sub(r"light-dark\([^)]*\)", "", self._page())
+        # The theme-color metas are the one spelling outside light-dark():
+        # a <meta> cannot take a light-dark() value, so each scheme is named
+        # by its own meta, and each half has to be the token it names (bg).
+        bg = _token_pairs()["bg"]
+        themed = re.findall(
+            r'<meta name="theme-color" media="\(prefers-color-scheme: (light|dark)\)" '
+            r'content="(#[0-9a-fA-F]{6})">',
+            self._page(),
+        )
+        assert {scheme for scheme, _ in themed} == {"light", "dark"}, themed
+        for scheme, value in themed:
+            expected = bg[0] if scheme == "light" else bg[1]
+            assert value.lower() == expected, f"theme-color {scheme} is not --color-bg"
+            bare = bare.replace(value, "")
         assert re.findall(r"#[0-9a-fA-F]{3,8}\b", bare) == [], "a colour outside light-dark()"
 
     def test_the_page_follows_the_os_theme(self) -> None:
@@ -3048,6 +3062,34 @@ class TestStaticAssetRevalidation:
         # above a live dashboard.
         bundle = html.split("<script>", 1)[1]
         assert "replaceChildren" in bundle
+
+    def test_the_shell_carries_the_product_identity_metadata(self) -> None:
+        """The tab and the share card name this product, in its colours.
+
+        A shell with no ``theme-color`` is tinted by whatever the browser
+        guesses, and a shared link previews as a blank card: the two places a
+        link to this dashboard is seen before it is opened.  The chrome
+        colours are ``--color-bg`` in each scheme (the same pair the 401
+        page's gate holds), and the share image is the mark the shell itself
+        serves, so no view of the product has to invent an identity the
+        others do not carry."""
+        from conftest import decode_body, wsgi_get
+
+        _, headers, body = wsgi_get("/", headers={"Accept-Encoding": "gzip"})
+        html = decode_body(body, headers).decode("utf-8")
+        themed = dict(
+            re.findall(
+                r'<meta name="theme-color" media="\(prefers-color-scheme: (light|dark)\)" '
+                r'content="(#[0-9a-fA-F]{6})">',
+                html,
+            )
+        )
+        bg = _token_pairs()["bg"]
+        assert themed.get("light", "").lower() == bg[0], themed
+        assert themed.get("dark", "").lower() == bg[1], themed
+        assert '<meta property="og:title" content="recoverage">' in html
+        assert '<meta property="og:image" content="/favicon.svg">' in html
+        assert '<meta name="twitter:card" content="summary">' in html
 
     def test_the_boot_block_wears_the_product(self) -> None:
         """The first paint is the dashboard's own face, not a system default.

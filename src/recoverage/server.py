@@ -5146,6 +5146,8 @@ def _html_error(status: int, detail: str = "") -> bytes:
         '<!doctype html><html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         '<meta name="color-scheme" content="light dark">'
+        '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">'
+        '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">'
         f"<title>recoverage · {status} {title}</title>"
         "<style>"
         ":root{color-scheme:light dark}"
@@ -5194,8 +5196,15 @@ _UNAUTHORIZED_HTML = (
     b'<!doctype html><html lang="en"><head><meta charset="utf-8">'
     b'<meta name="viewport" content="width=device-width, initial-scale=1">'
     b'<meta name="color-scheme" content="light dark">'
+    b'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">'
+    b'<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">'
     b"<title>recoverage \xc2\xb7 access token required</title>"
     b'<meta name="description" content="This recoverage dashboard needs an access token.">'
+    b'<meta property="og:type" content="website">'
+    b'<meta property="og:title" content="recoverage">'
+    b'<meta property="og:description" content="This recoverage dashboard needs an access token.">'
+    b'<meta property="og:image" content="/favicon.svg">'
+    b'<meta name="twitter:card" content="summary">'
     b"<style>"
     b":root{color-scheme:light dark}"
     b'@font-face{font-family:Archivo;src:url("/archivo.woff2") format("woff2");'

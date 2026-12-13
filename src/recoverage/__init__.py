@@ -6,6 +6,10 @@ Module map (dependencies point one way, left to right):
   deps)
 - ``metrics``     — in-process RED + connection + regen counters (no in-package
   deps)
+- ``logging_setup`` — the one log shape every process writes: layout, stamp
+  filter, structured formatter, quiet-once-spent stderr handler (imports
+  clock+metrics; ``cli`` re-exports its names and ``ops`` reads it directly,
+  so neither transport reaches up into the other for log rendering)
 - ``status_colors`` — shared terminal status palette (no in-package deps)
 - ``config``      — RECOVERAGE_* parsing, validation, startup banner; also the
   one ASCII-integer parse (``parse_ascii_int``/``strip_sign``) every

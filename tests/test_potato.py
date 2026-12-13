@@ -5886,6 +5886,23 @@ class TestPageIdentityMatchesTheSpa:
         assert ".a{fill:#3fbf7a}" in favicon
         assert 'class="a"' in favicon
 
+    def test_the_page_carries_the_product_identity_metadata(self) -> None:
+        """The tab chrome and the share card are this page's own.
+
+        Potato Mode is the page a link to a coverage document points at when
+        the reader has no JavaScript, so it carries the same identity the
+        shell does: the chrome colour is this page's own ground (the dark
+        ``--color-bg``), and the share image is the mark already inlined for
+        the tab icon, so neither view invents a preview the other lacks."""
+        from recoverage import potato
+
+        assert '<meta name="theme-color" content="{{BG_COLOR}}">' in potato._PAGE_SRC
+        assert potato.BG_COLOR.lower() == _dark_token("bg")
+        assert '<meta property="og:image" content="{{R_LOGO_SVG}}">' in potato._PAGE_SRC
+        assert (
+            '<meta property="og:title" content="recoverage \u00b7 Potato Mode">' in potato._PAGE_SRC
+        )
+
     def test_the_shared_logo_is_the_spa_favicon(self) -> None:
         """R_LOGO_SVG is the same drawing, not a lookalike."""
         from recoverage import potato

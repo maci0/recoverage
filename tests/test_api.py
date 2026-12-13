@@ -7801,6 +7801,24 @@ class TestBrowserErrorPage:
         assert b"<script>alert" not in page
         assert b"&lt;script&gt;" in page
 
+    def test_html_error_carries_the_product_identity(self) -> None:
+        """An error page is still a page of this product: chrome and share.
+
+        The theme colours are ``--color-bg`` in each scheme (the pair the
+        401 page's gate holds against ``tokens.css``), so a tab that lands on
+        a 404 is tinted by the product rather than by the browser's guess."""
+        import recoverage.server as server_mod
+
+        page = server_mod._html_error(404, "no such endpoint: /nope")
+        assert (
+            b'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">'
+            in page
+        )
+        assert (
+            b'<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">'
+            in page
+        )
+
     def test_html_error_is_never_cached(self) -> None:
         status, headers, _ = wsgi_request("TRACE", "/")
         assert status.startswith("405")

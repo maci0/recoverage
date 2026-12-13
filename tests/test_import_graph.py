@@ -43,6 +43,7 @@ _LEVELS: dict[str, int] = {
     "clock": 0,
     "config": 0,
     "devserver": 0,
+    "logging_setup": 0,
     "metrics": 0,
     "regen": 0,
     "status_colors": 0,
