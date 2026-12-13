@@ -27,6 +27,12 @@ SET_STRICT = set -eu; if (set -o pipefail) 2>/dev/null; then set -o pipefail; fi
 # the shared state is the reason.
 .NOTPARALLEL:
 
+# A recipe that fails partway leaves its target file (dist/, a generated
+# record) behind, and the next run reads it as up to date: the stale artifact
+# the reproducibility gates exist to refuse. Delete a target whose recipe
+# does not finish instead of shipping the partial one.
+.DELETE_ON_ERROR:
+
 .DEFAULT_GOAL := help
 
 # Lockfile-pinned deps, exactly as every CI job installs them.  Override with
@@ -379,8 +385,8 @@ web-build: ensure-bun ensure-node
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache" UV_CACHE_DIR="$(CURDIR)/.uv-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache" "$(CURDIR)/.uv-cache"; \
 	umask 022; \
-	env -u RECOVERAGE_DEV_API bun install --frozen-lockfile --ignore-scripts; \
-	env -u RECOVERAGE_DEV_API bun run build:web
+	env -u RECOVERAGE_DEV_API bun install --frozen-lockfile --ignore-scripts --no-env-file; \
+	env -u RECOVERAGE_DEV_API bun run --no-env-file build:web
 
 # The frontend edit loop. CONTRIBUTING describes it, but as prose the
 # contributor has to reassemble: `bun install` on its own, then `bun run
@@ -393,8 +399,8 @@ web-dev: ensure-bun
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	bun install --frozen-lockfile --ignore-scripts; \
-	bun run dev:web
+	bun install --frozen-lockfile --ignore-scripts --no-env-file; \
+	bun run --no-env-file dev:web
 
 # Match CI's invocation so a local pass and a CI pass mean the same thing.
 # `python -m`, never the bare tool name: with the dev extra installed a bare
@@ -614,8 +620,8 @@ web-lint: ensure-bun ensure-node ensure-rebrew
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	bun install --frozen-lockfile --ignore-scripts; \
-	bun run lint
+	bun install --frozen-lockfile --ignore-scripts --no-env-file; \
+	bun run --no-env-file lint
 
 # The TypeScript gate. web/tsconfig.json is strict plus noUncheckedIndexedAccess,
 # exactOptionalPropertyTypes and the rest, so a `bun run lint` that never runs
@@ -627,8 +633,8 @@ typecheck-web: ensure-bun
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
-	bun install --frozen-lockfile --ignore-scripts; \
-	bun run typecheck:web
+	bun install --frozen-lockfile --ignore-scripts --no-env-file; \
+	bun run --no-env-file typecheck:web
 
 # The bun the bundle is built with builds a committed artifact, so a different
 # bun produces different bytes for the same sources: `check-bundle-clean` then
@@ -729,7 +735,7 @@ regen-oxlint: ensure-rebrew ensure-bun
 	export LC_ALL=C TZ=UTC BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
 	umask 022; \
-	bun install --frozen-lockfile --ignore-scripts; \
+	bun install --frozen-lockfile --ignore-scripts --no-env-file; \
 	$(UV_RUN) python tools/flatten_rikalabs_strict.py
 
 # The other generated record a re-vendor leaves stale, for the vendored plugin

@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 import tailwindcss from "@tailwindcss/vite";
 import { preact } from "@preact/preset-vite";
-import { defineConfig, type LibraryOptions } from "vite";
+import { defineConfig, type LibraryOptions, type UserConfig } from "vite";
 
 /** The dashboard bundle.
  *
@@ -155,21 +155,30 @@ const devServer = {
   },
 } as const;
 
+/* No env-file discovery: Vite otherwise defaults `envDir` to `root` (`web/`)
+   and loads `web/.env*` into the build, so a builder-local file changes the
+   bundle bytes (and a `VITE_*` value there can reach `import.meta.env`)
+   while `MANIFEST.in` already excludes the same files from the sdist.
+   The dev proxy reads its one variable from `process.env` directly below,
+   never from a file. Spelled on each config rather than in `shared`, whose
+   widened type would not narrow it to the `false` Vite requires. */
 /** The dashboard config: the entry bundle `ui.py` inlines, plus the dev
  * server `dev:web` serves. */
 export const dashboard = {
   ...shared,
+  envDir: false,
   build: libBuild("app/main.tsx", "app.js"),
   server: devServer,
-};
+} satisfies UserConfig;
 
 /** The highlighter config: a second lib build whose output the dashboard
  * fetches on the first code pane. No dev server, because the file is served by
  * the running `recoverage serve` the dev proxy points at, not by this one. */
 export const highlighter = {
   ...shared,
+  envDir: false,
   build: libBuild("app/highlight-entry.ts", "highlight.js"),
-};
+} satisfies UserConfig;
 
 /** Both builds, in the order `web/build.ts` runs them.
  *

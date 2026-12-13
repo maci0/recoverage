@@ -75,6 +75,7 @@ _ENTRIES = (
     (f"{_ROOT_NAME}/pyproject.toml", 0o644, b"[project]\n"),
     (f"{_ROOT_NAME}/src/recovery", 0o755, b"print('x')\n"),
     (f"{_ROOT_NAME}/.github/actions/uv-sync/uv_sync.sh", 0o644, b"#!/bin/sh\n"),
+    (f"{_ROOT_NAME}/tools/gen_full_fold.py", 0o644, b"#!/usr/bin/env python3\n"),
 )
 
 
@@ -1911,16 +1912,41 @@ class TestReproducibleBuild:
             "the bundle recipe does not export SOURCE_DATE_EPOCH, so a "
             "bundler that honors it embeds the wall clock instead of the commit"
         )
-        assert "bun run build:web" in recipe, "the bundle recipe no longer builds the bundle"
+        assert "bun run --no-env-file build:web" in recipe, (
+            "the bundle recipe no longer builds the bundle"
+        )
         # The dev proxy target is read by web/vite.config.ts at config load
         # and an empty value is a startup refusal there, so the production
         # build must not inherit it: web-build unsets it for both bun calls,
         # while web-dev (the dev loop) keeps the ambient value.
-        for call in ("bun install", "bun run build:web"):
+        for call in ("bun install", "bun run --no-env-file build:web"):
             assert f"env -u RECOVERAGE_DEV_API {call}" in recipe, (
                 f"web-build runs {call!r} without unsetting RECOVERAGE_DEV_API, "
                 "so an ambient dev-proxy value changes or rejects the bundle"
             )
+
+    def test_no_bun_invocation_loads_a_local_env_file(self) -> None:
+        """Bun auto-loads a local env file into `process.env` by discovery.
+
+        Measured: a file in the working directory setting a variable the
+        Vite config reads changes (or, padded, rejects) the bundle, while
+        `MANIFEST.in` already refuses the same files in the sdist -- the
+        build read builder-local state the archive disclaimed. Every `bun
+        install`/`bun run` the Makefile spells carries `--no-env-file`, the
+        spelling `uv run` already carries; an explicit shell export still
+        reaches `web-dev`, only file discovery is off. Vite's own
+        discovery is refused in the config (`envDir: false`)."""
+        for line in _MAKEFILE.splitlines():
+            if line.lstrip().startswith("#"):
+                continue
+            if "bun install" not in line and "bun run" not in line:
+                continue
+            assert "--no-env-file" in line, f"bun invocation loads a local env file: {line!r}"
+        vite = (_ROOT / "web" / "vite.config.ts").read_text(encoding="utf-8")
+        assert "envDir: false" in vite, (
+            "web/vite.config.ts loads web/ env files by Vite's envDir default, "
+            "so a builder-local file there reaches the bundle"
+        )
 
     def test_every_bun_install_reads_the_in_tree_cache(self) -> None:
         """Every `bun install` in the Makefile uses web-build's cache.
@@ -1931,7 +1957,7 @@ class TestReproducibleBuild:
         local file outside the tree, whose contents no lockfile describes."""
         for target in ("web-build", "web-dev", "web-lint", "typecheck-web", "regen-oxlint"):
             recipe = _MAKEFILE.split(f"\n{target}:", 1)[1].split("\n\n", 1)[0]
-            assert "bun install --frozen-lockfile --ignore-scripts" in recipe, (
+            assert "bun install --frozen-lockfile --ignore-scripts --no-env-file" in recipe, (
                 f"{target} no longer installs with the frozen lockfile"
             )
             assert 'BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"' in recipe, (
@@ -2306,6 +2332,10 @@ class TestReproducibleBuild:
         assert ".NOTPARALLEL:" in _MAKEFILE, (
             "the Makefile is parallel and its targets share the venv, node_modules and dist/"
         )
+        assert ".DELETE_ON_ERROR:" in _MAKEFILE, (
+            "a failed recipe leaves its partial target behind for the next run "
+            "to read as up to date"
+        )
 
     def test_every_target_is_declared_phony(self) -> None:
         """`.PHONY` is maintained by hand, so a target added without it stays
@@ -2542,6 +2572,9 @@ class TestReproducibleBuild:
         assert modes[f"{_ROOT_NAME}/src/recovery"] == 0o644
         assert modes[f"{_ROOT_NAME}/pyproject.toml"] == 0o644
         assert modes[f"{_ROOT_NAME}/.github/actions/uv-sync/uv_sync.sh"] == 0o755
+        # Tracked executable in the index, like uv_sync.sh: recorded executable
+        # by path even when it arrived 0644.
+        assert modes[f"{_ROOT_NAME}/tools/gen_full_fold.py"] == 0o755
         assert bodies == {name: body for name, _, body in _ENTRIES if body is not None}
 
     def test_normalized_modes_do_not_depend_on_the_input_modes(self) -> None:

@@ -45,12 +45,14 @@ from _publish_lock import replace_with_retry
 #: for identical contents (the wheel masks this, because setuptools records
 #: 0644 there regardless). Only a tracked executable script is recorded
 #: executable -- `git ls-files -s` is that record, and the tree today has
-#: exactly one file with that bit (`uv_sync.sh`, which the sdist does not
-#: carry today but a future include might); an unlisted file is data.
+#: exactly two (`uv_sync.sh`, which the sdist does not carry today but a
+#: future include might, and `gen_full_fold.py`, the invoked generator); an
+#: unlisted file is data. The compiled test fixture is tracked executable
+#: too but the sdist prunes `tests/`, so it never arrives here.
 DIR_MODE = 0o755
 FILE_MODE = 0o644
 EXEC_MODE = 0o755
-_EXECUTABLE_PATHS = frozenset({".github/actions/uv-sync/uv_sync.sh"})
+_EXECUTABLE_PATHS = frozenset({".github/actions/uv-sync/uv_sync.sh", "tools/gen_full_fold.py"})
 
 #: Fixed so two runs of one input compress identically, rather than leaving
 #: the level to whatever the toolchain defaults to.

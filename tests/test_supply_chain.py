@@ -2129,7 +2129,7 @@ class TestFrontendAnalysisIsEnforced:
                 head = re.match(r"^([A-Za-z0-9_.%-]+):", line)
                 if head:
                     target = head[1]
-            elif f"bun run {script}" in line:
+            elif f"bun run {script}" in line or f"bun run --no-env-file {script}" in line:
                 return target
         return None
 
