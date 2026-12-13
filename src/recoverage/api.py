@@ -2487,6 +2487,14 @@ def _build_data_raw(
     """
     data: dict[str, Any] = _server.load_metadata(snap)
 
+    # The SPA reads the target-wide figures from /stats, which it fetches
+    # alongside /data; serving its own copy of `summary` and `function_stats`
+    # here re-sent ~390 B per /data on the synthetic fixture (real targets:
+    # per-status counts grow with the function vocabulary) for a reader that
+    # never read them. Potato reads `load_metadata` directly and keeps both.
+    data.pop("summary", None)
+    data.pop("function_stats", None)
+
     # Always load every section row so the SPA can render tabs from a
     # ?section= payload.  Cells are the multi-MB part: omit siblings when
     # the client asked for one section (null, not []).

@@ -5610,7 +5610,17 @@ class TestDataPayloadMemo:
 
         import recoverage.api as api
 
-        req = self._patch(tmp_path, monkeypatch)
+        # Cells carry the body past the 256 B compression floor (the bare
+        # fixture's metadata body is ~106 B, served identity in every
+        # encoding, which cannot show the per-encoding variants).
+        cells = tuple((".text", 0x1000 + i * 16, 0x1000 + (i + 1) * 16, "none") for i in range(40))
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(_game_coverage(tmp_path, cells=cells)))
+        req = _fake_request()
+        monkeypatch.setattr(api, "request", req)
+        import recoverage.server as server_mod
+
+        monkeypatch.setattr(server_mod, "request", req)
+        api._clear_data_cache()
 
         # First request (zstd): populates the memo.
         req.headers["Accept-Encoding"] = "zstd"
@@ -7094,6 +7104,24 @@ class TestKnownSchemaContract:
         # carry no information, and so is the default span (see
         # test_cells_json_omits_only_the_default_span).
         assert {"start", "end", "state"} <= seen
+
+    def test_data_omits_summary_and_function_stats(self) -> None:
+        """The SPA reads the target-wide figures from /stats, fetched
+        alongside /data; serving them here re-sent them unread on every
+        section switch and index fetch. Re-adding either key on /data
+        would silently undo that, so pin their absence (and /stats' keeping
+        of them)."""
+        target = require_target()
+        status, _, body = wsgi_get(f"/api/targets/{target}/data")
+        assert status.startswith("200")
+        data = json.loads(decode_body(body, {}))
+        assert "summary" not in data
+        assert "function_stats" not in data
+        status, _, body = wsgi_get(f"/api/targets/{target}/stats")
+        assert status.startswith("200")
+        stats = json.loads(decode_body(body, {}))
+        assert stats["summary"]
+        assert "functions_by_status" in stats
 
 
 class TestServedCellsComeFromTheSnapshot:

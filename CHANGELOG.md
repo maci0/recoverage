@@ -15,6 +15,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Breaking
 
+- `/api/targets/<target>/data` no longer carries `summary` or `function_stats`: the bundled SPA reads both from `/api/targets/<target>/stats` (and Potato Mode reads them server-side), so every `/data` re-sent them unread. Read `summary`/`by_status` from `/stats` instead; the section figures in `/data` (`section_cell_stats`, the section rows) are unchanged.
 - A cell with the default `span` (`1`) no longer spells `span` in `/api/targets/<target>/data` cells: the key is omitted where it was always `1`, so the payload shrinks (~9 B raw per cell on the largest section). A reader that required the key reads a missing `span` as `1`, as the bundled ones do (`cell.span ?? 1`); a cell with any other `span` still spells it.
 - `recoverage ops serve` now refuses a non-loopback `--host` unless `RECOVERAGE_ALLOW_REMOTE=1` is set, matching the dashboard's remote-bind acknowledgment: the ops endpoint is token-authenticated but served over plaintext HTTP, so `--host 0.0.0.0` previously published it on every interface with no confirmation. Bind loopback or set the acknowledgment to keep a remote bind.
 - `RECOVERAGE_SNAPSHOTS` and `RECOVERAGE_BACKUP_DIR` values carrying leading or trailing whitespace are now refused at startup with a named error instead of naming a directory with spaces in its path, which read as a healthy empty dashboard. Unset the variable or remove the padding; an unset or unpadded value behaves as before.

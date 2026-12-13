@@ -90,6 +90,11 @@ export function useCoverage(target: string, section: string): Coverage {
   // index is never read as current after a switch or a rebuild.
   const reloadTokenRef = useRef(reloadToken);
   reloadTokenRef.current = reloadToken;
+  // The held sections, mirrored so `load` can answer "cells already here"
+  // without taking `sections` itself as a dependency: that identity changes
+  // on every merge, and the load effect keys on `load`.
+  const sectionsRef = useRef(sections);
+  sectionsRef.current = sections;
   const indexed = useRef<{ target: string; token: number } | null>(null);
   const indexIsCurrent = useCallback(
     (name: string): boolean =>
@@ -179,6 +184,14 @@ export function useCoverage(target: string, section: string): Coverage {
     async (name: string, signal: AbortSignal): Promise<void> => {
       const token = reloadTokenRef.current;
       const key: RequestKey = { target, section: name, token };
+      // Switching back to a section whose cells are already held re-sent
+      // `/data` for them, the multi-megabyte part, on every tab round trip:
+      // the effect keys on `section`, and `ensureCells` already carried this
+      // guard. Settling the key here keeps `loading` honest without a fetch.
+      if (name !== "" && sectionsRef.current[name]?.cells !== undefined) {
+        setSettledKey(key);
+        return;
+      }
       // The main load and ensureCells ask for the same `/data` row. Register
       // this load as the section's in-flight claim (when the caller did not
       // already register one for us) so a tab switch landing while it is on

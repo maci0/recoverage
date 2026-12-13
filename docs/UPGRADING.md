@@ -34,6 +34,19 @@ the next restart.
 
 ## [Unreleased]
 
+### `/data` no longer carries `summary` or `function_stats`
+
+Before: `/api/targets/<target>/data` carried the target-wide `summary` and
+`function_stats` beside the section rows.
+
+After: it carries neither. Both are served by
+`/api/targets/<target>/stats` (`summary`, `by_status`, `sections`), which
+the bundled SPA fetches alongside `/data`; Potato Mode reads them
+server-side and is unchanged.
+
+Do: read `summary` and the per-status counts from `/stats`. The section
+figures in `/data` (`section_cell_stats`, each section row) are unchanged.
+
 ### A cell's default `span` is no longer spelled
 
 Before: every cell in `/api/targets/<target>/data` carried `span`, and the

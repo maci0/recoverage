@@ -10006,6 +10006,7 @@ for (const retired of [false, true])
 for (const lazy of [false, true])
 for (const failed of [false, true]) {
   const target = 'A', sections = {};
+  const sectionsRef = { current: sections };
   const reloadTokenRef = { current: 0 };
   const inflight = { current: new Map() };
   const publications = [];
