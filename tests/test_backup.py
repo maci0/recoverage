@@ -442,7 +442,11 @@ class TestWriteBackup:
         b_waits = threading.Event()
 
         def flock(fd: int, operation: int) -> None:
-            if threading.current_thread().name == "B" and operation == fcntl.LOCK_EX:
+            # The lock wait is non-blocking with a poll loop (bounded by
+            # _BACKUP_LOCK_TIMEOUT_SECONDS), so B signals on its first
+            # LOCK_EX|LOCK_NB attempt -- the moment it starts contending --
+            # rather than on a blocking LOCK_EX that no longer exists.
+            if threading.current_thread().name == "B" and operation & fcntl.LOCK_EX:
                 b_waits.set()
             real_flock(fd, operation)
 
@@ -2104,6 +2108,48 @@ class TestBackupCli:
                 sink.addfile(info, io.BytesIO(data))
         result = runner.invoke(app, ["verify", str(tampered)])
         assert result.exit_code == 1
+
+
+class TestBackupLockTimeout:
+    """The cross-process backup lock waits, but not forever.
+
+    A sibling stopped with SIGSTOP (or a wedged NFS lock) used to park a
+    backup/restore retry in a blocking ``flock`` with no signal: a
+    cron-driven backup hung silently instead of failing where an
+    operator could see it.  The lock now refuses past
+    ``_BACKUP_LOCK_TIMEOUT_SECONDS`` with a ``BackupError`` naming the
+    lock file, driven off the injected clock so the test never waits.
+    """
+
+    def test_a_held_lock_times_out_instead_of_hanging(
+        self, db: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import fcntl
+
+        if os.name != "posix":
+            pytest.skip("flock semantics are POSIX-only in this test")
+        monkeypatch.setattr(backup, "_BACKUP_LOCK_TIMEOUT_SECONDS", 0.2)
+        lock_path = db / backup._BACKUP_LOCK_NAME
+        holder = lock_path.open("a+")
+        fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        try:
+            with (
+                pytest.raises(BackupError, match=r"timed out.*backup lock"),
+                backup._backup_file_lock(db),
+            ):
+                pass  # pragma: no cover
+        finally:
+            fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
+            holder.close()
+            lock_path.unlink(missing_ok=True)
+        assert not lock_path.exists()
+
+    def test_a_released_lock_is_taken_normally(self, db: Path) -> None:
+        if os.name != "posix":
+            pytest.skip("flock semantics are POSIX-only in this test")
+        with backup._backup_file_lock(db):
+            assert (db / backup._BACKUP_LOCK_NAME).exists()
+        assert not (db / backup._BACKUP_LOCK_NAME).exists()
 
 
 class TestCheckBackupBoundParsing:

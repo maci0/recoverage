@@ -1109,6 +1109,76 @@ def test_a_document_that_cannot_be_stat_is_unreadable_never_absent(
     assert documents.unreadable(db) == ()
 
 
+def test_an_unlistable_coverage_directory_is_logged_not_read_as_empty(
+    db: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A directory that exists but cannot be listed must not read as "no documents".
+
+    ``_stat_key`` swallowed every ``OSError`` from ``scandir`` into ``()``:
+    an absent directory and a permission-denied one answered the same, so
+    every target vanished with no snapshot, no ``unreadable`` row and no
+    log line naming why -- a vacuous gate passing over a directory nobody
+    could read.  The absent case stays silent (it is ordinary startup);
+    the unlistable case logs once, on the transition, because the key is
+    read per request.
+    """
+    monkeypatch.setattr(documents, "_STAT_KEY_LIST_FAILURE", [None])
+    real_scandir = os.scandir
+
+    def refuse(path: Any) -> Any:
+        if Path(path) == db:
+            raise PermissionError(13, "Permission denied")
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", refuse)
+    with caplog.at_level(logging.WARNING, logger="recoverage"):
+        assert documents._stat_key(db) == ()
+        assert documents._stat_key(db) == ()
+    assert caplog.text.count("cannot list coverage directory") == 1
+    assert str(db) in caplog.text
+    # A missing directory is still the ordinary silent case.
+    caplog.clear()
+    assert documents._stat_key(db / "absent") == ()
+    assert "cannot list coverage directory" not in caplog.text
+
+
+def test_a_failed_directory_fsync_is_logged_not_called_durable(
+    db: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """``_fsync_dir`` swallowed its own failure: the rename's durability silently not holding.
+
+    The documents cache fsyncs the slot directory after publishing a
+    write so the rename survives a power loss (backup.py's twin already
+    logs this at WARNING).  Here both the open and the fsync failures
+    returned/raised nothing, so a write the log called durable could be
+    lost to a crash with no line saying the guarantee never held.
+    """
+
+    def refuse_fsync(fd: int) -> None:
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(os, "fsync", refuse_fsync)
+    with caplog.at_level(logging.WARNING, logger="recoverage"):
+        documents._fsync_dir(db)
+    assert caplog.text.count("cannot fsync directory") == 1
+
+    caplog.clear()
+    real_open = os.open
+
+    def refuse_open(path: Any, flags: int, *args: Any) -> int:
+        if Path(path) == db:
+            raise PermissionError(13, "Permission denied")
+        return real_open(path, flags, *args)
+
+    monkeypatch.setattr(os, "open", refuse_open)
+    monkeypatch.undo()
+    monkeypatch.setattr(os, "fsync", refuse_fsync)
+    monkeypatch.setattr(os, "open", refuse_open)
+    with caplog.at_level(logging.WARNING, logger="recoverage"):
+        documents._fsync_dir(db)
+    assert caplog.text.count("cannot open directory") == 1
+
+
 # Rebrew warns about the binary this test removes on purpose; only that warning is expected.
 @pytest.mark.filterwarnings("ignore:target binary not found:rebrew.config.ConfigWarning")
 def test_a_live_target_that_fails_names_no_absolute_path(tmp_path: Path) -> None:

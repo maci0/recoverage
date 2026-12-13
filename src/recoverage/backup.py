@@ -164,6 +164,18 @@ _BACKUP_LOCK = threading.RLock()
 #: glob nor a restore's doc removal ever treats it as a document.
 _BACKUP_LOCK_NAME: Final = ".recoverage-backup.lock"
 
+#: How long a backup/restore waits for a sibling process's lock before
+#: refusing.  The wait stays blocking -- a healthy sibling mid-write must
+#: let a retry converge, not fail it -- but it used to be unbounded: a
+#: sibling stopped with SIGSTOP (or a wedged NFS lock) parked the caller
+#: forever with no signal, and a cron-driven backup hung silently rather
+#: than failing where an operator could see it.  Five minutes is far past
+#: any write this package makes (archive writes are seconds) and far
+#: inside a cron interval, so a healthy sibling never trips it.  The
+#: wait polls on ``clock`` so a patched clock drives the deadline.
+_BACKUP_LOCK_TIMEOUT_SECONDS: Final = 300.0
+_BACKUP_LOCK_POLL_SECONDS: Final = 0.05
+
 #: The in-process half of the archive-directory lock (see
 #: :func:`_archive_dir_lock`): serializes a directory's prune against its
 #: verification sweeps across this process's threads.  One lock for every
@@ -206,7 +218,11 @@ def _backup_file_lock(db_dir: Path) -> Generator[None]:
     that must converge cannot fail merely because a healthy sibling is
     mid-write — it waits for that write, then finds the identical archive
     its dedup check names.  The lock is the open descriptor, so a crash
-    releases it and the retry proceeds.
+    releases it and the retry proceeds.  The wait is bounded by
+    :data:`_BACKUP_LOCK_TIMEOUT_SECONDS`: past it the caller gets a
+    :class:`BackupError` naming the directory and the lock file, because
+    a sibling stopped with SIGSTOP (or a wedged NFS lock) previously
+    parked the caller forever with no signal at all.
 
     The lock file is removed when the holder leaves (a stray one breaks the
     restore no-op/rollback exact-contents invariant and a later prune).  On
@@ -282,6 +298,7 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
     if os.name == "posix":
         import fcntl
 
+        deadline = clock.monotonic() + _BACKUP_LOCK_TIMEOUT_SECONDS
         while True:
             try:
                 handle = lock_path.open("a+")
@@ -291,7 +308,18 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
                 # traceback out of the acquisition.
                 raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
             try:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    if clock.monotonic() >= deadline:
+                        handle.close()
+                        raise BackupError(
+                            f"timed out after {_BACKUP_LOCK_TIMEOUT_SECONDS:g}s waiting for "
+                            f"the backup lock {lock_path} (held by another process?)"
+                        ) from None
+                    clock.sleep(_BACKUP_LOCK_POLL_SECONDS)
+                    handle.close()
+                    continue
                 held = os.fstat(handle.fileno())
                 try:
                     current = lock_path.stat()
@@ -320,12 +348,18 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
     except OSError as exc:
         raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
     try:
+        deadline = clock.monotonic() + _BACKUP_LOCK_TIMEOUT_SECONDS
         while True:
             try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)  # type: ignore[attr-defined]
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)  # type: ignore[attr-defined]
                 break
             except OSError:
-                clock.sleep(0.05)  # device lock is poll-based on Windows
+                if clock.monotonic() >= deadline:
+                    raise BackupError(
+                        f"timed out after {_BACKUP_LOCK_TIMEOUT_SECONDS:g}s waiting for "
+                        f"the backup lock {lock_path} (held by another process?)"
+                    ) from None
+                clock.sleep(_BACKUP_LOCK_POLL_SECONDS)  # device lock is poll-based
         try:
             yield
         finally:

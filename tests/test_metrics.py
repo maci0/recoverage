@@ -1211,6 +1211,11 @@ class TestProcessGrowthIsBounded:
         # oldest checked entry is dropped and revalidates on its next
         # appearance.
         "recoverage.documents._LIVE_CHECKED": ("_LIVE_CHECKED_MAX", "count"),
+        # The last (directory, errno) ``_stat_key`` could not list: a
+        # one-slot transition memo, replaced whole on each new failure
+        # and cleared on the next successful listing or on the absent
+        # case, so it holds at most one entry by construction.
+        "recoverage.documents._STAT_KEY_LIST_FAILURE": ("", "imports"),
     }
 
     #: For each `keys` row, the function that turns a request-supplied value

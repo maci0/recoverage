@@ -292,6 +292,13 @@ _GC_PAUSE_LOCK = threading.Lock()
 _GC_PAUSE_DEPTH = 0
 _GC_PAUSE_WAS_ENABLED = False
 
+#: The last (coverage directory, errno) ``_stat_key`` could not list, so
+#: the warning below fires on the transition, not per request: the key is
+#: read on the request path, and the same degraded-not-failed rule the
+#: health probe follows applies.  A missing directory is not recorded
+#: here -- it is the ordinary absent case and stays silent.
+_STAT_KEY_LIST_FAILURE: list[tuple[str, int | None] | None] = [None]
+
 
 @contextlib.contextmanager
 def _paused_gc() -> Generator[None]:
@@ -348,8 +355,31 @@ def _stat_key(db_dir: Path) -> tuple[_StatKey, ...]:
     entries: list[_StatKey] = []
     try:
         scan = os.scandir(db_dir)
-    except OSError:
+    except FileNotFoundError:
+        _STAT_KEY_LIST_FAILURE[0] = None
         return ()
+    except OSError as exc:
+        # An existing-but-unlistable directory is not an absent one: returning
+        # () here read as "no documents" -- every target absent, no unreadable
+        # row, a vacuous gate -- with nothing logged.  Name it on the
+        # transition only (the key is read per request, so a per-call warning
+        # would fire on every route).  The sentinel idiom cannot apply:
+        # there is no document name to file it under.
+        key = (str(db_dir), exc.errno)
+        if _STAT_KEY_LIST_FAILURE[0] != key:
+            _STAT_KEY_LIST_FAILURE[0] = key
+            _log.warning(
+                "cannot list coverage directory %r: %r",
+                str(db_dir),
+                exc.strerror or str(exc),
+                extra=metrics.log_fields(
+                    event="coverage_dir_unlistable",
+                    path=str(db_dir),
+                    reason=exc.strerror or str(exc),
+                ),
+            )
+        return ()
+    _STAT_KEY_LIST_FAILURE[0] = None
     with scan:
         for entry in scan:
             name = entry.name
@@ -522,15 +552,15 @@ def _fsync_dir(path: Path) -> None:
 
 
 #: Paths whose fsync failure has already warned this process (see
-#: :func:`_fsync_dir`).  Keyed on the directory spelling so a second cache
-#: root still warns once.
-_FSYNC_WARNED: dict[str, None] = {}
+#: :func:`_fsync_dir`).  Keyed on the directory spelling and the failure
+#: mode (open vs fsync) so a second cache root still warns once per mode.
+_FSYNC_WARNED: dict[tuple[str, bool], None] = {}
 _FSYNC_WARNED_MAX = 64
 _FSYNC_WARNED_LOCK = threading.Lock()
 
 
 def _warn_fsync_failed_once(path: Path, exc: OSError, *, opening: bool = False) -> None:
-    key = str(path)
+    key = (str(path), opening)
     with _FSYNC_WARNED_LOCK:
         if key in _FSYNC_WARNED:
             return
