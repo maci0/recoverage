@@ -16,6 +16,30 @@ include build-constraints.txt
 include uv.toml
 include bunfig.toml
 
+# `make build` is the documented reproducible build (CONTRIBUTING.md, the
+# Makefile header): it runs `web-build` first (bun install from bun.lock +
+# package.json's pin, Vite over web/, Node gate from .node-version), then
+# `uv build` under `.python-version`'s interpreter, then the wheel-asset
+# checker and the sdist normalizer. Without these inputs in the archive the
+# sdist unpacked on a rebuild machine has no Makefile at all and the
+# committed bundle in src/recoverage/assets/ is never regenerated or
+# checked -- a bare `uv build` still produces a wheel (verified), but it
+# skips the bundle, asset and normalization gates `make build` exists to
+# run, so the published archive could not reproduce the published bytes
+# through the recipe that produced them. Only the build recipe's own
+# inputs ship: Makefile, the two version pins it reads, the bun manifest
+# and lockfile, web/, and the two tools `build` invokes. The rest of
+# tools/ (lint, smoke, SBOM generators) and the test suite stay out, on
+# the `prune tests` rationale below.
+include Makefile
+include .python-version
+include .node-version
+include package.json
+include bun.lock
+include tools/check_wheel_assets.py
+include tools/normalize_sdist.py
+recursive-include web *
+
 # distutils' default sdist picks up tests/test_*.py and nothing else from
 # tests/, so the archive carried sixteen modules whose conftest.py and
 # coverage_fixture.py were absent: a suite that fails on collection, and

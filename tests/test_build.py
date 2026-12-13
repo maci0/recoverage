@@ -473,6 +473,30 @@ class TestSdistContents:
             "build ran last, not what this commit contains"
         )
 
+    def test_the_make_build_inputs_ship_in_the_sdist(self) -> None:
+        """`make build` is the documented reproducible build, and it reads
+        Makefile, the version pins, package.json/bun.lock, web/ and its two
+        tools before it ever reaches `uv build`. An sdist without them
+        unpacks to a tree with no Makefile: only a bare `uv build` remains,
+        which skips the bundle regeneration and the wheel/sdist gates the
+        recipe exists to run, so the published archive cannot reproduce
+        its own bytes through the recipe that produced them."""
+        rules = self._rules()
+        for required in (
+            "include Makefile",
+            "include .python-version",
+            "include .node-version",
+            "include package.json",
+            "include bun.lock",
+            "include tools/check_wheel_assets.py",
+            "include tools/normalize_sdist.py",
+            "recursive-include web *",
+        ):
+            assert required in rules, (
+                f"MANIFEST.in drops {required!r}: an sdist unpack cannot run "
+                "`make build`, the documented reproducible build"
+            )
+
     def test_the_suite_is_more_than_its_own_fixtures(self) -> None:
         """`prune tests` is only worth having while the default sdist would
         pick up test modules the archive cannot run. A suite reduced to a
