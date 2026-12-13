@@ -2082,8 +2082,8 @@ def serve_command(
     if host not in LOOPBACK_HOSTS and not allow_remote:
         typer.secho(
             f"Error: --host {host} exposes the token-authenticated ops API to every "
-            "reachable host on the network over plaintext HTTP. Pass "
-            "--allow-remote (or RECOVERAGE_ALLOW_REMOTE=1) to confirm you want "
+            "reachable host on the network over plaintext HTTP. Set "
+            "RECOVERAGE_ALLOW_REMOTE=1 to confirm you want "
             "this, or bind a loopback address (127.0.0.1) instead.",
             fg=typer.colors.RED,
             err=True,

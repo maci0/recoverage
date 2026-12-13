@@ -491,6 +491,18 @@ def test_serve_shutdown_continues_cleanup_after_a_drain_failure(
     monkeypatch.setattr(ops, "_ops_server_type", lambda: FakeServer)
     monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", secrets.token_hex(20))
     monkeypatch.delenv("RECOVERAGE_OTLP_ENDPOINT", raising=False)
+    # ``serve`` attaches its ops handler to ``recoverage`` and stops
+    # propagation, so pytest's root-only capture handler never sees the
+    # shutdown line; attach caplog's handler to that logger for the run
+    # (after attach, by wrapping the fake's serve_forever) instead.
+    _real_attach = ops._attach_ops_log_handler
+
+    def _attach_then_capture() -> Any:
+        log, handler = _real_attach()
+        log.addHandler(caplog.handler)
+        return log, handler
+
+    monkeypatch.setattr(ops, "_attach_ops_log_handler", _attach_then_capture)
     with caplog.at_level(logging.WARNING, logger="recoverage"):
         result = CliRunner().invoke(
             ops.app,
@@ -504,6 +516,9 @@ def test_serve_shutdown_continues_cleanup_after_a_drain_failure(
                 str(store),
             ],
         )
+        # Detach restores propagate/level but not foreign handlers added
+        # after attach; remove caplog's so the logger is left clean.
+        logging.getLogger("recoverage").removeHandler(caplog.handler)
     assert calls == ["drain", "server_close"], calls
     assert isinstance(result.exception, RuntimeError)
     assert "simulated drain failure" in caplog.text
