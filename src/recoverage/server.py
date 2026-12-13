@@ -2682,8 +2682,10 @@ DLL_LOCK = threading.Lock()
 _DllSourceKey = tuple[tuple[int, int, int, int, int] | None, tuple[int, int] | None]
 _DLL_CONFIG_MTIME: _DllSourceKey | None = None
 #: ``(mtime_ns, size, ino)`` of the binary each DLL_DATA entry was read from.
-#: A target in DLL_DATA with no entry here (a test filling the memo directly,
-#: or a cached "no binary") is never invalidated by a stamp.
+#: An entry with no entry here was filed stamp-less (a stat that failed when
+#: it was read, or a test filling the memo directly): such an entry names no
+#: file version, so a concrete later stamp invalidates it and forces a
+#: reload rather than serving bytes of unknown provenance forever.
 _DLL_STAMPS: dict[str, tuple[int, int, int, int, int]] = {}
 
 
@@ -2692,12 +2694,14 @@ def _stamp_current(target: str, stamp: tuple[int, int, int, int, int] | None) ->
 
     Only a DIFFERENT stamp invalidates.  A binary that cannot be stat'ed (a
     build holding it, a path briefly gone) reads as None, and dropping a good
-    entry for that would trade the cached bytes for a transient failure.  An
-    entry with no recorded stamp is never invalidated by one.  Caller holds
-    DLL_LOCK.
+    entry for that would trade the cached bytes for a transient failure, so a
+    None *stamp* keeps any entry.  A stamp-less entry (no recorded stamp) is
+    kept only while the answer is still stamp-less: once a concrete stamp
+    exists, the entry's bytes may predate the file that stamp names, so it
+    is not current and the caller reloads.  Caller holds DLL_LOCK.
     """
     recorded = _DLL_STAMPS.get(target)
-    return stamp is None or recorded is None or recorded == stamp
+    return stamp is None or recorded == stamp
 
 
 def _dll_install_wins(

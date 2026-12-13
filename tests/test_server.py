@@ -3860,6 +3860,35 @@ class TestBinaryIsPartOfTheCacheKey:
                 srv.DLL_DATA.pop(key, None)
                 srv._DLL_STAMPS.pop(key, None)
 
+    def test_a_stamp_less_entry_is_retired_by_a_concrete_stamp(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """A stamp-less DLL entry must not serve a replaced binary forever.
+
+        An entry filed without a stamp (a successful read whose stat failed,
+        so no version was recorded) carries no provenance: once the file can
+        be statted again, its concrete stamp must retire the entry and force
+        a reload, not match it forever and serve the old bytes.
+        """
+        import recoverage.server as srv
+
+        key = "__stamp_less_binary_target__"
+        path = self._binary(tmp_path, monkeypatch, key)
+        path.write_bytes(b"MZ-old")
+        try:
+            assert srv.load_dll(key) == b"MZ-old"
+            # Simulate the stamp-less filing: bytes cached with no version.
+            with srv.DLL_LOCK:
+                srv._DLL_STAMPS.pop(key, None)
+            replacement = tmp_path / "game.dll.new"
+            replacement.write_bytes(b"MZ-new-bytes-longer")
+            replacement.replace(path)
+            assert srv.load_dll(key) == b"MZ-new-bytes-longer"
+        finally:
+            with srv.DLL_LOCK:
+                srv.DLL_DATA.pop(key, None)
+                srv._DLL_STAMPS.pop(key, None)
+
     def test_the_stamp_moves_with_the_binary_and_is_none_without_one(
         self, tmp_path: Path, monkeypatch: Any
     ) -> None:
