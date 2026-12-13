@@ -3991,32 +3991,39 @@ def function_json(fn: Function) -> dict[str, Any]:
     # The int fields take the `_plain` int arm (see `_cell_json`): a VA,
     # size or offset past the digit limit reads as null instead of raising
     # out of `json.dumps` and taking the whole detail/batch payload down.
+    # The string fields take `_plain` for the same reason (see `_plain`):
+    # a lone surrogate in a name or blocker became U+FFFD there, and raw
+    # here `json.dumps(..., ensure_ascii=False)` spelled it literally and
+    # the strict `.encode("utf-8")` that follows raised, taking the whole
+    # detail/batch payload down where `cells_json` survived. `status` is
+    # canonicalised first (rebrew's fold), then plain-ed like every other
+    # string, so a surrogate it carries meets the same sanitizer.
     return {
         "va": _plain(fn.va),
-        "name": fn.name,
+        "name": _plain(fn.name),
         "vaStart": _plain(fn.vaStart),
         "size": _plain(fn.size),
         "fileOffset": _plain(fn.fileOffset),
-        "status": canonical_fn_status(fn),
-        "module": fn.module,
+        "status": _plain(canonical_fn_status(fn)),
+        "module": _plain(fn.module),
         "cflags": _plain(fn.cflags),
-        "symbol": fn.symbol,
-        "markerType": fn.markerType,
-        "ghidra_name": fn.ghidra_name,
-        "list_name": fn.list_name,
-        "is_thunk": fn.is_thunk,
-        "is_export": fn.is_export,
-        "sha256": fn.sha256,
-        "files": list(fn.files),
-        "detected_by": list(fn.detected_by),
+        "symbol": _plain(fn.symbol),
+        "markerType": _plain(fn.markerType),
+        "ghidra_name": _plain(fn.ghidra_name),
+        "list_name": _plain(fn.list_name),
+        "is_thunk": _plain(fn.is_thunk),
+        "is_export": _plain(fn.is_export),
+        "sha256": _plain(fn.sha256),
+        "files": _plain(list(fn.files)),
+        "detected_by": _plain(list(fn.detected_by)),
         "size_by_tool": _plain(fn.size_by_tool),
         "textOffset": _plain(fn.textOffset),
-        "blocker": fn.blocker,
+        "blocker": _plain(fn.blocker),
         "blockerDelta": _plain(fn.blockerDelta),
-        "size_reason": fn.size_reason,
+        "size_reason": _plain(fn.size_reason),
         "similarity": _plain(fn.similarity),
-        "updated_by": fn.updated_by,
-        "updated_at": fn.updated_at,
+        "updated_by": _plain(fn.updated_by),
+        "updated_at": _plain(fn.updated_at),
     }
 
 
@@ -4027,20 +4034,23 @@ def global_json(gl: Global) -> dict[str, Any]:
     carried, so a client can tell a data symbol from a function without a second
     request.
     """
+    # String fields take `_plain` like `function_json`'s: a lone surrogate
+    # in a name, decl or owner list would otherwise reach a strict UTF-8
+    # encode raw here and take the batch/detail payload down.
     return {
         "va": _plain(gl.va),
-        "name": gl.name,
-        "decl": gl.decl,
-        "files": list(gl.files),
-        "owners": list(getattr(gl, "owners", ())),
-        "storage_kind": getattr(gl, "storage_kind", "object"),
-        "backing": getattr(gl, "backing", ""),
-        "referenced_in": list(getattr(gl, "referenced_in", ())),
-        "declared_in": list(getattr(gl, "declared_in", gl.files)),
-        "module": gl.module,
+        "name": _plain(gl.name),
+        "decl": _plain(gl.decl),
+        "files": _plain(list(gl.files)),
+        "owners": _plain(list(getattr(gl, "owners", ()))),
+        "storage_kind": _plain(getattr(gl, "storage_kind", "object")),
+        "backing": _plain(getattr(gl, "backing", "")),
+        "referenced_in": _plain(list(getattr(gl, "referenced_in", ()))),
+        "declared_in": _plain(list(getattr(gl, "declared_in", gl.files))),
+        "module": _plain(gl.module),
         "size": _plain(gl.size),
         "isGlobal": 1,
-        "status": gl.status,
+        "status": _plain(gl.status),
     }
 
 
@@ -4569,7 +4579,10 @@ def verify_payload(row: Mapping[str, Any]) -> dict[str, Any]:
         return None if value == "" else _plain(value)
 
     return {
-        "verified_at": row.get("verified_at") or None,
+        # `_plain` like every other document string on the wire: a lone
+        # surrogate in a hand-edited `verified_at` would otherwise reach a
+        # strict UTF-8 encode raw and take the detail payload down.
+        "verified_at": _plain(row.get("verified_at") or None),
         "byte_delta": _measure(row.get("byte_delta")),
         "diff_lines": _measure(row.get("diff_lines")),
         "similarity": figure("similarity"),

@@ -2511,7 +2511,11 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
     # two spellings is a 400, not a silent full payload.  `?index=false` and
     # `?index=no` used to read as "on" and cost the caller the very payload
     # size the flag exists to save, with nothing in the answer to say so.
-    index_flag = query_param("index").strip()
+    # ASCII edges only, like every other query value this handler reads
+    # (`section`, `status`, `search`): `str.strip()` also removed Unicode
+    # spaces, so `?index=%C2%A01` (NBSP + 1) read as "on" where the same
+    # padding on `?status=` was part of the value and answered 400.
+    index_flag = _server.strip_ascii_whitespace(query_param("index"))
     if index_flag not in ("", "0", "1"):
         return _json_err(
             400,
@@ -2529,7 +2533,7 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
     # prefetch re-downloaded the multi-megabyte cells it was merely joining.
     # Same contract as `?index=`: a value outside the flag's two spellings is
     # a 400, not a silent full payload.
-    cells_flag = query_param("cells").strip()
+    cells_flag = _server.strip_ascii_whitespace(query_param("cells"))
     if cells_flag not in ("", "0", "1"):
         return _json_err(
             400,

@@ -305,7 +305,10 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
         deadline = clock.monotonic() + _BACKUP_LOCK_TIMEOUT_SECONDS
         while True:
             try:
-                handle = lock_path.open("a+")
+                # Binary, like regen.py's lock: a text open takes the locale
+                # encoding, which is not UTF-8 on every host this runs on,
+                # and the lock file's bytes are never text anyway.
+                handle = lock_path.open("a+b")
             except OSError as exc:
                 # An unwritable or root-owned directory: the same
                 # caller-visible failure as the mkdir above, not a
@@ -348,7 +351,7 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
     import msvcrt
 
     try:
-        handle = lock_path.open("a+")
+        handle = lock_path.open("a+b")
     except OSError as exc:
         raise BackupError(f"cannot use {db_dir} as a backup directory: {exc}") from exc
     try:

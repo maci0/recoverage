@@ -1497,6 +1497,77 @@ class TestCoverageVersionGate:
         assert srv._plain("a\ud800b\udfff") == "a\ufffdb\ufffd"
         assert srv._plain({"k\udcff": "v\udcff"}) == {"k\ufffd": "v\ufffd"}
 
+    def test_function_and_global_json_never_leave_a_lone_surrogate(self) -> None:
+        """A lone surrogate in a function/global string becomes U+FFFD.
+
+        ``function_json``/``global_json`` passed document strings through
+        raw while their int fields took ``_plain``; ``ensure_ascii=True``
+        escaped the surrogate on the detail/batch paths, but any
+        ``ensure_ascii=False`` encode (the one ``cells_json`` uses) raised
+        ``UnicodeEncodeError`` and took the whole payload down.  Every
+        string field now clears ``_plain`` at the builder, and
+        ``verify_payload``'s ``verified_at`` with it.
+        """
+        import recoverage.server as srv
+        from recoverage.server import Function, Global
+
+        fn = Function(
+            va=0x1000,
+            name="bad\udcffname",
+            vaStart=0x1000,
+            size=1,
+            fileOffset=0,
+            status="ex\ud800act",
+            module="m\udcff",
+            cflags="",
+            symbol="s\udfff",
+            markerType="",
+            ghidra_name="",
+            list_name="",
+            is_thunk=0,
+            is_export=0,
+            sha256="",
+            files=["f\udcff.c"],
+            detected_by=["d\ud800"],
+            size_by_tool={},
+            textOffset=0,
+            blocker="b\udcff",
+            blockerDelta=None,
+            size_reason="r\ud800",
+            similarity=None,
+            updated_by="u\udcff",
+            updated_at="2026-01-01T00:00:00\ud800",
+        )
+        payload = srv.function_json(fn)
+        assert payload["name"] == "bad\ufffdname"
+        assert payload["blocker"] == "b\ufffd"
+        assert payload["files"] == ["f\ufffd.c"]
+        assert payload["status"] == "EX\ufffdACT"
+        json.dumps(payload, ensure_ascii=False).encode("utf-8")  # must not raise
+
+        gl = Global(
+            va=0x2000,
+            name="g\udcff",
+            decl="d\ud800",
+            files=["f\udcff"],
+            module="m",
+            size=1,
+            status="x\ud800",
+            owners=["o\udcff"],
+            referenced_in=["r\ud800"],
+            declared_in=[],
+            storage_kind="object\udcff",
+            backing="b\ud800",
+        )
+        gpayload = srv.global_json(gl)
+        assert gpayload["name"] == "g\ufffd"
+        assert gpayload["owners"] == ["o\ufffd"]
+        json.dumps(gpayload, ensure_ascii=False).encode("utf-8")  # must not raise
+
+        vpayload = srv.verify_payload({"verified_at": "2026-01-01\udcff", "effective_match": 1})
+        assert vpayload["verified_at"] == "2026-01-01\ufffd"
+        json.dumps(vpayload, ensure_ascii=False).encode("utf-8")  # must not raise
+
     def test_cells_json_omits_only_the_default_span(self) -> None:
         """`span: 1` is the reader default, so it is not spelled; any other
         value keeps its key, in cells_json and _cell_json alike."""

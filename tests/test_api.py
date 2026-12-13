@@ -8997,6 +8997,22 @@ class TestDataSearchIndexOptOut:
             assert payload["code"] == "bad_request"
             assert payload["error"] == "invalid index"
 
+    def test_a_unicode_space_padded_flag_is_a_400(self) -> None:
+        """`?index=`/`?cells=` trim ASCII edges only, like `?section=`.
+
+        `str.strip()` also removes U+00A0/U+3000, so an NBSP-padded `1`
+        read as "on" here while the same padding on `?status=` was part
+        of the value and answered 400.  The ASCII helper makes the two
+        flags answer one way.
+        """
+        api._clear_data_cache()
+        target = require_target()
+        for flag in ("index", "cells"):
+            status, headers, body = wsgi_get(f"/api/targets/{target}/data?{flag}=%C2%A01")
+            assert status.startswith("400"), flag
+            payload = json.loads(decode_body(body, headers))
+            assert payload["error"] == f"invalid {flag}"
+
 
 @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
 class TestSectionFilterKeepsDocumentWhitespace:
