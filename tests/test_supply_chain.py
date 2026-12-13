@@ -253,11 +253,11 @@ class TestRbrewPin:
     def test_the_sibling_is_never_tracked_inside_the_tree(self) -> None:
         """`rebrew` belongs at `../rebrew`, and a tracked copy in-tree is broken.
 
-        `[tool.uv.sources]` resolves the dependency from `../rebrew`, so an
-        in-tree `rebrew` is not a second way to supply it: it is a path uv
-        never reads. A contributor in a git worktree, where the checkout is
-        not beside the tree, links the wrong one, `uv sync` still answers
-        "Distribution not found", and the link sitting in the tree reads as a
+        Normal installs resolve the hash-pinned public release archive from
+        pyproject.toml and never read a sibling checkout; explicit upstream
+        development resolves `../rebrew` OUTSIDE the tree. An in-tree
+        `rebrew` is therefore not a second way to supply the dependency: it
+        is a path no install reads, and a link sitting in the tree reads as a
         solved bootstrap. Committed, it is worse: a symlink stores one
         machine's absolute path, so it dangles in CI and in every other
         contributor's clone. One slipped in under a commit about served
@@ -265,9 +265,11 @@ class TestRbrewPin:
         """
         link = _ROOT / "rebrew"
         assert not link.is_symlink() and not link.exists(), (
-            "an in-tree ./rebrew is present: [tool.uv.sources] resolves the dependency "
-            "from ../rebrew, so this link does nothing and only looks like a bootstrap "
-            "that works. Committed it is worse — it stores one machine's absolute path "
+            "an in-tree ./rebrew is present: normal installs resolve the "
+            "hash-pinned public release archive and explicit upstream "
+            "development resolves ../rebrew outside the tree, so this link "
+            "does nothing and only looks like a bootstrap that works. "
+            "Committed it is worse — it stores one machine's absolute path "
             "and dangles in CI and in every other clone. Link ../rebrew instead"
         )
         ignore = (_ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
@@ -729,14 +731,15 @@ class TestQualifiedFlirtWheel:
 class TestSiblingCheckoutIsNotATrackedLink:
     """The sibling rebrew checkout is resolved from OUTSIDE this tree.
 
-    `../rebrew` is where the uv sources table and the Makefile both look, so
-    nothing in this repository needs a `rebrew` entry of its own. A tracked one
+    Explicit upstream development looks at `../rebrew` (see
+    `tools/ci_clone_rebrew.sh`); normal installs use the public release
+    archive and never look there at all. Either way nothing in this
+    repository needs a `rebrew` entry of its own. A tracked one
     is worse than dead weight: an absolute symlink target resolves on the
     machine that committed it and nowhere else, so every other clone carries a
     dangling entry, and the build job's `git ls-files | tar` stages it into the
-    reproducibility rebuild verbatim -- where it sits next to the sibling link
-    that same step creates from $GITHUB_WORKSPACE/../rebrew, and a dangling
-    entry there reads like the checkout that step just made.
+    reproducibility rebuild verbatim, where a dangling entry reads like a
+    checkout the tree claims to have.
 
     The index is the thing to read rather than the filesystem: a contributor
     who links the sibling in place locally is working, not breaking, and
@@ -4409,6 +4412,22 @@ class TestArtifactProvenanceIsAttested:
                 continue
             assert path in attested, f"{name} is uploaded but actions/attest does not name {path!r}"
 
+    def test_the_artifact_jobs_wait_for_the_suite(self) -> None:
+        """Build and sbom upload attested artifacts, so both wait for `test`.
+
+        `build` already carried `needs: test`; `sbom` exported from the
+        lockfiles alone and ran in parallel, so a commit whose suite was
+        red still left a downloadable, attested SBOM. Dropping either
+        `needs:` reopens that: the artifact publishes on a broken tree
+        with provenance saying it came from that commit.
+        """
+        jobs = _jobs()
+        for job in ("build", "sbom"):
+            assert "needs: test" in jobs[job], (
+                f"the {job} job no longer waits for the suite, so it uploads "
+                "an attested artifact from a commit the tests may have rejected"
+            )
+
     def test_the_attestation_permissions_are_declared(self) -> None:
         """``id-token: write`` is what mints the attestations; without it the step fails."""
         for job in ("build", "sbom"):
@@ -4583,8 +4602,9 @@ class TestUpdateBots:
 
     `renovate.json` reads `pyproject.toml` and `bun.lock`; Dependabot reads the
     action pins and cannot read either of the other two (a `bun.lock` with no
-    `package-lock.json` beside it, and a `[tool.uv.sources]` path pointing at a
-    sibling checkout, are both errors it aborts on).  The overlap is what
+    `package-lock.json` beside it is an error it aborts on, and a `uv`
+    ecosystem entry would open a second PR against the same lockfile).
+    The overlap is what
     costs: two PRs against the same pinned action SHA, whichever merges first
     making the other stale, and a reviewer reading two claims about one
     version.  Nothing else in the tree reads either file, so the split is what

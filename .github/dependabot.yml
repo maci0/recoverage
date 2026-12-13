@@ -12,10 +12,12 @@
 # nothing and every devDependency bump opens its own PR against the policy
 # above. A name Renovate no longer uses matches nothing and costs nothing, so
 # the group lists both.
-# The Python manifest resolves rebrew through [tool.uv.sources] as a sibling
-# checkout (`path = "../rebrew"`), and Dependabot aborts the whole uv job with
-# "The following path based dependencies could not be retrieved". Renovate
-# reads uv sources, so renovate.json owns the Python packages too.
+# The Python manifest resolves rebrew as a hash-pinned public release
+# archive URL in pyproject.toml (no [tool.uv.sources] path override is
+# committed), and Renovate's pep621/uv managers read that manifest and
+# uv.lock, so renovate.json owns the Python packages too. Dependabot has
+# no uv ecosystem entry here because one owner per ecosystem is the split
+# below; a `uv` entry would open a second PR against the same lock.
 # renovate.json's `enabledManagers` names that split (pep621/uv, bun/npm) and
 # leaves every other manager off: config:recommended does not restrict managers,
 # so without it Renovate's default list also covered github-actions and the two

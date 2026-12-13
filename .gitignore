@@ -30,15 +30,14 @@ node_modules/
 # Scratch space (experiments, probes, throwaway files)
 .scratch/
 
-# A sibling rebrew checkout linked INTO the tree. [tool.uv.sources] resolves
-# rebrew from ../rebrew, so an in-tree ./rebrew symlink is what a contributor
-# working in a git worktree (where the checkout is not beside the tree) most
-# often makes while reaching for the sibling — and uv does not read it, so the
-# link looks like a solved bootstrap while `uv sync` still fails on
-# "Distribution not found at file://…/rebrew". It also carries an absolute
-# path that means nothing on another machine, so `git add .` would commit a
-# dangling symlink into the tree. (The path uv actually reads is ../rebrew;
-# link THAT, as CONTRIBUTING spells out.)
+# A sibling rebrew checkout linked INTO the tree. Normal installs resolve
+# the hash-pinned public release archive from pyproject.toml and never read
+# ../rebrew; an in-tree ./rebrew symlink is at most a local convenience for
+# explicit upstream development (`make clone-rebrew`, then
+# `uv pip install --editable ../rebrew`). It carries an absolute path that
+# means nothing on another machine, so `git add .` would commit a dangling
+# symlink into the tree. Link ../rebrew itself, as CONTRIBUTING spells out,
+# never a path inside this tree.
 /rebrew
 
 # Coverage documents the smoke harness and the serve harness write into a
@@ -68,16 +67,13 @@ recoverage-python-sbom.txt
 recoverage-browser-sbom.txt
 recoverage-browser-spdx.json
 
-# The sibling rebrew checkout, as a link inside this tree.  Nothing here reads
-# it: the uv sources table in pyproject.toml and the Makefile both resolve
-# `../rebrew`, which is OUTSIDE the work tree, so a link here is not what any
-# gate or build resolves.  One was committed anyway, pointing at an absolute
-# /tmp path that resolves on the machine that made it and nowhere else: every
-# other clone got a dangling entry, and `git ls-files | tar` -- which the build
-# job uses to stage its reproducibility rebuild -- carried it into that tree
-# verbatim, where it stood in for the sibling checkout the same step links in
-# from $GITHUB_WORKSPACE/../rebrew.  A worktree or a contributor who links the
-# sibling in place still works; that link is a local convenience, not source.
+# The same in-tree sibling link, named again for the incident that put one
+# in the index: it pointed at an absolute /tmp path that resolves on the
+# machine that made it and nowhere else, so every other clone got a dangling
+# entry, and `git ls-files | tar` -- which the build job uses to stage its
+# reproducibility rebuild -- carried it into that tree verbatim. Nothing here
+# reads an in-tree link: normal installs use the public release archive, and
+# explicit upstream development resolves ../rebrew OUTSIDE the work tree.
 # tests/test_supply_chain.py (TestSiblingCheckoutIsNotATrackedLink) holds it out
 # of the index.
 /rebrew

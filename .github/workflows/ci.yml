@@ -749,6 +749,11 @@ jobs:
         run: make payload-budget
 
   sbom:
+    # Same gate as `build` and `smoke`: a red test suite must not leave an
+    # attested, downloadable SBOM on a commit whose tree does not pass. The
+    # job exports from the lockfiles alone, so without `needs: test` it ran
+    # in parallel and uploaded provenance over a broken commit.
+    needs: test
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # PYTHONHASHSEED matches the Makefile's PYTHON_HASH_SEED, which every
