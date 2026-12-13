@@ -321,12 +321,12 @@ BUNDLE_DIR = src/recoverage/assets
 # Exactly what the wheel is allowed to pick up from BUNDLE_DIR. pyproject.toml's
 # package data is the glob `assets/*`, so the directory's contents ARE the
 # shipped file list, and Vite cannot police it: `emptyOutDir` is off (the
-# directory also holds the hand-written index.html, print.css and favicon.svg,
-# which Vite does not emit), so a scratch file, an editor backup or a leftover
+# directory also holds the hand-written index.html, print.css, favicon.svg and
+# og-image.svg, which Vite does not emit), so a scratch file, an editor backup or a leftover
 # from a renamed output stays where it was dropped. The `build` recipe refuses a
 # directory holding anything else, and a missing member, so a contaminated
 # bundle fails the build instead of shipping.
-BUNDLE_ASSETS = app.js archivo.woff2 favicon.svg highlight.js index.html jetbrains-mono.woff2 print.css style.css
+BUNDLE_ASSETS = app.js archivo.woff2 favicon.svg highlight.js index.html jetbrains-mono.woff2 og-image.svg print.css style.css
 
 check-bundle-clean: web-build
 	@$(SET_STRICT) \

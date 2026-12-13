@@ -2537,6 +2537,17 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         assert "Access token required" in page
         assert "?token=YOUR_TOKEN" in page
 
+    def test_the_page_bench_box_keeps_the_hairline_corner(self) -> None:
+        """The code pane is the bench the SPA draws, not a stock card.
+
+        ``TestSpaBenchCornerIsPinned`` pins every SPA box to the 1px hairline;
+        this page is the same product before login, and its one boxed element
+        carried the library-demo 9px softening instead, so the lockout screen
+        read a different brand from the dashboard behind it."""
+        page = self._page()
+        assert "border-radius:1px" in page, "the 401 code pane lost the bench corner"
+        assert "border-radius:9px" not in page, "the 401 code pane re-softened to a card"
+
 
 class TestCorsPreflightBypassesTheTokenGate:
     """A CORS preflight carries no credentials, so the gate must not apply.
@@ -3214,8 +3225,38 @@ class TestStaticAssetRevalidation:
         assert themed.get("light", "").lower() == bg[0], themed
         assert themed.get("dark", "").lower() == bg[1], themed
         assert '<meta property="og:title" content="recoverage">' in html
-        assert '<meta property="og:image" content="/favicon.svg">' in html
+        assert '<meta property="og:image" content="/og-image.svg">' in html
         assert '<meta name="twitter:card" content="summary">' in html
+
+    def test_the_share_card_is_the_mark_on_the_token_ground(self) -> None:
+        """The og:image target carries the product's own face, served.
+
+        Pointing og:image at the 32px favicon previewed a shared link as a
+        tab icon scaled up: the drawing the shell comment promises (the
+        wordmark and the mark on the token ground) did not exist.  The card
+        is the favicon's drawing at share size -- nine cells, one lit, on
+        ``--color-bg`` in each scheme -- and it is reachable on the asset
+        route without the token, like the favicon it replaces, so a crawler
+        prefetches the drawing rather than a login wall."""
+        from conftest import wsgi_get
+
+        status, headers, body = wsgi_get("/og-image.svg")
+        assert status.startswith("200"), status
+        assert headers["Content-Type"] == "image/svg+xml", headers
+        card = body.decode("utf-8")
+        pairs = _token_pairs()
+        # The ground is --color-bg in both schemes, the ink the favicon's
+        # cells take in each, and the lit cell the accent token.
+        assert f".b{{fill:{pairs['bg'][0]}}}" in card, card
+        assert f"@media (prefers-color-scheme:dark){{.b{{fill:{pairs['bg'][1]}}}" in card, card
+        assert f".i{{fill:{pairs['text'][0]}}}" in card, card
+        assert f".a{{fill:{pairs['accent'][0]}}}" in card, card
+        assert card.count('class="a"') == 1, card
+        assert card.count('class="i"') == 4, card
+        assert card.count('class="u"') == 4, card
+        # The wordmark rides the card in the brand sans, not a raster.
+        assert ">recoverage</text>" in card, card
+        assert 'viewBox="0 0 1200 630"' in card, card
 
     def test_the_boot_block_wears_the_product(self) -> None:
         """The first paint is the dashboard's own face, not a system default.
@@ -8842,9 +8883,8 @@ class TestSpaSearchIsACombobox:
         assert "export function sectionTabNext(" in fmt
         assert 'effective === "ArrowRight") effective = "ArrowLeft"' in fmt
         app = _web("App.tsx")
-        handler = app[
-            app.index("const onSectionTabKeyDown") : app.index("const onSectionTabKeyDown") + 900
-        ]
+        handler_start = app.index("const onSectionTabKeyDown")
+        handler = app[handler_start : handler_start + 900]
         assert "sectionTabNext(key, at" in handler
         assert "isRtl(null)" in handler
         grid = _web("components/CoverageMap.tsx")

@@ -5286,7 +5286,7 @@ _UNAUTHORIZED_HTML = (
     b'<meta property="og:type" content="website">'
     b'<meta property="og:title" content="recoverage">'
     b'<meta property="og:description" content="This recoverage dashboard needs an access token.">'
-    b'<meta property="og:image" content="/favicon.svg">'
+    b'<meta property="og:image" content="/og-image.svg">'
     b'<meta name="twitter:card" content="summary">'
     b"<style>"
     b":root{color-scheme:light dark}"
@@ -5304,7 +5304,7 @@ _UNAUTHORIZED_HTML = (
     b".small{font-size:.75rem}"
     b"code{font-family:JetBrains Mono,Consolas,Liberation Mono,Courier New,monospace;"
     b"font-size:.875rem}"
-    b"pre{display:inline-block;margin:0;padding:.5rem .75rem;border-radius:9px;"
+    b"pre{display:inline-block;margin:0;padding:.5rem .75rem;border-radius:1px;"
     b"border:1px solid light-dark(#e7e8ec,#28282e);background:light-dark(#ffffff,#131316)}"
     b"</style></head><body><main>"
     b"<h1>recoverage</h1>"
@@ -5813,10 +5813,15 @@ def _is_cors_preflight() -> bool:
 #: same argument for the browser error page: it is a committed brand asset
 #: naming no project, target or document, and a locked-out reader's error
 #: tab carrying the browser's default icon is the generic page this set
-#: exists to prevent.  Nothing read from the
+#: exists to prevent.  The share card rides the same argument: og-image.svg
+#: is the committed mark-and-wordmark drawing the 401 page's og:image names,
+#: and a crawler resolving that link without the token should still preview
+#: this product rather than a login wall.  Nothing read from the
 #: project, the coverage documents or the process is in this set, and a path
 #: joins it only on that same argument (docs/THREAT_MODEL.md, flow 1).
-_UNGATED_ASSETS = frozenset({"/archivo.woff2", "/jetbrains-mono.woff2", "/favicon.svg"})
+_UNGATED_ASSETS = frozenset(
+    {"/archivo.woff2", "/jetbrains-mono.woff2", "/favicon.svg", "/og-image.svg"}
+)
 
 
 def _require_auth() -> None:

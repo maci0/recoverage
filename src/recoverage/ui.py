@@ -1160,6 +1160,7 @@ _STATIC_TYPE_BY_NAME = {
     "style.css": _STATIC_TYPES[".css"],
     "print.css": _STATIC_TYPES[".css"],
     "favicon.svg": _STATIC_TYPES[".svg"],
+    "og-image.svg": _STATIC_TYPES[".svg"],
     "highlight.js": _STATIC_TYPES[".js"],
     "archivo.woff2": _STATIC_TYPES[".woff2"],
     "jetbrains-mono.woff2": _STATIC_TYPES[".woff2"],
@@ -1218,7 +1219,7 @@ def _note_asset_served(filename: str) -> None:
 
 
 @app.get(
-    "/<filename:re:(?:app\\.js|style\\.css|print\\.css|favicon\\.svg|highlight\\.js"
+    "/<filename:re:(?:app\\.js|style\\.css|print\\.css|favicon\\.svg|og-image\\.svg|highlight\\.js"
     "|archivo\\.woff2|jetbrains-mono\\.woff2)>"
 )
 def serve_static_asset(filename: str) -> bytes | HTTPResponse:

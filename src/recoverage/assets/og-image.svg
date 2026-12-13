@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <!-- The share card the shell's og:image names: the relumea mark and the
+       wordmark on the token ground, in the favicon's own colours (BRAND.md
+       section 2), so a shared link previews as this product rather than as
+       a 32px tab icon scaled up. One drawing in two schemes, like the
+       favicon; the light values are the defaults a crawler with no colour
+       scheme preference renders. -->
+  <style>.b{fill:#fafafa}.i{fill:#0a0a0b}.u{fill:#d5d8de}.a{fill:#0f7a42}.w{fill:#0a0a0b}.c{fill:#55585f}@media (prefers-color-scheme:dark){.b{fill:#0b0b0c}.i{fill:#ededef}.u{fill:#3a3a42}.a{fill:#3fbf7a}.w{fill:#ededef}.c{fill:#a3a3ab}}</style>
+  <rect class="b" width="1200" height="630" />
+  <g>
+    <rect class="i" x="110" y="216" width="54" height="54" rx="13.5" /><rect class="i" x="182" y="216" width="54" height="54" rx="13.5" /><rect class="a" x="254" y="216" width="54" height="54" rx="13.5" />
+    <rect class="i" x="110" y="288" width="54" height="54" rx="13.5" /><rect class="u" x="182" y="288" width="54" height="54" rx="13.5" /><rect class="u" x="254" y="288" width="54" height="54" rx="13.5" />
+    <rect class="i" x="110" y="360" width="54" height="54" rx="13.5" /><rect class="u" x="182" y="360" width="54" height="54" rx="13.5" /><rect class="u" x="254" y="360" width="54" height="54" rx="13.5" />
+  </g>
+  <text class="w" x="360" y="322" font-family="Archivo, Arial, Helvetica Neue, Liberation Sans, sans-serif" font-size="104" font-weight="700" letter-spacing="-3">recoverage</text>
+  <text class="c" x="364" y="382" font-family="Archivo, Arial, Helvetica Neue, Liberation Sans, sans-serif" font-size="36">per-byte coverage map</text>
+</svg>

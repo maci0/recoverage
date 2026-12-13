@@ -1833,8 +1833,8 @@ class TestReproducibleBuild:
         """`[tool.setuptools.package-data]` is the glob `assets/*`, so the
         contents of the bundle directory ARE the wheel's shipped file list, and
         nothing clears that directory: Vite runs with `emptyOutDir` off because
-        it also holds the hand-written `index.html`, `print.css` and
-        `favicon.svg`. A scratch file, an editor backup or a leftover from a
+        it also holds the hand-written `index.html`, `print.css`, `favicon.svg`
+        and `og-image.svg`. A scratch file, an editor backup or a leftover from a
         renamed output therefore sits where it was dropped and would ride into
         the artifact. The recipe checks the directory against the declared list
         before `uv build` runs, in both directions: a member that is not on the
