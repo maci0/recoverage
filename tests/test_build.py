@@ -440,6 +440,82 @@ class TestShippedAssetsReachTheWheel:
                 assert archive.testzip() is None
             assert modes == {0o644}, modes
 
+    def test_normalize_wheel_pins_order_origin_and_deflate_level(self) -> None:
+        """Two wheels differing only in member order and the ``create_system``
+        the writing host stamped normalize to the same bytes: ``bdist_wheel``
+        walks the tree (filesystem order) and ``zipfile`` defaults the origin
+        to the host's OS, so both varied under one ``SOURCE_DATE_EPOCH`` while
+        the mode/timestamp test above, which built both fixtures in one order
+        on one host, could not see it."""
+        wheel_normalizer = _wheel_normalizer()
+        declared = sorted(_declared_assets())
+
+        def build(path: Path, members: list[str], create_system: int) -> None:
+            with zipfile.ZipFile(path, "w") as archive:
+                for member in members:
+                    info = zipfile.ZipInfo(f"recoverage/assets/{member}")
+                    info.create_system = create_system
+                    info.external_attr = 0o100644 << 16
+                    archive.writestr(info, b"payload")
+                info = zipfile.ZipInfo("recoverage-0.0.0.dist-info/RECORD")
+                info.create_system = create_system
+                info.external_attr = 0o100644 << 16
+                rows = "".join(f"recoverage/assets/{m},sha256=placeholder,7\n" for m in members)
+                archive.writestr(info, rows.encode("utf-8"))
+
+        with _scratch_dir() as td:
+            forward, backward = Path(td) / "fwd.whl", Path(td) / "bwd.whl"
+            build(forward, declared, 3)
+            build(backward, list(reversed(declared)), 0)
+            wheel_normalizer.normalize_wheel(forward, EPOCH)
+            wheel_normalizer.normalize_wheel(backward, EPOCH)
+            # RECORD rows follow the member order written into each fixture,
+            # and pinning the member order does not rewrite them, so compare
+            # the payload members and the RECORD row SET.
+            with (
+                zipfile.ZipFile(forward) as a,
+                zipfile.ZipFile(backward) as b,
+            ):
+                a_names, b_names = a.namelist(), b.namelist()
+                assert a_names == sorted(a_names), a_names
+                assert a_names == b_names, (a_names, b_names)
+                a_rest = {
+                    i.filename: a.read(i.filename)
+                    for i in a.infolist()
+                    if not i.filename.endswith(".dist-info/RECORD")
+                }
+                b_rest = {
+                    i.filename: b.read(i.filename)
+                    for i in b.infolist()
+                    if not i.filename.endswith(".dist-info/RECORD")
+                }
+                assert a_rest == b_rest
+                a_record = next(n for n in a.namelist() if n.endswith(".dist-info/RECORD"))
+                b_record = next(n for n in b.namelist() if n.endswith(".dist-info/RECORD"))
+                a_rows = set(a.read(a_record).decode("utf-8").splitlines())
+                b_rows = set(b.read(b_record).decode("utf-8").splitlines())
+                assert a_rows == b_rows, (a_rows, b_rows)
+                assert {i.create_system for i in a.infolist()} == {3}
+                for info in a.infolist():
+                    assert info.compress_type in (
+                        zipfile.ZIP_DEFLATED,
+                        zipfile.ZIP_STORED,
+                    )
+
+    def test_normalize_wheel_refuses_a_duplicated_member(self) -> None:
+        """A name written twice normalized to its last copy under the payload
+        dict, so the duplicate the wheel checker refuses shipped silently
+        wherever the normalizer ran first (the recipe's order)."""
+        wheel_normalizer = _wheel_normalizer()
+        with _scratch_dir() as td:
+            path = Path(td) / "dup.whl"
+            with zipfile.ZipFile(path, "w") as archive, warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                _writestr644(archive, "recoverage/assets/app.js", b"a")
+                _writestr644(archive, "recoverage/assets/app.js", b"b")
+            with pytest.raises(zipfile.BadZipFile, match="more than once"):
+                wheel_normalizer.normalize_wheel(path, EPOCH)
+
 
 class TestTypingMarker:
     """The wheel ships a fully annotated package, so it ships the PEP 561

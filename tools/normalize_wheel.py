@@ -9,7 +9,16 @@ pin, which a direct ``uv build`` never sees. This pins every regular
 member to 0o644 (directories to 0o755) and every timestamp to
 ``SOURCE_DATE_EPOCH`` (clamped to the zip epoch range), rewriting
 ``RECORD`` hashes for members whose compressed bytes moved so the
-wheel stays installable. Stdlib only.
+wheel stays installable. Like the sdist twin it also pins the fields
+``zipfile`` otherwise inherits from the build host: members are written
+in sorted order (``bdist_wheel`` walks the tree, so its order follows
+the filesystem's), ``create_system`` is 3 (Unix) rather than the host's
+0-or-3 default, and deflate runs at one fixed level rather than the
+``ZipFile`` default. Without those, one wheel normalized on Windows
+and one on POSIX under the same epoch still hashed differently. A
+wheel carrying a member twice is refused rather than collapsed: the
+payload dict would keep the last copy and ship it as the only one.
+Stdlib only.
 
 Usage::
 
@@ -41,6 +50,12 @@ _ZIP_MIN_EPOCH = 315532800  # 1980-01-01T00:00:00 (as UTC)
 _ZIP_MAX_EPOCH = 4354819198  # 2107-12-31T23:59:58 approx; clamped below
 _FILE_MODE = 0o100644
 _DIR_MODE = 0o40755
+#: ``zipfile`` stamps a fresh ``ZipInfo`` with the host's ``create_system``
+#: (0 on Windows, 3 on POSIX) and deflates at the ``ZipFile`` default level
+#: (6) unless told otherwise, so the normalized bytes named the machine
+#: that normalized them. Pinned like the sdist twin's gzip level.
+_CREATE_SYSTEM = 3
+_DEFLATE_LEVEL = 9
 
 
 def _zip_datetime(epoch: int) -> tuple[int, int, int, int, int, int]:
@@ -59,8 +74,14 @@ def normalize_wheel(path: Path, epoch: int) -> None:
         infos = src.infolist()
         payloads: dict[str, bytes] = {}
         for info in infos:
-            if not info.is_dir():
-                payloads[info.filename] = src.read(info.filename)
+            if info.is_dir():
+                continue
+            # A name written twice: the dict below would keep the last copy
+            # and ship it as the only one, so the duplicate the wheel
+            # checker refuses would normalize away instead of failing.
+            if info.filename in payloads:
+                raise zipfile.BadZipFile(f"{path}: member {info.filename!r} appears more than once")
+            payloads[info.filename] = src.read(info.filename)
         record_name = next(
             (i.filename for i in infos if i.filename.endswith(".dist-info/RECORD")), None
         )
@@ -84,10 +105,17 @@ def normalize_wheel(path: Path, epoch: int) -> None:
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     tmp = Path(tmp_name)
     try:
-        with os.fdopen(fd, "wb") as raw, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as dst:
-            for info in infos:
+        with (
+            os.fdopen(fd, "wb") as raw,
+            zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED, compresslevel=_DEFLATE_LEVEL) as dst,
+        ):
+            # Sorted like the sdist twin: ``bdist_wheel`` walks the tree, so
+            # the incoming order follows the filesystem's, and installers
+            # read members by name, so the sort changes no meaning.
+            for info in sorted(infos, key=lambda i: i.filename):
                 is_dir = info.is_dir()
                 new = zipfile.ZipInfo(info.filename, date_time=stamp)
+                new.create_system = _CREATE_SYSTEM
                 new.compress_type = zipfile.ZIP_DEFLATED if not is_dir else zipfile.ZIP_STORED
                 new.external_attr = (_DIR_MODE if is_dir else _FILE_MODE) << 16
                 if is_dir:

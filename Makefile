@@ -274,6 +274,11 @@ setup: ensure-rebrew warn-uv-version
 # backend release can change the artifact bytes under a fixed
 # SOURCE_DATE_EPOCH. --clear drops artifacts from an earlier version, which
 # would otherwise sit in dist/ beside the new ones and be published together.
+# The recipe also drops build/ and the egg-info tree before `uv build`:
+# setuptools copies refreshed products into build/lib but never deletes a
+# member whose source was removed or renamed, so a stale tree rides into
+# the next wheel while --clear only ever cleared dist/. CI never sees it
+# because both its trees are clean copies.
 #
 # check_wheel_assets.py reads BUNDLE_ASSETS back off the wheel the build just
 # produced. The two loops below judge the bundle DIRECTORY, and three lists sit
@@ -285,6 +290,7 @@ build: ensure-rebrew ensure-uv warn-uv-version web-build
 	umask 022; \
 	export SOURCE_DATE_EPOCH="$(SOURCE_DATE_EPOCH)" LC_ALL=C TZ=UTC UV_CACHE_DIR="$(CURDIR)/.uv-cache"; \
 	mkdir -p "$(CURDIR)/.uv-cache"; \
+	rm -rf "$(CURDIR)/build" "$(CURDIR)/src/recoverage.egg-info"; \
 	for f in $(BUNDLE_ASSETS); do \
 	  if [ ! -f "$(BUNDLE_DIR)/$$f" ]; then \
 	    echo "ERROR: $(BUNDLE_DIR)/$$f is missing from the asset directory."; \
