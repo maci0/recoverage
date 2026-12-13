@@ -2384,7 +2384,14 @@ class TestRestoreDrill:
         drill = tmp_path / "drill"
         result = runner.invoke(app, ["restore-drill", str(bad), "--into", str(drill)])
         assert result.exit_code == 1, result.output
-        assert not list(drill.glob("coverage-*.toml")) if drill.exists() else True
+        # Unconditional: a corrupt archive must land no documents. The
+        # old form -- ``assert not list(...) if drill.exists() else
+        # True`` -- parsed as ``assert (not list(...) if drill.exists()
+        # else True)``, and verification fails before the drill dir is
+        # created, so it always took the ``else True`` branch and
+        # asserted nothing. ``Path.glob`` on an absent dir yields
+        # nothing, so the plain form judges both states.
+        assert not list(drill.glob("coverage-*.toml"))
 
     def test_a_drill_rerun_converges_instead_of_refusing(
         self, archive: Path, tmp_path: Path

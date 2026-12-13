@@ -7436,15 +7436,22 @@ class TestRepoFileCompression:
         src = self._project(tmp_path, monkeypatch)
         (src / "main.c").write_bytes(b"int a;\n" * 300)
         _status, headers, _body = wsgi_get("/src/demo/main.c", _ACCEPT_ALL_ENCODINGS)
+        old_etag = _etag_of(headers)
 
-        (src / "main.c").write_bytes(b"int bbbbbbbbbbbb;\n" * 300)
-        status, _headers, body = wsgi_get(
+        new_bytes = b"int bbbbbbbbbbbb;\n" * 300
+        (src / "main.c").write_bytes(new_bytes)
+        status, new_headers, body = wsgi_get(
             "/src/demo/main.c",
-            {**_ACCEPT_ALL_ENCODINGS, "If-None-Match": _etag_of(headers)},
+            {**_ACCEPT_ALL_ENCODINGS, "If-None-Match": old_etag},
         )
 
         assert status.startswith("200"), status
-        assert body != b""
+        # Not merely non-empty: a stale validator that answered 200 with
+        # the OLD bytes (or an error page) would also clear ``!= b""``.
+        # The body must decode to the rewritten file, and the new
+        # response must carry a different ETag than the stale one sent.
+        assert decode_body(body, new_headers) == new_bytes
+        assert _etag_of(new_headers) != old_etag
 
     def test_a_file_below_the_floor_is_served_as_is(self, tmp_path: Path, monkeypatch: Any) -> None:
         """gzip's framing costs more than a 7-byte header can pay back."""

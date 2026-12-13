@@ -5415,7 +5415,35 @@ class TestSpaCarriesNoStockTailwindUtilities:
         return sorted(p for p in WEB_APP.rglob("*") if p.suffix in (".ts", ".tsx"))
 
     def test_every_frontend_source_is_scanned(self) -> None:
-        assert len(self._sources()) >= 10, "the scan found fewer sources than the tree ships"
+        # Exact floor, not ``>= 10``: at 28 sources a regression that
+        # pointed WEB_APP at a sibling tree (or a glob that stopped
+        # descending into components/) would still clear 10 while
+        # silently unscanning the files the two tests below exist to
+        # judge. Name the load-bearing paths so a missing file fails
+        # here instead of passing the scan vacuously over fewer files.
+        sources = {p.relative_to(WEB_APP).as_posix() for p in self._sources()}
+        load_bearing = {
+            "App.tsx",
+            "main.tsx",
+            "api.ts",
+            "states.ts",
+            "components/CoverageMap.tsx",
+            "components/CoveragePanel.tsx",
+            "components/StatsStrip.tsx",
+            "components/ui/button.tsx",
+            "components/ui/copy-button.tsx",
+            "hooks/useCoverage.ts",
+            "hooks/useSelection.ts",
+            "lib/format.ts",
+            "grid/pack.ts",
+        }
+        missing = sorted(load_bearing - sources)
+        assert not missing, (
+            f"frontend sources the token scan must judge are missing: {missing}; "
+            f"the scan saw {len(sources)} file(s), so its empty result below "
+            "would prove nothing about the files that disappeared"
+        )
+        assert len(sources) >= 20, "the scan found fewer sources than the tree ships"
 
     def test_no_source_uses_a_stock_utility(self) -> None:
         found: list[str] = []
@@ -5437,13 +5465,23 @@ class TestSpaCarriesNoStockTailwindUtilities:
         because the class is not a stock utility: it is a typo in a token name.
         """
         published = set(re.findall(r"--color-([a-z0-9-]+):", _web("system/tokens.css")))
+        assert published, "tokens.css published no --color-* token; scan judges nothing"
         missing: list[str] = []
+        judged: set[str] = set()
         for path in self._sources():
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
                 for name in re.findall(r"\b(?:bg|fill|stroke)-([a-z][a-z0-9-]*)\b", line):
+                    judged.add(name)
                     if name in _BUILTIN_UTILITY_NAMES or name in published:
                         continue
                     missing.append(f"{path.relative_to(REPO_ROOT)}:{number}: {name}")
+        # Non-vacuous base: if the regex stopped matching (or _sources
+        # emptied), ``missing == []`` passes over zero judged utilities
+        # while a typo'd class ships. The live tree judges real names.
+        assert judged & published, (
+            "no bg-/fill-/stroke- utility in any source named a published "
+            "token; the scan judged no colour utility at all"
+        )
         assert missing == [], "color utilities no token publishes:\n  " + "\n  ".join(missing)
 
 
