@@ -12,6 +12,18 @@
 # holds the policy.
 set -euo pipefail
 
+# The caller's environment carries uv settings of its own: UV_PYTHON chooses
+# the interpreter, UV_PROJECT_ENVIRONMENT and an activated venv redirect the
+# environment, UV_ENV_FILE and a project env file inject variables no lockfile
+# names, and the UV_* spellings of the flags the caller passes (`--locked`,
+# `--extra`, ...) can contradict them. The Makefile unsets the same set before
+# reaching this script (its UV_HERMETIC_ENV), but the CI action reaches `uv
+# sync` without the Makefile, so the unsetting happens here too: the sync that
+# installs the environment is the one the lockfile describes, whichever shell
+# started it. Unsetting, not blanking: uv parses a boolean variable's empty
+# value as a parse error, and an unset variable reads as the flag's default.
+unset UV_PYTHON UV_NO_SYNC VIRTUAL_ENV UV_PROJECT_ENVIRONMENT UV_ENV_FILE UV_NO_ENV_FILE UV_FROZEN UV_LOCKED UV_NO_CACHE UV_OFFLINE UV_ISOLATED UV_NO_PROJECT UV_MANAGED_PYTHON UV_NO_MANAGED_PYTHON UV_PYTHON_DOWNLOADS UV_NO_DEFAULT_GROUPS UV_NO_DEV UV_INDEX_STRATEGY UV_INSECURE_HOST UV_PRERELEASE UV_RESOLUTION UV_CONSTRAINT UV_OVERRIDE UV_HERMETIC_ENV_EXCLUDES
+
 MAX_ATTEMPTS=3
 RETRY_BASE_DELAY_SECONDS=5
 

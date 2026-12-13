@@ -1365,6 +1365,127 @@ class TestReproducibleBuild:
                 "uv surfaces as `uv: not found` naming neither the tool nor the pin"
             )
 
+    _HERMETIC_VARS = (
+        "UV_PYTHON",
+        "UV_NO_SYNC",
+        "VIRTUAL_ENV",
+        "UV_PROJECT_ENVIRONMENT",
+        "UV_ENV_FILE",
+        "UV_NO_ENV_FILE",
+        "UV_FROZEN",
+        "UV_LOCKED",
+        "UV_NO_CACHE",
+        "UV_OFFLINE",
+        "UV_ISOLATED",
+        "UV_NO_PROJECT",
+        "UV_MANAGED_PYTHON",
+        "UV_NO_MANAGED_PYTHON",
+        "UV_PYTHON_DOWNLOADS",
+        "UV_NO_DEFAULT_GROUPS",
+        "UV_NO_DEV",
+        "UV_INDEX_STRATEGY",
+        "UV_INSECURE_HOST",
+        "UV_PRERELEASE",
+        "UV_RESOLUTION",
+        "UV_CONSTRAINT",
+        "UV_OVERRIDE",
+        "UV_HERMETIC_ENV_EXCLUDES",
+    )
+
+    def test_every_uv_invocation_blanks_the_ambient_environment(self) -> None:
+        """An ambient UV_PYTHON/UV_NO_SYNC/VIRTUAL_ENV must not steer the build.
+
+        `UV_STDLIB` already spelled `--python` against an ambient `UV_PYTHON`;
+        `UV_RUN` had no such defence, so a caller exporting `UV_PYTHON`,
+        `UV_NO_SYNC`, `UV_PROJECT_ENVIRONMENT`, an activated venv or a project
+        env file made `make test`, `regen-full-fold` and the `build` recipe's
+        trailing runs use a different interpreter, environment or sync
+        behaviour than CI. `$(UV_HERMETIC_ENV)` blanks the set on every
+        invocation (variable definitions, the bare `uv build`/`uv export`
+        lines), and `uv_sync.sh` blanks the same set for the CI action, which
+        reaches `uv sync` without the Makefile. The literal list is restated
+        here so a variable joining the blanking in one place only fails here.
+        """
+        definition = re.search(r"^UV_HERMETIC_ENV =[^\n]*$", _MAKEFILE, re.MULTILINE)
+        assert definition, "UV_HERMETIC_ENV is gone, so uv reads the caller's environment"
+        for var in self._HERMETIC_VARS:
+            assert f"-u {var}" in definition.group(0), (
+                f"{var} is not unset, so an ambient value steers every uv "
+                "invocation the Makefile makes"
+            )
+        for var in ("UV_RUN", "UV_SYNC", "UV_STDLIB"):
+            line = next(ln for ln in _MAKEFILE.splitlines() if ln.startswith(f"{var} ="))
+            assert "$(UV_HERMETIC_ENV)" in line, (
+                f"{var} does not carry the hermetic prefix, so its uv runs "
+                "under the caller's environment"
+            )
+        sync_script = (_ROOT / ".github" / "actions" / "uv-sync" / "uv_sync.sh").read_text(
+            encoding="utf-8"
+        )
+        assert "unset " + " ".join(self._HERMETIC_VARS) in sync_script, (
+            "uv_sync.sh does not blank the ambient set, so the CI action's "
+            "sync honours the runner environment the Makefile blanks"
+        )
+        build_recipe = _MAKEFILE.split("\nbuild:", 1)[1].split("\n\n", 1)[0]
+        assert "uv build" in build_recipe and "$(UV_HERMETIC_ENV)" in build_recipe, (
+            "the bare `uv build` line lost its hermetic prefix"
+        )
+        assert "--python $(PYTHON_VERSION)" in build_recipe, (
+            "the bare `uv build` line no longer pins its interpreter, so an "
+            "ambient UV_PYTHON selects the build backend's Python"
+        )
+        sbom_recipe = _MAKEFILE.split("\npython-sbom:", 1)[1].split("\n\n", 1)[0]
+        assert "uv export" in sbom_recipe and "$(UV_HERMETIC_ENV)" in sbom_recipe, (
+            "the bare `uv export` line lost its hermetic prefix"
+        )
+        assert "--python $(PYTHON_VERSION)" in sbom_recipe, (
+            "the bare `uv export` line no longer pins its interpreter, so an "
+            "ambient UV_PYTHON changes the SBOM's resolution"
+        )
+        stdlib_line = next(ln for ln in _MAKEFILE.splitlines() if ln.startswith("UV_STDLIB ="))
+        assert "--no-env-file" in stdlib_line, "UV_STDLIB no longer refuses a project env file"
+
+    def test_the_build_runs_identically_under_a_poisoned_environment(self) -> None:
+        """`make -n build` output is invariant under ambient uv settings.
+
+        The dry run spells every recipe line, so a poisoned environment that
+        changed an invocation would change the text: compare the poisoned
+        dry run against the clean one and require the uv lines to match.
+        """
+        import shutil
+        import subprocess
+
+        if shutil.which("make") is None:
+            pytest.skip("make not on PATH")
+
+        def uv_lines(env: dict[str, str]) -> list[str]:
+            out = subprocess.run(
+                ["make", "-n", "build"],
+                cwd=_ROOT,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            ).stdout
+            return [ln for ln in out.splitlines() if " uv " in ln or ln.lstrip().startswith("uv ")]
+
+        clean = uv_lines(dict(os.environ))
+        poisoned = uv_lines(
+            {
+                **os.environ,
+                "UV_PYTHON": "3.12",
+                "UV_NO_SYNC": "1",
+                "VIRTUAL_ENV": "/ambient/venv",
+                "UV_PROJECT_ENVIRONMENT": "/ambient/env",
+                "UV_ENV_FILE": "/ambient/envfile",
+            }
+        )
+        assert clean, "the build dry run spells no uv line; this check would pass vacuously"
+        assert poisoned == clean, (
+            f"an ambient uv setting changed a build invocation:\nclean={clean}\npoisoned={poisoned}"
+        )
+
     def test_the_setup_recipe_refuses_an_unpinned_uv(self) -> None:
         """`warn-uv-version` exits 1 on any uv but the pinned one.
 

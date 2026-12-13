@@ -1004,7 +1004,7 @@ class TestEnvironmentInstalls:
         exports = [
             " ".join(line.split())
             for line in makefile.splitlines()
-            if re.match(r"\s*uv export\b", line)
+            if re.search(r"\buv export\b", line) and not line.lstrip().startswith("#")
         ]
         assert len(exports) == 1, f"expected one uv export, found {exports}"
         assert "--frozen" in exports[0] and "--locked" not in exports[0], exports[0]
@@ -1023,10 +1023,11 @@ class TestEnvironmentInstalls:
         flags = re.search(r"^UV_SYNC_FLAGS \?=.*$", makefile, re.MULTILINE)
         assert flags, "Makefile no longer defines UV_SYNC_FLAGS ?="
         assert "--locked" in flags.group(0) and "--frozen" not in flags.group(0), flags.group(0)
-        run = re.search(r"^UV_RUN :=.*$", makefile, re.MULTILINE)
-        assert run, "Makefile no longer defines UV_RUN :="
-        assert "--frozen" in run.group(0) and "--locked" not in run.group(0), run.group(0)
-        assert "UV_SYNC := bash .github/actions/uv-sync/uv_sync.sh\n" in makefile
+        run = re.search(r"^UV_RUN =", makefile, re.MULTILINE)
+        assert run, "Makefile no longer defines UV_RUN ="
+        run_line = next(line for line in makefile.splitlines() if line.startswith("UV_RUN ="))
+        assert "--frozen" in run_line and "--locked" not in run_line, run_line
+        assert "UV_SYNC = $(UV_HERMETIC_ENV) bash .github/actions/uv-sync/uv_sync.sh\n" in makefile
         setup = r"^setup:.*\n\t\$\(UV_SYNC\) \$\(UV_SYNC_FLAGS\)$"
         assert re.search(setup, makefile, re.MULTILINE), "make setup no longer runs $(UV_SYNC)"
         assert re.search(r"^all: setup\b", makefile, re.MULTILINE), (
@@ -1072,8 +1073,8 @@ class TestEnvironmentInstalls:
         # An invocation starts a line (after env assignments), a `run:` value or a shell
         # list; prose that only names a command (help text, an echo) does not match.
         resolving = re.compile(
-            r"(?:^\s*(?:[A-Z_]+=\S*\s+)*|run:\s*|[;&|]\s*)"
-            r"uv\s+(run|export|sync|lock)\b(?!\s+--(frozen|no-project)\b)"
+            r"(?:^\s*(?:[A-Z_]+=\S*\s+)*|run:\s*|[;&|]\s*|\$\(UV_HERMETIC_ENV\)\s+)"
+            r"uv\s+(run|export|sync|lock)\b(?!\s+--(frozen|no-project|no-env-file)\b)"
         )
         scripts = json.loads(_PACKAGE_JSON.read_text(encoding="utf-8"))["scripts"]
         sources = [
@@ -1157,7 +1158,7 @@ class TestEnvironmentInstalls:
         exports = [
             " ".join(line.split())
             for line in makefile.splitlines()
-            if re.match(r"\s*uv export\b", line)
+            if re.search(r"\buv export\b", line) and not line.lstrip().startswith("#")
         ]
         assert len(exports) == 1, f"expected one uv export in the Makefile, found {exports}"
         assert "--frozen" in exports[0] and "--locked" not in exports[0], exports[0]
@@ -4927,6 +4928,40 @@ class TestUvSyncRetries:
         assert calls == [sync, "sleep 5", sync, "sleep 10", sync]
 
     @pytest.mark.skipif(STUBS_UNSUPPORTED, reason="POSIX-shell stubs; Windows sync step covers it")
+    def test_the_sync_runs_without_the_callers_uv_environment(self, tmp_path: Path) -> None:
+        """Ambient UV_PYTHON/UV_NO_SYNC/VIRTUAL_ENV do not reach the sync.
+
+        The stub logs the three values it was invoked with: blanked by the
+        script, the sync installs the lockfile's environment under the
+        pinned interpreter instead of the caller's.
+        """
+        calls = tmp_path / "calls"
+        fake = tmp_path / "uv"
+        fake.write_text(
+            "#!/bin/sh\n"
+            f'echo "uv env python=[$UV_PYTHON] nosync=[$UV_NO_SYNC] '
+            f'venv=[$VIRTUAL_ENV]" >> "{calls}"\n',
+            encoding="utf-8",
+        )
+        fake.chmod(0o755)
+        result = subprocess.run(
+            ["bash", str(self.SCRIPT), "--locked", "--extra", "dev"],
+            env={
+                **os.environ,
+                "PATH": f"{tmp_path}{os.pathsep}{os.environ.get('PATH', '')}",
+                "UV_PYTHON": "3.12",
+                "UV_NO_SYNC": "1",
+                "VIRTUAL_ENV": "/ambient/venv",
+            },
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+        assert result.returncode == 0, result.stderr
+        assert calls.read_text(encoding="utf-8") == "uv env python=[] nosync=[] venv=[]\n"
+
+    @pytest.mark.skipif(STUBS_UNSUPPORTED, reason="POSIX-shell stubs; Windows sync step covers it")
     def test_a_sync_failing_every_attempt_fails(self, tmp_path: Path) -> None:
         result, calls = self._run(tmp_path, failures=3)
         assert result.returncode == 1
@@ -4963,7 +4998,17 @@ class TestUvSyncRetries:
             timeout=60,
             check=True,
         ).stdout.splitlines()
-        assert f"bash .github/actions/uv-sync/uv_sync.sh {sync}" in commands
+        hermetic = (
+            "env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV "
+            "-u UV_PROJECT_ENVIRONMENT -u UV_ENV_FILE -u UV_NO_ENV_FILE "
+            "-u UV_FROZEN -u UV_LOCKED -u UV_NO_CACHE -u UV_OFFLINE "
+            "-u UV_ISOLATED -u UV_NO_PROJECT -u UV_MANAGED_PYTHON "
+            "-u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS "
+            "-u UV_NO_DEFAULT_GROUPS -u UV_NO_DEV -u UV_INDEX_STRATEGY "
+            "-u UV_INSECURE_HOST -u UV_PRERELEASE -u UV_RESOLUTION "
+            "-u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES"
+        )
+        assert f"{hermetic} bash .github/actions/uv-sync/uv_sync.sh {sync}" in commands
         assert not [line for line in commands if line.startswith("uv sync")], commands
 
 

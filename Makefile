@@ -49,8 +49,27 @@ UV_SYNC_FLAGS ?= --locked --extra dev
 # wheel, python-flirt) on each call, and GitHub's release storage sometimes
 # answers that with its 501 error page.  The lock check is `make setup`'s
 # (`$(UV_SYNC)`, which retries a failed download), and `make all` runs it first.
-UV_RUN := uv run --frozen --extra dev
-UV_SYNC := bash .github/actions/uv-sync/uv_sync.sh
+# The ambient environment `make` is invoked from carries uv settings of its
+# own: UV_PYTHON chooses the interpreter, UV_NO_SYNC stops the sync `--frozen`
+# runs rely on, UV_PROJECT_ENVIRONMENT and an activated venv redirect the
+# environment, UV_ENV_FILE and a project `.env` inject variables no lockfile
+# names, and the UV_* spellings of the flags above (UV_FROZEN, UV_LOCKED,
+# UV_NO_CACHE, ...) can contradict them. None of that is this tree's
+# configuration, so every uv invocation the Makefile makes runs with `env -u`
+# over the set rather than inheriting it: a recipe's interpreter, environment
+# and sync behaviour are the ones this block declares, whichever shell called
+# make. `env -u`, not `VAR=`: uv parses a boolean variable's empty value as a
+# parse error (`UV_NO_SYNC=` is "expected a boolish value"), an enum's as an
+# invalid value, and an unset variable reads as the flag's own default, which
+# is the neutral value wanted. The recipe's own flags still outrank any
+# variable the recipe spells out. UV_STDLIB needed the same treatment for the
+# same reason its `--python` spells the pin (below), and `uv build`/
+# `uv export`, which spell `--python` and `--no-env-file` out in their recipes,
+# carry the prefix inline beside the recipe's own pins. `uv_sync.sh` unsets
+# the same set for the CI action, which reaches `uv sync` without the Makefile.
+UV_HERMETIC_ENV = env -u UV_PYTHON -u UV_NO_SYNC -u VIRTUAL_ENV -u UV_PROJECT_ENVIRONMENT -u UV_ENV_FILE -u UV_NO_ENV_FILE -u UV_FROZEN -u UV_LOCKED -u UV_NO_CACHE -u UV_OFFLINE -u UV_ISOLATED -u UV_NO_PROJECT -u UV_MANAGED_PYTHON -u UV_NO_MANAGED_PYTHON -u UV_PYTHON_DOWNLOADS -u UV_NO_DEFAULT_GROUPS -u UV_NO_DEV -u UV_INDEX_STRATEGY -u UV_INSECURE_HOST -u UV_PRERELEASE -u UV_RESOLUTION -u UV_CONSTRAINT -u UV_OVERRIDE -u UV_HERMETIC_ENV_EXCLUDES
+UV_RUN = $(UV_HERMETIC_ENV) uv run --frozen --extra dev
+UV_SYNC = $(UV_HERMETIC_ENV) bash .github/actions/uv-sync/uv_sync.sh
 
 # Stdlib-only inventory tools need no project environment or dependency sync.
 # `--python $(PYTHON_VERSION)` spells the interpreter the `.python-version`
@@ -60,7 +79,7 @@ UV_SYNC := bash .github/actions/uv-sync/uv_sync.sh
 # happened to carry. Deferred (`=`, not `:=`) because PYTHON_VERSION is read
 # further down; every recipe using this runs through `ensure-uv` so a missing
 # uv is named by the preflight, not by `uv: not found`.
-UV_STDLIB = uv run --no-project --python $(PYTHON_VERSION)
+UV_STDLIB = $(UV_HERMETIC_ENV) uv run --no-project --no-env-file --python $(PYTHON_VERSION)
 PYTHON := python
 
 # The hash seed every Python process in this tree starts with.  CPython
@@ -276,7 +295,7 @@ build: ensure-rebrew ensure-uv warn-uv-version web-build
 	       exit 1;; \
 	  esac; \
 	done; \
-	uv build --out-dir dist --build-constraints build-constraints.txt --clear; \
+	$(UV_HERMETIC_ENV) uv build --python $(PYTHON_VERSION) --out-dir dist --build-constraints build-constraints.txt --clear; \
 	assets=""; for f in $(BUNDLE_ASSETS); do assets="$$assets --asset $$f"; done; \
 	$(UV_RUN) python tools/check_wheel_assets.py dist $$assets; \
 	$(UV_RUN) python tools/normalize_sdist.py dist
@@ -724,7 +743,7 @@ python-sbom: ensure-uv warn-uv-version
 	@$(SET_STRICT) \
 	export LC_ALL=C TZ=UTC; \
 	umask 022; \
-	uv export --frozen --all-extras --format requirements-txt --hashes; \
+	$(UV_HERMETIC_ENV) uv export --frozen --no-env-file --python $(PYTHON_VERSION) --all-extras --format requirements-txt --hashes; \
 	ref=$$(sed -n 's/^REBREW_REF="$${REBREW_REF:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \
 	sha=$$(sed -n 's/^REBREW_SHA="$${REBREW_SHA:-\(.*\)}"$$/\1/p' tools/ci_clone_rebrew.sh); \
 	if [ -z "$$ref" ] || [ -z "$$sha" ]; then \
