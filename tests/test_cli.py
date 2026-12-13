@@ -3246,6 +3246,28 @@ class TestServeRefusalsAreJsonEnvelopes:
         assert result.stdout == ""
         assert _error_body(result)["kind"] == "failure"
 
+    def test_missing_project_refusal_is_the_only_stderr_line(
+        self, monkeypatch: Any, tmp_path: Path
+    ) -> None:
+        """A preflight refusal prints nothing before the envelope.
+
+        The coverage source used to resolve after the token line (stdout),
+        the warnings (stderr) and the ``Starting`` log line, so a JSON
+        script got three streams' worth of prose beside the one object it
+        asked for, and a text-mode operator was told auth was enabled for
+        a server that never started. Resolving it in preflight keeps the
+        refusal the only output on either stream.
+        """
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("RECOVERAGE_SNAPSHOTS", raising=False)
+        monkeypatch.setenv("RECOVERAGE_TOKEN", "test-token-1234567890-abcdefghijkl")
+        result = runner.invoke(app, ["-o", "json", "serve", "--port", "8001", "--no-open"])
+        assert result.exit_code == 2, result.output
+        assert result.stdout == ""
+        lines = [line for line in result.stderr.splitlines() if line.strip()]
+        assert len(lines) == 1, result.stderr
+        assert _error_body(result)["kind"] == "usage"
+
     def test_bind_failure_is_an_envelope(self, monkeypatch: Any) -> None:
         import socket
 
@@ -3722,6 +3744,28 @@ class TestRegenFailures:
         assert result.exit_code == 1
         assert "catastrophic catalog failure" in result.output
         assert "Traceback" not in result.output
+
+    def test_a_json_regen_failure_is_the_only_stderr_line(self, monkeypatch: Any) -> None:
+        """``regen --json`` promises one JSON object on stderr.
+
+        The ``Regen failed: ...`` log line used to precede the envelope in
+        JSON mode, so the help's "Errors on stderr are a single JSON
+        object" was false for every failure arm: the envelope carried the
+        message and the log line repeated it with only the class name.
+        """
+        import recoverage.regen as regen
+
+        def boom(root: Path) -> None:
+            raise RuntimeError("catastrophic catalog failure")
+
+        monkeypatch.setattr(regen, "run_regen", boom)
+
+        result = runner.invoke(app, ["regen", "--json"])
+        assert result.exit_code == 1, result.output
+        assert result.stdout == ""
+        lines = [line for line in result.stderr.splitlines() if line.strip()]
+        assert len(lines) == 1, result.stderr
+        assert _error_body(result)["kind"] == "failure"
 
     def test_missing_rebrew_import_error_exits_cleanly(self, monkeypatch: Any) -> None:
         """rebrew is a required dependency, so an ImportError means a broken

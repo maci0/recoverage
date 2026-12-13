@@ -18,6 +18,11 @@ _IDEMPOTENT_NOTE = (
     " left rather than rewriting it."
 )
 
+_REGEN_NOTE = (
+    " A repeat run refreshes the same live view again; it writes no coverage"
+    " files, so running it twice leaves the project as running it once did."
+)
+
 _ITEMS = [
     {"name": "items", "type": "array", "items": {"type": "object"}},
     {"name": "total", "type": "integer"},
@@ -39,12 +44,17 @@ def _command(
     effects: str,
     *,
     collection: bool = False,
+    effect_note: str = "",
 ) -> dict[str, Any]:
     text = description
     if effects == "non_idempotent":
         text += _RETRY
     elif effects == "idempotent":
-        text += _IDEMPOTENT_NOTE
+        # The backup-shaped note names stamped archives and restored
+        # destinations, which `regen` (a lock file and a fresh read) does
+        # not have; it passes its own note instead of inheriting a
+        # description of another command's retry.
+        text += effect_note or _IDEMPOTENT_NOTE
     spec: dict[str, Any] = {
         "name": name,
         "description": text,
@@ -114,6 +124,7 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
         "regen",
         "Refresh the live project view; the only file written is the regen lock.",
         "idempotent",
+        effect_note=_REGEN_NOTE,
     ),
     _command(
         "backup",

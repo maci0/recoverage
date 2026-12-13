@@ -1002,35 +1002,41 @@ def _run_regen(root: Path, *, json_output: bool = False) -> None:
         return run_regen(root)
     except RebrewConfigError as e:
         # A missing or malformed rebrew-project.toml.  rebrew's load_config
-        # runs before any of its own work, so the pipeline never started and
-        # the operator has to change something first: the same misconfiguration
-        # (exit 2) and the same bare message coverage_source_or_exit gives the read
-        # commands for this exact file, instead of the class name and the
-        # regen-failed 1 the generic arm below reported.
-        _log.error(
-            "Regen failed: %s: %s",
-            "misconfiguration",
-            type(e).__name__,
-            extra=metrics.regen_log_fields("failed"),
-        )
+        # runs before any of its own work, so the operator has to change
+        # something first: the same misconfiguration (exit 2) and the same
+        # bare message coverage_source_or_exit gives the read commands for
+        # this exact file, instead of the class name and the regen-failed 1
+        # the generic arm below reported.  The log line is suppressed in
+        # JSON mode for the same reason the progress line above is: the
+        # envelope `_fail` writes is the one stderr object the structured
+        # contract promises, and `regen --json`'s help says so.
+        if not json_output:
+            _log.error(
+                "Regen failed: %s: %s",
+                "misconfiguration",
+                type(e).__name__,
+                extra=metrics.regen_log_fields("failed"),
+            )
         _fail(f"Error: {e}", str(e), 2, json_output)
     except RegenError as exc:
-        _log.error(
-            "Regen failed: %s: %s",
-            "regen error",
-            type(exc).__name__,
-            extra=metrics.regen_log_fields("failed"),
-        )
+        if not json_output:
+            _log.error(
+                "Regen failed: %s: %s",
+                "regen error",
+                type(exc).__name__,
+                extra=metrics.regen_log_fields("failed"),
+            )
         _fail(f"Error: {exc}", str(exc), exc.exit_code, json_output)
     except Exception as e:
         # Same clean exit-1 contract for any other in-process failure.
         message = f"rebrew regen failed: {type(e).__name__}: {e}"
-        _log.error(
-            "Regen failed: %s: %s",
-            "internal error",
-            type(e).__name__,
-            extra=metrics.regen_log_fields("failed"),
-        )
+        if not json_output:
+            _log.error(
+                "Regen failed: %s: %s",
+                "internal error",
+                type(e).__name__,
+                extra=metrics.regen_log_fields("failed"),
+            )
         _fail(f"Error: {message}", message, 1, json_output)
 
 
@@ -2194,6 +2200,12 @@ def serve(
         # a JSON request breaks the one-error-object contract the config
         # preflight already keeps for the same refusal.
         _fail(refusal, refusal, 1, _json_on(False) or _argv_requests_json())
+    # Resolve the coverage source before anything prints: a bad one is a
+    # preflight refusal, and the token line below (stdout), the warnings
+    # (stderr) and the "Starting" log line must not precede it. In JSON
+    # mode the refusal is the one stderr object; in text mode the operator
+    # is not told auth is enabled for a server that never starts.
+    coverage = coverage_source_or_exit(json_output=_json_on(False) or _argv_requests_json())
     is_remote = bind not in LOOPBACK_HOSTS
     if is_remote:
         _secho(
@@ -2269,9 +2281,9 @@ def serve(
         max_connections=resolved.max_connections,
         client_timeout_seconds=resolved.client_timeout,
     )
-    # The coverage source is resolved now, so a bad one still fails before
-    # the bind; the banner itself waits for the listener (devserver.on_listening).
-    coverage = coverage_source_or_exit()
+    # The coverage source was resolved in preflight above, so a bad one
+    # still fails before the bind; the banner itself waits for the
+    # listener (devserver.on_listening).
     on_listening(
         lambda: _echo_banner(
             url=url,

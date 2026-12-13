@@ -68,6 +68,12 @@ def test_schema_is_json_without_config(monkeypatch: pytest.MonkeyPatch) -> None:
     assert by_name["restore"]["effects"] == "idempotent"
     assert by_name["regen"]["effects"] == "idempotent"
     assert "No idempotency key is accepted" not in by_name["regen"]["description"]
+    # The shared idempotent note describes backup-shaped retries (stamped
+    # names, restored destinations); `regen` has neither, so its
+    # description must not inherit another command's retry story.
+    assert "stamped name" not in by_name["regen"]["description"]
+    assert "writes no coverage" in by_name["regen"]["description"]
+    assert "stamped name" in by_name["backup"]["description"]
     assert by_name["serve"]["effects"] == "non_idempotent"
     help_result = runner.invoke(app, ["--help"])
     assert help_result.exit_code == 0

@@ -1245,7 +1245,7 @@ def test_serve_cancels_the_browser_timer_when_the_signal_arm_refuses(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli.clock, "Timer", _RecordingTimer)
     monkeypatch.setattr(cli, "_stop_on_sigterm", refuse)
-    monkeypatch.setattr(cli, "coverage_source_or_exit", lambda: tmp_path)
+    monkeypatch.setattr(cli, "coverage_source_or_exit", lambda **_kwargs: tmp_path)
     from typer.testing import CliRunner
 
     result = CliRunner().invoke(cli.app, ["serve", "--port", "0"])
@@ -1312,7 +1312,7 @@ def test_serve_survives_a_second_stop_signal_during_cleanup(
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli.clock, "Timer", _RecordingTimer)
     monkeypatch.setattr(cli, "_stop_on_sigterm", stop_then_restore_with_signal)
-    monkeypatch.setattr(cli, "coverage_source_or_exit", lambda: tmp_path)
+    monkeypatch.setattr(cli, "coverage_source_or_exit", lambda **_kwargs: tmp_path)
     monkeypatch.setattr(cli, "open_browser", lambda _url: True)
     monkeypatch.setattr("recoverage.api._ensure_db_watcher", lambda: None)
     monkeypatch.setattr("recoverage.api._stop_db_watcher", lambda: watcher_stopped.append(True))
