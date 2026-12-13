@@ -54,6 +54,9 @@ _DERIVED_PRESET = _ROOT / "tools" / "oxlint" / "rikalabs-strict.json"
 # Third-party code copied into the repo, and the record of what that copy is.
 _VENDOR_TREE = _ROOT / "tools" / "oxlint" / "anti-slop"
 _VENDOR_MANIFEST = _ROOT / "tools" / "oxlint" / "anti-slop.manifest.json"
+# The relumea-brand copies (web/app/system/ plus status_colors.py) and the
+# record of their upstream and per-file digests.
+_BRAND_SOURCE = _ROOT / "brand-source.json"
 # The one place a CI job may fetch the sibling. A job may not clone rebrew
 # itself, and the action may not carry a pin: tools/ci_clone_rebrew.sh owns it.
 _SIBLING_ACTION = _ROOT / ".github" / "actions" / "sibling-rebrew" / "action.yml"
@@ -442,8 +445,22 @@ class TestRbrewPin:
         assert "setuptools==84.2.1" in manifest["dependency-groups"]["build"]
         # No build-group member floats unbounded: `cffi>=2.0.0b0` alone let a
         # future major into the hashed source build with no manifest edit.
+        # No build-group floor names a pre-release either: `>=2.0.0b0` reads as
+        # bounded, but a re-lock may take a beta of the next minor, which the
+        # hashed build exists to refuse. `Version(...).is_prerelease` judges
+        # the floor, not the specifier text, so `>=2.0.0b0` and `>=2.0.0a1`
+        # both fail and a stable floor passes.
+        from packaging.requirements import Requirement as _Requirement
+        from packaging.version import Version as _Version
+
         for spec in manifest["dependency-groups"]["build"]:
             assert "<" in spec or "==" in spec, f"build dependency {spec!r} has no upper bound"
+            for bound in _Requirement(spec).specifier:
+                if bound.operator in (">=", ">", "===") and _Version(bound.version).is_prerelease:
+                    raise AssertionError(
+                        f"build dependency {spec!r} has a pre-release floor {bound.version!r}; "
+                        "a hashed source build takes stable releases only"
+                    )
         assert "build" in uv["default-groups"]
         assert uv["extra-build-dependencies"] == {
             "rebrew": [{"requirement": "setuptools", "match-runtime": True}]
@@ -4262,6 +4279,71 @@ class TestVendoredLintPlugin:
                 f"no reference to {_VENDOR_MANIFEST.name}, so the record of the vendored copy "
                 f"is unreachable from the documentation"
             )
+
+
+class TestBrandSourceProvenance:
+    """`brand-source.json` records the verbatim relumea-brand copies.
+
+    `web/app/system/` and `src/recoverage/status_colors.py` are copies, not
+    first-party code: AGENTS.md says never edit them, re-copy after an
+    upstream change. The anti-slop tree has the same shape and is held by
+    `TestVendoredLintPlugin`; this record had no gate, so four of its eight
+    files drifted (three edited in-tree, four provider icons deleted as dead)
+    while the file still claimed a pristine upstream commit. A stale
+    provenance record is worse than none: it asserts a review that never
+    happened, and a reader cannot tell a re-vendor from a local edit.
+    """
+
+    @staticmethod
+    def _record() -> dict[str, Any]:
+        assert _BRAND_SOURCE.is_file(), "brand-source.json is missing"
+        record = json.loads(_BRAND_SOURCE.read_text(encoding="utf-8"))
+        assert re.fullmatch(r"[0-9a-f]{40}", record["commit"]), (
+            "brand-source.json commit is not a full commit SHA"
+        )
+        assert record["files"], "brand-source.json records no files; the gate checked nothing"
+        return record
+
+    def test_every_recorded_file_exists_at_its_digest(self) -> None:
+        """A recorded file that moved or vanished fails here.
+
+        Existence and digest are both asserted: a hash check over a missing
+        file raises `FileNotFoundError` with no name in it, and a name-only
+        check would pass a locally edited copy the record exists to catch.
+        """
+        record = self._record()
+        for rel, digest in record["files"].items():
+            path = _ROOT / rel
+            assert path.is_file(), f"brand-source.json records {rel}, which is not in the tree"
+            got = hashlib.sha256(path.read_bytes()).hexdigest()
+            assert got == digest, (
+                f"{rel} no longer matches brand-source.json; either re-copy it from the "
+                "recorded upstream commit and re-record, or update the record if the "
+                "edit/deletion was deliberate"
+            )
+
+    def test_no_brand_copy_is_unrecorded(self) -> None:
+        """Every file under the copy roots is named in the record.
+
+        The reverse direction of the digest check: a new file added under
+        `web/app/system/` is upstream code the record never reviewed. The
+        Python root is the single named file, not all of `src/recoverage/`,
+        because that module is the only brand copy there.
+        """
+        record = self._record()
+        recorded = set(record["files"])
+        on_disk = {
+            path.relative_to(_ROOT).as_posix()
+            for path in (_ROOT / "web" / "app" / "system").rglob("*")
+            if path.is_file()
+        } | {"src/recoverage/status_colors.py"}
+        assert recorded, "brand-source.json records no files; the gate checked nothing"
+        assert on_disk, "no brand copies found; the gate checked nothing"
+        assert recorded == on_disk, (
+            "brand-source.json disagrees with the copy roots: "
+            f"unrecorded={sorted(on_disk - recorded)} "
+            f"recorded-but-absent={sorted(recorded - on_disk)}"
+        )
 
 
 class TestUpdateBots:
