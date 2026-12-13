@@ -1947,4 +1947,4 @@ floor migration; this runtime migration has the same release-policy exception.
 
 ## Python type checking
 
-Use `ty` for local Python type checking. Run `uvx ty check` on the relevant paths from the project root, or `uv run ty check` if the project already pins `ty`.
+Use `ty` for local Python type checking. Run `uv run --frozen --extra dev ty check` on the relevant paths from the project root: the `dev` extra pins `ty==1.3.0` in `uv.lock`, so the check runs the reviewed version rather than an unpinned fetch from the index.

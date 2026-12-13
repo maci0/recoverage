@@ -3025,6 +3025,99 @@ if not TYPE_CHECKING:
         assert checked, "uv.lock records no artifacts, so the hash gate checked nothing"
         assert not unhashed, f"locked artifacts without a sha256 hash: {sorted(unhashed)}"
 
+    def test_no_python_package_resolves_at_two_versions(self) -> None:
+        """uv.lock holds one version per distribution name.
+
+        The npm half of this rule is `TestNpmLockfile`'s named-duplicate
+        list; the Python half had no gate, so a second version of a
+        package could enter the resolved tree through a transitive
+        constraint nobody chose and nothing would name it. The one name
+        with two lock entries is `python-flirt`: the override wheel for
+        the qualified host and the sdist for every other host are two
+        entries at one version, which is the marker split, not a
+        duplicate. Keying on the version set rather than the entry
+        count keeps that split legal while naming a real second version.
+        """
+        seen: dict[str, set[str]] = {}
+        for package in _uv_lock()["package"]:
+            seen.setdefault(package["name"], set()).add(str(package.get("version")))
+        assert seen, "uv.lock records no packages, so the duplicate gate checked nothing"
+        duplicates = {name: versions for name, versions in seen.items() if len(versions) > 1}
+        assert not duplicates, (
+            f"uv.lock resolves {duplicates}; a second version of one package is "
+            "attack surface and weight no manifest here chose, so name the "
+            "parents that force it beside this gate"
+        )
+        # The gate can fail: a synthetic second version is named, while the
+        # python-flirt marker split (two entries, one version) is not.
+        synthetic: dict[str, set[str]] = {}
+        for entry in (
+            {"name": "python-flirt", "version": "0.10.2"},
+            {"name": "python-flirt", "version": "0.10.2"},
+            {"name": "bottle", "version": "0.13.4"},
+            {"name": "bottle", "version": "0.14.0"},
+        ):
+            synthetic.setdefault(entry["name"], set()).add(entry["version"])
+        found = {name: versions for name, versions in synthetic.items() if len(versions) > 1}
+        assert found == {"bottle": {"0.13.4", "0.14.0"}}
+
+    def test_every_url_requirement_carries_a_hash_and_the_build_group_is_bounded(self) -> None:
+        """A direct URL installs by hash, and the build group cannot float.
+
+        `test_every_declared_range_is_bounded` skips URL requirements as
+        "exact by construction", but a URL without `#sha256=` is exact in
+        name only: the bytes behind it can move under the same URL. The
+        declared URL requirements here are the `rebrew` archive, the
+        `python-flirt` override and metadata copies, and the hashed
+        `setuptools` build backend; each carries a sha256 fragment, and
+        each hash is 64 hex digits. The `build` dependency group is the
+        other half: `test_every_source_build_takes_a_hash_pinned_backend`
+        holds its floors bounded and stable, but a `setuptools>=84`
+        floor there resolves to whatever the index serves next, so the
+        group takes the same upper-bound-or-exact rule as every declared
+        requirement.
+        """
+        from packaging.requirements import Requirement
+
+        manifest = _project_toml()
+        declared: list[str] = list(manifest["project"]["dependencies"])
+        for extra in manifest["project"].get("optional-dependencies", {}).values():
+            declared.extend(extra)
+        declared.extend(manifest["build-system"]["requires"])
+        uv = manifest["tool"]["uv"]
+        declared.extend(uv.get("override-dependencies", []))
+        for metadata in uv.get("dependency-metadata", []):
+            declared.extend(metadata.get("requires-dist", []))
+        checked_urls = [spec for spec in declared if Requirement(spec).url is not None]
+        assert checked_urls, "no URL requirement was checked, so the hash gate checked nothing"
+        unhashed = [
+            spec
+            for spec in checked_urls
+            if not re.search(r"#sha256=[0-9a-f]{64}$", spec.split(";")[0].strip())
+        ]
+        assert not unhashed, (
+            f"URL requirements without a sha256 fragment: {unhashed}; "
+            "a named URL without a digest installs whatever bytes it serves that day"
+        )
+        # The failure the gate exists for: the same URL without its fragment.
+        probe = "rebrew @ https://example.invalid/rebrew.tar.gz"
+        assert Requirement(probe).url is not None
+        assert not re.search(r"#sha256=[0-9a-f]{64}$", probe.split(";", maxsplit=1)[0].strip())
+        groups = manifest.get("dependency-groups", {})
+        assert "build" in groups, "the build dependency group is gone"
+        unbounded = []
+        for spec in groups["build"]:
+            requirement = Requirement(spec)
+            if requirement.url is not None:
+                continue
+            operators = {bound.operator for bound in requirement.specifier}
+            if "==" not in operators and "<" not in operators and "~=" not in operators:
+                unbounded.append(spec)
+        assert not unbounded, (
+            f"build-group requirements with no upper bound: {unbounded}; "
+            "the hashed source build takes no unreviewed major"
+        )
+
 
 class TestDeclaredFrontendDependencies:
     """The npm half of the reachability rule `TestDeclaredDependencies` holds.
@@ -4800,6 +4893,39 @@ class TestUpdateBots:
             if (_ROOT / name).exists()
         ]
         assert not found, f"a second JavaScript lockfile is committed beside bun.lock: {found}"
+
+    def test_no_unpinned_tool_runs_outside_the_lock(self) -> None:
+        """No documented tool invocation fetches an unpinned version.
+
+        `uvx <tool>` and a bare `uv tool run <tool>` resolve the latest
+        release from the index at run time: the pinned `ty` in the
+        locked `dev` extra is a different `ty` from the one `uvx ty`
+        fetches, at a version nothing here reviewed. Every tool this
+        tree runs is either in `uv.lock` (run through `uv run`) or
+        fetched by hash in CI (the `yamllint`/`shellcheck` pins), so a
+        new `uvx` spelling in a doc, a script, or CI is an unpinned
+        dependency with no lock entry.
+        """
+        suspects = (re.compile(r"\buvx\b"), re.compile(r"\buv\s+tool\s+run\b"))
+        spelled = []
+        for path in (
+            _ROOT / "AGENTS.md",
+            _ROOT / "README.md",
+            _ROOT / "CONTRIBUTING.md",
+            _ROOT / "Makefile",
+            _CI_YML,
+            *_ROOT.glob("tools/*.sh"),
+        ):
+            text = path.read_text(encoding="utf-8")
+            for pattern in suspects:
+                spelled.extend(pattern.findall(text))
+        assert not spelled, (
+            f"unpinned tool invocations remain: {spelled}; run the locked tool "
+            "through `uv run` or pin the fetch by hash as CI does for yamllint"
+        )
+        # The gate can fail: both spellings match a synthetic line.
+        assert suspects[0].search("run `uvx ty check` on the tree")
+        assert suspects[1].search("uv tool run ruff check")
 
 
 def _license_inventory_module() -> ModuleType:
