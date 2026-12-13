@@ -1302,9 +1302,9 @@ class TestTwoDirectoryLockOrder:
         real_lock = backup._backup_file_lock
 
         @contextlib.contextmanager
-        def spying(directory: Path) -> Any:
+        def spying(directory: Path, *, read_only_ok: bool = False) -> Any:
             taken.append(str(directory.resolve()))
-            with real_lock(directory):
+            with real_lock(directory, read_only_ok=read_only_ok):
                 yield
 
         monkeypatch.setattr(backup, "_backup_file_lock", spying)

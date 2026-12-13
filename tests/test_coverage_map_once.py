@@ -1037,8 +1037,11 @@ def test_inspect_bytes_matches_scalar_reference_on_every_lane() -> None:
                 assert got_text == "NaN", f"{name} {label}: want NaN got {got_text!r}"
                 continue
             if math.isinf(want_f):
-                assert got_text == ("Infinity" if want_f > 0 else "-Infinity"), (
-                    f"{name} {label}: want signed Infinity got {got_text!r}"
+                # `reading` spells non-finite through the locale formatter
+                # (format.ts `_formatReading`), whose infinity glyph is
+                # `∞`, not the Latin `Infinity` `String` gives.
+                assert got_text == ("∞" if want_f > 0 else "-∞"), (
+                    f"{name} {label}: want signed infinity glyph got {got_text!r}"
                 )
                 continue
             parsed = float(_plain_number(got_text))
