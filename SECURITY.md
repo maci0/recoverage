@@ -129,8 +129,10 @@ credential is mandatory: `RECOVERAGE_OPS_TOKEN` must hold at least
 `MIN_TOKEN_BYTES` (32) bytes or the process refuses to start. The token is
 environment-only, never a CLI flag. `--workspace` is required and confines
 every request's `project_dir`; `--allowed-hosts` and `--concurrency` bound who
-may call and how many calls run at once. The dashboard's `--token` has no
-equivalent length floor, and the ops surface has no `--allow-remote`
+may call and how many calls run at once. The dashboard's `--token` takes the
+same 32-byte floor when set (`config.MIN_TOKEN_BYTES`, `config.validate_token`,
+`src/recoverage/config.py`); it is optional on a loopback bind and required
+beside a CLI remote bind. The ops surface has no `--allow-remote`
 acknowledgement: its remote posture is whatever `--host` was passed. The model
 carries this as boundary 10, risk 15 and unmitigated 18.
 
