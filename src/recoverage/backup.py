@@ -561,7 +561,9 @@ class BackupInfo:
     members: tuple[tuple[str, int, str], ...]
     total_bytes: int
     #: ``(document, metadata.paths key, path)`` the archive does not carry; set by
-    #: :func:`write_backup` only.
+    #: :func:`write_backup` and recomputed by :func:`verify_backup` from the
+    #: archived documents, so a verified archive names what it left out the
+    #: same way the write that produced it did.
     left_out: tuple[tuple[str, str, str], ...] = ()
 
 
@@ -1955,11 +1957,31 @@ def _verify_archive(path: Path) -> tuple[BackupInfo, dict[str, bytes]]:
                 f"({digest[:12]}…, manifest {str(expected_sha)[:12]}…); the backup is corrupt"
             )
         described.append((str(name), len(data), digest))
+    # The same left-out report ``write_backup`` computes from the documents
+    # it archived (``_left_out(members)`` at write time): derived here from
+    # the verified member bytes, so an archive read back by ``verify`` names
+    # the project paths it does not carry instead of an empty tuple that
+    # reads as "nothing was left out".  Only coverage documents name such
+    # paths (``_left_out`` parses each member it is given, and a binary
+    # member is not a TOML document), so the coverage subset is the input.
+    # A member that is not a parseable document (a one-byte ``coverage-x``
+    # payload in a bounds fixture, for example) is digest-verified above but
+    # names no paths -- the same refusal ``_metadata_paths`` applies at write
+    # time, kept local to this derivation so verification of a digest-sound
+    # archive is not failed by a document it never had to parse.
+    coverage_documents = [
+        (name, members[name]) for name, _size, _digest in described if _is_coverage(name)
+    ]
+    try:
+        left_out = _left_out(coverage_documents)
+    except BackupError:
+        left_out = ()
     info = BackupInfo(
         path=path,
         created=str(manifest.get("created", "")),
         members=tuple(described),
         total_bytes=sum(size for _n, size, _d in described),
+        left_out=left_out,
     )
     return info, members
 

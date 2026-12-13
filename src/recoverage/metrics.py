@@ -879,6 +879,11 @@ DOCUMENT_CACHE: Final = "document"
 #: The per-slice disassembly memo (`disasm._disassemble_loaded`): a hit is a
 #: slice the memo already held, a miss a fresh capstone decode.
 DISASSEMBLY_CACHE: Final = "disassembly"
+#: Potato Mode's per-snapshot memos (`potato._GRID_CACHE`,
+#: `potato._SECTION_DATA_CACHE`, `potato._POTATO_STATS_CACHE`,
+#: `potato._PARENT_INDEX`, `potato._COVERAGE_MAP_CACHE`): a hit is a render a
+#: sibling memo answered, a miss a fresh walk of the frozen snapshot.
+POTATO_CACHE: Final = "potato"
 
 #: Every cache name :class:`CacheStats` counts, as a closed vocabulary.
 CACHE_NAMES: Final = frozenset(
@@ -888,6 +893,7 @@ CACHE_NAMES: Final = frozenset(
         REVALIDATION_CACHE,
         DOCUMENT_CACHE,
         DISASSEMBLY_CACHE,
+        POTATO_CACHE,
     }
 )
 

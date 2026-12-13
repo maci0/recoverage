@@ -1276,6 +1276,11 @@ class TestProcessGrowthIsBounded:
         # and cleared on the next successful listing or on the absent
         # case, so it holds at most one entry by construction.
         "recoverage.documents._STAT_KEY_LIST_FAILURE": ("", "imports"),
+        # Claimed browser-open URLs, keyed on the URL handed to the seed's
+        # opener.  `_claim_opened_url` reclaims expired stamps on every
+        # claim and evicts the oldest entry past the cap before inserting,
+        # so neither axis grows past its bound however many URLs are claimed.
+        "recoverage.cli._OPENED_URLS": ("_OPENED_URL_MAX_ENTRIES", "count"),
     }
 
     #: For each `keys` row, the function that turns a request-supplied value

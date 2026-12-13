@@ -2075,6 +2075,13 @@ def _load_section_data(
             cached = _SECTION_DATA_CACHE.get(key)
             if cached is not None:
                 _touch(_SECTION_DATA_CACHE, key)
+        # Counted here, at the memo read, as the ``/stats`` memo is in
+        # ``api.handle_api_stats``: ``/api/health``'s ``caches`` block names
+        # the reads the handlers actually served from, Potato included.
+        if cached is not None:
+            _metrics.CACHES.hit(_metrics.POTATO_CACHE)
+        else:
+            _metrics.CACHES.miss(_metrics.POTATO_CACHE)
         if cached is not None:
             # The memo's objects are shared across request threads, so a
             # caller mutating its result would corrupt every later render
@@ -2382,6 +2389,10 @@ def _load_grid_cells(
             if cached is not None:
                 _touch(_GRID_CACHE, key)
         if cached is not None:
+            _metrics.CACHES.hit(_metrics.POTATO_CACHE)
+        else:
+            _metrics.CACHES.miss(_metrics.POTATO_CACHE)
+        if cached is not None:
             # The filed ``_FrozenCells`` themselves (see ``_GridCell``): every
             # cell is a read-only proxy with its ``functions`` frozen to a
             # tuple, and the sequence itself refuses every write, so a render
@@ -2453,6 +2464,10 @@ def _parent_index(key: _GridKey | None, cells: Sequence[_GridCell]) -> Mapping[s
             if cached is not None:
                 _touch(_PARENT_INDEX, key)
         if cached is not None:
+            _metrics.CACHES.hit(_metrics.POTATO_CACHE)
+        else:
+            _metrics.CACHES.miss(_metrics.POTATO_CACHE)
+        if cached is not None:
             # The filed object itself: a read-only MappingProxyType over
             # the built dict. The memo is shared across request threads,
             # so handing out a mutable dict would let one render's write
@@ -2523,6 +2538,10 @@ def _section_stats_cached(
             cached = _POTATO_STATS_CACHE.get(key)
             if cached is not None:
                 _touch(_POTATO_STATS_CACHE, key)
+        if cached is not None:
+            _metrics.CACHES.hit(_metrics.POTATO_CACHE)
+        else:
+            _metrics.CACHES.miss(_metrics.POTATO_CACHE)
         if cached is not None:
             return {name: dict(row) for name, row in cached.items()}
     stats = _compute_section_stats(coverage, sections, data)
@@ -3897,6 +3916,10 @@ def _build_grid_html(
             cached = _COVERAGE_MAP_CACHE.get(key)
             if cached is not None:
                 _touch(_COVERAGE_MAP_CACHE, key)
+        if cached is not None:
+            _metrics.CACHES.hit(_metrics.POTATO_CACHE)
+        else:
+            _metrics.CACHES.miss(_metrics.POTATO_CACHE)
         if cached is not None:
             return _render_coverage_map(cached, sel_idx)
 
