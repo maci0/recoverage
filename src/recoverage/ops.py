@@ -1202,7 +1202,14 @@ def _answer(config: WorkerConfig, name: str, body: bytes) -> Mapping[str, Any]:
         # ``57.5`` before the gate ever sees it.  Passthrough dicts spell
         # them back to floats in ``_decode``; the threshold keeps its
         # Decimal into the comparison.
-        raw = json.loads(body, parse_float=Decimal, object_pairs_hook=_unique_object)
+        # Decoded as UTF-8 explicitly, never handed to ``json.loads`` as
+        # bytes: the bytes overload sniffs a BOM and accepts UTF-16/32,
+        # so this boundary read a ``utf-16`` body the dashboard's batch
+        # endpoint (``raw.decode("utf-8")``) refuses — one wire, two
+        # encodings.  ``UnicodeDecodeError`` joins the refusal below.
+        raw = json.loads(
+            body.decode("utf-8"), parse_float=Decimal, object_pairs_hook=_unique_object
+        )
     except json.JSONDecodeError, UnicodeDecodeError, RecursionError:
         raise _invalid("request is not JSON") from None
     request: Any = parse_request(op.request, raw)

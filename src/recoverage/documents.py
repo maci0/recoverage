@@ -452,7 +452,7 @@ def _read_cached(path: Path, digest: str) -> dict[str, Any] | None:
             raw = fh.read(_MAX_CACHE_SLOT_BYTES + 1)
         if len(raw) > _MAX_CACHE_SLOT_BYTES:
             return None
-        entry = json.loads(raw)
+        entry = json.loads(raw.decode("utf-8"))
     except OSError, ValueError, RecursionError:
         # Missing, unreadable, or not JSON: each is a miss, and the parse
         # that follows rewrites the slot.

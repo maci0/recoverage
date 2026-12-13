@@ -13,6 +13,7 @@ import threading
 from types import MappingProxyType
 from typing import Any, NamedTuple, cast, override
 lazy import base64
+lazy import codecs
 lazy import importlib.util
 lazy import math
 lazy import struct
@@ -90,7 +91,13 @@ lazy from recoverage._paths import coverage_source
 lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.config import parse_ascii_int, strip_sign
 lazy from recoverage.disasm import disassembly_available, get_disassembly
-lazy from recoverage.reporting import copy_json_value, coverage_pct, pct_1dp, truncate_graphemes
+lazy from recoverage.reporting import (
+    copy_json_value,
+    coverage_pct,
+    pct_1dp,
+    truncate_graphemes,
+    truncate_text,
+)
 
 _log = logging.getLogger("recoverage")
 
@@ -4745,19 +4752,44 @@ def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, 
         # Windows-1252 bytes in comments often enough that a strict decode
         # blanks the whole panel over one 0x92.  The undecodable byte
         # renders as U+FFFD in place and the rest of the file stays readable.
-        # Capped at _MAX_RAW_READ, the same 1 MiB bound the raw-bytes pane
+        # Capped at _MAX_RAW_READ BYTES, the same 1 MiB bound the raw-bytes pane
         # above reads through: an uncapped read() pulls the whole file into
         # memory and then pygments-highlights it, so one ?idx= panel over a
         # multi-MB generated file (or a symlink target that slipped the
         # containment check) pays for the whole file twice per request.  No
         # figure is claimed for the cost itself; the cap and its exact-cap
         # arm are what ``tests/test_perf.py`` pins.
-        # One extra character is read only to tell a truncated file from
-        # one that ends exactly at the cap, so the pane can say which.
-        with c_path.open(encoding="utf-8", errors="replace") as f:
-            text = f.read(_MAX_RAW_READ + 1)
-        if len(text) > _MAX_RAW_READ:
-            text = text[:_MAX_RAW_READ] + "\n... (truncated)"
+        # One extra byte is read only to tell a truncated file from one that
+        # ends exactly at the cap, so the pane can say which.  A text-mode
+        # ``read(_MAX_RAW_READ)`` counts CHARACTERS instead: a CJK source
+        # held three times the stated bound, and the cut landed between the
+        # two Regional Indicators of a flag or before a combining mark,
+        # orphaning both.  Reading bytes makes the bound the unit the
+        # comment names.  The truncated arm decodes only the capped prefix
+        # through an incremental decoder that withholds an incomplete tail
+        # sequence rather than replacing it -- a plain ``decode`` of the
+        # prefix manufactures a U+FFFD out of a character the cap merely
+        # halved -- and then ``truncate_text`` (not a slice) takes the
+        # grapheme-safe cut the rest of the package takes, dropping a lone
+        # Regional Indicator the prefix ended on.  The untruncated arm
+        # decodes the whole read with ``replace`` as before, so a complete
+        # file's undecodable bytes still render in place.
+        with c_path.open("rb") as f:
+            raw = f.read(_MAX_RAW_READ + 1)
+        if len(raw) > _MAX_RAW_READ:
+            # The sentinel stands for the first code point past the cap:
+            # truncate_text at the decoded length then extends or drops
+            # exactly as it judges the cluster the cap ended inside (a
+            # lone Regional Indicator is dropped; a character the cap
+            # halved never decoded, so its base alone is kept).  Without
+            # it the call is a no-op whenever the decoded text fits the
+            # cap in code points, which every multi-byte prefix does.
+            text = codecs.getincrementaldecoder("utf-8")(errors="replace").decode(
+                raw[:_MAX_RAW_READ]
+            )
+            text = truncate_text(text + "a", len(text)) + "\n... (truncated)"
+        else:
+            text = raw.decode("utf-8", errors="replace")
     except (OSError, UnicodeError) as exc:
         # UnicodeError covers a path the filesystem encoding cannot encode
         # (a lone surrogate out of a foreign DB), which open() raises before

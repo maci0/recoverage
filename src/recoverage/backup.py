@@ -562,7 +562,7 @@ def _manifest_digests(path: Path) -> dict[str, str] | None:
                 raw = handle.read(member.size + 1)
             if len(raw) > member.size or json_depth_exceeds(raw):
                 return None
-            manifest: Any = json.loads(raw)
+            manifest: Any = json.loads(raw.decode("utf-8"))
     except BackupError, OSError, ValueError, tarfile.TarError, RecursionError, KeyError:
         return None
     if not isinstance(manifest, dict) or manifest.get("format") != FORMAT_VERSION:
@@ -1558,7 +1558,7 @@ def _read_archive(path: Path) -> tuple[dict[str, Any], dict[str, bytes]]:
     try:
         if json_depth_exceeds(manifest_raw):
             raise ValueError("manifest JSON nests too deeply")
-        manifest: Any = json.loads(manifest_raw)
+        manifest: Any = json.loads(manifest_raw.decode("utf-8"))
     except (UnicodeError, ValueError, RecursionError) as exc:
         raise BackupError(f"{path}: {MANIFEST_NAME} is not readable JSON: {exc}") from exc
 

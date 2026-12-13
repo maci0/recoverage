@@ -796,10 +796,10 @@ def test_pygments_cold_herd_loads_once_and_lexes_per_thread():
 def test_potato_panel_source_cap_marks_only_a_truncated_file(tmp_path, monkeypatch) -> None:
     """Panel source truncation is proven at both sides of the cap.
 
-    The cap reads one character past ``_MAX_RAW_READ`` only to tell a
+    The cap reads one byte past ``_MAX_RAW_READ`` only to tell a
     truncated file from one that ends exactly at the cap. The exact-cap
     arm alone passes a revert to ``read(cap)``: that read returns cap
-    characters from a longer file, the length test never fires, and the
+    bytes from a longer file, the length test never fires, and the
     pane silently shows a short file with no truncation marker. The
     past-cap arm is the sentinel that fails on that revert, and the
     exact-cap arm fails the opposite revert (an off-by-one that marks a
@@ -822,6 +822,42 @@ def test_potato_panel_source_cap_marks_only_a_truncated_file(tmp_path, monkeypat
     assert truncated is not None
     assert truncated.endswith("\n... (truncated)")
     assert truncated[:cap] == "a" * cap
+
+
+def test_potato_panel_source_cap_is_a_byte_cap_that_keeps_graphemes(tmp_path, monkeypatch) -> None:
+    """The source cap counts BYTES and the cut keeps grapheme clusters.
+
+    A text-mode ``read(cap)`` counts characters: a CJK source held three
+    times the stated 1 MiB bound, and its slice could end between the two
+    Regional Indicators of a flag. Decoding the capped byte prefix (an
+    incremental decoder withholds a halved sequence instead of replacing
+    it) and snapping the cut with ``truncate_text`` keeps both promises:
+    the flag arm's lone Regional Indicator is dropped whole, and no
+    replacement character is manufactured out of a character the cap
+    merely halved.
+    """
+    src = tmp_path / "src"
+    src.mkdir()
+    monkeypatch.chdir(tmp_path)
+    data = {"paths": {"sourceRoot": "src"}}
+    cap = _potato._MAX_RAW_READ
+
+    (src / "cjk.c").write_text("漢" * (cap // 3 + 10), encoding="utf-8")
+    cjk = _potato._panel_fn_source_text(data, "T", {"files": ["cjk.c"]})
+    assert cjk is not None
+    assert cjk.endswith("\n... (truncated)")
+    body = cjk.removesuffix("\n... (truncated)")
+    assert len(body.encode("utf-8")) <= cap
+    assert "�" not in body
+
+    (src / "flag.c").write_text(
+        "a" * (cap - 4) + "\U0001f1e6\U0001f1e7" + "b" * 10, encoding="utf-8"
+    )
+    flag = _potato._panel_fn_source_text(data, "T", {"files": ["flag.c"]})
+    assert flag is not None
+    flag_body = flag.removesuffix("\n... (truncated)")
+    assert not flag_body.endswith("\U0001f1e6")
+    assert "�" not in flag_body
 
 
 def test_potato_merge_takes_the_int_span_arm_without_the_helper():
