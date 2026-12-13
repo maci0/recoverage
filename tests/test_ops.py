@@ -507,6 +507,32 @@ class TestProjectConfinement:
 
 
 class TestRequests:
+    def test_call_dispatch_failure_is_a_stamped_stderr_line(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``ops call`` routes a 500 dispatch refusal to a stamped stderr line.
+
+        The reply envelope on stdout already names the refusal; the log line
+        is the grep target on stderr. It must render (not lastResort) with
+        the structured fields, and stdout must stay the reply channel alone.
+        The fixture serves from memory, so the refusal is provoked the way
+        ``test_a_server_refusal_is_logged`` provokes it.
+        """
+        monkeypatch.setattr(
+            documents,
+            "snapshot_set",
+            lambda _source: ({}, (("coverage-FAKEDLL.toml", PROJECT, "bad"),), ()),
+        )
+        result = runner.invoke(
+            app, ["ops", "call", "recoverage.coverage_gate"], input=json.dumps(_gate(project))
+        )
+        assert result.exit_code == 2
+        assert '"status": 500' in result.stdout
+        assert "refused (500)" in result.stderr
+        assert "event=" in result.stderr
+        assert "ops_refused" in result.stderr
+        assert "[rid=" in result.stderr
+
     def test_unknown_op(self, project: Path) -> None:
         body = _refusal(_gate(project), op="recoverage.nope")
         assert body["error"] == "unknown-op"

@@ -1456,6 +1456,74 @@ def dispatch_json(config: WorkerConfig, name: str, request: Mapping[str, Any]) -
         return status, body
 
 
+def _attach_ops_log_handler() -> tuple[logging.Logger, logging.Handler]:
+    """Route ``recoverage`` logs to stderr, stamped with the transport ids.
+
+    The ops group's ``_ops_logging`` callback routes the root logger through
+    ``cli._configure_logging`` for ``serve`` (StructuredFormatter renders
+    ``log_fields``, ClockStampedFilter stamps from ``clock``), but that
+    formatter reads the request id from the dashboard's thread-local,
+    which no ops thread ever stamps: every recoverage dispatch line
+    rendered ``rid=-`` with no trace_id, so neither the span nor the
+    ``/metrics`` series could be joined to the line that explains them.
+    For ``call`` (and an in-process ``serve_command``, where the callback
+    never ran) the lines fell back to ``logging.lastResort``: WARNING+
+    only, bare, no fields. This handler owns ``recoverage`` (and its
+    children) only -- ``log_fields`` rendered, rebrew's stamped request id
+    and the live trace id prefixed, propagation stopped so the root
+    handler does not print the line a second time. Stderr: ``call``'s
+    stdout is the reply channel, ``serve``'s is the banner. Returns the
+    logger and handler so ``serve`` can detach them on shutdown; a second
+    attach replaces the first (same name, dropped first) rather than
+    stacking duplicates.
+    """
+    from rebrew import ops as rebrew_ops
+    from rebrew import telemetry
+
+    from recoverage.cli import LOG_DATEFMT as _LOG_DATEFMT
+    from recoverage.cli import LOG_FORMAT as _LOG_FORMAT
+    from recoverage.cli import ClockStampedFilter as _ClockStampedFilter
+    from recoverage.cli import StructuredFormatter as _StructuredFormatter
+    from recoverage.cli import _StderrHandler as _OpsStderrHandler
+
+    _rebrew_request_id = rebrew_ops.request_id
+
+    class _OpsLogFormatter(_StructuredFormatter):
+        """LOG_FORMAT plus log_fields, prefixed with the transport's ids.
+
+        ``rid=-`` when no rebrew request is in flight on this thread
+        (shutdown cleanup, startup), exactly as the dashboard renders.
+        """
+
+        @override
+        def format(self, record: logging.LogRecord) -> str:
+            req_id = _rebrew_request_id()
+            if req_id != "-":
+                record.request_id = req_id
+            line = super().format(record)
+            if req_id == "-":
+                return line
+            tr_id = telemetry.current_trace_id()
+            return f"{req_id} {tr_id} {line}" if tr_id != "-" else f"{req_id} {line}"
+
+    handler = _OpsStderrHandler()
+    handler.set_name("recoverage-ops")
+    handler.setFormatter(
+        _OpsLogFormatter(_LOG_FORMAT, datefmt=_LOG_DATEFMT, defaults={"request_id": "-"})
+    )
+    handler.addFilter(_ClockStampedFilter())
+    handler.setLevel(logging.INFO)
+    log: logging.Logger = logging.getLogger("recoverage")
+    for existing in list(log.handlers):
+        if existing.get_name() == "recoverage-ops":
+            log.removeHandler(existing)
+    if log.level == logging.NOTSET:
+        log.setLevel(logging.INFO)
+    log.addHandler(handler)
+    log.propagate = False
+    return log, handler
+
+
 def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
     """Answer one call: ``(200, reply)`` or ``(status, refusal)``.
 
@@ -1578,6 +1646,13 @@ def call_command(
         filestore=_existing_dir(filestore, "--filestore"),
     )
     body = sys.stdin.buffer.read(MAX_REQUEST_BYTES + 1)
+    # The worker's own ERROR refusal (a 500 the reply envelope already
+    # names) is the line an operator greps stderr for; without a handler
+    # it reaches only `logging.lastResort` (WARNING+, bare, no stamp, no
+    # fields). Route "recoverage" through the same correlated formatter
+    # `serve_command` installs, on stderr, so the line carries the
+    # dispatch's structured fields. stdout stays the reply channel alone.
+    _attach_ops_log_handler()
     status, reply = dispatch(config, op, body)
     sys.stdout.buffer.write(reply + b"\n")
     sys.stdout.flush()
@@ -1895,6 +1970,11 @@ def serve_command(
         typer.secho(f"Error: RECOVERAGE_OTLP_ENDPOINT {reason}", fg=typer.colors.RED, err=True)
         raise typer.Exit(EXIT_ERROR) from None
 
+    # See `_attach_ops_log_handler`: dispatch failures must carry the
+    # transport's request/trace correlation so a metric or span anomaly
+    # lands on the line that explains it.
+    _ops_log, _ops_log_handler = _attach_ops_log_handler()
+
     def answer(_config: rebrew_ops.WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
         return dispatch(worker, name, body)
 
@@ -1982,5 +2062,11 @@ def serve_command(
         _step("stop_telemetry", stop_telemetry)
         for _restore in _restores:
             _step("restore_signal_handler", _restore)
+        # Detach our log handler so a second serve in this process (an
+        # embedding caller, a test) does not stack handlers and duplicate
+        # every line. The cleanup steps above run under it, so it goes
+        # only after them.
+        _ops_log.removeHandler(_ops_log_handler)
+        _ops_log_handler.close()
         if cleanup_error is not None:
             raise cleanup_error

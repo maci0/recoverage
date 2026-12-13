@@ -136,9 +136,15 @@ def _start(
     raise AssertionError("ops serve did not start")
 
 
-def _post(port: int, path: str, body: bytes, token: str | None) -> tuple[int, bytes]:
+def _post(
+    port: int,
+    path: str,
+    body: bytes,
+    token: str | None,
+    headers: dict[str, str] | None = None,
+) -> tuple[int, bytes]:
     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=CALL_TIMEOUT)
-    headers = {"Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json", **(headers or {})}
     if token is not None:
         headers["Authorization"] = f"Bearer {token}"
     conn.request("POST", path, body, headers)
@@ -744,6 +750,90 @@ def test_serve_routes_and_meters_recoverage_ops_not_rebrews(tmp_path: Path) -> N
             proc.stdout.close()
     assert 'op="/recoverage.coverage_plan"} 2' in metrics, metrics
     assert "rebrew.verify_function" not in metrics
+
+
+@pytest.mark.skipif(
+    os.name != "posix" or os.geteuid() == 0, reason="needs a directory mode root ignores"
+)
+def test_serve_recoverage_dispatch_failure_carries_request_and_trace_ids(
+    tmp_path: Path,
+) -> None:
+    """Recoavrage's dispatch ERROR lines pivot to the span that ran them.
+
+    A POST that fails inside ``dispatch`` (not the transport) logs through
+    the ``recoverage`` logger with structured ``log_fields``; ``ops serve``
+    must render those on stderr prefixed with the same ``r<N>`` and
+    trace_id rebrew's transport stamps, or the metric/span anomaly has no
+    log line to land on. A traceparent is sent so the expected trace id is
+    known exactly rather than read back from the collector. The failure is
+    an unreadable target (the 500 arm of dispatch, which logs; a 4xx logs
+    nothing by design).
+    """
+    workspace, store = tmp_path / "workspace", tmp_path / "store"
+    workspace.mkdir()
+    store.mkdir()
+    token = secrets.token_hex(16)
+    trace_id = "a" * 32
+    import hashlib
+
+    binary = b"MZ synthetic target\x00" * 8
+    project = workspace / "project"
+    (project / "src").mkdir(parents=True)
+    (project / "FAKEDLL.dll").write_bytes(binary)
+    (project / "rebrew-project.toml").write_text(
+        "[project]\n"
+        'name = "live"\n'
+        'default_target = "FAKEDLL"\n'
+        'shared_dir = ""\n'
+        "[compiler]\n"
+        'profile = "msvc-6.0"\n'
+        'includes = ""\n'
+        'libs = ""\n'
+        '[targets."FAKEDLL"]\n'
+        'binary = "FAKEDLL.dll"\n'
+        'reversed_dir = "src"\n'
+        'module = "FAKEDLL"\n'
+        'format = "pe"\n',
+        encoding="utf-8",
+    )
+    project.resolve()
+    (project / "src").chmod(0)
+    proc, port = _start(workspace, store, token)
+    try:
+        body = json.dumps(
+            {
+                "project_dir": str(project.resolve()),
+                "sha256": hashlib.sha256(binary).hexdigest(),
+                "min_coverage": 0,
+            }
+        ).encode()
+        status, reply = _post(
+            port,
+            "/recoverage.coverage_gate",
+            body,
+            token,
+            headers={"traceparent": f"00-{trace_id}-{'b' * 16}-01"},
+        )
+        assert status == 500, reply
+    finally:
+        (project / "src").chmod(0o755)
+        proc.terminate()
+        try:
+            proc.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=30)
+            raise
+        finally:
+            assert proc.stdout is not None
+            proc.stdout.close()
+    captured = (workspace.parent / "ops-serve.stderr").read_text(encoding="utf-8", errors="replace")
+    lines = captured.splitlines()
+    dispatch_lines = [ln for ln in lines if "recoverage.coverage_gate" in ln and "event=" in ln]
+    assert dispatch_lines, captured
+    assert any(trace_id in ln for ln in dispatch_lines), dispatch_lines
+    assert any(re.search(r"\br\d+\b", ln) for ln in dispatch_lines), dispatch_lines
+    assert any("[rid=" in ln for ln in dispatch_lines), dispatch_lines
 
 
 def test_serve_binds_without_a_reverse_dns_lookup(
