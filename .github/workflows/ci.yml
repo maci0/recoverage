@@ -895,6 +895,17 @@ jobs:
     # runs of one commit have to produce the same bytes for it to be diffable.
     env:
       PYTHONHASHSEED: "0"
+      # LC_ALL and TZ pin the locale the two artifacts below are rendered
+      # under, for the same reason the Makefile targets export them: the
+      # browser inventory runs without make (bare python, above), so no
+      # recipe pins them, and a runner image change that flipped the
+      # default locale or timezone moved the uploaded bytes with no commit
+      # to review. LC_ALL=C.UTF-8 rather than C: the inventory reads
+      # bun.lock and NOTICE as UTF-8 by spelling, but the runner's
+      # preferred encoding still comes from the locale, and C is the one
+      # locale where that spelling is load-bearing rather than redundant.
+      LC_ALL: C.UTF-8
+      TZ: UTC
     permissions:
       contents: read
       attestations: write

@@ -2007,6 +2007,18 @@ class TestReproducibleBuild:
         assert ".playwright-browsers" in clean, "make clean leaves the pinned browsers behind"
         assert "node_modules" in clean, "make clean leaves the bun-installed tree behind"
         assert ".playwright-browsers/" in (_ROOT / ".gitignore").read_text(encoding="utf-8")
+        # The three downloaded artifacts the sbom job uploads sit at the
+        # worktree root (`make python-sbom > recoverage-python-sbom.txt` is
+        # the documented reproduction). They are in .gitignore, so a stale
+        # one reads as clean to git while sitting untracked in the tree;
+        # `make clean` is the one command that returns the tree to the
+        # state a fresh checkout builds from, so it names them too.
+        for artifact in (
+            "recoverage-python-sbom.txt",
+            "recoverage-browser-sbom.txt",
+            "recoverage-browser-spdx.json",
+        ):
+            assert artifact in clean, f"make clean leaves {artifact} at the worktree root"
 
     def test_the_two_build_step_clears_what_it_extracts_into(self) -> None:
         """A repeated build must extract into clean destinations."""

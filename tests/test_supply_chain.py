@@ -4748,6 +4748,18 @@ class TestBrowserSpdxExport:
         assert "''|*[!0-9]*)" in job, (
             "the stamp guard accepts a value that is not an ASCII decimal run"
         )
+        # LC_ALL and TZ pin the locale the inventory renders under, spelled
+        # at job level because the browser inventory runs without make
+        # (bare python, PYTHONHASHSEED above is the same reason). The
+        # Makefile targets export them; this job reached the tool through
+        # neither, so a runner image change flipped the locale or timezone
+        # and moved the uploaded bytes with no commit to review.
+        assert "LC_ALL: C.UTF-8" in job, (
+            "the sbom job leaves LC_ALL to the runner, so the inventory bytes vary with the image"
+        )
+        assert "TZ: UTC" in job, (
+            "the sbom job leaves TZ to the runner, so the inventory bytes vary with the image"
+        )
 
     def test_a_digest_this_document_cannot_carry_stops_the_export(self) -> None:
         """An algorithm outside SPDX's checksum vocabulary is a refusal.
