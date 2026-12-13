@@ -206,7 +206,9 @@ Exit codes: 0 = the table (or JSON) was printed, 1 = no coverage present (no
 documents in the source, or a `--target` no build has written) or an unknown
 target, 2 = an invalid flag or `RECOVERAGE_*` value, or coverage that is present
 but unreadable (a document that does not parse, or the selected target's inputs
-cannot be read).
+cannot be read). The JSON envelope's `kind` separates the two exit-2 cases:
+`usage` for a bad flag or value, `unreadable` for coverage that is present but
+cannot be read.
 
 ### `recoverage export`
 
@@ -242,7 +244,9 @@ recoverage check --min-coverage 60 --json                       # machine-readab
 
 Exit codes: 0 = gate passed, 1 = coverage below threshold (or a target/section
 that matched nothing), 2 = bad `--min-coverage` value, an unreadable coverage
-document, or a coverage source holding no `coverage-*.toml`.
+document, or a coverage source holding no `coverage-*.toml`. In `--json` mode
+the envelope's `kind` is `usage` for the bad threshold and `unreadable` for
+coverage that is present but cannot be read.
 
 ### `recoverage regen`
 

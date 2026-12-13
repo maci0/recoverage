@@ -96,6 +96,10 @@ def test_schema_declares_the_ops_exit_code_exception() -> None:
     assert "exits 2" in by_name["ops serve"]["description"]
     failure = next(error for error in document["errors"] if error["kind"] == "failure")
     assert "wire contract" in failure["description"]
+    usage = next(error for error in document["errors"] if error["kind"] == "usage")
+    unreadable = next(error for error in document["errors"] if error["kind"] == "unreadable")
+    assert usage["exit_code"] == unreadable["exit_code"] == 2
+    assert "read" in unreadable["description"]
 
 
 def test_schema_open_description_names_opens_retry() -> None:

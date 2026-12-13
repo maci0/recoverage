@@ -1105,8 +1105,11 @@ def _fail(
     JSON mode writes ``{"error": {"kind", "message", "hint"}}`` as one stderr
     line. Text mode writes *human* to stderr and no JSON. Exit 1 is a failure
     (a missing target, a refused bind, a check below its threshold). Exit 2
-    is usage. A check that compared sections and failed still prints the
-    verdict document on stdout and does not add this envelope.
+    is usage, except where coverage is present but unreadable: that fault
+    shares exit 2 with ``unreadable`` as its kind, so a script can tell a
+    broken document from a bad flag without parsing the message. A check
+    that compared sections and failed still prints the verdict document on
+    stdout and does not add this envelope.
     """
     if _json_on(json_output):
         _write_error(kind or ("usage" if exit_code == 2 else "failure"), error, hint)
@@ -1223,6 +1226,7 @@ def _load_coverage_or_exit(
                 f"cannot read coverage: {exc}",
                 2,
                 json_output,
+                kind="unreadable",
             )
         # rebrew's own message can already end with the advice; the hint is
         # ours to add only where the reader would not get it twice.
@@ -1232,6 +1236,7 @@ def _load_coverage_or_exit(
             f"cannot read coverage: {exc}",
             2,
             json_output,
+            kind="unreadable",
         )
     return snapshots, _unreadable_data
 
@@ -1308,6 +1313,7 @@ def _open_targets(
             f"coverage inputs could not be read: {details}",
             2,
             json_output,
+            kind="unreadable",
         )
     targets = _select_targets(target, sorted(snapshots), json_output=json_output)
     if not targets:
@@ -1340,6 +1346,7 @@ def _get_stats(
             f"cannot read coverage statistics for target {target!r}: {exc}",
             2,
             json_output,
+            kind="unreadable",
         )
 
 
@@ -2810,7 +2817,9 @@ def serve(
     names a non-loopback address without --allow-remote, or with
     --allow-remote but without --token (the refusal and the
     firewall warning go to stderr) or when the port is already taken, and 0 on
-    Ctrl+C. recoverage config runs the same checks and ends the same way, so a
+    Ctrl+C. serve takes no --json flag of its own: a global -o json turns
+    its startup refusals into the stderr error envelope, not JSON results.
+    recoverage config runs the same checks and ends the same way, so a
     deployment can preflight this configuration. It reads the environment
     only and takes none of these flags, so it preflights a deployment that
     sets RECOVERAGE_*; one that passes these flags in argv is checked when it

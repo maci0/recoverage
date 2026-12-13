@@ -2560,6 +2560,29 @@ class TestJsonErrorEnvelope:
         assert error["kind"] == "failure"
         assert result.stdout == ""
 
+    def test_unreadable_document_is_unreadable_not_usage(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A document that does not parse exits 2 like a bad flag, but its
+        kind is ``unreadable``, not ``usage``: the exit code is shared, the
+        kind is how a script tells a broken document from its own typo."""
+        directory = tmp_path / "db"
+        directory.mkdir()
+        (directory / "coverage-GAME.toml").write_text("broken = [", encoding="utf-8")
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
+        monkeypatch.chdir(tmp_path)
+        for argv in (
+            ["stats", "--json"],
+            ["check", "--min-coverage", "60", "--json"],
+            ["export", "--format", "json"],
+        ):
+            result = runner.invoke(app, argv)
+            assert result.exit_code == 2, argv
+            error = _error_body(result)
+            assert error["kind"] == "unreadable", argv
+            assert error["message"].startswith("cannot read coverage: ")
+            assert result.stdout == ""
+
     def test_csv_export_keeps_the_human_error(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

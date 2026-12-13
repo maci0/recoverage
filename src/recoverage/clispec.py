@@ -257,6 +257,17 @@ def build_schema(path: str | None = None) -> dict[str, Any]:
                 "description": "The arguments or RECOVERAGE_* values are not a valid invocation.",
             },
             {
+                "kind": "unreadable",
+                "exit_code": 2,
+                "retryable": False,
+                "description": (
+                    "Coverage is present but cannot be read: a document that"
+                    " does not parse, or the selected target's inputs cannot"
+                    " be read. Exit 2 is shared with `usage`; the kind is how"
+                    " a script tells the two apart."
+                ),
+            },
+            {
                 "kind": "failure",
                 "exit_code": 1,
                 "retryable": False,
