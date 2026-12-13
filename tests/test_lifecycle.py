@@ -1502,7 +1502,9 @@ class TestBindAddressFamily:
     def test_ipv4_and_unresolvable_bind_stay_on_af_inet(self, host: str) -> None:
         assert _server_class_for(host).address_family is socket.AF_INET
 
-    def test_a_scoped_bind_address_translates_the_zone(self) -> None:
+    def test_a_scoped_bind_address_translates_the_zone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """``fe80::1%eth0`` binds as a 4-tuple; the zone never reaches the
         kernel inside the host string.
 
@@ -1525,6 +1527,27 @@ class TestBindAddressFamily:
             lo = socket.if_nametoindex("lo")
             assert _scoped_bind_address("fe80::1%lo", 8001) == ("fe80::1", 8001, 0, lo)
             assert _scoped_bind_address("fe80::1%25lo", 8001) == ("fe80::1", 8001, 0, lo)
+            # A non-ASCII digit is not the numeric zone it spells: U+0661
+            # isdigit()-reads as 1 and U+00B2 raises from int(); both must
+            # resolve by name instead, which fails as OSError here. The
+            # escapes spell the same code points without ambiguous literals.
+            with pytest.raises(OSError, match="No such device"):
+                _scoped_bind_address("fe80::1%\u0661", 8001)
+            with pytest.raises(OSError, match="No such device"):
+                _scoped_bind_address("fe80::1%\u00b2", 8001)
+        # Windows CPython has no ``socket.if_nametoindex``: a name zone
+        # there must refuse as the OSError every other unresolvable zone
+        # gives (the arm resolve_listen_port and the listener bind catch),
+        # never AttributeError, while a numeric zone still passes through.
+        if hasattr(socket, "if_nametoindex"):
+            real = socket.if_nametoindex
+            monkeypatch.delattr(socket, "if_nametoindex")
+            try:
+                with pytest.raises(OSError, match="no such interface"):
+                    _scoped_bind_address("fe80::1%eth0", 8001)
+                assert _scoped_bind_address("fe80::1%1", 8001) == ("fe80::1", 8001, 0, 1)
+            finally:
+                socket.if_nametoindex = real
 
     @pytest.mark.skipif(
         not any(

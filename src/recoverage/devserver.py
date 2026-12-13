@@ -512,7 +512,23 @@ def _scoped_bind_address(host: str, port: int) -> tuple[str, int, int, int] | tu
     # it, and ``config.validate_bind`` accepts an IPv6 literal either way,
     # so both spellings name the same interface.
     zone = zone.removeprefix("25")
-    scope_id = int(zone) if zone.isdigit() else socket.if_nametoindex(zone)
+    # ASCII digits only, like config._ASCII_INT: ``str.isdigit`` also
+    # accepts non-ASCII digits (U+0661 reads as 1, U+00B2 then raises from
+    # ``int``), so a zone spelled that way would silently bind scope 1
+    # or crash with ValueError instead of resolving by name.
+    if zone.isascii() and zone.isdigit():
+        scope_id = int(zone)
+    else:
+        # Capability probe, not an OS check: ``socket.if_nametoindex``
+        # is Unix-only (absent on Windows CPython), where the bare name
+        # raised AttributeError out of resolve_listen_port's OSError arm
+        # and the listener bind. Windows names its interfaces numerically
+        # in practice, so a name zone there is the same refusal a name
+        # no resolver knows gives on POSIX: an OSError naming it.
+        if_nametoindex = getattr(socket, "if_nametoindex", None)
+        if if_nametoindex is None:
+            raise OSError(f"no such interface: {zone!r}")
+        scope_id = if_nametoindex(zone)
     return (bare, port, 0, scope_id)
 
 

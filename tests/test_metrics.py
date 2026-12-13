@@ -1212,6 +1212,12 @@ class TestProcessGrowthIsBounded:
         # The resolved `rebrew-functions.toml` directory per (project,
         # config stat, target), capped by eviction.
         "recoverage.server._FUNCTION_STORE_CACHE": ("_FUNCTION_STORE_CACHE_MAX", "count"),
+        # Abandoned getaddrinfo resolver threads, registered when a probe
+        # times out and reaped when the stranded thread finally returns:
+        # `_abandoned_resolvers_live` drops dead threads on the next probe
+        # and a new probe is refused past the cap, so the set holds at most
+        # that many parked threads, like the wedged-browser workers.
+        "recoverage.devserver._ABANDONED_RESOLVERS": ("_ABANDONED_RESOLVERS_MAX", "count"),
         # The route module's cache invalidators, registered once per route
         # module by the composition root at import. No bound constant: the
         # list is closed by the import graph, which `tests/test_import_graph.py`
