@@ -143,19 +143,21 @@ host can mount the fully wired application directly and catch documented
 failures through one base class:
 
 ```python
-from recoverage.config import RecoError
-from recoverage.server import LOOPBACK_HOSTS, configure_security
-from recoverage.webapp import app  # a WSGI callable; `recoverage.server.app` alone is routeless
+from recoverage import LOOPBACK_HOSTS, RecoError, app, configure_security
 
 configure_security(allowed_hosts=set(LOOPBACK_HOSTS))  # fail-fast: raises RecoError
 # ... serve `app` from your WSGI host ...
 ```
 
-Every error this package raises derives from `recoverage.config.RecoError`
-(`ConfigError`, `RegenError` and its subclass `RegenBusyError`, `BackupError`,
-`CapstoneUnavailableError`, `OpsError`, `RequestBodyError`, `MissingAssetError`),
-so a single `except RecoError` handles any recoverage failure without enumerating
-subclasses. The subclasses that had a documented builtin base keep it
+Every error this package raises derives from `RecoError`
+(`recoverage.config.RecoError`), and every subclass is importable from the
+top level: `ConfigError`, `RegenError` and its subclass `RegenBusyError`,
+`BackupError`, `CapstoneUnavailableError`, `OpsError` (with `InvalidRequestError`,
+`NotFoundError`, `SourceRefusedError`, `ConflictError`), `RequestBodyError`
+(with `RequestBodyTooLargeError`, `RequestBodyMalformedError`),
+`MissingAssetError`, so a single `except RecoError` handles any recoverage
+failure without enumerating subclasses. The subclasses that had a documented
+builtin base keep it
 (`ConfigError` is a `ValueError`; the regen, backup, disassembly and
 missing-asset errors are `RuntimeError`s), so existing handlers for those keep
 working; `OpsError` and `RequestBodyError` have no builtin base. See [the reference](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md#mounting-the-app-in-your-own-wsgi-server)

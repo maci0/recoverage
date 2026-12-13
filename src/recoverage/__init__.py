@@ -69,9 +69,21 @@ if TYPE_CHECKING:
     from recoverage.backup import BackupError
     from recoverage.config import ConfigError, RecoError
     from recoverage.disasm import CapstoneUnavailableError
-    from recoverage.ops import OpsError
+    from recoverage.ops import (
+        ConflictError,
+        InvalidRequestError,
+        NotFoundError,
+        OpsError,
+        SourceRefusedError,
+    )
     from recoverage.regen import RegenBusyError, RegenError
-    from recoverage.server import LOOPBACK_HOSTS, RequestBodyError, configure_security
+    from recoverage.server import (
+        LOOPBACK_HOSTS,
+        RequestBodyError,
+        RequestBodyMalformedError,
+        RequestBodyTooLargeError,
+        configure_security,
+    )
     from recoverage.ui import MissingAssetError
     from recoverage.webapp import app
 
@@ -92,10 +104,16 @@ _LAZY_ORIGINS: dict[str, str] = {
     "BackupError": "recoverage.backup",
     "CapstoneUnavailableError": "recoverage.disasm",
     "MissingAssetError": "recoverage.ui",
+    "ConflictError": "recoverage.ops",
+    "InvalidRequestError": "recoverage.ops",
+    "NotFoundError": "recoverage.ops",
     "OpsError": "recoverage.ops",
+    "SourceRefusedError": "recoverage.ops",
     "RegenBusyError": "recoverage.regen",
     "RegenError": "recoverage.regen",
     "RequestBodyError": "recoverage.server",
+    "RequestBodyMalformedError": "recoverage.server",
+    "RequestBodyTooLargeError": "recoverage.server",
     "LOOPBACK_HOSTS": "recoverage.server",
     "configure_security": "recoverage.server",
     "app": "recoverage.webapp",
@@ -106,9 +124,11 @@ def __getattr__(name: str) -> object:
     """Lazy attribute access for the public library surface.
 
     ``RecoError``/``ConfigError`` come from :mod:`recoverage.config`, the
-    seven remaining error subclasses (``BackupError``, ``CapstoneUnavailableError``,
-    ``MissingAssetError``, ``OpsError``, ``RegenBusyError``, ``RegenError`` and
-    ``RequestBodyError``) from their own modules, ``app`` from
+    thirteen remaining error subclasses (``BackupError``, ``CapstoneUnavailableError``,
+    ``MissingAssetError``, ``ConflictError``, ``InvalidRequestError``, ``NotFoundError``,
+    ``OpsError``, ``SourceRefusedError``, ``RegenBusyError``, ``RegenError``,
+    ``RequestBodyError``, ``RequestBodyMalformedError`` and
+    ``RequestBodyTooLargeError``) from their own modules, ``app`` from
     :mod:`recoverage.webapp` (the composition root that mounts every route),
     and ``configure_security``/``LOOPBACK_HOSTS`` from :mod:`recoverage.server`;
     each is imported only on first access so importing ``recoverage`` does
@@ -142,12 +162,18 @@ __all__ = [
     "BackupError",
     "CapstoneUnavailableError",
     "ConfigError",
+    "ConflictError",
+    "InvalidRequestError",
     "MissingAssetError",
+    "NotFoundError",
     "OpsError",
     "RecoError",
     "RegenBusyError",
     "RegenError",
     "RequestBodyError",
+    "RequestBodyMalformedError",
+    "RequestBodyTooLargeError",
+    "SourceRefusedError",
     "__version__",
     "app",
     "configure_security",

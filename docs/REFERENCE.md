@@ -812,18 +812,17 @@ mounts every route (`/api/*`, `/`, the static assets, `/potato`) on the shared
 `app` object. A WSGI host can serve it directly.
 
 ```python
-from recoverage.server import LOOPBACK_HOSTS, configure_security
-from recoverage.webapp import app  # a WSGI callable
+from recoverage import LOOPBACK_HOSTS, app, configure_security
 
-# `recoverage.server.app` ALONE is routeless: it is the shared kernel the
-# route modules mount on, so importing it registers no route and every path
-# answers 404. Import `recoverage.webapp` (or run the CLI), never bare
-# `recoverage.server`.
+# `recoverage.app` is the fully wired application: importing it mounts every
+# route. (`recoverage.webapp.app` is the same object.) `recoverage.server.app`
+# ALONE is routeless: it is the shared kernel the route modules mount on, so
+# importing it registers no route and every path answers 404.
 
-# The two calls below are the CLI's own startup wiring, and they are the
+# The call below is the CLI's own startup wiring, and it is the
 # minimum a mount needs: without `configure_security` the app runs with no
 # token, no CORS and no `Host` allowlist (the loopback posture, see below).
-# `configure_security` is fail-fast: it raises `config.ConfigError` on a
+# `configure_security` is fail-fast: it raises `ConfigError` on a
 # token no client could present or an origin no browser could send, the
 # same floor `serve` applies to its flags.
 configure_security(allowed_hosts=set(LOOPBACK_HOSTS))

@@ -97,10 +97,16 @@ _PACKAGE_EXPORTS = frozenset(
         "CapstoneUnavailableError",
         "LOOPBACK_HOSTS",
         "MissingAssetError",
+        "ConflictError",
+        "InvalidRequestError",
+        "NotFoundError",
         "OpsError",
         "RegenBusyError",
         "RegenError",
         "RequestBodyError",
+        "RequestBodyMalformedError",
+        "RequestBodyTooLargeError",
+        "SourceRefusedError",
         "app",
         "configure_security",
     }
@@ -379,6 +385,42 @@ def test_the_lazy_exemption_names_exactly_the_lazy_origins() -> None:
         f"origin-only {sorted(actual - _LAZY_PACKAGE_EXPORTS)}"
     )
     assert actual <= set(_LEVELS), f"lazy targets with no level: {sorted(actual - set(_LEVELS))}"
+
+
+def test_every_recoerror_subclass_is_a_package_export() -> None:
+    """Every ``RecoError`` subclass a consumer can catch is importable from the top level.
+
+    ``recoverage.__init__`` promises ``RecoError`` ``(and its subclasses, listed
+    in ``__all__``)``. Six subclasses -- the four ``OpsError`` leaves and the two
+    ``RequestBodyError`` leaves -- were public in their own modules but absent
+    from the package surface, so ``from recoverage import InvalidRequestError``
+    failed while ``except RecoError`` caught it. Pin the promise against the
+    class tree instead of a hand-kept list on either side.
+    """
+    import recoverage
+    from recoverage.config import RecoError
+
+    # Import every home first: __subclasses__() only knows loaded modules.
+    for module_name in (
+        "recoverage.backup",
+        "recoverage.disasm",
+        "recoverage.ops",
+        "recoverage.regen",
+        "recoverage.server",
+        "recoverage.ui",
+    ):
+        __import__(module_name, fromlist=["x"])
+    subclasses: set[str] = set()
+    stack = list(RecoError.__subclasses__())
+    while stack:
+        cls = stack.pop()
+        subclasses.add(cls.__name__)
+        stack.extend(cls.__subclasses__())
+    assert subclasses - set(recoverage.__all__) == set(), (
+        f"RecoError subclasses missing from recoverage.__all__: "
+        f"{sorted(subclasses - set(recoverage.__all__))}"
+    )
+    assert set(recoverage.__all__) == set(recoverage._LAZY_ORIGINS) | {"__version__"}
 
 
 def test_no_import_cycles() -> None:
