@@ -486,14 +486,17 @@ def test_the_cache_keeps_the_most_recently_used_slots(
     # "stale" file unswept and a forward one swept the fresh file, each
     # failing this test on an unchanged build. `documents` reads
     # `clock.wall_time()`, the same seam it is patched through here.
-    # Pin the sweep clock an hour AHEAD of the writes below, not at their
-    # start: slots written after a pin taken first read as future stamps to
-    # the sweep, which keys every future stamp at the epoch and breaks the
-    # recency tie by slot NAME -- so which slot the cap evicted turned on
-    # the hash of the tmp path, and this test failed or passed by checkout
-    # directory.  An hour ahead keeps the stale/fresh verdicts below (both
-    # are dated from the same pin) while every real slot stamp sorts by its
-    # actual mtime.
+    # Pin the sweep clock an hour AHEAD of the real clock, not at it: the
+    # slots the loop below writes carry real-clock mtimes, and `_prune`
+    # keys a stamp past its reading at the epoch (a future stamp is
+    # untrusted, never the newest evidence), so pinning at `now` ranked
+    # every freshly written slot oldest, broke the recency tie by slot
+    # NAME -- so which slot the cap evicted turned on the hash of the tmp
+    # path, and this test failed or passed by checkout directory -- and
+    # evicted the newest directory's slot instead of the aged oldest.
+    # An hour ahead keeps the stale/fresh verdicts below (both are dated
+    # from the same pin, so the temp ages stay on the pinned reading)
+    # while every real slot stamp sorts by its actual mtime.
     now = clock.wall_time() + 3600
     monkeypatch.setattr(documents.clock, "wall_time", lambda: now)
     old = now - documents._STALE_TMP_SECONDS - 60
