@@ -1243,6 +1243,12 @@ class TestEnvironmentInstalls:
             "checkout with no sibling rebrew dies inside bun with a uv error naming "
             "neither the missing checkout nor 'make clone-rebrew'"
         )
+        assert "ensure-node" in match.group(1), (
+            "web-lint runs lint:html, which launches Biome under node, and without "
+            "ensure-node a checkout with bun but no node passes oxlint, then dies "
+            "deep in tools/lint_html.py with \"[Errno 2] 'node'\" naming neither "
+            "the missing tool nor the .node-version pin"
+        )
 
 
 class TestSuiteReportsItsOwnTimeAndSkips:

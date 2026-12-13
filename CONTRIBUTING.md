@@ -10,12 +10,14 @@ Needs [uv](https://docs.astral.sh/uv/) 0.13.10 exactly (`UV_VERSION` in the
 any other version). The interpreter is pinned in `.python-version`
 (3.15.2); uv downloads it if necessary.
 
-`make test` and `make test-one` also require bun (the version in
-`package.json`'s `packageManager`) and Node.js on `PATH`: they set
+`make test`, `make test-one` and `make web-lint` also require bun (the version in
+`package.json`'s `packageManager`, 1.4.5) and Node.js (the version in
+`.node-version`, 22.23.4) on `PATH`: they set
 `RECOVERAGE_REQUIRE_BUN=1` / `RECOVERAGE_REQUIRE_NODE=1`, so the bun- and
 node-driven proofs fail with "bun/node not on PATH; install … and re-run"
-instead of skipping green. Install both before the first test run (bun:
-https://bun.sh); a bare `uv run … pytest` without those variables skips
+instead of skipping green, and `web-lint` refuses at its `ensure-node`
+preflight before Biome needs node. Install both before the first test run (bun:
+https://bun.sh; Node.js: https://nodejs.org); a bare `uv run … pytest` without those variables skips
 instead. Capstone needs no separate step: it arrives transitively via
 rebrew, so the `--extra dev` sync already carries it (the
 `RECOVERAGE_REQUIRE_CAPSTONE=1` gate still refuses a sync that somehow
@@ -55,7 +57,8 @@ uv run --no-sync recoverage serve
 Use `--no-sync` for that development session. A normal `uv sync` or `uv run`
 restores the public hash-pinned wheel. No path override is committed.
 
-Web lint uses [bun](https://bun.sh) (`packageManager` pins 1.4.5) and Node.js.
+Web lint uses [bun](https://bun.sh) (`packageManager` pins 1.4.5) and
+Node.js (`.node-version` pins 22.23.4).
 `make web-lint` runs oxlint for JS/TS and pinned Biome for the shipped HTML/CSS
 and the rendered dashboard pages, including embedded CSS. The runner also
 checks the document doctype, title, and duplicate IDs. Biome checks syntax,

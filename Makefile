@@ -183,14 +183,14 @@ help:
 		'Bootstrap (clean clone):' \
 		'  1. Install uv $(UV_VERSION) (https://docs.astral.sh/uv/); Python $(PYTHON_VERSION) is pinned in .python-version' \
 		'  2. make setup           # installs the public hash-pinned Rebrew release archive' \
-		'  3. Install bun $(BUN_PIN) (package.json packageManager) and Node.js on PATH:' \
-		'     make test/test-one require them (RECOVERAGE_REQUIRE_BUN/NODE=1) and' \
+		'  3. Install bun $(BUN_PIN) (package.json packageManager) and Node.js $(NODE_VERSION) (.node-version) on PATH:' \
+		'     make test/test-one/web-lint require them (RECOVERAGE_REQUIRE_BUN/NODE=1) and' \
 		'     refuse with "bun/node not on PATH" until present; capstone arrives' \
 		'     transitively via rebrew, so --extra dev already carries it.' \
 		'  4. make test-one T=tests/test_api.py' \
-		'  Before a PR: make all' \
+		'  Before a PR: make all (also needs shellcheck $(SHELLCHECK_VERSION) and yamllint $(YAMLLINT_VERSION) on PATH)' \
 		'' \
-		'Web lint uses bun and Node.js on PATH.'
+		'Web lint uses bun $(BUN_PIN) and Node.js $(NODE_VERSION) on PATH.'
 
 # Every recipe that shells out to ``uv run``; without this a contributor who
 # skipped `make setup` gets ``uv: not found`` and no pointer at the cause.
@@ -501,7 +501,7 @@ ensure-yamllint:
 	@set -eu; \
 	if ! command -v yamllint >/dev/null 2>&1; then \
 	  echo "ERROR: yamllint not on PATH (required by 'make yaml-lint')."; \
-	  echo "Install yamllint $(YAMLLINT_VERSION) (uv tool install --require-hashes --constraints from uv.lock pyyaml + PATHSPEC pins, brew install yamllint)."; \
+	  echo "Install yamllint $(YAMLLINT_VERSION): uv tool install 'yamllint==$(YAMLLINT_VERSION)' (or brew install yamllint)."; \
 	  exit 1; \
 	fi; \
 	have=$$(yamllint --version 2>/dev/null | awk '{print $$2}'); \
@@ -526,7 +526,11 @@ yaml-lint: ensure-yamllint
 	yamllint -c .yamllint.yaml .github/ .yamllint.yaml renovate.json
 
 # HTML lint imports recoverage through a locked Python environment.
-web-lint: ensure-bun ensure-rebrew
+# ensure-node: `lint:html` runs tools/lint_html.py, which launches Biome
+# under `node` (node_modules/@biomejs/biome/bin/biome); without the
+# preflight a checkout with bun but no node passes oxlint, then dies deep
+# in the Python runner with "[Errno 2] 'node'" and no pin named.
+web-lint: ensure-bun ensure-node ensure-rebrew
 	@$(SET_STRICT) \
 	export BUN_INSTALL_CACHE_DIR="$(CURDIR)/.bun-cache"; \
 	mkdir -p "$(CURDIR)/.bun-cache"; \
@@ -584,8 +588,8 @@ ensure-bun:
 # Node's version, the same shape as ensure-bun: the pin lives in
 # `.node-version` (ci.yml's setup-node steps read that file), and a
 # different node runs the Biome launcher and the locale proofs
-# differently. `make web-build` and the test targets that require node
-# depend on this; overriding NODE_VERSION deliberately is the escape
+# differently. `make web-build`, `make web-lint` and the test targets
+# that require node depend on this; overriding NODE_VERSION deliberately is the escape
 # hatch, spelled in the refusal. NODE_VERSION is read from
 # `.node-version` above, so the override is a make variable assignment
 # on the command line, not an environment spelling.
