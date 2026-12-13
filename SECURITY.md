@@ -121,7 +121,11 @@ application, and a WSGI host may serve it directly instead of running
   install. `server.configure_security(...)`, in `src/recoverage/server.py`,
   sets the bearer token, the CORS allowlist and the `Host` allowlist, and
   every one of its defaults is off: no token, no CORS, and no `Host`
-  validation. A host that mounts the app without calling it serves the whole
+  validation. It is fail-fast (`b1ced415`): a token carrying whitespace or a
+  control character, a CORS origin no browser could send, or a single string
+  passed where either collection belongs is refused with `ConfigError`
+  rather than stored, so a host cannot install a policy that silently
+  differs from the one it wrote. A host that mounts the app without calling it serves the whole
   project unauthenticated, and `cli._remote_bind_gate` in
   `src/recoverage/cli.py` does not apply: it is the CLI's acknowledgement
   rather than a property of the app.
