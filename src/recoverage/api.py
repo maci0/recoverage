@@ -30,11 +30,8 @@ lazy from rebrew.workspace import VA_MAX, parse_va_candidates
 
 from recoverage import server as _server
 from recoverage.server import (
-    _DLL_STAMPS,
     CACHE_NO_STORE,
     CACHE_REVALIDATE,
-    DLL_DATA,
-    DLL_LOCK,
     HAS_PYGMENTS,
     HTTPResponse,
     _best_encoding,
@@ -231,19 +228,14 @@ def _clear_derived_caches() -> None:
         invalidators = tuple(_EXTRA_INVALIDATORS)
     for invalidate in invalidators:
         invalidate()
-    # Disassembly/DLL bytes reflect the original binary and section layout,
-    # both of which change with a rebuild. The stamps go with the bytes:
-    # a rebuild that re-points a target at a binary whose stamp happens to
-    # match an entry here would otherwise pair new bytes with the old
-    # stamp (and vice versa) across the clear. The fingerprint goes too:
-    # leaving it set makes the next `load_dll` read the mismatch as a herd
-    # straddling a rebuild and hand back its bytes uncached without ever
-    # adopting the new generation — so a re-pointed project would serve
-    # the pre-edit binary forever while the memo stays empty.
-    with DLL_LOCK:
-        DLL_DATA.clear()
-        _DLL_STAMPS.clear()
-        _server._DLL_CONFIG_MTIME = None
+    # Disassembly bytes reflect the original binary and section layout,
+    # both of which change with a rebuild, so the disassembly memo goes
+    # with the derived caches. The DLL bytes and their stamps/fingerprint
+    # already went with clear_target_cache() above, which owns that memo:
+    # restating the clear here would need a write to server's private
+    # _DLL_CONFIG_MTIME, and a second owner for one invalidation is how
+    # the two drift (the fingerprint arm was added here after the first
+    # clear left it naming the previous project).
     clear_disassembly_cache()
 
 
@@ -648,10 +640,10 @@ def _data_cache_checkout(
     _log.warning(
         "Reclaimed a /data build claim for %r after %.0fs: the leader never "
         "released it, so this request is rebuilding the payload",
-        _server._log_safe(woke[0]),
+        _metrics.log_safe(woke[0]),
         _DATA_CACHE_BUILD_WAIT_SECONDS,
         extra={
-            _server.LOG_FIELDS_ATTR: {
+            _metrics.LOG_FIELDS_ATTR: {
                 "event": "data_claim_reclaimed",
                 "target": woke[0],
                 "section": woke[1],
@@ -1304,7 +1296,7 @@ def _db_watcher_wait(stop: threading.Event) -> bool:
     clock read makes ``deadline - monotonic()`` a NaN/raise, ``remaining
     <= 0`` reads False on NaN forever, and the old loop spun on
     ``wait(nan)`` -- hung past its poll interval, answering neither a
-    poll nor a stop.  ``_finite_duration`` is that refusal: a refused read
+    poll nor a stop.  ``finite_duration`` is that refusal: a refused read
     answers as expired (poll due while connected), one read, no spin.
 
     The park is sliced under a patched clock for the same reason
@@ -1328,7 +1320,7 @@ def _db_watcher_wait(stop: threading.Event) -> bool:
                     remaining = deadline - float(clock.monotonic())
                 except OverflowError, TypeError, ValueError:
                     remaining = float("nan")
-                if _metrics._finite_duration(remaining) is None:
+                if _metrics.finite_duration(remaining) is None:
                     if _SSE_CLIENTS:
                         return True
                     break
@@ -1339,7 +1331,7 @@ def _db_watcher_wait(stop: threading.Event) -> bool:
                 park = (
                     remaining
                     if clock.monotonic is clock._REAL_MONOTONIC
-                    else _metrics._finite_duration(
+                    else _metrics.finite_duration(
                         min(remaining, _SSE_CLOCK_SLICE_SECONDS),
                     )
                 )
@@ -1615,7 +1607,7 @@ class _SSEStream:
         shown_s = _metrics.finite_elapsed_s(_clock_span(self._opened_at))
         _log.debug(
             "Event stream for %s ended after %s",
-            _server._log_safe(self._peer),
+            _metrics.log_safe(self._peer),
             f"{shown_s:.0f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
         )
 
@@ -1651,7 +1643,7 @@ class _SSEStream:
                 remaining = deadline - float(clock.monotonic())
             except OverflowError, TypeError, ValueError:
                 return None
-            if _metrics._finite_duration(remaining) is None or remaining <= 0:
+            if _metrics.finite_duration(remaining) is None or remaining <= 0:
                 return None
             # Sliced under a patched clock, like the watcher wait above:
             # ``remaining`` is simulated seconds there, and ``queue.get``
@@ -1661,7 +1653,7 @@ class _SSEStream:
             park = (
                 remaining
                 if clock.monotonic is clock._REAL_MONOTONIC
-                else _metrics._finite_duration(
+                else _metrics.finite_duration(
                     min(remaining, _SSE_CLOCK_SLICE_SECONDS),
                 )
             )
@@ -1924,7 +1916,7 @@ def handle_api_health() -> bytes:
             reasons.append(
                 f"{len(broken)} unreadable coverage "
                 f"{'document' if len(broken) == 1 else 'documents'}: "
-                f"{_server._log_safe(', '.join(broken))}"
+                f"{_metrics.log_safe(', '.join(broken))}"
             )
     else:
         reasons.append(f"no coverage-*.toml document in {db}")
@@ -2170,7 +2162,7 @@ def _log_targets_fallback(exc: Exception) -> None:
     is untrusted text and a line break in it would split the entry.
     """
     global _targets_fallback_reported
-    reason = f"{type(exc).__name__}: {_server._log_safe(str(exc))}"
+    reason = f"{type(exc).__name__}: {_metrics.log_safe(str(exc))}"
     with _TARGETS_LOG_LOCK:
         previous = _targets_fallback_reported
         if previous == reason:
@@ -3047,7 +3039,7 @@ def _batch_request_vas() -> tuple[list[int], HTTPResponse | None]:
         _log.warning(
             "Reading the batch request body failed: %s: %s",
             type(exc).__name__,
-            _server._log_safe(str(exc)),
+            _metrics.log_safe(str(exc)),
             extra=_server.request_log_fields(400),
         )
         return [], _body_rejected(
@@ -4072,7 +4064,7 @@ def _regen_forbidden(reason: str, error: str, detail: str) -> HTTPResponse:
         "Refused POST /api/regen (%s) from %s: %s",
         reason,
         _server.peer_label(),
-        _server._log_safe(detail),
+        _metrics.log_safe(detail),
         extra=_server.request_log_fields(403, target="regen"),
     )
     # Counted as a rejection, not a failure: nothing ran, so a peer probing

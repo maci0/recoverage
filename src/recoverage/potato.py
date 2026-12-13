@@ -40,7 +40,6 @@ from recoverage.server import (
     _etag_or_304,
     _evict_oldest,
     _format_hex_dump,
-    _log_safe,
     _newest_mtime_ns,
     _painted_bucket_row,
     _section_summary,
@@ -85,6 +84,7 @@ from recoverage.server import (
     verify_by_va,
     verify_payload,
 )
+lazy import recoverage.metrics as _metrics
 lazy import recoverage.reporting as _reporting
 lazy from recoverage import __version__
 lazy from recoverage._paths import coverage_source
@@ -1848,9 +1848,9 @@ def render_potato(parsed_url: ParseResult) -> str:
             # server._db_unavailable_err, which escapes both for the same
             # reason: a name carrying a newline would split the one entry an
             # operator reads to find the broken document.
-            _log_safe(str(coverage_source())),
+            _metrics.log_safe(str(coverage_source())),
             type(exc).__name__,
-            _log_safe(str(exc)),
+            _metrics.log_safe(str(exc)),
             extra=request_log_fields(503, route="/potato"),
         )
         # Signal failure, not a 200 page: monitoring and scripts must see the
@@ -1957,8 +1957,8 @@ def handle_potato() -> bytes | Any:
         # operator cannot pivot from a /potato 503 on.
         _log.exception(
             "Potato mode coverage read failed serving %s %s",
-            _log_safe(request.method),
-            _log_safe(request.path),
+            _metrics.log_safe(request.method),
+            _metrics.log_safe(request.path),
             extra=request_log_fields(503),
         )
         return _db_unavailable_page(unreadable_documents())
@@ -1966,8 +1966,8 @@ def handle_potato() -> bytes | Any:
     except OSError, ValueError, KeyError, TypeError:
         _log.exception(
             "Potato mode render failed serving %s %s",
-            _log_safe(request.method),
-            _log_safe(request.path),
+            _metrics.log_safe(request.method),
+            _metrics.log_safe(request.path),
             extra=request_log_fields(500),
         )
         return HTTPResponse(
@@ -4826,11 +4826,11 @@ def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, 
         # problem somebody can fix.
         _log.debug(
             "Source file unreadable: %s: %s: %s",
-            _log_safe(str(c_path)),
+            _metrics.log_safe(str(c_path)),
             type(exc).__name__,
             # The message is the OS's rendering of a path the DOCUMENT named,
             # so it carries the same untrusted bytes the path does.
-            _log_safe(str(exc)),
+            _metrics.log_safe(str(exc)),
         )
         return None
     return text

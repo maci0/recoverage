@@ -1104,7 +1104,7 @@ def _serve_regen(root: Path) -> None:
         # ``elapsed * 1000.0`` itself raises ``OverflowError`` on an int past
         # float range from a patched clock, before ``finish`` could close
         # ``in_flight``; the milliseconds go through the same
-        # ``_finite_duration`` refusal the counter applies (``nan`` when it
+        # ``finite_duration`` refusal the counter applies (``nan`` when it
         # refuses, filed as ``last_duration_ms: None``), and the quoted
         # seconds ride the same guard so a ``%.1f`` of a broken read cannot
         # raise out of the log either.  Logging stays where ``api``'s arms

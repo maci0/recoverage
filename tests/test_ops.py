@@ -836,7 +836,7 @@ class TestMetricsCountsStayInRange:
         assert stats.snapshot()["errors"] == 1
 
     def test_a_bool_duration_is_not_a_measured_sample(self) -> None:
-        """``_finite_duration(True)`` read 1 ms: ``bool`` is an ``int``
+        """``finite_duration(True)`` read 1 ms: ``bool`` is an ``int``
         subclass ``math.isfinite`` takes, so a flags-as-duration caller
         filed a measured 1 ms sample (mean 1.0, window full) instead of
         the inconclusive read the non-finite arm gives it."""
@@ -982,7 +982,7 @@ class TestUnmeasurableFiguresAreCountedNotRaised:
     still compared ``status >= 500`` itself: ``finish("/x", "500", 1.0)``
     raised ``TypeError`` on the request path being counted, and
     ``finish("/x", inf, 1.0)`` filed ``errors: 1`` beside a ``0xx`` bucket,
-    so ``error_rate`` and ``by_status`` stopped reconciling. ``_finite_duration``
+    so ``error_rate`` and ``by_status`` stopped reconciling. ``finite_duration``
     raised ``OverflowError``/``TypeError`` on a huge-int or non-number
     duration (a patched clock seam) instead of filing it as invalid.
     """

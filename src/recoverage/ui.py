@@ -44,6 +44,7 @@ from recoverage.server import (
     select_static_variant,
     static_variant_key,
 )
+lazy import recoverage.metrics as _metrics
 lazy import recoverage.server as _server
 
 #: ``(cwd, resolver, roots)`` memo for :func:`_repo_tree_root`.  ``find_root``
@@ -246,9 +247,9 @@ def _read_index_payload() -> bytes:
         # untrusted text as far as the line-safety guarantee goes.
         _log.warning(
             "style.css unreadable at %s; dashboard SPA will render unstyled (%s: %s)",
-            _server._log_safe(str(assets / "style.css")),
+            _metrics.log_safe(str(assets / "style.css")),
             type(exc).__name__,
-            _server._log_safe(str(exc)),
+            _metrics.log_safe(str(exc)),
         )
         css = ""
     try:
@@ -261,9 +262,9 @@ def _read_index_payload() -> bytes:
         # and WHY, and "app.js missing" is true of all three failure modes.
         _log.warning(
             "app.js unreadable at %s; dashboard SPA will not function (%s: %s)",
-            _server._log_safe(str(assets / "app.js")),
+            _metrics.log_safe(str(assets / "app.js")),
             type(exc).__name__,
-            _server._log_safe(str(exc)),
+            _metrics.log_safe(str(exc)),
         )
         js = ""
     # The shell's comments are for the reader of the template, not the wire:
@@ -648,10 +649,10 @@ def _repo_file_forbidden(reason: str, filepath: str) -> HTTPResponse:
     """
     _log.warning(
         "Refused %s %s: %s (peer %s)",
-        _server._log_safe(request.method),
-        _server._log_safe(filepath),
+        _metrics.log_safe(request.method),
+        _metrics.log_safe(filepath),
         reason,
-        _server._log_safe(request.environ.get("REMOTE_ADDR", "") or "unknown"),
+        _metrics.log_safe(request.environ.get("REMOTE_ADDR", "") or "unknown"),
         extra=_server.request_log_fields(403),
     )
     return _server._json_err(
@@ -903,9 +904,9 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
         # is the answer the rest of the route already gives for a missing file.
         _log.debug(
             "Repo file %s unreadable: %s: %s",
-            _server._log_safe(str(candidate)),
+            _metrics.log_safe(str(candidate)),
             type(exc).__name__,
-            _server._log_safe(str(exc)),
+            _metrics.log_safe(str(exc)),
         )
         return _uncompressed()
     etag = _repo_file_etag(candidate, raw, accept_encoding, variant_key=variant_key)
@@ -1102,9 +1103,9 @@ def _unreadable_asset(filename: str, exc: OSError) -> HTTPResponse:
     if first:
         _log.warning(
             "Static asset %s unreadable: %s: %s",
-            _server._log_safe(filename),
+            _metrics.log_safe(filename),
             type(exc).__name__,
-            _server._log_safe(str(exc)),
+            _metrics.log_safe(str(exc)),
             extra=_server.request_log_fields(404),
         )
     return static_file(filename, root=str(_assets_dir()))

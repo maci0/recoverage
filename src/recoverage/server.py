@@ -2609,12 +2609,12 @@ def request_log_fields(
     # measurement: ``round`` keeps NaN/Infinity, and the structured
     # formatter's ``json.dumps`` would write the non-JSON tokens ``NaN`` /
     # ``Infinity`` into an aggregator field.  Omit it, the same refusal
-    # ``metrics._finite_duration`` applies to the latency figures.
-    # Through ``metrics._finite_duration``, the one refusal the counters
+    # ``metrics.finite_duration`` applies to the latency figures.
+    # Through ``metrics.finite_duration``, the one refusal the counters
     # file under: ``math.isfinite`` alone raised on a non-number or an int
     # past float range here, out of every log line a broken clock read
     # reached, taking the line (and its request id) with it.
-    finite_ms = metrics._finite_duration(duration_ms) if duration_ms is not None else None
+    finite_ms = metrics.finite_duration(duration_ms) if duration_ms is not None else None
     if finite_ms is not None:
         context["duration_ms"] = round(finite_ms, 1)
     context.update(fields)
@@ -5332,7 +5332,7 @@ def _finish_request() -> None:
     # returning text or an int past float range) raised here, BEFORE
     # ``REQUESTS.finish`` below could count the request at all, so the
     # request vanished from every counter and the latency window read the
-    # requests around it as if it were fast.  ``metrics._finite_duration``
+    # requests around it as if it were fast.  ``metrics.finite_duration``
     # is the one refusal every counter already files under
     # ``invalid_durations`` and never as a 0 ms sample; the count must be
     # filed on ITS verdict, so the subtraction goes through the same guard
@@ -5352,12 +5352,12 @@ def _finish_request() -> None:
             raw_ms = (float(now) - float(started_at)) * 1000.0
         except OverflowError:
             raw_ms = float("nan")
-        if metrics._finite_duration(raw_ms) is not None:
+        if metrics.finite_duration(raw_ms) is not None:
             duration_ms = raw_ms
     timed = route not in metrics.UNBOUNDED_ROUTES
     metrics.REQUESTS.finish(route, status, duration_ms, timed=timed, rule_matched=rule is not None)
     _REQUEST_TLS.counted = (route, status)
-    duration_ok = metrics._finite_duration(duration_ms) is not None
+    duration_ok = metrics.finite_duration(duration_ms) is not None
     if status >= 500:
         level, template = logging.WARNING, "%s %s -> %d in %s"
     elif timed and duration_ok and duration_ms >= metrics.SLOW_REQUEST_MS:
@@ -5528,7 +5528,7 @@ def _auth_throttle(peer: str, now: float, reserve_slot: bool) -> bool:
         # throttled with a ``Retry-After`` of 1s that never freed a slot.
         # A non-finite stamp therefore prunes as expired: it names no
         # instant inside the window, which is the same refusal
-        # ``metrics._finite_duration`` gives a broken duration read.
+        # ``metrics.finite_duration`` gives a broken duration read.
         # A non-finite ``now`` against finite stamps prunes nothing
         # (``nan - t >= window`` and ``-inf - t >= window`` are both
         # False, ``+inf - t`` prunes only the finite stamps it genuinely

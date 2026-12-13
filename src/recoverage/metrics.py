@@ -134,10 +134,14 @@ def _is_error_status(status: int) -> bool:
     return isinstance(status, int) and not isinstance(status, bool) and status >= 500
 
 
-def _finite_duration(duration_ms: float) -> float | None:
+def finite_duration(duration_ms: float) -> float | None:
     """*duration_ms* if it can enter a latency figure, else ``None``.
 
-    A duration comes from ``clock.monotonic()`` differences, so a non-finite
+    Public because ``server`` and ``api`` take the same refusal for a
+    broken clock read outside the counters (a duration quoted in a log
+    field, a wait sliced under a patched clock): the name carries no
+    underscore so the cross-module reach is the declared surface, not a
+    private of the leaf. A duration comes from ``clock.monotonic()`` differences, so a non-finite
     or negative value is a broken clock read, not a measurement.  Left in,
     NaN poisons ``_mean_ms`` forever (every later mean and quantile is NaN,
     which ``json.dumps`` writes as the non-JSON token ``NaN``), ``inf``
@@ -180,11 +184,11 @@ def _finite_duration(duration_ms: float) -> float | None:
 def _finite_instant(value: float) -> float | None:
     """A monotonic clock reading as a plain finite float, else ``None``.
 
-    :func:`_finite_duration`'s sibling for a reading rather than a
+    :func:`finite_duration`'s sibling for a reading rather than a
     duration: a monotonic value may legitimately be negative (a patched
     seam, a platform epoch), so only finiteness and numeric shape are
     judged. A bool, a non-number, or an int past the float range is
-    ``None`` -- the same inconclusive-read refusal :func:`_finite_duration`
+    ``None`` -- the same inconclusive-read refusal :func:`finite_duration`
     makes -- rather than raising inside the subtraction that reads it
     back (``100.0 - '5'`` is a ``TypeError`` and ``100.0 - 10**400`` an
     ``OverflowError`` out of a health probe).
@@ -207,7 +211,7 @@ def finite_elapsed_s(elapsed: object) -> float | None:
     read (non-finite, negative, or an int past float range) must neither
     raise in the seconds-to-milliseconds scale nor read as a measured
     duration beside a counter that refused it.  Refused through
-    :func:`_finite_duration` on the millisecond spelling the counter
+    :func:`finite_duration` on the millisecond spelling the counter
     files, so prose and counter share one verdict; a surviving int is
     read as the float the counter stores anyway.
     """
@@ -217,7 +221,7 @@ def finite_elapsed_s(elapsed: object) -> float | None:
         seconds = float(elapsed)
     except OverflowError:
         return None
-    return seconds if _finite_duration(seconds * 1000.0) is not None else None
+    return seconds if finite_duration(seconds * 1000.0) is not None else None
 
 
 def finite_elapsed_ms(elapsed: object) -> float:
@@ -397,7 +401,7 @@ class RequestStats:
         (see :data:`ROUTE_LABEL_MAX`); the request is still counted in the
         totals and in ``by_status``.
         """
-        finite = _finite_duration(duration_ms)
+        finite = finite_duration(duration_ms)
         if finite is None:
             # A broken clock read decides nothing: count it apart, never as
             # a 0 ms sample in the window/mean/max or the slow-rate
@@ -727,7 +731,7 @@ class RegenStats:
                 self._failures += 1
             # None for a broken clock read: "decides nothing" stays apart
             # from a measured 0 ms, beside last_ok=None.
-            self._last_ms = _finite_duration(duration_ms)
+            self._last_ms = finite_duration(duration_ms)
             self._last_ok = ok
 
     def reject(self) -> None:
@@ -847,14 +851,14 @@ def regen_log_fields(outcome: str, elapsed_s: float | None = None) -> dict[str, 
     """
     fields: dict[str, object] = {"event": "regen", "outcome": outcome}
     # A negative elapsed is a broken clock read, the same value
-    # ``RegenStats.finish`` refuses through ``_finite_duration``: filing it
+    # ``RegenStats.finish`` refuses through ``finite_duration``: filing it
     # as ``duration_s: -5.0`` would have the log fields and the counter
     # disagree about whether the run took any measurable time at all. The
-    # read goes through ``_finite_duration`` (seconds here, against the
+    # read goes through ``finite_duration`` (seconds here, against the
     # milliseconds there, but the same finite-and-non-negative rule) so a
     # bool, a non-number, or an int past the float range omits the field
     # instead of raising out of the log call that carries it.
-    finite_s = _finite_duration(elapsed_s) if elapsed_s is not None else None
+    finite_s = finite_duration(elapsed_s) if elapsed_s is not None else None
     if finite_s is not None:
         fields["duration_s"] = round(finite_s, 1)
     return {LOG_FIELDS_ATTR: fields}
