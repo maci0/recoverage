@@ -9419,6 +9419,38 @@ class TestTargetIdentityFoldsCase:
             "lower() would make this pair two targets"
         )
 
+    def test_the_binary_memo_gate_folds_the_request_spelling(
+        self, project: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``_is_known_target`` joins on the same fold as every other target lookup.
+
+        The id a route carries is the spelling the client sent; ``path_param``
+        does not normalize it. An NFD request spelling of an NFC config id --
+        the decomposed form a macOS filesystem returns for its own filenames
+        -- found its coverage through ``coverage_for``'s fold but missed this
+        exact-match gate, so ``load_dll`` served the binary uncached on every
+        /asm and /bytes request and the unavailable arm warned as though the
+        target were unknown.
+        """
+        import unicodedata
+
+        import recoverage.server as srv
+
+        nfc = unicodedata.normalize("NFC", "café")
+        nfd = unicodedata.normalize("NFD", "café")
+        assert nfc != nfd, "the premise: NFC and NFD spellings differ byte-wise"
+        write_coverage(project / "db", nfc.upper(), {".text": _cell_section(["exact"])})
+        (project / "rebrew-project.toml").write_text(
+            f'[targets."{nfc}"]\nbinary = "bin/game.dll"\n', encoding="utf-8"
+        )
+        assert srv._is_known_target(nfd), (
+            "the NFD spelling of a configured target read as unknown to the "
+            "binary memo gate while coverage_for resolves the same spelling"
+        )
+        assert not srv._is_known_target("other"), (
+            "the fold must not admit a target no spelling of which is configured"
+        )
+
 
 class TestSpaDbSuppliedPathsStaySameOrigin:
     """``paths.sourceRoot`` / ``paths.originalDll`` must not steer the browser off-origin.

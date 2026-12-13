@@ -3180,9 +3180,17 @@ def _is_known_target(target: str) -> bool:
     _get_targets_config set directly; a target configured there (or whose
     config read is empty because there is no project) is allowed through.
     """
+    # Folded through target_key, like coverage_for, _find_dll_path, the API's
+    # _require_target and the CLI's --target check: the id a route carries is
+    # the spelling the client sent (path_param does not normalize), and an
+    # NFD spelling of an NFC config id -- the form a macOS filesystem returns
+    # for its own filenames -- missed here while every sibling lookup found
+    # the target, so load_dll served the binary uncached (and warned on the
+    # unavailable arm) for a target /stats rendered.
+    wanted = target_key(target)
     try:
         for entry in resolve_targets():
-            if entry.get("id") == target:
+            if target_key(str(entry.get("id", ""))) == wanted:
                 return True
     except Exception as exc:  # no project / empty coverage set
         _log.warning(
@@ -3207,7 +3215,7 @@ def _is_known_target(target: str) -> bool:
             ),
         )
         config_targets = {}
-    return target in config_targets or not config_targets
+    return target_key(target) in {target_key(tid) for tid in config_targets} or not config_targets
     # An empty config means no project at all: allow the load so a valid
     # _find_dll_path still populates the memo; the _DLL_DATA_MAX bound caps it.
 
