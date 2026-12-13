@@ -177,6 +177,25 @@ def _accept_json_flag(value: bool) -> bool:
     return value
 
 
+#: The argv of the invocation currently being parsed, when a caller drives
+#: the app in-process (``CliRunner.invoke(app, args)`` passes ``args``
+#: explicitly and never replaces ``sys.argv``). The pre-callback scanner
+#: reads intent from these tokens first; a real console run leaves the
+#: slot empty and ``sys.argv`` is the source. Cleared when the parse ends,
+#: so a stale slot never answers for a later process-level run.
+_invoked_argv: contextvars.ContextVar[tuple[str, ...] | None] = contextvars.ContextVar(
+    "recoverage_invoked_argv", default=None
+)
+
+
+def _effective_argv() -> list[str]:
+    """The tokens the current parse is reading, prog name aside."""
+    invoked = _invoked_argv.get()
+    if invoked is not None:
+        return list(invoked)
+    return sys.argv[1:]
+
+
 def _json_on(flag: bool) -> bool:
     """Whether this run writes JSON. ``-o text`` wins over ``--json``.
 
@@ -198,8 +217,20 @@ def _argv_requests_json() -> bool:
     ``_app_callback`` sets ``_output_choice``, so ``_json_on`` is still
     "auto". This reads the intent from ``sys.argv`` with ``-o text`` winning,
     mirroring ``_json_on``.
+
+    Repeated ``-o``/``--output`` follow click's last-value-wins: only the
+    final spelling decides, so ``-o bogus -o json`` reads as json intent
+    and ``-o json -o bogus`` as text. The pre-callback scanner must agree
+    with the validated value click ends on, or an envelope would answer a
+    value click never accepted (and a rejected value would come back as
+    prose beside an explicit ``--json``).
     """
-    argv = sys.argv[1:]
+    argv = _effective_argv()
+    # Click collects every -o before validating the last, and the root
+    # --json callback yields to any accepted choice: so the scanner first
+    # finds the last -o value and whether --json appears at all, then
+    # folds them the way _json_on does (an accepted choice outranks the
+    # flag; a rejected value leaves the flag as the intent).
     choice: str | None = None
     json_flag = False
     i = 0
@@ -233,9 +264,74 @@ def _argv_requests_json() -> bool:
                     choice = argv[i + 1]
                     i += 1
         i += 1
-    if choice == "text":
-        return False
-    return bool(choice == "json" or json_flag)
+    if choice in {"text", "json", "auto"}:
+        return choice == "json"
+    return json_flag
+
+
+def _argv_names_output() -> bool:
+    """Whether raw argv spells an output choice or the --json flag.
+
+    The error hooks consult the stored choice only where argv named
+    neither: a bare ``--bogus`` carries no intent, so a choice an eager
+    callback stored for this invocation still decides, while a stale
+    choice from an earlier in-process run never overrides an argv that
+    named text.
+    """
+    argv = _effective_argv()
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok in ("--", "-h", "--help"):
+            break
+        if tok in {"-o", "--output"}:
+            return True
+        if tok.startswith("--output=") or tok == "--json":
+            return True
+        if tok.startswith("-o") and len(tok) > 2 and not tok.startswith("--"):
+            return True
+        if tok.startswith("-") and not tok.startswith("--") and tok != "-" and "o" in tok:
+            return True
+        i += 1
+    return False
+
+
+def _usage_context_for_argv() -> Any:
+    """The click context for the command argv names, or ``None``.
+
+    ``BadOptionUsage`` reaches the rich error hook without ``ctx`` (the
+    parser never attaches one), so its panel prints with no usage line.
+    This builds the context the usage line needs from the command path in
+    ``sys.argv`` alone: bare tokens descend the command tree, option
+    values (``-o``'s, say) are skipped, and an unknown token answers
+    ``None`` so the panel stays exactly as upstream printed it.
+    """
+    from typer._click.core import Context
+    from typer.main import get_command
+
+    argv = _effective_argv()
+    tokens: list[str] = []
+    i = 0
+    while i < len(argv):
+        tok = argv[i]
+        if tok in ("--", "-h", "--help"):
+            break
+        if tok in {"-o", "--output"}:
+            i += 2
+            continue
+        if not tok.startswith("-") and tok != "-":
+            tokens.append(tok)
+        i += 1
+    root = get_command(app)
+    ctx = Context(root, info_name=root.name or "recoverage")
+    # Resolve each token against the current group's commands; the first
+    # unknown token stops the descent (the error is not this command's).
+    for tok in tokens:
+        commands = getattr(ctx.command, "commands", None)
+        if not commands or tok not in commands:
+            return None
+        ctx = Context(commands[tok], info_name=tok, parent=ctx)
+    return ctx
 
 
 def _write_error(kind: str, message: str, hint: str) -> None:
@@ -330,14 +426,36 @@ def _install_click_error_hook() -> None:
         def rich_format_error(self: ClickException) -> None:
             # Root-level parse errors arrive before the callback sets
             # _output_choice; the raw argv is the only source of intent.
-            if _json_on(False) or _argv_requests_json():
+            # The choice is consulted only when the argv scanner has no
+            # intent of its own: a stale choice from an earlier in-process
+            # invocation (CliRunner reuses one process) must not envelope
+            # a rejection this argv spelled as text, and a fresh -o json
+            # must envelope even where no choice was ever stored.
+            argv_json = _argv_requests_json()
+            if argv_json or (_output_choice.get() == "json" and not _argv_names_output()):
                 kind = "usage" if isinstance(self, ClickUsageError) else "failure"
                 _write_error(kind, self.format_message(), "")
                 return
+            # Typer's parser raises BadOptionUsage ("Option '--x' requires
+            # an argument.") with no ctx, so rich_format_error prints the
+            # panel alone: no usage line, no `Try ... -h` hint, unlike
+            # every sibling usage error. Attach the command the argv
+            # names so the panel gets the same two lines.
+            if isinstance(self, ClickUsageError) and getattr(self, "ctx", None) is None:
+                ctx = _usage_context_for_argv()
+                if ctx is not None:
+                    self.ctx = ctx
             original_rich(self)
 
         rich_format_error._recoverage_hook = True  # ty: ignore[missing-attribute]
         rich_utils.rich_format_error = rich_format_error  # ty: ignore[invalid-assignment]
+
+    # Typer's _main reads args from its parameter when a caller passes them
+    # (CliRunner does) and from sys.argv otherwise. The root click command
+    # does not exist yet when this hook installs (no commands registered),
+    # so the wrapper cannot patch its main here; main() below captures the
+    # args it was handed into _invoked_argv before delegating, which is
+    # the same moment the scanner needs them.
 
 
 _install_click_error_hook()
@@ -2777,20 +2895,41 @@ def export(
 
     --json is the spelling every other reporting command takes (stats,
     check, config), and it means --format json. Naming both, with a --format
-    that is not json, is a usage error rather than a silent winner.
+    that is not json, is a usage error rather than a silent winner. The
+    group ``-o``/``--json`` must agree the same way: ``-o json`` with
+    ``--format csv`` names two formats and is refused, and ``-o text``
+    suppresses ``--format json``'s envelope (the rows stay JSON, the
+    refusal reads as text). ``-o`` never overrides ``--format`` itself.
     """
     _use_utf8_stdout()
+    # The group choice is read once, before --format rewrites anything:
+    # _json_on folds it with the local flag, so a global -o json beside
+    # --format csv would otherwise emit a JSON envelope over a CSV
+    # stream, and -o text beside --format json a prose refusal over a
+    # JSON rows contract. Both are two formats named for one stdout.
+    global_json = _output_choice.get() == "json"
+    global_text = _output_choice.get() == "text"
     if json_flag and output_format is not ExportFormat.json:
         _fail(
             f"Error: --json and --format {output_format.value} cannot be "
             "combined: --json is shorthand for --format json.",
             f"--json and --format {output_format.value} cannot be combined",
             2,
-            json_flag,
+            True,
+        )
+    if global_json and output_format is not ExportFormat.json:
+        _fail(
+            f"Error: -o json and --format {output_format.value} cannot be "
+            "combined: -o json is shorthand for --format json.",
+            f"-o json and --format {output_format.value} cannot be combined",
+            2,
+            True,
         )
     if json_flag:
         output_format = ExportFormat.json
-    json_output = output_format is ExportFormat.json
+    # -o text wins over --format json for the envelope only: the rows
+    # stay JSON (the format the caller named), the refusal reads text.
+    json_output = output_format is ExportFormat.json and not global_text
 
     with _open_targets(target, json_output=json_output) as (snapshots, targets):
         all_data = [_get_stats(snapshots, tid, json_output=json_output) for tid in targets]
@@ -3918,6 +4057,7 @@ def main() -> None:
     misconfiguration.
     """
     sys.argv = _argv_with_default_command(sys.argv)
+    token = _invoked_argv.set(tuple(sys.argv[1:]))
     try:
         app()
     except BrokenPipeError:
@@ -3950,3 +4090,5 @@ def main() -> None:
                 with contextlib.suppress(OSError):
                     os.close(fd)
         raise SystemExit(1) from None
+    finally:
+        _invoked_argv.reset(token)

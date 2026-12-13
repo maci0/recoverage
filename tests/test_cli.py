@@ -777,6 +777,37 @@ class TestExportCommand:
         assert result.exit_code == 2
         assert "--format csv" in result.output
 
+    def test_export_global_output_with_another_format_is_a_usage_error(self) -> None:
+        """`-o json` beside `--format csv` named two formats for one stdout.
+
+        The envelope rode the group choice while the rows rode --format,
+        so a script parsing stdout as JSON read CSV. The refusal carries
+        the envelope `-o json` named.
+        """
+        result = runner.invoke(app, ["-o", "json", "export", "--format", "csv"])
+        assert result.exit_code == 2
+        assert "--format csv" in result.stderr
+        assert _error_body(result)["kind"] == "usage"
+        assert result.stdout == ""
+
+    def test_export_text_output_suppresses_the_json_envelope(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`-o text` wins over `--format json` for the envelope only.
+
+        The rows stay JSON (the format named), but the missing-project
+        refusal reads as prose: an envelope beside an explicit text
+        choice is the mix-up -o text exists to prevent.
+        """
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(tmp_path / "db"))
+        monkeypatch.chdir(tmp_path)
+        result = runner.invoke(app, ["-o", "text", "export", "--format", "json"])
+        assert result.exit_code == 1
+        assert result.stdout == ""
+        assert "coverage not found" in result.stderr
+        with pytest.raises((json.JSONDecodeError, KeyError)):
+            _error_body(result)
+
     def test_export_csv_format(self) -> None:
         from recoverage.reporting import CSV_HEADER
 
@@ -2409,6 +2440,22 @@ class TestJsonErrorEnvelope:
         assert "No such option: --bogus-flag" in result.output
         assert '"error"' not in result.output
 
+    def test_a_missing_option_argument_keeps_its_usage_line(self, monkeypatch: Any) -> None:
+        """`stats --target` with no value raised BadOptionUsage with no ctx.
+
+        Typer's parser never attaches one, so the rich panel printed with
+        no Usage line and no Try-hint, unlike every sibling usage error.
+        The hook attaches the context the argv names before delegating.
+        CliRunner never replaces sys.argv, so name it as a console run
+        would (same mirror as the repeated-output scanner test).
+        """
+        monkeypatch.setattr(sys, "argv", ["recoverage", "stats", "--target"])
+        result = runner.invoke(app, ["stats", "--target"])
+        assert result.exit_code == 2
+        assert "requires an argument" in result.stderr
+        assert "Usage: recoverage stats" in result.stderr
+        assert "Try 'recoverage stats --help' for help." in result.stderr
+
 
 class TestHelpMarkup:
     """`--help` is rendered through Rich, so a reStructuredText spelling in a
@@ -2744,6 +2791,46 @@ class TestOpenPort:
         assert _argv_requests_json() is True
         monkeypatch.setattr(sys, "argv", ["recoverage", "-o=bogus", "stats"])
         assert _argv_requests_json() is False
+
+    @pytest.mark.parametrize(
+        ("argv", "envelope"),
+        [
+            # Click validates only the last -o; the scanner must agree, or
+            # `-o json -o bogus` answered JSON over a value click rejected
+            # and `-o bogus -o json` prose over JSON intent.
+            (["-o", "bogus", "-o", "json", "stats", "--bogus"], True),
+            (["-o", "json", "-o", "bogus", "stats", "--bogus"], False),
+            (["-o", "text", "-o", "json", "stats", "--bogus"], True),
+            (["-o", "json", "-o", "text", "stats", "--bogus"], False),
+            # An explicit -o choice outranks a bare --json either side of
+            # it, mirroring _json_on; a rejected -o beside --json still
+            # refuses with the envelope --json named.
+            (["-o", "text", "--json", "--bogus"], False),
+            (["--json", "-o", "text", "--bogus"], False),
+            (["-o", "bogus", "--json", "stats"], True),
+            (["--json", "-o", "bogus", "stats"], True),
+        ],
+    )
+    def test_repeated_output_scanner_agrees_with_click(
+        self, argv: list[str], envelope: bool, monkeypatch: Any
+    ) -> None:
+        """The pre-callback scanner reads intent the way click parses -o.
+
+        The root callback never runs for a usage error, so the scanner is
+        the only source of intent; reading the first -o (or letting a bare
+        --json override a later -o text) put the envelope on the wrong
+        side of stderr for a rejection click had already decided.
+        CliRunner passes args explicitly and never replaces sys.argv, so
+        name the argv the parse is reading, as a console run would.
+        """
+        monkeypatch.setattr(sys, "argv", ["recoverage", *argv])
+        result = runner.invoke(app, argv)
+        assert result.exit_code == 2, result.output
+        if envelope:
+            assert _error_body(result)["kind"] == "usage", result.stderr
+        else:
+            with pytest.raises((json.JSONDecodeError, KeyError)):
+                _error_body(result)
 
     def test_bad_ops_log_level_is_an_envelope_in_json_mode(self, monkeypatch: Any) -> None:
         """`ops serve` refuses a bad log level in the caller's format."""
