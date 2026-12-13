@@ -1632,6 +1632,53 @@ class TestCoverageVersionGate:
         assert srv._plain({("a", "b"): "v"}) == {"['a', 'b']": "v"}
         assert srv._plain({1: "v", "k": "w"}) == {1: "v", "k": "w"}
 
+    def test_section_stats_byte_sums_past_the_spellable_bound_serve_as_none(self) -> None:
+        """Ten cells of 10**4299 bytes sum past ``json``'s digit bound.
+
+        Each cell size is a legal TOML int (4300 digits at most), but the
+        derived sums in ``_section_stats``/``_summary``/``_section_summary``
+        are not: ``json.dumps`` raises ``ValueError`` past 4300 digits, so
+        an unguarded sum took ``/stats`` (and ``/data``'s summary) down
+        with a 500.  The byte figures serve as ``_plain``'s ``None`` --
+        the spelling ``_section_row`` already gives an unspellable size --
+        while the counts and the floored percentage stay exact.
+        """
+        import recoverage.server as srv
+
+        huge = 10**4299
+        # Overlapping cells: every end stays a spellable TOML int while the
+        # folded byte sums reach 10 * 10**4299.
+        cells = [cell(0, huge, "exact") for _ in range(10)]
+        snap = _snapshot_for(
+            {
+                ".text": {
+                    "va": 0x1000,
+                    "size": huge,
+                    "fileOffset": 0,
+                    "unitBytes": 1,
+                    "columns": 1,
+                    "cells": cells,
+                }
+            },
+            functions=[{"va": 0x1000, "name": "f", "status": "EXACT", "size": 1}],
+        )
+        stats = srv._section_stats(snap)
+        section = stats["sections"][".text"]
+        assert section["covered_bytes"] is None
+        # The declared size is one TOML int of 4300 digits: spellable, kept.
+        assert section["total_bytes"] == huge
+        assert section["size_bytes"] == huge
+        assert section["exact"] == 10
+        assert stats["summary"]["coveredBytes"] is None
+        assert stats["summary"]["textSize"] == huge
+        assert stats["summary"]["coveragePercent"] == 100.0
+        per_section = srv._section_summary(snap.sections[".text"])
+        assert per_section["coveredBytes"] is None
+        assert per_section["exactBytes"] is None
+        assert per_section["size"] == huge
+        # The whole payload spells: the handlers' encoders must not raise.
+        assert isinstance(srv._json_ok({"target": "T", **stats}), bytes)
+
 
 class TestCoverageReadsAreSideEffectFree:
     """Reading coverage must not write to the directory the operator owns.

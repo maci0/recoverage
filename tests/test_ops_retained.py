@@ -888,6 +888,15 @@ def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
         b'{"min_coverage": 57.500000000000000001}'
     )
     assert ops._request_wire_bytes({1: Decimal(2)}) == b'{"1": 2}'  # ty: ignore[invalid-argument-type]
+    # A threshold whose exponent is huge spells in exponent form: the
+    # fixed-point spelling of ``1e-999999`` is a million characters (and
+    # of ``1e999999`` a billion) from a twelve-byte value, so the exact
+    # digits spell as ``1e-999999`` instead -- the identical number to
+    # every JSON reader, at request size.
+    for extreme in (Decimal("1e-999999"), Decimal("1e999999")):
+        wire = ops._request_wire_bytes({"min_coverage": extreme})
+        assert len(wire) < 100, wire
+        assert json.loads(wire, parse_float=Decimal) == {"min_coverage": extreme}, wire
     # Every non-string key lane the C pass coerces must spell as stdlib
     # spells it, and the bytes must parse back: a bare ``2.5`` or
     # ``"True"`` key is not JSON a peer can read, however exact the digits.

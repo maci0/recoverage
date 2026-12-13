@@ -1371,11 +1371,23 @@ def _request_wire_bytes(request: Mapping[str, Any]) -> bytes:
         return _encode_wire_value(request).encode("ascii")
 
 
+# A ``Decimal`` spelled in fixed point costs one output digit per unit
+# of exponent: ``1e-999999`` is a twelve-byte request value whose ``f``
+# spelling is a million characters, and ``1e999999`` asks the formatter
+# for a billion.  Past this many spelled digits the same exact value
+# spells in exponent form instead (``1E-999999``), which a JSON reader
+# -- stdlib and peer alike -- reads back as the identical number.
+_WIRE_DECIMAL_FIXED_MAX_DIGITS = 512
+
+
 def _encode_wire_value(value: Any) -> str:
     """One JSON value as wire text, a ``Decimal`` with its exact digits."""
     if type(value) is Decimal:
         if not value.is_finite():
             raise _invalid("request value must be a number")
+        _sign, digits, exponent = value.as_tuple()
+        if len(digits) + abs(exponent) > _WIRE_DECIMAL_FIXED_MAX_DIGITS:
+            return format(value, "e")
         return format(value, "f")
     if type(value) is dict:
         parts = []

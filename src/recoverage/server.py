@@ -2215,22 +2215,28 @@ def _section_summary(section: Any) -> dict[str, Any]:
     total_functions = sum(
         len(cell.functions) for cell in section.cells if cell.state != "none" and cell.functions
     )
-    return {
-        "exactMatches": counts["exact"],
-        "relocMatches": counts["reloc"],
-        "nearMatchCount": counts["near_match"],
-        "stubCount": counts["stub"],
-        "paddingCount": counts["padding"],
-        "exactBytes": sizes["exact"],
-        "relocBytes": sizes["reloc"],
-        "nearMatchBytes": sizes["near_match"],
-        "stubBytes": sizes["stub"],
-        "paddingBytes": sizes["padding"],
-        "otherBytes": other_bytes,
-        "coveredBytes": max(0, section.covered_bytes),
-        "totalFunctions": total_functions,
-        "size": max(0, section.size),
-    }
+    # Byte sums past ``json``'s spellable digit bound serve as ``None``
+    # (see ``_section_stats``); the counts are ``len``-bounded and pass
+    # ``_plain`` unchanged.  Potato reads the byte fields through guards
+    # that already treat ``None`` as no figure.
+    return _plain(
+        {
+            "exactMatches": counts["exact"],
+            "relocMatches": counts["reloc"],
+            "nearMatchCount": counts["near_match"],
+            "stubCount": counts["stub"],
+            "paddingCount": counts["padding"],
+            "exactBytes": sizes["exact"],
+            "relocBytes": sizes["reloc"],
+            "nearMatchBytes": sizes["near_match"],
+            "stubBytes": sizes["stub"],
+            "paddingBytes": sizes["padding"],
+            "otherBytes": other_bytes,
+            "coveredBytes": max(0, section.covered_bytes),
+            "totalFunctions": total_functions,
+            "size": max(0, section.size),
+        }
+    )
 
 
 def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
@@ -2269,20 +2275,27 @@ def _summary(snap: CoverageSnapshot) -> dict[str, Any]:
         text_buckets: Mapping[str, int] = text.buckets if text is not None else {}
         covered = max(0, text.covered_bytes) if text is not None else 0
         matched = sum(count for status, count in by_status.items() if status in MATCHED_STATUSES)
-        return {
-            "totalFunctions": stats["total"],
-            "matchedFunctions": matched,
-            "exactMatches": by_status.get("EXACT", 0),
-            "relocMatches": by_status.get("RELOC", 0),
-            "nearMatchCount": by_status.get("NEAR_MATCHING", 0),
-            "stubCount": by_status.get("STUB", 0),
-            "coveredBytes": covered,
-            "paddingBytes": max(0, text_buckets.get("padding", 0)),
-            "dataBytes": max(0, text_buckets.get("data", 0)),
-            "thunkBytes": max(0, text_buckets.get("thunk", 0)),
-            "coveragePercent": coverage_pct(covered, text_size),
-            "textSize": text_size,
-        }
+        # ``_plain`` at this one mouth settles every figure (counts, byte
+        # sums and the declared size alike) to its wire spelling: a byte
+        # sum past ``json``'s digit bound serves as ``None`` here as in
+        # ``_section_row``, so ``/stats``, ``/data`` and the CLI/ops
+        # consumers of this dict never raise out of an encoder.
+        return _plain(
+            {
+                "totalFunctions": stats["total"],
+                "matchedFunctions": matched,
+                "exactMatches": by_status.get("EXACT", 0),
+                "relocMatches": by_status.get("RELOC", 0),
+                "nearMatchCount": by_status.get("NEAR_MATCHING", 0),
+                "stubCount": by_status.get("STUB", 0),
+                "coveredBytes": covered,
+                "paddingBytes": max(0, text_buckets.get("padding", 0)),
+                "dataBytes": max(0, text_buckets.get("data", 0)),
+                "thunkBytes": max(0, text_buckets.get("thunk", 0)),
+                "coveragePercent": coverage_pct(covered, text_size),
+                "textSize": text_size,
+            }
+        )
 
     # Copy out: the memo is process-shared, so handing back the cached dict
     # lets any caller mutate the figures every other concurrent holder then
@@ -2333,13 +2346,20 @@ def _section_stats(snap: CoverageSnapshot, *, painted: bool = False) -> dict[str
         sections[name] = {
             **buckets,
             "matched": matched,
-            "covered_bytes": covered,
-            "total_bytes": total,
+            # The byte figures are a sum over cells (or one declared size):
+            # ten cells of 10**4299 bytes sum past the 4300 digits
+            # ``json.dumps`` spells, so ``covered``/``total`` past that
+            # bound are ``_plain``'s ``None`` here as they already are in
+            # ``_section_row`` -- an unspellable figure serves as no
+            # figure on every consumer of this dict (``/stats``, the CLI,
+            # the ops replies), never a ``ValueError`` out of the encoder.
+            "covered_bytes": _plain(covered),
+            "total_bytes": _plain(total),
             "coverage_pct": coverage_pct(covered, total),
             # The section row's declared size, which the schema allowed to be
             # NULL (.bss carries no file extent).  A section of unknown size
             # has zero known bytes, same treatment as the byte sums above.
-            "size_bytes": max(0, section.size),
+            "size_bytes": _plain(max(0, section.size)),
         }
 
     # Function counts by status.  The data-marker rows (DATA_MARKER_TYPES) live
