@@ -78,6 +78,7 @@ from recoverage.server import (
     response,
     section_key,
     set_auth_cookie,
+    status_rows,
     strip_ascii_whitespace,
     target_key,
     unreadable_documents,
@@ -3947,9 +3948,15 @@ def _render_function_list(
     # one memoized set (`server.function_rows`) and cannot list different rows.
     # Memoized per snapshot, so a search keystroke no longer re-walks the whole
     # array.
-    rows = list(function_rows(coverage))
+    # The status subset comes from server.status_rows, the same memoised
+    # grouping the API list reads, instead of re-canonicalising every row on
+    # every keystroke: canonical_fn_status folds the stored status per row,
+    # for a grouping that cannot change until the next build.  An unknown
+    # status answers the empty subset, which is the per-row test's answer too.
     if status_filter:
-        rows = [fn for fn in rows if canonical_fn_status(fn) == status_filter]
+        rows = list(status_rows(coverage).get(status_filter, ()))
+    else:
+        rows = list(function_rows(coverage))
     if search_query:
         # The same three folded name columns and the two folded address
         # spellings `_search_functions` selects on, through the same two

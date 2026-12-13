@@ -898,6 +898,13 @@ def _filtered_functions(
     # alone, in the same document order the single-pass form returned.
     if status_filter is not None and snapshot is not None:
         functions = _server.status_rows(snapshot).get(status_filter, ())
+        # The subset is already status-filtered, so the search pass below
+        # drops its per-row canonical test: clearing the filter keeps the
+        # comprehensions from re-canonicalising every subset row on every
+        # keystroke for a test the grouping already answered.  The
+        # no-snapshot arms keep their test, the only way to the same answer
+        # on a bare sequence.
+        status_filter = None
         if not search:
             rows = list(functions)
     elif status_filter is not None and not search:
