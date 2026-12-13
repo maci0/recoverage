@@ -148,10 +148,7 @@ def _secho(message: str, **styles: Any) -> None:
     # (clear screen, OSC title/clipboard); tab, LF and CR keep their
     # structural use (the multi-line refusal above).  The sanitizer is a
     # no-op on clean text, so styled literals are untouched.
-    message = "".join(
-        ch if ch in "\t\n\r" or metrics.terminal_safe(ch) != ch else metrics.terminal_safe(ch)
-        for ch in message
-    )
+    message = "".join(ch if ch in "\t\n\r" else metrics.terminal_safe(ch) for ch in message)
     foreground = styles.get("fg")
     if isinstance(foreground, str) and foreground in RICH_STYLES:
         styles["fg"] = tuple(bytes.fromhex(RICH_STYLES[foreground].removeprefix("#")))

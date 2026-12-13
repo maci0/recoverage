@@ -860,18 +860,10 @@ def log_safe(value: str) -> str:
     return value.translate(_LOG_CONTROL_CHARS)
 
 
-def terminal_safe(value: str) -> str:
-    """Escape control characters in document text bound for a terminal.
-
-    A target id or section name out of a coverage document reaches
-    ``stats`` tables and plain-text CLI lines.  Rich markup escaping does
-    not cover a raw ESC: a cell carrying an ESC sequence cleared the
-    operator's screen (and OSC sequences set the title or the clipboard
-    from the same bytes).  The log table already spells every C0/C1
-    control and the line separators, which is exactly the terminal set;
-    the result stays printable and recognisable.
-    """
-    return value.translate(_LOG_CONTROL_CHARS)
+# Terminal text takes the same table: every C0/C1 control and the line
+# separators, which is exactly the set that clears a screen or splits a
+# log line.  A separate name so a terminal caller reads as one.
+terminal_safe = log_safe
 
 
 def log_fields(**fields: object) -> dict[str, dict[str, object]]:
