@@ -1544,9 +1544,9 @@ _PAGE_SRC = r"""<!DOCTYPE html>
                them on the image clipped mid-word on narrow screens, because
                the text width is fixed while the image shrinks. -->
           <table role="presentation" id="progress-bar" width="100%" border="0" cellpadding="0" cellspacing="1"><tr>
-            <td align="center" height="14"><img src="{{progress_bar_png}}" width="100%" height="14" border="0" alt="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes, {{progress['matched_fn']}}/{{progress['total_fn']}} functions matched" decoding="async"></td>
+            <td align="center" height="14"><img src="{{progress_bar_png}}" width="100%" height="14" border="0" alt="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes, {{progress['matched_fn_label']}}/{{progress['total_fn_label']}} functions matched" decoding="async"></td>
           </tr><tr>
-            <td align="center"><font face="{{MONO_FONT}}" size="2" color="{{TEXT_COLOR}}"><b>{{"{:,}".format(progress['sec_size'])}}</b> B &middot; <b>{{progress['matched_fn']}}/{{progress['total_fn']}}</b> functions matched &middot; <b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b> covered</font></td>
+            <td align="center"><font face="{{MONO_FONT}}" size="2" color="{{TEXT_COLOR}}"><b>{{"{:,}".format(progress['sec_size'])}}</b> B &middot; <b>{{progress['matched_fn_label']}}/{{progress['total_fn_label']}}</b> functions matched &middot; <b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b> covered</font></td>
           </tr></table>
         </td></tr>
         % end
@@ -2931,6 +2931,22 @@ def _search_functions(coverage: CoverageSnapshot, search_query: str) -> _SearchM
     return search_matched_fns
 
 
+def _grouped_count(count: int) -> str:
+    """*count* with en-US digit grouping, the grouping this fixed-English
+    page already uses for byte sizes (``{:,}``) and its block count.
+
+    Counts a document can make arbitrarily wide (a match total, a page
+    total) rendered bare beside those grouped figures, so one header
+    mixed ``38919 blocks`` with ``1,234,567 B``.  The page is English
+    (``lang="en"``), so the separator is the ``,`` its other counts use;
+    the SPA renders the same figures through ``format.count`` in the
+    reader's locale.  Saturation is the caller's job: a count past the
+    4300-digit ``str`` limit raises here exactly as ``_count`` documents
+    for its own ``{:,}`` formatting, so callers pass the saturated
+    counts they already hold."""
+    return f"{count:,}"
+
+
 def _search_match_label(
     coverage: CoverageSnapshot,
     search_query: str,
@@ -2962,8 +2978,10 @@ def _search_match_label(
         gl_matches = matched.global_matches
         if fn_matches > _SEARCH_ROW_LIMIT or gl_matches > _SEARCH_ROW_LIMIT:
             kept = min(fn_matches, _SEARCH_ROW_LIMIT) + min(gl_matches, _SEARCH_ROW_LIMIT)
-            return f"first {kept} of {fn_matches + gl_matches} matches"
-        return f"{len(matched)} match{'' if len(matched) == 1 else 'es'}"
+            return (
+                f"first {_grouped_count(kept)} of {_grouped_count(fn_matches + gl_matches)} matches"
+            )
+        return f"{_grouped_count(len(matched))} match{'' if len(matched) == 1 else 'es'}"
     if not search_query:
         return "0 matches"
     needle = fold_needle(search_query)
@@ -2995,9 +3013,9 @@ def _search_match_label(
                 gl_names.add(gl.name)
     if fn_count > _SEARCH_ROW_LIMIT or gl_count > _SEARCH_ROW_LIMIT:
         kept = min(fn_count, _SEARCH_ROW_LIMIT) + min(gl_count, _SEARCH_ROW_LIMIT)
-        return f"first {kept} of {fn_count + gl_count} matches"
+        return f"first {_grouped_count(kept)} of {_grouped_count(fn_count + gl_count)} matches"
     names = fn_names | gl_names
-    return f"{len(names)} match{'' if len(names) == 1 else 'es'}"
+    return f"{_grouped_count(len(names))} match{'' if len(names) == 1 else 'es'}"
 
 
 def _cell_dim_keys(coverage: CoverageSnapshot, matched: set[str]) -> set[str]:
@@ -3310,6 +3328,12 @@ def _build_progress(
         "coverage_pct_1dp": pct_1dp(section_pct),
         "total_fn": total_fn,
         "matched_fn": matched_fn,
+        # Grouped spellings for the header: the raw ints sit beside a
+        # ``{:,}``-grouped byte size, so ``1234567/2345678 functions
+        # matched`` read as one ungrouped pair in an otherwise grouped
+        # row.  The ints stay for any arithmetic reader.
+        "total_fn_label": _grouped_count(total_fn),
+        "matched_fn_label": _grouped_count(matched_fn),
         "segments": [
             ("exact", seg_exact),
             ("reloc", seg_reloc),
@@ -3554,7 +3578,7 @@ def _pager_html(
         f'<table role="presentation" id="pager" border="0" cellpadding="4" cellspacing="0"><tr>'
         f"<td>{link(page - 1, '[&lt; Prev]')}</td>"
         f'<td><font face="{MONO_FONT}" size="2" color="{MUTED_COLOR}">'
-        f"&nbsp;Page {page} of {page_count}&nbsp;</font></td>"
+        f"&nbsp;Page {_grouped_count(page)} of {_grouped_count(page_count)}&nbsp;</font></td>"
         f"<td>{link(page + 1, '[Next &gt;]')}</td>"
         f"</tr></table>"
     )
@@ -4200,7 +4224,10 @@ def _render_function_list(
     # page, so no row set pays a full sort to keep one page.
     select = nlargest if descending else nsmallest
     rows = select(_SEARCH_ROW_LIMIT, rows, key=order_key)
-    count_label = f"first {len(rows)} of {total} results" if truncated else f"{total} results"
+    if truncated:
+        count_label = f"first {_grouped_count(len(rows))} of {_grouped_count(total)} results"
+    else:
+        count_label = f"{_grouped_count(total)} result{'' if total == 1 else 's'}"
     # `?status=` narrows this list and nothing else on the page says so: the
     # header count and the search box both read as if the list were the whole
     # one, so a reader who set it (or followed a link carrying it) sees a
@@ -4745,7 +4772,7 @@ def _render_potato_inner(
         search_match_label=(
             search_match_label
             if search_match_label is not None
-            else f"{search_match_count} match{'' if search_match_count == 1 else 'es'}"
+            else f"{_grouped_count(search_match_count)} match{'' if search_match_count == 1 else 'es'}"
         ),
         clear_search_url=clear_search_url,
         targets=targets,
@@ -5345,7 +5372,7 @@ def _render_panel(
     ctx.update(
         {
             "has_cell": True,
-            "idx": idx,
+            "idx": _grouped_count(idx),
             "cell_range": (f"{hex_addr(sec_va + _start)} .. {hex_addr(sec_va + _end)}"),
             "state_label": _STATE_WORD.get(state.casefold(), state.upper()),
             "state_color": STATE_INK.get(state.casefold(), TEXT_COLOR),

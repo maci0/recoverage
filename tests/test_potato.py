@@ -2386,7 +2386,7 @@ def test_function_list_status_filter():
     assert "_func_a" not in html
     assert "_func_b" not in html
     assert "No functions found." not in html
-    assert "(1 results)" in html
+    assert "(1 result)" in html
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
@@ -4652,6 +4652,12 @@ class TestSearchLimit:
         # Below the cap the set holds every match, so the label is its size.
         one = _search_functions(snap, "func_0001")
         assert _search_match_label(snap, "func_0001", one) == "1 match"
+        # A total past the grouping width reads grouped, like the byte
+        # size and block count beside it on the same page, never bare.
+        from recoverage.potato import _grouped_count
+
+        assert _grouped_count(1234567) == "1,234,567"
+        assert _grouped_count(0) == "0"
 
 
 class TestFunctionListOrdering:
