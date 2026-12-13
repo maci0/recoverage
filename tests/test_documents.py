@@ -295,7 +295,9 @@ def test_an_oversized_cache_slot_is_a_miss_not_a_whole_file_read(
     assert root is not None
     real_ceiling = documents._MAX_CACHE_SLOT_BYTES
     monkeypatch.setattr(documents, "_MAX_CACHE_SLOT_BYTES", 64)
-    for slot in root.glob("*.json"):
+    slots = sorted(root.glob("*.json"))
+    assert slots, "no cache slot written; the oversize loop below checks nothing"
+    for slot in slots:
         assert len(slot.read_bytes()) > 64
 
     _restart(monkeypatch)
@@ -319,8 +321,11 @@ def test_a_cache_entry_rebrew_refuses_falls_back_to_the_document(
     first = server.coverage_snapshots()
     root = documents.cache_dir()
     assert root is not None
-    for slot in root.glob("*.json"):
+    slots = sorted(root.glob("*.json"))
+    assert slots, "no cache slot written; corrupting none silently passes"
+    for slot in slots:
         text = slot.read_text(encoding="utf-8")
+        assert '"version":1' in text, slot
         slot.write_text(text.replace('"version":1', '"version":99'), encoding="utf-8")
 
     _restart(monkeypatch)

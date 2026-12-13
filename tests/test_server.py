@@ -9825,7 +9825,11 @@ class TestHljsThemeFollowsAppTokens:
 
     def test_every_referenced_token_is_declared(self) -> None:
         tokens = _web("system/tokens.css")
-        for name in sorted(set(re.findall(r"var\((--color-[a-z0-9-]+)\)", _web("index.css")))):
+        referenced = sorted(set(re.findall(r"var\((--color-[a-z0-9-]+)\)", _web("index.css"))))
+        # A regex spelling change must not empty the loop: an undeclared
+        # token then passes by never being checked.
+        assert referenced, "index.css references no --color token; this check is vacuous"
+        for name in referenced:
             assert f"{name}:" in tokens, f"index.css reads {name}, which no token declares"
 
     def test_no_colour_is_spelled_as_a_literal(self) -> None:

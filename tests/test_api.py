@@ -2632,13 +2632,24 @@ class TestInlineEscapeAndDimLanesMatchTheirHelpers:
         assert hostile_seen, "no special ran, so the escape arm is unproven"
 
     def test_highlight_hex_gutter_escapes_every_special(self) -> None:
+        import html
+
         from recoverage import potato as _potato
 
-        for ch in ["&", "<", ">", '"', "'"]:
+        # Exact stdlib spellings, not `_esc(ch)` itself: asserting against the
+        # code under test passes even if `_esc` stops escaping entirely.
+        for ch, escaped in [
+            ("&", "&amp;"),
+            ("<", "&lt;"),
+            (">", "&gt;"),
+            ('"', "&quot;"),
+            ("'", "&#x27;"),
+        ]:
+            assert html.escape(ch) == escaped  # the table is the stdlib's
             rendered = _potato._highlight_hex(f"00000000  41  |{ch}|")
-            assert f">{_potato._esc(ch)}</font>" in rendered, (ch, rendered)
+            assert f">{escaped}</font>" in rendered, (ch, rendered)
             # The raw character must not reach the page as markup.
-            assert f">{ch}</font>" not in rendered or _potato._esc(ch) == ch, (ch, rendered)
+            assert f">{ch}</font>" not in rendered, (ch, rendered)
 
     def test_coverage_map_dimmed_matches_state_survives(self) -> None:
         from recoverage import potato as _potato
@@ -4241,14 +4252,21 @@ class TestBatchFunctionLookup:
         different bad VAs answer the same headline a client can match on.
         """
         target = require_target()
-        for entry in ("not-a-va", "0xZZZ", "x" * 5000):
+        # Each entry's own `detail`, checked inside its iteration: the last
+        # response alone cannot stand in for entries whose detail was dropped.
+        expected_detail = {
+            "not-a-va": "unparseable VA 'not-a-va'; expected hex like 0x10001000",
+            "0xZZZ": "unparseable VA '0xZZZ'; expected hex like 0x10001000",
+            "x" * 5000: "unparseable VA '" + "x" * 5000 + "'; expected hex like 0x10001000",
+        }
+        for entry, detail in expected_detail.items():
             status, headers, body = self._post(target, json.dumps({"vas": [entry]}))
             assert status.startswith("400"), entry[:20]
             data = json.loads(decode_body(body, headers))
             assert data["error"] == "invalid VA", entry[:20]
             assert data["code"] == "bad_request"
-        # The value itself is still reported, in `detail`.
-        assert "not-a-va" in data["detail"] or "xxxxxxxx" in data["detail"]
+            # The value itself is reported, in `detail` -- never in `error`.
+            assert data["detail"] == detail, entry[:20]
 
     def test_batch_nested_va_returns_a_bounded_error(self) -> None:
         target = require_target()
@@ -8851,7 +8869,11 @@ class TestSearchCaseFolding:
             f"&search={quote('CAF\u00c9', safe='')}"
         )
         assert status.startswith("200")
-        assert b" match for &quot;" in body or b" matches for &quot;" in body
+        # Both accent rows (NFC + NFD spellings) match CAFÉ; `_plain_ascii`
+        # does not, so the label is the exact plural for two. A fold that
+        # matched only one spelling would answer "1 match" here while the
+        # `or` form passed it.
+        assert b"2 matches for &quot;" in body, body[:2000]
         assert b"Check the spelling" not in body
 
 

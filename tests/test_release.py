@@ -408,12 +408,29 @@ class TestDocumentedVersionTracksThePackage:
         )
 
     def test_the_pointer_lands_on_the_assignment(self) -> None:
+        """Each `_VERSION_DOCS` document names where `__version__` lives.
+
+        No document spells the `:LINE` pointer this test was written for
+        (`__version__` in ``src/recoverage/__init__.py``), so the loop
+        checked nothing: a doc could stop naming the assignment entirely
+        and pass. Pin, per document, that it names the file AND that a
+        `:LINE` pointer, when present, lands on the assignment. The line
+        count is the doc's own claim checked against the source, so a
+        stale pointer fails instead of the loop quietly emptying.
+        """
         source = _doc_text(_INIT).splitlines()
+        assignment = next(
+            i for i, line in enumerate(source, 1) if line.startswith("__version__ = ")
+        )
         for doc in _VERSION_DOCS:
-            for line in _VERSION_LOCATION_RE.findall(_doc_text(doc)):
-                assert source[int(line) - 1].startswith("__version__ = "), (
+            text = _doc_text(doc)
+            assert "`src/recoverage/__init__.py`" in text, (
+                f"{doc.name} no longer names where __version__ lives"
+            )
+            for line in _VERSION_LOCATION_RE.findall(text):
+                assert int(line) == assignment, (
                     f"{doc.name} points at src/recoverage/__init__.py:{line}, "
-                    f"which is {source[int(line) - 1].strip()!r}"
+                    f"the assignment is at line {assignment}"
                 )
 
 

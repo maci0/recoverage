@@ -158,7 +158,9 @@ class TestWriteBackup:
         with tarfile.open(path) as tar:
             names = set(tar.getnames())
             assert MANIFEST_NAME in names
-            for document in sorted(db.glob("coverage-*.toml")):
+            documents = sorted(db.glob("coverage-*.toml"))
+            assert documents, "fixture wrote no document; this check is vacuous"
+            for document in documents:
                 assert document.name in names
                 handle = tar.extractfile(document.name)
                 assert handle is not None
@@ -321,9 +323,10 @@ class TestWriteBackup:
         write_backup(db, second)
         # `created` differs by design; the members do not.
         with tarfile.open(first) as a, tarfile.open(second) as b:
-            for member in a.getnames():
-                if member == MANIFEST_NAME:
-                    continue
+            members = [name for name in a.getnames() if name != MANIFEST_NAME]
+            assert members, "archive holds no member besides the manifest; this check is vacuous"
+            assert members == [p.name for p in sorted(db.glob("coverage-*.toml"))]
+            for member in members:
                 assert _read_member(a, member) == _read_member(b, member)
 
     def test_no_temp_file_survives_a_successful_write(self, db: Path, tmp_path: Path) -> None:

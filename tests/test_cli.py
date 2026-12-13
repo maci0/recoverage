@@ -628,6 +628,7 @@ class TestClockStampedFilter:
         """
         import io
         import logging
+        import sys
 
         root = logging.getLogger()
         previous_handlers = root.handlers[:]
@@ -639,12 +640,25 @@ class TestClockStampedFilter:
             spent = io.StringIO()
             handler.setStream(spent)
             spent.close()
-            handler.emit(
-                record := logging.LogRecord(
-                    "recoverage", logging.WARNING, __file__, 1, "spent probe", (), None
+            # A guardless emit would write (and raise into logging's
+            # handleError) on the spent stream, putting a traceback on the
+            # CURRENT stderr -- a later run's output. Point stderr at a
+            # witness stream: nothing may land there, and the handler must
+            # stay bound to the spent stream rather than rebind to it.
+            witness = io.StringIO()
+            real_stderr = sys.stderr
+            try:
+                sys.stderr = witness  # type: ignore[assignment]
+                handler.emit(
+                    logging.LogRecord(
+                        "recoverage", logging.WARNING, __file__, 1, "spent probe", (), None
+                    )
                 )
-            )
-            assert record is not None  # emitted without raising
+            finally:
+                sys.stderr = real_stderr
+            assert witness.getvalue() == "", witness.getvalue()
+            assert handler.stream is spent
+            assert spent.closed
         finally:
             for h in root.handlers[:]:
                 root.removeHandler(h)

@@ -1713,10 +1713,13 @@ class TestTransportPublishIsAtomic:
         from recoverage import devserver
 
         fired: list[int] = []
-        stale = devserver._take_on_listening()  # drain any prior arm
-        assert stale is None or callable(stale)
-        devserver.on_listening(lambda: fired.append(1))
-        assert devserver._take_on_listening() is not None
+        devserver._take_on_listening()  # drain any prior arm
+
+        def callback() -> None:
+            fired.append(1)
+
+        devserver.on_listening(callback)
+        assert devserver._take_on_listening() is callback
         assert devserver._take_on_listening() is None
 
 
