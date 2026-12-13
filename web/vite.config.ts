@@ -102,7 +102,40 @@ if (!devApiRaw.trim() || devApiRaw !== devApiRaw.trim() || /\s/u.test(devApiRaw)
     "RECOVERAGE_DEV_API: set but empty or whitespace-bearing; unset it to use the default, or give it an origin such as http://127.0.0.1:9000",
   );
 }
-const devApi = devApiRaw;
+/* The whitespace refusal above names the variable, but a value that is not an
+   http(s) origin at all -- `127.0.0.1:9000` without a scheme, a bare port, an
+   `ftp:` URL, an origin with a path or credentials -- passed it and reached
+   Vite's proxy as a target it likely also rejected, with an error that named
+   neither the variable nor the remedy. Parse it here, where the name is known,
+   and refuse anything that is not exactly `scheme://host[:port]`: the same
+   shape `cli._is_browser_origin` requires of a CORS origin in Python. */
+const devApiOrigin = (raw: string): string => {
+  const url = ((): URL => {
+    try {
+      return new URL(raw);
+    } catch {
+      throw new Error(
+        "RECOVERAGE_DEV_API: not a URL; give an origin such as http://127.0.0.1:9000",
+      );
+    }
+  })();
+  if (
+    (url.protocol !== "http:" && url.protocol !== "https:") ||
+    !url.hostname ||
+    url.username ||
+    url.password ||
+    url.pathname !== "/" ||
+    url.search ||
+    url.hash
+  ) {
+    throw new Error(
+      "RECOVERAGE_DEV_API: must be an http(s) origin such as http://127.0.0.1:9000 " +
+        "(scheme, host and optional port, with no path, query or credentials)",
+    );
+  }
+  return url.origin;
+};
+const devApi = devApiOrigin(devApiRaw);
 
 const devServer = {
   // Binds the IPv4 literal: the default `localhost` resolves to ::1 here,

@@ -458,6 +458,25 @@ class TestBindValidation:
         expected = f'"http://{config.DEFAULT_BIND}:{config.DEFAULT_PORT}"'
         assert expected in vite, f"the dev proxy default moved off {expected}"
 
+    def test_the_dev_proxy_target_must_be_an_http_origin(self) -> None:
+        """`RECOVERAGE_DEV_API` is parsed as an origin in `vite.config.ts`.
+
+        The whitespace refusal named the variable, but a value that is not an
+        http(s) origin at all -- `127.0.0.1:9000` without a scheme, a bare port,
+        an `ftp:` URL, an origin with a path or credentials -- passed it and
+        reached Vite's proxy, which failed every proxied request with a
+        connection error naming neither the variable nor the remedy, the same
+        shape of failure the whitespace check exists to prevent. The refusal
+        has to stay beside the read that takes the variable, so this test
+        pins the shape the config enforces.
+        """
+        vite = (_ROOT / "web" / "vite.config.ts").read_text(encoding="utf-8")
+        assert "new URL(raw)" in vite
+        assert "RECOVERAGE_DEV_API: not a URL" in vite
+        assert "must be an http(s) origin" in vite
+        assert 'url.protocol !== "http:"' in vite
+        assert "url.pathname" in vite
+
     def test_validate_bind_rejects_empty(self) -> None:
         with pytest.raises(config.ConfigError, match="set but empty"):
             config.validate_bind("")

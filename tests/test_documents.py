@@ -410,6 +410,23 @@ def test_a_windows_shaped_absolute_xdg_cache_home_is_ignored_on_posix(
     assert documents.cache_dir() == Path.home() / ".cache" / "recoverage" / "documents"
 
 
+@pytest.mark.skipif(os.name != "nt", reason="the LOCALAPPDATA arm runs only on Windows")
+def test_a_relative_localappdata_is_ignored_on_windows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Windows arm takes only an absolute LOCALAPPDATA.
+
+    The XDG arm has ignored a relative value since the cache landed (the XDG
+    spec says so); the LOCALAPPDATA arm took whatever was there, so a relative
+    spelling put the parse cache under whatever cwd the process started in,
+    one cache per directory and none of them where an operator looks. It falls
+    back to ~/.cache exactly as an unset value does.
+    """
+    monkeypatch.delenv("XDG_CACHE_HOME", raising=False)
+    monkeypatch.setenv("LOCALAPPDATA", "relative/Local")
+    assert documents.cache_dir() == Path.home() / ".cache" / "recoverage" / "documents"
+
+
 def test_a_corrupt_cache_slot_is_logged_and_treated_as_a_miss(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:

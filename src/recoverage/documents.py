@@ -481,9 +481,14 @@ def cache_dir() -> Path | None:
         except RuntimeError:
             # Path.home() raises when neither HOME nor the passwd entry names one.
             return None
+        local_appdata = os.environ.get("LOCALAPPDATA", "")
+        # Absolute only, like the XDG arm above: a relative value (a unit
+        # file or CI spelling that drifted) would otherwise put the cache
+        # under whatever cwd the process happens to start in, and each
+        # directory it starts in gets its own.
         base = (
-            Path(os.environ["LOCALAPPDATA"])
-            if os.name == "nt" and os.environ.get("LOCALAPPDATA")
+            Path(local_appdata)
+            if os.name == "nt" and local_appdata and Path(local_appdata).is_absolute()
             else home / ".cache"
         )
     return base.joinpath(*_CACHE_SUBDIR)
