@@ -10049,3 +10049,132 @@ def test_potato_section_pct_never_renders_the_float_saturation_sentinel() -> Non
     assert pct_of(150, 100) == 100.0
     assert pct_of(10**400 - 1, 10**400) == 99.99
     assert pct_1dp(pct_of(10**400 - 1, 10**400)) == 99.9
+
+
+class TestFunctionDetailTracksTheMetadataStore:
+    """The detail memo and its ETag carry the function store's change token.
+
+    The body's ``note``/``blocker`` are read from the metadata store, a
+    write path that moves no coverage document and therefore neither the
+    snapshot fingerprint the memo keys on nor a tag derived from it alone.
+    An edit through rebrew's own metadata API used to stay invisible
+    behind both: the second fetch served the first note, and a polling
+    client revalidating against the old tag got 304 for text that had
+    changed underneath it.
+    """
+
+    def _project(self, tmp_path: Path) -> Path:
+        from rebrew.metadata.functions import (
+            identity_file,
+            record_function_identity,
+            update_field,
+            validate_identity_file,
+        )
+
+        store = tmp_path / "src"
+        source = store / "NP" / "fill_window.c"
+        source.parent.mkdir(parents=True)
+        source.write_text("int fill_window(void) { return 0; }\n", encoding="utf-8")
+        (tmp_path / "rebrew-project.toml").write_text(
+            '[project]\ndefault_target = "NP"\n\n'
+            '[metadata]\nbackend = "toml"\n\n'
+            '[targets.NP]\nbinary = "NP.bin"\nmodule = "NP"\nreversed_dir = "src/NP"\n',
+            encoding="utf-8",
+        )
+        (tmp_path / "NP.bin").write_bytes(b"")
+        layout = tmp_path / "layout" / "NP"
+        layout.mkdir(parents=True)
+        (layout / "rebrew-layout.toml").write_text(
+            '[layout]\nimage_base = 0x10000000\n\n[[layout.sections]]\nname = ".text"\n'
+            "va = 0x1000\nvs = 0x1000\nraw = 0x200\nptr = 0x200\n",
+            encoding="utf-8",
+        )
+        record_function_identity(
+            store,
+            module="NP",
+            va=0x1000,
+            file=validate_identity_file(identity_file(source, store)),
+            kind="FUNCTION",
+            name="fill_window",
+        )
+        update_field(store, 0x1000, "note", "first note", "NP")
+        directory = coverage_dir(tmp_path)
+        write_coverage(
+            directory,
+            "NP",
+            {
+                ".text": {
+                    "va": 0x1000,
+                    "size": 48,
+                    "unitBytes": 16,
+                    "columns": 8,
+                    "cells": [cell(0, 16, "exact", functions=("fill_window",))],
+                }
+            },
+            functions=[
+                {
+                    "va": 0x1000,
+                    "name": "fill_window",
+                    "vaStart": "0x1000",
+                    "size": 16,
+                    "status": "STUB",
+                    "module": "NP",
+                    "files": ["NP/fill_window.c"],
+                }
+            ],
+            paths={"sourceRoot": "/src"},
+        )
+        return store
+
+    def test_a_store_edit_reaches_the_detail_and_its_etag(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Fetch, edit the note through rebrew's API, fetch again.
+
+        The coverage documents are untouched throughout, so only the
+        store token can move the memo key and the validator.  Both must
+        move: a 304 against the pre-edit tag would keep the first note
+        on screen without the server ever sending the second.
+        """
+        from rebrew.metadata.functions import update_field
+
+        store = self._project(tmp_path)
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(coverage_dir(tmp_path)))
+        monkeypatch.chdir(tmp_path)
+        api._clear_function_cache()
+
+        def detail(
+            if_none_match: str | None = None,
+        ) -> tuple[str, dict[str, str], dict[str, Any]]:
+            headers = {"If-None-Match": if_none_match} if if_none_match else None
+            status, resp_headers, body = wsgi_get(
+                "/api/targets/NP/functions/0x1000", headers=headers
+            )
+            payload = json.loads(decode_body(body, resp_headers)) if body else {}
+            return status, resp_headers, payload
+
+        status, first_headers, first = detail()
+        assert status.startswith("200"), status
+        assert first.get("note") == "first note", first
+        first_etag = _header(first_headers, "ETag")
+        assert first_etag.startswith('"'), first_headers
+
+        # Unchanged store: the same tag still revalidates to 304.
+        status, _, _ = detail(first_etag)
+        assert status.startswith("304"), status
+
+        # The write path: rebrew's metadata API edits the store.  No
+        # coverage document is rewritten and no regen runs, so the
+        # snapshot token every other memo keys on does not move.
+        update_field(store, 0x1000, "note", "second note", "NP")
+
+        # The old tag must not revalidate: the answer is the new body
+        # under a new tag, not a 304 that keeps the old note on screen.
+        status, second_headers, second = detail(first_etag)
+        assert status.startswith("200"), status
+        assert second.get("note") == "second note", second
+        assert _header(second_headers, "ETag") not in (None, "", first_etag), second_headers
+
+        # And the memo itself serves the edited text to a fresh reader.
+        _, _, third = detail()
+        assert third.get("note") == "second note", third

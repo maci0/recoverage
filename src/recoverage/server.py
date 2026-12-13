@@ -896,6 +896,35 @@ def _function_store_dir(project_dir: Path, target: str) -> Path | None:
     return directory
 
 
+def _function_store_token(project_dir: Path, target: str) -> Any:
+    """Rebrew's own change token for *target*'s function metadata store.
+
+    The detail route memoizes a body whose ``note``/``blocker`` come from
+    this store, not from the coverage snapshot the memo keys on, so the
+    token has to ride in that key (and in the ETag): an edit made through
+    rebrew's metadata API moves neither document and would otherwise be
+    invisible behind the memo and answered 304 forever. ``fingerprint()``
+    is the cheap stat token every backend implements (empty when absent);
+    a store that cannot be resolved answers ``None`` and the caller files
+    nothing, exactly as a snapshot-less read does.
+    """
+    store_dir = _function_store_dir(project_dir, target)
+    if store_dir is None:
+        return None
+    from rebrew.metadata.functions import METADATA_FILENAME, metadata_store
+
+    try:
+        return metadata_store(store_dir / METADATA_FILENAME).fingerprint()
+    except (OSError, ValueError) as exc:
+        _log.debug(
+            "Function metadata fingerprint for target %s unreadable: %s: %s",
+            _log_safe(target),
+            type(exc).__name__,
+            _log_safe(str(exc)),
+        )
+        return None
+
+
 def _stored_names_source(
     stored: str,
     source: Path,

@@ -752,13 +752,17 @@ _LIST_TOTAL_CACHE_LOCK = threading.Lock()
 _LIST_TOTAL_CACHE_MAX = 64
 
 
-# The function-detail body, keyed by the snapshot and the requested spelling.
-# A cell click encodes `function_json` plus the verify record and the
-# documentation attachment, then `json.dumps` it; clicking back to a cell
-# already open did that again. The ETag answers a repeat from the SAME browser
-# with 304, and this answers a repeat from any client. Bounded, and dropped
-# with the other snapshot-derived memos.
-_FUNCTION_CACHE: dict[tuple[tuple[int, int] | None, str, str], bytes] = {}
+# The function-detail body, keyed by the snapshot, the target, the requested
+# spelling and the function store's own change token.  The token is in the
+# key because the body's `note`/`blocker` come from that store, a write path
+# that moves neither coverage document: without it an edit stays invisible
+# behind this memo (and behind the route's ETag, which carries the same
+# token) until the next rebuild.  A cell click encodes `function_json` plus
+# the verify record and the documentation attachment, then `json.dumps` it;
+# clicking back to a cell already open did that again. The ETag answers a
+# repeat from the SAME browser with 304, and this answers a repeat from any
+# client. Bounded, and dropped with the other snapshot-derived memos.
+_FUNCTION_CACHE: dict[tuple[tuple[int, int] | None, str, str, Any], bytes] = {}
 _FUNCTION_CACHE_LOCK = threading.Lock()
 _FUNCTION_CACHE_MAX = 64
 
@@ -769,7 +773,7 @@ def _clear_function_cache() -> None:
 
 
 def _store_function_body(
-    key: tuple[tuple[int, int] | None, str, str],
+    key: tuple[tuple[int, int] | None, str, str, Any],
     body: bytes,
 ) -> bytes:
     """Store *body* under *key* and return the body a caller should serve.
@@ -779,7 +783,9 @@ def _store_function_body(
     for the refetch the broadcast just woke. The data memo drops that write
     (`_cache_data_insert`); this one does too. A body built for the snapshot
     the documents still name is stored, and a concurrent store of the same
-    key keeps the first one."""
+    key keeps the first one.  The caller re-checks the store token it built
+    under before filing, so a store edit that landed mid-build is never
+    filed under the fresh token the next reader computes."""
     if key[0] is not None and _snapshot_db_mtime() != key[0]:
         return body
     with _FUNCTION_CACHE_LOCK:
@@ -3208,23 +3214,28 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
     """Function or global detail for one *va*, which may be a name instead.
 
     Answers 404 for a value that resolves to neither. Revalidates on the
-    coverage snapshot, the target and the requested spelling.
+    coverage snapshot, the target, the requested spelling and the function
+    metadata store's change token.
     """
     target = path_param(target)
     va = path_param(va)
     value = va.strip()
     # Same validator contract as /stats, /data, the function list, /asm and
-    # /bytes: the row is a pure function of the coverage snapshot, the target
-    # and the requested spelling (the `last_verify` attachment comes from the
-    # same frozen snapshot), so a client polling a cell revalidates instead of
-    # re-downloading.  It used to be sent `no-store` with no ETag, the one
-    # DB-derived GET in the family that could not answer 304.  The raw
-    # spelling keys the tag, exactly as /asm's does: a name and a VA that
-    # resolve to the same row stay separate revalidation identities, and the
-    # value never reaches a header (it is hashed).
+    # /bytes, with one extra dimension: the row is a pure function of the
+    # coverage snapshot, the target, the requested spelling and the function
+    # metadata store (the `note`/`blocker` attachment is read from that
+    # store, the `last_verify` attachment from the same frozen snapshot), so
+    # a client polling a cell revalidates instead of re-downloading — and an
+    # edit made through rebrew's metadata API, which moves no coverage
+    # document, moves this tag instead of answering 304 on stale text.  It
+    # used to be sent `no-store` with no ETag, the one DB-derived GET in the
+    # family that could not answer 304.  The raw spelling keys the tag,
+    # exactly as /asm's does: a name and a VA that resolve to the same row
+    # stay separate revalidation identities, and the value never reaches a
+    # header (it is hashed).  The token is read inside the snapshot, beside
+    # the attach that reads the same store, so a memo entry and the tag are
+    # filed under the token the body was built from.
     snap = _snapshot_db_mtime()
-    etag = _etag_or_304(snap, target, "function", value)
-    headers = _revalidate_headers(etag)
     with _target_snapshot(target, snap) as coverage:
         # One shared resolution order (server.lookup_function): VA candidates
         # first, then the exact name and then the folded one.  Both arms read
@@ -3232,9 +3243,12 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
         # same way the name is spelled in the document.
 
         # Functions win over globals (parity with the batch endpoint).
-        key = (snap, target, value)
+        store_token = _server._function_store_token(_project_dir(), target)
+        key = (snap, target, value, store_token)
         found_fn = _server.lookup_function(coverage, value)
         if isinstance(found_fn, Function):
+            etag = _etag_or_304(snap, target, "function", value, store_token)
+            headers = _revalidate_headers(etag)
             with _FUNCTION_CACHE_LOCK:
                 cached = _FUNCTION_CACHE.get(key)
                 if cached is not None:
@@ -3251,11 +3265,20 @@ def handle_api_function(target: str, va: str) -> bytes | HTTPResponse:
                     paths=coverage.paths,
                     project_dir=_project_dir(),
                 )
-                cached = _store_function_body(key, json.dumps(fn_json).encode("utf-8"))
+                body = json.dumps(fn_json).encode("utf-8")
+                # A store edit that landed during the build must not be
+                # filed under the fresh token: the next reader computes
+                # that token and would be handed this pre-edit body.
+                if _server._function_store_token(_project_dir(), target) == store_token:
+                    cached = _store_function_body(key, body)
+                else:
+                    cached = body
             return _json_ok(cached, **headers)
 
         found_gl = _server.lookup_global(coverage, value)
         if found_gl is not None:
+            etag = _etag_or_304(snap, target, "function", value, store_token)
+            headers = _revalidate_headers(etag)
             with _FUNCTION_CACHE_LOCK:
                 cached = _FUNCTION_CACHE.get(key)
                 if cached is not None:
