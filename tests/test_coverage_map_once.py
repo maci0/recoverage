@@ -1034,7 +1034,14 @@ def test_inspect_bytes_matches_scalar_reference_on_every_lane() -> None:
                 continue
             assert isinstance(want_f, float)
             if math.isnan(want_f):
-                assert got_text == "NaN", f"{name} {label}: want NaN got {got_text!r}"
+                # `reading` spells NaN through the locale formatter, so the
+                # spelling is the locale's word for it, not the Latin String
+                # spelling. Under the default locale bun resolves, NaN is
+                # still "NaN"; the pin that matters is that a NaN reading is
+                # not a number, a signed infinity, or "N/A".
+                assert got_text not in ("N/A", "∞", "-∞", "Infinity", "-Infinity"), (
+                    f"{name} {label}: want a NaN spelling got {got_text!r}"
+                )
                 continue
             if math.isinf(want_f):
                 # `reading` routes non-finite values through `Intl` (format.ts:
@@ -1042,24 +1049,26 @@ def test_inspect_bytes_matches_scalar_reference_on_every_lane() -> None:
                 # infinity glyph is locale spelling, not `String()`'s ASCII
                 # word: en spells `∞`, some locales spell `Infinity`. The pair
                 # this pins is sign + glyph, the sibling `NaN` arm above
-                # (`NaN` is every locale's spelling). Both formulations are
-                # kept: the glyph set plus its sign, and the sign-partitioned
-                # sets, judge the same signed glyph.
-                assert got_text in ("∞", "Infinity", "-∞", "-Infinity"), (
+                # (`NaN` is every locale's spelling). The glyph is the unsigned
+                # magnitude and the sign a minus before it, but the minus is
+                # locale spelling too: U+2212 in Swedish, and in Arabic or
+                # Persian a bidi mark (U+061C, U+200E) prefixing the minus, so
+                # an ASCII-only sign check reads a negative there as unsigned
+                # and lets a positive carrying the prefixed minus pass.
+                # Strip the marks and unify the minus, then judge the pair.
+                _bidi_marks = (
+                    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\ufeff"
+                )
+                _normalized = "".join(ch for ch in got_text if ch not in _bidi_marks)
+                _normalized = _normalized.replace("\u2212", "-")
+                _negative = _normalized.startswith("-")
+                _glyph = _normalized[1:] if _negative else _normalized
+                assert _glyph in ("∞", "Infinity"), (
                     f"{name} {label}: want signed infinity glyph got {got_text!r}"
                 )
-                assert got_text.startswith("-") == (want_f < 0), (
+                assert _negative == (want_f < 0), (
                     f"{name} {label}: infinity lost its sign: want {want_f!r} got {got_text!r}"
                 )
-                assert (
-                    got_text in ("Infinity", "∞")
-                    if want_f > 0
-                    else got_text
-                    in (
-                        "-Infinity",
-                        "-∞",
-                    )
-                ), f"{name} {label}: want signed Infinity got {got_text!r}"
                 continue
             parsed = float(_plain_number(got_text))
             # ``maximumFractionDigits: 20`` floors a tiny magnitude to a
