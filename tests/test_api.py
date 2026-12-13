@@ -7483,6 +7483,27 @@ class TestRepoFileServing:
             assert set(data) >= {"error", "code", "detail"}, path
             assert b"top secret" not in body, path
 
+    def test_a_missing_file_answers_the_json_error_envelope(
+        self, tmp_path: Path, monkeypatch: Any
+    ) -> None:
+        """A miss inside the tree is the same JSON 404 as a refusal.
+
+        The compressible and uncompressed arms both delegated a missing
+        file to bottle's ``static_file``, whose 404 is the HTML error page:
+        a second error format on this route, and one carrying no
+        ``Cache-Control: no-store``, so a shared cache could store it.
+        """
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "src").mkdir()
+        for path in ("/src/nope/missing.c", "/original/nope/missing.dll"):
+            status, headers, body = wsgi_get(path)
+            assert status.startswith("404"), path
+            assert headers["Content-Type"].startswith("application/json"), path
+            assert headers["Cache-Control"] == "no-store", path
+            data = json.loads(decode_body(body, headers))
+            assert data["code"] == "not_found", path
+            assert "no such file" in data["detail"], path
+
     def test_a_refusal_is_logged_with_the_peer_and_the_path(
         self, tmp_path: Path, monkeypatch: Any, caplog: Any
     ) -> None:

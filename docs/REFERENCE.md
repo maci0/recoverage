@@ -565,16 +565,16 @@ the worker could not classify.
 | `/files/<target>/binary` | GET | The selected target's configured, project-contained binary |
 | `/src/<filepath:path>` | GET | A file under the project's fixed `src/` tree |
 | `/original/<filepath:path>` | GET | A file under the project's fixed `original/` tree |
-| `/app.js`, `/style.css`, `/print.css`, `/favicon.svg`, `/og-image.svg`, `/highlight.js`, `/archivo.woff2`, `/jetbrains-mono.woff2` | GET | The packaged static assets (`no-cache` with a strong `ETag`). `/highlight.js` is the standalone highlighter the code panes load on demand; it is emitted as a second bundle beside `app.js` because the dashboard bundle is an IIFE and cannot code-split |
+| `/app.js`, `/style.css`, `/print.css`, `/favicon.svg`, `/og-image.svg`, `/highlight.js`, `/archivo.woff2`, `/jetbrains-mono.woff2` | GET | The packaged static assets (one-hour `Cache-Control` with a strong `ETag`). `/highlight.js` is the standalone highlighter the code panes load on demand; it is emitted as a second bundle beside `app.js` because the dashboard bundle is an IIFE and cannot code-split |
 | `/potato` | GET | Potato Mode (pure-HTML fallback) |
 | `/api/health` | GET | Server version, the settings this process resolved, coverage-source info (`db.unreadable` names failed live targets or unreadable portable documents, and any one degrades the status), installed extras, request/regen/stream/connection counters, cache hit-miss |
 | `/api/targets` | GET | List configured/readable targets, plus failed live targets or unreadable portable documents under `unreadable` (`file`, `target`, `error`; no absolute paths). Revalidates: an `ETag` over the coverage snapshot and the project config's stat, so a repeat is a 304 |
 | `/api/targets/<target>/stats` | GET | Per-section coverage stats with percentages (no query parameters) |
 | `/api/targets/<target>/data` | GET | Section + cell data (`?section=.text` for partial, `?index=0` to omit the search index, `?cells=0` to omit every section's cells) |
 | `/api/targets/<target>/functions` | GET | Paginated list (`?status=&search=&sort=&limit=&offset=`; a `status` outside rebrew's vocabulary, or a `sort` column the list does not carry, is a 400). Revalidates: an `ETag` over the snapshot and every parameter, so a repeat is a 304 |
-| `/api/targets/<target>/functions` | POST | Batch lookup: `{"vas": [...]}` → function/global details in input order; any other top-level key is a 400 |
+| `/api/targets/<target>/functions` | POST | Batch lookup: `{"vas": [...]}` → a bare JSON array of function/global details in input order (no envelope wrapper); any other top-level key is a 400 |
 | `/api/targets/<target>/functions/<va>` | GET | Single function/global detail. Revalidates like the list: the tag names the snapshot, the target and the requested spelling |
-| `/api/targets/<target>/asm` | GET | Disassembly (`?format=json` for structured output) |
+| `/api/targets/<target>/asm` | GET | Disassembly (`?format=json` for `{"instructions": [...]}` instead of the default `{"asm": "<text>"}`) |
 | `/api/targets/<target>/sections/<section>/bytes` | GET | Raw byte slice (`?offset=&size=`) |
 | `/api/events` | GET | Server-Sent Events: `db-updated` when the live view or selected portable exports change (SPA auto-refresh) |
 | `/api/regen` | POST | Refresh the live project view (loopback peer and, when present, same-origin only; rate-limited; optional `Idempotency-Key` header) |

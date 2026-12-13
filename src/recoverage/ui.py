@@ -923,6 +923,24 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
     per request.
     """
 
+    # A path that resolves inside the tree but names no file there is a
+    # JSON 404 like every other miss on this route family (the NUL arm in
+    # `serve_repo_file`, `_target_file_snapshot`'s files): delegating it to
+    # bottle's `static_file` below answered the HTML error page instead of
+    # the `{"error", "code", "detail"}` envelope every other failure here
+    # uses, with no `Cache-Control: no-store` on the refusal.  Checked
+    # before either arm so the compressible and uncompressed paths answer
+    # alike; a file vanishing after this check still falls through to
+    # bottle, as the arms below already note.
+    if not candidate.is_file():
+        return _server.json_err(
+            404,
+            {
+                "error": "Not found",
+                "detail": f"no such file: {_metrics.log_safe(filepath)}",
+            },
+        )
+
     # Bottle answers every case this handler does not compress, and there are
     # three of them: the file is not one it can compress, it is too small to
     # bother, or it vanished between the resolve and the read.  One call, so
@@ -1019,8 +1037,8 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
         if len(raw) > _REPO_MAX_COMPRESS_BYTES:
             return _uncompressed()
     except OSError as exc:
-        # Vanished between the resolve above and the read: bottle's 404, which
-        # is the answer the rest of the route already gives for a missing file.
+        # Vanished between the resolve above and the read: bottle's 404; a
+        # file already missing at entry took the JSON arm at the top.
         _log.debug(
             "Repo file %s unreadable: %s: %s",
             _metrics.log_safe(str(candidate)),
