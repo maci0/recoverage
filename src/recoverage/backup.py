@@ -1759,26 +1759,6 @@ def verify_backup(path: Path) -> BackupInfo:
     return _verify_backup_unlocked(path)
 
 
-def verify_archive_command(archive: Path) -> BackupInfo:
-    """Verify *archive* without restoring it; the CLI ``verify`` command's core.
-
-    A scheduled job and a restore drill both need to prove an archive is
-    readable without putting its documents anywhere. This is the same
-    :func:`verify_backup` a restore runs first, exposed as its own
-    operation rather than requiring a restore to a scratch directory to
-    get the proof.
-    """
-    # Under the archive-directory lock when the directory exists, so a
-    # concurrent prune cannot unlink the archive mid-read and fail a
-    # healthy verify as corrupt (the window verify_all_backups closes
-    # for its sweep). A missing directory keeps the unlocked read,
-    # which fails as not-readable exactly as before.
-    if archive.parent.is_dir():
-        with _archive_dir_lock(archive.parent):
-            return _verify_backup_unlocked(archive)
-    return verify_backup(archive)
-
-
 def _archive_stamp_instant(name: str) -> datetime | None:
     """The instant the stamped archive *name* names, or None when it names none.
 

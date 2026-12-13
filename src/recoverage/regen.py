@@ -46,11 +46,6 @@ class RegenBusyError(RegenError):
         self.precondition = True
 
 
-def _regen_lock_path(root: Path) -> Path:
-    """The lock file for *root*'s project directory, beside the project file."""
-    return root / ".recoverage-regen.lock"
-
-
 #: The Windows arm locks the first byte of the file, so it must exist before
 #: ``msvcrt.locking`` can lock it (the Microsoft CRT refuses to lock a byte
 #: past end-of-file). One byte is the whole lock; the file stays beside the
@@ -87,7 +82,7 @@ def _project_lock(root: Path) -> Generator[None]:
     pipeline, so a crash releases it and a retry converges.
     """
     root.mkdir(parents=True, exist_ok=True)
-    lock_path = _regen_lock_path(root)
+    lock_path = root / ".recoverage-regen.lock"
     key = lock_path.resolve()
     depths = _project_lock_depths()
     if depths.get(key, 0) > 0:

@@ -859,10 +859,6 @@ def _verified_ranges(trusted: Any) -> list[tuple[int, int]]:
     return [(start, end) for start, end in ranges]
 
 
-def _cell_start(cell: Any) -> int:
-    return cell.start
-
-
 def _verified_section_bytes(
     section: Any, trusted: Any, ranges: list[tuple[int, int]] | None = None
 ) -> int:
@@ -893,7 +889,7 @@ def _verified_section_bytes(
         previous_start = start
         append_exact(cell)
     if not in_order:
-        exact.sort(key=_cell_start)
+        exact.sort(key=lambda cell: cell.start)
     # Cells walk in ``start`` order, so ``lo`` never decreases: one cursor
     # over the merged ranges serves every cell instead of rescanning from
     # range zero per cell.
