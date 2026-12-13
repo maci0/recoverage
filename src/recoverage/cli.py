@@ -3963,7 +3963,7 @@ def _ops_logging(ctx: typer.Context) -> None:
 # The op worker is a group of its own so `ops call` reads as one command path
 # while the backend's wire names stay `recoverage.<op>`. Imported lazy, at the
 # mount: ``ops`` no longer imports this module (it renders through
-# ``recoverage.logfmt``), so the mount is the one edge left, and it runs after
+# ``recoverage.logging_setup``), so the mount is the one edge left, and it runs after
 # every name here is bound.
 from recoverage.ops import app as _ops_app  # noqa: E402
 

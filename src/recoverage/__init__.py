@@ -16,9 +16,9 @@ Module map (dependencies point one way, left to right):
   request-supplied number reads — ``int()``'s Unicode digits and ``_``
   separator would otherwise name a value no surface documents (no in-package
   deps)
-- ``logfmt``      — log line layout, the clock stamp filter and the structured
-  formatter the CLI and the ops worker both render through (imports
-  ``clock``+``metrics``; lazy)
+- ``logfmt``      — compatibility re-export of ``logging_setup``'s log
+  rendering names; ``logging_setup`` is the one implementation both
+  spellings resolve to (imports ``logging_setup``)
 - ``devserver``   — the WSGI serving stack: socket family, admission cap, socket
   deadline, keep-alive framing (imports config+metrics; stdlib only)
 - ``_paths``      — live project or explicit portable snapshot resolution (imports config)
@@ -38,10 +38,6 @@ Module map (dependencies point one way, left to right):
   prints, shared by the CLI and the ops so every surface prints the same
   numbers (no in-package deps; a leaf the route modules read directly, never
   through ``server``)
-- ``logfmt``      — the one stderr log rendering (``LOG_FORMAT``,
-  ``StructuredFormatter``, ``ClockStampedFilter``, ``StderrHandler``) shared
-  by the CLI and the ops worker (imports clock+metrics; ``cli`` re-exports
-  its names)
 - ``potato``      — server-side HTML renderer (imports server+disasm+_paths)
 - ``ui``          — SPA/static routes (imports server; /potato is mounted by
   potato)
@@ -54,8 +50,9 @@ Module map (dependencies point one way, left to right):
   server+regen for config and stats helpers, reports through ``reporting``,
   and mounts ``ops``'s Typer group at the end, the one cli→ops edge)
 - ``ops``         — the ``recoverage.*`` ops the backend dispatches: one JSON
-  request on stdin, one reply on stdout (imports reporting+_paths+logfmt;
-  reaches documents and server lazily inside operation bodies)
+  request on stdin, one reply on stdout (imports
+  reporting+_paths+logging_setup; reaches documents and server lazily inside
+  operation bodies)
 - ``clispec``     — clispec 0.3 document for the CLI (imports reporting)
 - ``__main__``    — ``python -m recoverage``; forwards argv to ``cli.main``
 

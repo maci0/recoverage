@@ -711,6 +711,28 @@ class TestClockStampedFilter:
             root.setLevel(previous_level)
 
 
+class TestLogfmtIsTheLoggingSetupSpelling:
+    """``recoverage.logfmt`` re-exports ``logging_setup``, it does not fork it.
+
+    Two same-named classes in two leaf modules meant the "same pair every
+    process writes through" guarantee was false: identity and ``isinstance``
+    differed by spelling, and a fix landed in one copy left the other stale.
+    One implementation, two spellings -- pinned here so the duplication
+    cannot regrow silently.
+    """
+
+    def test_both_spellings_name_the_same_objects(self) -> None:
+        from recoverage import logfmt, logging_setup
+
+        assert logfmt.ClockStampedFilter is logging_setup.ClockStampedFilter
+        assert logfmt.StructuredFormatter is logging_setup.StructuredFormatter
+        assert logfmt.StderrHandler is logging_setup._StderrHandler
+        assert logfmt.LOG_FORMAT == logging_setup.LOG_FORMAT
+        assert logfmt.LOG_DATEFMT == logging_setup.LOG_DATEFMT
+        assert cli.StructuredFormatter is logfmt.StructuredFormatter
+        assert cli._StderrHandler is logfmt.StderrHandler
+
+
 class TestStructuredFormatter:
     """A record's named fields must render as fields, not only as prose.
 

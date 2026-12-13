@@ -2703,7 +2703,7 @@ def peer_label() -> str:
 
 
 #: Name of the record attribute carrying the structured fields, read by
-#: ``logfmt.StructuredFormatter`` and ignored by a plain one.  ONE name, so the
+#: ``logging_setup.StructuredFormatter`` and ignored by a plain one.  ONE name, so the
 #: writer (here and ``metrics.regen_log_fields``, the lifecycle fields the
 #: regen pipeline writes) and the reader (the formatter) cannot drift apart.
 #: The constant lives in ``metrics`` rather than here because the regen
@@ -2725,7 +2725,7 @@ def request_log_fields(
     rendered message to learn the method, path, status and duration, and a
     log aggregator cannot index what it has to parse out of prose.  The same
     values ride on the record as named fields, rendered as JSON scalars after
-    the message (``logfmt.StructuredFormatter``), so one grep over the fields
+    the message (``logging_setup.StructuredFormatter``), so one grep over the fields
     answers "which requests" without reading a line.
 
     Untrusted values are escaped exactly as they are in the message, and

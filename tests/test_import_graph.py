@@ -47,7 +47,6 @@ _LEVELS: dict[str, int] = {
     "metrics": 0,
     "regen": 0,
     "status_colors": 0,
-    "logfmt": 0,
     "_paths": 1,
     "documents": 1,
     "backup": 1,
