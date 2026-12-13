@@ -1146,12 +1146,6 @@ class TestProcessGrowthIsBounded:
         # `_BROWSER_WEDGED_MAX` live entries, so the set holds at most the
         # cap's worth of parked threads however often a caller retries.
         "recoverage.cli._WEDGED_WORKERS": ("_BROWSER_WEDGED_MAX", "count"),
-        # Abandoned DNS resolver threads stranded by a hung `getaddrinfo`,
-        # filed by `_track_abandoned_resolver` (check + insertion under one
-        # lock) only while live entries remain below the cap; the reap on
-        # each file/check drops threads that finally returned, so the set
-        # holds at most the cap's worth of still-parked threads.
-        "recoverage.devserver._ABANDONED_RESOLVERS": ("_ABANDONED_RESOLVERS_MAX", "count"),
         # The /data single-flight claim. A live leader's claim is never
         # dropped on size — that would run a second build beside it — so the
         # size cap is checked only at registration: a claimant that finds the
@@ -1193,12 +1187,12 @@ class TestProcessGrowthIsBounded:
         "recoverage.server._SNAPSHOT_INDEX": ("_SNAPSHOT_INDEX_MAX", "count"),
         # Single-flight claims beside it: one claim per in-flight
         # (snapshot, kind) build, deleted when the build publishes or
-        # abandons the claim, so the map holds at most one claim per
-        # concurrent builder, holds no more keys than _SNAPSHOT_INDEX
-        # is building at once, and empties at rest. The bound it shares
-        # is the index's own: a claim exists only for a key the index
-        # will hold, of which there are _SNAPSHOT_INDEX_MAX.
-        "recoverage.server._SNAPSHOT_INDEX_BUILDING": ("_SNAPSHOT_INDEX_MAX", "count"),
+        # abandons the claim. A claim whose builder was killed before
+        # publishing is reclaimed only by a follower of the same key, so
+        # claims for superseded snapshots would accumulate for the life
+        # of the process; at _SNAPSHOT_INDEX_BUILDING_MAX a caller builds
+        # unclaimed instead of filing one nothing will drain.
+        "recoverage.server._SNAPSHOT_INDEX_BUILDING": ("_SNAPSHOT_INDEX_BUILDING_MAX", "count"),
         # Per-section painted bucket counts and carried-name counts, keyed on
         # the section's identity: pure folds of one frozen section, evicted
         # oldest-first past the cap like the snapshot indices beside them.
@@ -1212,11 +1206,14 @@ class TestProcessGrowthIsBounded:
         # The resolved `rebrew-functions.toml` directory per (project,
         # config stat, target), capped by eviction.
         "recoverage.server._FUNCTION_STORE_CACHE": ("_FUNCTION_STORE_CACHE_MAX", "count"),
-        # Abandoned getaddrinfo resolver threads, registered when a probe
-        # times out and reaped when the stranded thread finally returns:
-        # `_abandoned_resolvers_live` drops dead threads on the next probe
-        # and a new probe is refused past the cap, so the set holds at most
-        # that many parked threads, like the wedged-browser workers.
+        # Abandoned resolver threads stranded by a hung ``getaddrinfo``
+        # past the probe timeout: a probe is added only after the live
+        # count is reaped and checked against ``_ABANDONED_RESOLVERS_MAX``
+        # (``_abandoned_resolvers_live`` / ``_track_abandoned_resolver``),
+        # and past that bound a new probe is refused without spawning,
+        # deciding AF_INET instead -- the reap drops threads that finally
+        # returned, so the set holds only still-parked threads, and one
+        # stranded daemon per startup retry is the DoS this bound stops.
         "recoverage.devserver._ABANDONED_RESOLVERS": ("_ABANDONED_RESOLVERS_MAX", "count"),
         # The route module's cache invalidators, registered once per route
         # module by the composition root at import. No bound constant: the
@@ -1289,15 +1286,6 @@ class TestProcessGrowthIsBounded:
         # more hosts than askers -- the same _LISTEN_FAMILY_MEMO_MAX hosts
         # startup ever asks about, each at most once at a time.
         "recoverage.devserver._LISTEN_FAMILY_IN_FLIGHT": ("_LISTEN_FAMILY_MEMO_MAX", "count"),
-        # Abandoned resolver threads stranded by a hung ``getaddrinfo``
-        # past the probe timeout: a probe is added only after the live
-        # count is reaped and checked against ``_ABANDONED_RESOLVERS_MAX``
-        # (``_abandoned_resolvers_live`` / ``_track_abandoned_resolver``),
-        # and past that bound a new probe is refused without spawning,
-        # deciding AF_INET instead -- the reap drops threads that finally
-        # returned, so the set holds only still-parked threads, and one
-        # stranded daemon per startup retry is the DoS this bound stops.
-        "recoverage.devserver._ABANDONED_RESOLVERS": ("_ABANDONED_RESOLVERS_MAX", "count"),
         # Live snapshots already integrity-checked, keyed on id(); the
         # liveness sweep on each live call drops ids the view no longer
         # holds, and _LIVE_CHECKED_MAX is the hard ceiling past which the

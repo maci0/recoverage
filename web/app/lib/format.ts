@@ -449,8 +449,13 @@ function _readingZeros(format: Intl.NumberFormat): ReadingZeros {
  * one glyph with no decimal-format source: it borrows a scientific
  * formatter's `exponentSeparator` part for the same resolved locale,
  * falling back to Latin `e` only when the platform has none. */
-const _EXACT_DIGITS = new Map<Intl.NumberFormat, ReadonlyMap<string, string>>();
-const _EXACT_SCIENTIFIC = new Map<Intl.NumberFormat, Intl.NumberFormat>();
+// WeakMaps, like `_READING_ZEROS` above: the bounded `_cacheGet` LRU drops
+// a formatter from `READING_FORMATS`, but a strong Map keyed by the formatter
+// would pin every formatter ever created (one per distinct locale spelling a
+// caller enumerated) for the life of the page. Keyed weakly, each entry
+// lives exactly as long as the formatter it derives from.
+const _EXACT_DIGITS = new WeakMap<Intl.NumberFormat, ReadonlyMap<string, string>>();
+const _EXACT_SCIENTIFIC = new WeakMap<Intl.NumberFormat, Intl.NumberFormat>();
 
 function _exactReading(format: Intl.NumberFormat, measurement: number): string {
   const spelling = String(measurement);

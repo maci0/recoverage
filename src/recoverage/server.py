@@ -4741,6 +4741,15 @@ _SNAPSHOT_INDEX_MAX = 2 * len(_SNAPSHOT_INDEX_KINDS)
 #: forever: the nested call sees its own id and builds inline instead, and
 #: the outer publish then keeps the first result.
 _SNAPSHOT_INDEX_BUILDING: dict[tuple[int, str], tuple[int, threading.Event]] = {}
+#: Hard ceiling on in-flight claims, like ``api._DATA_CACHE_BUILDING_MAX``:
+#: a claim whose builder was killed between claiming and publishing is
+#: reclaimed only by a follower of the SAME key, so claims filed for
+#: snapshots a rebuild has since superseded would otherwise accumulate
+#: for the life of the process, one per dead build.  At the ceiling a
+#: caller builds inline without claiming (the value is a pure fold of the
+#: snapshot, so a duplicate build costs time, never correctness) instead
+#: of filing a claim nothing will drain.
+_SNAPSHOT_INDEX_BUILDING_MAX = 64
 #: How long a follower waits for the builder's event before reclaiming a
 #: claim whose owner never set it (killed between claiming and publishing,
 #: so no ``finally`` will ever release it).  Bounded on the clock seam like
@@ -4782,7 +4791,13 @@ def _snapshot_index[IndexT](
             if ident is None:
                 ident = threading.get_ident()
             claim = _SNAPSHOT_INDEX_BUILDING.get(key)
-            if claim is None:
+            if claim is None and len(_SNAPSHOT_INDEX_BUILDING) >= _SNAPSHOT_INDEX_BUILDING_MAX:
+                # At the claim ceiling (dead claims this key's followers
+                # will never reclaim): build inline, unclaimed, like the
+                # re-entrant arm below, rather than growing the map.
+                inline = True
+                owner = False
+            elif claim is None:
                 event = threading.Event()
                 _SNAPSHOT_INDEX_BUILDING[key] = (ident, event)
                 owner = True

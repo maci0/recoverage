@@ -2782,6 +2782,38 @@ class TestSnapshotIndexHoldsOneSnapshotsWorkingSet:
             f"snapshot ({len(kinds)} kinds), so this memo never hits"
         )
 
+    def test_dead_build_claims_cannot_grow_the_claim_map_without_bound(
+        self, tmp_path: Path
+    ) -> None:
+        """At the claim ceiling a caller builds unclaimed instead of filing.
+
+        A claim whose builder was killed between claiming and publishing
+        is reclaimed only by a follower of the same key, so claims filed
+        for snapshots a rebuild superseded accumulate for the life of
+        the process unless filing stops at the ceiling.  There the value
+        is still built (a pure fold of the snapshot) and returned, filed
+        nowhere: a duplicate build costs time, never correctness.
+        """
+        import recoverage.server as srv
+
+        write_coverage(tmp_path / "db", "T", {".text": _cell_section(["exact"])})
+        snapshot = load_coverage_from(tmp_path / "db", "T")
+
+        srv._SNAPSHOT_INDEX.clear()
+        with srv._SNAPSHOT_INDEX_LOCK:
+            srv._SNAPSHOT_INDEX_BUILDING.clear()
+            for n in range(srv._SNAPSHOT_INDEX_BUILDING_MAX):
+                srv._SNAPSHOT_INDEX_BUILDING[(n, "summary")] = (n, threading.Event())
+        try:
+            built = srv._snapshot_index(snapshot, "dead-claim-kind", lambda: {"k": 1})
+            assert built == {"k": 1}
+            with srv._SNAPSHOT_INDEX_LOCK:
+                assert len(srv._SNAPSHOT_INDEX_BUILDING) == srv._SNAPSHOT_INDEX_BUILDING_MAX
+        finally:
+            with srv._SNAPSHOT_INDEX_LOCK:
+                srv._SNAPSHOT_INDEX_BUILDING.clear()
+            srv._SNAPSHOT_INDEX.clear()
+
     def test_the_bound_covers_every_kind_the_routes_ask_for(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
