@@ -3452,7 +3452,44 @@ class TestIdxParsing:
     def test_invalid_idx_falls_back_to_empty_panel(self, idx: str) -> None:
         html = self._render(idx)
         assert self.CELL_MARKER not in html
+        # A present-but-unresolvable idx named a block, so the panel says
+        # the selection is stale rather than pretending nothing was asked
+        # for; only the absent idx keeps the plain prompt.
+        if idx == "":
+            assert self.EMPTY_PANEL_MARKER in html
+            assert "That block is no longer here" not in html
+        else:
+            assert "That block is no longer here" in html
+            assert "the coverage may have been rebuilt since it was copied" in html
+
+    def test_absent_idx_keeps_the_plain_prompt(self) -> None:
+        target = require_target()
+        html = render_potato_url(f"/potato?target={target}&section=.text")
         assert self.EMPTY_PANEL_MARKER in html
+        assert "That block is no longer here" not in html
+
+    def test_section_with_no_blocks_names_the_way_onward(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_doc(
+            tmp_path,
+            monkeypatch,
+            "ZEROBLOCK_POTATO",
+            {
+                ".text": {
+                    "va": 0x1000,
+                    "size": 16,
+                    "columns": 4,
+                    "cells": [{"state": "exact", "start": 0, "end": 16, "span": 16}],
+                },
+                ".bss": {"va": 0x2000, "size": 64},
+            },
+        )
+        html = render_potato_url("/potato?target=ZEROBLOCK_POTATO&section=.bss")
+        assert "No blocks in this section." in html
+        assert "Another section's blocks are under its tab above." in html
+        assert "This section holds no blocks to select." in html
+        assert "Click any colored block in the grid" not in html
 
 
 # ── Merge cells invariant ─────────────────────────────────────────

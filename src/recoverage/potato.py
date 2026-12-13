@@ -1734,7 +1734,7 @@ def _shortcuts_html(
 
 _PANEL_SRC = r"""
 % if not has_cell:
-<table role="presentation" width="100%" border="0" cellpadding="10" cellspacing="1" bgcolor="{{BORDER_COLOR}}"><tr><td bgcolor="{{PANEL_COLOR}}" align="center"><font size="3" color="{{MUTED_COLOR}}"><b>Select a block</b></font><br><br><font color="{{MUTED_COLOR}}">Click any colored block in the grid, or search for a function above, to view details.</font></td></tr></table>
+<table role="presentation" width="100%" border="0" cellpadding="10" cellspacing="1" bgcolor="{{BORDER_COLOR}}"><tr><td bgcolor="{{PANEL_COLOR}}" align="center"><font size="3" color="{{MUTED_COLOR}}"><b>{{"That block is no longer here" if stale_selection else "Select a block"}}</b></font><br><br><font color="{{MUTED_COLOR}}">{{"The link named a block this section no longer holds — the coverage may have been rebuilt since it was copied. " if stale_selection else ""}}{{("This section holds no blocks to select. Another section's blocks are under its tab above." if has_sibling_sections else "This section holds no blocks to select. Check whether the build that wrote this target covered it.") if no_blocks else "Click any colored block in the grid, or search for a function above, to view details."}}</font></td></tr></table>
 % else:
 <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0"><tr><td>&nbsp;<font size="2"><b>Block {{idx}}</b></font>
 % if prev_url:
@@ -4442,6 +4442,40 @@ def _render_grid_view(
     cells, merged_cells, grid_key = _load_grid_cells(coverage, section, grid_columns, snap=snap)
     per_section_stats = _section_stats_cached(coverage, sections, data, snap=snap)
     block_count = len(merged_cells)
+    if block_count == 0:
+        # A section the document names but holds no blocks in: the lattice
+        # below would render one empty sizing row and the panel would still
+        # say "Select a block", a prompt with nothing to select — the same
+        # dead end the SPA's MapArea and this module's own empty function
+        # list already answer with the fact and the way onward. The sibling
+        # sections are the tabs above; naming them here keeps the next step
+        # beside the message instead of a hunt back to the topbar.
+        others = [s for s in sections if s != section]
+        sibling_note = (
+            " Another section's blocks are under its tab above."
+            if others
+            else " Check whether the build that wrote this target covered it."
+        )
+        sec_stats = per_section_stats.get(section, {})
+        panel_html = _render_panel(
+            coverage,
+            cells,
+            idx_str,
+            target=target,
+            section=section,
+            data=data,
+            sec_data=sec_data,
+            active_filters=active_filters,
+            search_query=search_query,
+            grid_key=grid_key,
+            has_sibling_sections=bool(others),
+        )
+        empty_grid = (
+            f'<table id="grid" width="100%" border="1" cellpadding="0" cellspacing="0" '
+            f'bgcolor="{PANEL_COLOR}" bordercolor="{BORDER_COLOR}" role="presentation">'
+            f'<tr><td><font color="{MUTED_COLOR}">No blocks in this section.{sibling_note}</font></td></tr></table>'
+        )
+        return empty_grid, block_count, panel_html, sec_stats
 
     # Paginate: one page is _GRID_PAGE_ROWS rows of the grid.
     page_cells = _GRID_PAGE_ROWS * grid_columns
@@ -4751,6 +4785,9 @@ def _panel_base_ctx() -> dict[str, Any]:
     """Fresh template context: defaults for every panel state + color constants."""
     return {
         "has_cell": False,
+        "stale_selection": False,
+        "no_blocks": False,
+        "has_sibling_sections": False,
         "idx": 0,
         "cell_range": "",
         "state_label": "",
@@ -5247,6 +5284,7 @@ def _render_panel(
     active_filters: set[str],
     search_query: str,
     grid_key: _GridKey | None = None,
+    has_sibling_sections: bool = False,
 ) -> str:
     """Render the detail panel HTML (the block below the map).
 
@@ -5256,16 +5294,28 @@ def _render_panel(
     without one never builds it.
     """
     ctx = _panel_base_ctx()
+    ctx["has_sibling_sections"] = has_sibling_sections
+    if not cells:
+        ctx["no_blocks"] = True
 
     # An absent, non-numeric or out-of-range idx all render the same empty
     # panel, so they leave through one guard: int("") and the whitespace-only
     # spellings raise, and a non-negative range is the only index that has a
-    # cell behind it.
+    # cell behind it. A link that DID name a block (`?idx=42`) landing here
+    # means a rebuild moved the blocks under it, so the panel names that
+    # stale selection instead of reading as "nothing selected yet" beside a
+    # grid the reader just clicked (or a bookmark they followed). An absent
+    # idx keeps the plain prompt, so the ordinary first visit is unchanged.
     try:
         idx = parse_ascii_int(idx_str)
     except ValueError:
         idx = -1
+        # A non-empty unparseable idx named a block the reader meant to
+        # open; only the absent/empty spelling is "no selection yet".
+        ctx["stale_selection"] = idx_str != ""
     if not 0 <= idx < len(cells):
+        if idx >= 0:
+            ctx["stale_selection"] = True
         return cast(str, _PANEL_TPL.render(**ctx))
 
     cell = cells[idx]
