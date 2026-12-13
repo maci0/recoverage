@@ -132,7 +132,7 @@ export function CodeModal({
               while open, and a span leaves heading navigation (WCAG 1.3.1)
               with no entry for the pane the reader opened. `m-0` resets the
               UA heading margin the span never had. */}
-          <h2 id={titleId} className="modal-title m-0 min-w-0 font-mono text-data font-semibold wrap-anywhere">
+          <h2 id={titleId} dir="auto" className="modal-title m-0 min-w-0 font-mono text-data font-semibold wrap-anywhere">
             {title === "" ? "Code viewer" : title}
           </h2>
           <div className="modal-actions ms-auto flex gap-2">

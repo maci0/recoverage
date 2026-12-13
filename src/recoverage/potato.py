@@ -1380,9 +1380,9 @@ _PAGE_SRC = r"""<!DOCTYPE html>
       <table role="presentation" id="logo" border="0" cellpadding="0" cellspacing="0">
         <tr>
           <td><img src="{{MARK_ON_DARK_SVG}}" width="24" height="24" border="0" alt="" decoding="async"></td>
-          <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="{{spa_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>&nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>
+          <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="{{spa_nav_url}}" aria-label="SPA dashboard"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>&nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>
           % if grid_nav_url:
-            &nbsp;<a href="{{grid_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Grid]</font></a>
+            &nbsp;<a href="{{grid_nav_url}}" aria-label="Coverage grid"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Grid]</font></a>
           % end
           </td>
         </tr>
@@ -1608,10 +1608,10 @@ _PANEL_SRC = r"""
 % else:
 <table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0"><tr><td>&nbsp;<font size="2"><b>Block {{idx}}</b></font>
 % if prev_url:
-<a href="{{prev_url}}"><font size="2">&laquo; Prev</font></a>
+<a href="{{prev_url}}" aria-label="Previous block"><font size="2">&laquo; Prev</font></a>
 % end
 % if next_url:
-<a href="{{next_url}}"><font size="2">Next &raquo;</font></a>
+<a href="{{next_url}}" aria-label="Next block"><font size="2">Next &raquo;</font></a>
 % end
 </td></tr></table>
 <table role="presentation" width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}"><tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Range:</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2">{{cell_range}}</font></td></tr><tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>State:</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2" color="{{state_color}}"><b>{{state_label}}</b></font></td></tr>

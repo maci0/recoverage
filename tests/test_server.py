@@ -8786,6 +8786,25 @@ class TestSpaNamedControls:
         assert "panelReturnFocus.current = next" in app
         assert "panelReturnFocus.current = local" in app
 
+    def test_modal_title_takes_its_own_direction(self) -> None:
+        """The dialog title interpolates a document-derived pane heading,
+        so it stands alone as the name: `dir="auto"` lays an RTL symbol
+        out in its own direction (WCAG 1.3.2)."""
+        modal = _web("components/CodeModal.tsx")
+        code = modal.split("export type CodeModalProps", 1)[-1]
+        assert re.search(
+            r'<h2[^>]*id=\{titleId\}[^>]*dir="auto"[^>]*className="modal-title', code, re.DOTALL
+        ), code[:400]
+
+    def test_stats_loading_line_is_a_status_region(self) -> None:
+        """The summary swaps in place from loading to figures (or failure):
+        without a live region the swap is a pixel change only (WCAG 4.1.3)."""
+        strip = _web("components/StatsStrip.tsx")
+        code = strip.split("Loading the coverage summary", 1)[0][-500:]
+        assert 'role="status"' in code
+        assert 'aria-live="polite"' in code
+        assert 'aria-busy="true"' in code
+
 
 class TestClockSeam:
     """Every window in the request path reads ``recoverage.clock``.

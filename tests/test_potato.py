@@ -6172,7 +6172,13 @@ class TestRenderedPageNamesAndStates:
             tmp_path,
             monkeypatch,
             "T",
-            {".text": {"size": 32, "va": 0x1000, "cells": [cell(0, 32, "exact")]}},
+            {
+                ".text": {
+                    "size": 32,
+                    "va": 0x1000,
+                    "cells": [cell(0, 16, "exact"), cell(16, 32, "exact")],
+                }
+            },
             functions=[{"va": 0x1000, "name": "sub_401000", "vaStart": "0x1000", "size": 32}],
         )
         monkeypatch.setattr(
@@ -6292,6 +6298,19 @@ class TestRenderedPageNamesAndStates:
         """Every block is a real link, so Enter works; the caption said click."""
         html = self._render(tmp_path, monkeypatch, "")
         assert "press Enter" in html
+
+    def test_header_navigation_links_name_where_they_go(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """`[SPA]`/`[Grid]` are bracketed shorthand: a links-list reader
+        hears only the glyphs and cannot tell the destination (WCAG 2.4.4).
+        `[Functions]` is already a word, so it needs no override."""
+        html = self._render(tmp_path, monkeypatch, "")
+        assert 'aria-label="SPA dashboard"' in html
+        functions = self._render(tmp_path, monkeypatch, "&view=functions")
+        assert 'aria-label="Coverage grid"' in functions
+        detail = self._render(tmp_path, monkeypatch, "&idx=1")
+        assert 'aria-label="Previous block"' in detail
 
     def test_forced_colors_keeps_links_distinguishable(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

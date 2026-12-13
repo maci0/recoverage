@@ -264,7 +264,15 @@ function Summary({
       );
     }
     return loading ? (
-      <p className="m-0 text-data text-text-muted">Loading the coverage summary…</p>
+      // `aria-busy` on the always-present `.stats` wrapper would be the
+      // pattern, but `Summary` swaps its own line in place: without a live
+      // region the arrival (and the failure above) is only a pixel change
+      // for a screen-reader user, who hears neither that the summary
+      // loaded nor what it says (WCAG 4.1.3). The region is this line
+      // itself, so it exists before the text lands in it.
+      <p className="m-0 text-data text-text-muted" role="status" aria-live="polite" aria-busy="true">
+        Loading the coverage summary…
+      </p>
     ) : null;
   }
   const { summary } = stats;
