@@ -11,6 +11,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- `recoverage ops serve` now refuses a non-loopback `--host` unless `RECOVERAGE_ALLOW_REMOTE=1` is set, matching the dashboard's remote-bind acknowledgment: the ops endpoint is token-authenticated but served over plaintext HTTP, so `--host 0.0.0.0` previously published it on every interface with no confirmation. Bind loopback or set the acknowledgment to keep a remote bind.
 - `RECOVERAGE_SNAPSHOTS` and `RECOVERAGE_BACKUP_DIR` values carrying leading or trailing whitespace are now refused at startup with a named error instead of naming a directory with spaces in its path, which read as a healthy empty dashboard. Unset the variable or remove the padding; an unset or unpadded value behaves as before.
 - `recoverage ops call` now validates the `RECOVERAGE_*` environment (unknown variables and the snapshot override) before reading its request, and exits with a message on stderr when it is invalid, matching the dashboard commands instead of serving live projects under a misspelled `RECOVERAGE_SNAPSHOTS`.
 

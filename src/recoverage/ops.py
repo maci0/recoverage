@@ -1791,6 +1791,26 @@ def serve_command(
         workspace=_existing_dir(workspace, "--workspace"),
         filestore=_existing_dir(filestore, "--filestore"),
     )
+    # A non-loopback bind exposes the bearer-token ops API to the network over
+    # plaintext HTTP (the token rides the wire). The dashboard's serve refuses
+    # that without an explicit acknowledgment; ops serve takes the same one,
+    # so `--host 0.0.0.0` by accident or by default config cannot silently
+    # publish the token endpoint. Loopback membership is the one definition
+    # (`server.LOOPBACK_HOSTS`), read by value so an IPv6 loopback spelling
+    # (`::1`) is loopback and the unspecified addresses are not.
+    from recoverage.server import LOOPBACK_HOSTS
+
+    if host not in LOOPBACK_HOSTS and not _config.allow_remote():
+        typer.secho(
+            f"Error: --host {host} exposes the token-authenticated ops API to every "
+            "reachable host on the network over plaintext HTTP. Pass "
+            "--allow-remote (or RECOVERAGE_ALLOW_REMOTE=1) to confirm you want "
+            "this, or bind a loopback address (127.0.0.1) instead.",
+            fg=typer.colors.RED,
+            err=True,
+        )
+        raise typer.Exit(EXIT_ERROR)
+
     hosts = frozenset(item.strip().lower() for item in allowed_hosts.split(",") if item.strip())
     if any(not _ALLOWED_HOST.fullmatch(item) for item in hosts):
         typer.secho(

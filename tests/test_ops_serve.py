@@ -158,6 +158,40 @@ def _in_flight(port: int, token: str) -> int:
     )
 
 
+def test_remote_bind_needs_the_allow_remote_ack(tmp_path: Path, monkeypatch: Any) -> None:
+    """A non-loopback --host is refused before binding without RECOVERAGE_ALLOW_REMOTE.
+
+    The token is mandatory, so the dashboard's token half of the remote-bind
+    gate is already met; the acknowledgment half is what was missing here --
+    `--host 0.0.0.0` started the plaintext token endpoint on every interface
+    with no confirmation the operator meant to publish it.
+    """
+    from typer.testing import CliRunner
+
+    workspace, store = tmp_path / "workspace", tmp_path / "store"
+    workspace.mkdir()
+    store.mkdir()
+    monkeypatch.setenv("RECOVERAGE_OPS_TOKEN", secrets.token_hex(20))
+    monkeypatch.delenv("RECOVERAGE_ALLOW_REMOTE", raising=False)
+    result = CliRunner().invoke(
+        ops.app,
+        [
+            "serve",
+            "--port",
+            "0",
+            "--host",
+            "0.0.0.0",
+            "--workspace",
+            str(workspace),
+            "--filestore",
+            str(store),
+        ],
+    )
+    assert result.exit_code == 2
+    assert "RECOVERAGE_ALLOW_REMOTE" in result.output
+    assert "serving recoverage ops" not in result.output
+
+
 @retained_unsupported_on_windows
 def test_sigterm_drains_the_call_in_flight_and_exits_0(tmp_path: Path) -> None:
     """The call holding a slot when SIGTERM arrives is answered before the process exits."""
