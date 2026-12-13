@@ -69,8 +69,9 @@ browsers without loading the SPA.
 Install the published GitHub wheel into a virtual environment. Its dependency
 metadata fetches the exact hash-pinned Rebrew release archive automatically; no local
 Rebrew checkout is required. Tags v8.9.0 through v8.12.0, v8.14.0 and v8.15.0
-have no GitHub release, and v10.0.1, v10.0.2, v11.0.0, v11.1.0 and v11.2.0 publish no wheel; the
-example installs the latest published wheel, 10.0.0.
+have no GitHub release, and v10.0.1, v10.0.2, v11.0.0, v11.1.0 and v11.2.0 publish no wheel.
+Later releases (v11.2.1, v11.2.2 and v11.3.0) are not installed by this example; the
+example installs 10.0.0 wheel.
 
 ```bash
 uv venv --python 3.15.2

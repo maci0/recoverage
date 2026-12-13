@@ -39,6 +39,7 @@ _CI_YML = (_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8
 #: a checked-in fixture, not server state -- so the memo cannot go stale
 #: within a run the way a live document could.
 _README_TEXT = (_ROOT / "README.md").read_text(encoding="utf-8")
+_CHANGELOG_TEXT = (_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
 _ASSETS = _ROOT / "src" / "recoverage" / "assets"
 _SCRATCH = _ROOT / ".scratch"
 #: Arbitrary but fixed, so a normalized archive's bytes are a constant the test
@@ -1234,6 +1235,67 @@ def _png_ground_uncached(path: Path) -> int:
 #: the shots are checked-in fixtures, not files a test rewrites, so the
 #: cache cannot go stale within a run.
 _png_ground = lru_cache(maxsize=None)(_png_ground_uncached)
+
+
+class TestInstallExampleNamesEveryNewerRelease:
+    """The README's install example pins one published wheel by URL.
+
+    Releases newer than that example kept falling out of the sentence that
+    accounted for them: the no-wheel list stopped at 11.2.0 while 11.2.1,
+    11.2.2 and 11.3.0 shipped unlisted, so a reader could not tell whether
+    the pinned 10.0.0 wheel was still the newest published one or three
+    majors stale. The example now accounts for every released version the
+    changelog heads above it, and this gate reads both files so the next
+    release cannot drift the same way silently.
+    """
+
+    #: The version the install example's wheel URL pins, and the release the
+    #: installation prose names as the example's version.
+    _EXAMPLE_RE = re.compile(
+        r"releases/download/v(?P<url>\d+\.\d+\.\d+)/recoverage-(?P<file>\d+\.\d+\.\d+)-py3-none-any\.whl"
+    )
+    _PROSE_RE = re.compile(r"example installs (?:the )?(?P<version>\d+\.\d+\.\d+) wheel")
+
+    @classmethod
+    def _example_version(cls) -> str:
+        match = cls._EXAMPLE_RE.search(_README_TEXT)
+        assert match, "README.md's install example pins no GitHub wheel URL"
+        assert match.group("url") == match.group("file"), (
+            f"the install URL names v{match.group('url')} but its wheel file "
+            f"names {match.group('file')}"
+        )
+        prose = cls._PROSE_RE.search(_README_TEXT)
+        assert prose, "README.md's installation prose names no example wheel version"
+        assert prose.group("version") == match.group("url"), (
+            f"the prose says the example installs {prose.group('version')} but the "
+            f"URL pins v{match.group('url')}"
+        )
+        return match.group("url")
+
+    def test_every_release_newer_than_the_example_is_named_in_the_installation_section(
+        self,
+    ) -> None:
+        released = re.findall(r"^## \[(\d+\.\d+\.\d+)\]", _CHANGELOG_TEXT, re.MULTILINE)
+        assert released, "CHANGELOG.md heads no released version"
+        example = self._example_version()
+        assert example in released, f"the example's {example} is not a changelog release"
+        newer = released[: released.index(example)]
+        installation = _README_TEXT.split("## Installation", 1)[1].split("\n## ", 1)[0]
+        missing = [v for v in newer if v not in installation]
+        assert not missing, (
+            f"CHANGELOG.md releases {missing} are newer than the install example's "
+            f"{example} but the Installation section never names them, so a reader "
+            "cannot tell whether the pinned wheel is stale or the newest published"
+        )
+        stale = [
+            v
+            for v in re.findall(r"v(\d+\.\d+\.\d+) publish(?:es)? no wheel", installation)
+            if v not in released
+        ]
+        assert not stale, (
+            f"the Installation section lists {stale} as publishing no wheel, but "
+            "CHANGELOG.md heads no such release"
+        )
 
 
 class TestShippedMetadataNamesItsAuthor:
