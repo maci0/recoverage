@@ -342,6 +342,11 @@ export function App() {
   const dismissNotice = useCallback((): void => {
     cancelFlashTimer();
     setNotice(null);
+    // The dismiss button unmounts with the notice, so without this focus
+    // falls to <body> and the next Tab restarts at the top (WCAG 2.4.3).
+    // The search field is where the reader who dismissed by keyboard was
+    // heading; the panel close returns focus the same way.
+    searchInputRef.current?.focus();
   }, [cancelFlashTimer]);
 
   const armFlashTimer = useCallback(

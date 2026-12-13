@@ -8208,11 +8208,23 @@ class TestSpaLayoutAndFeedback:
         The wrapper names the frame while the visible text stays the file.
         """
         panel = _web("components/CoveragePanel.tsx")
-        at = panel.index('className="source-link"')
+        at = panel.index('className="source-link')
         link = panel[at : panel.index("</a>", at)]
         assert 'target="_blank"' in link, link
         assert "aria-label=" in link, link
         assert "new tab" in link, link
+
+    def test_a_source_file_link_meets_the_target_minimum(self) -> None:
+        """WCAG 2.5.8 (AA): the link's text is 12px, so a bare inline link is
+        ~17px tall — under the 24px floor every other control carries
+        (`min-h-6` on the buttons, `min-height: 24px` on `.asm-link`). The
+        source link was the one interactive element in the panel without it.
+        """
+        panel = _web("components/CoveragePanel.tsx")
+        at = panel.index('className="source-link')
+        link = panel[at : panel.index("</a>", at)]
+        assert "min-h-6" in link, link
+        assert "inline-flex" in link, link
 
     def test_deep_links_carry_target_section_query_and_filter(self) -> None:
         app = _web("App.tsx")
@@ -8678,10 +8690,20 @@ class TestSpaSearchIsACombobox:
         arrows walked to into its own viewport, without moving focus out
         of the field or scrolling the page."""
         results = _web("components/SearchResults.tsx")
-        assert 'scrollIntoView({ block: "nearest" })' in results
+        assert 'scrollIntoView({ block: "nearest", behavior: "auto" })' in results
         start = results.index("useEffect(() => {")
-        effect = results[start : start + 300]
+        effect = results[start : start + 500]
         assert "activeIndex" in effect
+
+    def test_the_active_row_scroll_is_not_smooth(self) -> None:
+        """WCAG 2.3.3: this scroll runs on every arrow press, so the default
+        (smooth, where the page's CSS asks for it) would animate on a
+        keystroke loop. `behavior: "auto"` is the instant answer the map's
+        own cursor scroll already gives under `prefers-reduced-motion`.
+        """
+        results = _web("components/SearchResults.tsx")
+        assert 'behavior: "smooth"' not in results
+        assert 'scrollIntoView({ block: "nearest", behavior: "auto" })' in results
 
     def test_a_selection_brings_the_panel_into_view_without_a_parent_function(self) -> None:
         """Below `lg` the panel sits under a lattice as tall as the page, so a
@@ -8753,6 +8775,19 @@ class TestSpaSearchIsACombobox:
 class TestSpaNamedControls:
     """A control in the tab order and in a screen reader's link list needs a
     name that says what it does, not what it is drawn as."""
+
+    def test_dismissing_the_notice_returns_focus_to_the_search_field(self) -> None:
+        """The dismiss button unmounts with the notice it clears, so the
+        keyboard reader's place fell to <body> and the next Tab restarted
+        at the topbar (WCAG 2.4.3) — the panel close already returns focus
+        to the map cell for the same reason. The search field is the
+        control the reader was working beside.
+        """
+        app = _web("App.tsx")
+        start = app.index("const dismissNotice")
+        block = app[start : app.index("}, [", start)]
+        assert "setNotice(null);" in block
+        assert "searchInputRef.current?.focus()" in block
 
     def test_a_disassembly_address_names_its_own_action(self) -> None:
         """The address controls are real buttons, so they are in the Tab order and

@@ -86,8 +86,12 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
     // `results` is a dependency: a new term replaces the list under an
     // unchanged active index, and without it the ringed row would sit
     // unscrolled in the new list until the arrows moved again.
+    // `behavior: "auto"` is the motion answer (WCAG 2.3.3): this runs on
+    // every arrow press, so a smooth scroll would animate on a keystroke
+    // loop the reader did not ask for, where the map's own cursor scroll
+    // already honours `prefers-reduced-motion` explicitly.
     // oxlint-disable-next-line unicorn/prefer-query-selector -- by-id lookup takes the aria-activedescendant string verbatim, with no selector parse and no escaping question (perf-review)
-    document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest" });
+    document.getElementById(optionId(activeIndex))?.scrollIntoView({ block: "nearest", behavior: "auto" });
   }, [activeIndex, optionId, results]);
   return (
     // Positioned under the box rather than in the topbar's flow: the topbar is

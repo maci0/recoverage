@@ -306,7 +306,7 @@ export function FunctionMeta({
           <span key={file}>
             {index > 0 ? ", " : ""}
             <a
-              className="source-link"
+              className="source-link inline-flex min-h-6 items-center"
               href={sourceFileUrl(target, file)}
               target="_blank"
               rel="noopener noreferrer"
