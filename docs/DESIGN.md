@@ -422,8 +422,8 @@ and Click share the approved success, warning, failure and activity hues;
 See the canonical brand standard in the sibling `ai.relumea.brand` checkout (`docs/brand/BRAND.md`, `cli-standard` section).
 
 ### Typography
-- **Body text**: `system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif`: proportional font for labels, headings, and UI chrome, matching the normal UI's body font stack.
-- **Code & metadata values**: `SFMono-Regular, Consolas, Liberation Mono, Courier New, monospace`: used for section tabs, filter labels, code blocks, hex values, and VA addresses.
+- **Body text**: `Archivo, Arial, Helvetica Neue, Liberation Sans, sans-serif` (`SANS_FONT` in `potato.py`): proportional font for labels, headings, and UI chrome, matching the SPA's `--font-sans`.
+- **Code & metadata values**: `JetBrains Mono, Consolas, Liberation Mono, Courier New, monospace` (`MONO_FONT` in `potato.py`): used for section tabs, filter labels, code blocks, hex values, and VA addresses. Every value cell reads that one stack; a literal `Courier New` spelling bypasses it and paints a different face on the detail panel than on the tabs.
 
 ### Layout Parity with Normal UI
 - **Stacked topbar**: Logo and section tabs share the first `<tr>`; search, target selector and the progress bar sit in a second `#controls` row (matches the normal UI's topbar, which wraps the same way).

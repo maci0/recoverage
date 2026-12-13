@@ -630,7 +630,7 @@ def _detail_rows(
             # the cell the way its author wrote it, and the ASCII values (a VA,
             # a size) keep the left-to-right cell they had.
             f'<td bgcolor="{PANEL_COLOR}" dir="auto">'
-            f'<font face="Courier New, monospace" size="2">{val}</font></td></tr>'
+            f'<font face="{MONO_FONT}" size="2">{val}</font></td></tr>'
         )
     return "".join(rows)
 
@@ -1175,7 +1175,7 @@ def _format_data_inspector(raw_bytes: bytes | None) -> str:
             f'<tr><th scope="row" bgcolor="{PANEL_COLOR}" width="35%">'
             f'<font size="2" color="{MUTED_COLOR}"><b>{_esc(label)}</b></font></th>'
             f'<td bgcolor="{PANEL_COLOR}">'
-            f'<font face="Courier New, monospace" size="2">{_esc(value)}</font></td></tr>'
+            f'<font face="{MONO_FONT}" size="2">{_esc(value)}</font></td></tr>'
         )
 
     b = raw_bytes
@@ -1605,12 +1605,12 @@ _PANEL_SRC = r"""
 <a href="{{next_url}}"><font size="2">Next &raquo;</font></a>
 % end
 </td></tr></table>
-<table role="presentation" width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}"><tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Range:</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="Courier New, monospace" size="2">{{cell_range}}</font></td></tr><tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>State:</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="Courier New, monospace" size="2" color="{{state_color}}"><b>{{state_label}}</b></font></td></tr>
+<table role="presentation" width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}"><tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Range:</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2">{{cell_range}}</font></td></tr><tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>State:</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2" color="{{state_color}}"><b>{{state_label}}</b></font></td></tr>
 % if cell_label:
-<tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Label:</b></font></td><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="Courier New, monospace" size="2">{{cell_label}}</font></td></tr>
+<tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Label:</b></font></td><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="{{MONO_FONT}}" size="2">{{cell_label}}</font></td></tr>
 % end
 % if parent_function:
-<tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Parent:</b></font></td><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="Courier New, monospace" size="2"><a href="{{parent_url}}"><font color="{{ACCENT_COLOR}}">{{parent_function}}</font></a></font></td></tr>
+<tr><td bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Parent:</b></font></td><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="{{MONO_FONT}}" size="2"><a href="{{parent_url}}"><font color="{{ACCENT_COLOR}}">{{parent_function}}</font></a></font></td></tr>
 % end
 </table>
   % if not funcs:
@@ -1635,7 +1635,7 @@ _PANEL_SRC = r"""
 <table role="presentation" width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">
       % for tag, text in annotations:
         % tag_color = STATE_INK["near_match"] if tag == "BLOCKER" else ACCENT_COLOR
-<tr><td bgcolor="{{PANEL_COLOR}}" width="25%"><font size="2" color="{{tag_color}}"><b>{{tag}}</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="Courier New, monospace" size="2">{{text}}</font></td></tr>
+<tr><td bgcolor="{{PANEL_COLOR}}" width="25%"><font size="2" color="{{tag_color}}"><b>{{tag}}</b></font></td><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2">{{text}}</font></td></tr>
       % end
 </table>
     % end
@@ -4160,10 +4160,10 @@ def _render_function_list(
             parts.append(
                 "<tr>"
                 f'<td dir="auto"><a href="{name_link}"><font color="{ACCENT_COLOR}">{_esc(name)}</font></a></td>'
-                f'<td><font face="Courier New, monospace" size="2">{_esc(_format_va(va))}</font></td>'
-                f'<td><font face="Courier New, monospace" size="2">{_esc(size or "")}</font></td>'
-                f'<td><font color="{color}" face="Courier New, monospace" size="2"><b>{_esc(st_upper)}</b></font></td>'
-                f'<td><font face="Courier New, monospace" size="2">{_esc(module or "")}</font></td>'
+                f'<td><font face="{MONO_FONT}" size="2">{_esc(_format_va(va))}</font></td>'
+                f'<td><font face="{MONO_FONT}" size="2">{_esc(size or "")}</font></td>'
+                f'<td><font color="{color}" face="{MONO_FONT}" size="2"><b>{_esc(st_upper)}</b></font></td>'
+                f'<td><font face="{MONO_FONT}" size="2">{_esc(module or "")}</font></td>'
                 "</tr>"
             )
 
@@ -4595,6 +4595,7 @@ def _panel_base_ctx() -> dict[str, Any]:
         "ACCENT_COLOR": ACCENT_COLOR,
         "COLORS": COLORS,
         "STATE_INK": STATE_INK,
+        "MONO_FONT": MONO_FONT,
     }
 
 

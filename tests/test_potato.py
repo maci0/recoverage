@@ -2854,6 +2854,48 @@ class TestDocumentNamesCarryTheirOwnDirection:
         assert "_שלום" in listed
 
 
+class TestPotatoFacesComeFromOneStack:
+    """Every data value paints in the brand mono, not a literal fallback.
+
+    Potato's detail panel, inspector and function rows once spelled
+    ``Courier New, monospace`` literally while the tabs and pills read
+    ``MONO_FONT`` (JetBrains Mono first): one page, two faces for the same
+    kind of value, and the literal stack is the operating system's oldest
+    mono rather than a face this product chose. The stack is the identity
+    claim (Archivo/JetBrains Mono in ``tokens.css``); a literal spelling is
+    drift from it that no token test can see, so the rendered page is the
+    oracle: no ``face=`` outside the ``MONO_FONT``/``SANS_FONT`` spellings.
+    """
+
+    def test_no_value_cell_bypasses_the_mono_stack(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _write_doc(
+            tmp_path,
+            monkeypatch,
+            "FACES_POTATO",
+            {".text": {"size": 32, "cells": [cell(0, 32, "exact", functions=("Fn",))]}},
+            functions=[
+                {
+                    "va": 256,
+                    "name": "Fn",
+                    "vaStart": "0x100",
+                    "size": 32,
+                    "fileOffset": 16,
+                    "status": "EXACT",
+                    "module": "mod",
+                }
+            ],
+        )
+        panel = render_potato_url("/potato?target=FACES_POTATO&section=.text&idx=0")
+        listed = render_potato_url("/potato?target=FACES_POTATO&section=.text&view=functions")
+        from recoverage.potato import MONO_FONT
+
+        for page in (panel, listed):
+            assert 'face="Courier New, monospace"' not in page
+            assert f'face="{MONO_FONT}"' in page
+
+
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
 def test_detail_panel_label_value_rows():
     # The detail panel renders label/value rows as <td> pairs, not <th>:
