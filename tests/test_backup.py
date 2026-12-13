@@ -146,6 +146,37 @@ class TestWriteBackup:
         else:
             assert directory_attempts
 
+    @pytest.mark.skipif(os.name == "nt", reason="directory fsync is POSIX-only")
+    def test_a_directory_fsync_failure_fails_the_backup(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A directory sync that fails must fail the run, not warn and exit 0.
+
+        The file bytes were fsynced and the name published, but without
+        the directory sync a power loss can lose that name while the
+        bytes survive -- "the backup ran, there is nothing there".  A
+        warning over an exit-0 run ack'd a write that was never durable,
+        so the schedule and ``check-backup`` both read green over a
+        recovery point the crash was free to discard.  The refusal must
+        name the archive it published, and leave that archive on disk:
+        it holds this run's only copy, so deleting it to report a clean
+        failure would leave nothing to retry from.
+        """
+        real_fsync = os.fsync
+
+        def fail_directory_sync(descriptor: int) -> None:
+            if stat.S_ISDIR(os.fstat(descriptor).st_mode):
+                raise OSError("simulated directory fsync failure")
+            real_fsync(descriptor)
+
+        monkeypatch.setattr(os, "fsync", fail_directory_sync)
+        archive = tmp_path / "sync.tar"
+        with pytest.raises(BackupError, match="not durable"):
+            write_backup(db, archive)
+        monkeypatch.setattr(os, "fsync", real_fsync)
+        assert archive.is_file()
+        assert verify_backup(archive).members
+
     def test_round_trips_every_document(self, db: Path, tmp_path: Path) -> None:
         info = write_backup(db, tmp_path / "snap.tar")
         assert [name for name, _s, _d in info.members] == [

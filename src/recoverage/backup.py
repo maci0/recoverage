@@ -899,10 +899,21 @@ def _digest(data: bytes) -> str:
 def _fsync_dir(path: Path) -> None:
     """fsync a directory so a rename inside it survives a power loss.
 
-    POSIX only, and best effort; Windows does not attempt directory sync.
-    Failures are logged. Without it the archive name can be lost
-    after a crash even though its bytes are on disk, which is exactly the
-    "the backup ran, there is nothing there" case this module exists to close.
+    POSIX only; Windows does not attempt directory sync (NTFS flushes
+    directory metadata with the file's own sync, and there is no call to
+    make). A failure is a durability failure, not a warning: without the
+    sync the archive name can be lost after a crash even though its bytes
+    are on disk, which is exactly the "the backup ran, there is nothing
+    there" case this module exists to close. Logging it and returning
+    success ack'd a write that was never durable -- a cron monitor saw
+    exit 0 over a recovery point a power loss was free to discard. So the
+    caller sees :class:`BackupError`, the same refusal a failed file
+    fsync gets, and no backup or restore reports success on a directory
+    entry it could not sync. The one arm that keeps log-and-continue is
+    the retention prune, whose deletions already landed: there a failed
+    sync at worst resurrects a pruned name the next prune re-lists, and
+    trapping the verified new archive behind it would lose more than it
+    saved (see :func:`_sync_pruned_dir`).
     """
     if os.name == "nt":
         return
@@ -923,6 +934,26 @@ def _fsync_dir(path: Path) -> None:
                 error=f"{type(exc).__name__}: {exc}",
             ),
         )
+        raise BackupError(
+            f"cannot fsync directory {path} for durability ({type(exc).__name__}: {exc}); "
+            "refusing to report success over a name a crash could lose"
+        ) from exc
+
+
+def _sync_pruned_dir(path: Path) -> None:
+    """Best-effort directory sync after a retention prune; log, never raise.
+
+    The prune's deletions already landed and the new archive beside them
+    has verified, so a sync failure here costs at most a resurrected
+    pruned name the next prune re-lists -- while trapping the verified
+    backup behind it (the refusal :func:`_fsync_dir` owes a publish)
+    would discard a good recovery point to protect a directory entry
+    whose only effect is bookkeeping. This arm is scoped to the prune
+    alone; every publish, replace, and restore sync goes through
+    :func:`_fsync_dir` and fails on error.
+    """
+    with contextlib.suppress(BackupError):
+        _fsync_dir(path)
 
 
 def _backup_exists(path: Path) -> BackupError:
@@ -1182,7 +1213,20 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
                 os.fsync(dst.fileno())
     except _PublishedOverwriteError:
         tmp = None  # the temp name now names *path*; nothing to unlink
-        _fsync_dir(path.parent)
+        try:
+            _fsync_dir(path.parent)
+        except BackupError:
+            # The publish landed but its name is not durable, so reporting
+            # success would ack a backup a crash can take.  *path* holds
+            # bytes this run published (the rolling slot's previous
+            # archive is already replaced) and nothing here can un-publish
+            # it, so the refusal names the file for the operator instead
+            # of deleting the only copy it just wrote.
+            raise BackupError(
+                f"cannot fsync directory {path.parent} after publishing {path}; "
+                "the archive is on disk but its name is not durable -- "
+                "treat this run as failed and re-run the backup"
+            ) from None
         return
     except BaseException:
         # Cleanup must not mask the failure that brought us here, but a
@@ -1241,7 +1285,18 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
                 error=f"{type(exc).__name__}: {exc}",
             ),
         )
-    _fsync_dir(path.parent)
+    try:
+        _fsync_dir(path.parent)
+    except BackupError:
+        # As on the overwrite arm: the publish landed, so *path* is the
+        # only copy of this run's archive.  Deleting it to report a clean
+        # failure would leave nothing to retry from; naming it for the
+        # operator keeps the bytes and fails the run honestly.
+        raise BackupError(
+            f"cannot fsync directory {path.parent} after publishing {path}; "
+            "the archive is on disk but its name is not durable -- "
+            "treat this run as failed and re-run the backup"
+        ) from None
 
 
 def _default_archive_path(directory: Path, now: float | None = None) -> Path:
@@ -1636,7 +1691,7 @@ def _prune_old_archives(archive_dir: Path) -> None:
         # prune just measured (or drops a survivor's link), so the next
         # prune re-lists archives this one already counted as gone; the
         # freed names are flushed before the prune reports done.
-        _fsync_dir(archive_dir)
+        _sync_pruned_dir(archive_dir)
 
 
 def _chunks_match(fh: Any, blob: bytes) -> bool:
@@ -1831,7 +1886,15 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
             try:
                 _atomic_write(destination, blob)
                 break
-            except BackupError:
+            except BackupError as publish_error:
+                # A durability refusal is not a name collision: the archive
+                # landed but its directory entry could not be synced, so
+                # there is nothing to converge on and re-probing a fresh
+                # stamped name would mint more non-durable names over the
+                # same failure.  It propagates untouched -- the published
+                # file stays on disk for the operator, and the run fails.
+                if "not durable" in str(publish_error):
+                    raise
                 # An explicit destination is a rolling slot (``--to
                 # nightly.tar`` in docs/RECOVERY.md): a repeat run over
                 # identical member digests converges on the existing
@@ -1955,7 +2018,12 @@ def _verify_and_prune(destination: Path, left_out: tuple[tuple[str, str, str], .
                     error=f"{type(exc).__name__}: {exc}",
                 ),
             )
-        _fsync_dir(destination.parent)
+        # The verify failure above is the one that must reach the
+        # caller; a sync failure covering its cleanup unlink would
+        # replace it with a second refusal and hide why the archive
+        # was removed.  ``_fsync_dir`` already logged it.
+        with contextlib.suppress(BackupError):
+            _fsync_dir(destination.parent)
         raise
     # Prune only after fsync+verify: retention deletes the oldest archives,
     # so a crash before the new one's directory entry is durable must not
@@ -3310,7 +3378,16 @@ def _restore_backup(
                 _fsync_dir(previous)
             except OSError as rollback_error:
                 rollback_errors.append(str(rollback_error))
-        _fsync_dir(db_dir)
+            except BackupError as rollback_error:
+                # A failed sync during rollback is a rollback failure, not
+                # a second exception escaping the handler: record it with
+                # the others so the staging originals are retained and the
+                # raised error names them.
+                rollback_errors.append(str(rollback_error))
+        try:
+            _fsync_dir(db_dir)
+        except BackupError as rollback_error:
+            rollback_errors.append(str(rollback_error))
         if rollback_errors:
             keep_staging = True
             raise BackupError(
@@ -3341,8 +3418,13 @@ def _restore_backup(
             # The staging entry is a directory entry too: without the
             # sync a crash resurrects ``.restore-*`` over a completed
             # restore, and the next restore refuses on a leftover
-            # whose ``previous/`` the crash also discarded.
-            _fsync_dir(db_dir)
+            # whose ``previous/`` the crash also discarded. A sync that
+            # fails here must not fail a restore whose documents already
+            # landed and cannot be un-landed; it is logged by
+            # ``_fsync_dir`` and swallowed so the cleanup tail neither
+            # masks the outcome above nor strands the staging removal.
+            with contextlib.suppress(BackupError):
+                _fsync_dir(db_dir)
     _log.info(
         "backup: restored %r into %r (%d document(s))",
         str(archive),
