@@ -1479,29 +1479,44 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
     manifest = _manifest(members, created)
     _require_outside_coverage_dir(db_dir, destination)
     # Idempotency: a retry (cron redelivery, replayed drill) whose documents
-    # have not changed must not mint a new archive and prune a distinct older
-    # one. For a stamped default, return an existing archive holding
-    # identical member digests instead. The manifest's created stamp differs
-    # per attempt, so compare member digests, not blob bytes.
+    # have not changed must converge, never mint a duplicate the retention
+    # prune then spends a distinct recovery point on.  When the identical
+    # archive is still the newest, returning it is the convergent form: the
+    # directory after two runs is the directory after one, and freshness
+    # (which judges the stamped NAME and the manifest ``created``, never
+    # mtime) still reads it as the run that completed.  Below capacity an
+    # identical-but-older retry republishes fresh under this run's stamp;
+    # at capacity it would prune a distinct older survivor, so it refuses
+    # there instead (a distinct backup is what capacity allows).  Compare
+    # member digests, never blob bytes (``created`` differs per attempt),
+    # and scan under the archive-directory lock so a concurrent prune
+    # cannot unlink between listing, manifest read, and verify.
     if stamped_default:
-        # Scan and verify under the archive-directory lock (innermost,
-        # consistent with the prune below): without it a concurrent
-        # cross-process prune can unlink the identical archive between
-        # this listing, its manifest read, and the verify, turning a
-        # converged retry into a spurious "does not verify" failure.
         with _archive_dir_lock(destination.parent):
             found = _find_identical_archive(
                 destination.parent,
                 members,
                 {entry["name"]: entry["sha256"] for entry in manifest["members"]},
             )
-            if found is not None:
+            newest = _newest_stamped_archive(destination.parent)
+            if found is not None and newest == found:
                 return replace(_verify_backup_unlocked(found), left_out=left_out)
-    # Built only here, past the identical-archive return above: a retry
-    # whose documents have not changed previously paid to copy every
-    # member through a TarFile into a blob it discarded unread.  An
-    # explicit-destination repeat is judged by member digests below, never
-    # by these bytes (``created`` differs per attempt).
+        # An identical archive exists but is no longer the newest, or
+        # retention already pruned it (found is None): fall through and
+        # publish fresh below capacity -- unless at capacity, where the
+        # fresh publish would prune a distinct older recovery point a
+        # single run would have kept.  Refuse there.
+        if newest is not None:
+            try:
+                _count = len(_stamped_archives(destination.parent))
+            except OSError:
+                _count = 0
+            if _count >= _RETENTION_COUNT and found != newest:
+                raise BackupError(
+                    f"identical backup is no longer the newest in {destination.parent}; "
+                    "refusing to publish it fresh and prune a distinct older archive "
+                    f"(retention keeps {_RETENTION_COUNT})"
+                )
     blob = _tar_bytes(members, manifest)
     # The stamped-default probe above ran outside the archive-directory
     # lock, and this process holds only its own coverage directory's file

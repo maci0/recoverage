@@ -456,6 +456,63 @@ class TestWriteBackup:
         assert again.path == first.path
         assert again.members == first.members
 
+    def test_a_later_retry_of_newest_bytes_converges_and_stays_fresh(
+        self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A later retry of the newest bytes converges; one run and two runs agree.
+
+        The identical archive IS the newest, so returning it publishes no
+        duplicate and prunes nothing: the directory after the retry is the
+        directory after one run.  Freshness still judges the stamped NAME
+        and the manifest ``created``, never mtime -- so a schedule that
+        backed up once and retried an hour later reads exactly as fresh as
+        the run that completed, and a second execution never mints a
+        duplicate for the retention prune to spend a distinct recovery
+        point on.
+        """
+        out = tmp_path / "out"
+        out.mkdir()
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_000_000.123456)
+        first = write_backup(db, out).path
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_003_600.123456)
+        second = write_backup(db, out).path
+        assert second == first
+        assert len(list(out.glob("coverage-*.tar"))) == 1
+        monkeypatch.setattr(backup.clock, "wall_time", lambda: 1_700_003_600.123456)
+        check_backup_freshness(out)
+
+    def test_a_retry_after_retention_pruned_its_archive_keeps_every_recovery_point(
+        self, db: Path, tmp_path: Path
+    ) -> None:
+        """A retry of pruned bytes must not evict a distinct older archive.
+
+        Thirty-one distinct backups prune the first away.  Re-running the
+        first day's bytes then mints a fresh archive and prunes the oldest
+        survivor -- the second execution destroys a recovery point the
+        single execution of that day's backup kept, because the identical
+        scan can no longer find the pruned archive to converge on.  The
+        retry refuses once the identical archive is no longer the newest:
+        every recovery point a single run would have kept stays kept.
+        """
+        out = tmp_path / "out"
+        out.mkdir()
+        first_bytes = {p.name: p.read_bytes() for p in db.glob("coverage-*.toml")}
+        write_backup(db, out)
+        first_doc = next(iter(first_bytes))
+        base = first_bytes[first_doc]
+        doc = db / first_doc
+        for day in range(backup._RETENTION_COUNT - 1):
+            doc.write_bytes(base + f"\n# day {day}\n".encode())
+            write_backup(db, out)
+        assert len(list(out.glob("coverage-*.tar"))) == backup._RETENTION_COUNT
+        survivors = {p.name for p in out.glob("coverage-*.tar")}
+        for name, data in first_bytes.items():
+            (db / name).write_bytes(data)
+        with pytest.raises(BackupError, match="no longer the newest"):
+            write_backup(db, out)
+        assert {p.name for p in out.glob("coverage-*.tar")} == survivors
+        verify_all_backups(out)
+
     def test_two_concurrent_backups_converge_to_one_archive(self, db: Path, tmp_path: Path) -> None:
         """A second execution under concurrent back-to-back runs creates no extra archive.
 
