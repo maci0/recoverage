@@ -1843,6 +1843,25 @@ class TestApiBytes:
         assert data["size"] == 256
         assert len(data["raw"]) == 256
 
+    def test_bool_section_ints_are_not_file_backing(self) -> None:
+        """``True`` is an ``int`` instance, so ``isinstance(value, int)`` alone
+        read a bool va/size/fileOffset as 1 -- a section one byte wide at
+        offset 1. The funnel refuses it like every other document-value
+        reader here (``potato._count``, the batch VA arm)."""
+        from types import SimpleNamespace
+
+        import recoverage.api as api
+
+        snap = SimpleNamespace(
+            target="T",
+            sections={
+                ".text": SimpleNamespace(va=True, size=True, file_offset=True),
+            },
+        )
+        with pytest.raises(api.HTTPResponse) as excinfo:
+            api._file_backed_section(snap, ".text")
+        assert b"section has no file backing" in excinfo.value.body
+
 
 class TestRegenRateLimit:
     """Server-side cooldown on /api/regen (the UI throttles, the API must too)."""

@@ -1162,7 +1162,10 @@ def _file_backed_section(snap: CoverageSnapshot, section: str) -> dict[str, Any]
         "size": found.size,
         "fileOffset": found.file_offset,
     }
-    if any(not isinstance(value, int) for value in sec.values()):
+    # ``bool`` is an ``int`` subclass: ``True`` as a size/offset is 1, not
+    # file backing -- the same exclusion every other document-value funnel
+    # here applies (``potato._count``, the batch VA arm below).
+    if any(isinstance(value, bool) or not isinstance(value, int) for value in sec.values()):
         raise json_err(
             422,
             {
