@@ -26,8 +26,8 @@ from urllib.parse import urlsplit
 
 import typer
 from rebrew.coverage.toml import CoverageSnapshot, CoverageTomlError
-from rebrew.utils import floor_pct
-from rich.theme import Theme
+lazy from rebrew.utils import floor_pct
+lazy from rich.theme import Theme
 
 from recoverage import clock, config, metrics
 from recoverage import logging_setup as _logging_setup

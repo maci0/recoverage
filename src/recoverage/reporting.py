@@ -27,7 +27,7 @@ lazy import csv
 lazy import io
 lazy import math
 
-from rebrew.utils import floor_pct
+lazy from rebrew.utils import floor_pct
 
 from recoverage.config import ConfigError
 
