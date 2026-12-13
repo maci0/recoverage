@@ -97,7 +97,7 @@ Review the following:
      match the constant or measured value. `ui._TCP_CWND_BUDGET` and its
      docstring in `src/recoverage/ui.py` are the authority for the shell
      budget: call the helper (`_check_payload_budget`) or read the named
-     constant rather than re-deriving a size by hand. Cache sizes are spelled as `_*_CACHE_MAX` bounds across `api.py`, `server.py` and `potato.py` plus `_CACHE_MAX_SLOTS` in `documents.py` and the uncapped `ui._STATIC_CACHE`; re-derive the current list (`rg '_CACHE_MAX|_CACHE_MAX_SLOTS' src/recoverage/`) before checking a number a spec quotes, and check it against the file that owns the cache, not against a restated table.
+     constant rather than re-deriving a size by hand. Cache sizes are spelled as `_*_CACHE_MAX`/`_*_MAX` bounds across `api.py`, `server.py`, `potato.py`, `disasm.py` and `cli.py` (the `_evict_oldest`-trimmed dicts, e.g. `_DATA_CACHE_MAX` in `api.py`, `_FUNCTION_STORE_CACHE_MAX` in `server.py`, `_GRID_CACHE_MAX` in `potato.py`, `_WIDTH_MEMO_MAX` in `disasm.py`) plus `_CACHE_MAX_SLOTS` in `documents.py` and `ui._STATIC_CACHE`, which has no count constant but is structurally bounded: one newest-stamp entry per (file, encoding), so the closed asset set times the served encoding sets; re-derive the current list (`rg '_CACHE_MAX|_CACHE_MAX_SLOTS|_MAX_ENTRIES|_MEMO_MAX|_BUCKET_MAX|_INDEX_MAX|_PARENT_INDEX_MAX' src/recoverage/`) before checking a number a spec quotes, and check it against the file that owns the cache, not against a restated table.
 
 4. Cross-document contradictions
    - The same fact stated in two documents with two values is a finding, and the
@@ -141,8 +141,9 @@ Review the following:
      was added that `cli.py` does not declare, an exit code `cli.py` no longer
      returns, or a floor `config.py` has since moved.
    - A removed path the guide tells a reader to drop from a proxy or CSP must
-     really be gone, and a path it says is served must really be in the static
-     asset allowlist in `src/recoverage/ui.py`.
+     really be gone, and a path it says is served must really be in the closed
+     asset set of `serve_static_asset`'s route regex in
+     `src/recoverage/ui.py` (its keys are likewise `_STATIC_TYPE_BY_NAME`'s).
    - The preflight block is the guide's own first section, so it goes stale
      first: the exit codes and `RECOVERAGE_*` floors it names must match
      `_resolve_serve_config` and the floor constants in `config.py`. The gate
