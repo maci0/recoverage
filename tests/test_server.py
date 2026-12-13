@@ -10767,6 +10767,29 @@ class TestSpaFirstPaint:
         ):
             assert marker in app, f"an empty stack lost its palette-measure read: {marker[:32]}"
 
+    def test_max_w_prose_reads_the_palette_measure_not_the_framework_default(self) -> None:
+        """`max-w-prose` measures at the token's 46ch, not Tailwind's 65ch.
+
+        `tokens.css` clears `--container-*` but not the deprecated
+        `--max-width-prose` namespace, which outranked `--container-prose`
+        and shipped every `max-w-prose` at the framework default this
+        surface never chose. `index.css` clears that namespace (the token
+        file is a verbatim copy), so the class resolves through the
+        palette alone; a stock 65ch in the emitted bundle is the drift
+        coming back.
+        """
+        tokens = _web("system/tokens.css")
+        assert "--container-prose: 46ch;" in tokens
+        assert "--max-width-*: initial;" in _web("index.css")
+        app = _web("App.tsx")
+        assert app.count("max-w-prose") == 4, "a max-w-prose surface lost its palette measure"
+        emitted = (REPO_ROOT / "src" / "recoverage" / "assets" / "style.css").read_text(
+            encoding="utf-8"
+        )
+        assert ".max-w-prose{max-width:var(--container-prose)}" in emitted
+        assert "--max-width-prose" not in emitted
+        assert "max-width:65ch" not in emitted
+
 
 class TestSpaUrlEncodingSurvivesAFilenameOutsideUtf8:
     """A target id is a FILENAME, and the SPA builds every request for one.

@@ -14,6 +14,15 @@
 @import "tailwindcss" source(none);
 @import "./system/tokens.css";
 
+/* `system/tokens.css` clears `--container-*`, but Tailwind's deprecated
+ * `--max-width-prose: 65ch` lives in the older namespace and outranks
+ * `--container-prose` for `max-w-prose`, so the token measure never took
+ * effect. Clear that namespace here (the token file is a verbatim copy):
+ * every `max-w-*` then resolves through `--container-*` alone. */
+@theme {
+  --max-width-*: initial;
+}
+
 /* Pin the content sources instead of inheriting Tailwind's automatic
    detection. Automatic detection scopes itself by the nearest `.git`: a tree
    with no `.git` -- the `git ls-files | tar` copy the CI reproducibility
