@@ -2797,6 +2797,32 @@ class TestCheckBackupBoundParsing:
         assert result.exit_code == 2, result.output
         assert "--max-age-hours" in result.output + str(result.stderr or "")
 
+    def test_the_cli_default_is_the_backup_owners_bound(self) -> None:
+        """``check-backup``'s default is ``BACKUP_OVERDUE_HOURS``, not a literal.
+
+        The flag default and its help spelled ``25`` while
+        ``check_backup_freshness`` defaults to the owner constant: moving
+        the owner (the one nightly-plus-slack judgement in ``backup.py``)
+        would have left the CLI enforcing the old bound under help naming
+        the old number. Executed against the registered option, so a
+        re-spelled literal fails here rather than at the next retune.
+        """
+        from typing import cast
+
+        import typer.models
+
+        from recoverage import cli
+
+        defaults = cast(
+            "tuple[typer.models.OptionInfo | typer.models.ArgumentInfo, ...]",
+            cli.check_backup.__defaults__ or (),
+        )
+        info = defaults[1]
+        assert isinstance(info, typer.models.OptionInfo)
+        assert info.default == str(backup.BACKUP_OVERDUE_HOURS)
+        assert info.help is not None
+        assert f"(default: {backup.BACKUP_OVERDUE_HOURS})" in info.help
+
 
 class TestTimerHelperThreadEqualsInline:
     """``clock.Timer`` is the one forked helper thread in scope: serve arms

@@ -32,6 +32,7 @@ lazy from rich.theme import Theme
 from recoverage import clock, config, metrics
 from recoverage import logfmt as _logging_setup
 from recoverage._paths import coverage_source
+from recoverage.backup import BACKUP_OVERDUE_HOURS as _BACKUP_OVERDUE_HOURS
 from recoverage.config import parse_ascii_int
 from recoverage.documents import COVERAGE_GLOB, snapshot_set
 from recoverage.reporting import (
@@ -45,6 +46,12 @@ from recoverage.reporting import (
     section_row,
 )
 from recoverage.status_colors import RICH_STYLES
+
+# ``check-backup``'s bound (``_BACKUP_OVERDUE_HOURS`` above), read off its owner
+# at import so the flag's default and its help cannot drift from
+# ``backup.BACKUP_OVERDUE_HOURS`` -- the value ``check_backup_freshness`` itself
+# defaults to. The option is evaluated at decoration time, before the lazy
+# ``recoverage.backup`` imports the command bodies use.
 
 # The log shape lives in the leaf (see logfmt's docstring for why);
 # these assignments keep the names reachable -- and defined -- here, where
@@ -3661,10 +3668,11 @@ def check_backup(
         help="Backup directory holding stamped archives",
     ),
     max_age_hours: str = typer.Option(
-        "25",
+        str(_BACKUP_OVERDUE_HOURS),
         "--max-age-hours",
         metavar="HOURS",
-        help="Hours the newest archive may be old before this is a failure (default: 25)",
+        help="Hours the newest archive may be old before this is a failure "
+        f"(default: {_BACKUP_OVERDUE_HOURS})",
     ),
     as_json: bool = typer.Option(
         False, "--json", help="Emit the freshness result as a JSON object"
