@@ -1200,7 +1200,7 @@ def dashboard_url(bind: str, port: int) -> str:
     return f"http://[{bind}]:{port}" if ":" in bind else f"http://{bind}:{port}"
 
 
-def _open_when_listening(url: str) -> None:
+def _open_when_listening(url: str, cancelled: threading.Event | None = None) -> None:
     """Open *url* only once something is accepting on the address it names.
 
     ``Timer.cancel`` sets the timer's event and returns; it does not wait, so a
@@ -1216,17 +1216,31 @@ def _open_when_listening(url: str) -> None:
     the probe closes as soon as the listener accepts it, and it probes the
     address *url* names rather than the bind address, which for a wildcard is
     not connectable.
+
+    That probe alone cannot tell this serve's listener from a successor's:
+    a callback still probing when this serve exits finds the next serve's
+    listener on the port and opens a second tab for it.  *cancelled* is the
+    serve's own death signal, set in its ``finally`` beside the timer cancel
+    and checked on every poll, so a dead serve never opens, whichever
+    listener later answers.
     """
     candidates, port = _probe_candidates(url)
     host = candidates[0]
     deadline = clock.monotonic() + _OPEN_LISTEN_WAIT_SECONDS
     while True:
+        if cancelled is not None and cancelled.is_set():
+            return
         if _listening(candidates, port):
             break
         if clock.monotonic() >= deadline:
             _log.debug("no listener on %s:%d; not opening a browser", host, port)
             return
         clock.sleep(_OPEN_LISTEN_POLL_SECONDS)
+    # The listener answered, but this serve may have died while the probe
+    # connected: the second check is what keeps a successor's listener from
+    # releasing a tab this serve no longer owns.
+    if cancelled is not None and cancelled.is_set():
+        return
     open_browser(url)
 
 
@@ -2132,6 +2146,10 @@ def serve(
     )
 
     browser_timer: clock.Timer | None = None
+    # Set in every serve exit path beside the timer cancel: the probe an
+    # already-running opener is parked in reads it each poll, so a serve
+    # that died mid-probe cannot open a tab for a successor's listener.
+    browser_cancelled = threading.Event()
     # Armed under a guard the serve try below cannot provide: the try opens
     # only after _stop_on_sigterm, so a failure there (a serve run off the
     # main thread, where signal.signal refuses) escaped with this timer
@@ -2148,11 +2166,14 @@ def serve(
             # either route.  The timer parks on clock.sleep, the seam every other
             # wait in this module uses, so a patched clock fires it in simulation.
             browser_timer = clock.Timer(
-                _BROWSER_OPEN_DELAY_SECONDS, _open_when_listening, args=(url,)
+                _BROWSER_OPEN_DELAY_SECONDS,
+                _open_when_listening,
+                args=(url, browser_cancelled),
             )
             browser_timer.start()
         restore_stop_handler = _stop_on_sigterm()
     except BaseException:
+        browser_cancelled.set()
         if browser_timer is not None:
             browser_timer.cancel()
         raise
@@ -2273,6 +2294,7 @@ def serve(
             # A start that never reached the bind leaves the banner armed; it must
             # not fire for a listener some later caller in this process builds.
             on_listening(None)
+            browser_cancelled.set()
             if browser_timer is not None:
                 browser_timer.cancel()
             if warmup is not None and warmup_started:

@@ -1021,6 +1021,43 @@ class TestOpenAndReap:
 
         assert opened == [f"http://127.0.0.1:{port}"]
 
+    def test_a_dead_serve_opens_no_tab_for_a_successor(self, monkeypatch: Any) -> None:
+        """A probe still running at serve exit must not open for the next serve.
+
+        ``Timer.cancel`` does not wait, so a callback already probing when
+        serve returns survived the cancel; its listener probe then answered
+        to the successor serve that bound the port in this process and
+        opened a second tab for it.  The death signal serve sets beside the
+        cancel is checked every poll, so the dead serve stays silent
+        whichever listener later answers.
+        """
+        import threading
+
+        import recoverage.cli as cli
+
+        cancelled = threading.Event()
+        opened: list[str] = []
+
+        def successor_is_listening(candidates: Any, port: int) -> bool:
+            return cancelled.is_set()
+
+        monkeypatch.setattr(cli, "_listening", successor_is_listening)
+        monkeypatch.setattr(cli, "open_browser", lambda url: opened.append(url) or True)
+        monkeypatch.setattr(cli, "_OPEN_LISTEN_WAIT_SECONDS", 5.0)
+        monkeypatch.setattr(cli, "_OPEN_LISTEN_POLL_SECONDS", 0.01)
+
+        thread = threading.Thread(
+            target=cli._open_when_listening,
+            args=("http://127.0.0.1:9", cancelled),
+            daemon=True,
+        )
+        thread.start()
+        cancelled.set()  # serve died; a successor now holds the port
+        thread.join(timeout=2)
+
+        assert not thread.is_alive(), "the probe ignored this serve's death signal"
+        assert opened == [], "a dead serve opened a tab for its successor"
+
     def test_detach_flags_match_the_platform(self, monkeypatch: Any) -> None:
         """Openers detach everywhere, by the mechanism each platform has.
 
