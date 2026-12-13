@@ -1,5 +1,7 @@
 """Live workspace resolution and explicit portable snapshot selection."""
 
+import hashlib
+import os
 from pathlib import Path
 
 import pytest
@@ -280,3 +282,33 @@ class TestRegenLockReentry:
         # The outer hold released the flock: a fresh hold succeeds.
         with _project_lock(tmp_path):
             pass
+
+
+class TestStatIdentityIsSeedIndependent:
+    """The ``st_ino == 0`` fallback is a digest, never the builtin ``hash()``.
+
+    ``Path.stat().st_ino`` is 0 on Windows, so every config/binary stamp
+    falls back to the path spelling there.  ``hash(str)`` is seeded per
+    process from ``PYTHONHASHSEED``, which this tree pins only in its own
+    Makefile/CI exports -- an installed wheel run by hand has no pin -- so a
+    ``hash()`` arm made two processes fingerprint one unchanged file
+    differently (and the same process under two seeds disagree).  The
+    fallback must be a function of the spelling alone.
+    """
+
+    def test_zero_inode_falls_back_to_a_stable_digest_of_the_spelling(self) -> None:
+        class _ZeroIno:
+            st_ino = 0
+
+        spelling = r"C:\project\rebrew-project.toml"
+        expected = int.from_bytes(hashlib.sha256(os.fsencode(spelling)).digest()[:8], "big")
+        assert _paths._stat_identity(_ZeroIno(), spelling) == expected  # type: ignore[arg-type]
+        assert _paths._stat_identity(_ZeroIno(), spelling) == expected  # type: ignore[arg-type]
+        other = r"C:\project\other.toml"
+        assert _paths._stat_identity(_ZeroIno(), other) != expected  # type: ignore[arg-type]
+
+    def test_a_reported_inode_passes_through_unchanged(self) -> None:
+        class _RealIno:
+            st_ino = 424242
+
+        assert _paths._stat_identity(_RealIno(), "anything") == 424242  # type: ignore[arg-type]

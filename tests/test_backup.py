@@ -2826,3 +2826,29 @@ class TestTimerHelperThreadEqualsInlineExtra:
         assert not timer.is_alive(), "timer died or parked when its clock turned unreadable"
         assert fired == ["fired"]
         assert len(reads) >= 2, "park re-read never ran, so its collapse went untested"
+
+
+class TestAtomicWriteOverwriteConsumesTemp:
+    """An overwrite publish leaves no temp behind and touches no sentinel path.
+
+    The ``tmp`` name must become ``None`` once ``Path.replace`` moves it onto
+    the destination: cleanup then has nothing to unlink.  The previous code
+    parked ``tmp`` on a fabricated absolute path (``/nonexistent/.replaced``),
+    which on Windows resolves drive-relative against the cwd's drive and on
+    POSIX still issues an unlink outside the backup directory.
+    """
+
+    def test_overwrite_publishes_and_leaves_no_temp_or_sentinel(self, tmp_path: Path) -> None:
+        from recoverage import backup
+
+        destination = tmp_path / "nightly.tar"
+        backup._atomic_write(destination, b"first", overwrite=True)
+        assert destination.read_bytes() == b"first"
+        backup._atomic_write(destination, b"second", overwrite=True)
+        assert destination.read_bytes() == b"second"
+        leftovers = [p.name for p in tmp_path.iterdir() if p.name != "nightly.tar"]
+        assert leftovers == [], leftovers
+        assert not hasattr(backup, "_REPLACED_SENTINEL"), (
+            "the fabricated-path sentinel is back; an overwrite must consume "
+            "its temp name with None, not park it on an absolute spelling"
+        )

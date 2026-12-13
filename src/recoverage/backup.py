@@ -892,9 +892,6 @@ class _PublishedOverwriteError(Exception):
     """Control flow: an overwrite publish landed; skip failure cleanup."""
 
 
-_REPLACED_SENTINEL = Path("/nonexistent/.replaced")
-
-
 def _stage_verified_candidate(directory: Path, blob: bytes) -> Path:
     """Write *blob* to a staging file in *directory* and verify it there.
 
@@ -1008,7 +1005,7 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
     if not overwrite and path.exists():
         raise _backup_exists(path)
     fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-    tmp = Path(tmp_name)
+    tmp: Path | None = Path(tmp_name)
     dst_partial = False
     try:
         try:
@@ -1023,7 +1020,15 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
             os.fsync(fh.fileno())
         if overwrite:
             tmp.replace(path)
-            tmp = _REPLACED_SENTINEL
+            # The temp name no longer exists: it IS *path* now. Mark it
+            # consumed (None, not a fabricated absolute path) so neither
+            # cleanup arm unlinks a name this publish never owned. A
+            # sentinel spelling such as ``/nonexistent/.replaced`` is the
+            # wrong shape twice over: on Windows it resolves drive-relative
+            # against the current directory's drive, and on POSIX a
+            # suppress(OSError) unlink still issues a syscall at a path
+            # outside the backup directory.
+            tmp = None
             raise _PublishedOverwriteError
         try:
             os.link(tmp, path)
@@ -1062,8 +1067,9 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
         if dst_partial:
             with contextlib.suppress(OSError):
                 path.unlink()
-        with contextlib.suppress(OSError):
-            tmp.unlink()
+        if tmp is not None:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
         raise
     if tmp is None:
         return

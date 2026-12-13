@@ -1864,3 +1864,37 @@ class TestCloneScriptAsideClaim:
         assert 'aside_dir="$(mktemp -d "${dest_dir}/.rebrew-old.XXXXXX")"' in script
         assert 'aside="${aside_dir}/tree"' in script
         assert 'rm -rf -- "${aside_dir}"' in script
+
+
+class TestIpv6WildcardAcceptsIpv4Everywhere:
+    """An ``::`` listener accepts IPv4 peers on every claimed platform.
+
+    Linux defaults ``IPV6_V6ONLY`` off (dual-stack) and BSD-derived kernels
+    (macOS, the ``*BSD`` family) default it ON, so a wildcard bind spelled
+    the same way accepted ``127.0.0.1`` on one claimed platform and refused
+    it on another.  The IPv6 server class pins the option OFF before
+    ``bind()`` where the platform exposes it, so "every interface" means
+    one thing on Linux, macOS and Windows alike.
+    """
+
+    def test_the_ipv6_listener_clears_v6only_before_bind(self) -> None:
+        import socket as _socket
+
+        import recoverage.devserver as ds
+
+        if not hasattr(_socket, "IPV6_V6ONLY"):
+            pytest.skip("platform exposes no IPV6_V6ONLY option to pin")
+        # A wildcard bind: IPV6_V6ONLY governs whether the ``::`` listener
+        # also accepts IPv4 peers, which is the operator-facing promise of
+        # "every interface".  (A specific ``::1`` bind reports the option
+        # set on Linux whatever was pinned -- there is no IPv4 peer for it
+        # to admit -- so the wildcard is the only spelling that decides.)
+        server = ds._server_class_for("::")(("::", 0), None)
+        try:
+            assert server.socket.family is _socket.AF_INET6
+            assert server.socket.getsockopt(_socket.IPPROTO_IPV6, _socket.IPV6_V6ONLY) == 0
+            port = server.socket.getsockname()[1]
+            with _socket.create_connection(("127.0.0.1", port), timeout=5):
+                pass
+        finally:
+            server.server_close()

@@ -76,11 +76,17 @@ example installs 10.0.0 wheel.
 ```bash
 uv venv --python 3.15.2
 uv pip install "https://github.com/maci0/recoverage/releases/download/v10.0.0/recoverage-10.0.0-py3-none-any.whl"
-.venv/bin/recoverage serve
 ```
 
-On Windows, launch `.venv\Scripts\recoverage.exe serve` instead. Run the
-server from your Rebrew project directory to view its canonical coverage.
+Launch the installed server from the virtual environment — its bin
+directory is `.venv/bin` on Linux and macOS and `.venv\Scripts` on Windows:
+
+```bash
+.venv/bin/recoverage serve        # Linux / macOS
+.venv\Scripts\recoverage.exe serve  # Windows (PowerShell or cmd)
+```
+
+Run the server from your Rebrew project directory to view its canonical coverage.
 
 To work on recoverage itself, start with
 [CONTRIBUTING.md](https://github.com/maci0/recoverage/blob/main/CONTRIBUTING.md).

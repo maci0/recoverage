@@ -14,6 +14,7 @@ than on the adapter around them.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -23,7 +24,6 @@ from http.client import HTTPMessage
 from socketserver import ThreadingMixIn
 from typing import IO, TYPE_CHECKING, Any, cast, override
 from wsgiref.simple_server import ServerHandler, WSGIRequestHandler, WSGIServer
-lazy import contextlib
 lazy import ipaddress
 lazy from collections.abc import Callable
 lazy from wsgiref.types import InputStream
@@ -605,9 +605,31 @@ class _ThreadingWSGIServer6(_ThreadingWSGIServer):
     address-family mismatch.  On Linux an ``AF_INET6`` socket bound to ``::``
     also accepts IPv4-mapped peers, which is the case
     ``server._peer_is_loopback`` documents.
+
+    That dual-stack acceptance is a host default, not a socket property:
+    BSD-derived kernels (macOS, the ``*BSD`` family) default
+    ``IPV6_V6ONLY`` ON, so the same ``::`` bind there refuses every IPv4 peer
+    -- the dashboard the browser opener points at ``[::1]`` still answers,
+    but an IPv4 client or a ``127.0.0.1`` health probe does not, on a bind
+    the operator read as "every interface".  Pinning the option OFF where
+    the platform exposes it makes the wildcard mean one thing everywhere
+    the package claims to run (Linux, macOS, Windows); a platform that
+    refuses the option keeps its own default and the bind proceeds, which
+    is strictly better than failing to listen at all.
     """
 
     address_family = socket.AF_INET6
+
+    @override
+    def server_bind(self) -> None:
+        v6only = getattr(socket, "IPV6_V6ONLY", None)
+        if v6only is not None:
+            # ``socketserver`` has already set ``SO_REUSEADDR`` and created
+            # the socket; ``server_bind`` is where the family option must
+            # land, before ``bind()`` -- after it, the kernel has decided.
+            with contextlib.suppress(OSError):
+                self.socket.setsockopt(socket.IPPROTO_IPV6, v6only, 0)
+        super().server_bind()
 
 
 def _server_class_for(bind: str) -> type[_ThreadingWSGIServer]:

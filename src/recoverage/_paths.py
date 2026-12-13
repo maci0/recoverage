@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import hashlib
 import os
 import threading
 lazy from collections.abc import Generator
@@ -121,11 +122,18 @@ def _stat_identity(st: os.stat_result, path: str) -> int:
     two different files with the same size and timestamps read as one
     unchanged file.  When no inode is reported, the path's own spelling
     stands in -- distinct files then never collide, and an unchanged
-    file's stamp is still stable.  ``st_dev`` (carried beside this in
-    every stamp) separates mounts, whose inode numbers are only unique
-    per-device (the ``ops._stat_stamp`` rule).
+    file's stamp is still stable.  The spelling folds through a digest,
+    never the builtin ``hash()``: ``hash(str)`` is seeded per process
+    (``PYTHONHASHSEED`` is pinned only where this tree's own Makefile/CI
+    export it, not by an installed wheel), so a ``hash()`` arm made the
+    fingerprint differ between two processes reading one unchanged file.
+    ``st_dev`` (carried beside this in every stamp) separates mounts,
+    whose inode numbers are only unique per-device (the
+    ``ops._stat_stamp`` rule).
     """
-    return st.st_ino or hash(path)
+    if st.st_ino:
+        return st.st_ino
+    return int.from_bytes(hashlib.sha256(os.fsencode(path)).digest()[:8], "big")
 
 
 def config_fingerprint(root: Path) -> tuple[int, int, int, int, int] | None:
