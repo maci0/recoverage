@@ -1283,6 +1283,11 @@ class TestProcessGrowthIsBounded:
         # more hosts than askers -- the same _LISTEN_FAMILY_MEMO_MAX hosts
         # startup ever asks about, each at most once at a time.
         "recoverage.devserver._LISTEN_FAMILY_IN_FLIGHT": ("_LISTEN_FAMILY_MEMO_MAX", "count"),
+        # Abandoned resolver threads: a probe is added only after the live
+        # count is reaped and checked against ``_ABANDONED_RESOLVERS_MAX``,
+        # and the reap drops threads that finally returned, so the set
+        # holds only still-parked threads up to that cap.
+        "recoverage.devserver._ABANDONED_RESOLVERS": ("_ABANDONED_RESOLVERS_MAX", "count"),
         # Live snapshots already integrity-checked, keyed on id(); the
         # liveness sweep on each live call drops ids the view no longer
         # holds, and _LIVE_CHECKED_MAX is the hard ceiling past which the
