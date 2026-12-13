@@ -113,7 +113,7 @@ def bound_request(config, request):
 
 @retained_unsupported_on_windows
 @pytest.mark.parametrize(
-    "op,extra",
+    ("op", "extra"),
     [
         ("recoverage.coverage_map", {}),
         ("recoverage.coverage_gate", {"min_coverage": 0}),
@@ -194,7 +194,7 @@ def test_snapshot_tamper_and_changed_during_operation_are_refused(tmp_path, monk
 
 @retained_unsupported_on_windows
 @pytest.mark.parametrize(
-    "op,extra",
+    ("op", "extra"),
     [
         ("recoverage.coverage_map", {}),
         ("recoverage.coverage_gate", {"min_coverage": 0}),

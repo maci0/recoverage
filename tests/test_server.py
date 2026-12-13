@@ -258,7 +258,7 @@ class TestBestEncoding:
         assert _best_encoding("gzip;q=nan, br") == "br"
 
     @pytest.mark.parametrize(
-        "header,expected",
+        ("header", "expected"),
         [
             ("*", ""),
             ("zstd, br, gzip, deflate, sdch", "zstd"),
@@ -1339,7 +1339,7 @@ class TestCanonicalFnStatusDirect:
     """``canonical_fn_status`` never returns "" for an absent status."""
 
     @pytest.mark.parametrize(
-        "stored,expected",
+        ("stored", "expected"),
         [
             ("", "UNKNOWN"),
             ("   ", "UNKNOWN"),

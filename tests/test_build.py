@@ -2000,7 +2000,7 @@ class TestReproducibleBuild:
             assert archive.read_bytes() == before, "a refused run still rewrote the archive"
 
     @pytest.mark.parametrize(
-        "raw,expected",
+        ("raw", "expected"),
         [
             ("0" * 5000 + str(EPOCH), "2001-09-09T01:46:40Z"),
             ("0" * 5000, "1970-01-01T00:00:00Z"),

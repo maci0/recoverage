@@ -2103,13 +2103,14 @@ class TestPythonAnalysisIsEnforced:
         naming a path the suite does not own shows up as a failing lint run on
         whatever file it silences. `ignore` has neither property: dropping a code
         into it stops the rule reporting, which is indistinguishable from a tree
-        with no finding, and no file stops passing. The two entries below are the
-        recorded exceptions, each with its reason beside it in pyproject.toml;
+        with no finding, and no file stops passing. The entry below is the
+        recorded exception, with its reason beside it in pyproject.toml;
         anything else is a rule switched off for the whole tree because one site
-        was inconvenient.
+        was inconvenient. PT006 (parametrize argnames as one comma-separated
+        string) left this list when its 13 sites spelled the tuple form
+        pytest documents, so the rule now judges new spellings too.
         """
         recorded = {
-            "PT006": "the suite spells pytest fixture argnames as one comma-separated string",
             "PT018": "the compact `assert a in x and b in y` form is how the table cases read",
         }
         present = sorted(self._ruff().get("ignore", []))

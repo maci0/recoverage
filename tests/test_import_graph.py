@@ -262,7 +262,7 @@ def test_a_relative_import_is_seen_as_an_edge(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(
-    "source,expected",
+    ("source", "expected"),
     [
         ("import recoverage\nx = recoverage.potato._render\n", {"potato"}),
         ("import recoverage as rc\nx = rc.potato._render\n", {"potato"}),

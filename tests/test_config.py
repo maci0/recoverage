@@ -43,7 +43,7 @@ class TestStripSign:
     """
 
     @pytest.mark.parametrize(
-        "text,expected",
+        ("text", "expected"),
         [
             ("-42", (-1, "42")),
             ("+42", (1, "42")),
@@ -77,7 +77,7 @@ class TestScalarParsing:
         assert config.port() == 9000
 
     @pytest.mark.parametrize(
-        "raw,expected", [("1", True), ("true", True), ("YES", True), ("on", True)]
+        ("raw", "expected"), [("1", True), ("true", True), ("YES", True), ("on", True)]
     )
     def test_bool_true_spellings(
         self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
@@ -86,7 +86,7 @@ class TestScalarParsing:
         assert config.cors() is expected
 
     @pytest.mark.parametrize(
-        "raw,expected", [("0", False), ("false", False), ("No", False), ("off", False)]
+        ("raw", "expected"), [("0", False), ("false", False), ("No", False), ("off", False)]
     )
     def test_bool_false_spellings(
         self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: bool
@@ -244,7 +244,7 @@ class TestScalarParsing:
         assert _paths.coverage_source() == new_dir.resolve()
 
     @pytest.mark.parametrize(
-        "raw,expected", [("DEBUG", logging.DEBUG), ("warning", logging.WARNING), ("30", 30)]
+        ("raw", "expected"), [("DEBUG", logging.DEBUG), ("warning", logging.WARNING), ("30", 30)]
     )
     def test_log_level_from_env(
         self, monkeypatch: pytest.MonkeyPatch, raw: str, expected: int
@@ -386,7 +386,7 @@ class TestBindValidation:
         assert config.bind() == raw
 
     @pytest.mark.parametrize(
-        "raw,reason",
+        ("raw", "reason"),
         [
             (" 127.0.0.1", "whitespace"),
             ("127.0.0.1\n", "control character"),

@@ -106,7 +106,7 @@ const sectionNamesCache = new WeakMap<
   Array<string>
 >();
 
-function sectionNames(
+function sortedSectionNames(
   sections: Record<string, { va: number | null }>,
 ): ReadonlyArray<string> {
   let names = sectionNamesCache.get(sections);
@@ -572,7 +572,7 @@ export function App() {
   }, [filters, query, section, target, targetReady]);
 
   const { sections } = coverage;
-  const names = useMemo(() => sectionNames(sections), [sections]);
+  const names = useMemo(() => sortedSectionNames(sections), [sections]);
   const active = sections[section] ?? sections[names[0] ?? ""] ?? null;
 
   /** The arrow keys move the section selection, as a tablist promises: they

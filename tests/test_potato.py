@@ -1695,7 +1695,7 @@ URLS = [
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
-@pytest.mark.parametrize("url,name,must_contain,must_not_contain", URLS)
+@pytest.mark.parametrize(("url", "name", "must_contain", "must_not_contain"), URLS)
 def test_rendering_paths(url, name, must_contain, must_not_contain):
     html = render_potato_url(url)
     assert html, "render returned empty"
@@ -2885,7 +2885,7 @@ class TestFormatVa:
         assert result == ""  # empty passthrough
 
     @pytest.mark.parametrize(
-        "val,expected_prefix",
+        ("val", "expected_prefix"),
         [
             (0x10001000, "0x"),
             (255, "0x"),

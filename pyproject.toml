@@ -303,9 +303,19 @@ allowed-confusables = ["×", "ſ"]
 #   PLR0916, PLC1901, PLC2701, PLC2801, PLR1702, PLR1712, PLW0717, PLW3201
 #   are preview-only: selecting one is a no-op that reads as coverage, so they
 #   stay off rather than being written down as if they checked anything.
-# S603/S607/S608 (untrusted argv, partial path, string-built SQL) stay off:
-# the SQL and argv fragments are built from validated column names rather than
-# request input.
+# S603/S607 (untrusted argv, partial path) stay off: the argv fragments are
+# built from validated column names rather than request input, and every
+# launch is shell=False with a fixed program (the browser opener in cli.py,
+# the Biome runner in tools/lint_html.py). S608 (string-built SQL) joined
+# once it ran clean on the whole tree: this package issues no SQL at all
+# (the catalog is in-memory, rebrew-owned), so a future string-built query
+# fails at lint instead of reaching a driver unparameterised.
+# PLC2403 (non-ASCII import name): a module name outside ASCII is a
+# confusion/compatibility hazard (PEP 672); ran clean before it was written.
+# COM818/COM819 (trailing comma on a bare tuple / prohibited trailing comma):
+# the bare-tuple comma silently changes a value into a one-tuple; ran clean.
+# PLR5501 (collapsible else-if): an else holding a single if hides the
+# branch structure; ran clean before it was written here.
 select = [
     "E", "F", "W", "I", "UP", "B", "SIM",
     "A", "ASYNC", "DTZ", "G", "N", "PGH", "TID", "YTT", "RUF100",
@@ -317,10 +327,10 @@ select = [
     "S301", "S302", "S303", "S304", "S305", "S306", "S307", "S308",
     "S312", "S313", "S314", "S315", "S316", "S317", "S318", "S319",
     "S321", "S323", "S324",
-    "S601", "S602", "S604", "S605", "S606", "S609", "S610", "S611", "S612",
+    "S601", "S602", "S604", "S605", "S606", "S608", "S609", "S610", "S611", "S612",
     "PLC0105", "PLC0131", "PLC0132",
     "PLC0205", "PLC0206", "PLC0207", "PLC0208", "PLC0414", "PLC1802",
-    "PLC2401", "PLC3002",
+    "PLC2401", "PLC2403", "PLC3002", "COM818", "COM819", "PLR5501",
     "PLW0120", "PLW0127", "PLW0128", "PLW0129", "PLW0131", "PLW0133",
     "PLW0177", "PLW0211", "PLW0245", "PLW0406", "PLW0602", "PLW0604",
     "PLW0642", "PLW0711", "PLW1501", "PLW1507", "PLW1508", "PLW1509",
@@ -394,7 +404,7 @@ select = [
 # tests/test_supply_chain.py::TestPythonAnalysisIsEnforced::
 # test_a_new_repo_wide_ignore_cannot_be_added_silently, which fails when a
 # code is added here without one. Editing the list means editing that dict.
-ignore = ["PT006", "PT018"]
+ignore = ["PT018"]
 # typer's idiom is `param = typer.Option(...)` in signature defaults; without
 # this, B008 would demand a noqa on every CLI option (typer docs recommend it).
 [tool.ruff.lint.flake8-bugbear]

@@ -768,8 +768,9 @@ explicit upstream development only; it is never the default package source.
   `python -O` strips an assert, so one in the request path is a check that
   silently stops existing, while a test that says what it believes with
   `assert` is the mechanism the suite is written in. S603/S607 (untrusted
-  argv, partial process path) and S608 (string-built SQL) stay off with their
-  reason recorded in pyproject.toml
+  argv, partial process path) stay off with their reason recorded in
+  pyproject.toml; S608 (string-built SQL) is on, since this package issues
+  no SQL and a string-built query must fail at lint.
 - Every request carries an id (`server._REQUEST_TLS`, echoed as
   `X-Request-ID`, stamped on every log record by `server._RequestIdFilter`),
   and every request is counted in `metrics.REQUESTS` under its route rule.
