@@ -60,7 +60,7 @@ lazy from rebrew.workspace import (
 from recoverage import clock, config, metrics
 from recoverage.config import RecoError, parse_ascii_int
 from recoverage.reporting import coverage_pct, truncate_text
-lazy from recoverage._paths import _stat_identity, config_fingerprint, coverage_source
+lazy from recoverage._paths import config_fingerprint, coverage_source, stat_identity
 lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.documents import COVERAGE_GLOB, load_all, snapshot_set, versions
 lazy from recoverage.documents import section_key as _documents_section_key
@@ -101,6 +101,7 @@ __all__ = [
     "accepted_encodings",
     "allowed_hosts",
     "app",
+    "assets_dir",
     "auth_locked_peers",
     "binary_stamp",
     "canonical_fn_status",
@@ -112,6 +113,7 @@ __all__ = [
     "compress_static_variants",
     "configure_security",
     "configure_startup",
+    "contained_source_base",
     "cors_allowed_origins",
     "cors_enabled",
     "coverage_for",
@@ -119,7 +121,9 @@ __all__ = [
     "coverage_version",
     "csp_for_path",
     "db_target_ids",
+    "db_unavailable_err",
     "decode_query_value",
+    "find_dll_path",
     "fold_can_match_decimal",
     "fold_can_match_hex",
     "fold_match",
@@ -159,6 +163,7 @@ __all__ = [
     "request_is_https",
     "request_log_fields",
     "resolve_targets",
+    "safe_etag",
     "section_key",
     "select_static_variant",
     "set_auth_cookie",
@@ -687,7 +692,7 @@ def fs_url_quote(text: str) -> str:
     return quote(fs_text_bytes(text))
 
 
-#: What separates one length-prefixed :func:`_safe_etag` part from the next.
+#: What separates one length-prefixed :func:`safe_etag` part from the next.
 #: The length prefix is what makes the framing unambiguous, since a part can
 #: carry a NUL: a search term reaches the validator percent-decoded, and
 #: ``?search=%00`` is one.  A printable delimiter would not survive a part
@@ -697,7 +702,7 @@ _ETAG_PART_SEP = "\0"
 
 
 def _etag_part_tag(part: object) -> str:
-    """The one-letter type tag :func:`_safe_etag` folds in front of each part.
+    """The one-letter type tag :func:`safe_etag` folds in front of each part.
 
     ``bool`` before ``int``: ``True`` is an ``int`` instance, and the flags
     ``/data`` passes (``index``/``cells``) must not read as the numbers
@@ -712,7 +717,7 @@ def _etag_part_tag(part: object) -> str:
     return "s"
 
 
-def _safe_etag(*parts: object) -> str:
+def safe_etag(*parts: object) -> str:
     """Deterministic ETag from arbitrary parts.
 
     Parts include request-controlled strings (VA, section, format) — they
@@ -916,7 +921,7 @@ def match_filesystem_spelling(base: Path, relative: str) -> str:
     return relative if tuple(spelled) == parts else "/".join(spelled)
 
 
-def _contained_source_base(project_dir: Path, paths: Any, target: str) -> tuple[str, Path] | None:
+def contained_source_base(project_dir: Path, paths: Any, target: str) -> tuple[str, Path] | None:
     """*(source_root, resolved base)* for a document's source root, or None.
 
     The per-row half of :func:`contained_source_path`, split out so a batch
@@ -1009,7 +1014,7 @@ def contained_source_path(
     """
     if not isinstance(files, list | tuple) or not files:
         return None
-    resolved = _contained_source_base(project_dir, paths, target)
+    resolved = contained_source_base(project_dir, paths, target)
     if resolved is None:
         return None
     return _contained_source_file(resolved[1], files)
@@ -2090,7 +2095,7 @@ def etag_or_304(snap: tuple[int, int] | None, *parts: object) -> str | None:
 
     Shared tail of every cacheable DB-derived endpoint (/api/targets, /stats,
     /data, the function list, the function detail route, /asm, /bytes,
-    /potato): compute ``_safe_etag(snap[0], parts...)``, answer
+    /potato): compute ``safe_etag(snap[0], parts...)``, answer
     ``If-None-Match`` with a 304, else hand the ETag back for the caller to
     attach to its response.  Callers pass their own
     :func:`snapshot_db_mtime` result — endpoints that also key a memo on
@@ -2111,7 +2116,7 @@ def etag_or_304(snap: tuple[int, int] | None, *parts: object) -> str | None:
     """
     if snap is None:
         return None
-    etag = _safe_etag(snap[0], *parts)
+    etag = safe_etag(snap[0], *parts)
     if _if_none_match_matches(_header("If-None-Match", ""), etag):
         metrics.CACHES.hit(metrics.REVALIDATION_CACHE)
         raise HTTPResponse(
@@ -2645,7 +2650,7 @@ _ASSETS_DIR: Path | None = None
 _ASSETS_DIR_LOCK = threading.Lock()
 
 
-def _assets_dir() -> Path:
+def assets_dir() -> Path:
     """The UI files, which ship as package data inside the recoverage package.
 
     Computed once, on first call: ``Path(__file__).parent`` names the
@@ -2743,9 +2748,9 @@ def binary_stamp(target: str) -> tuple[int, int, int, int, int] | None:
     routes' validators on the binary itself.  The device rides beside the
     inode (per-device numbering) and the inode arm falls back to the path
     spelling where ``st_ino`` is 0 (Windows): see
-    :func:`recoverage._paths._stat_identity`.
+    :func:`recoverage._paths.stat_identity`.
     """
-    return _binary_stamp_at(_find_dll_path(target))
+    return _binary_stamp_at(find_dll_path(target))
 
 
 def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int, int] | None:
@@ -2779,7 +2784,7 @@ def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int, int] | None
     return (
         st.st_mtime_ns,
         st.st_size,
-        _stat_identity(st, str(path)),
+        stat_identity(st, str(path)),
         st.st_ctime_ns,
         st.st_dev,
     )
@@ -2970,7 +2975,7 @@ def _get_targets_config() -> dict[str, Any]:
 
     Each value's ``filename`` is the target binary resolved against the project
     root ("" when the target configures none), the shape ``_target_filename``
-    and ``_find_dll_path`` consume.
+    and ``find_dll_path`` consume.
 
     Only a SUCCESSFUL read is memoized, and that is the whole invalidation
     story: ``read_config`` raises for an unreadable file as readily as for a
@@ -3213,7 +3218,7 @@ def resolve_targets(
         return [dict(entry) for entry in targets_list]
 
 
-def _find_dll_path(target: str) -> Path | None:
+def find_dll_path(target: str) -> Path | None:
     """Find the target binary from its portable snapshot or project config.
 
     Returns ``None`` when *target* has no ``[targets.<tid>].binary`` entry —
@@ -3322,12 +3327,12 @@ def _is_known_target(target: str) -> bool:
 
     An empty or unreadable coverage set (no project yet) reads as "no targets
     known", and load_dll is still called straight from tests with a
-    monkeypatched _find_dll_path and an arbitrary key.  To keep those callers
+    monkeypatched find_dll_path and an arbitrary key.  To keep those callers
     working while still bounding the memo, the caller also consults the
     _get_targets_config set directly; a target configured there (or whose
     config read is empty because there is no project) is allowed through.
     """
-    # Folded through target_key, like coverage_for, _find_dll_path, the API's
+    # Folded through target_key, like coverage_for, find_dll_path, the API's
     # _require_target and the CLI's --target check: the id a route carries is
     # the spelling the client sent (path_param does not normalize), and an
     # NFD spelling of an NFC config id -- the form a macOS filesystem returns
@@ -3364,7 +3369,7 @@ def _is_known_target(target: str) -> bool:
         config_targets = {}
     return target_key(target) in {target_key(tid) for tid in config_targets} or not config_targets
     # An empty config means no project at all: allow the load so a valid
-    # _find_dll_path still populates the memo; the _DLL_DATA_MAX bound caps it.
+    # find_dll_path still populates the memo; the _DLL_DATA_MAX bound caps it.
 
 
 def _evict_oldest_dll(target: str) -> None:
@@ -3467,7 +3472,7 @@ def load_dll(
         config_fingerprint(_project_dir()),
         _snapshot_db_mtime() if config.snapshot_override() is not None else None,
     )
-    dll_path = _find_dll_path(target)
+    dll_path = find_dll_path(target)
     #: The stamp the hit check below judges, and the one a miss installs
     #: under.  ``_binary_stamp_at`` stats twice (here and under the lock at
     #: install), which is the loader's own straddle defence and stays: the
@@ -5042,7 +5047,7 @@ def _build_opened_file_etag(path: str, encoding_key: str, raw: bytes) -> str:
     answer 304 for bytes the client never received. *encoding_key* is part of
     the validator because one file compressed two ways is two bodies.
     """
-    return _safe_etag("repofile", path, encoding_key, hashlib.sha256(raw).hexdigest())
+    return safe_etag("repofile", path, encoding_key, hashlib.sha256(raw).hexdigest())
 
 
 def _opened_file_etag(path: str, encoding_key: str, raw: bytes) -> str:
@@ -6093,7 +6098,7 @@ def _reject_broken_project_config() -> None:
 app.add_hook("before_request", _reject_broken_project_config)
 
 
-def _db_unavailable_err(exc: Exception) -> HTTPResponse:
+def db_unavailable_err(exc: Exception) -> HTTPResponse:
     """JSON 503 for unreadable coverage, logged so the failure is visible.
 
     ONE tail for every coverage-read failure path (the shared target snapshot
@@ -6146,7 +6151,7 @@ def _handle_unexpected_error(error: Any) -> Any:
     exc = getattr(error, "exception", None)
     if isinstance(exc, (CoverageTomlError, WorkspaceNotFound)):
         _reclassify_request(503)
-        return _db_unavailable_err(exc)
+        return db_unavailable_err(exc)
     # Returning the HTTPError itself would make _cast re-enter the error
     # handler (recursion until the wsgi catch-all); returning None would emit
     # an empty 500 body.  Method/path are attacker-controlled and this fires

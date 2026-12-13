@@ -636,7 +636,7 @@ class TestTargetsFallbackLogging:
     ) -> None:
         """A coverage document's own parse error is untrusted text.
 
-        `server._db_unavailable_err` escapes the same value for the API; an
+        `server.db_unavailable_err` escapes the same value for the API; an
         escaped line is one entry, and a raw one is two, with the operator
         reading whichever half the attacker chose.
         """
@@ -1300,8 +1300,8 @@ class TestProcessGrowthIsBounded:
     #: into a key. The key space is only closed if every key passes through
     #: it, so this is the claim the arm below checks rather than restates.
     _KEY_PRODUCERS: ClassVar[dict[str, str]] = {
-        "recoverage.server.DLL_DATA": "server._find_dll_path",
-        "recoverage.server._DLL_STAMPS": "server._find_dll_path",
+        "recoverage.server.DLL_DATA": "server.find_dll_path",
+        "recoverage.server._DLL_STAMPS": "server.find_dll_path",
         "recoverage.ui.CACHED_INDEX_COMPRESSED": "server.static_variant_key",
         "recoverage.ui._STATIC_CACHE": "server.static_variant_key",
         # Keyed on the route-matched `filename` (the route regex closes the

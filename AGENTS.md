@@ -1834,8 +1834,8 @@ explicit upstream development only; it is never the default package source.
   the two pair assertions a status code cannot show, that a declared target id
   reaches `/api/targets` byte for byte and that a declared `binary` resolves
   inside the project tree. A `[targets.X].binary` that does not is refused by
-  `_find_dll_path` and logged, and the test
-  `TestPathHelpers::test_find_dll_path_refuses_a_binary_outside_the_tree` pins
+  `find_dll_path` and logged, and the test
+  `TestPathHelpers::testfind_dll_path_refuses_a_binary_outside_the_tree` pins
   the shapes it has to refuse. Four more parsers read a FILE rather than a
   request, so no request campaign reaches any of them, and every property they
   have to keep is one a status code cannot show: the route answers 404 for a

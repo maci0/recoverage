@@ -11,7 +11,7 @@ An archive carries the ``coverage-*.toml`` documents and nothing else. A
 document's ``metadata.paths`` (``originalDll``, ``sourceRoot``) name the
 project's binary and source tree as project-relative paths; rebrew copies
 neither into the export, and the server resolves them against the project
-(``server._find_dll_path``), so they are backed up through the project's own
+(``server.find_dll_path``), so they are backed up through the project's own
 owners (``docs/RECOVERY.md``). :func:`write_backup` never opens them and
 reports each non-empty one in :attr:`BackupInfo.left_out`, which ``recoverage
 backup`` prints. An archive an older release wrote may still hold a referenced

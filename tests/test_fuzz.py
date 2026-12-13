@@ -5313,7 +5313,7 @@ class TestProjectConfigDocument:
         # caller refuses a campaign in which none ever resolved.
         checked = 0
         for tid, binary in binaries.items():
-            resolved = srv._find_dll_path(tid)
+            resolved = srv.find_dll_path(tid)
             if resolved is None:
                 continue
             checked += 1
@@ -6159,7 +6159,7 @@ class TestBinaryDecodeWindow:
             skip_or_fail_without_capstone(reason)
 
         binary = tmp_path / "fuzz.bin"
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: binary)
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: binary)
 
         def check(data: bytes) -> None:
             # Every shape this module draws, not one of them per round: a
@@ -6199,7 +6199,7 @@ class TestBinaryDecodeWindow:
             skip_or_fail_without_capstone(reason)
 
         binary = tmp_path / "fuzz.bin"
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: binary)
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: binary)
 
         def check(data: bytes) -> None:
             if len(data) < 0x90:
@@ -6866,7 +6866,7 @@ class TestOpsDispatch:
         ``dispatch_json`` additionally takes a Python object graph — a
         ``Decimal`` threshold, non-string keys, a tuple, a cyclic or
         thousand-deep container — and spells it through
-        ``_request_wire_bytes`` / ``_encode_wire_value`` before the same
+        ``_request_wire_bytes`` / ``encode_wire_value`` before the same
         ``dispatch``.  A hand-walked encoder that recurses unbounded
         escaped ``dispatch_json`` as ``RecursionError`` where the C
         ``json.dumps`` arm answered the documented 400 refusal.
@@ -10632,7 +10632,7 @@ class TestValidateBind:
         )
 
 
-# ── _safe_etag: injectivity across the part/type boundary ─────────────────
+# ── safe_etag: injectivity across the part/type boundary ─────────────────
 #
 # The validator guards every conditional GET. Two different part lists
 # sharing one tag means a client holding page A's body is answered 304 for
@@ -10672,7 +10672,7 @@ _ETAG_TOKENS: tuple[bytes, ...] = (
 
 
 class TestSafeEtagFraming:
-    """``server._safe_etag`` is injective over (types, parts) and never raises."""
+    """``server.safe_etag`` is injective over (types, parts) and never raises."""
 
     def test_the_tag_names_exactly_one_part_list(self) -> None:
         def oracle(parts: tuple[Any, ...]) -> str:
@@ -10691,21 +10691,21 @@ class TestSafeEtagFraming:
         def check(data: bytes) -> None:
             text = data.decode("utf-8", "surrogateescape")
             try:
-                got = srv._safe_etag(1, "T", text, 5, 3)
+                got = srv.safe_etag(1, "T", text, 5, 3)
             except BaseException as exc:
                 raise AssertionError(
-                    f"_safe_etag raised {type(exc).__name__}: {exc} for {text!r}"
+                    f"safe_etag raised {type(exc).__name__}: {exc} for {text!r}"
                 ) from exc
             assert got == oracle((1, "T", text, 5, 3)), f"{text!r}: tag {got!r} != oracle"
             assert re.fullmatch(r'"[0-9a-f]{32}"', got), f"{text!r}: malformed tag {got!r}"
             if text:
-                assert got != srv._safe_etag(1, "T" + text, "", 5, 3), (
+                assert got != srv.safe_etag(1, "T" + text, "", 5, 3), (
                     f"{text!r}: boundary shift kept tag"
                 )
-            assert got != srv._safe_etag(1, "T", text + "a", 5, 3), f"{text!r}: suffix kept tag"
+            assert got != srv.safe_etag(1, "T", text + "a", 5, 3), f"{text!r}: suffix kept tag"
             if text:
                 left, right = text[: len(text) // 2], text[len(text) // 2 :]
-                assert srv._safe_etag(1, "T", left, right, 3) != srv._safe_etag(1, "T", text, 3), (
+                assert srv.safe_etag(1, "T", left, right, 3) != srv.safe_etag(1, "T", text, 3), (
                     f"{text!r}: split parts collide with joined part"
                 )
 

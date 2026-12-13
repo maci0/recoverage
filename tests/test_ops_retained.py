@@ -844,7 +844,7 @@ def test_file_sha256_never_serves_one_windows_digest_for_another(
 ) -> None:
     """Where st_ino is 0 (Windows stat), equal stamps for two binaries collide.
 
-    ``_paths._stat_identity`` falls back to the path spelling there; the
+    ``_paths.stat_identity`` falls back to the path spelling there; the
     ops stamp must take the same arm, or ``_file_sha256`` serves one
     binary's digest for another sharing dev/size/timestamps -- the
     wrong-target verdict the hash exists to refuse.
@@ -909,14 +909,14 @@ def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
     from decimal import Decimal
 
     hand_walks: list[int] = []
-    real_encode = ops._encode_wire_value
+    real_encode = ops.encode_wire_value
 
     def counting_encode(value: Any) -> str:
         hand_walks.append(1)
         return real_encode(value)
 
     try:
-        ops._encode_wire_value = counting_encode  # ty: ignore[invalid-assignment]
+        ops.encode_wire_value = counting_encode  # ty: ignore[invalid-assignment]
         assert ops._request_wire_bytes(plain) == json.dumps(plain, allow_nan=False).encode("utf-8")
         assert hand_walks == [], (
             f"a Decimal-free request entered the hand encoder {len(hand_walks)} time(s); "
@@ -927,7 +927,7 @@ def test_wire_bytes_plain_request_is_c_encoded_not_hand_walked() -> None:
         )
         assert hand_walks, "a Decimal request never entered the hand encoder; the probe saw no work"
     finally:
-        ops._encode_wire_value = real_encode  # type: ignore[misc]
+        ops.encode_wire_value = real_encode  # type: ignore[misc]
     assert ops._request_wire_bytes({"min_coverage": Decimal("57.500000000000000001")}) == (
         b'{"min_coverage": 57.500000000000000001}'
     )

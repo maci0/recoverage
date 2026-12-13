@@ -87,12 +87,12 @@ from recoverage.server import (
     MIN_COMPRESS_BYTES,
     SUPPORTED_ENCODINGS,
     _best_encoding,
-    _find_dll_path,
     _project_dir,
     clear_target_cache,
     compress_payload,
     compress_static_bodies,
     coverage_source,
+    find_dll_path,
     fold_can_match_decimal,
     fold_can_match_hex,
     fold_match,
@@ -500,14 +500,14 @@ class TestPathHelpers:
         """
         assert coverage_source() == SYNTHETIC_DB_DIR
 
-    def test_find_dll_path_none_for_unconfigured_target(self) -> None:
+    def testfind_dll_path_none_for_unconfigured_target(self) -> None:
         """A target with no [targets.<tid>].binary must return None, not a
         silently-served fallback (SERVER's DLL) — the caller then reports a
         target-specific error instead of plausible-but-wrong disassembly."""
         clear_target_cache()
-        assert _find_dll_path("NONEXISTENT") is None
+        assert find_dll_path("NONEXISTENT") is None
 
-    def test_find_dll_path_resolves_configured_binary(self) -> None:
+    def testfind_dll_path_resolves_configured_binary(self) -> None:
         from unittest.mock import patch
 
         from recoverage import server as srv
@@ -518,9 +518,9 @@ class TestPathHelpers:
                 srv, "_get_targets_config", return_value={"GAME": {"filename": "bin/game.dll"}}
             ),
         ):
-            assert _find_dll_path("GAME") == Path("/proj/bin/game.dll")
+            assert find_dll_path("GAME") == Path("/proj/bin/game.dll")
 
-    def test_find_dll_path_refuses_a_binary_outside_the_tree(self) -> None:
+    def testfind_dll_path_refuses_a_binary_outside_the_tree(self) -> None:
         """A configured binary naming a file outside the project is refused.
 
         rebrew-project.toml arrives in the checkout, and `load_dll` READS the
@@ -548,9 +548,9 @@ class TestPathHelpers:
                     srv, "_get_targets_config", return_value={"GAME": {"filename": filename}}
                 ),
             ):
-                assert _find_dll_path("GAME") is None, f"{filename!r} was served from outside /proj"
+                assert find_dll_path("GAME") is None, f"{filename!r} was served from outside /proj"
 
-    def test_find_dll_path_refuses_a_symlink_out_of_the_tree(self, tmp_path: Path) -> None:
+    def testfind_dll_path_refuses_a_symlink_out_of_the_tree(self, tmp_path: Path) -> None:
         """Containment is decided on the RESOLVED path, so a link out of the
         tree is refused too: ``bin/game.dll`` inside the project is plain and
         relative, and the file it names is not."""
@@ -572,7 +572,7 @@ class TestPathHelpers:
                     return_value={"GAME": {"filename": str(root / "bin" / "game.dll")}},
                 ),
             ):
-                assert _find_dll_path("GAME") is None
+                assert find_dll_path("GAME") is None
         finally:
             outside.unlink()
 
@@ -655,16 +655,16 @@ class TestDbEtag:
         """
         import recoverage.server as srv
 
-        by_search = srv._safe_etag(1, "T", "functions", "exact", "a|va:asc|5|3", "va", 5, 3)
-        by_sort = srv._safe_etag(1, "T", "functions", "exact", "a", "va:asc|5|3|va", 5, 3)
+        by_search = srv.safe_etag(1, "T", "functions", "exact", "a|va:asc|5|3", "va", 5, 3)
+        by_sort = srv.safe_etag(1, "T", "functions", "exact", "a", "va:asc|5|3|va", 5, 3)
         assert by_search != by_sort
 
     def test_a_shifted_part_list_does_not_collide(self) -> None:
         """The part COUNT is part of the key, not just the joined text."""
         import recoverage.server as srv
 
-        assert srv._safe_etag(1, "T", "a|b") != srv._safe_etag(1, "T", "a", "b")
-        assert srv._safe_etag(1, "T", "a") != srv._safe_etag(1, "T", "a", None)
+        assert srv.safe_etag(1, "T", "a|b") != srv.safe_etag(1, "T", "a", "b")
+        assert srv.safe_etag(1, "T", "a") != srv.safe_etag(1, "T", "a", None)
 
     def test_part_types_do_not_collide(self) -> None:
         """``None`` and its spelling, and a flag and its number, are
@@ -676,11 +676,9 @@ class TestDbEtag:
         ``str()`` spells ``True``/``1`` apart only by luck of length."""
         import recoverage.server as srv
 
-        assert srv._safe_etag(1, "T", None, True, True) != srv._safe_etag(
-            1, "T", "None", True, True
-        )
-        assert srv._safe_etag(1, "T", True) != srv._safe_etag(1, "T", 1)
-        assert srv._safe_etag(1, "T", 1) == srv._safe_etag(1, "T", 1)
+        assert srv.safe_etag(1, "T", None, True, True) != srv.safe_etag(1, "T", "None", True, True)
+        assert srv.safe_etag(1, "T", True) != srv.safe_etag(1, "T", 1)
+        assert srv.safe_etag(1, "T", 1) == srv.safe_etag(1, "T", 1)
 
     def test_a_filename_outside_utf8_still_yields_a_token(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -3740,7 +3738,7 @@ class TestLoadDllTransientFailure:
 
         key = "__transient_test_target__"
         holder: dict[str, Path] = {"p": tmp_path / "missing.dll"}
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: holder["p"])
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: holder["p"])
         try:
             # stat() on the absent path raises FileNotFoundError inside
             # load_dll's OSError handler: logged, returned as None, NOT stored.
@@ -3776,7 +3774,7 @@ class TestBinaryIsPartOfTheCacheKey:
         import recoverage.server as srv
 
         path = tmp_path / "game.dll"
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: path)
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: path)
         with srv.DLL_LOCK:
             srv.DLL_DATA.pop(key, None)
             srv._DLL_STAMPS.pop(key, None)
@@ -4021,7 +4019,7 @@ class TestGetDisassemblyNoNegativeCache:
 
         key = "__disasm_transient_target__"
         holder: dict[str, Path] = {"p": tmp_path / "missing.dll"}
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: holder["p"])
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: holder["p"])
 
         calls: list[tuple[int, int, int, str]] = []
 
@@ -4065,7 +4063,7 @@ class TestGetDisassemblyNoNegativeCache:
         key = "__disasm_midbuild_target__"
         dll = tmp_path / "real.dll"
         dll.write_bytes(b"MZ-fake-binary")
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: dll)
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: dll)
 
         built: list[str] = []
 
@@ -4105,7 +4103,7 @@ class TestGetDisassemblyNoNegativeCache:
 
         key = "__disasm_invalidation_target__"
         holder: dict[str, Path] = {"p": tmp_path / "missing.dll"}
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: holder["p"])
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: holder["p"])
         real = tmp_path / "real.dll"
 
         @disasm.functools.lru_cache(maxsize=16)
@@ -4148,7 +4146,7 @@ class TestGetDisassemblyNoNegativeCache:
         key = "__disasm_delta_race_target__"
         dll = tmp_path / "real.dll"
         dll.write_bytes(b"MZ-fake-binary")
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: dll)
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: dll)
         metrics.CACHES.reset()
         try:
             # Prime one slice so a concurrent lookup of it is a hit.
@@ -4254,7 +4252,7 @@ class TestGetDisassemblyNoNegativeCache:
         key = "__disasm_counter_race_target__"
         dll = tmp_path / "real.dll"
         dll.write_bytes(b"MZ-fake-binary")
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: dll)
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: dll)
 
         metrics.CACHES.reset()
         try:
@@ -9844,7 +9842,7 @@ class TestTargetIdentityFoldsCase:
         )
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(project / "db"))
 
-        assert srv._find_dll_path("game") == project / "bin" / "game.dll", (
+        assert srv.find_dll_path("game") == project / "bin" / "game.dll", (
             "/asm refused a target whose coverage the same id was rendering"
         )
 

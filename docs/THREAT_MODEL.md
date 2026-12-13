@@ -202,7 +202,7 @@ healthy over a shell `/` can no longer build; `37fa87a8` closes log, CSV,
 terminal and ETag injection gaps (`metrics._LOG_CONTROL_CHARS`/
 `metrics.log_safe`/`metrics.terminal_safe`, `src/recoverage/metrics.py`;
 `reporting.csv_safe`, `src/recoverage/reporting.py`, prefixes now
-`= + - @ | % TAB CR`; `server._safe_etag`/`server._etag_part_tag`,
+`= + - @ | % TAB CR`; `server.safe_etag`/`server._etag_part_tag`,
 `src/recoverage/server.py`, length-prefixed and type-tagged, so two
 different requests cannot share a strong validator); `f42927d6` normalizes
 the CORS echo (`server._normalize_origin`, `src/recoverage/server.py`:
@@ -374,7 +374,7 @@ resending the whole binary; a file that changes mid-hash falls back to no
 tag rather than a tag naming half-old bytes. `f700b144` carries the device
 beside the inode identity in every config/binary file stamp and falls back
 to the path spelling where `st_ino` is 0 on Windows
-(`_paths._stat_identity`, `_paths.config_fingerprint`,
+(`_paths.stat_identity`, `_paths.config_fingerprint`,
 `src/recoverage/_paths.py`; `server.binary_stamp` /
 `server._binary_stamp_at`, `src/recoverage/server.py`), so two files on
 different mounts -- or two Windows files reporting no inode -- can no
@@ -1217,7 +1217,7 @@ Non-network entry points:
 - `rebrew-project.toml` in the working directory, re-read on mtime+size change
   (`src/recoverage/_paths.py`, `src/recoverage/server.py`).
 - The target binary named by `[targets.*].binary`, resolved by
-  `_target_filename` / `_find_dll_path` (`src/recoverage/server.py`).
+  `_target_filename` / `find_dll_path` (`src/recoverage/server.py`).
 - Filesystem: configured live inputs or explicitly selected portable
   `coverage-<target>.toml` (read as UTF-8 text through
   `rebrew.coverage_toml`, `rebrew/coverage_toml.py`, reached at
@@ -1434,7 +1434,7 @@ describe, not a wrong one.
    project config so snapshot offsets are applied to the intended binary.
    Unknown targets do not fall back.
    Binary slices and disassembly use configured, contained paths through
-   `server._find_dll_path`; native parsing runs in process. Portable exports alone
+   `server.find_dll_path`; native parsing runs in process. Portable exports alone
    do not carry or grant access to their referenced sources/binaries. Replacing
    a readable binary changes cached analysis inputs, not authorization.
 
@@ -1931,7 +1931,7 @@ generic STRIDE checklist. Each entry names the shipped fix in
    are `server._snapshot_db_mtime` (content) and `server.binary_stamp` (the
    binary, which the token does not cover). Since `f700b144` both stamps
    carry the device beside the inode and fall back to the path spelling
-   where `st_ino` is 0 on Windows (`_paths._stat_identity`,
+   where `st_ino` is 0 on Windows (`_paths.stat_identity`,
    `src/recoverage/_paths.py`), so a cross-mount or inode-less collision
    cannot pin the previous build's stamp as current. Since `0a5dd18e`
    the inode-less fallback is `_paths._path_identity`

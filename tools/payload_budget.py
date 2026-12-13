@@ -46,7 +46,7 @@ def main() -> int:
     # measurable one), so its compressed sizes pass the budget by leaving
     # the bundle out.  The shell itself already raises; the two siblings are
     # the ones that would otherwise read as a pass.
-    assets = ui._assets_dir()
+    assets = ui.assets_dir()
 
     # Refuse a template that inlines nothing: ``_read_index_payload`` splices
     # the bundles at ``<!-- INJECT_CSS -->``/``<!-- INJECT_JS -->``, so a

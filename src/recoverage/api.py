@@ -1138,7 +1138,7 @@ def _target_snapshot(
     except CoverageTomlError as exc:
         # Logged + detailed by the shared helper — a swallowed reader error
         # here would make a missing or malformed document invisible in the log.
-        raise _server._db_unavailable_err(exc) from None
+        raise _server.db_unavailable_err(exc) from None
     not_found = _require_target(target, resolved)
     if not_found is not None:
         raise not_found
@@ -3392,7 +3392,7 @@ def handle_api_functions_batch(target: str) -> bytes | HTTPResponse:
         # row join re-derives. Per row they were a `resolve()` walk plus
         # `get_entry`'s store fingerprint (stat + iterdir + digest token)
         # for every hit, ~130 us/row measured on a 5-row store.
-        doc_base = _server._contained_source_base(project_dir, coverage.paths, target)
+        doc_base = _server.contained_source_base(project_dir, coverage.paths, target)
         doc_table = _server._function_metadata_table(project_dir, target)
         doc_resolved_project: Path | None = None
         doc_resolved_store: Path | None = None

@@ -33,14 +33,14 @@ class TestStatIdentity:
         # atime, mtime, ctime -- the inode is index 1.
         _fields = (st[0], 0, *st[2:])
         zero_ino = type(st)(_fields)
-        # ``_stat_identity``'s fallback is ``_path_identity`` itself: the
+        # ``stat_identity``'s fallback is ``_path_identity`` itself: the
         # signed, domain-tagged digest of the spelling.
         expected_stat = _paths._path_identity("/proj/game.dll")
-        assert _paths._stat_identity(zero_ino, "/proj/game.dll") == expected_stat
-        assert _paths._stat_identity(zero_ino, "/proj/game.dll") == _paths._path_identity(
+        assert _paths.stat_identity(zero_ino, "/proj/game.dll") == expected_stat
+        assert _paths.stat_identity(zero_ino, "/proj/game.dll") == _paths._path_identity(
             "/proj/game.dll"
         )
-        assert _paths._stat_identity(zero_ino, "/proj/a.dll") != _paths._stat_identity(
+        assert _paths.stat_identity(zero_ino, "/proj/a.dll") != _paths.stat_identity(
             zero_ino, "/proj/b.dll"
         )
 
@@ -351,13 +351,13 @@ class TestStatIdentityIsSeedIndependent:
         spelling = r"C:\project\rebrew-project.toml"
         expected = _paths._path_identity(spelling)
         # Real ``stat_result`` objects with the inode field (index 1) set,
-        # so the stub ``_stat_identity`` reads is the type it declares.
+        # so the stub ``stat_identity`` reads is the type it declares.
         zero_ino = os.stat_result((0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
-        assert _paths._stat_identity(zero_ino, spelling) == expected
-        assert _paths._stat_identity(zero_ino, spelling) == expected
+        assert _paths.stat_identity(zero_ino, spelling) == expected
+        assert _paths.stat_identity(zero_ino, spelling) == expected
         other = r"C:\project\other.toml"
-        assert _paths._stat_identity(zero_ino, other) != expected
+        assert _paths.stat_identity(zero_ino, other) != expected
 
     def test_a_reported_inode_passes_through_unchanged(self) -> None:
         real_ino = os.stat_result((0, 424242, 0, 0, 0, 0, 0, 0, 0, 0))
-        assert _paths._stat_identity(real_ino, "anything") == 424242
+        assert _paths.stat_identity(real_ino, "anything") == 424242

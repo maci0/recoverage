@@ -1981,13 +1981,13 @@ def render_potato(
         # The cause rides on the line: a missing directory, a malformed
         # document and a broken project file all land here, and the operator
         # cannot tell them apart from the path alone.  Mirrors
-        # server._db_unavailable_err, which logs the same pair for the API.
+        # server.db_unavailable_err, which logs the same pair for the API.
         _log.warning(
             "Potato mode: coverage unavailable at %s: %s: %s",
             # Both values are as untrusted as a request path: the directory
             # comes from RECOVERAGE_SNAPSHOTS or the working directory, and the cause
             # quotes a document the reader rejected.  This line mirrors
-            # server._db_unavailable_err, which escapes both for the same
+            # server.db_unavailable_err, which escapes both for the same
             # reason: a name carrying a newline would split the one entry an
             # operator reads to find the broken document.
             _metrics.log_safe(str(coverage_source())),
@@ -2102,7 +2102,7 @@ def handle_potato() -> bytes | Any:
         # db_unavailable condition render_potato's load guard reports as
         # 503 — not an application bug.  One contract (and one page) for
         # both surfaces.  The line names the request and carries the request
-        # fields, exactly as server._db_unavailable_err does for the API:
+        # fields, exactly as server.db_unavailable_err does for the API:
         # a Potato failure reaching only the log with no path is a line an
         # operator cannot pivot from a /potato 503 on.
         _log.exception(

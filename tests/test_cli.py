@@ -4711,9 +4711,13 @@ class TestOpenWarnsWithoutAListener:
             assert retry.exit_code == 0, retry.output
             assert relaunched == [f"http://127.0.0.1:{failed_port}"]
         # The ledger is bounded: an entry past its window claims again.
+        # Past, not at: stamp + TTL can round below stamp + TTL in float
+        # (599.9999999999982 observed), leaving the entry unexpired.
         monkeypatch.setattr(
             "recoverage.cli.clock.monotonic",
-            lambda: cli._OPENED_URLS[f"http://127.0.0.1:{port}"] + cli._OPENED_URL_TTL_SECONDS,
+            lambda: (
+                cli._OPENED_URLS[f"http://127.0.0.1:{port}"] + cli._OPENED_URL_TTL_SECONDS + 1.0
+            ),
         )
         assert cli._claim_opened_url(f"http://127.0.0.1:{port}") is True
 
@@ -4915,7 +4919,7 @@ def test_a_straddling_dll_load_cannot_regress_the_memo(tmp_path) -> None:
 
     key = "__straddle_race_target__"
     path = tmp_path / "game.dll"
-    real_find = srv._find_dll_path
+    real_find = srv.find_dll_path
     real_stamp = srv._binary_stamp_at
     real_open = Path.open
     entered, release = _threading.Event(), _threading.Event()
@@ -4983,7 +4987,7 @@ def test_a_straddling_dll_load_cannot_regress_the_memo(tmp_path) -> None:
         third.replace(path)
         return srv.load_dll(key) or b""
 
-    srv._find_dll_path = lambda target: path  # type: ignore[assignment]
+    srv.find_dll_path = lambda target: path  # type: ignore[assignment]
     try:
         for stamp_arm in (real_stamp, drop_stamp_once):
             srv._binary_stamp_at = stamp_arm  # type: ignore[assignment]
@@ -4994,7 +4998,7 @@ def test_a_straddling_dll_load_cannot_regress_the_memo(tmp_path) -> None:
                 Path.open = real_open  # type: ignore[assignment]
     finally:
         srv._binary_stamp_at = real_stamp  # type: ignore[assignment]
-        srv._find_dll_path = real_find  # type: ignore[assignment]
+        srv.find_dll_path = real_find  # type: ignore[assignment]
         srv.clear_target_cache()
 
 

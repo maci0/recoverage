@@ -112,6 +112,7 @@ __all__ = [
     "coverage_plan",
     "dispatch",
     "dispatch_json",
+    "encode_wire_value",
     "error_body",
     "parse_request",
     "project_root",
@@ -670,7 +671,7 @@ def _stat_stamp(st: Any, path: str = "") -> _StatStamp:
     # mounts with the same inode, size and timestamps would otherwise
     # collide here and serve one binary's digest for the other -- the
     # memo would pass a wrong-target verdict the hash exists to refuse.
-    # The inode arm is ``_paths._stat_identity``'s: where ``st_ino`` is 0
+    # The inode arm is ``_paths.stat_identity``'s: where ``st_ino`` is 0
     # (Windows ``stat``/``fstat``) the path spelling stands in, or two
     # binaries on one volume with equal stamps collide exactly as the
     # mounts above do.  A handle stamp (``fstat``, no path) passes ""
@@ -679,9 +680,9 @@ def _stat_stamp(st: Any, path: str = "") -> _StatStamp:
     # under the handle stamp, so a Windows path stamp (digest identity)
     # never equals a handle stamp (0) and the memo simply never hits
     # there -- a miss, not a wrong-target verdict.
-    from recoverage._paths import _stat_identity
+    from recoverage._paths import stat_identity
 
-    return (st.st_dev, _stat_identity(st, path), st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+    return (st.st_dev, stat_identity(st, path), st.st_mtime_ns, st.st_ctime_ns, st.st_size)
 
 
 def _file_sha256(path: Path) -> str:
@@ -1447,7 +1448,7 @@ def _request_wire_bytes(request: Mapping[str, Any]) -> bytes:
     try:
         return json.dumps(request, allow_nan=False).encode("utf-8")
     except TypeError:
-        return _encode_wire_value(request).encode("ascii")
+        return encode_wire_value(request).encode("ascii")
 
 
 # A ``Decimal`` spelled in fixed point costs one output digit per unit
@@ -1459,7 +1460,7 @@ def _request_wire_bytes(request: Mapping[str, Any]) -> bytes:
 _WIRE_DECIMAL_FIXED_MAX_DIGITS = 512
 
 
-def _encode_wire_value(value: Any) -> str:
+def encode_wire_value(value: Any) -> str:
     """One JSON value as wire text, a ``Decimal`` with its exact digits."""
     if type(value) is Decimal:
         if not value.is_finite():
@@ -1493,12 +1494,12 @@ def _encode_wire_value(value: Any) -> str:
                 spelled_key = json.dumps(str(key), allow_nan=False)
             else:
                 raise TypeError(f"keys must be str, not {type(key).__name__}")
-            parts.append(spelled_key + ": " + _encode_wire_value(item))
+            parts.append(spelled_key + ": " + encode_wire_value(item))
         return "{" + ", ".join(parts) + "}"
     if type(value) is list or type(value) is tuple:
         # ``tuple`` spells as a JSON array in stdlib; spelled bare it erased
         # the whole value, spelled here it keeps the Decimal digits.
-        return "[" + ", ".join(_encode_wire_value(item) for item in value) + "]"
+        return "[" + ", ".join(encode_wire_value(item) for item in value) + "]"
     return json.dumps(value, allow_nan=False)
 
 
@@ -1688,11 +1689,11 @@ def dispatch(config: WorkerConfig, name: str, body: bytes) -> tuple[int, bytes]:
             # A reply carrying an exact ``Decimal`` (the gate's deciding
             # threshold) -- ``json.dumps`` refuses it, and spelling it
             # through ``float`` here would echo a different threshold
-            # than the one decided.  ``_encode_wire_value`` writes its
+            # than the one decided.  ``encode_wire_value`` writes its
             # exact digits as a JSON number, the mirror of the request
             # spelling; a non-finite float leaf still raises
             # ``ValueError`` there and is refused below as before.
-            reply = _encode_wire_value(answer).encode("ascii")
+            reply = encode_wire_value(answer).encode("ascii")
     except OpsError as exc:
         from recoverage.documents import relative_text
 

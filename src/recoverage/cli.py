@@ -442,7 +442,7 @@ def _dumps(payload: Any) -> str:
     """One JSON document. A list becomes the items envelope. Compact off a TTY.
 
     A payload carrying an exact ``Decimal`` (the ``check`` gate document's
-    deciding threshold) spells it through ``recoverage.ops._encode_wire_value`` with
+    deciding threshold) spells it through ``recoverage.ops.encode_wire_value`` with
     its own digits rather than ``float``: ``float`` collapsed
     ``57.500000000000000001`` to ``57.5`` in the echo, so a reader
     recomputing the verdict from the echoed threshold reached the
@@ -461,9 +461,9 @@ def _dumps(payload: Any) -> str:
             return json.dumps(payload, indent=2)
         return json.dumps(payload, separators=(",", ":"))
     except TypeError:
-        from recoverage.ops import _encode_wire_value
+        from recoverage.ops import encode_wire_value
 
-        return _encode_wire_value(payload)
+        return encode_wire_value(payload)
 
 
 #: The click ``show`` methods as they stood before any hook in this
@@ -2660,7 +2660,7 @@ def serve(
         on_listening,
         resolve_listen_port,
     )
-    from recoverage.server import LOOPBACK_HOSTS, _assets_dir
+    from recoverage.server import LOOPBACK_HOSTS, assets_dir
     from recoverage.webapp import app as bottle_app
 
     # The banner echoes the assets and coverage source, and the warnings
@@ -2754,7 +2754,7 @@ def serve(
     )
 
     root = _project_dir()
-    assets = _assets_dir()
+    assets = assets_dir()
     listen_url = f"http://{display_host}:{listen_port}"
     # The browser opens against the interface the listener actually holds
     # (dashboard_url): --bind ::1 listens on IPv6 loopback only, so the

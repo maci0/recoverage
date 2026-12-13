@@ -1034,7 +1034,7 @@ class TestPayloadBudgetRefusesADegradedShell:
         (assets / "index.html").write_text("<html></html>", encoding="utf-8")
         (assets / "style.css").write_text("body{}", encoding="utf-8")
         # app.js deliberately absent: the degraded arm inlines "" for it.
-        monkeypatch.setattr(ui, "_assets_dir", lambda: assets)
+        monkeypatch.setattr(ui, "assets_dir", lambda: assets)
 
         assert tool.main() == 1
         assert "REFUSED (app.js)" in capsys.readouterr().err
@@ -1059,7 +1059,7 @@ class TestPayloadBudgetRefusesADegradedShell:
         )
         (assets / "style.css").write_text("/* only a comment */", encoding="utf-8")
         (assets / "app.js").write_text("var x=1;" * 5000, encoding="utf-8")
-        monkeypatch.setattr(ui, "_assets_dir", lambda: assets)
+        monkeypatch.setattr(ui, "assets_dir", lambda: assets)
 
         assert tool.main() == 1
         assert "style.css" in capsys.readouterr().err
@@ -1135,7 +1135,7 @@ class TestPayloadBudgetRefusesADegradedShell:
         )
         (assets / "style.css").write_text("body{color:red}", encoding="utf-8")
         (assets / "app.js").write_text("var x=1;" * 5000, encoding="utf-8")
-        monkeypatch.setattr(ui, "_assets_dir", lambda: assets)
+        monkeypatch.setattr(ui, "assets_dir", lambda: assets)
 
         real_build = ui._build_index_payload
 

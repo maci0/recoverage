@@ -852,7 +852,7 @@ class TestStaticVariantReplacement:
         asset.write_bytes(b"console.log('v1');" * 10)
         with ui._STATIC_LOCK:
             ui._STATIC_CACHE.clear()
-        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "assets_dir", lambda: tmp_path)
         try:
             from conftest import wsgi_get
 
@@ -900,7 +900,7 @@ class TestStaticVariantReplacement:
         with ui._STATIC_LOCK:
             ui._STATIC_CACHE.clear()
             ui._IDENTITY_ETAGS.clear()
-        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "assets_dir", lambda: tmp_path)
         real_etag = ui._asset_etag
         entered = threading.Event()
         release = threading.Event()

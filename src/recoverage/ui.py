@@ -29,18 +29,18 @@ from recoverage.server import (
     CACHE_SHORT_LIVED,
     SUPPORTED_ENCODINGS,
     HTTPResponse,
-    _assets_dir,
     _finalized,
     _header,
     _if_none_match_matches,
     _opened_file_etag,
-    _safe_etag,
     app,
+    assets_dir,
     compress_payload,
     compress_static_bodies,
     compress_static_variants,
     request,
     response,
+    safe_etag,
     select_static_variant,
     static_variant_key,
 )
@@ -88,7 +88,7 @@ def _repo_tree_root(prefix: str) -> Path:
     makes the memoised root there, and every ``is_relative_to(root)``
     containment check in :func:`serve_repo_file` then passes trivially
     for files outside the project -- the same escape
-    ``server._contained_source_base`` refuses for a document-supplied
+    ``server.contained_source_base`` refuses for a document-supplied
     source root.  An escaping root falls back to its unresolved
     spelling, against which a resolved outside candidate is never
     relative, so the route answers 403 rather than serving the
@@ -209,7 +209,7 @@ def shell_asset_status() -> tuple[str, ...]:
     shell until its generation moves -- the probe is then early, never
     silent, which is the direction a health verdict may err in.
     """
-    assets = _assets_dir()
+    assets = assets_dir()
     missing: list[str] = []
     for name in _INDEX_REQUIRED:
         try:
@@ -241,12 +241,12 @@ def _index_etag_for_digest(payload_digest: str, encoding: str) -> str:
     """One index variant's ETag from the shell digest, computed once per shell.
 
     A build names up to eight variants (identity plus seven ordered
-    combinations), each a ``_safe_etag`` over the same digest: hashing the
+    combinations), each a ``safe_etag`` over the same digest: hashing the
     shell once per variant re-read its bytes eight times per cold build for
     one digest.  The digest is the whole input the per-variant join reads,
     so hoisting it verbatim leaves every variant's ETag byte-identical.
     """
-    return _safe_etag("index", encoding, payload_digest)
+    return safe_etag("index", encoding, payload_digest)
 
 
 def _read_index_payload() -> bytes:
@@ -260,7 +260,7 @@ def _read_index_payload() -> bytes:
 
     Pure: caching is the caller's job (it already holds INDEX_LOCK).
     """
-    assets = _assets_dir()
+    assets = assets_dir()
     try:
         html = (assets / "index.html").read_text(encoding="utf-8", newline="")
     except OSError as exc:
@@ -389,7 +389,7 @@ def _index_generation() -> tuple[str, tuple[tuple[int, int] | None, ...]] | None
     """
     if _build_index_payload is not _real_build_index_payload:
         return None
-    assets = _assets_dir()
+    assets = assets_dir()
     stamps: list[tuple[int, int] | None] = []
     for name in _INDEX_SOURCES:
         try:
@@ -756,7 +756,7 @@ def _target_file_snapshot(target: str) -> CoverageSnapshot:
             )
         return _server.coverage_for(target)
     except CoverageTomlError as exc:
-        raise _server._db_unavailable_err(exc) from None
+        raise _server.db_unavailable_err(exc) from None
 
 
 @app.get("/files/<target>/source/<filepath:path>")
@@ -778,7 +778,7 @@ def serve_target_binary(target: str) -> bytes | HTTPResponse:
     """Serve only this target's configured binary within the serving project."""
     target = _server.path_param(target)
     _target_file_snapshot(target)
-    candidate = _server._find_dll_path(target)
+    candidate = _server.find_dll_path(target)
     if candidate is None:
         return _server.json_err(
             404,
@@ -947,7 +947,7 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
         # would slurp the whole PE (and its memo retains the bytes, capped at
         # 8 files), while bottle streams the body itself, so this arm keeps
         # neither copy.  The tag is keyed exactly as `_repo_file_etag("")`
-        # keys it — `_safe_etag("repofile", path, "", sha256)` — so both arms
+        # keys it — `safe_etag("repofile", path, "", sha256)` — so both arms
         # name the same bytes with the same validator.  A file that changes
         # mid-hash (byte count moves off the fstat size) falls back to no tag
         # rather than a tag naming half-old bytes, and Cache-Control/Vary
@@ -963,7 +963,7 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
                     digest.update(chunk)
                     total += len(chunk)
             if total == size:
-                etag = _server._safe_etag("repofile", str(candidate), "", digest.hexdigest())
+                etag = _server.safe_etag("repofile", str(candidate), "", digest.hexdigest())
         except OSError as exc:
             # Bottle must not answer with its own weak stat tag for a file
             # whose hash could not be computed: a strong etag we could not
@@ -1213,7 +1213,7 @@ def _asset_etag(filename: str, encoding: str, raw: bytes) -> str:
     strong validator must not match across them.  Vary: Accept-Encoding keeps
     shared caches from mixing them; this keeps client caches honest too.
     """
-    return _safe_etag("static", filename, encoding, hashlib.sha256(raw).hexdigest())
+    return safe_etag("static", filename, encoding, hashlib.sha256(raw).hexdigest())
 
 
 def _not_modified(etag: str, cache_control: str = CACHE_REVALIDATE) -> HTTPResponse:
@@ -1240,7 +1240,7 @@ def _unreadable_asset(filename: str, exc: OSError) -> HTTPResponse:
             _metrics.log_safe(str(exc)),
             extra=_server.request_log_fields(404),
         )
-    return static_file(filename, root=str(_assets_dir()))
+    return static_file(filename, root=str(assets_dir()))
 
 
 def _note_asset_served(filename: str) -> None:
@@ -1289,7 +1289,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
         # counts as accepting nothing) got heuristic freshness instead of a
         # revalidate.  `identity` is the tag's encoding, because the raw file
         # is the representation those clients are being served.
-        path = _assets_dir() / filename
+        path = assets_dir() / filename
         try:
             stamp = path.stat()
         except OSError as exc:
@@ -1359,7 +1359,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
         # comparison without a saved run reads as a verdict none backs.
         raw = static_file(
             filename,
-            root=str(_assets_dir()),
+            root=str(assets_dir()),
             mimetype=_STATIC_TYPE_BY_NAME[filename],
         )
         if not isinstance(raw, HTTPResponse):
@@ -1370,7 +1370,7 @@ def serve_static_asset(filename: str) -> bytes | HTTPResponse:
             raw.set_header("Vary", "Accept-Encoding")
         return raw
 
-    path = _assets_dir() / filename
+    path = assets_dir() / filename
     try:
         stamp = path.stat()
     except OSError as exc:

@@ -646,7 +646,7 @@ class TestApiHealth:
         (tmp_path / "index.html").write_text(
             "<!-- INJECT_CSS --><!-- INJECT_JS -->", encoding="utf-8"
         )
-        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "assets_dir", lambda: tmp_path)
         status, headers, body = wsgi_get("/api/health")
         assert status.startswith("200")
         data = json.loads(decode_body(body, headers))
@@ -1716,7 +1716,7 @@ class TestApiBytes:
 
         binary = tmp_path / "game.dll"
         binary.write_bytes(self.dll)
-        monkeypatch.setattr(srv, "_find_dll_path", lambda target: binary)
+        monkeypatch.setattr(srv, "find_dll_path", lambda target: binary)
         status, headers, _ = self._get("offset=0&size=4")
         assert status.startswith("200")
         etag = _header(headers, "ETag")
@@ -8336,7 +8336,7 @@ class TestIndexWarmup:
         """
         import recoverage.ui as ui
 
-        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "assets_dir", lambda: tmp_path)
         monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
         monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
 
@@ -8372,7 +8372,7 @@ class TestIndexWarmup:
         stylesheet = tmp_path / "style.css"
         stylesheet.write_text("body{}", encoding="utf-8")
         stylesheet.chmod(0o000)
-        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "assets_dir", lambda: tmp_path)
         monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
         monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
 
@@ -8407,7 +8407,7 @@ class TestIndexWarmup:
         """
         import recoverage.ui as ui
 
-        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "assets_dir", lambda: tmp_path)
         ui._UNREADABLE_ASSET_WARNED.clear()
         try:
             with caplog.at_level(logging.WARNING, logger="recoverage"):
@@ -8437,7 +8437,7 @@ class TestIndexWarmup:
         """
         import recoverage.ui as ui
 
-        bundle = (ui._assets_dir() / "app.js").read_text(encoding="utf-8")
+        bundle = (ui.assets_dir() / "app.js").read_text(encoding="utf-8")
         # A whitespace-only bundle strips to b"", and b"" is in every
         # payload: the byte-for-byte check would pass over a shell that
         # inlines nothing.  Refuse the empty needle, as the budget lane
@@ -8494,7 +8494,7 @@ class TestIndexWarmup:
         # payload (app.js unreadable, inlined as empty) compresses to a few
         # dozen bytes under every encoding and the smallest-body equality
         # below holds vacuously over work that was never done.
-        bundle = (ui._assets_dir() / "app.js").read_text(encoding="utf-8")
+        bundle = (ui.assets_dir() / "app.js").read_text(encoding="utf-8")
         needle = bundle.strip().encode("utf-8")
         assert needle, (
             "shipped app.js is empty once stripped; the smallest-body verdict would be vacuous"
@@ -8546,7 +8546,7 @@ class TestIndexWarmup:
         # fails here rather than shrinking the judged size under the ceiling);
         # that is what makes the budget a measurement of the shipped shell
         # rather than of whatever fallback was substituted for it.
-        bundle = (ui._assets_dir() / "app.js").read_text(encoding="utf-8")
+        bundle = (ui.assets_dir() / "app.js").read_text(encoding="utf-8")
         needle = bundle.strip().encode("utf-8")
         assert needle, (
             "shipped app.js is empty once stripped; b'' is in every "
@@ -8558,7 +8558,7 @@ class TestIndexWarmup:
         )
         import rcssmin
 
-        stylesheet = (ui._assets_dir() / "style.css").read_text(encoding="utf-8")
+        stylesheet = (ui.assets_dir() / "style.css").read_text(encoding="utf-8")
         css_needle = rcssmin.cssmin(stylesheet).encode("utf-8")
         assert css_needle, (
             "shipped style.css minifies to nothing; b'' is in every "
@@ -8723,7 +8723,7 @@ class TestIndexWarmup:
             path = tmp_path / asset
             stamp = path.stat()
             os.utime(path, ns=(stamp.st_atime_ns, stamp.st_mtime_ns + 1_000_000_000))
-        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "assets_dir", lambda: tmp_path)
         monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
         monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
         monkeypatch.setattr(ui, "_INDEX_GENERATION", None)
@@ -8759,7 +8759,7 @@ class TestIndexWarmup:
             "<html><!-- INJECT_CSS -->|<!-- INJECT_JS --></html>", encoding="utf-8"
         )
         (tmp_path / "style.css").write_text("body{}", encoding="utf-8")
-        monkeypatch.setattr(ui, "_assets_dir", lambda: tmp_path)
+        monkeypatch.setattr(ui, "assets_dir", lambda: tmp_path)
         monkeypatch.setattr(ui, "CACHED_INDEX_PAYLOAD", None)
         monkeypatch.setattr(ui, "CACHED_INDEX_COMPRESSED", {})
         monkeypatch.setattr(ui, "_INDEX_GENERATION", None)

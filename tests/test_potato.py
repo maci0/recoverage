@@ -5320,7 +5320,7 @@ class TestDbUnavailableContract:
         project's working directory, and the cause quotes the rejected inputs.
         Either can carry a line break, and a split here turns one outage into
         two entries, the second of which reads as an unrelated message.  The
-        API's twin (``server._db_unavailable_err``) escapes both; this line
+        API's twin (``server.db_unavailable_err``) escapes both; this line
         claimed to mirror it and did not.
         """
         import bottle
@@ -5354,7 +5354,7 @@ class TestDbUnavailableContract:
         Potato answers a 503 (or a 500) to the one client that asked, so the
         log is the only record of it. A line reading "render failed" with no
         path and no fields cannot be matched to a /potato failure in a scan of
-        the log, which is the same defect server._db_unavailable_err avoids by
+        the log, which is the same defect server.db_unavailable_err avoids by
         naming the request and carrying method/path/status as fields.
         """
         from rebrew.coverage.toml import CoverageTomlError

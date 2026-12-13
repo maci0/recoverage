@@ -27,6 +27,7 @@ __all__ = [
     "project_dir",
     "project_override",
     "reset_override_cache",
+    "stat_identity",
 ]
 
 _project_override: contextvars.ContextVar[Path | None] = contextvars.ContextVar(
@@ -62,7 +63,7 @@ def project_dir() -> Path:
     The cwd-is-the-root shape reads the same ``_CACHED_ROOT`` memo
     :func:`coverage_source` publishes: ``find_root`` re-walks and
     re-resolves the cwd on every call, and ``project_dir`` runs on every
-    binary-serving request (through ``_find_dll_path``/``load_dll``) to
+    binary-serving request (through ``find_dll_path``/``load_dll``) to
     resolve that walk again for a root the previous request already
     named.  The memo is keyed on the cwd and validated by the same four
     config-stat fields on every call, so a replaced or deleted config
@@ -86,7 +87,7 @@ def project_dir() -> Path:
             and stamp.st_mtime_ns == cached[3]
             and stamp.st_ctime_ns == cached[4]
             and stamp.st_size == cached[5]
-            and _stat_identity(stamp, cached[2]) == cached[6]
+            and stat_identity(stamp, cached[2]) == cached[6]
             and stamp.st_dev == cached[7]
         ):
             return cached[1]
@@ -115,14 +116,14 @@ def project_dir() -> Path:
                     root_stamp.st_mtime_ns,
                     root_stamp.st_ctime_ns,
                     root_stamp.st_size,
-                    _stat_identity(root_stamp, joined),
+                    stat_identity(root_stamp, joined),
                     root_stamp.st_dev,
                 )
                 _CACHE_GENERATION += 1
     return root
 
 
-def _stat_identity(st: os.stat_result, path: str) -> int:
+def stat_identity(st: os.stat_result, path: str) -> int:
     """The identity field of a file stamp, portable across platforms.
 
     ``st_ino`` is 0 on Windows (``Path.stat``/``os.stat`` never report a
@@ -201,7 +202,7 @@ def config_fingerprint(root: Path) -> tuple[int, int, int, int, int] | None:
     disagreeing about whether the config changed.  The device rides
     beside the inode (inodes are per-device) and the inode arm falls
     back to the path spelling where ``st_ino`` is 0 (Windows): see
-    :func:`_stat_identity`.
+    :func:`stat_identity`.
     """
     # ``os.path.join`` of the root's own spelling is the path
     # ``root / CONFIG_NAME`` names; the same joined string is the
@@ -217,7 +218,7 @@ def config_fingerprint(root: Path) -> tuple[int, int, int, int, int] | None:
         st = os.stat(joined)  # noqa: PTH116  # hot-path spelling, see above
     except OSError:
         return None
-    return (st.st_mtime_ns, st.st_size, st.st_ctime_ns, st.st_dev, _stat_identity(st, joined))
+    return (st.st_mtime_ns, st.st_size, st.st_ctime_ns, st.st_dev, stat_identity(st, joined))
 
 
 _VALIDATED: tuple[Path, int, int, int, int, int] | None = None
@@ -415,7 +416,7 @@ def coverage_source() -> Path:
             and stamp.st_mtime_ns == cached[3]
             and stamp.st_ctime_ns == cached[4]
             and stamp.st_size == cached[5]
-            and _stat_identity(stamp, cached[2]) == cached[6]
+            and stat_identity(stamp, cached[2]) == cached[6]
             and stamp.st_dev == cached[7]
         ):
             return cached[1]
@@ -437,7 +438,7 @@ def coverage_source() -> Path:
         stamp.st_mtime_ns,
         stamp.st_ctime_ns,
         stamp.st_size,
-        _stat_identity(stamp, str(root / CONFIG_NAME)),
+        stat_identity(stamp, str(root / CONFIG_NAME)),
         stamp.st_dev,
     )
     # The compare is inside the lock, not a fast-path read of ``_VALIDATED``
@@ -480,7 +481,7 @@ def coverage_source() -> Path:
                     stamp.st_mtime_ns,
                     stamp.st_ctime_ns,
                     stamp.st_size,
-                    _stat_identity(stamp, str(root / CONFIG_NAME)),
+                    stat_identity(stamp, str(root / CONFIG_NAME)),
                     stamp.st_dev,
                 )
                 _CACHE_GENERATION += 1
