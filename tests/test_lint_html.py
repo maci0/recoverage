@@ -81,6 +81,7 @@ def test_runner_passes_through_verdict_with_a_bounded_pinned_command(
 
     def record(cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
         assert cmd == [
+            "node",
             str(lint_html.BIOME),
             "lint",
             "--error-on-warnings",

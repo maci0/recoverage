@@ -25,7 +25,14 @@ lazy from recoverage.potato import _RENDER_ERROR_BODY, _db_unavailable_page, _no
 lazy from recoverage.server import _UNAUTHORIZED_HTML
 
 REPO_ROOT = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
-BIOME = REPO_ROOT / "node_modules" / ".bin" / "biome"
+#: The Biome JS launcher, run under node explicitly. ``node_modules/.bin/biome``
+#: is a ``.cmd`` shim on Windows (`biome.cmd`), which CreateProcess cannot exec
+#: directly (WinError 193) — Python would need ``cmd.exe /c``, and PATH lookup
+#: of the shim name needs ``shutil.which``'s PATHEXT handling besides. Running
+#: the package's own ``bin/biome`` entry (a node script on every platform)
+#: under ``node`` is the one spelling that works where the tree is edited:
+#: Windows included, and the CI matrix here claims it.
+BIOME = REPO_ROOT / "node_modules" / "@biomejs" / "biome" / "bin" / "biome"
 ASSETS_DIR = REPO_ROOT / "src" / "recoverage" / "assets"
 RUNNER_UNAVAILABLE = 3
 BIOME_TIMEOUT_SECONDS = 600.0
@@ -101,6 +108,7 @@ def check_documents(paths: list[Path], *, potato: bool = False) -> int:
 
 def run_biome(paths: list[Path], *, potato: bool = False, expected: str | None = None) -> int:
     cmd = [
+        "node",
         str(BIOME),
         "lint",
         "--error-on-warnings",
