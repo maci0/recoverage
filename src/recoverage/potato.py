@@ -857,6 +857,32 @@ setattr(_pygments, "cache_clear", _clear_pygments_cache)  # noqa: B010 - direct 
 
 _HEX_ADDR_RE = re.compile(r"0x[0-9a-f]{8}")
 
+#: A pane's lines split on CR/LF only, never on ``str.splitlines``' wider
+#: vocabulary: U+001C-U+001D, U+0085, U+2028/U+2029 are line boundaries to
+#: ``splitlines`` but ordinary source bytes to a lexer and a browser, so
+#: splitting on them rewrote ``a\x1db`` as two lines ``a``/``b`` joined by
+#: ``\n`` -- source the pane did not hold, and the C pane (which never
+#: splits) disagreed with the asm pane on the same bytes.  CR and CRLF
+#: normalize to LF the way Pygments' lexer already does, so the joined
+#: text reads the same either way; nothing else changes spelling.
+_PANE_LINE_RE = re.compile(r"\r\n|\r|\n")
+
+
+def _pane_lines(text: str) -> list[str]:
+    """*text* split into pane lines on CR/LF (see ``_PANE_LINE_RE``)."""
+    if not text:
+        return [text]
+    lines = _PANE_LINE_RE.split(text)
+    # ``split`` keeps the trailing empty field a final terminator leaves
+    # (``"a\n" -> ["a", ""]``) exactly as ``splitlines`` drops it; a text
+    # that is only a terminator still yields its one empty line, which
+    # ``"a\n".splitlines()``-joined reconstruction also drops -- the join
+    # in the caller is what a trailing terminator costs, and it carried
+    # no source either way.
+    if lines and lines[-1] == "" and text[-1] in ("\r", "\n"):
+        lines.pop()
+    return lines
+
 
 def _split_asm_line(line: str) -> tuple[str, str] | None:
     """(addr, code) for disassembly lines shaped ``0xADDR  MNEMONIC``, else None."""
@@ -932,7 +958,7 @@ def _highlight_asm(text: str, target: str) -> str:
     # One loop for both: only the code half's rendering differs between the
     # pygments and no-pygments paths, and the address half is identical.
     result_lines: list[str] = []
-    for line in text.splitlines():
+    for line in _pane_lines(text):
         split = _split_asm_line(line)
         if split is None:
             result_lines.append(_plain_line(line))
@@ -957,7 +983,7 @@ def _highlight_hex(text: str) -> str:
     # every other character escapes to itself.
     _gutter_fragments: dict[str, str] = {".": f"{_muted_open}.</font>"}
     result_lines: list[str] = []
-    for line in text.splitlines():
+    for line in _pane_lines(text):
         if len(line) >= 10 and line[8:10] == "  " and "|" in line:
             offset = line[:8]
             rest = line[8:]
@@ -1015,7 +1041,7 @@ def _wrap_text(text: str, width: int) -> str:
     two specific continuation rules below rather than by cluster counting.
     """
     lines: list[str] = []
-    for line in text.splitlines():
+    for line in _pane_lines(text):
         if len(line) > width:
             wrapped = textwrap.wrap(line, width, break_long_words=True, replace_whitespace=False)
             lines.extend(_rejoin_combining(wrapped))

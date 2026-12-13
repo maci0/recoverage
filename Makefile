@@ -435,10 +435,15 @@ test-one: ensure-rebrew ensure-bun ensure-node
 test-browser: ensure-rebrew
 	@$(SET_STRICT) \
 	port=$$(printf '%s' "$${BASE_URL:-http://localhost:8787}" | sed -n 's|.*://[^/:]*:\([0-9][0-9]*\).*|\1|p'); \
-	if [ -n "$$port" ] && ! $(UV_RUN) python -c "import socket,sys; s=socket.socket(); s.settimeout(2); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" "$$port" 2>/dev/null; then \
+	if [ -z "$$port" ]; then \
+	  echo "ERROR: BASE_URL=$${BASE_URL:-http://localhost:8787} names no port, so the preflight cannot tell which server to probe."; \
+	  echo "Name one explicitly, e.g. BASE_URL=http://localhost:8787 make test-browser (serve defaults to 8001)."; \
+	  exit 1; \
+	fi; \
+	if ! $(UV_RUN) python -c "import socket,sys; s=socket.socket(); s.settimeout(2); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1]))) == 0 else 1)" "$$port" 2>/dev/null; then \
 	  echo "ERROR: no server listening on 127.0.0.1:$$port (BASE_URL=$${BASE_URL:-http://localhost:8787})."; \
 	  echo "tests/test_playwright.py needs a live dashboard; start one in another shell:"; \
-	  echo "  uv run --frozen --extra dev recoverage serve --port $$port --no-open"; \
+	  echo "  uv run --frozen --extra dev --config-file uv.toml recoverage serve --port $$port --no-open"; \
 	  echo "Checking before the playwright sync/install below so a missing server fails"; \
 	  echo "in seconds instead of after a Chromium download."; \
 	  exit 1; \

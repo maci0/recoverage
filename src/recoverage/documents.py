@@ -281,7 +281,28 @@ def _relative_patterns(root: Path) -> tuple[tuple[str, re.Pattern[str], re.Patte
             (
                 spelling,
                 re.compile(re.escape(spelling) + r"[\\/]([^:\"'\r\n]*)"),
-                re.compile(re.escape(spelling) + r"(?=$|[\s:;,'\")\]])"),
+                # The bare-root arm must not fire at a LONGER component,
+                # and must fire at every boundary that ends one.  The
+                # negative form -- fire unless the next character could
+                # continue a component -- is the only spelling that holds
+                # for every byte a hostile document can put after the
+                # root: enumerating terminators missed a DEL and then a
+                # caret in successive fuzz rounds, each leaving the
+                # absolute root standing in a served payload.  A
+                # continuation character is what a longer component's
+                # next character can be: alphanumeric (Unicode, via the
+                # word-character class without the underscore), ``_``,
+                # ``-``, ``.`` -- the siteless-spelling guard's set --
+                # or a separator, which the child arm owns.  Everything
+                # else, C0/C1 controls and DEL included, caret and
+                # quotes and brackets included, ends the component in
+                # prose and the root is rewritten there.  A component
+                # carrying a space or a combining mark still has its
+                # root rewritten by the child arm when a separator
+                # follows; only a bare root immediately followed by
+                # such a character reads as prose-bounded, which is
+                # the pre-existing whitespace terminator's answer.
+                re.compile(re.escape(spelling) + r"(?![^\W_]|[_.\-/])"),
             )
             for spelling in spellings
         )

@@ -7960,9 +7960,22 @@ class TestBackupStampParsing:
             if instant is None:
                 return
             assert instant.tzinfo is not None, f"{text!r}: naive instant {instant!r}"
-            assert backup._manifest_created_dt(backup._created_stamp(instant.timestamp())) == (
-                instant
-            ), f"{text!r}: instant {instant!r} does not round-trip through the writer"
+            # The writer is a float-second API: ``datetime.timestamp()``
+            # at 9999-12-31 spacing is ~30us, so no microsecond fraction
+            # in the final second survives the round trip (999999 even
+            # carries to 253402300800.0, which the writer clamps to the
+            # last whole second).  At that extreme the contract is that
+            # the stamp still verifies and lands in the same second --
+            # never that the fraction is preserved.
+            round_tripped = backup._manifest_created_dt(backup._created_stamp(instant.timestamp()))
+            if instant.year == 9999:
+                assert round_tripped is not None and (
+                    round_tripped.replace(microsecond=0) == instant.replace(microsecond=0)
+                ), f"{text!r}: instant {instant!r} does not round-trip (same second) at the extreme"
+            else:
+                assert round_tripped == instant, (
+                    f"{text!r}: instant {instant!r} does not round-trip through the writer"
+                )
 
         _fuzz(
             seeds,
@@ -9638,15 +9651,25 @@ class TestCodePaneHighlighter:
                 return html.unescape(stripped)
 
             c_out = potato._highlight_c(text)
+
             # Pygments normalizes CR/CRLF line endings to LF in its tokens;
             # that spelling change is the lexer's, not lost source, so both
-            # sides read splitlines-joined before the pair is compared.
-            assert "\n".join(
-                html.unescape(_FONT_TAG.sub("", c_out).replace("</font>", "")).splitlines()
-            ) == "\n".join(text.splitlines()), f"C pane lost or altered source: {text!r}"
+            # sides read line-joined before the pair is compared.  Joined on
+            # CR/LF only (``potato._pane_lines``): ``str.splitlines`` also
+            # splits on U+001C-U+001D, U+000B-U+000C, U+0085 and
+            # U+2028/U+2029, which are ordinary source bytes here, so the
+            # join rewrote them to ``\n`` and reported source the pane
+            # correctly preserved as lost -- for ``\x0c`` alone the join
+            # even dropped the character, ``[''].join`` being ``''``.
+            def _joined(s: str) -> str:
+                return "\n".join(potato._pane_lines(s.rstrip("\r\n")) if s else [""])
+
+            assert _joined(
+                html.unescape(_FONT_TAG.sub("", c_out).replace("</font>", ""))
+            ) == _joined(text), f"C pane lost or altered source: {text!r}"
 
             asm_out = potato._highlight_asm(text, target)
-            assert tags_and_links_stripped(asm_out) == "\n".join(text.splitlines()), (
+            assert tags_and_links_stripped(asm_out) == _joined(text), (
                 f"asm pane lost or altered source: {text!r}"
             )
             for match in _ASM_LINK.finditer(asm_out):

@@ -36,12 +36,23 @@ appear locally on a run CI would pass):
 
 ```powershell
 $env:PYTHONHASHSEED = "0"
-uv sync --locked --extra dev
+uv sync --locked --extra dev --config-file uv.toml
 $env:RECOVERAGE_REQUIRE_BUN = "1"; $env:RECOVERAGE_REQUIRE_NODE = "1"
 $env:RECOVERAGE_REQUIRE_CAPSTONE = "1"; $env:RECOVERAGE_REQUIRE_CONTRACT = "1"
 $env:RECOVERAGE_REQUIRE_DB = "1"
-uv run --frozen --extra dev python -m pytest tests/ --ignore=tests/test_playwright.py
+uv run --frozen --extra dev --config-file uv.toml python -m pytest tests/ --ignore=tests/test_playwright.py
 ```
+
+`--config-file uv.toml` is what `make` spells on every `uv` invocation: it
+pins config discovery to the checked-in empty config, so a per-user
+`~/.config/uv/uv.toml` index-url cannot redirect the sync or the run.
+Without it this snippet resolves through whatever the shell inherited,
+which is the divergence `make test` exists to prevent. The snippet does
+not set up the case-sensitive temp directory CI creates on Windows
+(`fsutil file setCaseSensitiveInfo` + `--basetemp`): on a default
+case-insensitive checkout the target-identity cases skip loudly (the gate
+env above makes them fail rather than skip), so run this snippet from a
+case-sensitive directory or accept those two cases failing by name.
 
 (`RECOVERAGE_REQUIRE_*` is what `make test` sets; without it the same run
 succeeds but skips the bun/node/capstone/contract/db proofs instead of
@@ -162,7 +173,7 @@ start the server on the port the tests ask for (or point `BASE_URL` at the one
 you started):
 
 ```bash
-uv run --frozen --extra dev recoverage serve --port 8787 --no-open   # in another shell
+uv run --frozen --extra dev --config-file uv.toml recoverage serve --port 8787 --no-open   # in another shell
 make test-browser
 ```
 
