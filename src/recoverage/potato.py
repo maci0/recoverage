@@ -2760,13 +2760,20 @@ def _search_match_label(
     # Hoisted verbatim: the folded columns are fixed for this call, and
     # the decimal arm only runs when match_decimal holds, so binding its
     # lookup once here spells the same tests with one id() per row.
+    # The hex arm is guarded by ``match_hex`` the same way: a needle no
+    # hex address can hold would otherwise pay one ``_va_matches_folded``
+    # call per row to learn the ``None`` answer every row shares
+    # (``folded_vas`` is None exactly when ``match_hex`` is False).
     def _fn_row_matches(fn: Any) -> bool:
         cols = folded_fns[id(fn)]
         return (
             folded_columns_match(cols, needle)
             or (match_decimal and folded_decimal_match(cols, needle))
-            or _va_matches_folded(
-                folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+            or (
+                match_hex
+                and _va_matches_folded(
+                    folded_vas[id(fn)] if folded_vas is not None else None, needle, match_hex
+                )
             )
         )
 
@@ -2790,8 +2797,11 @@ def _search_match_label(
         return (
             folded_columns_match(cols, needle)
             or (match_decimal and folded_decimal_match(cols, needle))
-            or _va_matches_folded(
-                folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
+            or (
+                match_hex
+                and _va_matches_folded(
+                    folded_gl_vas[id(gl)] if folded_gl_vas is not None else None, needle, match_hex
+                )
             )
         )
 

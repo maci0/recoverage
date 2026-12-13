@@ -275,7 +275,11 @@ def _backup_file_locks(*dirs: Path) -> Generator[None]:
     for these directories use this instead of nesting two
     :func:`_backup_file_lock` holds by hand.
     """
-    ordered = sorted({str(d.resolve()): d for d in dirs}.values(), key=lambda d: str(d.resolve()))
+    # Dedup and order on the resolved spelling computed once per dir: the
+    # dict key IS that spelling, so sorting its items reuses it instead of
+    # re-resolving every directory again in the sort key (two extra
+    # resolve() walks per directory per lock).
+    ordered = [d for _spelling, d in sorted({str(d.resolve()): d for d in dirs}.items())]
     with contextlib.ExitStack() as stack:
         for directory in ordered:
             stack.enter_context(_backup_file_lock(directory))
