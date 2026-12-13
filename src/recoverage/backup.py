@@ -932,7 +932,13 @@ def _stage_verified_candidate(directory: Path, blob: bytes) -> Path:
     _sweep_stale_candidates(directory)
     last_error: BackupError | None = None
     for attempt in range(1000):
-        candidate = directory / f".candidate-{os.getpid()}-{threading.get_ident()}-{attempt}.tar"
+        # Deterministic staging name: pid/thread-id in the name leaked the
+        # host's process/thread identity into logs and the sweep surface,
+        # so two replays of one seed named different files.  Callers hold
+        # the archive-directory lock for the whole stage/publish window,
+        # so one candidate name per directory is uncontended; ``attempt``
+        # disambiguates a leftover a killed writer left in that window.
+        candidate = directory / f".candidate-{attempt}.tar"
         try:
             _atomic_write(candidate, blob)
             break

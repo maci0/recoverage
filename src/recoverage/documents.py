@@ -560,15 +560,27 @@ def _read_cached(path: Path, digest: str) -> dict[str, Any] | None:
     ):
         return None
     # The mtime is the recency _prune keeps slots by; a read-only cache still
-    # serves, it just cannot record the read.  The failure is logged once
-    # per process (``_warn_utime_failed_once``'s discipline): a read-only
-    # cache root would otherwise record no read on every start and age
-    # every slot out from under the reader, with nothing saying why the
-    # cache never stays warm.
+    # serves, it just cannot record the read.  The touch stamps the seam's
+    # ``clock.wall_time()`` explicitly rather than ``os.utime(slot)``'s
+    # implicit real-clock ``now``: _prune already judges recency against
+    # that seam, so an unstamped touch wrote a real-clock instant a patched
+    # clock could neither predict nor replay (and a backward wall step made
+    # a just-read slot look future-dated, hence oldest, to the sweep).  A
+    # non-finite or unconvertible seam reading skips the touch -- the read
+    # still serves -- on the same terms _prune skips its sweep.  The failure
+    # is logged once per process (``_warn_utime_failed_once``'s discipline):
+    # a read-only cache root would otherwise record no read on every start
+    # and age every slot out from under the reader, with nothing saying why
+    # the cache never stays warm.
     try:
-        os.utime(slot)
-    except OSError as exc:
-        _warn_utime_failed_once(slot, exc)
+        _touch_ns = _wall_ns(clock.wall_time())
+    except OverflowError, TypeError, ValueError:
+        _touch_ns = None
+    if _touch_ns is not None:
+        try:
+            os.utime(slot, ns=(_touch_ns, _touch_ns))
+        except OSError as exc:
+            _warn_utime_failed_once(slot, exc)
     doc: dict[str, Any] = entry["doc"]
     return doc
 
@@ -723,6 +735,21 @@ def _warn_utime_failed_once(slot: Path, exc: OSError) -> None:
             error=f"{type(exc).__name__}: {exc.strerror or exc}",
         ),
     )
+
+
+def _wall_ns(now: float) -> int:
+    """``now`` (a wall-clock reading in seconds) as exact integer nanoseconds.
+
+    The ``divmod`` split _prune uses: ``int(now * 1e9)`` rounds the last
+    ~256 ns at present-day magnitudes, and a touch judged against the
+    sweep must land on the same integer the sweep computes.  Raises
+    ``ValueError``/``TypeError``/``OverflowError`` on a non-finite or
+    unconvertible reading, which callers treat as "no stamp".
+    """
+    if not math.isfinite(now):
+        raise ValueError("non-finite wall clock")
+    seconds, remainder = divmod(now, 1.0)
+    return int(seconds) * 1_000_000_000 + int(remainder * 1_000_000_000)
 
 
 def _prune(root: Path) -> None:

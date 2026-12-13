@@ -1174,6 +1174,40 @@ class TestOpenAndReap:
         assert budget <= len(waits) <= budget + 1, waits
         assert now[0] >= 1_000.0 + cli._OPEN_LISTEN_WAIT_SECONDS
 
+    def test_the_probe_connect_timeout_ends_on_the_clock(self, monkeypatch: Any) -> None:
+        """``_listening`` spends its one probe budget, not a second per host.
+
+        The connect timeout handed to the socket is the time left to a
+        deadline read from ``clock.monotonic``: advancing the patched
+        clock past it ends the probe with no further candidate attempted,
+        so a replay stops at the same simulated instant instead of
+        parking a real second per address.  A non-finite clock reading
+        fails closed rather than handing the socket an unbounded connect.
+        """
+        import recoverage.cli as cli
+        from recoverage import clock
+
+        seen: list[float | None] = []
+        calls = [0]
+
+        def advancing() -> float:
+            calls[0] += 1
+            return 1_000.0 if calls[0] <= 2 else 1_000.0 + cli._OPEN_PROBE_TIMEOUT_SECONDS + 1
+
+        def refuse(_addr: Any, timeout: float | None = None, **_kw: Any) -> Any:
+            seen.append(timeout)
+            raise OSError("refused (stub)")
+
+        monkeypatch.setattr(clock, "monotonic", advancing)
+        monkeypatch.setattr(cli.socket, "create_connection", refuse)
+        assert cli._listening(("127.0.0.1", "::1", "127.0.0.1"), 8001) is False
+        assert seen == [cli._OPEN_PROBE_TIMEOUT_SECONDS], seen
+
+        monkeypatch.setattr(clock, "monotonic", lambda: float("inf"))
+        seen.clear()
+        assert cli._listening(("127.0.0.1",), 8001) is False
+        assert seen == [], seen
+
     def test_a_listener_is_what_releases_the_browser(self, monkeypatch: Any) -> None:
         """The probe is a liveness check, not a way to suppress the opener.
 

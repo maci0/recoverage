@@ -1502,12 +1502,34 @@ def _probe_candidates(url: str) -> tuple[tuple[str, ...], int]:
 
 
 def _listening(candidates: tuple[str, ...], port: int) -> bool:
-    """Whether something accepts a connection on any of *candidates*."""
+    """Whether something accepts a connection on any of *candidates*.
+
+    The per-candidate socket timeout is the time left on the probe
+    deadline read from :func:`clock.monotonic`, not a fixed real second
+    per candidate: a patched clock past the deadline attempts no
+    candidate, and a replay stops at the same simulated instant in
+    every run instead of spending a real second per address.  A
+    non-finite or unreadable clock reading fails closed (no probe)
+    rather than handing ``None``/``inf`` to the socket, which would
+    park the opener on an unbounded connect.
+    """
+    try:
+        deadline = float(clock.monotonic()) + float(_OPEN_PROBE_TIMEOUT_SECONDS)
+    except TypeError, ValueError, OverflowError, ArithmeticError:
+        return False
+    if not math.isfinite(deadline):
+        return False
     for candidate in candidates:
+        try:
+            remaining = deadline - float(clock.monotonic())
+        except TypeError, ValueError, OverflowError, ArithmeticError:
+            return False
+        if not remaining > 0:
+            return False
         try:
             with socket.create_connection(
                 (candidate, port),
-                timeout=_OPEN_PROBE_TIMEOUT_SECONDS,
+                timeout=remaining,
             ):
                 return True
         except OSError:
@@ -2875,8 +2897,11 @@ def serve(
                 # compressions), and an unbounded join here is the honest price
                 # of not leaving it running under the next serve. A join that
                 # timed out and fell through would re-open exactly the leak this
-                # closes while reading as if it were closed.
-                warmup.join()
+                # closes while reading as if it were closed.  Routed through
+                # the clock seam's unbounded arm so the one remaining bare
+                # join reads as a deliberate no-deadline join (``inf``) on the
+                # same seam every bounded join uses, not a bypass of it.
+                clock.join_thread(warmup, math.inf)
             # Restore last, after the joins above. The arm
             # stays installed (deferred, see _defer_signals) while the tail
             # runs, so a stop tripped by delivery to a sibling thread is

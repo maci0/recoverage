@@ -516,6 +516,34 @@ def test_a_missing_cache_slot_is_a_quiet_miss(
     assert "coverage cache" not in caplog.text
 
 
+def test_a_cache_read_touches_the_slot_on_the_clock_seam(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The recency touch stamps ``clock.wall_time()``, not the real clock.
+
+    ``_prune`` judges recency against the seam, so an unstamped
+    ``os.utime(slot)`` wrote a real-clock instant the sweep's patched
+    reading could not predict: two replays of one seed left different
+    mtimes and evicted different slots.  Pinning the seam an hour ahead
+    (the shape the prune test below uses) makes the touch observable:
+    the slot's mtime lands on the pinned reading exactly.
+    """
+    doc = tmp_path / "coverage-GAME.toml"
+    doc.write_text("[coverage]\n", encoding="utf-8")
+    root = documents.cache_dir()
+    assert root is not None
+    slot = documents._slot(root, doc)
+    slot.parent.mkdir(parents=True, exist_ok=True)
+    slot.write_text(
+        json.dumps({"format": documents._CACHE_FORMAT, "sha256": "0" * 64, "doc": {"a": 1}}),
+        encoding="utf-8",
+    )
+    pinned = clock.wall_time() + 3600
+    monkeypatch.setattr(documents.clock, "wall_time", lambda: pinned)
+    assert documents._read_cached(doc, "0" * 64) == {"a": 1}
+    assert slot.stat().st_mtime_ns == documents._wall_ns(pinned)
+
+
 def test_the_cache_keeps_the_most_recently_used_slots(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
