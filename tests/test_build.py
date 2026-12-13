@@ -564,6 +564,7 @@ class TestManPage:
             "RECOVERAGE_REQUIRE_DB",
             "RECOVERAGE_REQUIRE_NODE",
             "RECOVERAGE_REQUIRE_PLAYWRIGHT",
+            "RECOVERAGE_REQUIRE_TIDY",
         }
     )
 

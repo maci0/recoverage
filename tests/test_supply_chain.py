@@ -1578,6 +1578,16 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "input-contract modules skip green on an old rebrew instead of "
                 "refusing the verdict"
             )
+            assert "RECOVERAGE_REQUIRE_TIDY=1" in recipe[0], (
+                f"`make {target}` does not set RECOVERAGE_REQUIRE_TIDY=1, so its "
+                "tidy validity arm xfails INCONCLUSIVE green without HTML Tidy 5 "
+                "instead of refusing the verdict"
+            )
+            assert "ensure-tidy" in recipe[0], (
+                f"`make {target}` sets RECOVERAGE_REQUIRE_TIDY=1 but does not "
+                "depend on ensure-tidy, so a missing tidy is found only as "
+                "INCONCLUSIVE cases deep in the output instead of at the gate"
+            )
             assert "RECOVERAGE_REQUIRE_DB=1" in recipe[0], (
                 f"`make {target}` does not set RECOVERAGE_REQUIRE_DB=1, so its "
                 "HAS_DB-gated campaigns (api/potato/server/cli/fuzz/concurrency) "
@@ -1601,10 +1611,34 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "RECOVERAGE_REQUIRE_NODE",
             "RECOVERAGE_REQUIRE_CONTRACT",
             "RECOVERAGE_REQUIRE_DB",
+            "RECOVERAGE_REQUIRE_TIDY",
         ):
             assert f'{var}: "1"' in test_job, (
                 f"the CI test job does not set {var}=1, so a leg missing that tool "
                 "skips its proofs green instead of failing"
+            )
+
+    def test_the_ci_test_job_installs_tidy_for_its_validity_arm(self) -> None:
+        """The CI test job installs the tidy its gate knob requires.
+
+        `RECOVERAGE_REQUIRE_TIDY=1` fails the tidy arm rather than
+        xfailing it, so a leg that never installs HTML Tidy 5 reddens
+        every run for a missing tool instead of judging the markup.
+        The install steps are the per-OS arms of that knob: without
+        one, the knob and the job disagree and the failure reads as
+        broken Potato markup.
+        """
+        test_job = _jobs()["test"]
+        for needle in (
+            "Install HTML Tidy (Linux)",
+            "Install HTML Tidy (macOS)",
+            "Install HTML Tidy (Windows)",
+            "RECOVERAGE_REQUIRE_TIDY",
+        ):
+            assert needle in test_job, (
+                f"the CI test job does not carry {needle!r}, so its tidy "
+                "validity arm and its RECOVERAGE_REQUIRE_TIDY=1 gate knob "
+                "disagree"
             )
 
     def test_every_node_modules_cache_prints_its_verdict(self) -> None:

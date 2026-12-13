@@ -519,3 +519,33 @@ def test_suite_shorter_than_its_case_is_refused(tmp_path: Path) -> None:
     result = _run(_write(tmp_path, grace))
     assert result.returncode == 0, result.stdout
     assert "suite-sum 2.7s" in result.stdout
+
+
+def test_per_case_tidy_skips_collapse_to_one_counted_reason(tmp_path: Path) -> None:
+    """24 tidy xfails differing only by case name print as one `24x` line.
+
+    The Potato tidy arm xfails once per render case with the case name
+    inside its message, so verbatim counting printed 24 skip lines and
+    buried every other skip reason. The collapsed key keeps the count;
+    a non-tidy skip still lists under its own reason.
+    """
+    cases = "".join(
+        f'<testcase classname="tests.test_potato" name="case{i}" time="0.01">'
+        f'<skipped message="INCONCLUSIVE html5 tidy (html5 tidy not available) on case{i}; '
+        'install HTML Tidy 5 to judge this arm (CONTRIBUTING)" type="pytest.xfail"/></testcase>'
+        for i in range(24)
+    )
+    cases += (
+        '<testcase classname="a" name="other" time="0.01">'
+        '<skipped message="some other reason" type="pytest.skip"/></testcase>'
+    )
+    cases += '<testcase classname="a" name="ran" time="0.01"/>'
+    body = (
+        '<testsuite tests="26" failures="0" errors="0" skipped="25" time="1.00">'
+        f"{cases}</testsuite>"
+    )
+    result = _run(_write(tmp_path, body), "--markdown")
+    assert result.returncode == 0, result.stdout
+    assert "24x INCONCLUSIVE html5 tidy (per-case; install HTML Tidy 5 to judge)" in result.stdout
+    assert result.stdout.count("INCONCLUSIVE html5 tidy") == 1, result.stdout
+    assert "1x some other reason" in result.stdout

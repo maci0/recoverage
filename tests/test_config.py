@@ -660,6 +660,7 @@ class TestUnknownVars:
             "RECOVERAGE_REQUIRE_DB",
             "RECOVERAGE_REQUIRE_NODE",
             "RECOVERAGE_REQUIRE_PLAYWRIGHT",
+            "RECOVERAGE_REQUIRE_TIDY",
         ):
             monkeypatch.setenv(name, "1")
             assert name in config.KNOWN_VARS
@@ -669,7 +670,7 @@ class TestUnknownVars:
     def test_no_server_reader_consumes_a_tool_knob(self) -> None:
         """Membership in KNOWN_VARS is not a claim that `serve` reads it.
 
-        The two fuzz knobs, the seven require knobs, the dev proxy target and
+        The two fuzz knobs, the eight require knobs, the dev proxy target and
         the backup directory are listed so exporting one does not refuse every
         command; none is a `serve` setting, and a reader added later would make
         the startup banner and `recoverage config` name a variable the CLI
@@ -690,6 +691,7 @@ class TestUnknownVars:
             "RECOVERAGE_REQUIRE_DB",
             "RECOVERAGE_REQUIRE_NODE",
             "RECOVERAGE_REQUIRE_PLAYWRIGHT",
+            "RECOVERAGE_REQUIRE_TIDY",
         }
         assert not rendered.keys() & tool_knobs
 
@@ -1691,6 +1693,7 @@ class TestEnvExample:
             "RECOVERAGE_REQUIRE_DB",
             "RECOVERAGE_REQUIRE_NODE",
             "RECOVERAGE_REQUIRE_PLAYWRIGHT",
+            "RECOVERAGE_REQUIRE_TIDY",
         }
     )
 

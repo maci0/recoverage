@@ -24,6 +24,7 @@ _REQUIRE_CAPSTONE = os.environ.get("RECOVERAGE_REQUIRE_CAPSTONE") == "1"
 _REQUIRE_NODE = os.environ.get("RECOVERAGE_REQUIRE_NODE") == "1"
 _REQUIRE_CONTRACT = os.environ.get("RECOVERAGE_REQUIRE_CONTRACT") == "1"
 _REQUIRE_DB = os.environ.get("RECOVERAGE_REQUIRE_DB") == "1"
+_REQUIRE_TIDY = os.environ.get("RECOVERAGE_REQUIRE_TIDY") == "1"
 
 #: A gate run is any run that declared a requirement knob. `make test`,
 #: `make test-one` and the CI test job set the four tool knobs above and
@@ -31,7 +32,14 @@ _REQUIRE_DB = os.environ.get("RECOVERAGE_REQUIRE_DB") == "1"
 #: run a verdict, so a ``HAS_DB``-gated test that would skip must refuse
 #: rather than read as covered. A bare ``pytest tests/`` sets none and
 #: keeps every skip deliberate and printed under ``-rs``.
-_GATE_ENV = _REQUIRE_BUN or _REQUIRE_CAPSTONE or _REQUIRE_NODE or _REQUIRE_CONTRACT or _REQUIRE_DB
+_GATE_ENV = (
+    _REQUIRE_BUN
+    or _REQUIRE_CAPSTONE
+    or _REQUIRE_NODE
+    or _REQUIRE_CONTRACT
+    or _REQUIRE_DB
+    or _REQUIRE_TIDY
+)
 
 _BUN_SKIP_REASON = "bun not on PATH; install the bun pinned in package.json and re-run"
 _NODE_SKIP_REASON = "node not on PATH; install Node.js and re-run"
@@ -48,6 +56,28 @@ def skip_or_fail_without_node() -> NoReturn:
     if _REQUIRE_NODE:
         pytest.fail(_NODE_SKIP_REASON)
     pytest.skip(_NODE_SKIP_REASON)
+
+
+_TIDY_SKIP_REASON = (
+    "html5 tidy not available; install HTML Tidy 5 on PATH and re-run "
+    "(apt install tidy / brew install tidy; CONTRIBUTING)"
+)
+
+
+def skip_or_fail_without_tidy(reason: str) -> NoReturn:
+    """Fail where the suite is the gate, xfail where it is a bare probe.
+
+    The tidy arm of `test_rendering_paths` already judged the render, so
+    a bare probe keeps its loud INCONCLUSIVE xfail; a gate run
+    (`RECOVERAGE_REQUIRE_TIDY=1`, set by `make test`/`make test-one` and
+    the CI test job, which installs tidy) must fail instead, or the
+    HTML-validity arm on every Potato render case reads covered while
+    never running -- the same silent green the bun/capstone knobs refuse.
+    """
+    detail = reason or "html5 tidy not available"
+    if _REQUIRE_TIDY:
+        pytest.fail(f"{_TIDY_SKIP_REASON}: {detail}")
+    pytest.xfail(f"INCONCLUSIVE html5 tidy ({detail}); {_TIDY_SKIP_REASON}")
 
 
 def skip_or_fail_without_capstone(reason: str) -> NoReturn:

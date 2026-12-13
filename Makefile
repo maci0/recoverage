@@ -4,7 +4,7 @@
 # is the one step that keeps the committed assets matching web/.
 .PHONY: help setup clean build check-bundle-clean web-build web-dev test test-one test-browser fuzz lint format format-check web-lint smoke smoke-fail \
 	shell-lint yaml-lint type-check all ensure-uv ensure-rebrew warn-uv-version clone-rebrew ensure-shellcheck ensure-yamllint \
-	ensure-bun ensure-node regen-oxlint vendor-manifest regen-full-fold typecheck-web payload-budget backup-drill browser-sbom browser-sbom-spdx python-sbom license-inventory
+	ensure-bun ensure-node ensure-tidy regen-oxlint vendor-manifest regen-full-fold typecheck-web payload-budget backup-drill browser-sbom browser-sbom-spdx python-sbom license-inventory
 
 # Force POSIX sh for recipes (ignore a caller-exported SHELL=bash).  Version
 # compares use ``sort -t. -k…n`` (POSIX), not GNU ``sort -V``.
@@ -393,8 +393,8 @@ web-dev: ensure-bun
 # `uv run pytest` would still fall back to whatever `pytest` happens to be on
 # the contributor's PATH, testing the tree against an unpinned global. The
 # module form runs the locked interpreter or fails loudly.
-test: ensure-rebrew ensure-bun ensure-node
-	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1 $(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
+test: ensure-rebrew ensure-bun ensure-node ensure-tidy
+	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1 RECOVERAGE_REQUIRE_TIDY=1 $(UV_RUN) python -m pytest tests/ -v --ignore=tests/test_playwright.py --junitxml=test-results/pytest.xml; \
 	status=$$?; \
 	$(UV_RUN) python tools/summarize_pytest_junit.py; \
 	summary_status=$$?; \
@@ -409,8 +409,8 @@ test: ensure-rebrew ensure-bun ensure-node
 # missing, and CONTRIBUTING promises the skip names the command that fixes it.
 # Without -rs pytest reports only "1 skipped", so the promise was invisible and
 # the run ended in make's bare "Error 5" with nothing above it to explain.
-test-one: ensure-rebrew ensure-bun ensure-node
-	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short --junitxml=test-results/test-one.xml; \
+test-one: ensure-rebrew ensure-bun ensure-node ensure-tidy
+	RECOVERAGE_REQUIRE_BUN=1 RECOVERAGE_REQUIRE_CAPSTONE=1 RECOVERAGE_REQUIRE_NODE=1 RECOVERAGE_REQUIRE_CONTRACT=1 RECOVERAGE_REQUIRE_DB=1 RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS=1 RECOVERAGE_REQUIRE_TIDY=1 $(UV_RUN) python -m pytest $(T) $(FLAGS) -v -rs --tb=short --junitxml=test-results/test-one.xml; \
 	status=$$?; \
 	$(UV_RUN) python tools/summarize_pytest_junit.py test-results/test-one.xml; \
 	summary_status=$$?; \
@@ -660,6 +660,25 @@ ensure-node:
 	  echo "or override deliberately: make <target> NODE_VERSION=$$have"; \
 	  exit 1; \
 	fi
+
+# HTML Tidy 5 is the validity arm of test_potato.py::test_rendering_paths:
+# without it the arm decides nothing, so the gate targets refuse a missing
+# or non-5 tidy at the door (RECOVERAGE_REQUIRE_TIDY=1 then fails the cases
+# rather than xfail-reading-covered) instead of discovering it as 24
+# INCONCLUSIVE xfails after the suite runs. Apple tidy (macOS) reports no
+# version 5 and rejects <main>, so it is refused by name.
+ensure-tidy:
+	@$(SET_STRICT) \
+	if ! command -v tidy >/dev/null 2>&1; then \
+	  echo "ERROR: html5 tidy not on PATH; install HTML Tidy 5 (apt install tidy / brew install tidy), then re-run the make target you just ran."; \
+	  echo "Without it the tidy arm of test_rendering_paths decides nothing and a gate run fails those cases as INCONCLUSIVE instead of passing silently."; \
+	  exit 1; \
+	fi; \
+	have=$$(tidy -version 2>&1 || true); \
+	case "$$have" in \
+	  *"version 5"*) ;; \
+	  *) echo "ERROR: $$have is not HTML Tidy 5; the validity arm needs a 5.x tidy (brew install tidy on macOS, not the bundled Apple tidy)."; exit 1 ;; \
+	esac
 
 # tools/oxlint/rikalabs-strict.json is generated from the installed
 # @rikalabs/oxlint-standards and is review-blocking, so the install of the

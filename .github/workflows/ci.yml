@@ -328,6 +328,9 @@ jobs:
           # ls-files` for the second build tree, `git status` for the bundle
           # check), so a full-history fetch buys nothing but clone time.
           fetch-depth: 1
+      - name: Record job start for step timing
+        shell: bash
+        run: echo "JOB_START_EPOCH=$(date +%s)" >> "$GITHUB_ENV"
       - name: Set up uv
         id: setup-uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -385,6 +388,23 @@ jobs:
           # pytest recreates --basetemp; a new child inherits the flag.
           "CASE_SENSITIVE_BASETEMP=$dir\pytest" |
             Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: Install HTML Tidy (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tidy
+          tidy -version
+      - name: Install HTML Tidy (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          brew install tidy
+          tidy -version
+      - name: Install HTML Tidy (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install tidy -y --no-progress
+          tidy -version
       - name: Run the suite
         # The same command as `make test`, spelled out rather than delegated:
         # this matrix runs on the Windows runner, where make is not part of the
@@ -410,6 +430,7 @@ jobs:
           # so a leg inside a real project fails instead of passing over
           # the api/potato/server/cli/fuzz campaigns it never exercised.
           RECOVERAGE_REQUIRE_DB: "1"
+          RECOVERAGE_REQUIRE_TIDY: "1"
           # Case-identity checks must run, not skip green: test_clispec /
           # test_documents widen their fail arm to any gate env, and this
           # names that demand directly so a leg whose case-sensitive
@@ -442,6 +463,14 @@ jobs:
       # gap; when the suite itself passed, that exit is what keeps a
       # green leg from losing its times silently — the same refusal
       # `make test` now propagates.
+      - name: Report step timing
+        if: always()
+        shell: bash
+        run: |
+          now=$(date +%s)
+          start=${JOB_START_EPOCH:-$now}
+          echo "test job: $((now - start))s from recording to suite end (setup + suite; per-test times in the summary and artifact below)"
+          echo "::notice::test job elapsed $((now - start))s (setup + suite)"
       - name: Summarise suite time and skips
         if: always()
         shell: bash

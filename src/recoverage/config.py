@@ -209,6 +209,7 @@ KNOWN_VARS: Final[frozenset[str]] = frozenset(
         "RECOVERAGE_REQUIRE_DB",
         "RECOVERAGE_REQUIRE_NODE",
         "RECOVERAGE_REQUIRE_PLAYWRIGHT",
+        "RECOVERAGE_REQUIRE_TIDY",
         "RECOVERAGE_TOKEN",
     }
 )

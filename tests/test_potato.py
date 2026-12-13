@@ -52,6 +52,7 @@ from conftest import (
     path_the_filesystem_holds,
     require_target,
     skip_or_fail_without_bun,
+    skip_or_fail_without_tidy,
     wsgi_get,
 )
 from coverage_fixture import (
@@ -1761,21 +1762,13 @@ def test_rendering_paths(url, name, must_contain, must_not_contain):
     ok, err = _test_tidy(html)
     if ok is None:
         # A missing HTML Tidy 5 decides nothing: falling through to a
-        # pass reads a run that never checked the markup as a pass
-        # (review section 1/3: a refused counter falling back silently,
-        # a gate with no inconclusive outcome). No CI job installs
-        # tidy, so this arm cannot fail the gate outright without
-        # reddening every unchanged build; it xfails loudly instead,
-        # after the render assertions above have judged what they can,
-        # so the no-verdict arm stays visible in the summary and is
-        # never merged as a pass. This runtime xfail is not strict
-        # (pytest has no strict runtime xfail): once tidy is installed
-        # the arm judges for real and a pass replaces the xfail, which
-        # is the signal to read, not a silent upgrade to green.
-        pytest.xfail(
-            f"INCONCLUSIVE html5 tidy ({err}) on {name}; "
-            "install HTML Tidy 5 to judge this arm (CONTRIBUTING)"
-        )
+        # pass reads a run that never checked the markup as a pass.
+        # A bare probe xfails loudly (INCONCLUSIVE, after the render
+        # assertions above judged what they can); a gate run
+        # (RECOVERAGE_REQUIRE_TIDY=1 from `make test`/`make test-one`
+        # and the CI test job, which installs tidy) fails instead, so
+        # the validity arm never reads covered while never running.
+        skip_or_fail_without_tidy(err)
     if ok is False:
         pytest.fail(f"Tidy error on {name}: {err[:150]}")
 

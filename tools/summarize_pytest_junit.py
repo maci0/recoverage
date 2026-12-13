@@ -337,6 +337,15 @@ def _summarize(path: Path, *, markdown: bool = False) -> tuple[list[str], bool]:
                     case_results += 1
                     raw_message = node.get("message")
                     reason = (raw_message or "(no reason)").strip()
+                    # The Potato tidy arm xfails once per render case
+                    # with a per-case message (`INCONCLUSIVE html5 tidy
+                    # (...) on <case>; install ...`): counted verbatim
+                    # they print as 24 skip lines differing only by case
+                    # name and bury every other skip. Collapse them to
+                    # one key (the count still shows, `24x ...`) while
+                    # the per-case lines keep each verdict findable.
+                    if reason.startswith("INCONCLUSIVE html5 tidy"):
+                        reason = "INCONCLUSIVE html5 tidy (per-case; install HTML Tidy 5 to judge)"
                     skip_reasons[reason] = skip_reasons.get(reason, 0) + 1
                     skipped_lines.append(
                         f"  skipped: {display}: {raw_message or '(no reason recorded)'}"
