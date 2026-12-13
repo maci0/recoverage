@@ -28,7 +28,7 @@ block that covers it.
 | Light and dark themes | Follows the OS, with a one-click override; both use the relumea brand tokens |
 | Clickable cross-references | Hex addresses in the disassembly are live links that jump to that chunk |
 | Filter by verdict | One pill per state with its block count; click one to dim every other block |
-| First draw without a subrequest | HTML, CSS, and the JS bundle inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 48,081 B brotli today (`make payload-budget` re-derives it against the 90 KB `ui._TCP_CWND_BUDGET` ceiling) |
+| First draw without a subrequest | HTML, CSS, and the JS bundle inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 49,304 B brotli today (`make payload-budget` re-derives it against the 90 KB `ui._TCP_CWND_BUDGET` ceiling) |
 | Potato Mode | Zero-JS server-rendered fallback for constrained environments |
 | Live regen | Refresh the project view from the browser without restarting the server |
 
@@ -236,7 +236,9 @@ the process listing). Validation, signals and service examples are under
 `.env.example` carries the same surface in a copy-pasteable form, commented
 out, each variable with its stock value and a note on what it accepts. It is
 what a `systemd` `EnvironmentFile` or a container spec is drafted from.
-`RECOVERAGE_DEV_API` is not in it (it is a frontend dev-server proxy target, not a deployment setting);
+`RECOVERAGE_DEV_API` and the eight `RECOVERAGE_REQUIRE_*` test-harness gates
+are not in it (the former is a frontend dev-server proxy target, the latter are
+read by the test harness, not by any subcommand);
 `tests/test_config.py` fails when any other variable in `config.KNOWN_VARS` is
 missing from it.
 

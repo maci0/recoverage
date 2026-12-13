@@ -72,7 +72,7 @@ recoverage/
 │   ├── archive/            # Dated logs moved out of current docs (threat model review log)
 │   ├── mascot.jpg          # The raccoon detective the README shows
 │   └── *.png               # Screenshots for the README
-├── tools/                  # lint_html.py, smoke.py, payload_budget.py,
+├── tools/                  # lint_html.py, smoke.py, payload_budget.py, backup_drill.py,
 │                           # _serve_harness.py, oxlint/, ci_clone_rebrew.sh,
 │                           # gen_full_fold.py (writes the SPA FULL_FOLD table),
 │                           # flatten_rikalabs_strict.py, normalize_sdist.py,
@@ -169,6 +169,7 @@ recoverage/
         │                    #   app.js is an IIFE, so it cannot code-split the grammars out
         ├── archivo.woff2    # brand fonts (OFL, credited in NOTICE), committed as-is
         ├── jetbrains-mono.woff2
+        ├── og-image.svg     # social-preview image, committed as-is (not a Vite output)
         └── favicon.svg      # the relumea mark
 ```
 
@@ -475,7 +476,7 @@ The release policy is not written down anywhere else, so it is stated here and
 | `/files/<target>/binary` | GET | The selected target's configured, project-contained binary |
 | `/src/<filepath:path>` | GET | A file under the project's fixed `src/` tree |
 | `/original/<filepath:path>` | GET | A file under the project's fixed `original/` tree |
-| `/<filename:app.js, style.css, print.css, favicon.svg, highlight.js, archivo.woff2, jetbrains-mono.woff2>` | GET | The packaged static assets, `no-cache` with a strong `ETag`. `highlight.js` is the second Vite build: the dashboard bundle is an IIFE and cannot code-split |
+| `/<filename:app.js, style.css, print.css, favicon.svg, og-image.svg, highlight.js, archivo.woff2, jetbrains-mono.woff2>` | GET | The packaged static assets, `no-cache` with a strong `ETag`. `highlight.js` is the second Vite build: the dashboard bundle is an IIFE and cannot code-split |
 | `/potato` | GET | Potato Mode (pure-HTML fallback) |
 | `/api/health` | GET | Server version, the settings the process resolved, DB info, installed extras, request/regen/stream/connection counters, cache hit-miss |
 | `/api/targets` | GET | Configured/readable targets plus `unreadable` entries for failed live targets or unreadable portable documents (ETag-revalidating) |
