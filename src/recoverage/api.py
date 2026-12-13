@@ -1187,6 +1187,16 @@ _SSE_HEARTBEAT_SECONDS = 15.0
 # clock.  Below the heartbeat interval so a ping is never more than one
 # poll late, and a named constant so a test can shorten the wait.
 _SSE_QUEUE_POLL_SECONDS = 1.0
+# How long a patched-clock wait parks between clock reads.  With the real
+# clock the deadline is handed to the blocking wait whole (the wake is
+# prompt on a frame, a subscriber or a stop); with a patched clock the
+# ``remaining`` is in simulated seconds, so parking on it would wait real
+# seconds for a deadline the simulation may already have passed (a frozen
+# patched clock parks real seconds, an advancing one expires late), and
+# the wait slices instead -- 0.05 s, the quantum ``clock.wait_event`` and
+# ``_await_build_event`` already use.  A set queue frame or a watcher notify
+# still wakes the first slice it lands in.
+_SSE_CLOCK_SLICE_SECONDS = 0.05
 # close() queues this object so a handler blocked in Queue.get returns when
 # the stream stop event is set.  The frame loop matches it by identity.
 _SSE_STOP_FRAME = b"\x1e"
@@ -1300,6 +1310,13 @@ def _db_watcher_wait(stop: threading.Event) -> bool:
     ``wait(nan)`` -- hung past its poll interval, answering neither a
     poll nor a stop.  ``_finite_duration`` is that refusal: a refused read
     answers as expired (poll due while connected), one read, no spin.
+
+    The park is sliced under a patched clock for the same reason
+    ``wait_event`` slices: ``remaining`` is then in simulated seconds,
+    and handing it whole to ``Condition.wait`` waits real seconds for a
+    deadline the simulation may already have passed.  With the real clock
+    the whole ``remaining`` is parked: the Condition wake is prompt and
+    the read after it decides.  :data:`_SSE_CLOCK_SLICE_SECONDS` is the slice.
     """
     with _SSE_WATCHER_WAKE:
         while not stop.is_set():
@@ -1323,7 +1340,16 @@ def _db_watcher_wait(stop: threading.Event) -> bool:
                     if _SSE_CLIENTS:
                         return True
                     break
-                if _SSE_WATCHER_WAKE.wait(remaining):
+                park = (
+                    remaining
+                    if clock.monotonic is clock._REAL_MONOTONIC
+                    else _metrics._finite_duration(
+                        min(remaining, _SSE_CLOCK_SLICE_SECONDS),
+                    )
+                )
+                if park is None:
+                    return _SSE_CLIENTS != {}
+                if _SSE_WATCHER_WAKE.wait(park):
                     break
             if stop.is_set():
                 return False
@@ -1621,8 +1647,22 @@ class _SSEStream:
                 return None
             if _metrics._finite_duration(remaining) is None or remaining <= 0:
                 return None
+            # Sliced under a patched clock, like the watcher wait above:
+            # ``remaining`` is simulated seconds there, and ``queue.get``
+            # would park real seconds for a deadline the simulation may
+            # already have passed.  A queued frame still wakes the first
+            # slice it lands in.
+            park = (
+                remaining
+                if clock.monotonic is clock._REAL_MONOTONIC
+                else _metrics._finite_duration(
+                    min(remaining, _SSE_CLOCK_SLICE_SECONDS),
+                )
+            )
+            if park is None:
+                return None
             try:
-                return self._queue.get(timeout=remaining)
+                return self._queue.get(timeout=park)
             except queue.Empty:
                 continue
         return None

@@ -3481,8 +3481,10 @@ class TestSseDbWatcher:
                 return bool(real_wait(timeout))
             if len(timeouts) == 2:
                 # The first interval elapses on the watcher's own clock seam,
-                # without real seconds: one poll follows.
-                now[0] += timeout
+                # without real seconds: the patched clock jumps the whole
+                # interval in one advance, so one poll follows however the
+                # park was sliced.
+                now[0] += api._SSE_POLL_INTERVAL_SECONDS
                 return False
             # Later intervals park until stop notifies, so the count stays at two.
             return bool(real_wait(None))
@@ -3517,7 +3519,7 @@ class TestSseDbWatcher:
                 "the first subscriber did not wake the watcher"
             )
             assert timeouts[0] is None
-            assert timeouts[1] == api._SSE_POLL_INTERVAL_SECONDS
+            assert timeouts[1] == api._SSE_CLOCK_SLICE_SECONDS
             assert api._SSE_POLL_INTERVAL_SECONDS == 2.0
             assert snapshots["n"] == 2
             assert watcher.is_alive()
@@ -3599,7 +3601,11 @@ class TestSseDbWatcher:
             assert interval_entered.wait(_WATCHER_HANG_BOUND_SECONDS), (
                 "watcher never reached the interval wait"
             )
-            assert timeouts == [api._SSE_POLL_INTERVAL_SECONDS], timeouts
+            # The frozen patched clock parks in slices: each park is the
+            # named slice, never the whole simulated interval handed to
+            # the real Condition wait.
+            assert timeouts
+            assert all(timeout == api._SSE_CLOCK_SLICE_SECONDS for timeout in timeouts), timeouts
             assert api._SSE_POLL_INTERVAL_SECONDS == 2.0
 
             leaving.close()
@@ -3619,7 +3625,10 @@ class TestSseDbWatcher:
             assert notifies == [1], "the spy did not see the last disconnect's notify"
             assert worker.is_alive(), "the disconnect was treated as a finished interval"
             assert parked.wait(_WATCHER_HANG_BOUND_SECONDS), "the watcher did not park"
-            assert timeouts == [api._SSE_POLL_INTERVAL_SECONDS, None], timeouts
+            assert timeouts[-1] is None, timeouts
+            assert all(timeout == api._SSE_CLOCK_SLICE_SECONDS for timeout in timeouts[:-1]), (
+                timeouts
+            )
             assert not errors, errors
         finally:
             stop.set()
