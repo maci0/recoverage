@@ -288,7 +288,11 @@ def test_real_retained_project_map(tmp_path):
                 "retained fixture or the retained-vs-live comparison "
                 "has not run"
             )
-        pytest.skip("retained rebrew-test-projects fixture is unavailable")
+        pytest.skip(
+            "retained rebrew-test-projects fixture is unavailable; "
+            "clone it beside this tree (a sibling rebrew-test-projects/bench-rebrew) "
+            "and re-run, or the retained-vs-live comparison runs nowhere"
+        )
     import shutil
 
     source = tmp_path / "fixture"

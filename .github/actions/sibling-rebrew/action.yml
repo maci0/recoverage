@@ -24,10 +24,22 @@ runs:
     # clone has no branch fallback: an older rebrew that still resolves is
     # exactly the dependency failure the pin exists to catch.
     - name: Restore the sibling rebrew checkout
+      id: cache-rebrew
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: ${{ github.workspace }}/../rebrew
         key: rebrew-${{ runner.os }}-${{ hashFiles('tools/ci_clone_rebrew.sh') }}
+    # Say whether the restore hit, in the job that paid for it: without
+    # this line a cache whose key stopped matching reads as clone time
+    # in the step below, with nothing naming the miss.
+    - name: Report sibling rebrew cache verdict
+      shell: bash
+      run: |
+        if [ "${{ steps.cache-rebrew.outputs.cache-hit }}" = "true" ]; then
+          echo "sibling rebrew cache: exact hit (key matched ci_clone_rebrew.sh)"
+        else
+          echo "sibling rebrew cache: miss - clone follows"
+        fi
     - name: Clone the sibling rebrew checkout
       shell: bash
       # An empty clone-url reaches the script as REBREW_URL="", and the

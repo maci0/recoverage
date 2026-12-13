@@ -30,6 +30,11 @@ def _skip_or_fail(message: str) -> None:
     """
     if os.environ.get("RECOVERAGE_REQUIRE_PLAYWRIGHT") == "1":
         raise RuntimeError(message)
+    # A module-level skip is one skipped item; say what was skipped and
+    # why on the run's own output, where a reader greps for it.
+    print(  # noqa: T201 -- this file's stdout is the browser-probe verdict line
+        f"SKIPPED (module): tests/test_playwright.py: {message}", flush=True
+    )
     pytest.skip(message, allow_module_level=True)
 
 

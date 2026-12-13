@@ -332,6 +332,13 @@ class TestRbrewPin:
         )
         for var in _PINS:
             assert var not in block, f"the sibling cache key carries {var}; the script owns the pin"
+        assert "steps.cache-rebrew.outputs.cache-hit" in action, (
+            "the sibling cache never reports its exact-hit verdict, so a "
+            "miss reads as clone time with nothing naming it"
+        )
+        assert action.count("Report sibling rebrew cache verdict") == 1, (
+            "the sibling cache verdict step is missing or duplicated"
+        )
 
     def test_a_destination_already_at_the_pin_is_kept(self) -> None:
         """A restored or already-cloned checkout is not re-cloned, and is verified first.
@@ -1497,6 +1504,32 @@ class TestSuiteReportsItsOwnTimeAndSkips:
         assert "steps.cache-node-modules.outputs.cache-hit" in workflow, (
             "the cache verdict reads no cache-hit output, so it reports a "
             "guess rather than the restore's own verdict"
+        )
+
+    def test_every_uv_cache_prints_its_verdict(self) -> None:
+        """A restored uv cache says whether it hit, in the job that paid for it.
+
+        `astral-sh/setup-uv` maintains the download cache every `uv sync`
+        reads, and its `cache-hit` output is the exact-key verdict: true
+        only on a full key match (`uv.lock` + `pyproject.toml`), false on
+        a prefix-fallback restore or a miss. Without the verdict step the
+        sync's download time is unattributed in every job, so a cache
+        whose key stopped matching reads as a slow registry rather than
+        a dead cache. The sbom job sets no `enable-cache`, so exactly the
+        five syncing jobs carry the verdict.
+        """
+        workflow = _CI_YML.read_text(encoding="utf-8")
+        assert workflow.count("enable-cache: true") == 5, (
+            "a job that syncs no longer enables the uv cache, or a new "
+            "cache-enabled job appeared without its verdict step below"
+        )
+        assert workflow.count("Report uv cache verdict") == 5, (
+            "a job that enables the uv cache no longer reports its cache "
+            "verdict, so a never-hit cache reads as sync download time"
+        )
+        assert "steps.setup-uv.outputs.cache-hit" in workflow, (
+            "the uv cache verdict reads no cache-hit output, so it reports "
+            "a guess rather than the restore's own verdict"
         )
 
 
