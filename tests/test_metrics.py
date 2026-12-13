@@ -1136,8 +1136,6 @@ class TestProcessGrowthIsBounded:
         # beside it, both keyed on the client's own key.
         "recoverage.api._REGEN_COMPLETED_KEYS": ("_REGEN_LEDGER_MAX_ENTRIES", "count"),
         "recoverage.api._REGEN_ACTIVE_KEYS": ("_REGEN_LEDGER_MAX_ENTRIES", "count"),
-        # URLs whose browser launch is claimed, keyed by URL; expiry on the
-        # TTL and oldest-first eviction at the count cap bound the claim.
         # The browser-opener dedup ledger, keyed on the opened URL: expired
         # claims are pruned on the next claim and the oldest claim is evicted
         # past the count cap, the regen ledger's own two bounds.
@@ -1276,11 +1274,6 @@ class TestProcessGrowthIsBounded:
         # and cleared on the next successful listing or on the absent
         # case, so it holds at most one entry by construction.
         "recoverage.documents._STAT_KEY_LIST_FAILURE": ("", "imports"),
-        # Claimed browser-open URLs, keyed on the URL handed to the seed's
-        # opener.  `_claim_opened_url` reclaims expired stamps on every
-        # claim and evicts the oldest entry past the cap before inserting,
-        # so neither axis grows past its bound however many URLs are claimed.
-        "recoverage.cli._OPENED_URLS": ("_OPENED_URL_MAX_ENTRIES", "count"),
     }
 
     #: For each `keys` row, the function that turns a request-supplied value

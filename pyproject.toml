@@ -27,7 +27,7 @@ license-files = ["LICENSE", "NOTICE"]
 authors = [{ name = "Marcel W. Wysocki" }]
 keywords = ["reverse-engineering", "decompilation", "code-coverage", "binary-matching"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Environment :: Console",
     "Environment :: Web Environment",
     "Intended Audience :: Developers",

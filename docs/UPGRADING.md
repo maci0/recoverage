@@ -87,6 +87,19 @@ typer never raises, so JSON-mode parse errors went un-enveloped.
 
 Do: upgrade `typer` to at least 0.29.3, or let the resolver take it.
 
+### `backup.verify_archive_command` is removed
+
+Before: `recoverage.backup.verify_archive_command(archive)` verified a
+backup archive without restoring it, under the archive-directory lock
+when the directory existed.
+
+After: the name is gone. `recoverage.backup.verify_backup(archive)`
+does the same verification and takes the same lock; the
+`recoverage verify` command is unchanged.
+
+Do: call `verify_backup` in place of `verify_archive_command`. No
+argument or return change.
+
 ## [11.0.0]
 
 ### A source Rebrew refuses is 422 `source-refused`
@@ -208,6 +221,18 @@ and `--token` / `RECOVERAGE_TOKEN`.
 Do: pass `--token` (or set `RECOVERAGE_TOKEN`), or bind a loopback
 address (127.0.0.1) instead. An unauthenticated remote deployment no
 longer starts.
+
+## [8.6.0]
+
+Requires Python 3.15 or newer. Recreate older virtual environments with
+`uv sync --python 3.15.1 --locked --extra dev` before upgrading. This runtime migration ships as a
+minor release at the maintainer's request.
+
+## [8.5.0]
+
+Requires Python 3.14 or newer. Recreate older virtual environments with
+`uv sync --python 3.14.9 --locked --extra dev` before upgrading. This runtime migration ships as a
+minor release at the maintainer's request.
 
 ## [8.0.0]
 
@@ -581,15 +606,3 @@ of nothing.
 Do: unset the variable rather than setting it empty.
 `RECOVERAGE_TOKEN` is the one deliberate exception: empty there means
 authentication is off, and that is intended.
-
-## [8.5.0]
-
-Requires Python 3.14 or newer. Recreate older virtual environments with
-`uv sync --python 3.14.9 --locked --extra dev` before upgrading. This runtime migration ships as a
-minor release at the maintainer's request.
-
-## [8.6.0]
-
-Requires Python 3.15 or newer. Recreate older virtual environments with
-`uv sync --python 3.15.1 --locked --extra dev` before upgrading. This runtime migration ships as a
-minor release at the maintainer's request.

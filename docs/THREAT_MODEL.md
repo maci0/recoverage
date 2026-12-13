@@ -868,7 +868,7 @@ Non-network entry points:
   callback (`src/recoverage/cli.py`).
   The operator's shell is the trust source.
   `verify ARCHIVE [--json]` (`src/recoverage/cli.py`) re-reads a backup archive
-  through `backup.verify_archive_command` (`src/recoverage/backup.py`) without
+  through `backup.verify_backup` (`src/recoverage/backup.py`) without
   touching the coverage directory; its positional `ARCHIVE` is an
   operator-supplied path (expanded with `~`), the same trust class as
   `restore`'s positional, and it writes nothing. `verify-backups DIRECTORY
