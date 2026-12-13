@@ -9662,6 +9662,30 @@ class TestMtimeNsToUtc:
         assert stamp.utcoffset() == timedelta(0)
 
 
+class TestSpaBenchCornerIsPinned:
+    """The map, panel and modal share the 1px bench corner, not a card radius.
+
+    The token file is a verbatim brand copy whose comment still promises
+    `radius-action` for these boxes; the shipped surfaces read
+    `rounded-hair` instead, which is the deliberate bench look (the modal
+    lifts on its shadow, not on a softened corner). Pin the shipped choice
+    so a later token pass cannot re-soften the three main boxes to the
+    stock card radius unnoticed, in the direction the copy's comment drifted.
+    """
+
+    def test_the_three_bench_boxes_read_the_hairline_corner(self) -> None:
+        for rel in (
+            "components/CoverageMap.tsx",
+            "components/CoveragePanel.tsx",
+            "components/CodeModal.tsx",
+        ):
+            src = _web(rel)
+            assert "rounded-hair" in src, f"{rel} lost the bench corner"
+            assert "rounded-action" not in src, (
+                f"{rel} re-softened to the action corner; it holds a bench box, not a control"
+            )
+
+
 class TestSpaFirstPaint:
     """The shell's own frame: the theme it paints in, and the marks the map is
     read through.

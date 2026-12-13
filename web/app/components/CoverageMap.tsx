@@ -758,7 +758,7 @@ export function CoverageMap({
         ref={wrapRef}
         // The `.grid` hook and `data-cols` are what the map and the browser
         // specs query; `id` is what a jump to an address scrolls.
-        // The map and the detail panel beside it share the action corner
+        // The map and the detail panel beside it share the hairline corner
         // and the hairline; two boxes in one row with different corners
         // read as two layouts.
         className="grid max-w-full overflow-x-auto rounded-hair border border-border bg-surface"
