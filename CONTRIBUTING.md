@@ -39,7 +39,7 @@ $env:PYTHONHASHSEED = "0"
 uv sync --locked --extra dev --config-file uv.toml
 $env:RECOVERAGE_REQUIRE_BUN = "1"; $env:RECOVERAGE_REQUIRE_NODE = "1"
 $env:RECOVERAGE_REQUIRE_CAPSTONE = "1"; $env:RECOVERAGE_REQUIRE_CONTRACT = "1"
-$env:RECOVERAGE_REQUIRE_DB = "1"; $env:RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS = "1"
+$env:RECOVERAGE_REQUIRE_DB = "1"; $env:RECOVERAGE_REQUIRE_CASE_SENSITIVE_FS = "1"; $env:RECOVERAGE_REQUIRE_TIDY = "1"
 uv run --frozen --extra dev --config-file uv.toml python -m pytest tests/ --ignore=tests/test_playwright.py
 ```
 
@@ -200,7 +200,7 @@ dev:web`) serves `web/index.html` on `127.0.0.1:5173` and proxies
 `recoverage serve` in another shell for the API half:
 
 ```bash
-uv run --frozen --extra dev recoverage serve --no-open   # 127.0.0.1:8001, the proxy's default
+uv run --frozen --extra dev --config-file uv.toml recoverage serve --no-open   # 127.0.0.1:8001, the proxy's default
 make web-dev                        # http://127.0.0.1:5173
 ```
 

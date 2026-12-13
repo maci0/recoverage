@@ -1981,6 +1981,19 @@ class TestToolchainPins:
         assert "PYTHONHASHSEED" in snippet, (
             "the Windows bootstrap snippet runs pytest without the pinned hash seed"
         )
+        assert "RECOVERAGE_REQUIRE_TIDY" in snippet, (
+            "the Windows bootstrap snippet does not set RECOVERAGE_REQUIRE_TIDY, "
+            "so its Potato validity arm xfails INCONCLUSIVE where CI fails it; "
+            "install HTML Tidy 5 first (choco install tidy)"
+        )
+        # The frontend-loop serve snippet drifted the same way: it dropped
+        # --config-file uv.toml, so a per-user uv.toml index-url redirects
+        # that launch (docs/REFERENCE.md's user commands carry no such flag).
+        frontend = contributing[contributing.find("### The frontend loop") :]
+        assert "uv run --frozen --extra dev --config-file uv.toml recoverage serve" in frontend, (
+            "the frontend-loop serve snippet resolves uv without --config-file "
+            "uv.toml, unlike make and the browser-test snippet"
+        )
 
 
 class TestFrontendAnalysisIsEnforced:

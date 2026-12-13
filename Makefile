@@ -210,9 +210,10 @@ help:
 		'  1. Install uv $(UV_VERSION) (https://docs.astral.sh/uv/getting-started/installation/); Python $(PYTHON_VERSION) is pinned in .python-version' \
 		'  2. make setup           # installs the public hash-pinned Rebrew release archive' \
 		'  3. Install bun $(BUN_PIN) (package.json packageManager) and Node.js $(NODE_VERSION) (.node-version) on PATH:' \
-		'     make test/test-one/web-lint require them (RECOVERAGE_REQUIRE_BUN/NODE=1) and' \
-		'     refuse with "bun/node not on PATH" until present; capstone arrives' \
-		'     transitively via rebrew, so --extra dev already carries it.' \
+		'     make test/test-one/web-lint require them (RECOVERAGE_REQUIRE_BUN/NODE=1 and' \
+		'     RECOVERAGE_REQUIRE_TIDY=1 via HTML Tidy 5) and refuse with "bun/node/"' \
+		'     html5 tidy not on PATH" until present; capstone arrives transitively' \
+		'     via rebrew, so --extra dev already carries it.' \
 		'  4. make test-one T=tests/test_api.py' \
 		'  Before a PR: make all (also needs shellcheck $(SHELLCHECK_VERSION) and yamllint $(YAMLLINT_VERSION) on PATH)' \
 		'' \
