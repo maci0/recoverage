@@ -71,6 +71,38 @@ def _transport() -> tuple[int, int]:
 #: that has not answered by then is not a bind address this process can use.
 _LISTEN_FAMILY_TIMEOUT_SECONDS = 5.0
 
+#: Abandoned resolver threads a hung DNS server may strand process-wide.
+#: Each timeout leaves one daemon thread parked in ``getaddrinfo`` with
+#: no cancellation path (the cancel event is read only before the call),
+#: so an unbounded abandonment rate is one live thread per timed-out
+#: probe for as long as the resolver hangs — and the memo never decides
+#: a timeout, so each retry of an undecided host strands one more.
+#: Past this bound a new probe is refused without spawning: it answers
+#: undecided exactly as the timeout arm does, which is the honest
+#: verdict beside a resolver that already proved it cannot answer.
+#: Three matches the wedged-browser cap (``cli._MAX_WEDGED_WORKERS``):
+#: enough that one slow name cannot starve a second bind, few enough
+#: that a black-holed resolver strands a handful of threads rather
+#: than one per startup retry.
+_ABANDONED_RESOLVERS_MAX = 3
+_ABANDONED_RESOLVERS: set[threading.Thread] = set()
+_ABANDONED_RESOLVERS_LOCK = threading.Lock()
+
+
+def _abandoned_resolvers_live() -> int:
+    """Live abandoned resolvers, dropping the ones that finally returned.
+
+    The reap is the release: a stranded thread that completes its
+    ``getaddrinfo`` falls out of the set on the next probe, so the bound
+    counts only threads still parked, never a lifetime total.
+    """
+    with _ABANDONED_RESOLVERS_LOCK:
+        _ABANDONED_RESOLVERS.difference_update(
+            {thread for thread in _ABANDONED_RESOLVERS if not thread.is_alive()}
+        )
+        return len(_ABANDONED_RESOLVERS)
+
+
 #: Concurrent connections the dashboard admits.  Generous next to what a real
 #: client needs — a browser tab holds one, a page loading assets and polling
 #: holds a handful, and ``api._SSE_MAX_CLIENTS`` streams can be open on top —
@@ -356,6 +388,26 @@ def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
         except BaseException as exc:  # re-raised on the caller thread
             errs.append(exc)
 
+    # A hung resolver strands one daemon thread per timed-out probe
+    # with no way to kill it (see ``_ABANDONED_RESOLVERS_MAX``): past the
+    # bound, decide nothing without spawning another.  The in-flight
+    # entry stays for the caller that owns it to clear; this arm only
+    # refuses the spawn.
+    if _abandoned_resolvers_live() >= _ABANDONED_RESOLVERS_MAX:
+        _log.error(
+            "DNS resolution for bind host %r not attempted: %d resolver threads are "
+            "already stranded in a hung lookup; deciding nothing, using AF_INET anyway",
+            host,
+            _ABANDONED_RESOLVERS_MAX,
+            extra=metrics.log_fields(
+                event="dns_resolution_abandoned_cap",
+                host=host,
+                active=_ABANDONED_RESOLVERS_MAX,
+                decided=False,
+                family="AF_INET",
+            ),
+        )
+        return socket.AF_INET, False
     cancel = threading.Event()
     thread = threading.Thread(
         target=_resolve, args=(cancel, result, errors), daemon=True, name="recoverage-dns-resolve"
@@ -367,6 +419,8 @@ def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
     clock.join_thread(thread, _LISTEN_FAMILY_TIMEOUT_SECONDS)
     if thread.is_alive():
         cancel.set()
+        with _ABANDONED_RESOLVERS_LOCK:
+            _ABANDONED_RESOLVERS.add(thread)
         _log.error(
             "DNS resolution for bind host %r timed out after %.1fs; deciding nothing, "
             "using AF_INET anyway: an IPv6-only name will fail to bind rather than "

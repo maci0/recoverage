@@ -22,6 +22,7 @@ import logging
 import os
 import socket
 import threading
+import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any, override
@@ -1584,6 +1585,57 @@ class TestListenFamilyHelperThread:
             assert calls[0] == 2, calls
         finally:
             release.set()
+            devserver._LISTEN_FAMILY_MEMO.clear()
+
+    def test_hung_resolver_strands_at_most_the_abandonment_cap(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each timeout strands its resolver thread; the strandings are capped.
+
+        ``_listen_family`` abandons a thread parked in ``getaddrinfo``
+        past the join timeout — unavoidable, the stdlib resolver has no
+        cancellation — but without a bound every retry of an undecided
+        host strands one more thread for as long as DNS hangs: one live
+        thread per probe, forever.  Past
+        ``devserver._ABANDONED_RESOLVERS_MAX`` a new probe must spawn
+        nothing and answer undecided exactly as the timeout arm does,
+        and once the stranded threads return the probe runs again.
+        """
+        from recoverage import devserver
+
+        release = threading.Event()
+        calls = [0]
+
+        def hung(*args: Any, **kwargs: Any) -> Any:
+            calls[0] += 1
+            release.wait(timeout=30)
+            return [(socket.AF_INET6, socket.SOCK_STREAM, 6, "", ("::1", 0))]
+
+        monkeypatch.setattr(socket, "getaddrinfo", hung)
+        monkeypatch.setattr(devserver, "_LISTEN_FAMILY_TIMEOUT_SECONDS", 0.05)
+        devserver._LISTEN_FAMILY_MEMO.clear()
+        try:
+            cap = devserver._ABANDONED_RESOLVERS_MAX
+            for index in range(cap + 2):
+                assert devserver.listen_family(f"hung-{index}.invalid") is socket.AF_INET, index
+            assert calls[0] == cap, calls
+            assert devserver._abandoned_resolvers_live() == cap
+            release.set()
+            # The stranded threads return; the next probe reaps them and
+            # resolves for real instead of refusing to spawn forever.
+            # The reap is lazy (on the next probe), and a just-released
+            # thread needs a scheduling tick to actually exit, so poll
+            # the live count rather than reading it in the same instant.
+            deadline = time.monotonic() + 5
+            while devserver._abandoned_resolvers_live() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert devserver._abandoned_resolvers_live() == 0
+            assert devserver.listen_family("hung-later.invalid") is socket.AF_INET6
+            assert devserver._abandoned_resolvers_live() == 0
+        finally:
+            release.set()
+            with devserver._ABANDONED_RESOLVERS_LOCK:
+                devserver._ABANDONED_RESOLVERS.clear()
             devserver._LISTEN_FAMILY_MEMO.clear()
 
 
