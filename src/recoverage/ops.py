@@ -2030,17 +2030,17 @@ def serve_command(
         envvar="RECOVERAGE_OPS_CONCURRENCY",
         help="Calls answered at once; the next is refused 503 with Retry-After",
     ),
-    allowed_hosts: str = typer.Option(
-        "",
+    allowed_hosts: str | None = typer.Option(
+        None,
         "--allowed-hosts",
         envvar="RECOVERAGE_OPS_ALLOWED_HOSTS",
         help="Comma-separated exact additional HTTP Host authorities, including ports",
     ),
-    otlp_endpoint: str = typer.Option(
-        "",
+    otlp_endpoint: str | None = typer.Option(
+        None,
         "--otlp-endpoint",
         envvar="RECOVERAGE_OTLP_ENDPOINT",
-        help="OTLP/HTTP collector base URL for trace export; empty leaves export off",
+        help="OTLP/HTTP collector base URL for trace export",
     ),
 ) -> None:
     """Serve POST /<op> over HTTP until interrupted or terminated.
@@ -2174,15 +2174,38 @@ def serve_command(
             "this, or bind a loopback address (127.0.0.1) instead."
         )
 
+    # ``allowed_hosts``/``otlp_endpoint`` carry a string default, so Typer
+    # drops a set-but-empty envvar in favour of that default instead of
+    # reaching validation (see ``_flag_or_env``): a unit file spelling
+    # ``RECOVERAGE_OPS_ALLOWED_HOSTS=""`` would silently allow-list nothing
+    # while believed to name hosts, and ``RECOVERAGE_OTLP_ENDPOINT=""``
+    # would leave trace export off while believed configured. Read the
+    # environment directly when the flag is absent, exactly as port/host/
+    # concurrency already do, so the empty spelling reaches the same
+    # refusal the dashboard's list readers give it.
+    hosts_raw = _flag_or_env("RECOVERAGE_OPS_ALLOWED_HOSTS", allowed_hosts)
     hosts = frozenset(
         _config.strip_ascii_whitespace(item).casefold()
-        for item in allowed_hosts.split(",")
+        for item in (hosts_raw or "").split(",")
         if _config.strip_ascii_whitespace(item)
     )
+    if hosts_raw is not None and not hosts:
+        _refuse("RECOVERAGE_OPS_ALLOWED_HOSTS: set but empty (unset it, or name at least one host)")
     if any(not _ALLOWED_HOST.fullmatch(item) for item in hosts):
         _refuse("--allowed-hosts must contain exact DNS names and optional ports")
 
-    endpoint = _config.strip_ascii_whitespace(otlp_endpoint)
+    # Same silent-default the allowed-hosts reader above refuses: an
+    # unset flag reads the environment directly (see ``_flag_or_env``),
+    # so a set-but-empty ``RECOVERAGE_OTLP_ENDPOINT`` (the unit-file
+    # spelling of "not configured") is refused here instead of leaving
+    # trace export silently off. Unset stays off, as documented.
+    endpoint_raw = _flag_or_env("RECOVERAGE_OTLP_ENDPOINT", otlp_endpoint)
+    endpoint = _config.strip_ascii_whitespace(endpoint_raw or "")
+    if endpoint_raw is not None and not endpoint:
+        _refuse(
+            "RECOVERAGE_OTLP_ENDPOINT: set but empty "
+            "(unset it to leave trace export off, or give an http(s) URL)"
+        )
     try:
         stop_telemetry = (
             telemetry.configure(endpoint, OTEL_SERVICE_NAME, __version__)

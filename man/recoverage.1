@@ -91,7 +91,7 @@ env:
 Comma-separated exact additional HTTP Host authorities, including ports (env:
 .BR RECOVERAGE_OPS_ALLOWED_HOSTS ).
 .BI \-\-otlp\-endpoint " URL"
-OTLP/HTTP collector base URL for trace export; empty leaves export off (env:
+OTLP/HTTP collector base URL for trace export; unset leaves export off (env:
 .BR RECOVERAGE_OTLP_ENDPOINT ).
 The server logs one access line per request, and every refusal and failure, to
 stderr at
@@ -498,7 +498,7 @@ Default for
 .BR \-\-otlp\-endpoint :
 the OTLP/HTTP collector base URL (http or https, no credentials) that receives one server span per request, named
 .I POST /<op>
-and continuing the caller's traceparent. Empty leaves export off.
+and continuing the caller's traceparent. Unset leaves export off; set-but-empty is a startup error.
 .TP
 .B RECOVERAGE_OPS_ALLOWED_HOSTS
 Default for

@@ -275,7 +275,11 @@ def test_serve_refuses_set_but_empty_envvar_settings(tmp_path: Path, monkeypatch
     and ``RECOVERAGE_OPS_CONCURRENCY=''`` read as unset (missing/default),
     and ``RECOVERAGE_OPS_FILESTORE=''`` read as no store -- each the
     silent-default spelling the dashboard readers refuse for their own
-    settings. Every arm is refused before binding, naming its variable.
+    settings. ``RECOVERAGE_OPS_ALLOWED_HOSTS=''`` and
+    ``RECOVERAGE_OTLP_ENDPOINT=''`` are the same spelling on the two
+    string-default options: the first allow-listed nothing while
+    believed to name hosts, the second left trace export silently off.
+    Every arm is refused before binding, naming its variable.
     """
     from typer.testing import CliRunner
 
@@ -288,6 +292,8 @@ def test_serve_refuses_set_but_empty_envvar_settings(tmp_path: Path, monkeypatch
         ("RECOVERAGE_OPS_PORT", "not an integer"),
         ("RECOVERAGE_OPS_CONCURRENCY", "not an integer"),
         ("RECOVERAGE_OPS_FILESTORE", "set but empty"),
+        ("RECOVERAGE_OPS_ALLOWED_HOSTS", "set but empty"),
+        ("RECOVERAGE_OTLP_ENDPOINT", "set but empty"),
     )
     for name, needle in cases:
         monkeypatch.setenv(name, "")

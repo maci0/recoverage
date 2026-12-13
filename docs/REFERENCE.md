@@ -518,7 +518,7 @@ calls are refused 503, the calls in flight answer within 30 s
 names the ones still running after it), and the process exits 0.
 
 With `--otlp-endpoint URL` (or `RECOVERAGE_OTLP_ENDPOINT`, an `http(s)` URL without
-credentials; empty leaves export off; plain `http` to a host other than `localhost`,
+credentials; unset leaves export off, set-but-empty is a startup error; plain `http` to a host other than `localhost`,
 `127.0.0.1` or `::1` also needs `REBREW_OTLP_ALLOW_HTTP=1`, and rebrew logs one warning
 naming the endpoint at start) each `POST` exports one OTLP/HTTP server
 span to `URL/v1/traces`, resource `service.name=relumea-recoverage`, continuing
