@@ -9636,3 +9636,288 @@ class TestManifestDigestScan:
             num_tokens=_MANIFEST_TOKENS,
             label="TestManifestDigestScan.test_a_manipulated_manifest_never_answers_wrong_digests",
         )
+
+
+# ── backup metadata.paths: TOML inside a coverage document ──────────────
+#
+# ``backup._metadata_paths`` is the second TOML parse of the same untrusted
+# document ``documents._parse_toml`` reads, and no campaign reached it: a
+# document whose ``metadata`` is not a table, whose ``paths`` carries a
+# non-string value, or whose bytes are not UTF-8 TOML at all must refuse as
+# ``BackupError`` (the write-backup failure the operator sees), never escape
+# as ``TypeError``/``RecursionError`` and never answer a partial map that
+# ``_left_out`` would report as the project inputs left out of the archive.
+# Pair oracle: an accepted answer is exactly the oracle's ``{str: str}``
+# table, and ``_left_out`` over the same bytes is exactly its non-empty
+# entries in sorted key order.
+
+_METADATA_PATHS_SEEDS: tuple[bytes, ...] = (
+    b'[metadata.paths]\nbinary = "game.exe"\nsrc = "src/"\n',
+    b'[metadata.paths]\nbinary = ""\n',
+    b"[metadata]\n",
+    b"",
+    b'metadata = "x"\n',
+    b"[metadata]\npaths = 5\n",
+    b"[metadata.paths]\nbinary = 5\n",
+    b"[metadata.paths]\nbinary = [1]\n",
+    b"[metadata.paths]\nbinary = 1979-05-27\n",
+    b'[[metadata.paths]]\nbinary = "x"\n',
+    b"a = [[[[1]]]]\n",
+    b"\xff\xfe not utf-8",
+)
+_METADATA_PATHS_TOKENS: tuple[bytes, ...] = (
+    b"[metadata.paths]\n",
+    b'[metadata.paths]\nbinary = "x"\n',
+    b"binary = 5\n",
+    b"binary = true\n",
+    b"binary = 1.5\n",
+    b"binary = [1, 2]\n",
+    b'src = "../escape"\n',
+    b"[metadata]\npaths = {}\n",
+    b"metadata = 5\n",
+    b"\x00",
+    b"\xff",
+    b"[[[[",
+)
+
+
+class TestBackupMetadataPaths:
+    """``_metadata_paths``/``_left_out`` answer their oracle or BackupError."""
+
+    def test_a_hostile_document_never_answers_a_partial_paths_table(self) -> None:
+        from recoverage import backup
+
+        name = "coverage-A.toml"
+
+        def oracle(data: bytes) -> dict[str, str] | None:
+            try:
+                doc = tomllib.loads(data.decode("utf-8"))
+            except UnicodeError, ValueError, RecursionError:
+                return None
+            metadata = doc.get("metadata", {})
+            if not isinstance(metadata, dict):
+                return None
+            paths = metadata.get("paths", {})
+            if not isinstance(paths, dict):
+                return None
+            if any(not isinstance(value, str) for value in paths.values()):
+                return None
+            return dict(paths)
+
+        def check(data: bytes) -> None:
+            want = oracle(data)
+            try:
+                got = backup._metadata_paths([(name, data)])
+            except backup.BackupError:
+                assert want is None, f"{data[:60]!r}: refused bytes the oracle admits: {want!r}"
+                return
+            except BaseException as exc:
+                raise AssertionError(
+                    f"{type(exc).__name__} escaped _metadata_paths on {data[:60]!r}: {exc}"
+                ) from exc
+            assert want is not None, f"{data[:60]!r}: admitted bytes the oracle refuses"
+            assert got == [(name, want)], f"{data[:60]!r}: paths {got!r} != {want!r}"
+            assert all(isinstance(v, str) for v in got[0][1].values())
+            left = backup._left_out([(name, data)])
+            assert left == tuple(
+                (name, key, value) for key, value in sorted(want.items()) if value
+            ), f"{data[:60]!r}: left_out {left!r}"
+
+        _fuzz(
+            list(_METADATA_PATHS_SEEDS),
+            check,
+            iterations=300,
+            struct_tokens=_METADATA_PATHS_TOKENS,
+            num_tokens=_NUM_TOKENS,
+            label="TestBackupMetadataPaths.test_a_hostile_document_never_answers_a_partial_paths_table",
+        )
+
+
+# ── snapshot construction from a parsed document dict ────────────────────
+#
+# ``documents._read_snapshot`` is the seam every parsed document crosses --
+# the TOML parse and, worse, the persisted JSON cache slot, whose ``doc``
+# dict rebrew's own reader never type-checks against the TOML writer's
+# schema.  No campaign drove it with hostile field types: a section whose
+# ``size``/``unitBytes``/``columns`` is negative, a cell whose ``state`` is
+# unknown or non-string, a function/global row with a negative size or a
+# duplicated VA, and a ``verify_results`` pair sharing one VA must refuse as
+# ``CoverageTomlError`` (the 503 contract), never escape as ``TypeError`` and
+# never serve a snapshot that violates the invariants ``_check_cells`` /
+# ``_check_unique_vas`` exist to hold.  Acceptance invariants are stated
+# independently of the reader: every served section size/unit/columns is
+# non-negative, every cell's state is in rebrew's vocabulary and inside its
+# section, and no two function/global rows share a non-zero VA (nor two
+# well-typed verify rows one VA).
+
+_SNAPSHOT_BASE: dict[str, Any] = {
+    "version": 1,
+    "sections": {
+        ".text": {
+            "va": 4096,
+            "size": 16,
+            "fileOffset": 0,
+            "unitBytes": 16,
+            "columns": 4,
+            "cells": [{"start": 0, "end": 16, "state": "exact"}],
+        }
+    },
+    "functions": [{"va": 4096, "name": "f", "size": 16, "status": "EXACT"}],
+    "globals": [{"va": 8192, "name": "g", "size": 4}],
+    "verify_results": [{"va": 4096, "size": 16, "status": "EXACT", "similarity": 1.0}],
+}
+
+
+def _snapshot_variant(field: str, value: Any) -> dict[str, Any]:
+    """One hostile-field spelling of the base document."""
+    doc = copy.deepcopy(_SNAPSHOT_BASE)
+    section = doc["sections"][".text"]
+    if field == "section_va":
+        section["va"] = value
+    elif field == "section_size":
+        section["size"] = value
+    elif field == "section_unit":
+        section["unitBytes"] = value
+    elif field == "section_columns":
+        section["columns"] = value
+    elif field == "section_offset":
+        section["fileOffset"] = value
+    elif field == "cell_start":
+        section["cells"][0]["start"] = value
+    elif field == "cell_end":
+        section["cells"][0]["end"] = value
+    elif field == "cell_state":
+        section["cells"][0]["state"] = value
+    elif field == "cells":
+        section["cells"] = value
+    elif field == "function_size":
+        doc["functions"][0]["size"] = value
+    elif field == "function_va":
+        doc["functions"][0]["va"] = value
+    elif field == "global_size":
+        doc["globals"][0]["size"] = value
+    elif field == "verify_va":
+        doc["verify_results"][0]["va"] = value
+    elif field == "rows":
+        doc[field] = value
+    return doc
+
+
+def _snapshot_dup(key: str) -> dict[str, Any]:
+    doc = copy.deepcopy(_SNAPSHOT_BASE)
+    doc[key] = doc[key] * 2
+    return doc
+
+
+_SNAPSHOT_SEEDS: tuple[bytes, ...] = (
+    json.dumps(_SNAPSHOT_BASE).encode(),
+    json.dumps(_snapshot_variant("section_size", -1)).encode(),
+    json.dumps(_snapshot_variant("section_unit", -1)).encode(),
+    json.dumps(_snapshot_variant("section_columns", -1)).encode(),
+    json.dumps(_snapshot_variant("section_va", -5)).encode(),
+    json.dumps(_snapshot_variant("section_va", "x")).encode(),
+    json.dumps(_snapshot_variant("section_size", "16")).encode(),
+    json.dumps(_snapshot_variant("cell_state", "bogus")).encode(),
+    json.dumps(_snapshot_variant("cell_state", 5)).encode(),
+    json.dumps(_snapshot_variant("cell_end", 999)).encode(),
+    json.dumps(_snapshot_variant("cell_start", -1)).encode(),
+    json.dumps(_snapshot_variant("function_size", -3)).encode(),
+    json.dumps(_snapshot_variant("global_size", -3)).encode(),
+    json.dumps(_snapshot_dup("functions")).encode(),
+    json.dumps(_snapshot_dup("verify_results")).encode(),
+    json.dumps(_snapshot_variant("cells", [5])).encode(),
+    json.dumps(_snapshot_variant("rows", [5])).encode(),
+)
+_SNAPSHOT_TOKENS: tuple[bytes, ...] = (
+    b'"size": -1',
+    b'"size": "16"',
+    b'"size": true',
+    b'"size": 0',
+    b'"unitBytes": -1',
+    b'"columns": -1',
+    b'"va": -5',
+    b'"va": "x"',
+    b'"va": true',
+    b'"va": 4096',
+    b'"fileOffset": -2',
+    b'"state": "bogus"',
+    b'"state": 5',
+    b'"state": "exact"',
+    b'"end": 999',
+    b'"start": -1',
+    b'"cells": [5]',
+    b'"cells": "x"',
+)
+
+
+class TestSnapshotFromHostileDocument:
+    """``_read_snapshot`` refuses hostile dicts as CoverageTomlError only."""
+
+    def test_a_hostile_document_never_escapes_or_serves_a_broken_snapshot(
+        self, tmp_path: Path
+    ) -> None:
+        from rebrew.coverage.db import KNOWN_CELL_STATES
+        from rebrew.coverage.toml import CoverageTomlError
+
+        from recoverage import documents
+
+        path = tmp_path / "coverage-A.toml"
+
+        def check(data: bytes) -> None:
+            try:
+                doc = json.loads(data.decode("utf-8"))
+            except UnicodeError, ValueError, RecursionError:
+                return
+            if not isinstance(doc, dict):
+                return
+            try:
+                snap = documents._read_snapshot(path, doc, "A")
+            except CoverageTomlError:
+                return
+            except BaseException as exc:
+                raise AssertionError(
+                    f"{type(exc).__name__} escaped _read_snapshot on {data[:120]!r}: {exc}"
+                ) from exc
+            for section in snap.sections.values():
+                assert section.size >= 0 and section.unit_bytes >= 0 and section.columns >= 0, (
+                    f"{data[:120]!r}: negative section geometry served"
+                )
+                for cell_row in section.cells:
+                    assert cell_row.state in KNOWN_CELL_STATES, (
+                        f"{data[:120]!r}: unknown cell state {cell_row.state!r} served"
+                    )
+                    # A size-0 section bounds nothing (``_check_cells``: the
+                    # reader cannot tell an unrecorded size from a recorded
+                    # empty one), so the extent bound applies only when a
+                    # size was recorded.
+                    assert 0 <= cell_row.start <= cell_row.end, (
+                        f"{data[:120]!r}: reversed cell {cell_row.start}..{cell_row.end} served"
+                    )
+                    if section.size > 0:
+                        assert cell_row.end <= section.size, (
+                            f"{data[:120]!r}: cell {cell_row.start}..{cell_row.end} outside section"
+                        )
+            for kind, rows in (("function", snap.functions), ("global", snap.globals)):
+                seen: set[int] = set()
+                for row in rows:
+                    assert row.size is None or row.size >= 0, (
+                        f"{data[:120]!r}: negative {kind} size served"
+                    )
+                    if row.va != 0:
+                        assert row.va not in seen, f"{data[:120]!r}: duplicate {kind} VA served"
+                        seen.add(row.va)
+            seen_verify: set[int] = set()
+            for row in snap.verify_results:
+                va = row.get("va")
+                if isinstance(va, int) and not isinstance(va, bool) and va != 0:
+                    assert va not in seen_verify, f"{data[:120]!r}: duplicate verify VA served"
+                    seen_verify.add(va)
+
+        _fuzz(
+            list(_SNAPSHOT_SEEDS),
+            check,
+            iterations=300,
+            struct_tokens=(*_SNAPSHOT_TOKENS, json.dumps(_SNAPSHOT_BASE).encode()),
+            num_tokens=_NUM_TOKENS,
+            label="TestSnapshotFromHostileDocument.test_a_hostile_document_never_escapes_or_serves_a_broken_snapshot",
+        )
