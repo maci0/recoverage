@@ -83,13 +83,14 @@ gate: `make test` depends on `ensure-tidy` (which refuses a
 missing or non-5 tidy at the door), and `make test-one` invokes it only
 when the selection includes `tests/test_potato.py` (every other single
 file runs without it), and the CI test job installs it per OS
-(`apt`/Homebrew/Chocolatey). On a gate run (`RECOVERAGE_REQUIRE_TIDY=1`)
+(the upstream release on Linux and Windows, Homebrew on macOS). On a gate run (`RECOVERAGE_REQUIRE_TIDY=1`)
 the tidy arm of `test_potato.py::test_rendering_paths` fails rather than
 xfails INCONCLUSIVE without it, so the HTML-validity verdict is never
 reported covered while never running; a bare `pytest` probe without the
 knob keeps the loud INCONCLUSIVE xfail (the render assertions still run).
-Install with your package manager (e.g. `apt install tidy`,
-`brew install tidy`; macOS's bundled Apple tidy is not version 5).
+Install 5.8.0 from the htacg/tidy-html5 release (`tidy-5.8.0-Linux-64bit.deb`,
+`tidy-5.8.0-win64.zip`; Ubuntu 24.04's apt serves 5.6.0) or `brew install tidy-html5`
+(macOS's bundled Apple tidy is not version 5).
 
 `make shell-lint` and `make yaml-lint` need `shellcheck` 0.9.0 and
 `yamllint` 1.33.0 on `PATH` (the `SHELLCHECK_VERSION`/`YAMLLINT_VERSION` pins

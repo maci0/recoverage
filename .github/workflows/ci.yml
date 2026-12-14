@@ -109,11 +109,11 @@ jobs:
           # shellcheck below: a version pin alone lets the index serve
           # different bytes under the same version, so the sha256 the
           # Makefile pins beside the version is the gate. The wheel's own
-          # dependencies install under the same rule: a constraints file
+          # dependencies install under the same rule: a requirements file
           # carrying the Makefile's pathspec pin (hash) and the pyyaml
           # version+hash the project lock pins, installed with
           # --require-hashes, so the resolve at install time cannot drift
-          # past bytes this tree reviewed -- a bare `uv tool install` of
+          # past bytes this tree reviewed -- an install of only
           # the verified wheel would name only yamllint and resolve the
           # rest from whatever the index serves that day.
           ver="$(sed -n 's/^YAMLLINT_VERSION ?= //p' Makefile)"
@@ -145,20 +145,28 @@ jobs:
           fi
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
-          curl -fsSL --retry 3 -o "$tmp/yamllint.whl" "$url"
-          echo "${want}  $tmp/yamllint.whl" | sha256sum -c -
-          curl -fsSL --retry 3 -o "$tmp/pathspec.whl" "$pspec_url"
-          echo "${pspec_want}  $tmp/pathspec.whl" | sha256sum -c -
+          yl_whl="$tmp/${url##*/}"
+          curl -fsSL --retry 3 -o "$yl_whl" "$url"
+          echo "${want}  $yl_whl" | sha256sum -c -
+          ps_whl="$tmp/${pspec_url##*/}"
+          curl -fsSL --retry 3 -o "$ps_whl" "$pspec_url"
+          echo "${pspec_want}  $ps_whl" | sha256sum -c -
           printf '%s\n' \
-            "pathspec==${pspec_ver} --hash=sha256:${pspec_want}" \
+            "yamllint @ file://$yl_whl --hash=sha256:${want}" \
+            "pathspec @ file://$ps_whl --hash=sha256:${pspec_want}" \
             "pyyaml==${pyyaml_ver} --hash=sha256:${pyyaml_want}" \
-            > "$tmp/constraints.txt"
-          uv tool install --force --require-hashes --config-file uv.toml \
-            --constraints "$tmp/constraints.txt" "$tmp/yamllint.whl"
-          uv tool dir --bin >> "$GITHUB_PATH"
+            > "$tmp/requirements.txt"
+          # A venv and `uv pip install --require-hashes`, not `uv tool
+          # install`: uv 0.13.10's tool install has no --require-hashes and
+          # does not check hashes listed in a --constraints file.
+          venv="$RUNNER_TEMP/yamllint-venv"
+          uv venv --config-file uv.toml --python "$(cat .python-version)" "$venv"
+          uv pip install --config-file uv.toml --python "$venv/bin/python" \
+            --require-hashes -r "$tmp/requirements.txt"
+          echo "$venv/bin" >> "$GITHUB_PATH"
       - run: |
           set -euo pipefail
-          # shellcheck is not on PyPI, so it cannot ride the uv tool install
+          # shellcheck is not on PyPI, so it cannot ride the uv pip install
           # above; fetch the release tarball and verify it against the
           # sha256 the Makefile pins beside the version, so a bump moves
           # both in one place and the gate refuses a mismatch rather than
@@ -399,17 +407,22 @@ jobs:
       # shipping tidy 4 (or macOS's bundled Apple tidy, or a 5.x whose
       # diagnostics differ) fails this step naming the pin instead of
       # reddening the Potato validity arm as 24 INCONCLUSIVE xfails.
-      # tidy is the one tool CI fetches from the OS package manager rather
-      # than a hash-pinned artifact: no release tarball with a published
-      # digest names the version to pin, so the version gate is the pin.
-      # tests/test_supply_chain.py holds the pin against the Makefile's
-      # TIDY_VERSION.
+      # Linux and Windows fetch the upstream 5.8.0 release artifact and
+      # check it against the Makefile's sha256 (Ubuntu 24.04's apt serves
+      # only 5.6.0, Chocolatey has no 5.8.0); macOS takes Homebrew's
+      # `tidy-html5`, held to the pin by the version gate alone.
+      # tests/test_supply_chain.py holds the steps against the Makefile.
       - name: Install HTML Tidy (Linux)
         if: runner.os == 'Linux'
         run: |
+          set -euo pipefail
           ver="$(sed -n 's/^TIDY_VERSION ?= //p' Makefile)"
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq "tidy=${ver}-*"
+          want="$(sed -n 's/^TIDY_DEB_SHA256 ?= //p' Makefile)"
+          base="https://github.com/htacg/tidy-html5/releases/download/${ver}"
+          deb="$RUNNER_TEMP/tidy-${ver}-Linux-64bit.deb"
+          curl -fsSL --retry 3 -o "$deb" "${base}/tidy-${ver}-Linux-64bit.deb"
+          echo "${want}  $deb" | sha256sum -c -
+          sudo dpkg -i "$deb"
           tidy -version | tee /dev/stderr | grep -q "version ${ver}" || {
             echo "ERROR: not HTML Tidy ${ver}; the validity arm needs exactly that tidy."
             exit 1
@@ -418,12 +431,10 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           ver="$(sed -n 's/^TIDY_VERSION ?= //p' Makefile)"
-          # Homebrew ships no 5.8.0 keg; the exact-version gate below is
-          # what refuses a formula bump past the pin.
-          brew install tidy
+          brew install tidy-html5
           # Apple's bundled tidy reports no version 5; brew's does.
           tidy -version | tee /dev/stderr | grep -q "version ${ver}" || {
-            echo "ERROR: not HTML Tidy ${ver}; brew install tidy, not Apple tidy."
+            echo "ERROR: not HTML Tidy ${ver}; brew install tidy-html5, not Apple tidy."
             exit 1
           }
       - name: Install HTML Tidy (Windows)
@@ -434,8 +445,22 @@ jobs:
             Where-Object { $_ -match '^TIDY_VERSION \?= ' } |
             Select-Object -First 1
           $ver = ($line -replace '^TIDY_VERSION \?= ', '').Trim()
-          choco install tidy -y --no-progress --version $ver
-          $v = (tidy -version 2>&1 | Out-String).Trim()
+          $line = Get-Content Makefile |
+            Where-Object { $_ -match '^TIDY_WIN_ZIP_SHA256 \?= ' } |
+            Select-Object -First 1
+          $want = ($line -replace '^TIDY_WIN_ZIP_SHA256 \?= ', '').Trim()
+          $zip = Join-Path $env:RUNNER_TEMP "tidy-$ver-win64.zip"
+          $url = "https://github.com/htacg/tidy-html5/releases/download/$ver/tidy-$ver-win64.zip"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          $got = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+          if ($got -ne $want) {
+            throw "ERROR: tidy-$ver-win64.zip sha256 $got is not the pinned $want."
+          }
+          Expand-Archive -Path $zip -DestinationPath $env:RUNNER_TEMP -Force
+          $bin = Join-Path $env:RUNNER_TEMP "tidy-$ver-win64\bin"
+          # GITHUB_PATH reaches the later steps; this one calls tidy by path.
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          $v = (& (Join-Path $bin 'tidy.exe') -version 2>&1 | Out-String).Trim()
           if ($v -notmatch "version $ver") {
             # throw, not Write-Error: Write-Error only records, and under
             # the runner's default $ErrorActionPreference=Continue the

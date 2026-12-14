@@ -595,7 +595,7 @@ ensure-yamllint:
 	@set -eu; \
 	if ! command -v yamllint >/dev/null 2>&1; then \
 	  echo "ERROR: yamllint not on PATH (required by 'make yaml-lint')."; \
-	  echo "Install yamllint $(YAMLLINT_VERSION) with its hashes: uv tool install 'yamllint==$(YAMLLINT_VERSION)' --require-hashes (brew/apt may serve a different version, which ensure-yamllint refuses)."; \
+	  echo "Install yamllint $(YAMLLINT_VERSION) with its hashes into a venv with uv pip install --require-hashes, as the ci.yml lint job does (brew/apt may serve a different version, which ensure-yamllint refuses)."; \
 	  exit 1; \
 	fi; \
 	have=$$(yamllint --version 2>/dev/null | awk '{print $$2}'); \
@@ -717,23 +717,27 @@ ensure-node:
 # version 5 and rejects <main>, so it is refused by name. Exact, not a
 # floor: 5.6.0 and 5.8.0 report different diagnostics for the same markup,
 # so "any 5.x" let the validity verdict follow whichever tidy the OS
-# repository happened to serve that run. CI installs the same pin (apt
-# `tidy=5.8.0-*`, brew `tidy`, choco `--version 5.8.0`, each gated on the
-# exact version string); tests/test_supply_chain.py holds the three in
-# step. Homebrew ships no 5.8.0 keg, so the macOS arm installs the current
-# `tidy` formula and the exact-version gate is what refuses a bump.
+# repository happened to serve that run. CI installs the same pin, each
+# gated on the exact version string: on Linux and Windows the upstream
+# release .deb and win64 zip (htacg/tidy-html5 release 5.8.0, hashed below
+# against the digests the release publishes beside them; Ubuntu 24.04's
+# apt serves only 5.6.0 and Chocolatey has no 5.8.0), on macOS the
+# Homebrew `tidy-html5` formula. tests/test_supply_chain.py holds the three
+# in step.
 TIDY_VERSION ?= 5.8.0
+TIDY_DEB_SHA256 ?= 59e594312207234f5a17455683c13c6bc47a89cb7bf994d493acfffb591d9830
+TIDY_WIN_ZIP_SHA256 ?= ffb2f86484c66e70e6a6da369cb8f0f459ad2ffec7c7ca80d09a13445ee51a40
 ensure-tidy:
 	@$(SET_STRICT) \
 	if ! command -v tidy >/dev/null 2>&1; then \
-	  echo "ERROR: html5 tidy not on PATH; install HTML Tidy $(TIDY_VERSION) (apt install tidy=$(TIDY_VERSION)-* / brew install tidy), then re-run the make target you just ran."; \
+	  echo "ERROR: html5 tidy not on PATH; install HTML Tidy $(TIDY_VERSION) (the htacg/tidy-html5 $(TIDY_VERSION) release package, or brew install tidy-html5), then re-run the make target you just ran."; \
 	  echo "Without it the tidy arm of test_rendering_paths decides nothing and a gate run fails those cases as INCONCLUSIVE instead of passing silently."; \
 	  exit 1; \
 	fi; \
 	have=$$(tidy -version 2>&1 || true); \
 	case "$$have" in \
 	  *"version $(TIDY_VERSION)"*) ;; \
-	  *) echo "ERROR: $$have is not HTML Tidy $(TIDY_VERSION); the validity arm needs exactly that tidy (brew install tidy on macOS, not the bundled Apple tidy)."; exit 1 ;; \
+	  *) echo "ERROR: $$have is not HTML Tidy $(TIDY_VERSION); the validity arm needs exactly that tidy (brew install tidy-html5 on macOS, not the bundled Apple tidy)."; exit 1 ;; \
 	esac
 
 # tools/oxlint/rikalabs-strict.json is generated from the installed

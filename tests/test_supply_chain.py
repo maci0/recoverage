@@ -1716,14 +1716,12 @@ class TestSuiteReportsItsOwnTimeAndSkips:
         `RECOVERAGE_REQUIRE_TIDY=1`, a failure reading as broken markup
         rather than a wrong tool. The Makefile's `ensure-tidy` refuses
         any tidy but the exact `TIDY_VERSION` at the door for local gate
-        runs, and each per-OS install step installs that pin (apt
-        `tidy=<pin>-*`, brew `tidy`, choco `--version <pin>`) and
-        repeats the same refusal read from the Makefile, so the two
-        doors agree and a bump edits one line. This is also the pinning
-        decision for the one tool CI fetches from the OS package manager:
-        no tidy release tarball with a published digest names a version
-        to hash-pin, so the version gate is the pin, and removing it
-        reopens the silent-strictness gap it closes.
+        runs, and each per-OS install step installs that pin and repeats
+        the same refusal read from the Makefile, so the two doors agree
+        and a bump edits the Makefile only. Linux and Windows fetch the
+        upstream release artifact and check it against the Makefile's
+        sha256 (Ubuntu 24.04's apt serves 5.6.0 and Chocolatey has no
+        5.8.0); macOS takes Homebrew's `tidy-html5` under the version gate.
         """
         makefile = (_ROOT / "Makefile").read_text(encoding="utf-8")
         assert makefile.count("TIDY_VERSION ?= 5.8.0") == 1, (
@@ -1734,7 +1732,12 @@ class TestSuiteReportsItsOwnTimeAndSkips:
             "ensure-tidy does not gate on the exact TIDY_VERSION, so a "
             "5.x with different diagnostics passes the local door"
         )
+        for name in ("TIDY_DEB_SHA256", "TIDY_WIN_ZIP_SHA256"):
+            assert re.search(rf"^{name} \?= [0-9a-f]{{64}}$", makefile, re.MULTILINE), (
+                f"the Makefile no longer pins {name} as a sha256"
+            )
         test_job = _jobs()["test"]
+        digests = {"Linux": "TIDY_DEB_SHA256", "Windows": "TIDY_WIN_ZIP_SHA256"}
         for os_name in ("Linux", "macOS", "Windows"):
             step = test_job.split(f"Install HTML Tidy ({os_name})", 1)[1].split("- name:", 1)[0]
             assert "TIDY_VERSION" in step, (
@@ -1747,6 +1750,19 @@ class TestSuiteReportsItsOwnTimeAndSkips:
                 "repository passes the step and fails the validity arm "
                 "INCONCLUSIVE instead of at the install"
             )
+            if os_name in digests:
+                assert digests[os_name] in step, (
+                    f"the {os_name} tidy install step does not check the "
+                    f"release artifact against the Makefile's {digests[os_name]}"
+                )
+        assert (
+            "sha256sum -c"
+            in test_job.split("Install HTML Tidy (Linux)", 1)[1].split("- name:", 1)[0]
+        ), "the Linux tidy install step does not verify the .deb's sha256"
+        assert (
+            "Get-FileHash"
+            in test_job.split("Install HTML Tidy (Windows)", 1)[1].split("- name:", 1)[0]
+        ), "the Windows tidy install step does not verify the zip's sha256"
 
     def test_every_node_modules_cache_prints_its_verdict(self) -> None:
         """A restored cache says whether it hit, in the job that paid for it.
@@ -2113,7 +2129,7 @@ class TestToolchainPins:
         assert "RECOVERAGE_REQUIRE_TIDY" in snippet, (
             "the Windows bootstrap snippet does not set RECOVERAGE_REQUIRE_TIDY, "
             "so its Potato validity arm xfails INCONCLUSIVE where CI fails it; "
-            "install HTML Tidy 5 first (choco install tidy)"
+            "install HTML Tidy 5.8.0 first (the htacg/tidy-html5 win64 zip)"
         )
         # The frontend-loop serve snippet drifted the same way: it dropped
         # --config-file uv.toml, so a per-user uv.toml index-url redirects

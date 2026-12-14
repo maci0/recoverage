@@ -75,7 +75,7 @@ def skip_or_fail_without_node() -> NoReturn:
 
 _TIDY_SKIP_REASON = (
     "html5 tidy not available; install HTML Tidy 5 on PATH and re-run "
-    "(apt install tidy / brew install tidy; CONTRIBUTING)"
+    "(the htacg/tidy-html5 release / brew install tidy-html5; CONTRIBUTING)"
 )
 
 
