@@ -226,7 +226,11 @@ class TestColorOptOut:
             timeout=30,
             check=False,
         )
-        assert ("\x1b[" in (completed.stdout + completed.stderr)) is not asked
+        # Windows Rich colours a std stream whose fd has no VT console
+        # (this pipe) through the legacy console API, not ANSI escapes, so
+        # the pipe carries none there with or without the opt-out.
+        escapes = not asked and sys.platform != "win32"
+        assert ("\x1b[" in (completed.stdout + completed.stderr)) is escapes
 
     @pytest.mark.skipif(not HAS_DB, reason="no coverage documents")
     def test_stats_table_honors_the_opt_out(self, monkeypatch: pytest.MonkeyPatch) -> None:
