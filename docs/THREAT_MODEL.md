@@ -153,7 +153,7 @@ across the regen resend (`web/app/api.ts`), so one click cannot hold the
 reader 20 minutes with two sends live; `f2822be3` drops `preact/compat` from
 the dashboard bundle (supply chain, `NOTICE` / `tests/test_supply_chain.py`);
 the rest are locale routing, docs and tests only. `SECURITY.md` was checked
-against the code (`__version__ = "11.3.0"`,
+against the code (`__version__` then 11.3.0,
 `src/recoverage/__init__.py:184`; supported line `11.x`; loopback/token/
 remote-bind, backup and ops claims): no claim the code contradicts was
 found, so `SECURITY.md` is unchanged. No risk ranking moves: the caps and
@@ -204,7 +204,7 @@ pointers refreshed where they had drifted materially
 `handle_api_bytes` `:3759`, `ui._serve_repo_file` `:911`,
 `backup.default_backup_dir` `:695`, `_require_outside_coverage_dir` `:1496`);
 the private aliases deleted in `b167ae01` are no longer cited as live.
-`SECURITY.md` was checked against the code (`__version__ = "11.3.0"`,
+`SECURITY.md` was checked against the code (`__version__` then 11.3.0,
 `src/recoverage/__init__.py:184`; supported line `11.x`; loopback/token/
 remote-bind and ops claims): no claim the code contradicts was found, so
 `SECURITY.md` is unchanged. No risk ranking moves: the cross-site SSE
@@ -352,7 +352,7 @@ point, trust boundary, asset or risk ranking moves in this range except
 where named below (the shell-health row, the normalized CORS echo, the
 widened log/CSV/terminal sets, the injective ETag fold); the drifted
 `:NNNN` pointers in this pass are re-located. `SECURITY.md` still names
-the shipped tag (`v11.3.0`, `__version__ = "11.3.0"`,
+the shipped tag (`v11.3.0`, `__version__` then 11.3.0,
 `src/recoverage/__init__.py:184`) and the 11.x line.
 Twenty-third pass at HEAD `60ada47e` (2026-12-13): the changes between
 `ab36e822` and HEAD were re-checked against the model below. The range is
@@ -1032,7 +1032,7 @@ admitted only where the filesystem is case-insensitive; and a tilde spelling
 whose home cannot be determined is a named `ConfigError`/`BackupError`
 (`src/recoverage/config.py`, `src/recoverage/backup.py`, `src/recoverage/cli.py`)
 where `Path.expanduser` raised a bare `RuntimeError` out of startup. The document is maintained for
-`__version__ = "11.3.0"` (`src/recoverage/__init__.py`); releases since the
+`__version__ = "12.0.0"` (`src/recoverage/__init__.py`); releases since the
 review were not re-reviewed as a whole. For 8.7.1, only the basename-only
 health control below was re-checked, against its `/api/health` `config.source` fix.
 The historical whole-surface review below was recorded against commit `5fe9ea7` on 2026-10-03.

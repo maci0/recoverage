@@ -2,14 +2,14 @@
 
 ## Supported versions
 
-The current release line is `11.x`. `recoverage` is a single-developer,
+The current release line is `12.x`. `recoverage` is a single-developer,
 single-machine tool: it is supported on the version the maintainer ships, and
 older versions receive no backports.
 
 | Version | Supported |
 |---------|-----------|
-| 11.x (current; `__version__` in `src/recoverage/__init__.py`, tagged `v11.3.0`) | yes |
-| < 11.3.0 | no |
+| 12.x (current; `__version__` in `src/recoverage/__init__.py`, tagged `v12.0.0`) | yes |
+| < 12.0.0 | no |
 
 The supported line is what `__version__` says, so a build that disagrees with
 the tag is the thing to look at first rather than this table.

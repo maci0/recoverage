@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [12.0.0] - 2026-12-14
+
 ### Added
 - `CoverageDocumentError` is importable from the top level and is both a `RecoError` and rebrew's `CoverageTomlError`, so a single `except RecoError` now catches a broken coverage document read through `recoverage.server` (previously only `"except CoverageTomlError"` importing rebrew caught it); `parse_ascii_int` and `reporting.render_export` now raise `ConfigError` (still a `ValueError`) instead of a bare `ValueError`, for the same single-handler reason.
 - `recoverage.configure_security(allowed_hosts=...)` now accepts any collection of hosts (`LOOPBACK_HOSTS`, a set, a list), so the exported tuple passes directly without `set(...)`, and a bare string for either collection argument is refused instead of read character by character; the installed policy is readable from the top level through `recoverage.cors_enabled()`, `recoverage.cors_allowed_origins()` and `recoverage.allowed_hosts()`, and `RequestBodyTooLargeError` carries `limit`/`declared` for programmatic handling instead of message-only text.

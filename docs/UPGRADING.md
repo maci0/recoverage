@@ -32,7 +32,7 @@ recoverage config --json   # the same object, for a script to diff
 So a deployment that upgrades onto a raised floor finds out here rather than at
 the next restart.
 
-## [Unreleased]
+## [12.0.0]
 
 ### Rebrew 6.156.0's reader refuses documents 6.148.2 read
 
