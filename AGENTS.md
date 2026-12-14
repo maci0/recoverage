@@ -670,7 +670,7 @@ Optional extras:
 - `pygments>=2.21.0,<3` (Potato Mode syntax highlighting)
 - `playwright` (browser tests: `playwright>=1.62,<2`, `pytest-playwright>=0.9.0,<1`; `tests/test_playwright.py` is excluded from the default `addopts`)
 
-Dev extra (`.[dev]`, what CI installs): `ty==1.3.0`, `packaging>=26.3,<27`, `pytest>=9.1.1,<10`, `ruff>=0.16.7,<1`.
+Dev extra (`.[dev]`, what CI installs): `ty==1.4.0`, `packaging>=26.3,<27`, `pytest>=9.1.1,<10`, `ruff>=0.16.7,<1`.
 
 `src/recoverage/py.typed` is the PEP 561 marker and ships in both artifacts
 through `[tool.setuptools.package-data]`, so the annotations the ty gate
@@ -1956,4 +1956,4 @@ floor migration; this runtime migration has the same release-policy exception.
 
 ## Python type checking
 
-Use `ty` for local Python type checking. Run `uv run --frozen --extra dev ty check` on the relevant paths from the project root: the `dev` extra pins `ty==1.3.0` in `uv.lock`, so the check runs the reviewed version rather than an unpinned fetch from the index.
+Use `ty` for local Python type checking. Run `uv run --frozen --extra dev ty check` on the relevant paths from the project root: the `dev` extra pins `ty==1.4.0` in `uv.lock`, so the check runs the reviewed version rather than an unpinned fetch from the index.

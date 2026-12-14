@@ -2305,7 +2305,7 @@ class TestPythonAnalysisIsEnforced:
             "truthiness-test-of-callable",
             "single-overload",
             "useless-overload-body",
-            "unused-awaitable",
+            "unused-coroutine",
             "deprecated",
             "abstract-class-instantiation",
             "abstract-method-call",
@@ -2830,9 +2830,9 @@ class TestNpmLockfile:
         # the preset takes ^5, @prefresh/vite takes ^4 (which is also what
         # forces the picomatch@2 above). @tybys/wasm-util: the wasm32-wasi
         # binding and @napi-rs/wasm-runtime pin sibling patch releases.
-        # @oxc-project/types: oxlint pins 0.148, rolldown pins 0.160.
+        # @oxc-project/types: oxlint pins 0.148, rolldown pins 0.161.
         known = {
-            "@oxc-project/types": {"0.148.0", "0.160.0"},
+            "@oxc-project/types": {"0.148.0", "0.161.0"},
             "@rollup/pluginutils": {"4.2.1", "5.5.1"},
             "@tybys/wasm-util": {"0.10.4", "0.10.5"},
             "magic-string": {"0.30.21", "1.4.5"},

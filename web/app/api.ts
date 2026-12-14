@@ -529,7 +529,7 @@ export async function fetchArrayBufferSafe(
 }
 
 /** One window of the original binary, by file offset, over `Range`.
-
+ *
  * The bytes pane renders at most one selection's slice, so asking for it
  * by range moves that window instead of the whole PE (several megabytes)
  * on every first selection. Only a `206` whose `Content-Range` spells

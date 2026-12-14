@@ -150,7 +150,7 @@ const PERCENT1_FORMAT = new Intl.NumberFormat(undefined, {
 const PERCENT1_ZERO = PERCENT1_FORMAT.format(0);
 
 /** *percentage* floored to one decimal on its shortest-repr decimal, exactly.
-
+ *
  * The binary product `percentage * 10` sits below the exact decimal the
  * repr names (50.3999999999 * 10 is 503.99999999899995), so the 1e-9 slack
  * that lifts the exact decimal (503.999999999) over the boundary cannot
