@@ -5,6 +5,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- CI and `make setup` pin uv 0.13.15.
+
 ## [12.0.0] - 2026-12-14
 
 ### Added
