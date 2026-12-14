@@ -2640,7 +2640,8 @@ class TestJsonErrorEnvelope:
     def test_a_parse_error_stays_human_in_text_mode(self) -> None:
         result = runner.invoke(app, ["stats", "--bogus-flag"])
         assert result.exit_code == 2
-        assert "No such option: --bogus-flag" in result.output
+        # Typer forces a terminal under GITHUB_ACTIONS or FORCE_COLOR; read the plain text.
+        assert "No such option: --bogus-flag" in Text.from_ansi(result.output).plain
         assert '"error"' not in result.output
 
     def test_a_flag_token_after_a_value_option_is_its_missing_argument(
@@ -2654,8 +2655,9 @@ class TestJsonErrorEnvelope:
         monkeypatch.setattr(sys, "argv", ["recoverage", "stats", "--target", "--no-color"])
         result = runner.invoke(app, ["stats", "--target", "--no-color"])
         assert result.exit_code == 2
-        assert "Option '--target' requires an argument." in result.stderr
-        assert "Usage: recoverage stats" in result.stderr
+        stderr = Text.from_ansi(result.stderr).plain
+        assert "Option '--target' requires an argument." in stderr
+        assert "Usage: recoverage stats" in stderr
 
     def test_a_swallowed_flag_is_an_envelope_in_json_mode(self, monkeypatch: Any) -> None:
         """The same swallow beside a global ``-o json`` is the ``usage``
@@ -2692,9 +2694,10 @@ class TestJsonErrorEnvelope:
         monkeypatch.setattr(sys, "argv", ["recoverage", "stats", "--target"])
         result = runner.invoke(app, ["stats", "--target"])
         assert result.exit_code == 2
-        assert "requires an argument" in result.stderr
-        assert "Usage: recoverage stats" in result.stderr
-        assert "Try 'recoverage stats --help' for help." in result.stderr
+        stderr = Text.from_ansi(result.stderr).plain
+        assert "requires an argument" in stderr
+        assert "Usage: recoverage stats" in stderr
+        assert "Try 'recoverage stats --help' for help." in stderr
 
 
 class TestHelpMarkup:
