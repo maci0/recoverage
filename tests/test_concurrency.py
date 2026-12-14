@@ -2515,7 +2515,7 @@ class TestRefusalWriteIsBounded:
     """
 
     def test_the_refusal_write_carries_a_deadline(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from recoverage import devserver
+        from recoverage import clock, devserver
 
         server = object.__new__(devserver._ThreadingWSGIServer)
         seen: dict[str, Any] = {}
@@ -2527,13 +2527,20 @@ class TestRefusalWriteIsBounded:
             def sendall(self, data: bytes) -> None:
                 seen["sent"] = data
 
+        # A frozen clock that still reads as the real one: the deadline
+        # and slice reads agree, so the timeout is the whole bound
+        # rather than the bound less however long the runner took
+        # between the two reads.
+        def frozen() -> float:
+            return 1000.0
+
+        monkeypatch.setattr(clock, "monotonic", frozen)
+        monkeypatch.setattr(clock, "_REAL_MONOTONIC", frozen)
         monkeypatch.setattr(server, "shutdown_request", lambda _req: seen.__setitem__("down", True))
         server._refuse_connection(FakeSocket(), ("203.0.113.7", 51000))
-        # The socket carries the refusal bound (less the time the
-        # deadline read itself took) as its timeout under the real
-        # clock, where a slice is the whole remaining span; under a
-        # patched clock it would be one slice of it.
-        assert seen["timeout"] == pytest.approx(devserver._REFUSAL_SEND_TIMEOUT_SECONDS)
+        # Under the real clock a slice is the whole remaining span; under
+        # a patched clock it would be one slice of it.
+        assert seen["timeout"] == devserver._REFUSAL_SEND_TIMEOUT_SECONDS
         assert seen["sent"].startswith(b"HTTP/1.1 503 Service Unavailable")
         assert seen["down"] is True
 

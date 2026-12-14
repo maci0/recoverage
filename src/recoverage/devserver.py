@@ -722,12 +722,11 @@ def _scoped_bind_address(host: str, port: int) -> tuple[str, int, int, int] | tu
     if zone.isascii() and zone.isdigit():
         scope_id = int(zone)
     else:
-        # Capability probe, not an OS check: ``socket.if_nametoindex``
-        # is Unix-only (absent on Windows CPython), where the bare name
-        # raised AttributeError out of resolve_listen_port's OSError arm
-        # and the listener bind. Windows names its interfaces numerically
-        # in practice, so a name zone there is the same refusal a name
-        # no resolver knows gives on POSIX: an OSError naming it.
+        # Capability probe, not an OS check: a build without
+        # ``socket.if_nametoindex`` raised AttributeError out of
+        # resolve_listen_port's OSError arm and the listener bind, so a
+        # name zone there is the same refusal a name no resolver knows
+        # gives: an OSError naming it.
         if_nametoindex = getattr(socket, "if_nametoindex", None)
         if if_nametoindex is None:
             raise OSError(f"no such interface: {zone!r}")

@@ -11742,12 +11742,14 @@ class TestDeadlineReader:
         finally:
             peer.stop.set()
             _clock.monotonic = original
-            # Join before closing: the peer's last send/shutdown must finish
-            # against a live socket, or its late step answers EBADF for a
-            # failure the reader never caused.  The reader is already done
-            # (returned or raised) by the time this runs on this thread.
-            thread.join(timeout=10)
+            # The reader is done (returned or raised).  Close its end first:
+            # a payload larger than the socket buffers (a few KiB on macOS)
+            # leaves the peer parked in sendall once the reader stops, and
+            # only the close fails that send (EPIPE) instead of its timeout.
+            # Join before closing the peer's own end, or its late step
+            # answers EBADF for a failure the reader never caused.
             server_side.close()
+            thread.join(timeout=10)
             client_side.close()
         assert not thread.is_alive(), "peer thread wedged"
         assert peer.error is None, f"peer side failed: {peer.error}"

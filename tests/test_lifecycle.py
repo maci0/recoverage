@@ -1484,6 +1484,22 @@ class TestOpenAndReap:
         assert _own_zombie_pids() == set(), "an opener child was left unreaped (zombie)"
 
 
+#: Each platform's loopback interface name: Linux ``lo``, macOS ``lo0``,
+#: Windows ``loopback_0``.
+_LOOPBACK_NAMES = frozenset({"lo", "lo0", "loopback_0"})
+
+#: ``if_nametoindex``'s refusal of an unknown name: ENODEV on Linux and
+#: Windows, ENXIO on macOS.
+_NO_SUCH_INTERFACE = "No such device|Device not configured"
+
+
+def _loopback_name() -> str:
+    """This host's loopback interface name, as ``if_nametoindex`` takes it."""
+    names = [name for _, name in socket.if_nameindex() if name in _LOOPBACK_NAMES]
+    assert len(names) == 1, f"no single loopback among {socket.if_nameindex()}"
+    return names[0]
+
+
 class TestBindAddressFamily:
     """``--bind`` accepts an IPv6 literal, so the listener has to be able to
     take one.
@@ -1524,18 +1540,19 @@ class TestBindAddressFamily:
         assert _scoped_bind_address("::1", 8001) == ("::1", 8001)
         assert _scoped_bind_address("fe80::1%1", 8001) == ("fe80::1", 8001, 0, 1)
         if hasattr(socket, "if_nametoindex"):
-            lo = socket.if_nametoindex("lo")
-            assert _scoped_bind_address("fe80::1%lo", 8001) == ("fe80::1", 8001, 0, lo)
-            assert _scoped_bind_address("fe80::1%25lo", 8001) == ("fe80::1", 8001, 0, lo)
+            name = _loopback_name()
+            lo = socket.if_nametoindex(name)
+            assert _scoped_bind_address(f"fe80::1%{name}", 8001) == ("fe80::1", 8001, 0, lo)
+            assert _scoped_bind_address(f"fe80::1%25{name}", 8001) == ("fe80::1", 8001, 0, lo)
             # A non-ASCII digit is not the numeric zone it spells: U+0661
             # isdigit()-reads as 1 and U+00B2 raises from int(); both must
             # resolve by name instead, which fails as OSError here. The
             # escapes spell the same code points without ambiguous literals.
-            with pytest.raises(OSError, match="No such device"):
+            with pytest.raises(OSError, match=_NO_SUCH_INTERFACE):
                 _scoped_bind_address("fe80::1%\u0661", 8001)
-            with pytest.raises(OSError, match="No such device"):
+            with pytest.raises(OSError, match=_NO_SUCH_INTERFACE):
                 _scoped_bind_address("fe80::1%\u00b2", 8001)
-        # Windows CPython has no ``socket.if_nametoindex``: a name zone
+        # A build without ``socket.if_nametoindex``: a name zone
         # there must refuse as the OSError every other unresolvable zone
         # gives (the arm resolve_listen_port and the listener bind catch),
         # never AttributeError, while a numeric zone still passes through.
@@ -1579,7 +1596,7 @@ class TestBindAddressFamily:
         """The production class survives a real scoped bind, not just the
         address translation in isolation.
 
-        ``::1%lo`` names loopback through its interface zone -- legal on
+        ``::1%<loopback>`` names loopback through its interface zone -- legal on
         every claimed platform, and the spelling whose untranslated form
         answered EINVAL above.  The port probe shares the translation, so
         ``--port 0`` on a scoped bind resolves a port off the interface the
@@ -1587,15 +1604,16 @@ class TestBindAddressFamily:
         """
         from recoverage.devserver import resolve_listen_port
 
-        server_class = _server_class_for("::1%lo")
+        host = f"::1%{_loopback_name()}"
+        server_class = _server_class_for(host)
         assert server_class.address_family is socket.AF_INET6
-        server = server_class(("::1%lo", 0), None)
+        server = server_class((host, 0), None)
         try:
             assert server.socket.family is socket.AF_INET6
             assert server.server_address[1] > 0
         finally:
             server.server_close()
-        assert resolve_listen_port(0, "::1%lo") > 0
+        assert resolve_listen_port(0, host) > 0
 
 
 class TestListenerReuseOption:
