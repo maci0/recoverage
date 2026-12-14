@@ -570,7 +570,7 @@ PATHSPEC_SHA256 ?= a00ce642f577bf7f473932318056212bc4f8bfdf53128c78bbd5af0b9b20b
 # Locally each target preflights only the tool it runs and names its pin;
 # ensure-shellcheck's override spells the deliberate escape.
 SHELLCHECK_VERSION ?= 0.9.0
-SHELLCHECK_SHA256 ?= 1204070a34f12131db76b30d20044c26153a3772a1c7d2e51b1e57f2d5cb4105
+SHELLCHECK_SHA256 ?= 700324c6dd0ebea0117591c6cc9d7350d9c7c5c287acbad7630fa17b1d4d9e2f
 YAMLLINT_VERSION ?= 1.33.0
 YAMLLINT_SHA256 ?= 28a19f5d68d28d8fec538a1db21bb2d84c7dc2e2ea36266da8d4d1c5a683814d
 

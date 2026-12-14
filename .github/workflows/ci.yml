@@ -345,6 +345,7 @@ jobs:
           version: "0.13.10"
           enable-cache: true
       - name: Report uv cache verdict
+        shell: bash
         run: |
           if [ "${{ steps.setup-uv.outputs.cache-hit }}" = "true" ]; then
             echo "uv cache: exact hit (key matched uv.lock/pyproject.toml)"
@@ -429,7 +430,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $line = Get-Content Makefile | Where-Object { $_ -match '^TIDY_VERSION \?= ' } | Select-Object -First 1
+          $line = Get-Content Makefile |
+            Where-Object { $_ -match '^TIDY_VERSION \?= ' } |
+            Select-Object -First 1
           $ver = ($line -replace '^TIDY_VERSION \?= ', '').Trim()
           choco install tidy -y --no-progress --version $ver
           $v = (tidy -version 2>&1 | Out-String).Trim()
@@ -440,7 +443,8 @@ jobs:
             # version the gate refused and fails the step at the door,
             # like the Linux/macOS arms above. Trim() above keeps the
             # multi-line tidy banner out of the one-line message.
-            throw "ERROR: tidy $($v) is not HTML Tidy $ver; the validity arm needs exactly that tidy."
+            throw ("ERROR: tidy $($v) is not HTML Tidy $ver; " +
+              "the validity arm needs exactly that tidy.")
           }
       - name: Run the suite
         # The same command as `make test`, spelled out rather than delegated:
@@ -506,7 +510,8 @@ jobs:
         run: |
           now=$(date +%s)
           start=${JOB_START_EPOCH:-$now}
-          echo "test job: $((now - start))s from recording to suite end (setup + suite; per-test times in the summary and artifact below)"
+          echo "test job: $((now - start))s from recording to suite end" \
+            "(setup + suite; per-test times in the summary and artifact below)"
           echo "::notice::test job elapsed $((now - start))s (setup + suite)"
       - name: Summarise suite time and skips
         if: always()
@@ -650,7 +655,8 @@ jobs:
           if command -v diffoscope >/dev/null 2>&1; then
             echo "diffoscope: present ($(diffoscope --version 2>/dev/null | head -n 1))"
           else
-            echo "::notice::diffoscope not on this image; a non-reproducible build would print only its two hashes (see the two-build comparison below)"
+            echo "::notice::diffoscope not on this image; a non-reproducible build" \
+              "would print only its two hashes (see the two-build comparison below)"
           fi
       # `make build` runs the frontend bundler before it packages, in this
       # tree and in the second one below, and `bun install --frozen-lockfile`
