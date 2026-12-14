@@ -452,6 +452,10 @@ def test_coverage_plan_reports_staged_readset_and_absences(tmp_path):
 
 
 @retained_unsupported_on_windows
+@pytest.mark.skipif(
+    sys.platform == "darwin",
+    reason="macOS filesystems refuse a name that is not UTF-8 (EILSEQ)",
+)
 def test_coverage_plan_sorts_a_non_utf8_source_name(tmp_path):
     """A source name outside UTF-8 sorts by its bytes, never raises.
 

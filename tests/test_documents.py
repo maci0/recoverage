@@ -164,6 +164,10 @@ def test_two_spellings_of_one_target_are_both_unreadable(db: Path) -> None:
     second = write_coverage(db, target, _sections(128))
     assert second.name == f"coverage-{nfc}.toml"
     if not {f"coverage-{nfd}.toml", f"coverage-{nfc}.toml"} <= {p.name for p in db.iterdir()}:
+        if sys.platform == "darwin":
+            # APFS and HFS+ fold Unicode normalization even on a
+            # case-sensitive volume, so the two names are one file there.
+            pytest.skip("macOS filesystems fold NFC and NFD names into one file")
         if _GATE_DEMANDS_CASE_SENSITIVE_FS:
             pytest.fail(
                 "filesystem does not hold both spellings; run on a case-sensitive "
@@ -407,7 +411,6 @@ def test_cache_unlink_failure_escapes_a_hostile_path(
     site that takes a path.
     """
     hostile = tmp_path / "bad\nforged-line"
-    hostile.mkdir()
 
     def _boom(self: Path, *, missing_ok: bool = False) -> None:
         raise OSError(13, "Permission denied")
@@ -542,7 +545,10 @@ def test_a_cache_read_touches_the_slot_on_the_clock_seam(
     pinned = clock.wall_time() + 3600
     monkeypatch.setattr(documents.clock, "wall_time", lambda: pinned)
     assert documents._read_cached(doc, "0" * 64) == {"a": 1}
-    assert slot.stat().st_mtime_ns == documents._wall_ns(pinned)
+    stamped = documents._wall_ns(pinned)
+    if os.name == "nt":
+        stamped -= stamped % 100  # NTFS keeps mtimes in 100 ns ticks
+    assert slot.stat().st_mtime_ns == stamped
 
 
 def test_a_cache_write_temp_name_is_the_slot_stem_and_skips_a_leftover(
@@ -1475,7 +1481,7 @@ def test_an_unlistable_coverage_directory_is_logged_not_read_as_empty(
         assert documents._stat_key(db) == ()
         assert documents._stat_key(db) == ()
     assert caplog.text.count("cannot list coverage directory") == 1
-    assert str(db) in caplog.text
+    assert repr(str(db)) in caplog.text
     # A missing directory is still the ordinary silent case.
     caplog.clear()
     assert documents._stat_key(db / "absent") == ()
@@ -1493,6 +1499,8 @@ def test_a_failed_directory_fsync_is_logged_not_called_durable(
     returned/raised nothing, so a write the log called durable could be
     lost to a crash with no line saying the guarantee never held.
     """
+    if os.name == "nt":
+        pytest.skip("no directory fsync on Windows")
 
     def refuse_fsync(fd: int) -> None:
         raise OSError(5, "Input/output error")

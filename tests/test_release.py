@@ -1559,7 +1559,10 @@ class TestGenFullFoldWriteRefusesAConcurrentEdit:
                 "mod = importlib.util.module_from_spec(spec)",
                 "spec.loader.exec_module(mod)",
                 f"target = pathlib.Path({str(tmp_path / 'format.ts')!r})",
-                "target.write_text(mod._FORMAT_TS.read_text(encoding='utf-8'), encoding='utf-8')",
+                # newline='' on both writes: the generator reads LF bytes
+                # (newline=''), and a text-mode write is CRLF on Windows.
+                "text = mod._FORMAT_TS.read_text(encoding='utf-8')",
+                "target.write_text(text, encoding='utf-8', newline='')",
                 "mod._FORMAT_TS = target",
                 "mod._ROOT = target.parent",
                 "mod.full_fold_table = lambda: {'x': 'x'}",
@@ -1571,7 +1574,7 @@ class TestGenFullFoldWriteRefusesAConcurrentEdit:
                 "        reads['n'] += 1",
                 "        if reads['n'] == 2:",
                 "            target.write_text(",
-                "                text + '\\n// concurrent edit\\n', encoding='utf-8',",
+                "                text + '\\n// concurrent edit\\n', encoding='utf-8', newline='',",
                 "            )",
                 "    return text",
                 "pathlib.Path.read_text = patched",
