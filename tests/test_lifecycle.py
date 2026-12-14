@@ -1592,6 +1592,10 @@ class TestBindAddressFamily:
         ),
         reason="this host has no IPv6 loopback or interface-index lookup",
     )
+    @pytest.mark.skipif(
+        sys.platform == "win32",
+        reason="Windows refuses a zone on ::1 (WSAEADDRNOTAVAIL); a scope binds link-local only",
+    )
     def test_a_scoped_ipv6_bind_binds_and_listens(self) -> None:
         """The production class survives a real scoped bind, not just the
         address translation in isolation.
