@@ -1126,9 +1126,8 @@ class TestSnapshotVaIndices:
 
     rebrew's snapshot has ``functions_by_va`` and nothing for ``globals`` or
     ``verify_results``, so the batch endpoint and the detail panel built their
-    own index per request or walked the array outright.  These pin the two
-    answers that must not move: the FIRST global for a repeated VA, and a
-    verify row whose ``va`` is not an int being unmatchable.
+    own index per request or walked the array outright.  These pin the
+    lookups and the per-snapshot memo.
     """
 
     def test_globals_resolve_by_va(self) -> None:
@@ -1144,18 +1143,6 @@ class TestSnapshotVaIndices:
         assert index[0x2004].name == "g_second"
         assert lookup_global(snap, "0x2004").name == "g_second"
         assert 0x2008 not in index
-
-    def test_a_repeated_global_va_keeps_the_first_row(self) -> None:
-        """The linear scan this index replaced returned the first match."""
-        snap = _snapshot_for(
-            {},
-            globals_=[
-                {"va": 0x2000, "name": "g_first"},
-                {"va": 0x2000, "name": "g_second"},
-            ],
-        )
-        assert globals_by_va(snap)[0x2000].name == "g_first"
-        assert lookup_global(snap, "0x2000").name == "g_first"
 
     def test_a_name_resolves_by_exact_spelling_then_by_folded_match(self) -> None:
         """Both name arms are index hits, in the order the SQL lookup used.
@@ -1210,11 +1197,11 @@ class TestSnapshotVaIndices:
         snap = _snapshot_for(
             {},
             functions=[{"va": 0x1000, "name": "f"}],
-            verify_results=[{"va": 0x1000, "byte_delta": 3}, {"va": "0x1004", "byte_delta": 9}],
+            verify_results=[{"va": 0x1000, "byte_delta": 3}, {"va": 0x1004, "byte_delta": 9}],
         )
         index = verify_by_va(snap)
         assert index[0x1000]["byte_delta"] == 3
-        assert "0x1004" not in index
+        assert index[0x1004]["byte_delta"] == 9
         assert verify_by_va(snap) is index
         # Compared against a held reference, not against a second call:
         # `f() is f()` is satisfied by any deterministic function, so it
@@ -1360,26 +1347,6 @@ class TestFoldedSearchColumns:
         assert fold_can_match_decimal(fold_needle("41984"))
         assert not fold_can_match_decimal(fold_needle("sub"))
         assert not fold_can_match_decimal(fold_needle("0x401000"))
-
-    def test_a_negative_va_is_searchable_by_its_decimal_spelling(self) -> None:
-        """The guard must not skip a column the term could match.
-
-        The decimal column is ``str(va)``; a document VA may be negative
-        (every reader renders one), so the column holds ``"-5"`` and a
-        search for ``-5`` matched it before the guard was consulted.
-        ``fold_can_match_decimal`` accepted ASCII digits only, so the
-        guarded arm skipped the column and the row was unfindable by the
-        spelling the panel shows.
-        """
-        from recoverage.server import folded_decimal_match
-
-        snap = _snapshot_for({}, functions=[{"va": -5, "name": "neg_fn"}])
-        columns = folded_row_columns(snap, snap.functions)
-        row = columns[id(snap.functions[0])]
-        assert row[3] == "-5", row
-        needle = fold_needle("-5")
-        assert fold_can_match_decimal(needle)
-        assert folded_decimal_match(row, needle)
 
 
 class TestSectionKeyIdentity:

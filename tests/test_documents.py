@@ -1171,11 +1171,11 @@ def test_an_unreadable_document_is_reported_by_name_and_reason(db: Path) -> None
         # Written as an address (va 0x1000 plus offset 0), the cell starts past the section.
         ([cell(0x1000, 0x1010, "exact")], "runs past the end of section '.text' (16 bytes)"),
         ([cell(8, 17, "exact")], "runs past the end of section '.text' (16 bytes)"),
-        ([cell(8, 4, "exact")], "in section '.text' is reversed"),
+        ([cell(8, 4, "exact")], "end 4 precedes start 8"),
         # The writer normalizes span to >= 1; a raw 0/negative span is served
         # verbatim by _cell_json while Potato/SPA clamp it, so it is refused.
         ([cell(0, 16, "exact", span=0)], "has span 0 < 1"),
-        ([cell(0, 16, "exact", span=-3)], "has span -3 < 1"),
+        ([cell(0, 16, "exact", span=-3)], "span is -3, expected non-negative"),
     ],
 )
 def test_a_cell_outside_its_section_makes_the_document_unreadable(
@@ -1269,7 +1269,7 @@ def test_a_negative_row_size_makes_the_document_unreadable(db: Path, kind: str) 
     assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
     [(name, target, why)] = documents.unreadable(db)
     assert (name, target) == ("coverage-BROKEN.toml", "BROKEN")
-    assert "declares a negative size (-1 bytes)" in why
+    assert "size is -1, expected non-negative" in why
 
 
 @pytest.mark.parametrize(
@@ -1353,26 +1353,28 @@ def test_two_rows_sharing_a_va_make_the_document_unreadable(
     assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
     [(name, target, why)] = documents.unreadable(db)
     assert (name, target) == ("coverage-BROKEN.toml", "BROKEN")
-    assert "shares VA 4096" in why
+    assert "duplicate va 0x1000" in why
 
 
-def test_zero_va_rows_do_not_collide(db: Path) -> None:
-    """VA 0 is the reader's absent default, not an address claimed twice."""
+def test_two_zero_va_rows_make_the_document_unreadable(db: Path) -> None:
+    """Rebrew's reader requires every row's VA, so a repeated VA 0 is a duplicate."""
     write_coverage(
         db,
-        "EDGE",
+        "BROKEN",
         {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, "none")]}},
         functions=[{"va": 0, "name": "a"}, {"va": 0, "name": "b"}],
     )
 
-    assert sorted(documents.load_all(db)) == ["EDGE", "GAME", "TOOL"]
-    assert documents.unreadable(db) == ()
+    assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
+    [(name, target, why)] = documents.unreadable(db)
+    assert (name, target) == ("coverage-BROKEN.toml", "BROKEN")
+    assert "duplicate va 0x0" in why
 
 
 def test_duplicate_verify_vas_make_the_document_unreadable(db: Path) -> None:
-    # verify_by_va builds a dict keyed by VA (last row wins), so two int-VA
-    # verify rows at one VA would silently serve the later verdict. A non-int
-    # VA is skipped by that builder and cannot collide, so it stays readable.
+    # verify_by_va builds a dict keyed by VA (last row wins), so two verify
+    # rows at one VA would silently serve the later verdict. Rebrew's reader
+    # refuses a non-int VA before that check.
     write_coverage(
         db,
         "DUPEVERIFY",
@@ -1385,10 +1387,10 @@ def test_duplicate_verify_vas_make_the_document_unreadable(db: Path) -> None:
         {".text": {"va": 0x1000, "size": 16, "cells": [cell(0, 16, "exact")]}},
         verify_results=[{"va": "0x1000", "byte_delta": 1}, {"va": "0x1000", "byte_delta": 2}],
     )
-    assert "DUPEVERIFY" not in documents.load_all(db)
-    assert "STRVERIFY" in documents.load_all(db)
+    assert sorted(documents.load_all(db)) == ["GAME", "TOOL"]
     reasons = {name: reason for name, _t, reason in documents.unreadable(db)}
     assert "shares VA 4096" in reasons["coverage-DUPEVERIFY.toml"]
+    assert "va is '0x1000', expected an integer" in reasons["coverage-STRVERIFY.toml"]
 
 
 def test_a_cell_ending_at_the_section_end_is_read(db: Path) -> None:
@@ -1543,11 +1545,9 @@ def test_a_live_snapshot_failing_the_integrity_checks_is_unreadable(
 ) -> None:
     """Live mode holds its snapshots to the portable reader's rules.
 
-    ``_load`` refuses overlapping cells and two rows sharing a VA before a
-    snapshot is served, and each refusal there is why the same rows must
-    not serve live either: the bucket fold would double-count the overlap,
-    and ``functions_by_va`` would silently collapse the duplicate onto
-    whichever row came last. ``load_project_coverage`` derives the live
+    ``_load`` refuses overlapping cells before a snapshot is served, because
+    the bucket fold would double-count the overlap, and the same rows must
+    not serve live either. ``load_project_coverage`` derives the live
     snapshot itself, so this drives the check through a stubbed view
     carrying the corrupt rows a derivation bug would hand back: the corrupt
     target is filed unreadable (never served, never a 500), a clean sibling
@@ -1561,7 +1561,6 @@ def test_a_live_snapshot_failing_the_integrity_checks_is_unreadable(
         db,
         "BAD",
         {".text": {"va": 0x1000, "size": 64, "cells": [cell(0, 16, "none"), cell(8, 24, "exact")]}},
-        functions=[{"va": 0x2000, "name": "a"}, {"va": 0x2000, "name": "b"}],
     )
     write_coverage(
         db,

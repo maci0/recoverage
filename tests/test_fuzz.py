@@ -4256,7 +4256,7 @@ def _document_seeds() -> list[bytes]:
             _DOC_SECTIONS,
             functions=_DOC_FUNCTIONS,
             globals_=[{"va": 0x10002000, "name": "g_counter"}],
-            verify_results=[{"va": 0x10001000, "match": True, "similarity": 0.5}],
+            verify_results=[{"va": 0x10001000, "effective_match": True, "similarity": 0.5}],
             paths={"source_root": "src/DOCFUZZ", "original_root": "orig"},
         )
     )
@@ -4748,7 +4748,7 @@ class TestFunctionVaSegment:
             {".text": {**_DOC_SECTIONS[".text"], "va": 0x10001000, "size": 0x40}},
             functions=VA_FUNCTIONS,
             globals_=VA_GLOBALS,
-            verify_results=[{"va": 0x10001000, "match": True, "similarity": 0.5}],
+            verify_results=[{"va": 0x10001000, "effective_match": True, "similarity": 0.5}],
         )
         monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(directory))
         _clear_derived_caches()
@@ -9954,7 +9954,7 @@ class TestBackupMetadataPaths:
 # duplicated VA, and a ``verify_results`` pair sharing one VA must refuse as
 # ``CoverageTomlError`` (the 503 contract), never escape as ``TypeError`` and
 # never serve a snapshot that violates the invariants ``_check_cells`` /
-# ``_check_unique_vas`` exist to hold.  Acceptance invariants are stated
+# ``_check_unique_verify_vas`` exist to hold.  Acceptance invariants are stated
 # independently of the reader: every served section size/unit/columns is
 # non-negative, every cell's state is in rebrew's vocabulary and inside its
 # section, and no two function/global rows share a non-zero VA (nor two

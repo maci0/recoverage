@@ -5110,18 +5110,11 @@ def status_rows(snap: CoverageSnapshot) -> Mapping[str, tuple[Any, ...]]:
 def verify_by_va(snap: CoverageSnapshot) -> Mapping[int, Mapping[str, Any]]:
     """``verify_results`` indexed by VA, one entry per snapshot.
 
-    A row whose ``va`` is not an int cannot be a match for an int VA, so it is
-    skipped here exactly as the per-request builds did.
+    Rebrew's reader refuses a row whose ``va`` is not a non-bool int.
     """
 
     def build() -> dict[int, Any]:
-        # ``bool`` is an ``int`` subclass and hashes as 0/1, so ``True`` would
-        # index at VA 1 and answer a lookup for the function there.
-        return {
-            row["va"]: row
-            for row in snap.verify_results
-            if isinstance(row.get("va"), int) and not isinstance(row.get("va"), bool)
-        }
+        return {row["va"]: row for row in snap.verify_results}
 
     return _snapshot_index(snap, "verify_by_va", build)
 

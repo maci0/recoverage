@@ -1837,31 +1837,6 @@ class TestApiBytes:
         # The unconfigured-target hint tells the operator exactly what to add.
         assert "[targets.FAKEDLL].binary" in data["detail"]
 
-    def test_negative_file_offset_is_rejected(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """A foreign document whose section carries a negative fileOffset (a
-        rebrew-built one cannot: the writer clamps it >= 0) must get the 400
-        contract instead of Python's negative-index slicing silently serving
-        tail-of-binary bytes — same guard as /asm.
-
-        The refusal names the offset it refused, like the two bounds refusals
-        beside it: an `error` with an empty `detail` is the one answer here a
-        caller cannot act on, and the actionable part is the number.
-        """
-        self._foreign_section_doc(
-            tmp_path,
-            monkeypatch,
-            ".text",
-            {"va": 4096, "size": 4096, "fileOffset": -4096, "unitBytes": 16, "columns": 8},
-        )
-        status, headers, body = wsgi_get("/api/targets/T/sections/.text/bytes?offset=8&size=4")
-        assert status.startswith("422"), body
-        data = json.loads(decode_body(body, headers))
-        assert data["code"] == "unprocessable_entity"
-        assert data["error"] == "offset beyond section bounds"
-        assert data["detail"], "a refusal with no reason is not actionable"
-
     def test_blank_size_reads_the_default_like_blank_offset(self) -> None:
         """A present-but-blank `?size=` reads the default, like `?offset=`.
 

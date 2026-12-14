@@ -34,6 +34,23 @@ the next restart.
 
 ## [Unreleased]
 
+### Rebrew 6.156.0's reader refuses documents 6.148.2 read
+
+Before: a coverage document loaded with two function or global rows at
+one VA (two at VA 0 were allowed), a negative VA, size or `fileOffset`, a
+verify result whose `va` was a string, or a key the format does not
+define (such as `match` on a verify row).
+
+After: each of these makes the target's document unreadable. The target
+answers `503` on its routes, `/api/targets` lists it under `unreadable`
+with Rebrew's refusal text (`functions duplicate va 0x1000`,
+`verify_results[0] va is '0x1000', expected an integer`), and the other
+targets still serve.
+
+Do: re-export the document with the pinned Rebrew (6.156.0), or fix the
+hand-edited rows so every VA is a unique non-negative integer and only
+the format's keys remain.
+
 ### `/data` no longer carries `summary` or `function_stats`
 
 Before: `/api/targets/<target>/data` carried the target-wide `summary` and

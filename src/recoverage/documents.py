@@ -1218,8 +1218,8 @@ def _validate_cells(path: Path, cells: Any, name: str, size: int) -> bool:
     # again inside every error f-string, which the locals spell verbatim --
     # no arithmetic is regrouped, so no error text or verdict moves. The
     # previous (start, end) pair carries the same -1 sentinel: the
-    # sortedness test reads it only after this cell passed the reversed
-    # check above (``start >= 0``), so a -1 previous start can never satisfy
+    # reader guarantees ``0 <= start <= end`` (rebrew refuses a negative or
+    # reversed cell), so a -1 previous start can never satisfy
     # ``start < previous_start`` nor ``start == previous_start``, and the
     # ``is not None`` guards spelled -1 the same way.
     bounded = size > 0
@@ -1234,8 +1234,6 @@ def _validate_cells(path: Path, cells: Any, name: str, size: int) -> bool:
             raise CoverageTomlError(
                 f"{path}: cell {start}..{end} in section {name!r} has unknown state {state!r}"
             )
-        if start < 0 or end < start:
-            raise CoverageTomlError(f"{path}: cell {start}..{end} in section {name!r} is reversed")
         if cell.span < 1:
             raise CoverageTomlError(
                 f"{path}: cell {start}..{end} in section {name!r} has span {cell.span} < 1"
@@ -1283,26 +1281,9 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
     Zero-length cells (``start == end``) overlap nothing.
     """
     for name, section in snapshot.sections.items():
+        # Rebrew's reader refuses a negative section geometry, a negative or
+        # reversed cell, and a negative span, so none reaches this check.
         size = section.size
-        if size < 0:
-            raise CoverageTomlError(
-                f"{path}: section {name!r} declares a negative size ({size} bytes)"
-            )
-        # The same writer clamp covers the other non-negative geometry: 0 is
-        # "absent" for unitBytes/columns (the readers' defaults), and a
-        # negative spelling is corrupt-only.  Section VA and file offset are
-        # NOT here: a negative VA is a deliberate document value (ops adds it
-        # to cell offsets; `server.hex_addr` renders it), and a negative file
-        # offset already answers as a refused byte slice at the route.
-        if section.unit_bytes < 0:
-            raise CoverageTomlError(
-                f"{path}: section {name!r} declares a negative unitBytes "
-                f"({section.unit_bytes} bytes)"
-            )
-        if section.columns < 0:
-            raise CoverageTomlError(
-                f"{path}: section {name!r} declares a negative columns ({section.columns})"
-            )
         cells = section.cells
         # One validation pass, not two walks of the largest section: the
         # sortedness scan used to precede the validation scan over the
@@ -1329,7 +1310,7 @@ def _check_cells(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
         # buckets rebrew derived at load counted it as ``other``.
         # The writer also
         # normalizes span to >= 1 (rebrew ``normalize_cell_row``
-        # ``max(span, 1)``); a raw 0/negative span is the one surface
+        # ``max(span, 1)``); a raw 0 span is the one surface
         # that would disagree with every lattice reader.
         if not _validate_cells(path, cells, name, size):
             continue
@@ -1380,61 +1361,20 @@ def _canonicalise_cell_states(snapshot: CoverageSnapshot) -> CoverageSnapshot:
     return replace(snapshot, sections=MappingProxyType(sections))
 
 
-def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
-    """*snapshot* unless two functions, globals, or verify results share a VA.
+def _check_unique_verify_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapshot:
+    """*snapshot* unless two verify results share a nonzero VA.
 
-    ``functions_by_va`` is a dict comprehension over the rows, so a duplicated
-    VA silently keeps the last row and the other function's detail, search
-    hit and cell parentage all resolve to the wrong name -- with no signal the
-    document was corrupt.  A VA of 0 is the reader's default for a row that
-    spelled none, so zero-VA rows are exempt: several of them are several
-    unnamed rows, not one address claimed twice.  Negative VAs are likewise
-    distinct values a document may carry deliberately (see ``server.hex_addr``)
-    and collide only when spelled twice.
+    ``server.verify_by_va`` is a dict comprehension over the rows (last row
+    wins), so two rows at one VA would serve whichever verdict came last in
+    the file, with no signal the document was corrupt.  Rebrew's reader
+    already refuses duplicate function and global VAs, negative VAs and
+    sizes, and a verify row whose ``va`` is not an int; it does not refuse
+    two verify rows at one VA.  VA 0 is exempt.
     """
-    # One walk per row kind carries both checks: the size scan used to be a
-    # second full pass over functions and globals.  A negative size is
-    # RECORDED here and raised only after the VA scan completes, so the
-    # first fault reported is unchanged -- a VA collision anywhere (in
-    # functions before globals, in row order within each) still outranks
-    # every size fault, exactly as the two-pass form reported it, and the
-    # earliest size fault in the same order is the one kept.  Recording the
-    # first fault defers only its raise, not its identity.
-    size_fault: str | None = None
-    for kind, rows in (("function", snapshot.functions), ("global", snapshot.globals)):
-        seen: set[int] = set()
-        for row in rows:
-            # Row sizes are non-negative: the writer clamps them
-            # (`clamp_nonneg_int`), so a negative size is corrupt-only.
-            # Rebrew's stats derivation clamps a function size before
-            # summing, which would otherwise hide the corruption behind a
-            # zero total while the served row still carried -48, and a
-            # global row's size is served verbatim.  ``None`` (an
-            # unrecorded function size) stays exempt.
-            row_size = row.size
-            if size_fault is None and row_size is not None and row_size < 0:
-                label = getattr(row, "name", "") or ""
-                size_fault = f"{path}: {kind} {label!r} declares a negative size ({row_size} bytes)"
-            va = row.va
-            if va == 0:
-                continue
-            if va in seen:
-                label = getattr(row, "name", "") or ""
-                raise CoverageTomlError(
-                    f"{path}: {kind} {label!r} shares VA {va} with another {kind} row"
-                )
-            seen.add(va)
-    if size_fault is not None:
-        raise CoverageTomlError(size_fault)
-    # verify_results is keyed by VA in ``server.verify_by_va`` (a dict
-    # comprehension, last row wins) -- the same silent-overwrite the check
-    # above refuses for functions/globals. A non-int ``va`` is skipped there
-    # and cannot collide; two int rows at one VA serve whichever verdict
-    # came last in the file, with no signal the document was corrupt.
     seen_verify: set[int] = set()
     for row in snapshot.verify_results:
-        va = row.get("va")
-        if not isinstance(va, int) or isinstance(va, bool) or va == 0:
+        va = row["va"]
+        if va == 0:
             continue
         if va in seen_verify:
             raise CoverageTomlError(
@@ -1445,21 +1385,11 @@ def _check_unique_vas(path: Path, snapshot: CoverageSnapshot) -> CoverageSnapsho
 
 
 def _read_snapshot(path: Path, doc: dict[str, Any], target: str) -> CoverageSnapshot:
-    # Preserve signed section addresses and offsets before Rebrew clamps them.
-    # File-backed routes must still refuse an invalid offset.
-    signed = {}
     sections = doc.get("sections")
     if isinstance(sections, dict):
         for name, section in sections.items():
             if not isinstance(section, dict):
                 continue
-            overrides = {}
-            for field, attr in (("va", "va"), ("fileOffset", "file_offset")):
-                value = section.get(field)
-                if isinstance(value, int) and value < 0:
-                    overrides[attr] = value
-            if overrides:
-                signed[name] = overrides
             for field in ("size", "unitBytes", "columns"):
                 value = section.get(field)
                 if isinstance(value, int) and value < 0:
@@ -1467,19 +1397,8 @@ def _read_snapshot(path: Path, doc: dict[str, Any], target: str) -> CoverageSnap
                     raise CoverageTomlError(
                         f"{path}: section {name!r} declares a negative {field} ({value}{unit})"
                     )
-
     snapshot = snapshot_from_document(path, doc, target)
-    if signed:
-        snapshot = replace(
-            snapshot,
-            sections=MappingProxyType(
-                {
-                    name: replace(section, **signed[name]) if name in signed else section
-                    for name, section in snapshot.sections.items()
-                }
-            ),
-        )
-    return _check_unique_vas(path, _check_cells(path, snapshot))
+    return _check_unique_verify_vas(path, _check_cells(path, snapshot))
 
 
 def _load(path: Path, target: str, stat: _StatKey, old: _Doc | None) -> _Doc:
@@ -1705,7 +1624,7 @@ def _live_snapshots(
         if cached is None or cached[0]() is not snap:
             refused_reason = None
             try:
-                _check_unique_vas(path, _check_cells(path, snap))
+                _check_unique_verify_vas(path, _check_cells(path, snap))
             except CoverageTomlError as exc:
                 refused_reason = _reason(path, exc)
             except ArithmeticError as exc:
