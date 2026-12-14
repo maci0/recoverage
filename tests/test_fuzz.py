@@ -4337,78 +4337,115 @@ _STATE_VALUES: tuple[Any, ...] = (
 )
 
 
+def _reader_nonneg(value: Any) -> bool:
+    return type(value) is int and value >= 0
+
+
+def _reader_text(value: Any) -> bool:
+    return isinstance(value, str)
+
+
+def _reader_unit(value: Any) -> bool:
+    return value is None or (type(value) is float and 0.0 <= value <= 1.0)
+
+
 def _document_with_drawn_values(rng: random.Random) -> str:
     """One document whose every field is drawn from the pools above.
 
-    Rendered through the fixture writer, so the result is TOML the reader
-    accepts by construction: the campaign is about the VALUES, and a syntax
-    error would send every round back down the refusal arm.
+    Rendered through the fixture writer, so the result is TOML that parses:
+    the campaign is about the VALUES, and a syntax error would send every
+    round back down the refusal arm.  Every key is one Rebrew's reader
+    defines.  Half the rounds draw only values that reader accepts, with
+    distinct row VAs, so they get past it to recoverage's own checks
+    (unknown cell state, zero span, a cell past its section or overlapping
+    another) and to the served surfaces; the other half also draw values
+    it refuses, which must answer as an unreadable target, never a 500.
     """
     from coverage_fixture import render_coverage
 
-    def draw(pool: tuple[Any, ...]) -> Any:
+    valid = rng.random() < 0.5
+
+    def draw(pool: tuple[Any, ...], accepts: Callable[[Any], bool] | None = None) -> Any:
+        if valid and accepts is not None:
+            pool = tuple(value for value in pool if accepts(value))
         return rng.choice(pool)
+
+    def distinct(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if not valid:
+            return rows
+        seen: set[int] = set()
+        kept = []
+        for row in rows:
+            if row["va"] not in seen:
+                seen.add(row["va"])
+                kept.append(row)
+        return kept
 
     section_name = rng.choice([".text", ".data", ".bss", ".rdata", 'te"xt', "<script>", ""])
     cells = []
     for _ in range(rng.randint(1, 6)):
-        start = draw(_SPANS)
-        end = draw(_SPANS)
-        if isinstance(start, int) and isinstance(end, int) and rng.random() < 0.5:
+        start = draw(_SPANS, _reader_nonneg)
+        end = draw(_SPANS, _reader_nonneg)
+        if isinstance(start, int) and isinstance(end, int) and (valid or rng.random() < 0.5):
             start, end = min(start, end), max(start, end)
         cells.append(
             cell(
                 start,
                 end,
-                draw(_STATE_VALUES),
-                span=draw(_SPANS),
-                functions=(draw(_NAMES),),
-                label=draw(_NAMES),
-                parent_function=draw(_NAMES),
+                draw(_STATE_VALUES, _reader_text),
+                span=draw(_SPANS, _reader_nonneg),
+                functions=(draw(_NAMES, _reader_text),),
+                label=draw(_NAMES, _reader_text),
+                parent_function=draw(_NAMES, _reader_text),
             )
         )
     sections = {
         section_name: {
-            "va": draw(_VA_VALUES),
-            "size": draw(_SIZES),
-            "fileOffset": draw(_SIZES),
-            "unitBytes": draw((1, 2, 16, 0, -1)),
-            "columns": draw((1, 4, 8, 0, -1)),
+            "va": draw(_VA_VALUES, _reader_nonneg),
+            "size": draw(_SIZES, _reader_nonneg),
+            "fileOffset": draw(_SIZES, _reader_nonneg),
+            "unitBytes": draw((1, 2, 16, 0, -1), _reader_nonneg),
+            "columns": draw((1, 4, 8, 0, -1), _reader_nonneg),
             "cells": cells,
         }
     }
-    functions = [
-        {
-            "va": draw(_VA_VALUES),
-            "name": draw(_NAMES),
-            "vaStart": draw(_VA_VALUES),
-            "size": draw(_SIZES),
-            "fileOffset": draw(_SIZES),
-            "status": draw(_STATUSES),
-            "module": draw(_NAMES),
-            "cflags": draw(_NAMES),
-            "symbol": draw(_NAMES),
-            "markerType": draw(("FUNCTION", "GLOBAL", "", 7)),
-            "is_thunk": draw((0, 1, -1, True)),
-            "is_export": draw((0, 1, -1, True)),
-            "files": (draw(_NAMES),),
-            "similarity": draw(_SIMILARITIES),
-            "blockerDelta": draw(_SIZES),
-            "textOffset": draw(_SIZES),
-        }
-        for _ in range(rng.randint(1, 4))
-    ]
-    globals_ = [
-        {
-            "va": draw(_VA_VALUES),
-            "name": draw(_NAMES),
-            "decl": draw(_NAMES),
-            "files": (draw(_NAMES),),
-            "size": draw(_SIZES),
-            "status": draw(_STATUSES),
-        }
-        for _ in range(rng.randint(0, 3))
-    ]
+    functions = distinct(
+        [
+            {
+                "va": draw(_VA_VALUES, _reader_nonneg),
+                "name": draw(_NAMES, _reader_text),
+                # vaStart is a text column; an int is a refusal case.
+                "vaStart": hex(draw(_VA_VALUES, _reader_nonneg)) if valid else draw(_VA_VALUES),
+                "size": draw(_SIZES, _reader_nonneg),
+                "fileOffset": draw(_SIZES, _reader_nonneg),
+                "status": draw(_STATUSES, _reader_text),
+                "module": draw(_NAMES, _reader_text),
+                "cflags": draw(_NAMES, _reader_text),
+                "symbol": draw(_NAMES, _reader_text),
+                "markerType": draw(("FUNCTION", "GLOBAL", "", 7), _reader_text),
+                "is_thunk": draw((0, 1, -1, True), _reader_nonneg),
+                "is_export": draw((0, 1, -1, True), _reader_nonneg),
+                "files": (draw(_NAMES, _reader_text),),
+                "similarity": draw(_SIMILARITIES, _reader_unit),
+                "blockerDelta": draw(_SIZES, _reader_nonneg),
+                "textOffset": draw(_SIZES, _reader_nonneg),
+            }
+            for _ in range(rng.randint(1, 4))
+        ]
+    )
+    globals_ = distinct(
+        [
+            {
+                "va": draw(_VA_VALUES, _reader_nonneg),
+                "name": draw(_NAMES, _reader_text),
+                "decl": draw(_NAMES, _reader_text),
+                "files": (draw(_NAMES, _reader_text),),
+                "size": draw(_SIZES, _reader_nonneg),
+                "status": draw(_STATUSES, _reader_text),
+            }
+            for _ in range(rng.randint(0, 3))
+        ]
+    )
     return render_coverage(
         _DOC_TARGET,
         sections,
@@ -4416,16 +4453,52 @@ def _document_with_drawn_values(rng: random.Random) -> str:
         globals_=globals_,
         verify_results=[
             {
-                "va": draw(_VA_VALUES),
-                "match": draw((True, False)),
-                "similarity": draw(_SIMILARITIES),
-                "expected": draw(_NAMES),
-                "actual": draw(_NAMES),
+                "va": draw(_VA_VALUES, _reader_nonneg),
+                "verified_at": draw(_NAMES, _reader_text),
+                "byte_delta": draw(_SIZES, _reader_nonneg),
+                "similarity": draw(_SIMILARITIES, _reader_unit),
+                "effective_match": draw((True, False)),
             }
         ],
-        history=[{"at": draw(_NAMES), "tool": draw(_NAMES)}],
+        history=[
+            {
+                "va": draw(_VA_VALUES, _reader_nonneg),
+                "old_status": draw(_STATUSES, _reader_text),
+                "new_status": draw(_STATUSES, _reader_text),
+                "changed_at": draw(_NAMES, _reader_text),
+                "updated_by": draw(_NAMES, _reader_text),
+            }
+        ],
         paths={"source_root": draw(_NAMES), "original_root": draw(_NAMES)},
     )
+
+
+class TestDrawnDocumentsGetPastTheReader:
+    """The drawn-value corpus reaches recoverage, not only Rebrew's reader.
+
+    Rebrew's reader refuses an unknown key and a negative or mistyped value
+    before any recoverage check runs, so a corpus built only from those
+    exercises Rebrew alone.  No drawn document is refused for a key, and
+    the reader-valid half of :func:`_document_with_drawn_values` loads.
+    """
+
+    def test_no_round_is_refused_for_a_key_and_the_valid_half_loads(self) -> None:
+        from rebrew.coverage.toml import CoverageTomlError, snapshot_from_document
+
+        rounds = 200
+        rng = random.Random(0)
+        loaded = 0
+        refusals: list[str] = []
+        for _ in range(rounds):
+            doc = tomllib.loads(_document_with_drawn_values(rng))
+            try:
+                snapshot_from_document(Path(f"coverage-{_DOC_TARGET}.toml"), doc, _DOC_TARGET)
+            except CoverageTomlError as exc:
+                refusals.append(str(exc))
+            else:
+                loaded += 1
+        assert not [reason for reason in refusals if "unknown key" in reason], refusals
+        assert loaded >= rounds // 3, f"only {loaded} of {rounds} drawn documents load"
 
 
 def _strict_json(text: str) -> Any:
@@ -4579,9 +4652,11 @@ class TestCoverageDocumentContents:
 
         Structure-aware by construction: each field is drawn from a pool of
         real and hostile values and the document is rendered through the same
-        writer the fixtures use, so every round is a document the reader
-        accepts.  The round is named on failure because the stream is seeded
-        from :data:`RUN_SEED` and replays identically, and the round count is
+        writer the fixtures use, so every round parses, and half the rounds
+        carry only values Rebrew's reader accepts (see
+        :func:`_document_with_drawn_values`).  The round is named on failure
+        because the stream is seeded from :data:`RUN_SEED` and replays
+        identically, and the round count is
         :data:`FUZZ_ITERATIONS`, so ``make fuzz`` widens this campaign on the
         same terms as every byte-driven one.
         """
