@@ -13,6 +13,7 @@ import threading
 from types import MappingProxyType
 from typing import Any, NamedTuple, cast, override
 lazy import codecs
+lazy import contextlib
 lazy import importlib.util
 lazy import math
 lazy import struct
@@ -4724,10 +4725,8 @@ def _render_potato_inner(
     # cell (`parse_ascii_int` refuses signs, separators and non-ASCII digits)
     # is forwarded, so an unparseable idx stays a Potato-side stale notice.
     if view != "functions" and idx_str:
-        try:
+        with contextlib.suppress(ValueError):
             spa_params.append(f"idx={parse_ascii_int(idx_str)}")
-        except ValueError:
-            pass
     spa_nav_url += "?" + "&".join(spa_params)
     functions_nav_url += "&view=functions"
     if status_filter:
