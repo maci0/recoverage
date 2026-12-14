@@ -759,6 +759,10 @@ def test_resolve_target_does_not_rehash_an_unchanged_binary(tmp_path: Path) -> N
         'format = "pe"\n',
         encoding="utf-8",
     )
+    # An earlier test's entry for the same bytes would satisfy the memo
+    # check below even when this resolve memoized nothing.
+    with ops._FILE_HASH_LOCK:
+        ops._FILE_HASHES.clear()
     assert ops._resolve_target(root, SHA256) == "FAKEDLL"
     with ops._FILE_HASH_LOCK:
         stamped = dict(ops._FILE_HASHES)
@@ -883,6 +887,59 @@ def test_file_sha256_never_serves_one_windows_digest_for_another(
     try:
         assert ops._file_sha256(first) == digest(b"AAAA")
         assert ops._file_sha256(second) == digest(b"BBBB")
+    finally:
+        with ops._FILE_HASH_LOCK:
+            ops._FILE_HASHES.clear()
+
+
+def test_file_sha256_memoizes_when_windows_path_and_handle_ctime_differ(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows path stat and fstat give different st_ctime_ns for one file.
+
+    The path stat reports creation time there and ``fstat`` change time,
+    while both report the same ``st_birthtime_ns``.  A stamp built on
+    ``st_ctime_ns`` never matched across the two, so the digest was never
+    memoized and every resolve re-hashed the binary.  The stats are stubbed
+    to the shape a windows-2025 runner returned, so every OS runs the case.
+    """
+    binary = tmp_path / "a.bin"
+    binary.write_bytes(b"AAAA")
+    expected = digest(b"AAAA")
+
+    class _WindowsStat:
+        def __init__(self, ctime: int) -> None:
+            self.st_dev = 7
+            self.st_ino = 99
+            self.st_size = 4
+            self.st_mtime_ns = 300
+            self.st_ctime_ns = ctime
+            self.st_birthtime_ns = 100
+
+    real_stat = Path.stat
+    real_fstat = os.fstat
+
+    def path_stat(self: Path, *args: Any, **kwargs: Any) -> Any:
+        return _WindowsStat(ctime=100) if self == binary else real_stat(self, *args, **kwargs)
+
+    monkeypatch.setattr(ops, "_ON_WINDOWS", True)
+    monkeypatch.setattr(Path, "stat", path_stat)
+    monkeypatch.setattr(os, "fstat", lambda fd: _WindowsStat(ctime=300))
+    with ops._FILE_HASH_LOCK:
+        ops._FILE_HASHES.clear()
+    try:
+        assert ops._file_sha256(binary) == expected
+        monkeypatch.setattr(os, "fstat", real_fstat)
+        constructed: list[int] = []
+        real_sha256 = ops.hashlib.sha256
+
+        def counting_sha256(data: bytes = b"", **kwargs: Any) -> Any:
+            constructed.append(len(data))
+            return real_sha256(data, **kwargs)
+
+        monkeypatch.setattr(ops.hashlib, "sha256", counting_sha256)
+        assert ops._file_sha256(binary) == expected
+        assert constructed == []
     finally:
         with ops._FILE_HASH_LOCK:
             ops._FILE_HASHES.clear()

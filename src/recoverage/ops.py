@@ -697,7 +697,7 @@ def parse_request[T](cls: type[T], raw: Any, where: str = "request") -> T:
 
 
 #:_file_sha256 memo keyed on the binary's own stat stamp -- (dev, ino,
-#:mtime_ns, ctime_ns, size): dev+ino names the file (inode numbers are
+#:mtime_ns, ctime_ns or Windows birthtime_ns, size): dev+ino names the file (inode numbers are
 #:per-device, so without dev two binaries on different mounts sharing an
 #:inode, size and timestamps collide on one stamp and the second is
 #:served the first's digest -- a wrong target, or a refused one), and
@@ -738,9 +738,15 @@ def _stat_stamp(st: Any, path: str = "") -> _StatStamp:
     # under the handle stamp, so a Windows path stamp (digest identity)
     # never equals a handle stamp (0) and the memo simply never hits
     # there -- a miss, not a wrong-target verdict.
+    # On Windows ``st_ctime_ns`` means creation time through a path stat but
+    # change time through ``fstat`` (CPython 3.15.2, windows-2025), so the two
+    # stamps of one unchanged file disagree whenever the file was written after
+    # it was created, and the memo is never filled.  Both report the same
+    # ``st_birthtime_ns``, so Windows stamps carry that instead.
     from recoverage._paths import stat_identity
 
-    return (st.st_dev, stat_identity(st, path), st.st_mtime_ns, st.st_ctime_ns, st.st_size)
+    ctime = st.st_birthtime_ns if _ON_WINDOWS else st.st_ctime_ns
+    return (st.st_dev, stat_identity(st, path), st.st_mtime_ns, ctime, st.st_size)
 
 
 def _file_sha256(path: Path) -> str:

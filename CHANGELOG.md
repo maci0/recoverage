@@ -8,6 +8,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - CI and `make setup` pin uv 0.13.15.
 
+### Fixed
+- On Windows the target-binary digest memo was often never filled, so every op re-read and re-hashed the project's binaries: a path stat reports `st_ctime_ns` as creation time and `fstat` as change time, and the two stamps of one unchanged file disagreed. Windows stamps now use `st_birthtime_ns`, which both report alike.
+
 ## [12.0.0] - 2026-12-14
 
 ### Added
