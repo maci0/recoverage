@@ -5,6 +5,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Retained snapshot operations are served on Windows. They were refused `invalid-request` ("retained snapshot operations are not supported on Windows") because Rebrew's `confined_snapshot_config` refused every path whose text held a backslash; Rebrew 6.157.0 checks path components instead, so a Windows path passes and a POSIX file name holding a backslash is still refused. The retained tests that were skipped on Windows run there again.
+
 ### Changed
 - CI and `make setup` pin uv 0.13.15.
 - Bundle Rebrew 6.157.0 (was 6.156.0), which raises the Rebrew floor to 6.157.0. Its requirements equal 6.156.0's, so the `[[tool.uv.dependency-metadata]]` mirror changes only its version and no other locked package moves. `pyproject.toml` and `uv.lock` name its tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`).

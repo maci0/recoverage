@@ -17,7 +17,7 @@ from typing import Any, override
 
 import pytest
 from conftest import contract_module_level_gate
-from test_ops_retained import request_for, retained_unsupported_on_windows
+from test_ops_retained import request_for
 
 from recoverage import __version__, ops
 
@@ -314,7 +314,6 @@ def test_serve_refuses_set_but_empty_envvar_settings(tmp_path: Path, monkeypatch
         monkeypatch.delenv(name)
 
 
-@retained_unsupported_on_windows
 def test_sigterm_drains_the_call_in_flight_and_exits_0(tmp_path: Path) -> None:
     """The call holding a slot when SIGTERM arrives is answered before the process exits."""
     workspace, store = tmp_path / "workspace", tmp_path / "store"
@@ -363,7 +362,6 @@ def test_sigterm_drains_the_call_in_flight_and_exits_0(tmp_path: Path) -> None:
         proc.stdout.close()
 
 
-@retained_unsupported_on_windows
 def test_serve_answers_ops_with_the_bearer_token(tmp_path: Path) -> None:
     workspace, store = tmp_path / "workspace", tmp_path / "store"
     workspace.mkdir()
@@ -707,7 +705,6 @@ def _attributes(span: dict[str, Any]) -> dict[str, str]:
     return {item["key"]: next(iter(item["value"].values())) for item in span.get("attributes", [])}
 
 
-@retained_unsupported_on_windows
 def test_serve_exports_one_server_span_per_post_to_the_collector(tmp_path: Path) -> None:
     workspace, store = tmp_path / "workspace", tmp_path / "store"
     workspace.mkdir()
@@ -1004,7 +1001,6 @@ def _get(port: int, path: str, token: str) -> tuple[int, str, bytes]:
     return response.status, response.getheader("Allow") or "", response.read()
 
 
-@retained_unsupported_on_windows
 def test_serve_routes_and_meters_recoverage_ops_not_rebrews(tmp_path: Path) -> None:
     """The server knows recoverage's op table: rebrew's ops are not served here."""
     workspace, store = tmp_path / "workspace", tmp_path / "store"

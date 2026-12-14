@@ -496,11 +496,6 @@ map and exports label `coverage_metric` as `identified` and expose
 fields. The verified gate requires retained evidence and
 a positive threshold fails when verified bytes are zero. Requests without
 snapshot fields read the live project through `project_dir` as before.
-Retained snapshot operations are not served on Windows: rebrew's confined
-snapshot config refuses every path holding a backslash, which is every
-Windows path, so a retained request there is refused `invalid-request`
-naming the platform instead of the unsupported path. Live-project
-requests (`project_dir`) are unaffected.
 
 `recoverage ops serve --port N --workspace DIR [--filestore DIR]` answers the same
 ops over HTTP: `POST /<op>` with `Content-Type: application/json` and

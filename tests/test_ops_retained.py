@@ -19,15 +19,6 @@ if importlib.util.find_spec("rebrew.coverage.input_contract") is None:
     contract_module_level_gate()
 
 
-# ops._ON_WINDOWS: rebrew's snapshot confinement refuses the backslash in every Windows path, so
-# a test that needs a retained snapshot to be accepted cannot run there. Each marked test is
-# named; the tests that never reach the confinement still run on Windows.
-retained_unsupported_on_windows = pytest.mark.skipif(
-    sys.platform == "win32",
-    reason="retained snapshots are not supported on Windows (rebrew refuses backslash paths)",
-)
-
-
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
@@ -111,7 +102,6 @@ def bound_request(config, request):
     }
 
 
-@retained_unsupported_on_windows
 @pytest.mark.parametrize(
     ("op", "extra"),
     [
@@ -157,7 +147,6 @@ def test_ops_use_project_specific_retained_snapshot(tmp_path, monkeypatch, op, e
     assert seen == ["one", "two"]
 
 
-@retained_unsupported_on_windows
 def test_snapshot_tamper_and_changed_during_operation_are_refused(tmp_path, monkeypatch):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
@@ -192,7 +181,6 @@ def test_snapshot_tamper_and_changed_during_operation_are_refused(tmp_path, monk
     assert (workspace / "project/src/marker.c").read_text() == "original"
 
 
-@retained_unsupported_on_windows
 @pytest.mark.parametrize(
     ("op", "extra"),
     [
@@ -231,23 +219,6 @@ def test_a_retained_source_rebrew_refuses_is_a_422_naming_file_and_line(tmp_path
     assert str(workspace) not in body["detail"]
 
 
-@retained_unsupported_on_windows
-def test_windows_refuses_retained_snapshots_and_names_the_platform(tmp_path, monkeypatch):
-    monkeypatch.setattr(ops, "_ON_WINDOWS", True)
-    workspace = tmp_path / "workspace"
-    store = tmp_path / "store"
-    workspace.mkdir()
-    store.mkdir()
-    request = request_for(workspace / "project", store, "retained")
-    status, body = call(
-        ops.WorkerConfig(workspace=workspace, filestore=store), "recoverage.coverage_map", request
-    )
-    assert status == 400, body
-    assert body["code"] == "invalid-request"
-    assert "Windows" in body["detail"]
-
-
-@retained_unsupported_on_windows
 def test_external_inventory_is_refused(tmp_path):
     workspace = tmp_path / "workspace"
     store = tmp_path / "store"
@@ -409,7 +380,6 @@ def test_real_retained_project_map(tmp_path):
     assert untrusted["stats"]["by_status"].get("EXACT", 0) > 0
 
 
-@retained_unsupported_on_windows
 def test_coverage_plan_reports_staged_readset_and_absences(tmp_path):
     workspace = tmp_path / "workspace"
     store = tmp_path / "store"
@@ -451,7 +421,6 @@ def test_coverage_plan_reports_staged_readset_and_absences(tmp_path):
     )
 
 
-@retained_unsupported_on_windows
 @pytest.mark.skipif(
     sys.platform == "darwin",
     reason="macOS filesystems refuse a name that is not UTF-8 (EILSEQ)",
@@ -493,7 +462,6 @@ def test_coverage_plan_sorts_a_non_utf8_source_name(tmp_path):
     assert body["source_paths"][0] == "src/bad\u00ff.c"
 
 
-@retained_unsupported_on_windows
 def test_coverage_plan_shared_dir_is_listed_once_and_in_full(tmp_path):
     """The one-walk plan lists shared sources, whichever way ``shared_dir`` sits.
 
@@ -557,7 +525,6 @@ def test_coverage_plan_shared_dir_is_listed_once_and_in_full(tmp_path):
         assert body["source_paths"] == expected, body["source_paths"]
 
 
-@retained_unsupported_on_windows
 def test_retained_scoring_requires_bound_envelope(tmp_path):
     from rebrew.coverage.input_contract import coverage_input_digest
 
@@ -646,7 +613,6 @@ def recorded_sample(root, backend):
     return item, binary, staged
 
 
-@retained_unsupported_on_windows
 @pytest.mark.parametrize("backend", ["toml", "sqlite"])
 def test_recorded_real_exact_result_passes_verified_gate(tmp_path, backend):
     from rebrew.coverage.input_contract import coverage_input_digest, verification_records_digest
