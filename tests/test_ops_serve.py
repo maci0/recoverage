@@ -314,6 +314,11 @@ def test_serve_refuses_set_but_empty_envvar_settings(tmp_path: Path, monkeypatch
         monkeypatch.delenv(name)
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="Windows cannot deliver SIGTERM: Popen.terminate calls TerminateProcess, "
+    "which ends the server without draining the call in flight.",
+)
 def test_sigterm_drains_the_call_in_flight_and_exits_0(tmp_path: Path) -> None:
     """The call holding a slot when SIGTERM arrives is answered before the process exits."""
     workspace, store = tmp_path / "workspace", tmp_path / "store"

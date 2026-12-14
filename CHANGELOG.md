@@ -6,7 +6,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
-- Retained snapshot operations are served on Windows. They were refused `invalid-request` ("retained snapshot operations are not supported on Windows") because Rebrew's `confined_snapshot_config` refused every path whose text held a backslash; Rebrew 6.157.0 checks path components instead, so a Windows path passes and a POSIX file name holding a backslash is still refused. The retained tests that were skipped on Windows run there again.
+- Retained snapshot operations are served on Windows. They were refused `invalid-request` ("retained snapshot operations are not supported on Windows") because Rebrew's `confined_snapshot_config` refused every path whose text held a backslash; Rebrew 6.157.0 checks path components instead, so a Windows path passes and a POSIX file name holding a backslash is still refused. The retained tests that were skipped on Windows run there again, except the `ops serve` SIGTERM drain test, which Windows cannot run (`Popen.terminate` is `TerminateProcess` there).
 
 ### Changed
 - CI and `make setup` pin uv 0.13.15.

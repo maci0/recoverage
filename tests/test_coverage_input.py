@@ -131,11 +131,13 @@ def test_raw_link_compile_commands_are_confined_before_discovery(tmp_path):
     source = root / "src/a.c"
     source.write_text("int x;")
     commands = build / "compile_commands.json"
-    commands.write_text(json.dumps([{"directory": str(root), "file": "src/a.c"}]))
+    # rebrew refuses a backslash in a compile command path, so the paths are
+    # spelled with forward slashes on every platform.
+    commands.write_text(json.dumps([{"directory": root.as_posix(), "file": "src/a.c"}]))
     paths = rebrew_coverage_paths(root, "FAKEDLL")
     assert "build/compile_commands.json" in paths
     assert "src/a.c" in paths
-    commands.write_text(json.dumps([{"directory": str(tmp_path), "file": "outside.c"}]))
+    commands.write_text(json.dumps([{"directory": tmp_path.as_posix(), "file": "outside.c"}]))
     with pytest.raises(CoverageInputError):
         rebrew_coverage_paths(root, "FAKEDLL")
     commands.write_text(json.dumps([{"directory": ".", "file": "src/a.c"}]))

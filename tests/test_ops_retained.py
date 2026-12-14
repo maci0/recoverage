@@ -4,12 +4,11 @@ import hashlib
 import importlib.util
 import json
 import os
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
-from conftest import contract_module_level_gate
+from conftest import contract_module_level_gate, path_the_filesystem_holds
 from coverage_fixture import coverage_dir
 from test_ops import BINARY, SHA256, _contract, _project, _schema_errors
 
@@ -226,7 +225,9 @@ def test_external_inventory_is_refused(tmp_path):
     store.mkdir()
     request = request_for(workspace / "project", store, "retained")
     config = Path(request["project_dir"]) / "rebrew-project.toml"
-    config.write_text(config.read_text() + f'\ninventory_file = "{tmp_path}/external.json"\n')
+    config.write_text(
+        config.read_text() + f'\ninventory_file = "{tmp_path.as_posix()}/external.json"\n'
+    )
     data = config.read_bytes()
     key = digest(data)
     (store / key).write_bytes(data)
@@ -421,10 +422,6 @@ def test_coverage_plan_reports_staged_readset_and_absences(tmp_path):
     )
 
 
-@pytest.mark.skipif(
-    sys.platform == "darwin",
-    reason="macOS filesystems refuse a name that is not UTF-8 (EILSEQ)",
-)
 def test_coverage_plan_sorts_a_non_utf8_source_name(tmp_path):
     """A source name outside UTF-8 sorts by its bytes, never raises.
 
@@ -440,8 +437,9 @@ def test_coverage_plan_sorts_a_non_utf8_source_name(tmp_path):
     store = tmp_path / "store"
     workspace.mkdir()
     store.mkdir()
-    stray = workspace / "project" / "src" / os.fsdecode(b"bad\xff.c")
-    stray.parent.mkdir(parents=True)
+    stray = path_the_filesystem_holds(workspace / "project" / "src", b"bad\xff.c")
+    if stray is None:
+        pytest.skip("the filesystem cannot name a file with a byte outside UTF-8")
     stray.write_text("stray")
     request = request_for(
         workspace / "project",
