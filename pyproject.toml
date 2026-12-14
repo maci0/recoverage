@@ -53,7 +53,7 @@ dependencies = [
     "rcssmin>=1.1,<2",
     # Public GitHub artifact: both uv and wheel installers resolve the same
     # format-3 metadata reader without a local checkout or registry placeholder.
-    "rebrew @ https://github.com/maci0/rebrew/archive/refs/tags/v6.156.0.tar.gz#sha256=16c0153659f6e13c7cbf0250c15ec72010cb0ee2000130405744cb3a6ee4b887",
+    "rebrew @ https://github.com/maci0/rebrew/archive/refs/tags/v6.157.0.tar.gz#sha256=42743e8b6e3a2920ba07700452f9c3cc2899944678f62ebb8bf2c1db4619bec9",
     "rich>=15.0.0,<16",
     # Floor is the first release whose exceptions live in the vendored
     # typer._click namespace cli._install_click_error_hook patches;
@@ -169,7 +169,7 @@ rebrew = [{ requirement = "setuptools", match-runtime = true }]
 
 [[tool.uv.dependency-metadata]]
 name = "rebrew"
-version = "6.156.0"
+version = "6.157.0"
 requires-python = ">=3.15"
 requires-dist = [
   "cachetools>=8.0.5,<9",

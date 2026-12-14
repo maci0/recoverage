@@ -7,6 +7,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - CI and `make setup` pin uv 0.13.15.
+- Bundle Rebrew 6.157.0 (was 6.156.0), which raises the Rebrew floor to 6.157.0. Its requirements equal 6.156.0's, so the `[[tool.uv.dependency-metadata]]` mirror changes only its version and no other locked package moves. `pyproject.toml` and `uv.lock` name its tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`).
 
 ### Fixed
 - On Windows the target-binary digest memo was often never filled, so every op re-read and re-hashed the project's binaries: a path stat reports `st_ctime_ns` as creation time and `fstat` as change time, and the two stamps of one unchanged file disagreed. Windows stamps now use `st_birthtime_ns`, which both report alike.
