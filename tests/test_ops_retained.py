@@ -827,6 +827,7 @@ def test_file_sha256_never_serves_one_device_digest_for_another(
             self.st_size = 4
             self.st_mtime_ns = 100
             self.st_ctime_ns = 200
+            self.st_birthtime_ns = 200
 
     real_stat = Path.stat
 
@@ -869,6 +870,7 @@ def test_file_sha256_never_serves_one_windows_digest_for_another(
         st_size = 4
         st_mtime_ns = 100
         st_ctime_ns = 200
+        st_birthtime_ns = 200
 
     real_stat = Path.stat
 
