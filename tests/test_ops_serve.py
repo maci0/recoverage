@@ -639,6 +639,7 @@ class _Collector:
 
     def __init__(self) -> None:
         received = self.received = []  # type: list[dict[str, Any]]
+        arrived = self.arrived = threading.Condition()
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self) -> None:
@@ -661,7 +662,9 @@ class _Collector:
                     self.end_headers()
                     return
                 if self.path == "/v1/traces":
-                    received.append(json.loads(self.rfile.read(length)))
+                    with arrived:
+                        received.append(json.loads(self.rfile.read(length)))
+                        arrived.notify_all()
                 elif length:
                     self.rfile.read(length)
                 self.send_response(200)
@@ -684,6 +687,11 @@ class _Collector:
         # The join is a bound, not completion: a collector still serving
         # past it must fail here rather than pass later span verdicts.
         assert not self.thread.is_alive(), "collector thread hung past the join bound"
+
+    def wait_for_spans(self, count: int) -> bool:
+        """Block until *count* spans arrived, or ``START_TIMEOUT`` passed."""
+        with self.arrived:
+            return self.arrived.wait_for(lambda: len(self.spans()) >= count, START_TIMEOUT)
 
     def spans(self) -> list[dict[str, Any]]:
         return [
@@ -722,8 +730,13 @@ def test_serve_exports_one_server_span_per_post_to_the_collector(tmp_path: Path)
             },
         )
         assert conn.getresponse().status == 200
+        conn.close()
         assert _post(port, "/recoverage.nope", b"{}", token)[0] == 404
         assert _post(port, "/recoverage.coverage_plan", request, None)[0] == 401
+        # Wait for all three spans before the SIGTERM: rebrew's shutdown
+        # flush is time-bounded, and a macOS CI run that stopped the server
+        # the moment the last reply landed lost the 404 span.
+        assert collector.wait_for_spans(3), collector.spans()
     finally:
         proc.terminate()  # SIGTERM drains and flushes the exporter
         try:
