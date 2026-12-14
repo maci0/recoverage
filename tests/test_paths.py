@@ -282,25 +282,39 @@ class TestRegenLockReentry:
     def test_a_failed_unlock_is_logged_and_the_hold_still_closes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """An explicit LOCK_UN failure must not replace the pipeline's outcome
-        (the close below releases the flock anyway) and must not go unrecorded."""
-        import fcntl
+        """An explicit unlock failure must not replace the pipeline's outcome
+        (the close below releases the lock anyway) and must not go unrecorded.
+
+        The failure is injected into this platform's lock call: ``flock``'s
+        ``LOCK_UN`` on POSIX, ``msvcrt.locking``'s ``LK_UNLCK`` on Windows.
+        """
         import logging
         import os
 
-        if os.name != "posix":
-            pytest.skip("flock is the POSIX arm")
-
         from recoverage.regen import _project_lock
 
-        real_flock = fcntl.flock
+        if os.name == "posix":
+            import fcntl
 
-        def failing_unlock(fd: int, operation: int) -> None:
-            if operation == fcntl.LOCK_UN:
-                raise OSError(9, "Bad file descriptor")
-            real_flock(fd, operation)
+            real_flock = fcntl.flock
 
-        monkeypatch.setattr(fcntl, "flock", failing_unlock)
+            def failing_flock(fd: int, operation: int) -> None:
+                if operation == fcntl.LOCK_UN:
+                    raise OSError(9, "Bad file descriptor")
+                real_flock(fd, operation)
+
+            monkeypatch.setattr(fcntl, "flock", failing_flock)
+        else:
+            import msvcrt
+
+            real_locking = msvcrt.locking
+
+            def failing_locking(fd: int, mode: int, nbytes: int) -> None:
+                if mode == msvcrt.LK_UNLCK:
+                    raise OSError(9, "Bad file descriptor")
+                real_locking(fd, mode, nbytes)
+
+            monkeypatch.setattr(msvcrt, "locking", failing_locking)
         with caplog.at_level(logging.WARNING, logger="recoverage"), _project_lock(tmp_path):
             pass
         assert any("unlock" in record.getMessage() for record in caplog.records), [

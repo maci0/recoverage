@@ -3131,14 +3131,23 @@ class TestBackupLockTimeout:
     def test_a_held_lock_times_out_instead_of_hanging(
         self, db: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import fcntl
-
-        if os.name != "posix":
-            pytest.skip("flock semantics are POSIX-only in this test")
         monkeypatch.setattr(backup, "_BACKUP_LOCK_TIMEOUT_SECONDS", 0.2)
         lock_path = db / backup._BACKUP_LOCK_NAME
-        holder = lock_path.open("a+")
-        fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        holder = lock_path.open("a+b")
+        # Hold the lock the way the production arm for this platform takes
+        # it: flock on POSIX, a one-byte msvcrt region lock on Windows
+        # (seeded first: the CRT refuses to lock a byte past end-of-file).
+        if os.name == "posix":
+            import fcntl
+
+            fcntl.flock(holder.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            import msvcrt
+
+            holder.write(backup._BACKUP_LOCK_BYTE)
+            holder.flush()
+            holder.seek(0)
+            msvcrt.locking(holder.fileno(), msvcrt.LK_NBLCK, 1)
         try:
             with (
                 pytest.raises(BackupError, match=r"timed out.*backup lock"),
@@ -3146,7 +3155,11 @@ class TestBackupLockTimeout:
             ):
                 pass  # pragma: no cover
         finally:
-            fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
+            if os.name == "posix":
+                fcntl.flock(holder.fileno(), fcntl.LOCK_UN)
+            else:
+                holder.seek(0)
+                msvcrt.locking(holder.fileno(), msvcrt.LK_UNLCK, 1)
             holder.close()
             lock_path.unlink(missing_ok=True)
         assert not lock_path.exists()
