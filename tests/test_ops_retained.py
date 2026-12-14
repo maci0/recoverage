@@ -493,6 +493,7 @@ def test_coverage_plan_sorts_a_non_utf8_source_name(tmp_path):
     assert body["source_paths"][0] == "src/bad\u00ff.c"
 
 
+@retained_unsupported_on_windows
 def test_coverage_plan_shared_dir_is_listed_once_and_in_full(tmp_path):
     """The one-walk plan lists shared sources, whichever way ``shared_dir`` sits.
 
