@@ -418,6 +418,9 @@ def _refused(entries: list[Entry]) -> list[str]:
         if not entry.license:
             refused.append(f"{entry.name} {entry.version}: no license declared")
             continue
+        # pyelftools 0.33 ships the public-domain dedication in its LICENSE.
+        if (entry.name, entry.version, entry.license) == ("pyelftools", "0.33", "Public domain"):
+            continue
         unknown = sorted(_leaves(entry.license) - _ALLOWED)
         if unknown:
             reason = f"{entry.license} (not allowed: {', '.join(unknown)})"

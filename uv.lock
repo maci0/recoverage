@@ -525,6 +525,15 @@ wheels = [
 ]
 
 [[package]]
+name = "pyelftools"
+version = "0.33"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/a3/11/767522582afab1b884d277de0e6e011640cb9d7292a38694b4b1a1df1ae8/pyelftools-0.33.tar.gz", hash = "sha256:660d82dcbeb8e83d1702bd97f223f761625da06111c0cc988eac6b8ab0c1b61f", size = 15068655, upload-time = "2026-05-29T12:56:22.553Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/46/2a/f9697576603dae937727827505a6126a066affb227034e77e6f9068910da/pyelftools-0.33-py3-none-any.whl", hash = "sha256:f215ad5f47d3f1373a21496a6c9e0707c622840d0622f23ff7ce08678b020036", size = 201178, upload-time = "2026-05-29T12:56:20.587Z" },
+]
+
+[[package]]
 name = "pygments"
 version = "2.21.0"
 source = { registry = "https://pypi.org/simple" }
@@ -709,8 +718,8 @@ wheels = [
 
 [[package]]
 name = "rebrew"
-version = "6.157.0"
-source = { url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.157.0.tar.gz" }
+version = "6.158.0"
+source = { url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.158.0.tar.gz" }
 dependencies = [
     { name = "brotli" },
     { name = "cachetools" },
@@ -724,6 +733,7 @@ dependencies = [
     { name = "markupsafe" },
     { name = "msgspec" },
     { name = "numpy" },
+    { name = "pyelftools" },
     { name = "python-flirt", version = "0.10.2+relumea.1", source = { url = "https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-manylinux_2_28_x86_64.whl" }, marker = "python_full_version < '3.16' and implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux'" },
     { name = "python-flirt", version = "0.10.2+relumea.1", source = { url = "https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1.tar.gz" }, marker = "python_full_version >= '3.16' or implementation_name != 'cpython' or platform_machine != 'x86_64' or sys_platform != 'linux'" },
     { name = "pyyaml" },
@@ -736,7 +746,7 @@ dependencies = [
     { name = "tree-sitter-c" },
     { name = "typer" },
 ]
-sdist = { hash = "sha256:42743e8b6e3a2920ba07700452f9c3cc2899944678f62ebb8bf2c1db4619bec9" }
+sdist = { hash = "sha256:10e0b88ab2da69f5ecbcfbedfd07ac9b65b22e857b91cc6c1c8c905360e497e1" }
 
 [package.metadata]
 requires-dist = [
@@ -756,6 +766,7 @@ requires-dist = [
     { name = "msgspec", specifier = ">=0.23.0,<0.24" },
     { name = "numpy", specifier = ">=2.5.5,<3" },
     { name = "psycopg", marker = "extra == 'pgsql'", specifier = ">=3.3.10,<4" },
+    { name = "pyelftools", specifier = ">=0.33,<0.34" },
     { name = "python-flirt", marker = "python_full_version != '3.15.*' or platform_python_implementation != 'CPython' or platform_machine != 'AMD64' and platform_machine != 'aarch64' and platform_machine != 'arm64' and platform_machine != 'x86_64' or platform_machine == 'AMD64' and (sys_platform == 'darwin' or sys_platform == 'linux') or (platform_machine == 'aarch64' or platform_machine == 'x86_64') and (sys_platform == 'darwin' or sys_platform == 'win32') or platform_machine == 'arm64' and (sys_platform == 'linux' or sys_platform == 'win32') or sys_platform != 'darwin' and sys_platform != 'linux' and sys_platform != 'win32'", url = "https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1.tar.gz" },
     { name = "python-flirt", marker = "python_full_version == '3.15.*' and platform_machine == 'arm64' and platform_python_implementation == 'CPython' and sys_platform == 'darwin'", url = "https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-macosx_11_0_arm64.whl" },
     { name = "python-flirt", marker = "python_full_version == '3.15.*' and platform_machine == 'aarch64' and platform_python_implementation == 'CPython' and sys_platform == 'linux'", url = "https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-manylinux_2_28_aarch64.whl" },
@@ -823,7 +834,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1,<10" },
     { name = "pytest-playwright", marker = "extra == 'playwright'", specifier = ">=0.9.0,<1" },
     { name = "rcssmin", specifier = ">=1.1,<2" },
-    { name = "rebrew", url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.157.0.tar.gz" },
+    { name = "rebrew", url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.158.0.tar.gz" },
     { name = "rich", specifier = ">=15.0.0,<16" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.16.7,<1" },
     { name = "ty", marker = "extra == 'dev'", specifier = "==1.4.0" },
