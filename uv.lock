@@ -718,8 +718,8 @@ wheels = [
 
 [[package]]
 name = "rebrew"
-version = "6.158.0"
-source = { url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.158.0.tar.gz" }
+version = "6.159.0"
+source = { url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.159.0.tar.gz" }
 dependencies = [
     { name = "brotli" },
     { name = "cachetools" },
@@ -746,7 +746,7 @@ dependencies = [
     { name = "tree-sitter-c" },
     { name = "typer" },
 ]
-sdist = { hash = "sha256:10e0b88ab2da69f5ecbcfbedfd07ac9b65b22e857b91cc6c1c8c905360e497e1" }
+sdist = { hash = "sha256:5211345fc278a3ea4442f6a59eda1a39de7ae329f4ee10709f5ed474de920d9e" }
 
 [package.metadata]
 requires-dist = [
@@ -834,7 +834,7 @@ requires-dist = [
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=9.1.1,<10" },
     { name = "pytest-playwright", marker = "extra == 'playwright'", specifier = ">=0.9.0,<1" },
     { name = "rcssmin", specifier = ">=1.1,<2" },
-    { name = "rebrew", url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.158.0.tar.gz" },
+    { name = "rebrew", url = "https://github.com/maci0/rebrew/archive/refs/tags/v6.159.0.tar.gz" },
     { name = "rich", specifier = ">=15.0.0,<16" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.16.7,<1" },
     { name = "ty", marker = "extra == 'dev'", specifier = "==1.4.0" },
