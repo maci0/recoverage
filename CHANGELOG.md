@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [12.3.0] - 2026-12-17
+
+### Changed
+- Bundle Rebrew 6.159.0 (was 6.158.0), which raises the Rebrew floor to 6.159.0. Its requirements are those of 6.158.0, so the `[[tool.uv.dependency-metadata]]` mirror and the locked packages are unchanged apart from Rebrew itself. `pyproject.toml` and `uv.lock` name the tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`).
+
 ## [12.2.0] - 2026-12-17
 
 ### Changed

@@ -70,7 +70,7 @@ Install the published GitHub wheel into a virtual environment. Its dependency
 metadata fetches the exact hash-pinned Rebrew release archive automatically; no local
 Rebrew checkout is required. Tags v8.9.0 through v8.12.0, v8.14.0 and v8.15.0
 have no GitHub release, and v10.0.1, v10.0.2, v11.0.0, v11.1.0, v11.2.0, v11.2.1,
-v11.2.2, v11.3.0, v12.0.0, v12.1.0 and v12.2.0 publish no wheel. The example installs the 10.0.0 wheel, the
+v11.2.2, v11.3.0, v12.0.0, v12.1.0, v12.2.0 and v12.3.0 publish no wheel. The example installs the 10.0.0 wheel, the
 newest published wheel, pinned by its sha256 so the installer verifies the
 bytes it fetches rather than trusting whatever the URL serves.
 
