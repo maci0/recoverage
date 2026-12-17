@@ -53,7 +53,7 @@ dependencies = [
     "rcssmin>=1.1,<2",
     # Public GitHub artifact: both uv and wheel installers resolve the same
     # format-3 metadata reader without a local checkout or registry placeholder.
-    "rebrew @ https://github.com/maci0/rebrew/archive/refs/tags/v6.159.0.tar.gz#sha256=5211345fc278a3ea4442f6a59eda1a39de7ae329f4ee10709f5ed474de920d9e",
+    "rebrew @ https://github.com/maci0/rebrew/archive/refs/tags/v6.168.0.tar.gz#sha256=9d20c88339439b3b707886b2b0419b886e3b91ffdb7ffcf6bb5852f390fd86e0",
     "rich>=15.0.0,<16",
     # Floor is the first release whose exceptions live in the vendored
     # typer._click namespace cli._install_click_error_hook patches;
@@ -169,13 +169,13 @@ rebrew = [{ requirement = "setuptools", match-runtime = true }]
 
 [[tool.uv.dependency-metadata]]
 name = "rebrew"
-version = "6.159.0"
+version = "6.168.0"
 requires-python = ">=3.15"
 requires-dist = [
   "cachetools>=8.0.5,<9",
   "capstone>=5.0.9,<6",
   "click>=8.5.1,<9",
-  "diskcache>=5.6.3,<6",
+  "diskcache>=5.6.4,<6",
   "httpx>=0.29.0,<0.30",
   "idna>=3.22,<4",
   "jinja2>=3.1.6,<4",
@@ -188,7 +188,7 @@ requires-dist = [
   "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-macosx_11_0_arm64.whl#sha256=3bd724959593d36d02d6aea5a69ed2158c6866cd46ecf59e7c1c14c4a8a4ec35 ; python_version == '3.15' and platform_python_implementation == 'CPython' and platform_system == 'Darwin' and platform_machine == 'arm64'",
   "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1-cp315-cp315-win_amd64.whl#sha256=740d754bc1622e800e035d09b108eefeb7a953a064fae8251388fcfec4cafa3a ; python_version == '3.15' and platform_python_implementation == 'CPython' and sys_platform == 'win32' and platform_machine == 'AMD64'",
   "python-flirt @ https://github.com/maci0/lancelot/releases/download/python-flirt-v0.10.2-relumea.1/python_flirt-0.10.2%2Brelumea.1.tar.gz#sha256=5ad7a93c992d33478d97b8ce874fa7d5b92a121a949cd2a7e8f589e1a48fff01 ; python_version != '3.15' or platform_python_implementation != 'CPython' or sys_platform != 'linux' and sys_platform != 'win32' and platform_system != 'Darwin' or sys_platform == 'linux' and platform_machine != 'x86_64' and platform_machine != 'aarch64' or sys_platform == 'win32' and platform_machine != 'AMD64' or platform_system == 'Darwin' and platform_machine != 'arm64'",
-  "pyyaml>=6.0.4,<7",
+  "pyyaml>=6.0.5,<7",
   "rapidfuzz>=3.14.7,<4",
   "rich>=15.0.0,<16",
   "rtoml>=0.14.0,<0.15",
@@ -196,7 +196,7 @@ requires-dist = [
   "tomlkit>=0.15.3,<0.16",
   "tree-sitter>=0.27.0,<0.28",
   "tree-sitter-c>=0.24.2,<0.25",
-  "typer>=0.29.3,<0.30",
+  "typer>=0.29.4,<0.30",
   "brotli>=1.2.1,<2",
   "pyelftools>=0.33,<0.34",
 ]
