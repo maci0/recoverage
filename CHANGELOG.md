@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [12.4.0] - 2026-12-17
+
+### Changed
+- Bundle Rebrew 6.168.0 (was 6.159.0), which raises the Rebrew floor to 6.168.0. Its requirements raise three floors: diskcache to 5.6.4, pyyaml to 6.0.5 and typer to 0.29.4, so the `[[tool.uv.dependency-metadata]]` mirror follows and `uv.lock` moves those three packages; their licenses are unchanged. `pyproject.toml` and `uv.lock` name the tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`).
+
 ## [12.3.0] - 2026-12-17
 
 ### Changed
