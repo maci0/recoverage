@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [12.2.0] - 2026-12-17
+
+### Changed
+- Bundle Rebrew 6.158.0 (was 6.157.0), which raises the Rebrew floor to 6.158.0. Its requirements add pyelftools (at least 0.33, below 0.34), so the `[[tool.uv.dependency-metadata]]` mirror lists it and `uv.lock` adds pyelftools 0.33; the license inventory admits that release, whose LICENSE is a public-domain dedication. `pyproject.toml` and `uv.lock` name the tag archive by SHA-256, and the CI source clone pins the matching tag and commit (`tools/ci_clone_rebrew.sh`).
+
 ## [12.1.0] - 2026-12-15
 
 ### Added
