@@ -62,7 +62,7 @@ jobs:
           # unpinned installer means two runs of one commit can resolve and
           # cache differently. setup-uv has no version-file input; the literal
           # is checked against the Makefile's UV_VERSION by test_supply_chain.
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
       - name: Report uv cache verdict
         run: |
@@ -157,7 +157,7 @@ jobs:
             "pyyaml==${pyyaml_ver} --hash=sha256:${pyyaml_want}" \
             > "$tmp/requirements.txt"
           # A venv and `uv pip install --require-hashes`, not `uv tool
-          # install`: uv 0.13.15's tool install has no --require-hashes and
+          # install`: uv 0.14.0's tool install has no --require-hashes and
           # does not check hashes listed in a --constraints file.
           venv="$RUNNER_TEMP/yamllint-venv"
           uv venv --config-file uv.toml --python "$(cat .python-version)" "$venv"
@@ -225,7 +225,7 @@ jobs:
           # unpinned installer means two runs of one commit can resolve and
           # cache differently. setup-uv has no version-file input; the literal
           # is checked against the Makefile's UV_VERSION by test_supply_chain.
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
       - name: Report uv cache verdict
         run: |
@@ -350,7 +350,7 @@ jobs:
           # unpinned installer means two runs of one commit can resolve and
           # cache differently. setup-uv has no version-file input; the literal
           # is checked against the Makefile's UV_VERSION by test_supply_chain.
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
       - name: Report uv cache verdict
         shell: bash
@@ -638,7 +638,7 @@ jobs:
           # unpinned installer means two runs of one commit can resolve and
           # cache differently. setup-uv has no version-file input; the literal
           # is checked against the Makefile's UV_VERSION by test_supply_chain.
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
       - name: Report uv cache verdict
         run: |
@@ -877,7 +877,7 @@ jobs:
           # unpinned installer means two runs of one commit can resolve and
           # cache differently. setup-uv has no version-file input; the literal
           # is checked against the Makefile's UV_VERSION by test_supply_chain.
-          version: "0.13.15"
+          version: "0.14.0"
           enable-cache: true
       - name: Report uv cache verdict
         run: |
@@ -971,7 +971,7 @@ jobs:
           # --frozen`, which reads uv.lock with no network and never touches
           # the download cache, so caching paid a restore+save of a tree
           # nothing in the job reads. Every job that syncs keeps it.
-          version: "0.13.15"
+          version: "0.14.0"
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           # The single interpreter pin, the same file uv builds the venv from.

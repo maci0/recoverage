@@ -130,7 +130,7 @@ export PYTHONHASHSEED := $(PYTHON_HASH_SEED)
 # the same reason `ensure-bun` does: it ships the artifact, so a floating
 # uv there resolves the PEP 517 backend and writes the archives, and a
 # refusal only at `setup` leaves the one target that publishes unguarded.
-UV_VERSION ?= 0.13.15
+UV_VERSION ?= 0.14.0
 
 # The node pin, read from the file that owns it (`.node-version`, which
 # ci.yml's setup-node steps read with `node-version-file:`) rather than
