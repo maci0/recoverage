@@ -242,7 +242,7 @@ make yaml-lint              # yamllint -c .yamllint.yaml .github/ .yamllint.yaml
 make web-build              # bun install --frozen-lockfile && bun run build:web (the dashboard bundle)
 make web-dev                # bun install --frozen-lockfile && bun run dev:web (the frontend edit loop)
 make web-lint               # bun install --frozen-lockfile && bun run lint
-make typecheck-web          # bun install --frozen-lockfile && bun run typecheck:web (tsc --noEmit)
+make typecheck-web          # bun install --frozen-lockfile && bun run typecheck:web (bun check)
 make smoke                  # uv run --frozen --extra dev python tools/smoke.py
 make payload-budget         # the inlined shell's size at each static encoding, which the
                             #   payload budget in docs/DESIGN.md quotes
@@ -266,7 +266,7 @@ make all                    # every check CI runs, one command
 bun run lint                # oxlint (Rika-Labs strict preset + vendored anti-slop) + Biome HTML/CSS
 bun run lint:js             # oxlint only (warnings fail, unused directives reported)
 bun run lint:html           # Biome: static assets + served pages (SPA shell, Potato Mode)
-bun run typecheck:web       # tsc --noEmit over web/tsconfig.json (strict)
+bun run typecheck:web       # bun check over web/tsconfig.json (strict)
 
 # Runtime (inside the synced env)
 uv sync --extra dev --extra capstone
@@ -1499,9 +1499,9 @@ explicit upstream development only; it is never the default package source.
 
 - The frontend is linted with oxlint under the `@rikalabs/oxlint-standards`
   strict preset plus the vendored anti-slop rules, and type checked by
-  `tsc --noEmit` over `web/tsconfig.json` (`strict` plus
+  `bun check` over `web/tsconfig.json` (`strict` plus
   `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes` and the rest). The
-  oxlint preset is flattened with `typeAware: false`, so that `tsc` run is the
+  oxlint preset is flattened with `typeAware: false`, so that `bun check` run is the
   only thing verifying those type settings, and it is a gate rather than a
   convenience: `make typecheck-web` is in `make all` and the web-lint CI job,
   and `tests/test_supply_chain.py` (`TestFrontendAnalysisIsEnforced`) fails

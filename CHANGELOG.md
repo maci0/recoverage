@@ -5,6 +5,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- The web tools run on Bun 1.5.0, and `bun run typecheck:web` runs `bun check` in place of `tsc`, so the `typescript` package is gone. The committed bundle is unchanged.
+
 ## [12.4.0] - 2026-12-17
 
 ### Changed

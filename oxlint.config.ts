@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
  *
  * The Rika-Labs standards are TypeScript-first (they assume type-aware rules).
  * The flattened preset carries `options.typeAware: false`, so those rules are
- * off and `tsc --noEmit` over `web/tsconfig.json` is the only thing checking
+ * off and `bun check` over `web/tsconfig.json` is the only thing checking
  * the type settings; the few platform exceptions below are documented.
  */
 export default defineConfig({

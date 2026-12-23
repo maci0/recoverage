@@ -200,7 +200,7 @@ help:
 		'  make format             # ruff format (writes)' \
 		'  make format-check       # ruff format --check src/ tests/ tools/ (CI lint job)' \
 		'  make web-lint           # oxlint + pinned Biome HTML/CSS (CI web-lint job)' \
-		'  make typecheck-web      # tsc --noEmit over web/ (CI web-lint job)' \
+		'  make typecheck-web      # bun check over web/ (CI web-lint job)' \
 		'  make web-build          # rebuild the committed bundle in src/recoverage/assets' \
 		'  make web-dev            # vite dev server for web/ on 127.0.0.1:5173 (see CONTRIBUTING)' \
 		'  make regen-oxlint       # regenerate tools/oxlint/rikalabs-strict.json after a preset bump' \
@@ -633,7 +633,7 @@ web-lint: ensure-bun ensure-node ensure-rebrew
 
 # The TypeScript gate. web/tsconfig.json is strict plus noUncheckedIndexedAccess,
 # exactOptionalPropertyTypes and the rest, so a `bun run lint` that never runs
-# tsc leaves every one of those settings unverified: oxlint runs without type
+# bun check leaves every one of those settings unverified: oxlint runs without type
 # information (the Rika preset is flattened with typeAware: false), so nothing
 # else in the pipeline checks a type. Its own target, run by `make all` and by
 # the CI web-lint job, so a frontend type error blocks a merge.

@@ -292,7 +292,7 @@ jobs:
         # runs tools/lint_html.py through the env synced above, which is why
         # this job needs uv at all.
         run: make web-lint
-      - name: "Type-check the frontend (tsc --noEmit over web/tsconfig.json)"
+      - name: "Type-check the frontend (bun check over web/tsconfig.json)"
         # oxlint runs without type information (the Rika preset is flattened
         # with typeAware: false), so this is the only step that verifies
         # web/tsconfig.json's strict settings against the sources. Without it a

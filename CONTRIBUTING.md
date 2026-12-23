@@ -11,7 +11,7 @@ any other version). The interpreter is pinned in `.python-version`
 (3.15.2); uv downloads it if necessary.
 
 `make test`, `make test-one` and `make web-lint` also require bun (the version in
-`package.json`'s `packageManager`, 1.4.5) and Node.js (the version in
+`package.json`'s `packageManager`, 1.5.0) and Node.js (the version in
 `.node-version`, 22.23.4) on `PATH`: they set
 `RECOVERAGE_REQUIRE_BUN=1` / `RECOVERAGE_REQUIRE_NODE=1`, so the bun- and
 node-driven proofs fail with "bun/node not on PATH; install … and re-run"
@@ -70,7 +70,7 @@ uv run --no-sync recoverage serve
 Use `--no-sync` for that development session. A normal `uv sync` or `uv run`
 restores the public hash-pinned wheel. No path override is committed.
 
-Web lint uses [bun](https://bun.sh) (`packageManager` pins 1.4.5) and
+Web lint uses [bun](https://bun.sh) (`packageManager` pins 1.5.0) and
 Node.js (`.node-version` pins 22.23.4).
 `make web-lint` runs oxlint for JS/TS and pinned Biome for the shipped HTML/CSS
 and the rendered dashboard pages, including embedded CSS. The runner also
@@ -233,7 +233,7 @@ Each target is the command CI runs:
 | `make yaml-lint` | lint | `yamllint -c .yamllint.yaml .github/ .yamllint.yaml renovate.json` |
 | `make test` | test | `pytest tests/ -v --ignore=tests/test_playwright.py` (plus `pyproject.toml` addopts: `-rs --durations=25`, so skip reasons and per-test times print on every full-suite run) |
 | `make web-lint` | web-lint | `bun install --frozen-lockfile && bun run lint` |
-| `make typecheck-web` | web-lint | `bun install --frozen-lockfile && bun run typecheck:web` (`tsc --noEmit`) |
+| `make typecheck-web` | web-lint | `bun install --frozen-lockfile && bun run typecheck:web` (`bun check`) |
 | `make web-build` | build | `bun install --frozen-lockfile && bun run build:web` (rebuilds `src/recoverage/assets/app.js`, `style.css` and `highlight.js`) |
 | `make build` | build | `make web-build`, then `uv build` (reproducible), `tools/normalize_wheel.py` and `tools/normalize_sdist.py` |
 | `make check-bundle-clean` | build | `git status --porcelain -- src/recoverage/assets` |

@@ -87,7 +87,6 @@ _CLI_ONLY = {
 _JS_CLI_ONLY = {
     "oxlint": "the `oxlint` binary the lint:js script runs",
     "vite": "the `vite` binary the build:web and dev:web scripts run",
-    "typescript": "the `tsc` binary the typecheck:web script runs",
     "@types/node": "the `node` entry in web/tsconfig.json's `types` array",
     "@biomejs/biome": "tools/lint_html.py runs the local Biome launcher",
     "@rikalabs/oxlint-standards": (
@@ -2144,7 +2143,7 @@ class TestToolchainPins:
 class TestFrontendAnalysisIsEnforced:
     """Every frontend analyzer package.json declares is run by something.
 
-    `bun run typecheck:web` (tsc --noEmit) is the tree's only type check, and
+    `bun run typecheck:web` (bun check) is the tree's only type check, and
     oxlint cannot substitute for it: the Rika-Labs preset is flattened with
     typeAware: false, so strict, noUncheckedIndexedAccess and
     exactOptionalPropertyTypes are verified by that script alone. A script no
@@ -2238,7 +2237,7 @@ class TestFrontendAnalysisIsEnforced:
         """`web/build.ts` is the one TypeScript file no other gate reads.
 
         oxlint has no type information (the Rika preset is flattened with
-        typeAware: false), so tsc is the whole type gate; and `include` named
+        typeAware: false), so `bun check` is the whole type gate; and `include` named
         `app` and `vite.config.ts` only, so the script that drives BOTH vite
         builds — the one writing the committed app.js and highlight.js that
         every packaging run compares — was outside it. A type error in the

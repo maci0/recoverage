@@ -6,7 +6,7 @@
     "!web/node_modules"
   ],
   "type": "module",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "description": "Frontend tooling for the recoverage dashboard (Preact + Tailwind build, JS/TS + HTML/CSS lint)",
   "scripts": {
     "lint": "bun run lint:js && bun run lint:html",
@@ -14,7 +14,7 @@
     "lint:html": "uv run --frozen --extra dev --no-env-file --config-file uv.toml python tools/lint_html.py",
     "build:web": "bun run web/build.ts",
     "dev:web": "vite --config web/vite.config.ts",
-    "typecheck:web": "tsc --noEmit --project web/tsconfig.json"
+    "typecheck:web": "bun check --no-script -p web/tsconfig.json"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
@@ -30,7 +30,6 @@
     "oxlint": "1.97.0",
     "preact": "11.3.0",
     "tailwindcss": "4.3.5",
-    "typescript": "7.0.2",
     "vite": "8.4.2"
   }
 }
