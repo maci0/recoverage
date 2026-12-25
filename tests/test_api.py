@@ -8746,7 +8746,7 @@ class TestIndexWarmup:
         assert not over, (
             f"served shell variants over the {ui._TCP_CWND_BUDGET} B budget: {over!r}; "
             "check what the bundle grew by (see docs/DESIGN.md, "
-            "'First Draw Without a Render-Blocking Request')"
+            "'First draw without a render-blocking request')"
         )
 
     def test_the_ratchet_reports_the_overage_of_the_served_body(

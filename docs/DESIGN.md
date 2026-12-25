@@ -1,302 +1,732 @@
-# recoverage UI Design Document
+# Dashboard design
 
-How the dashboard is built. The requirements it implements are
-[USER_STORIES.md](USER_STORIES.md), the operating philosophies are
-[DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md), and the attack surface is
-[THREAT_MODEL.md](THREAT_MODEL.md). Last verified against the code: 2026-12-14.
+How the dashboard is built. [USER_STORIES.md](USER_STORIES.md) has the
+requirements it implements, [DESIGN_PRINCIPLES.md](DESIGN_PRINCIPLES.md) the
+operating philosophies, and [THREAT_MODEL.md](THREAT_MODEL.md) the attack
+surface. Last verified against the code: 2026-12-25.
 
 ## Overview
-ReCoverage is a reactive, high-performance web dashboard for visualizing binary reverse-engineering progress. It maps compiled C functions and data segments (`.text`, `.rdata`, `.data`, `.bss`) to their original binary offsets, providing a visual "defrag" style grid of the decompilation status.
+
+The dashboard shows how far the reverse engineering of a binary has come. It maps
+compiled C functions and data (`.text`, `.rdata`, `.data`, `.bss`) to their
+offsets in the original binary and draws every section as a map of blocks, each
+colored by its match state.
 
 ## Architecture
-The UI is built to keep first paint cheap while carrying a canvas grid and a three-pane detail view:
-* **Frontend Framework**: [Preact](https://preactjs.com/) through `preact/compat` (hooks and `createPortal`, React-shaped so shadcn/ui primitives work), authored in TypeScript under `web/app/` and built by Vite into the single `assets/app.js` bundle. Preact rather than React is most of why the inlined shell is ~48 KB brotli.
-* **Build**: [Vite](https://vite.dev) library build (`web/vite.config.ts`) into one IIFE, `assets/app.js`, with `process.env.NODE_ENV` pinned to production. An IIFE rather than an ES module is what the classic `<script>` in the inlined shell can run.
-* **Styling**: Tailwind CSS 4 compiled into `assets/style.css`, over the relumea token layer (`--color-bg`, `--color-surface`, `--color-border`, the per-state `cell-*`/`st-*` fills) defined in `web/app/system/tokens.css` and imported by `web/app/index.css`; both themes live in one `light-dark()` declaration per token.
-* **Backend/Data**: [Bottle](https://bottlepy.org/) web framework serving immutable live project views from Rebrew; portable snapshots are an explicit offline mode.
-* **Syntax Highlighting**: Highlight.js (C, x86 ASM, custom Hex language) from the npm package, built as the second bundle `assets/highlight.js` that `web/app/lib/highlight.ts` loads from the dashboard's own origin on the first code pane (see *Lazy Highlight.js*), so highlighting needs no CDN and works air-gapped.
 
-## Data Pipeline
+First paint has to stay cheap while the page carries a canvas map and a
+three-pane detail view.
+
+* Frontend framework: [Preact](https://preactjs.com/) through `preact/compat` (hooks and `createPortal`, React-shaped so shadcn/ui primitives work), written in TypeScript under `web/app/` and built by Vite into the single `assets/app.js` bundle. Choosing Preact over React saves most of what keeps the inlined shell near 45 KB in brotli.
+* Build: a [Vite](https://vite.dev) library build (`web/vite.config.ts`) into one IIFE, `assets/app.js`, with `process.env.NODE_ENV` pinned to production. The classic `<script>` in the inlined shell can run an IIFE and cannot run an ES module.
+* Styling: Tailwind CSS 4 compiled into `assets/style.css`, over the relumea token layer in `web/app/system/tokens.css` (`--color-bg`, `--color-surface`, `--color-border`, the per-state `lamp-*` and `st-*` colors), which `web/app/index.css` imports. The enamel tokens declare both themes in one `light-dark()` value.
+* Backend: the [Bottle](https://bottlepy.org/) web framework serves immutable live project views from Rebrew. Portable snapshots are an explicit offline mode.
+* Syntax highlighting: Highlight.js (C, x86 assembly and a custom hex language) from the npm package, built as a second bundle, `assets/highlight.js`. `web/app/lib/highlight.ts` loads it from the dashboard's own origin on the first code pane (see *Lazy Highlight.js*), so highlighting needs no CDN and works air-gapped.
+
+## Data pipeline
+
 1. `rebrew.coverage.project.load_project_coverage` derives an immutable view from
    canonical project metadata, sources, inventory, binary and link evidence. It
-   reuses the catalog and shared `rebrew.coverage.toml` normalization without generating
-   files. Per-target input fingerprints and final project validation prevent
-   publication across concurrent edits; failed targets remain explicit. Portable
-   exports from `coverage export --output <directory>` are selected only through
-   `RECOVERAGE_SNAPSHOTS`. No project `db_dir` or prerequisite export is needed.
-2. The Bottle app (`webapp.py` wires `server.py` + `api.py` + `ui.py` + `potato.py` into the fully routed application; importing `recoverage.server` alone yields a routeless app) serves:
-   * Static files (index.html, the built app.js and style.css) which are **inlined and compressed** into a single response for the root `/` path, so the first draw needs no render-blocking subresource request.
-   * `/api/targets` endpoint that returns available targets found in the coverage source plus any target declared under `[targets.*]` in `rebrew-project.toml` (a configured-but-not-yet-built target stays addressable), and beside them every document that exists and does not parse, by file name and parse error, so a corrupt document never reads as an empty project.
-   * `/api/targets/<target>/stats` endpoint with per-section byte-based coverage statistics (shared implementation with the `recoverage stats` CLI).
-   * `/api/targets/<target>/data` endpoint that serves a specific target's snapshot and returns lightweight metadata and section layouts (compressed via zstd/brotli/gzip).
-   * `/api/targets/<target>/functions/<va>` endpoint to fetch specific function/global details on-demand, plus `GET`/`POST /api/targets/<target>/functions` for the paginated function list (`?status=&search=&sort=&limit=&offset=`) and batch lookups by VA list. The batch POST takes `application/json` (or any `application/*+json`); a declared non-JSON `Content-Type` is a 415 `unsupported_media_type`, an absent one is accepted.
-   * `/api/targets/<target>/sections/<section>/bytes` endpoint serving raw hex-dumped byte slices from the original binary (`?offset=&size=`).
-   * `/api/targets/<target>/asm?va=...&size=...` endpoint that dynamically disassembles binary chunks using Capstone (with LRU caching and in-memory cached binary reads).
-   * `/api/events` Server-Sent Events stream that pushes a `db-updated` event whenever the live view or selected portable exports change, so the SPA auto-refreshes without a manual reload (requires the threaded WSGI server, which gives each connection its own thread).
-   * `/api/regen` refreshes the shared live view without writing coverage files. Loopback/same-origin checks, in-process admission, cooldown and the bounded idempotency ledger remain. The run takes the cross-process regen lock, so independent processes serialize instead of interleaving. Portable snapshot mode refuses refresh.
-   * With `--token`, an unauthenticated request is answered by content type: browsers asking for `text/html` get a short page explaining that `?token=` must be appended (it never echoes the token), and API clients keep the `{error, code, detail}` JSON contract. A run of failed tokens inside `_AUTH_FAIL_WINDOW_SECONDS` is throttled to `429` with `Retry-After`, which bounds online guessing on a network bind. The window is per requesting peer: a shared one would let any unauthenticated client lock the operator out by never stopping, and would let the operator's own successful requests refill a guesser's allowance, so a verified request clears only the peer's own window. A share link (`?token=`) authenticates once and `server.set_auth_cookie` writes the HttpOnly cookie both page routes need: every link on `/` and on `/potato` is relative, so without it the reader lost the credential on their first click.
-   * Target file paths: `/files/<target>/source/*` resolves beneath the target's configured source root; `/files/<target>/binary` resolves its configured binary. Both must remain within the serving project. The fixed `/src/*` and `/original/*` routes remain available. All project file routes are answered under a `sandbox`ed, `default-src 'none'` policy rather than the dashboard's own, because the content type is guessed from the file's suffix: an `.html` or `.svg` in the project tree would otherwise be a document at the dashboard's origin, under a policy that allows inline script.
+   reuses the catalog and the shared `rebrew.coverage.toml` normalization and
+   generates no files. Per-target input fingerprints and a final project
+   validation prevent it from publishing across concurrent edits, and failed
+   targets are reported. Portable exports from
+   `coverage export --output <directory>` are read only through
+   `RECOVERAGE_SNAPSHOTS`. The project needs no `db_dir` and no export first.
+2. The Bottle app serves it. `webapp.py` wires `server.py`, `api.py`, `ui.py` and `potato.py` into the routed application; importing `recoverage.server` alone gives an app without routes.
+   * `/` answers `index.html` with the built `app.js` and `style.css` inlined, compressed into one response, so the first draw needs no render-blocking subresource request.
+   * `/api/targets` lists the targets in the coverage source plus any target declared under `[targets.*]` in `rebrew-project.toml`, so a configured target that has not been built stays addressable. It also lists every document that exists and does not parse, by file name and parse error, so a corrupt document does not look like an empty project.
+   * `/api/targets/<target>/stats` has per-section byte coverage. The `recoverage stats` command uses the same implementation.
+   * `/api/targets/<target>/data` has a target's metadata and section layouts from one snapshot, compressed with zstd, brotli or gzip.
+   * `/api/targets/<target>/functions/<va>` has one function's or global's details. `GET /api/targets/<target>/functions` is the paginated list (`?status=&search=&sort=&limit=&offset=`) and `POST` looks up a list of VAs. The POST takes `application/json` (or any `application/*+json`); a declared non-JSON `Content-Type` is a 415 `unsupported_media_type`, and an absent one is accepted.
+   * `/api/targets/<target>/sections/<section>/bytes` serves byte slices of the original binary as hex (`?offset=&size=`).
+   * `/api/targets/<target>/asm?va=...&size=...` disassembles a slice of the binary with Capstone, with an LRU cache of the text and the binary held in memory.
+   * `/api/events` is a Server-Sent Events stream that sends `db-updated` when the live view or the selected portable exports change, so the SPA refreshes itself. It needs the threaded WSGI server, which gives each connection its own thread.
+   * `/api/regen` refreshes the shared live view without writing coverage files. It checks for a loopback, same-origin caller and applies in-process admission, a cooldown and a bounded idempotency ledger. The run takes the cross-process regen lock, so independent processes take turns. Portable snapshot mode refuses the refresh.
+   * With `--token`, an unauthenticated request is answered by content type. A browser asking for `text/html` gets a short page saying to append `?token=`, which never repeats the token. An API client gets the usual `{error, code, detail}` JSON. Repeated failed tokens inside `_AUTH_FAIL_WINDOW_SECONDS` are throttled to `429` with `Retry-After`, which limits online guessing on a network bind. The window is per peer. With a shared window, any unauthenticated client could lock the operator out by never stopping, and the operator's own successful requests would refill a guesser's allowance; a verified request therefore clears only its own peer's window. A share link (`?token=`) authenticates once, and `server.set_auth_cookie` writes the HttpOnly cookie both page routes need, because every link on `/` and `/potato` is relative and carries no token.
+   * `/files/<target>/source/*` resolves beneath the target's configured source root and `/files/<target>/binary` resolves its configured binary; both must lie within the project. The fixed `/src/*` and `/original/*` routes remain. All project file routes answer under a `sandbox`ed `default-src 'none'` policy of their own. Their content type is guessed from the file's suffix, so under the dashboard's policy, which allows inline script, an `.html` or `.svg` in the project tree would be a document at the dashboard's origin.
 
 ## Frontend layering
-`web/app/` is four levels, and every import runs downward: `lib/`, `grid/` and
-`api.ts` are leaves (formatting and search folding, cell geometry, the fetch
-surface), `hooks/` sits above them and is the only thing that fetches,
-`components/` sits above that, `App.tsx` composes and `main.tsx` mounts. A
-component takes what it needs from a hook as a prop or a type, never by calling
-it, and nothing under `lib/` knows a hook exists. The bundler accepts any of
-these directions, so `tests/test_frontend_import_graph.py` holds the order and
-the acyclicity, the same rule `tests/test_import_graph.py` holds for the Python
+
+`web/app/` has four levels, and every import runs downward. `lib/`, `grid/` and
+`api.ts` are the leaves: formatting and search folding, cell geometry, and the
+fetch functions. `hooks/` sits above them and is the only level that fetches.
+`components/` sits above that. `App.tsx` composes and `main.tsx` mounts. A
+component takes what it needs from a hook as a prop or a type and never calls the
+hook, and nothing under `lib/` knows a hook exists. The bundler would accept any
+of these directions, so `tests/test_frontend_import_graph.py` checks the order and
+that there are no cycles, as `tests/test_import_graph.py` does for the Python
 package.
 
-## State Management (Preact hooks)
+## State management
 
-Loaded section dictionaries have no prototype, so a binary section named `__proto__` remains an ordinary key through merge and reload.
+`web/app/App.tsx` is the shell and owns the state the topbar and its controls
+need. The rest lives in hooks under `web/app/hooks/`. The state is Preact
+`useState`, `useMemo` and `useRef` with no global store, because the shell is the
+only subscriber and the four data hooks are the only things that fetch.
 
-Reload retires the coverage read token before scheduling a render. Both cell readers and the stats reader check cancellation and the token before publishing data, errors or load completion, so an already decoded reply cannot repopulate the map or stats strip with a retired build.
-`web/app/App.tsx` is the shell and owns the state the chrome needs; the rest
-lives in hooks under `web/app/hooks/`. Preact `useState`/`useMemo`/`useRef`,
-not a global store: the shell is the only subscriber, and the four data hooks
-are the only things that fetch.
-* `useCoverage(target, section)` (`hooks/useCoverage.ts`): the fetched snapshot as `sections`, `searchIndex` and `paths`, plus `loading`, `loadError`, a per-section `cellError` with an `ensureCells` lazy fetch, and `reload`. Every payload carries all section rows but only the requested one's cells, so a sibling tab fetches its cells on first visit; a tab that silently painted nothing would be unusable, so a failed fetch is remembered with the reason.
-* `useOriginalBinary(path, enabled, reloadToken)` (`hooks/useOriginalBinary.ts`): the original DLL's raw ArrayBuffer, keyed on the resolved path and build token so a target switch mid-download cannot install the previous target's bytes. Discarding the buffer also clears its loaded marker, so returning to a previous target after a failed or cancelled download fetches its bytes again. Each render exposes bytes only when that marker matches the requested path and build, including the frame before passive effects clear the old state. Fetched from `/files/<target>/binary`, resolved by the server from project configuration; when neither exists the hex pane says so instead of failing silently. `enabled` is the first selection, not the resolved target: this is the page's largest download and only the byte pane reads it (see *Original DLL Byte Slicing*).
-* `useSelection(...)` (`hooks/useSelection.ts`): the selected cell, its panes' fetch state, and the modal's `showModal` / `title` / `content` / `lang` state.
-* `useLiveReload(...)` (`hooks/useLiveReload.ts`): the `/api/events` subscription, the Reload/Regenerate action, and its 5 s cooldown (`busy` while a run is in flight). The stream opens once the target list has answered, not once a target is chosen, and a `db-updated` event re-reads the target list as well as the map: the first successful live read, or a Regenerate pressed on its empty state, opens the map without a page reload, and a newly built target joins the picker. A live-reload reconnect clears only the disconnect notice it set. A newer regeneration progress or failure notice remains visible.
-* Shell-local state in `App.tsx`: `targets` and the current `target` (persisted to URL `?target=XXX` and `localStorage`), `section`, the search `query`, set per keystroke with no debounce of its own (round-tripped through `?q=`; the only debounce on this path is `EVENTS_DEBOUNCE_MS` in `useLiveReload.ts`, over `db-updated`), the `filters` `Set` (round-tripped through `?filter=`, a key outside the toolbar's list is dropped, since it would dim every painted cell and light no button), the selected cell index, the `theme` (`recoverage_theme` in `localStorage`, falling back to `prefers-color-scheme`), the nav `notice`, and the `loadError` banner. `foldedIndex` / `matchedNames` / `matchedFns` are `useMemo` derivations, not stored state. The rows of `searchIndex` are folded ONCE per index (`foldedIndex`, keyed on the index alone) and the query only substring-tests them, because folding per keystroke re-ran `normalize` + `toLowerCase` + the full-fold replace over every function in the target on every character typed, on the main thread, inside the render that keystroke triggered. The first paint is not blocked on the target list: `target` is seeded from `?target=` or from the remembered id in `localStorage` before the shell mounts, so `/data` and `/stats` leave in parallel with `/api/targets` rather than one round trip behind it, and `targetReady` then only validates the seed (replacing a remembered id the server no longer serves, which is what it already did). The shell cannot know the target id at all when neither carries one, and that is the only path the list answer blocks.
+* `useCoverage(target, section)` (`hooks/useCoverage.ts`) holds the fetched snapshot as `sections`, `searchIndex` and `paths`, plus `loading`, `loadError`, a per-section `cellError` with an `ensureCells` lazy fetch, and `reload`. Every payload carries all section rows but only the requested one's cells, so another tab fetches its cells on first visit. A failed fetch is remembered with its reason, so the tab can say why it has no map.
+* `useOriginalBinary(path, enabled, reloadToken)` (`hooks/useOriginalBinary.ts`) holds the original DLL's raw ArrayBuffer, keyed on the resolved path and build token, so a target switch during the download cannot install the previous target's bytes. Discarding the buffer also clears its loaded marker, so returning to a target after a failed or cancelled download fetches its bytes again. A render exposes bytes only when that marker matches the requested path and build, including the frame before passive effects clear the old state. The bytes come from `/files/<target>/binary`, which the server resolves from the project configuration; when there is no binary the hex pane says so. `enabled` turns true on the first selection, because this is the page's largest download and only the byte pane reads it (see *Original DLL byte slicing*).
+* `useSelection(...)` (`hooks/useSelection.ts`) holds the selected cell, its panes' fetch state, and the dialog's `showModal`, `title`, `content` and `lang`.
+* `useLiveReload(...)` (`hooks/useLiveReload.ts`) holds the `/api/events` subscription, the Reload/Regenerate action and its 5 s cooldown (`busy` while a run is in flight). The stream opens once the target list has answered, even with no target chosen, and a `db-updated` event re-reads the target list as well as the map. The first successful live read, or Regenerate pressed on the empty state, therefore opens the map without a page reload, and a newly built target joins the picker. A reconnect clears only the disconnect notice the stream set, so a newer regeneration notice stays visible.
+* `App.tsx` holds the rest:
+  * `targets` and the current `target`, kept in the URL (`?target=XXX`) and `localStorage`
+  * `section`
+  * the search `query`, set on every keystroke and round-tripped through `?q=`. The only debounce on this path is `EVENTS_DEBOUNCE_MS` in `useLiveReload.ts`, over `db-updated`
+  * the `filters` `Set`, round-tripped through `?filter=`. A key outside the known list is dropped, since it would dim every painted cell and light no button
+  * the selected cell index
+  * the `theme` (`recoverage_theme` in `localStorage`, falling back to `prefers-color-scheme`)
+  * the nav `notice` and the `loadError` banner
 
-When there is no map to draw (no coverage documents, no sections, an unreadable format version, or a failed fetch), `useCoverage` reports it as `loadError` or `cellError` and the map area renders that message in place of the grid, suppressing the search box, the filter pills, the empty section-tab frame and the detail panel, all of which describe a grid that is not there. The empty state is a well of unlit lenses with one heading, one guidance line and one action beside it (`NoMap`). A target list that failed to load is reported as that failure and never as the empty-project card, and an empty list drops a remembered or linked target rather than letting its 404 stand in for the empty state. Every load path clears `loading`, including the early return when no target is selected: leaving it set was what produced a spinner that never stopped on first run.
+`foldedIndex`, `matchedNames` and `matchedFns` are `useMemo` derivations. The rows
+of `searchIndex` are folded once per index (`foldedIndex`, keyed on the index
+alone) and the query only substring-tests them. Folding on every keystroke would
+rerun `normalize`, `toLowerCase` and the full-fold replacement over every function
+in the target, on the main thread, inside the render the keystroke triggered.
+
+The first paint does not wait for the target list. `target` is seeded from
+`?target=` or from the id remembered in `localStorage` before the shell mounts, so
+`/data` and `/stats` leave in parallel with `/api/targets`. `targetReady` then
+validates the seed and replaces a remembered id the server no longer serves. With
+neither, the shell cannot know the target id, and only then does the first paint
+wait for the list.
+
+Section dictionaries have no prototype, so a binary section named `__proto__`
+stays an ordinary key through merge and reload.
+
+A reload retires the coverage read token before it schedules a render. Both cell
+readers and the stats reader check cancellation and the token before publishing
+data, errors or load completion, so a reply that was already decoded cannot fill
+the map or the summary with a retired build.
+
+### When there is no map
+
+With no coverage documents, no sections, an unreadable format version or a failed
+fetch, `useCoverage` reports `loadError` or `cellError` and the map area shows that
+message in place of the map. The search box, the filter pills, the empty tab row
+and the detail panel are left out, because they describe a map that is not there.
+The empty state (`NoMap`) is a well of unlit lenses with one heading, one line of
+guidance and one action beside it. A target list that failed to load is reported
+as that failure. An empty list drops a remembered or linked target, so its 404
+does not stand in for the empty state. Every load path clears `loading`, including
+the early return when no target is selected; a path that left it set would show a
+loading line forever.
 
 ### A failed read offers the read again
 
-A successful API read must contain a JSON object. Malformed JSON or a top-level null, scalar or array reports the operation, HTTP status and request ID. A null refusal body uses the status line and request ID.
+A successful API read must contain a JSON object. Malformed JSON or a top-level
+null, scalar or array reports the operation, HTTP status and request ID. A null
+refusal body uses the status line and request ID.
 
-Dashboard API reads have a 30-second deadline, combined with component cancellation. Switching targets or closing a pane cancels its request; a stalled server still reaches the deadline while the pane stays open.
+Dashboard API reads have a 30-second deadline, combined with component
+cancellation. Switching targets or closing a pane cancels its request, and a
+stalled server still reaches the deadline while the pane stays open.
 
-With no map on screen, the map area shows the failure and its Retry in place of the grid rather than a loading line that never resolves; over a map that is still drawn (a reload that failed), the line above the map carries them instead, so one failure is never reported twice. `/api/targets` refused means no target was ever resolved, so `/data` was never requested and "Loading coverage data…" sat above an empty map for as long as the reader waited. The button re-runs the read that failed, which the reader cannot tell from the line: the target list when that is what was refused, the whole snapshot otherwise. Without it the only way back was reloading the page by hand, which throws away the target, the section and the search along with it.
+With no map on screen, the map area shows the failure and its Retry. When a reload
+fails over a map that is still drawn, the line above the map shows them, so one
+failure is reported once. Retry runs the read that failed: the target list when
+the server refused that, the whole snapshot otherwise. If `/api/targets` is
+refused, no target was resolved and `/data` was never requested. Retrying in place
+keeps the target, the section and the search, which reloading the page by hand
+would lose.
 
-### The panel comes to a narrow viewport
+### Bringing the panel into view
 
-The panel is beside the map at `lg` and below it under that, and the lattice is as tall as the page, so a tap on a phone selected a block whose detail was thousands of pixels below the fold and the tap looked like it did nothing. A selection now brings the panel into view when it is not already on screen, which leaves the arrow-key walk alone (that one scrolls the map on every move, and its `scrollCell` runs whether or not the panel is visible) and is instant under `prefers-reduced-motion`.
+In a small window the panel is below the map, and the map can be taller than the
+window, so a tap could select a block whose detail is thousands of pixels away. A
+selection brings the panel into view when it is not already on screen, instantly
+under `prefers-reduced-motion`. Walking the map with the arrow keys does not: that
+scrolls the map on every move, and its `scrollCell` runs whether or not the panel
+is visible.
 
-### Async writes are generation-guarded
+### Guarding async writes
 
-`useCoverage.load` has four independent triggers (first paint, target switch, SSE `db-updated`, regen) and fetches a multi-MB payload, so two calls routinely overlap. The browser does not resolve them in issue order, so without a guard a slow response for the previous target lands after the new one and the map shows one target's data under another's name.
+`useCoverage.load` has four independent triggers (first paint, target switch,
+`db-updated`, regen) and fetches a multi-megabyte payload, so two calls often
+overlap, and they can finish in either order. Unguarded, a slow response for the
+previous target could land after the new one and show one target's data under
+another's name.
 
-Each call therefore takes its own `AbortController`, and every state write made after an `await` sits behind that controller's `signal.aborted` check. A superseded call writes nothing and lets the call that replaced it report the outcome. `useSelection` uses the same rule, one controller per selection, because a newer selection supersedes an older one. Every state write after an `await` in `web/app/` belongs behind one of these two checks.
+Each call takes its own `AbortController`, and every state write after an `await`
+sits behind that controller's `signal.aborted` check. A superseded call writes
+nothing and leaves the outcome to the call that replaced it. `useSelection`
+follows the same rule with one controller per selection. Every state write after
+an `await` in `web/app/` belongs behind one of these two checks.
 
 ## Components
-The UI is broken down into functional components. `web/app/App.tsx` is the
-shell (topbar, search, filters, actions, and the containers for the grid, the
-panel and the modal); each section below names the `web/app/components/` module
-it is mounted from.
+
+`web/app/App.tsx` is the shell: the topbar, search, filters and actions, and the
+containers for the map, the panel and the dialog. Each section below names the
+`web/app/components/` module it is mounted from.
 
 ### 1. Topbar (`header.topbar`)
-* **Logo & Title**: the relumea mark (nine cells set in glass, one lit; one drawing in both themes) and the lowercase `recoverage` wordmark in Archivo Display.
-* **Surface**: Opaque `surface` with a 1px bottom border, no `backdrop-filter`. The topbar was the last translucent, blurred surface in the theme: over the near-black ground the blur showed nothing, and it repainted on every scroll frame, which is the same argument the sticky panel header already records for dropping its own blur.
-* **Tabs**: Dynamic segment selectors generated from the active target's sections, ordered by ascending VA so PE load order (`.text`, `.rdata`, `.data`, `.bss`) holds and the section carrying the work leads, instead of an alphabetical row ending in `.text`.
-* **StatsStrip**: The row above the map: `<coverage %> of .text covered, <matched> of <total> functions matched (EXACT or RELOC, library functions included)` as plain text (`summary.coveragePercent` is `.text`'s byte figure, so the line names the section rather than claiming the whole target), then the section on screen's own figure scoped by its name (left out on `.text` when it repeats the headline), and one pill per cell state with its lamp and its count. The headline counts functions of the target by verdict and the pills count blocks of the section on screen, with a library function's block under `LIBRARY`, so `EXACT` plus `RELOC` in the pills is not the matched figure: the headline says which verdicts it counts, and the pill that clears the filter reads `All blocks`. Verdict words (`EXACT`, `RELOC`, `NEAR_MATCHING`, `STUB`, `PROVEN`) are code tokens and set in the mono on the pills and in the readout alike (`verdictFace` in `web/app/states.ts`); `UNDOCUMENTED`, `PADDING` and `PROBLEM` use the same uppercase token format and mono face. The figures are the ones `/stats` serves, never a second division over the same counts, so the strip cannot disagree with the map beside it. **Each pill is the filter toggle for its state and the map's key** (`STATE_FILTERS` in `web/app/states.ts`, in verdict order; undocumented bytes, data and thunks follow as plain labels, `GLASS_KEYS`, because no filter isolates them), reachable by keyboard and carrying `aria-pressed`; there is no separate segment strip, and no arithmetic over denominators to disagree with.
-  A pending summary holds the map and the detail panel even if cells
-  arrive first, so the larger headline cannot shift them after paint. A summary
-  error releases the map and remains visible in the strip.
 
-* **Target Selector**: Dropdown to switch between targets (e.g., `SERVER`, `GOLD`, `GOLDTL`). Persists selection to URL (`?target=XXX`) and localStorage.
-* **Search & Filters**: A search input, and the StatsStrip pills as the filters (`All blocks`, then one per state). Every verdict the map paints has a pill, so none is reachable only through a pixel. The set is written to the URL as `?filter=` (the parameter Potato Mode already used) on every toggle, so a filtered map survives a reload and can be shared; a name outside the set is dropped, since it would dim every painted cell and light no button.
-* **Search results** (`components/SearchResults.tsx`): the matches, as a list under the box, ordered by address so it reads in the order the lattice does, capped at `SEARCH_RESULT_LIMIT` with a count of what the cap left out. Counting the matches and letting Enter jump to the first one left a target-wide term (`Init`, 400 names) with no way to reach any but the first: the reader had to keep narrowing the term until one match survived, guessing a spelling. Potato Mode's `?view=functions` list was already that answer, so this is the SPA catching up to its own sibling rather than a new pattern. The list is absolutely positioned, because the topbar is sticky and measured into `--topbar-h`, so a list in its flow moved the map the reader was looking at on every keystroke. `Escape` in the box clears the query, the list and the map's dimming together, and a jump (Enter, or a picked row) closes the list so it does not cover the panel head the jump just filled.
-* **Actions**: a "Dark theme" / "Light theme" text button and the Regenerate button with a 5-second cooldown to prevent spam. The button is named for what it runs, rebrew's catalog analysis for minutes at a time, which "Reload" (the browser's own word for a page refresh) did not tell a reader to expect. The empty states name the same button rather than telling the reader to reload the page by hand.
+* Logo and title: the relumea mark (nine cells set in glass, one lit, the same drawing in both themes) and the lowercase `recoverage` wordmark in Archivo Display.
+* Background: opaque `surface` with a 1px bottom border and no `backdrop-filter`. A blur here would repaint on every scroll frame and show nothing over the dark ground.
+* Tabs: one per section of the active target, by ascending VA, so they follow PE load order (`.text`, `.rdata`, `.data`, `.bss`) and the section with most of the work comes first.
+* Target selector: a dropdown of targets (for example `SERVER`, `GOLD`, `GOLDTL`). The choice is kept in the URL (`?target=XXX`) and `localStorage`.
+* Search: the matches are a list under the box (`components/SearchResults.tsx`) in address order, the order of the map, capped at `SEARCH_RESULT_LIMIT` with a count of the rest. The list makes every match of a broad term (`Init`, 400 names) reachable; Enter alone reaches only the first. It is absolutely positioned, because the topbar is sticky and measured into `--topbar-h`, and a list in its flow would move the map on every keystroke. `Escape` in the box clears the query, the list and the map's dimming together. A jump (Enter or a picked row) closes the list so it does not cover the panel head.
+* Actions: a "Dark theme" / "Light theme" text button, and Regenerate with a 5-second cooldown. Regenerate is named for what it runs, rebrew's catalog analysis, which can take minutes; "Reload" would read as a page refresh. The empty states name the same button.
 
-### 2. Grid (`.map`, mounted by `components/CoverageMap.tsx`)
-* The map is one glass well (`well` in `tokens.css`), the same in both themes, and each block is a lens in it. Three states give off light, because only proof does: `EXACT`, `RELOC` and `PROVEN` (`LIT_SLOTS` in `web/app/states.ts`) have a halo. Every other verdict is tinted glass without one, and bytes nobody has claimed are unlit.
-* Along the top of the well the section's name, address range, size, block count and bytes per lens are engraved (`Plate`). Down its left edge the address of every few rows is printed (`AddressMarks`, dropped below `sm`). Along its foot a readout (`Readout`) prints the state, range, length and function of the block under the pointer, else the one the arrow keys are on, else the open one.
-* The lattice is fitted to the well (`layoutSection` in `web/app/grid/pack.ts`): the largest whole-pixel lens, up to a 24px pitch, that keeps the whole section inside 58% of the window's height, down to a 3px pitch. The column count follows from the width and that pitch, and one `Geometry` carries it to the painter, the hit map and the arrow-key row step, so they cannot drift. The section's declared `columns` value stays on the element as `data-cols`; Potato Mode still draws by it.
-* When that fit takes the pitch below 12px (14px under 700px, for a finger) two buttons in the plate switch between `Whole section` and `Single lenses`, which holds that size and lets the map grow down the page. A lens under 8px (`HALO_CELL_PX` in `web/app/grid/lens.ts`) is drawn without a halo or a rounded corner and one under 6px without a mark, and the open block is then found by the two rules that cross on it. The fill never changes with size, so a region reads the same at both.
-* Cells take the relumea lamps (`lamp-*` tokens in `web/app/system/tokens.css`), one value for both themes:
-  * **`EXACT`** (`lamp-exact`, green, lit): byte-for-byte match
-  * **`RELOC`** (`lamp-reloc`, cyan, lit, dotted): match after masking relocations
-  * **`PROVEN`** (`lamp-proven`, pale mint, lit, hatched): post-verify semantic-equivalence promotion (`proven`)
-  * **`NEAR_MATCHING`** (`lamp-near`, steel blue, dotted): near-miss with structural differences (stored state `near_match`; a document may spell it `near_matching`, which renders identically)
-  * **`STUB`** (`lamp-stub`, gray): far off or placeholder. Red is kept for failure.
-  * **`SIZE_MISMATCH`** (`lamp-fail`, red, hatched): compiled size differs from the original (`size_mismatch`)
-  * **Problem** (`lamp-fail`, red): tooling failures and unclassified annotations (`compile_error`, `extract_error`, `invalid_va`, `missing_file`, `missing_size`, `skip`, `unknown`, plus the data `drift` / `displaced` / `unchecked` verdicts)
-  * **`LIBRARY`** (`lamp-library`, mulberry): library origin attribution, not a byte-verification result. rebrew writes no `library` cell state; the server serves a cell whose `functions` name a `markerType = "LIBRARY"` row as `library` (`server.painted_state`) on `/data` and Potato, and `/stats` and `/data` count it under `library` instead of its verdict. The ops replies keep rebrew's state.
-  * **Padding** (`lamp-unlit`, ruled in `panel-muted`): alignment padding, an unlit lens with a line across it
-  * **Undocumented** (`lamp-unlit`): no claim on the block
+### 2. Summary and key (`components/StatsStrip.tsx`)
 
-  The lamps differ mostly by hue, with `EXACT`, `RELOC` and `PROVEN` all green to cyan and `SIZE_MISMATCH` and Problem both red, so those slots also carry a mark (`MARK_CLASS` in `web/app/states.ts`, the `mark-*` utilities in `web/app/index.css` for the key, the same marks in `web/app/grid/lens.ts` for the canvas). `tests/test_server.py` (`TestLensesReadOnTheGlass`) holds every lamp at 3:1 on the glass (WCAG 1.4.11) and fails when two lamps closer than ΔE 20 share a mark, or a mark's ink is under 3:1 on its lamp. The state is also printed as a word in the key, the readout and the panel.
+* The line above the map reads `<coverage %> of .text covered, <matched> of <total> functions matched (EXACT or RELOC, library functions included)`. `summary.coveragePercent` is `.text`'s byte figure, so the line names that section. The figure for the section on screen follows, scoped by its name, and is left out on `.text` when it repeats the headline.
+* Under it is one pill per cell state with its lamp and its count. The pills are the map's key and its filter (`STATE_FILTERS` in `web/app/states.ts`, in verdict order), each reachable by keyboard and carrying `aria-pressed`. Undocumented bytes, data and thunks follow as plain labels (`GLASS_KEYS`), because no filter isolates them. Every verdict the map paints has a pill.
+* The headline counts functions of the target by verdict and the pills count blocks of the section on screen, with a library function's blocks under `LIBRARY`, so `EXACT` plus `RELOC` in the pills differs from the matched figure. The headline therefore says which verdicts it counts, and the pill that clears the filter reads `All blocks`.
+* Every toggle writes the set to the URL as `?filter=`, the parameter Potato Mode uses, so a filtered map survives a reload and can be shared.
+* Verdict words (`EXACT`, `RELOC`, `NEAR_MATCHING`, `STUB`, `PROVEN`) are code tokens, set in the mono face in the pills and the readout (`verdictFace` in `web/app/states.ts`). `UNDOCUMENTED`, `PADDING` and `PROBLEM` use the same uppercase format and face.
+* `/stats` serves every figure already computed, so the summary cannot disagree with the map and nothing here divides, measures or lays out from JavaScript.
+* A pending summary holds the map and the detail panel even if cells arrive first, so the larger headline cannot shift them after paint. A summary error releases the map and stays visible above it.
 
-  Data and thunk cells keep their stored states and are drawn as unlit glass with a rim. The readout and the key name them. Potato Mode still colors those states.
+### 3. Map (`.map`, mounted by `components/CoverageMap.tsx`)
 
-  Every state the shared coverage model can represent has a slot. An unlisted state used to fall through to the undocumented gray, which contradicted `/stats`: `covered_bytes` covers every state but `none`, and `verified` is folded into `exact_count`, so those bytes were counted as covered while drawn as gaps. `verified` therefore packs as an exact match; the problem states share one red.
-* **Strike**: the first map a page draws comes on in address order, once: the sweep takes 640ms and each patch of it strikes over 420ms (`strikeMap`). No later paint replays it, and `prefers-reduced-motion: reduce` draws the map lit.
-* **Grid Caching**: Each section's layout (cell walk, row packing, hit-map, canvas size) is computed once and cached, and only the active section is painted, making tab switching instantaneous even for sections with 6,000+ chunks.
-* **Canvas Painting**: Each section's grid is a single `<canvas>`, not thousands of DOM nodes. A state gets one lens body and, when lit, one halo, rendered to a small sprite, and a block is that sprite's two ends with the middle stretched between them, so nothing is blurred per block. Under 8px the blocks of a state are one batched path of plain rectangles. The outlines of the open, focused and hovered blocks are an SVG over the canvas (`Outlines`), so moving the pointer or the cursor repaints no lens.
-* **Canvas-Based Filtering**: A lens a filter or a search switches off keeps 17% of its lamp (`DIM_ALPHA`) and loses its halo. It is a second alpha pass over the same rectangles, not CSS class toggling and not a per-cell DOM walk.
-* **One filter rule, and it reads the cell, not the slot**: `states.ts`'s `survivesFilter(slot, ground, active)` is the map's whole status-filter rule, and Potato Mode's `_state_survives_filter` is the same rule over the raw state; `tests/test_server.py` (`TestSpaStateVocabulary`) runs one against the other cell for cell. The exemption for the undocumented ground is the reason it takes a per-cell `ground` column rather than reading the filter key off `FILTER_KEY[states[i]]`: palette slot 0 is a projection of THREE states (the ground plus the data and thunk states), and only the ground is exempt, so a rule keyed on the paint slot cannot express the difference. The three shared the slot, and therefore the empty filter key, correctly: a data or thunk cell is dimmed by every status filter in both renderers, and no pill isolates it. The caption under a filtered map counts that lit ground apart from the blocks that match, so a filter that matches nothing in the section says so instead of reporting the ground as shown matches.
-* **Keyboard & semantics**: the canvas wrapper is a `role="region"` carrying a single `tabindex="0"` (not `role="application"`, which suspends screen-reader browse-mode keys — WCAG 2.1.2 / 4.1.2), named by `aria-label` and described by the hidden key map, so the grid is one tab stop no matter how many thousands the section holds. It is deliberately not a `listbox`: that role promises `option` descendants a canvas cannot have. The wrapper handles the keys itself: arrows move the selection (left/right by one, up/down by a full row), Home/End jump to the ends, Enter/Space select. The cells are painted, not DOM nodes, so the selection is an outline drawn over the canvas, and the cursor's value is announced through a hidden `role="status"` paragraph instead of an `aria-selected` attribute.
+The map is one glass well (`well` in `tokens.css`), the same in both themes, and
+each block is a lens in it. `EXACT`, `RELOC` and `PROVEN` (`LIT_SLOTS` in
+`web/app/states.ts`) give off light, because only they record proof. Every other
+verdict is tinted glass without a halo, and bytes nobody has claimed are unlit.
 
-### 3. Side Panel (`.panel`, metadata grid and code panes mounted by `components/CoveragePanel.tsx`)
-* **Dock**: in a window at least 84rem wide and 54rem tall the panel is held at the foot of the window (`dock` in `web/app/index.css`), so clicking along the map keeps the code in view, and its panes have a fixed height, so it does not grow under the pointer as they load. `--dock-h` carries its height to the map, which keeps its cursor and its readout above it. In a smaller window the panel follows the map and a selection scrolls to it.
-* **Header**: an opaque panel background, no backdrop blur.  It sticks at `top: var(--topbar-h)`, a custom property `App.tsx` keeps in sync with the measured topbar height (a `ResizeObserver`, because the topbar wraps), and `.panel` uses `overflow: clip` rather than `hidden` so the sticky offset resolves against the viewport instead of a box that never scrolls.
-* **Metadata Grid**: Displays key-value pairs in an auto-filling grid with tightened vertical spacing for a cohesive look:
-  * VA (Clickable link that jumps to the corresponding address in the grid)
-  * Size, Offset, Symbol, Status, Module, Compiler flags, Marker type
-  * Ghidra/radare2 names (if different from primary name)
-  * SHA256 hash (for matched functions)
-  * Type badges: "IAT thunk (not reversible)", "Exported function"
-  * Parent function link: For data and thunk cells, a clickable link to the parent function that owns the data block
-  * A value the document left empty (rebrew writes an unset text column as `""`) reads `(n/a)`, the one placeholder the grid uses, and a row whose value is optional (Updated by, Blocker) is left out.
-* **Source Links**: Clickable links to the original `.c` files.
-* **Copy Buttons**: "Copy VA", plus "Copy symbol" and "Copy SHA" when the function carries a symbol and a digest, in the panel header. They wrap under the title once it would get narrower than 10rem. The header itself appears with a selection: before one, the panel is its hint alone (named "Block detail"), not a title repeating the section over buttons with nothing to copy.
-* **Code Blocks**: three panes for **C source**, **Assembly** (or **Data inspector**), and **Original bytes** (hex dump), three columns from 84rem, two over one from 64rem, and stacked below that (`panes` in `web/app/index.css`). Each is headed by an icon from the shared relumea set (`braces`, `cpu` or `list`, `file-binary`) and has:
-  * **Copy** button to copy content to clipboard
-  * **Open** button to launch a centered modal for expanded viewing
-* **Data inspector**: When viewing `.rdata`, `.data`, or `.bss` sections, the Assembly view is replaced by a Data inspector that instantly interprets the raw bytes as `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`, and `string (ascii)`.
-* **Documentation**: Shows the note and blocker stored on the function's dedicated `MODULE.0xVA` metadata row, even when its C source is unavailable. Source comments remain source text and never supply documentation state.
+Along the top of the well the section's name, address range, size, block count and
+bytes per lens are engraved (`Plate`). Down its left edge the address of every few
+rows is printed (`AddressMarks`, dropped below `sm`). Along its foot a readout
+(`Readout`) prints the state, range, length and function of the block under the
+pointer, else the one the arrow keys are on, else the open one.
 
-### 4. Modal (`modal`, mounted by `components/CodeModal.tsx`)
-* Rendered through `createPortal` into `document.body`, not into the panel: the modal makes the page behind it `inert`, and a dialog inside an inert region could not be focused
-* Focus moves to the Close button on open and back to the button that opened it on close
-* A native `<dialog>` opened with `showModal()`: the platform makes the background inert and cycles Tab inside it, so no hand-rolled inert sweep or focus trap is needed
-* Escape fires the dialog's `cancel` event, whose handler stops the native close from racing the React state flip and keeps the key from reaching the map or search behind it; one effect cleanup closes the dialog and returns the focus
-* Centered, floating dialog over a dimmed backdrop
-* Displays expanded C source, ASM, or hex bytes
-* Copy button and Close button (the shadcn/ui `Button` primitive in `components/ui/button.tsx`)
+#### Fitting the section
 
-### 5. Hint
-* With no block open the panel is one sentence: how to open one with the pointer, the keyboard or the search. The map's key is the row of pills above it.
-* A state with no map to draw (no targets, an unreadable document, an empty target or section, a failed read) is `NoMap` in `components/MapArea.tsx`: a well of unlit lenses with the reason and the control that resolves it beside it. A failure adds the red lamp and `role="alert"`.
+`layoutSection` in `web/app/grid/pack.ts` picks the largest whole-pixel lens, up to
+a 24px pitch and down to a 3px one, that keeps the whole section inside 58% of the
+window's height. The column count follows from the width and that pitch. One
+`Geometry` carries it to the painter, the hit map and the arrow-key row step, so
+they cannot drift. The section's declared `columns` value stays on the element as
+`data-cols`; Potato Mode still draws by it.
 
-## Styling & Theming
-* **Tokens**: `web/app/system/tokens.css` is a verbatim copy of ai.relumea.brand's `src/system/tokens.css`, the brand's single source of colour, type, radius, shadow and motion. `web/app/index.css` imports it after Tailwind and adds only the font faces, base element rules and the highlight.js mapping onto the `syn-*` listing tokens. Components use token utilities (`bg-surface`, `text-text-muted`, `rounded-panel`) and never a hex, an arbitrary value or a stock Tailwind palette class; `@shadcn/lint` in `oxlint.config.ts` enforces that. A value the system lacks is proposed in ai.relumea.brand first, then the file is copied again.
-* **Themes**: the page around the map is enamel, whose tokens are `light-dark(light, dark)`. The well and its lamps (`panel-*`, `lamp-*`) are glass, one value in both themes. With no stored choice the page follows `prefers-color-scheme`; the topbar button writes `data-theme` on `<html>` and `recoverage_theme` in `localStorage`, and the shell's inline script applies that before first paint. No component branches on the theme.
-* **Fonts**: Archivo for prose and controls, Archivo Display for the wordmark, headings and the headline figure, National Park for the legends engraved in the well, JetBrains Mono for data (addresses, symbols, code, verdict words). All four are served from the wheel (`archivo.woff2`, `archivo-display.woff2`, `national-park.woff2`, `jetbrains-mono.woff2`) with `font-display: swap`; nothing loads from a third-party host.
-* **Verdict words keep their code casing** (`EXACT`, `RELOC`, `NEAR_MATCHING`, `STUB`, `PROVEN`) in the strip, the readout and the status badge; aggregate states (`PADDING`, `PROBLEM`, `UNDOCUMENTED`) use the same uppercase token format.
-* **Corners**: the well 12px, a card or a floating box 8px, a field or button 6px, a small part inside one 4px. `TestSpaCornerLadderIsPinned` in `tests/test_server.py` counts every use.
-* **Potato Mode and the token page** use the same values: Potato Mode the dark set (`BG_COLOR`, `PANEL_COLOR`, `BORDER_COLOR` in `potato.py`), the token and error pages both (`_STANDALONE_HEAD` in `server.py`). `TestUnauthorizedPageMatchesTheTokenLayer` holds the token page against `tokens.css`.
-* **Transitions**: 150ms on `ease-standard`, the token default. `prefers-reduced-motion: reduce` turns every transition and animation off.
-* **Changed figures**: when a live reload changes a figure in the stats strip (the `.text` coverage headline or a pill's block count), that figure takes one `accent-soft` tint that fades over 1.1 s (`count-changed` in `web/app/index.css`, counted by `useMoves` in `StatsStrip.tsx`). A first load, the empty gap while a reload refetches and a switch of target or section do not tint. Colour only; reduced motion removes it.
-* **Scrollbars**: every scrolling region gets the standard thin scrollbar in `--color-border-strong` (`scrollbar-width`/`scrollbar-color` in `web/app/index.css`), so both engine families follow the palette.
-* **Loading Overlay**: A centered, muted label on an opaque `--color-surface` ground gives immediate visual feedback during data fetches. It carries no `backdrop-filter`: it sits over the lattice, and a blur there re-filters on every repaint of the grid beneath it.
-* **Print**: `assets/print.css`, linked with `media="print"` so it costs nothing at first paint.  Paper drops the controls and the copy/open affordances, keeps the status colours (`print-color-adjust: exact`), unclamps the code panes, and appends link targets after source links.
-* **Favicon**: `assets/favicon.svg`, the relumea mark, one drawing on every colour scheme.  It is a served file rather than an inline data URI so it stays out of the first-packet budget.
-* **Responsive**: the topbar is a row that wraps, the map takes the width it is given, and the panel is under it at every width. The panes go from one column to two at 64rem and three at 84rem, where a window 54rem tall also docks the panel. No `pointer` media queries, and no width scrolls the page sideways.
-* **Reduced motion**: the theme cross-fade is the only page-wide animation, and it sits inside a `prefers-reduced-motion: no-preference` wrapper, so a reader who asked for less motion gets the instant switch.
-* **Contrast**: text-bearing tokens clear 4.5:1 on the surface they sit on, in both themes.  `--c` doubles as the focus-ring colour, so its light-mode value is tuned for text contrast rather than the 3:1 non-text floor. The cell fills are the 3:1 arm: they are graphics, they are the map, and each theme has its own set rather than one alpha set read over two grounds.
+When that fit takes the pitch below 12px (14px under 700px, for a finger) two
+buttons in the plate switch between `Whole section` and `Single blocks`, which
+holds that size and lets the map grow down the page. A lens under 8px
+(`HALO_CELL_PX` in `web/app/grid/lens.ts`) is drawn without a halo or a rounded
+corner and one under 6px without a mark. At those sizes two rules that cross on
+the open block show where it is. The fill never changes with size, so a region
+reads the same at both.
 
-## Key Implementation Details
+#### States and lamps
 
-### Request Observability
-* **One request, one id.** `server._start_request` (a `before_request` hook registered ahead of the auth hook) mints an id, or takes the caller's `X-Request-ID` when one is sent, and `server._finish_request` (an `after_request` hook) echoes it on the response, times the handler, and files the outcome.  A logging filter on the `recoverage` logger stamps the id onto every record as `[rid=...]`, and the CLI format defaults the field to `-` for records from loggers the app does not own (bottle, rebrew).  The id stays on the thread-local after the hook returns on purpose: bottle runs the 500 handler after `after_request`, and its traceback line is the one that has to be correlatable.  A caller's id is capped at 64 characters and control-char escaped, so it cannot forge log lines or bloat the log.
-* **Status, not intent.** The counters record what the client got, which is not always what the hook could see: bottle hands an escaped exception to the error handler only after `after_request` has run, so a request that ends in a 500 or a 503 was counted as the 200 it was still carrying.  `_handle_unexpected_error` therefore calls `_reclassify_request` with the status it is about to answer, which is the only thing keeping the error rate from reading zero while a coverage document is unreadable or mid-rebuild.
-* **RED counters, in process.** `metrics.RequestStats` keeps totals, 5xx count, slow count, in-flight count, the latency extremes and a bounded window of recent durations, and breakdowns by status class and by route.  Routes are keyed by the bottle rule that matched (`/api/targets/<target>/data`), never by the raw path, so the map cannot be grown by a caller inventing target names.  A request that matched no rule has no such key and falls back to its first path segment, which the caller chose; `ROUTE_LABEL_MAX` caps the map, and a fallback is dropped rather than admitted to a full one.  Oldest-first eviction on its own is not enough: 64 invented first segments would push out a real route row and blank the breakdown, so the two kinds of label are treated differently.  A dropped fallback still counts in the totals and in the status buckets.  `/api/events` is excluded from the latency numbers because its response is held open by design and its "duration" is connection lifetime.  The snapshot is read by `/api/health` and reset with the process; there is no metrics backend to configure. `p50_ms` and `p95_ms` are quantiles of the most recent `LATENCY_WINDOW` (512) timed requests, with `latency_window` reporting how many samples they were taken from: a mean over a mostly-fast window and a lifetime `max_ms` cannot tell one slow request from every request getting slower, and a bounded window answers the question an operator has during an incident (is it slow now) for one deque append per request and a sort only when health is polled. Each `by_route` row carries the same figures over its own window, which is the second half of the diagnosis: a process-wide p95 that moved names the process, and the row whose p95 sits at `SLOW_REQUEST_MS` names the endpoint. The per-route windows are bounded the same way (`ROUTE_LABEL_MAX` rows of `LATENCY_WINDOW` samples), so a caller cannot grow them.
-* **The pipeline is not a request.** A regen runs for minutes, so the per-request numbers are one sample and none at all while it is still going, and nothing in them says the in-flight request is a rebuild.  `metrics.RegenStats` tracks runs, failures, refusals, in-flight count, and the last duration, on the same in-process `/api/health` snapshot.  A refused POST (`_REGEN_LOCK` held, or inside `_REGEN_COOLDOWN_SECONDS`) counts under `rejected` rather than `failures`: the SPA throttles Reload clicks, so refusals are routine and counting them as failures would report a broken pipeline for a double-clicked button.  Every `_do_regen` outcome closes out the counters through one place, so the elapsed time in the log line and the one in the snapshot are the same read.  An interrupted run (Ctrl+C at the terminal running `serve`) closes them on its own arm and re-raises: `in_flight` is a gauge, and nothing would ever close it again, so health would report a rebuild that is not running for the rest of the process.
-* **Saturation, not just errors.** `/api/events` pins a server thread per connected client for the life of the stream and answers 503 to the connection after `_SSE_MAX_CLIENTS`.  That refusal is logged with the count that caused it (a health snapshot says the cap is full, not that it has been full since 10:04), and `/api/health` reports `streams.clients` against `max_clients` so the distance to the refusal is visible before a tab hits it.  A registered client whose watcher thread is not alive answers `degraded`: every page still renders and none of them will ever refresh, which a `healthy` 200 would hide.
-* **Recent errors degrade the probe.**  A 5xx storm left every other health check green (documents parse, watcher alive, no cap hit), so the probe reported healthy beside a failing API.  The health handler now also degrades on a 5xx finished (or re-bucketed into 5xx by the error handler) inside its window, stamped in the request counters.  The lifetime error rate cannot judge the current state: a recovered server's rate never falls, and one startup failure reads as a total rate on a quiet server.  Past the window the probe recovers; the lifetime counters keep the record.
-* **The admission cap is visible too.**  `devserver._MAX_CONNECTIONS` is the widest of the three bounds and the one that was invisible: a server at it answers 503 to every new request, including a fresh tab, while the connections already open keep rendering, so a health probe reading the documents and the streams called that `healthy`.  `metrics.CONNECTIONS` is the single counter, the accept path takes and releases slots through it and `/api/health` reads it, so the admission decision and the published gauge cannot disagree.  `connections.refused` is a lifetime count; a refusal answers `degraded` for `metrics.REFUSAL_WINDOW_SECONDS` (60 s) after it, so one burst at the cap does not degrade every probe until restart.  `connections.max` is 0 until the first admission, so a mounted WSGI app that never reached `serve` reports no cap rather than one it is not enforcing.
-* **A stream's END is on the record too.**  The peer is held beside its queue so that every later line about that stream can name it, the queue-full warning, the cap refusal, and a disconnect named nothing at all, so `streams.clients` falling by one reads the same whether a tab closed, a laptop slept, or a handler thread died mid-frame.  `_SSEStream._release` writes the peer and the stream's length at DEBUG, with the peer through `server._log_safe` because behind a proxy it is `REMOTE_ADDR` and therefore as hostile as any other request value.  DEBUG rather than WARNING, because a disconnect is the ordinary case and the gauge already accounts for it; the line is here for the LENGTH, since a stream that lived 40 minutes and one that lived 4 seconds are the same `-1` on the gauge.  `_release` is idempotent and so is the log: a second `close()` writes nothing.  Pinned at `tests/test_api.py` (`TestSseEvents::test_a_closed_stream_is_named_and_aged` and `::test_a_stream_peer_cannot_forge_the_close_line`).
-* **One logger name carries the correlation.**  `server._RequestIdFilter` is installed on the package's `recoverage` logger, and `Logger.handle` runs the filters of the logger a record was logged ON and never an ancestor's, so a module taking `getLogger(__name__)` gets a stream but no `rid` and every line it writes renders `[rid=-]`.  `documents.py` did exactly that, which is why the coverage-document warnings, the three that name WHICH document is broken, landed uncorrelatable from the 503 they explain.  Every module logs on the one logger, and `tests/test_metrics.py` (`TestRequestId`) fails when one names itself.
-* **Transport rejections are logged like everything else.**  A request the HTTP layer refuses before a Bottle route exists, an over-long request line, a malformed one, an unsupported version, headers past the limit, reaches no handler, so nothing downstream logs it.  `http.server` funnels both access and error reporting through one `log_message`, which the handler overrides: the access half is dropped because the app already emits a per-request line with a request id, and the error half goes to the `recoverage` logger at WARNING with the peer address.  Left at the stdlib default, a client stuck in a rejection loop wrote unparseable lines to `sys.stderr` in another format while the rejection reached the client, and the operator reading the server's own log saw nothing.  There is no request id on these lines, and there cannot be: the id is minted in `before_request`, which a transport rejection never reaches.  The peer address is what stands in for it, since it is the only thing separating one misbehaving client from a scanner.
-* **Noise floor.** The per-request line is DEBUG (one line, on completion, carrying status and duration, which is everything the old line on the way in lacked).  Past `metrics.SLOW_REQUEST_MS` (1 s, above the slowest cold read the dashboard makes) it is one WARNING line, which is the only per-request line an operator running at the default INFO threshold can act on.
-* **Log lines carry a date and an offset.** The `asctime` field is formatted `%Y-%m-%d %H:%M:%S%z`, not a bare time of day: `HH:MM:SS` cannot place a line on a timeline (23:59 and 00:01 read alike) and prints the repeated hour of a fall-back transition twice with nothing to tell the two apart.  Elapsed times never come from this stamp, only from `clock.monotonic()`; see *Clocks and Instants*.
-* **The counters' values ride on the lines too.**  The request id says WHICH request a line is about; the numbers an operator pivots from say how many.  `server.request_log_fields` builds the `extra=` for the request-path records (the per-request line, the 500, the 503 `db_unavailable`, the two security rejections) and `metrics.regen_log_fields` for the regen lifecycle, and `logfmt.StructuredFormatter` renders them after the message as `key=JSON` pairs, sorted, so a field value cannot forge a second field.  A record with no fields renders exactly as before, which is every record from a logger this package does not own.  Without them the pivot is a regular expression over prose, and a slow-request or 5xx anomaly in `/api/health` cannot be turned into the list of requests behind it.
+Cells take the relumea lamps (`lamp-*` tokens in `web/app/system/tokens.css`), one
+value for both themes:
 
-### Clocks and Instants
-* **One module owns every clock read.** `clock.py` exposes two reads: `monotonic()` for elapsed-time arithmetic (request durations, the regen cooldown, the idempotency-key TTL, the auth-failure window, SSE heartbeats and the poller's wait) and `wall_time()` for a stamp a human reads.  Blocking waits park on the same seam (`sleep`, `wait_event`, `Timer`), so a patched clock drives a poll or a deadline without a real wait.  No decision under `src/recoverage/` calls `time` directly.  The split is the correctness rule: an NTP step or a manual clock change must not be able to make a duration negative or a cooldown expire early, and a monotonic reading is never persisted or shown to anyone.
-* **The log stamp comes from the seam too.** `%(asctime)s` renders `record.created`, which `logging` fills from `time.time()` when the record is built, so the one instant an operator reads on every line was the one wall-clock reading the module above did not own: a run driven from a single patched clock wrote two different stamps for the same event, and a replay of it could not be diffed against the run it replays.  `logfmt.ClockStampedFilter` re-stamps each record from `clock.wall_time()` as the handler takes it, which leaves `%(asctime)s` rendering `record.created` exactly as the format string says it does (a test that sets `created` by hand still reads its own instant back) and touches only the records that reach this process's stderr.  The stamp is then the instant the handler reached the record rather than the instant the caller built it, which is the same reading to within the emit for the unqueued `StreamHandler` it is attached to; nothing in the package orders, expires or rate-limits on `created`.  Pinned by `tests/test_cli.py` (`TestClockStampedFilter`), including that `_configure_logging` is where the filter is actually attached: a filter nothing adds is a class no run reaches, and the tests would pass against a seam production does not use.
-* **The string-hash seed is pinned where the interpreter starts.**  CPython seeds `hash()` of a `str` from the environment once, at startup, so a `set` or `frozenset` iterates in a different order in every process.  Every value reaching an assertion, a served payload or a log line through an unsorted collection is then a coin flip, and two runs of one seed cannot be diffed against each other.  Pinning the seed does not make those collections sorted: it makes their order a function of the values alone, so a leak is a defect to find rather than noise to re-run.  It cannot live in a fixture, because the seed is read before any import this tree controls, so two places declare it and `tests/test_supply_chain.py` fails when they disagree: the Makefile's `PYTHON_HASH_SEED` (exported, so every local recipe sees it) and the test job's `env:`, which spells its pytest command out because the Windows runner has no make.
-* **Nothing is scheduled against a wall clock.** There is no cron, no daily rollup, and no "tomorrow" anywhere in the package, so no surface depends on a wall-clock time that a DST transition or a year boundary can move.  The one wall-clock instant the server publishes is the coverage-freshness stamp, and it is the documents' own mtime, not a clock reading: a rebuild changes it because the files changed, and the server's clock is not involved.
-* **A stamp the reader's own zone cannot place is shown raw.** `format.dateTime` renders a coverage document's `updated_at` and `last_verify.verified_at` in the READER's zone rather than the writer's, because a naive ISO string is local time to whoever wrote it and the writer is not the reader.  That reading holds only when the reader's zone actually contains the wall clock reading the literal names, and `Date` resolves a naive string leniently instead of refusing the ones it cannot place: it substituted a different reading for each.  A day the calendar does not have (`2026-02-30`) was carried into the next month and printed as a real day the document never named, and an hour a spring-forward transition skipped (`2026-03-29T02:30:00` in `Europe/Warsaw`, whose clocks jump 02:00 -> 03:00 that day) was moved past the gap and printed as the 03:30, which no clock in that zone ever read either.  `dateTime` now round-trips the literal against the parsed value's reader-zone fields and returns the raw string when they disagree, so the refusal is per ZONE rather than a property of the string: the same stamp still renders for a reader whose zone has the hour.  A stamp CARRYING an offset names an instant, always round-trips, and is untouched by this.  The repeated hour of a fall-back transition is deliberately not refused: it is ambiguous rather than impossible, and picking the first occurrence is a policy to name rather than assume.  Pinned by `tests/test_server.py` (`TestSpaRefusesAWallTimeTheReadersZoneCannotPlace`), driven under a real `TZ`.
-* **A nanosecond mtime is converted with integer arithmetic.** `server.mtime_ns_to_utc` is the one definition both freshness surfaces use (`/api/health`'s `mtime_utc`, Potato Mode's footer).  `datetime.fromtimestamp(mtime_ns / 1e9)` looks equivalent and is not: a float second holds about 15 significant digits, so it cannot hold a nanosecond, and `fromtimestamp` rounds to the nearest one, a file stamped `12:34:59.999999999` was reported as `12:35:00`, a rebuild announced before it happened, and Potato's `HH:MM` rendering carried that into the displayed minute.  Whole seconds plus a microsecond remainder truncate, which is the only direction a freshness stamp may err in: the data served never lags the stamp that describes it.  The epoch float and the ISO string come from that one conversion, so the two fields in the same JSON object cannot disagree.
-* **An unrepresentable mtime is clamped, not raised.** The mtime is filesystem input, so a restored tree, a bad RTC, a `touch -d` or a FAT volume can carry a value outside the years `datetime` spans (`os.utime` writes a year-10000 stamp on any Linux host).  `fromtimestamp` raises `ValueError` on one, which took `/api/health` and Potato's footer with it: a perfectly readable coverage directory reported as a broken server, over a stamp the clock cannot name.  The seconds are clamped to `datetime`'s range first, and the extremes are the right answer for a freshness surface, "as far from now as a timestamp can say" is what such an mtime means.  Pinned at `tests/test_api.py` (`TestHealthDbMtime`) and `tests/test_potato.py` (`TestDbUpdatedLabel`).
-* **The socket deadline is per operation, not a budget for the connection.** `config.client_timeout`'s floor, the README, `.env.example` and a config test once claimed that a deadline under the SSE heartbeat closes a healthy `/api/events` stream.  It does not, and the claim was false in a way that mattered: it made a 5s floor look like a 15s rule, so the documented range and the documented reason contradicted each other.  A socket timeout bounds one `recv`/`send`, and an idle stream blocks on its event queue rather than on the socket, so the heartbeat interval never reaches the deadline.  What the value does decide is how slow a client may be before a write is cut mid-body, which is what the floor now says.  Pinned by `tests/test_lifecycle.py` (`TestClientConnectionDeadline::test_a_deadline_under_the_heartbeat_does_not_close_a_healthy_stream`), which drives the real handler stack with the deadline at a third of the heartbeat.
-* **Instants are published in UTC with the offset spelled out.** `mtime_utc` is always `+00:00` regardless of the host's `TZ`, so a client never has to guess a zone, and a server moved between regions renders the same instant.  The log stamp is the exception, deliberately: it is local time with its numeric offset attached (`%z`), because an operator comparing it against their own wall clock needs to see their own clock, and the offset is what makes that comparison unambiguous across a DST change.
+| State | Lamp | Meaning |
+|---|---|---|
+| `EXACT` | `lamp-exact`, green, lit | Byte-for-byte match |
+| `RELOC` | `lamp-reloc`, cyan, lit, dotted | Match after masking relocations |
+| `PROVEN` | `lamp-proven`, pale mint, lit, hatched | Semantic equivalence proven after verify (`proven`) |
+| `NEAR_MATCHING` | `lamp-near`, steel blue, dotted | Near miss with structural differences (stored as `near_match`; `near_matching` renders the same) |
+| `STUB` | `lamp-stub`, gray | Far off, or a placeholder. Red is kept for failure |
+| `SIZE_MISMATCH` | `lamp-fail`, red, hatched | Compiled size differs from the original (`size_mismatch`) |
+| Problem | `lamp-fail`, red | Tooling failures and unclassified annotations (`compile_error`, `extract_error`, `invalid_va`, `missing_file`, `missing_size`, `skip`, `unknown`) and the data verdicts `drift`, `displaced` and `unchecked` |
+| `LIBRARY` | `lamp-library`, mulberry | Library origin, which is separate from byte verification |
+| Padding | `lamp-unlit`, with a line in `panel-muted` | Alignment padding |
+| Undocumented | `lamp-unlit` | No claim on the block |
 
-### Performance Optimizations
-* **First Draw Without a Render-Blocking Request**: `ui.py` intercepts requests to `/` and inlines `index.html`, the built `style.css` and the built `app.js` into a single response. The stylesheet is minified with `rcssmin`; the bundle is already minified by Vite and goes in unchanged, since `rjsmin` does not parse template literals. The response is compressed to the smallest representation the client accepts (see *Smallest-Wins Static Compression* below): 45,125 B brotli today (measured with `make payload-budget`), down from ~54 KB when the highlighter was inlined (see *Lazy Highlight.js*).  It is one Preact + Tailwind bundle rather than the ~14 KB shell it replaced, so it no longer fits RFC 6928's initial congestion window, and `ui._TCP_CWND_BUDGET` is a 90,000-byte ceiling over the measurement rather than the protocol constant. `ui._check_payload_budget` logs the exact overage if the shell outgrows it while `tests/test_api.py` fails on it, so crossing the ceiling is a regression and not only a log line.
-* **Smallest-Wins Static Compression**: The precompressed responses (the inlined shell and the packaged assets) are not served under a fixed encoding preference.  Every encoding the client accepts is produced at maximum effort and the smallest body wins, because those bytes are compressed once per accepted set and then served from a dict, so the extra passes cost nothing per request and guarantee the winner is the real minimum.  This matters on the wire: measured on the current shell, brotli q11 gives 45,125 B against zstd's 48,227 B at level 19 and gzip's 52,223 B at level 9, so a fixed `zstd`-first preference would hand every zstd-capable browser 3,102 B more than necessary.  Static zstd runs at level 19 (where it stops returning a smaller frame on these bodies) and static gzip at 9.  The dynamic path keeps its fixed order and its cheap settings, because there a preference avoids compressing one multi-megabyte request body two or three ways per request.  Brotli is what buys the budget on this shell: every browser that has zstd also has brotli, so no browser shipping today is served the larger pair.  Re-derive the three numbers with `make payload-budget`; measured against the committed bundle.
-* **Compression**: Dynamic responses compress brotli at quality 5, not the default 11: measured on a 5.6 MB coverage payload, q=11 costs 5.9 s of CPU for 334 KB while q=5 costs 68 ms for 444 KB, and that cost is paid per request because API responses are not cached compressed.  Clients without zstd (Safari) would otherwise stall about six seconds on every load and every live reload.
-* **Shell Revalidation**: The shell is built from the package's own assets and memoized under their stat generation (`ui._INDEX_GENERATION`, the same keying `_STATIC_CACHE` uses), so a `make web-build` under a running server is picked up at `/` as well as at the by-named assets, and a degraded build made while a sibling was unreadable recovers when the file lands.  It carries a strong `ETag` (from the source bytes and the chosen encoding) and answers `If-None-Match` with a 304.  It used to be the one response served `no-store` with no validator, which made it the only response in a dashboard visit that a repeat load could never skip: every reload re-downloaded the whole ~54 KB document while the bundle and the rest answered 304.  `max-age` stays off for the same reason as on the assets below.
-* **A first frame before the bundle runs**: the shell's `#root` is not empty. It ships the wordmark, the mark and a `Loading coverage…` status line, because the app cannot mount until the document's own inline bundle has been parsed and run, and the dashboard it draws is serialized behind `/api/targets` and `/data`, an empty root paints a blank screen for the whole of that. `web/app/main.tsx` clears the host before `render`, because Preact's `render` mounts *beside* whatever the host already holds. The boot block's rules are in the shell rather than in the injected stylesheet, which is the built Tailwind output and carries no class for markup that never went through the bundler; they read the type scale, the lamp color and the display face from the token layer (with literal fallbacks, because this markup paints before that sheet has loaded), so the way into the dashboard is a typeface the dashboard itself uses rather than a system default. The other two unstyled first paints follow the same rule: the 401 page (`server._UNAUTHORIZED_HTML`) carries its own few rules, the brand faces and the token layer's own colors, pinned to `web/app/system/tokens.css` by `TestUnauthorizedPageMatchesTheTokenLayer`.
-* **Target List Revalidation**: `/api/targets` is the one request the SPA cannot avoid (the shell preloads it, `web/app/api.ts` fetches it with `cache: "no-cache"`), and it was the one response served `no-store` with no validator, so every reload re-downloaded the whole list. It carries a strong `ETag` over *both* inputs `resolve_targets` merges, the coverage snapshot and `_paths.config_fingerprint`, because the config-only fallback path reads no document, and a key over the snapshot alone would answer 304 after a target was added to `rebrew-project.toml`. `max-age` stays at zero: the list changes under a running server.
-* **HTTP/1.1 Keep-Alive, Threaded Connections**: The server is wsgiref on a `ThreadingMixIn` server class, so each connection gets its own daemon thread, without that, the long-lived `/api/events` SSE stream would stall every other request. wsgiref itself is HTTP/1.0 and serves exactly one request per connection, so `devserver._KeepAliveRequestHandler` restores the stock `BaseHTTPRequestHandler` request loop and `devserver._KeepAliveServerHandler` announces 1.1. Measured over one connection: `/`, `favicon.svg`, `/api/targets` and `/potato` all answered on a single socket, where each used to pay its own TCP handshake. Two rules keep the framing honest: a response with neither `Content-Length` nor `Transfer-Encoding`, the streamed `/api/events` and nothing else, since bottle sets `Content-Length` on every body it returns, is sent with `Connection: close`, because under 1.1 a client would otherwise read into the next response; and a connection idle between requests falls back to a 15 s deadline instead of the 120 s per-request one, so an open tab does not pin a handler thread.
-* **ETag Caching**: The heavy `/api/targets/<target>/data` endpoint calculates an `ETag` from a snapshot of the coverage documents (`server._snapshot_db_mtime`: every `coverage-*.toml`'s name and content digest folded into one opaque token, plus their total size). Folding in every document, not one file's digest, is what the SQLite version got from also stat'ing `-wal`: a rebuild writes one document per target, so a target added, removed or rewritten anywhere in the directory has to move the token. If the documents haven't changed, the server responds with a `304 Not Modified` (0 bytes), making page reloads instantaneous. Every other coverage-derived read endpoint reuses that same `server._etag_or_304` tail over its own request identity: `/stats` (snapshot + target), `/asm` (snapshot + target, section, raw VA spelling, size, format) and `/sections/<s>/bytes` (snapshot + target, section, offset, size). The two surfaces that *render* the freshness time rather than key a cache on it (`/api/health`'s `db.mtime`/`db.mtime_utc` and Potato Mode's footer stamp) read the newest document mtime through `server._newest_mtime_ns`, so a rebuild of any one target moves them too, and both spell the instant in UTC rather than the host's zone.
-* **Memo publish watermark**: every coverage-derived memo (`/data` payloads, `/stats`, Potato's grid and section stats) is keyed on the snapshot taken *before* the documents are read, so a rebuild landing mid-build would file a pre-rebuild payload under the post-rebuild key, after the `db-updated` broadcast had already cleared the memo, leaving it pinned until the next rebuild.  Each publish re-stats the documents and drops the write when the watermark moved.  The disassembly memo cannot re-stat (its source is the original binary, not a coverage document), so its key carries a generation counter that `clear_disassembly_cache()` bumps: a build already in flight writes its text under the retired generation and is never served again.
-* **Static Asset Revalidation**: The packaged assets (`app.js`, `style.css`, `print.css`, `favicon.svg`, `highlight.js` and the four `.woff2` faces) carry a strong `ETag` derived from the file's bytes and the negotiated encoding, and answer `If-None-Match` with a 304.  They are served `no-cache`, so without a validator the browser re-downloaded the whole set on every visit: a repeat dashboard load re-fetched the stylesheet and the bundle.  Measured with brotli, the static half of a dashboard visit (`style.css`, `print.css`, `favicon.svg`: ~6 KB) drops to 0 B.  The encoding is part of the tag because brotli and zstd bodies are different representations, and `max-age` is deliberately not raised: the URLs are not content-hashed, so a package upgrade changes the bytes under the same name.
-* **Request Cancellation**: The UI uses `AbortController` to cancel in-flight network requests if the user clicks through multiple cells rapidly, saving bandwidth and preventing race conditions.
-* **Lazy Highlight.js**: `highlight.js` (core plus the `c` and `x86asm` grammars, and the dashboard's own `hex` language) is NOT in `app.js`. It is a second Vite lib build (`web/app/highlight-entry.ts` -> `assets/highlight.js`) that registers itself on `window.__recoverageHljs`, and `web/app/lib/highlight.ts` pulls it in with a `<script src>` the first time a code pane renders. Its theme stays in the same token layer as the rest of the dashboard (`web/app/index.css`), so a palette change still moves the code panes with it.
+Rebrew writes no `library` cell state. The server serves a cell whose `functions`
+name a `markerType = "LIBRARY"` row as `library` (`server.painted_state`) on
+`/data` and in Potato Mode, and `/stats` and `/data` count it under `library`
+instead of its verdict. The ops replies keep rebrew's state.
 
-  It used to be a static import inside `app.js`, which cost about a fifth of the first-paint document on every load by readers who never select a block: `HighlightedCode` is reached only from `CoveragePanel` and `CodeModal`, and a selection is what highlights anything. Measured when the split landed, it moved the inlined shell from **53,767 B to 40,527 B brotli** (a 24.6% cut on the one document on the critical path, `make payload-budget`); the shell has since grown past both figures, which is why the current total above is the one to quote.
+Data and thunk cells keep their stored states and are drawn as unlit glass with a
+rim. The readout and the key name them. Potato Mode still colors those states.
 
-  It is a SECOND BUILD rather than a dynamic `import()` because `app.js` is a lib build in `iife` format, the format the shell inlines into a classic `<script>`, and `iife` has no module loader, so Vite defaults `codeSplitting` to false for it and a dynamic `import()` is flattened straight back into the entry (measured: with `codeSplitting: true` set explicitly, the import still emitted as `Promise.resolve().then(...)` inside `app.js`). Emitting ES instead would work, but then the entry is an ES module, which the shell's classic `<script>` cannot run. And the loader is a `<script src>` rather than `eval`/`new Function` because the shell's CSP is `script-src 'self'` plus the hashes of the shell's own inline scripts with no `unsafe-eval` and no script `'unsafe-inline'`: same-origin script is allowed, string-to-code and injected inline script are not. `bun run build:web` is now `web/build.ts`, which runs both configs through Vite's `builder` API, because Vite 8 reads a config file as a single object and no longer accepts an array config file.
+The lamps differ mostly by hue: `EXACT`, `RELOC` and `PROVEN` run from green to
+cyan, and `SIZE_MISMATCH` and Problem are both red. Those slots also carry a mark
+(`MARK_CLASS` in `web/app/states.ts`, the `mark-*` utilities in
+`web/app/index.css` for the key, the same marks in `web/app/grid/lens.ts` for the
+canvas). `TestLensesReadOnTheGlass` in `tests/test_server.py` holds every lamp at
+3:1 on the glass (WCAG 1.4.11), and fails when two lamps closer than ΔE 20 share a
+mark or a mark's ink is under 3:1 on its lamp. The state is also printed as a word
+in the key, the readout and the panel.
 
-  The pane is never blank and never waits: the text renders escaped and unhighlighted on the first paint and is repainted in colour when the module lands, and a load that FAILS (404, blocked, or a script that registers nothing, a stale `highlight.js` beside a newer `app.js`) says so on the pane through `MSG.HIGHLIGHT_FAILED` rather than leaving the reader with permanently plain text they cannot tell from a finished render. `loadHighlighter` memoises the in-flight load, so a second pane costs a resolved promise, and a failed load is not memoised so the next selection retries. A successful retry clears the earlier failure notice. The pane's focusable region, its `aria-label` and the clickable `.asm-link` addresses are unchanged: only the moment the colours arrive moved. Re-derive both totals with `make payload-budget`.
-* **A pane with nothing to show is honest about it**: Copy and Open go `disabled` while a pane holds an empty-state message, with the message as the tooltip, so a control never looks live while it has nothing to act on.
-* **One bundle, one render path**: the map (per-section canvas, layout walk, hit-map and painting), the panel's three code sections, the hex dump, the data inspector, the selected function's metadata grid, the metadata documentation formatter, the `hex` highlight language, the live-reload subscription, the regen handler, the clipboard helper and the code-viewer modal all live in `web/app/`, compiled into the single inlined bundle. There is no `window.RC` hand-off and no deferred half: nothing can render before anything else, and the shell preloads `/api/targets` (`as="fetch" crossorigin`, which is what matches the preload to fetch()'s credentials mode) so the target list arrives while the bundle is parsed.
-* **The target's data request does not queue behind the target list**: the shell preloads `/api/targets` (`as="fetch"`), but `/api/targets/<target>/data` used to start only once that list answered, because the id to ask for was in it. A `?target=` in the URL is the page's own state and is written there by every reload, so `App.tsx` seeds the selection from it and the two requests run in parallel. The name is still validated against the list when it lands; one the server no longer serves falls back to the remembered target or the first it offers, exactly as a stale `localStorage` entry does, at the cost of a single 404 on the speculative request.
-* **The search index travels once per build, off the critical path**: `search_index` is target-wide, so it is the one part of `/data` that grows with the function count rather than with the section. The `?section=` request exists to add one section's cells to a map the SPA already holds, and it used to re-send the whole index on every tab click: ~29 KB brotli at 8,000 functions, measured over a synthetic index of that size. `?index=0` omits the key, the same absence convention `cells` already uses, and the key is part of both the ETag inputs and the memo key so the two shapes never share a validator or a cached body. `useCoverage` tracks which (target, build) the index in state belongs to, so a target change or a `reload()` asks for a fresh one and nothing else re-sends it. No cell request asks for the index at all now: the first `/data` is cells-only (62 KB compressed at 40,000 functions, against 260 KB for the index alone on the server's measurement) and `ensureSearchIndex` fetches it on its own `?cells=0` request (no section filter, no cells) when the search box gains focus or a term, or once on `requestIdleCallback` after the first frame, so a reader who never searches never pays for it and one who does usually finds it already here. The flag matters: a no-section request without it re-sent every section's already-painted cells — the multi-megabyte part of `/data` — to fetch the index alone, so the idle prefetch cost more bandwidth than the index it came for; `?cells=0` omits every `cells` key (the sibling-section signal `merge` already reads as keep-prior) and is part of the ETag and memo key like `?index=`. A failed index fetch is a named, retryable status (`searchIndexState`), never a silent empty result set.
-  The entry's `symbol` is OMITTED when it repeats the key it is filed under, which is what rebrew stores for a function whose symbol IS its name, and what every global carries as `""`. The SPA labels a result row with the key and draws the symbol beside it only when the two differ (`SearchResults`), and `foldedIndex` folds `key + symbol` into one haystack, so the copy can match no substring test the key does not already match. It was half the index: on a 40,000-function target of mangled C++ names the first `/data` went 180,576 B -> 149,921 B compressed (raw index 3.90 MB -> 1.92 MB), and on a fixture whose symbols all equal their names, 396,684 B -> 323,866 B (-18% of the whole response). The index rides the first load whether or not the search box is ever opened, so those bytes were on every visitor's critical path for nothing. Same omission convention as `_cell_json`'s optional cell keys and `?index=0`'s absent
-  `search_index`: an absent key, not an empty one.
-* **On-Demand Data Fetching**: The `/api/targets/<target>/data` endpoint only returns lightweight grid layouts and metadata. Detailed function information is fetched on-demand via `/api/targets/<target>/functions/<va>` when a user clicks a cell, drastically reducing memory usage and initial load times.
-* **One Click Listener Per Section**: The grid is a canvas, so the click handler hit-tests a packed row/column map instead of attaching 2,500+ individual listeners.
-* **Grid Caching & Canvas Repaint**: To handle sections with 6,000+ chunks (like `.bss`), the per-section layout is computed once and cached. Filtering, search, selection and focus changes only repaint from those cached rectangles.
-* **Precomputed Cell Geometry**: Per-cell x/y/width and the row hit-map are computed once per layout and reused by every repaint, so the UI never recomputes geometry during a state change.
-* **Cells Cross as One Array, Not One Row at a Time**: each section's cells are inline tables inside one `cells` array in the document, one row per line, so the file stays diffable, and the reader hands the section over as one tuple.  The SQLite writer grouped a section's cells into one `json_group_array` string per section for the same reason (a 25k-cell section crossing into Python as a handful of strings instead of tens of thousands of rows), and the document keeps that property while giving up nothing to it.  The row shape deliberately omits the surrogate `cells.id` the SQLite table carried: no consumer reads it, and as the only high-entropy column per row it cost 4.3x on the wire when the served payload still carried it (the 39k-cell `.text` payload compressed 322 KB with it and 74 KB without).  The normalizers that shape a row are `rebrew.coverage.db`'s, imported by the writer rather than restated, so the document and the retired database cannot report different facts about the same catalog JSON.
-* **Derived at Load Instead of Materialized**: The former SQLite build (`rebrew build-db`, renamed `rebrew coverage build` before the TOML format replaced it) used to materialize the per-section cell JSON (`section_cells_json`, zstd level 3) and the coverage buckets (`section_cell_stats`, a view through schema v6 and a build-time table from v7), because reading them cost ~0.3 ms where re-running the group-by cost 10.7 ms and re-aggregating the stats view cost 17.3 ms, together 92% of a cold `/data` build (measured cold `/data`: 24.8 ms → 3.4 ms for one section and 38.9 ms → 6.8 ms for all sections).  The document format removes both, and the reason is the one that chose the format: a stored aggregate is a second answer, correct only while nobody derives it differently and nothing writes the cache without the rows beside it, and both were derived from `cells` and rebuilt whole on every build to stay honest.  `rebrew.coverage.toml` derives every one of them in `Section.__post_init__` and `_derive_function_stats` at load, so there is one answer and nothing to invalidate, and `documents.load_all` memoizes each document on its own stat so one parse serves every request until a file moves; the change token behind every memo and ETag folds each document's content digest, so a rebuild that rewrote the same bytes invalidates nothing.  The original binary is outside that token, so it keys itself: `server.binary_stamp(target)` (`mtime_ns`, size, inode) keys the `/asm` and `/bytes` validators, Potato's validator, the disassembly memo and `server.DLL_DATA`, which reloads an entry whose stamp moved.  A binary that cannot be stat'ed (a build holding it) keeps serving the cached bytes rather than trading them for a transient failure.
-* **Immutable views**: live reads validate input identities before publication. Portable exports replace files atomically. Every response pins an immutable snapshot; readers never compile or write metadata.
-* **LRU Caching & Memory I/O**: The `/api/asm` endpoint uses Python's `@functools.lru_cache` (bounded at 128 entries, `_DISASSEMBLY_MEMO_MAX`) to store disassembled chunks in memory. The target DLL is also read into memory once (with thread-safe locking), preventing redundant disk I/O and Capstone disassembly calls during a session.  The DLL memo is keyed by target alone, so it carries the `rebrew-project.toml` stat alongside: re-pointing a target's `binary` is an operator edit that reaches no server code and moves no coverage document, and without that token `/asm` and `/bytes` served the replaced binary until the coverage view next rebuilt.  The same token keys the parsed config and the resolved target list, so the three config-derived memos cannot disagree about whether the file changed.
-* **Stats Rendering**: The stats row is text plus buttons, so nothing is measured, clipped or laid out from JavaScript: the figures arrive computed in `/stats` and the pills carry no share of any denominator.
+Every state the shared coverage model can represent has a slot. `covered_bytes`
+covers every state but `none`, and `verified` is folded into `exact_count`, so a
+state without a slot would be counted as covered and drawn as a gap. `verified`
+packs as an exact match, and the problem states share one red.
 
-### Dynamic Assembly & Clickable Links
-* Assembly is generated on-demand by the backend using the `capstone` library when a chunk in the `.text` section is clicked.
-* The frontend parses the highlighted assembly and converts hex addresses (e.g., `0x10003da0`) into clickable `<a class="asm-link">` tags.
-* The `VA` field in the metadata grid is also a clickable link.
-* Clicking an address automatically switches to the correct section tab, selects the corresponding chunk, updates the side panel, and smoothly scrolls the grid to bring the target chunk into view.
+#### Painting
+
+* Each section's map is one `<canvas>`. Its layout (cell walk, row packing, hit map, canvas size) is computed once and cached, and only the section on screen is painted, so a tab switch needs no layout even with 6,000 blocks or more. Filter, search, selection and focus changes repaint from the cached rectangles.
+* A state gets one lens body and, when lit, one halo, rendered to a small sprite. A block is that sprite's two ends with the middle stretched between them, so no block is blurred on its own. Under 8px the blocks of a state are one batched path of plain rectangles.
+* The outlines of the open, focused and hovered blocks are an SVG over the canvas (`Outlines`), so moving the pointer or the cursor repaints no lens.
+* A click is hit-tested against the packed row and column map, so the map has one click listener per section.
+* The first map a page draws comes on once in address order: the sweep takes 640ms and each patch of it strikes over 420ms (`strikeMap`). No later paint replays it, and `prefers-reduced-motion: reduce` draws the map lit.
+
+#### Filtering
+
+A lens that a filter or a search switches off keeps 17% of its lamp (`DIM_ALPHA`)
+and loses its halo. It is a second alpha pass over the same rectangles, with no CSS
+class toggling and no per-cell DOM walk. The map keeps its shape, because position
+is address.
+
+`survivesFilter(slot, ground, active)` in `states.ts` is the map's whole status
+filter, and Potato Mode's `_state_survives_filter` is the same rule over the raw
+state. `TestSpaStateVocabulary` in `tests/test_server.py` compares the two cell for
+cell. The rule takes a per-cell `ground` column because palette slot 0 stands for
+three states: the undocumented ground, data and thunk. A status filter exempts only
+the ground, so a rule keyed on the slot could not tell them apart. Both renderers
+dim a data or thunk cell under every status filter, and no pill isolates it.
+
+The caption under a filtered map counts the lit ground apart from the blocks that
+match, so a filter that matches nothing in the section says so. A search dims
+undocumented blocks too, because they are not matches; exempting them would leave
+most of the map lit.
+
+#### Keyboard and semantics
+
+The canvas wrapper is a `role="region"` with a single `tabindex="0"`, named by
+`aria-label` and described by the hidden key map, so the map is one tab stop however
+many blocks it has. `role="application"` would suspend a screen reader's
+browse-mode keys (WCAG 2.1.2 and 4.1.2), and `listbox` promises `option`
+descendants a canvas cannot have. The wrapper handles the keys: left and right move
+the selection by one, up and down by a full row, Home and End jump to the ends, and
+Enter or Space select. The cells are painted, so the selection is an outline over
+the canvas and a hidden `role="status"` paragraph announces the cursor.
+
+### 4. Detail panel (`.panel`, mounted by `components/CoveragePanel.tsx`)
+
+* In a window at least 84rem wide and 54rem tall the panel is held at the foot of the window (`dock` in `web/app/index.css`), so clicking along the map keeps the code in view. Its panes have a fixed height there, so it does not grow under the pointer as they load. `--dock-h` carries its height to the map, which keeps its cursor and readout above it. In a smaller window the panel follows the map and a selection scrolls to it.
+* The header has an opaque background and sticks at `top: var(--topbar-h)`. `App.tsx` keeps that property in step with the measured topbar height through a `ResizeObserver`, because the topbar wraps. `.panel` uses `overflow: clip`, so the sticky offset resolves against the viewport; `hidden` would resolve it against a box that never scrolls.
+* The metadata grid has VA (a link that jumps to the address in the map), size, offset, symbol, status, module, compiler flags and marker type, and where they apply the Ghidra and radare2 names that differ from the primary name, the SHA256 of a matched function, the badges "IAT thunk (not reversible)" and "Exported function", and for a data or thunk block a link to the function that owns it. A value the document left empty (rebrew writes an unset text column as `""`) reads `(n/a)`. A row whose value is optional (Updated by, Blocker) is left out when empty.
+* Source links open the original `.c` files.
+* "Copy VA" is in the panel header, with "Copy symbol" and "Copy SHA" when the function has a symbol and a digest. They wrap under the title when it would get narrower than 10rem. With no block open there is no header, and the panel is only its hint, named "Block detail".
+* The code panes are the C source, the assembly (or the data inspector) and the original bytes: three columns from 84rem, two over one from 64rem, and stacked below that (`panes` in `web/app/index.css`). Each has an icon from the shared relumea set (`braces`, `cpu` or `list`, `file-binary`), a Copy button and an Open button that shows the pane in a dialog. While a pane holds an empty-state message, Copy and Open are `disabled` with that message as the tooltip.
+* The data inspector replaces the assembly for `.rdata`, `.data` and `.bss` and reads the raw bytes as `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64` and `string (ascii)`.
+* The documentation section shows the note and blocker stored on the function's `MODULE.0xVA` metadata row, even when its C source is unavailable. Source comments are source text and never supply documentation.
+
+### 5. Dialog (`modal`, mounted by `components/CodeModal.tsx`)
+
+* It is a native `<dialog>` opened with `showModal()`, so the browser makes the page behind it inert and cycles Tab inside it. `createPortal` renders it into `document.body`.
+* Focus moves to the Close button on open and back to the button that opened it on close.
+* Escape fires the dialog's `cancel` event. Its handler stops the native close from racing the React state change and keeps the key from reaching the map or search behind it. One effect cleanup closes the dialog and returns the focus.
+* It is centered over a dimmed page and shows the C source, assembly or hex bytes with a Copy and a Close button (the shadcn/ui `Button` in `components/ui/button.tsx`).
+
+### 6. Hint
+
+With no block open the panel is one sentence that says how to open one with the
+pointer, the keyboard or the search. A state with no map to draw (no targets, an
+unreadable document, an empty target or section, a failed read) is `NoMap` in
+`components/MapArea.tsx`, with the reason and the control that resolves it. A
+failure adds the red lamp and `role="alert"`.
+
+## Styling and theming
+
+* Tokens: `web/app/system/tokens.css` is a verbatim copy of ai.relumea.brand's `src/system/tokens.css`, the brand's single source of color, type, radius, shadow and motion. `web/app/index.css` imports it after Tailwind and adds only the font faces, base element rules and the highlight.js mapping onto the `syn-*` listing tokens. Components use token utilities (`bg-surface`, `text-text-muted`, `rounded-panel`) and never a hex, an arbitrary value or a stock Tailwind palette class; `@shadcn/lint` in `oxlint.config.ts` enforces that. A value the system lacks is proposed in ai.relumea.brand first, then the file is copied again.
+* Themes: the page around the map is enamel, whose tokens are `light-dark(light, dark)`. The well and its lamps (`panel-*`, `lamp-*`) are glass, one value in both themes. With no stored choice the page follows `prefers-color-scheme`. The topbar button writes `data-theme` on `<html>` and `recoverage_theme` in `localStorage` at once, and the shell's inline script applies that before first paint. No component branches on the theme.
+* Fonts: Archivo for prose and controls, Archivo Display for the wordmark, headings and the headline figure, National Park for the legends engraved in the well, JetBrains Mono for data (addresses, symbols, code, verdict words). All four are served from the wheel (`archivo.woff2`, `archivo-display.woff2`, `national-park.woff2`, `jetbrains-mono.woff2`) with `font-display: swap`; nothing loads from a third-party host.
+* Corners: the well 12px, a card or a floating box 8px, a field or button 6px, a small part inside one 4px. `TestSpaCornerLadderIsPinned` in `tests/test_server.py` counts every use.
+* Potato Mode and the token page use the same values: Potato Mode the dark set (`BG_COLOR`, `PANEL_COLOR`, `BORDER_COLOR` in `potato.py`), the token and error pages both (`_STANDALONE_HEAD` in `server.py`). `TestUnauthorizedPageMatchesTheTokenLayer` holds the token page against `tokens.css`.
+* Motion: transitions take 150ms on `ease-standard`, the token default. Besides them only the map's first strike and a changed figure animate. `prefers-reduced-motion: reduce` turns every transition and animation off.
+* Changed figures: when a live reload changes a figure in the summary (the `.text` coverage headline or a pill's block count), that figure takes one `accent-soft` tint that fades over 1.1 s (`count-changed` in `web/app/index.css`, counted by `useMoves` in `StatsStrip.tsx`). A first load, the empty gap while a reload refetches and a switch of target or section do not tint.
+* Scrollbars: every scrolling region gets the standard thin scrollbar in `--color-border-strong` (`scrollbar-width` and `scrollbar-color` in `web/app/index.css`), so both browser families follow the palette.
+* Loading: while data is on its way the map area is an unlit well with a line that says what is loading (`pending` in `components/MapArea.tsx`). It holds the room the map is fitted into, so the map appears without a shift.
+* Print: `assets/print.css`. The shell adds its link once the page is idle, or when the reader prints, so it does not delay first paint. Paper drops the controls and the copy and open buttons, keeps the status colors (`print-color-adjust: exact`), unclamps the code panes, and appends link targets after source links.
+* Favicon: `assets/favicon.svg`, the relumea mark, one drawing on every color scheme. It is a served file, which keeps it out of the shell's size.
+* Responsive layout: the topbar is a row that wraps, the map takes the width it is given, and the panel is under it at every width. The panes go from one column to two at 64rem and three at 84rem, where a window 54rem tall also docks the panel. There are no `pointer` media queries, and no width scrolls the page sideways.
+* Contrast: text tokens clear 4.5:1 on the surface they sit on, in both themes, and the focus ring is the accent. The map's lamps are graphics and have to clear 3:1 on the glass.
+
+## Implementation details
+
+### Request observability
+
+#### Request ids
+
+`server._start_request`, a `before_request` hook registered ahead of the auth hook,
+mints an id or takes the caller's `X-Request-ID`. `server._finish_request`, an
+`after_request` hook, echoes it on the response, times the handler and records the
+outcome. A logging filter on the `recoverage` logger stamps the id onto every record
+as `[rid=...]`, and the CLI format prints `-` for records from loggers the app does
+not own (bottle, rebrew). The id stays on the thread-local after the hook returns,
+because bottle runs the 500 handler after `after_request` and its traceback line
+needs the id too. A caller's id is capped at 64 characters and has its control
+characters escaped, so it cannot forge log lines or bloat the log.
+
+`server._RequestIdFilter` is installed on the package's `recoverage` logger.
+`Logger.handle` runs only the filters of the logger a record was logged on, never an
+ancestor's, so a module that calls `getLogger(__name__)` writes lines without a
+`rid`. Every module therefore logs on the one logger, and `TestRequestId` in
+`tests/test_metrics.py` fails when one does not.
+
+#### Status counts
+
+The counters record the status the client got. Bottle hands an escaped exception to
+the error handler only after `after_request` has run, when the response still says
+200, so `_handle_unexpected_error` calls `_reclassify_request` with the status it is
+about to answer. Without that call the error rate would stay at zero while a
+coverage document is unreadable or being rebuilt.
+
+#### Request counters
+
+`metrics.RequestStats` keeps totals, the 5xx, slow and in-flight counts, the latency
+extremes, a bounded window of recent durations, and breakdowns by status class and by
+route. `/api/health` reads the snapshot, and it resets with the process; there is no
+metrics backend to configure.
+
+Routes are keyed by the bottle rule that matched
+(`/api/targets/<target>/data`), never by the raw path, so a caller cannot grow the map
+by inventing target names. A request that matched no rule falls back to its first path
+segment, which the caller chose. `ROUTE_LABEL_MAX` caps the map, and a full map drops
+a fallback. Plain oldest-first eviction would let 64 invented segments push out the
+real routes. A dropped fallback still counts in the totals and the status buckets.
+`/api/events` is excluded from the latency figures, because its response is held open
+and its duration is the connection's lifetime.
+
+`p50_ms` and `p95_ms` are quantiles of the most recent `LATENCY_WINDOW` (512) timed
+requests, and `latency_window` reports how many samples they came from. A mean over a
+mostly fast window and a lifetime `max_ms` cannot tell one slow request from every
+request getting slower. The window costs one deque append per request and a sort when
+health is polled. Each `by_route` row has the same figures over its own window, so a
+p95 near `SLOW_REQUEST_MS` names the endpoint. The per-route windows have the same
+bounds (`ROUTE_LABEL_MAX` rows of `LATENCY_WINDOW` samples).
+
+#### Regen counters
+
+A regen can run for minutes, so the per-request figures are one sample after it ends
+and none while it runs. `metrics.RegenStats` tracks runs, failures, refusals, the
+in-flight count and the last duration, in the same `/api/health` snapshot. A refused
+POST (`_REGEN_LOCK` held, or inside `_REGEN_COOLDOWN_SECONDS`) counts under
+`rejected`. The SPA throttles clicks, so refusals are routine, and counting them as
+failures would report a broken pipeline for a double-clicked button. Every
+`_do_regen` outcome closes the counters in one place, so the log line and the snapshot
+report the same elapsed time. An interrupted run (Ctrl+C at the terminal running
+`serve`) closes them on its own arm and re-raises. `in_flight` is a gauge, and
+otherwise health would report a running rebuild until the process stopped.
+
+#### Streams
+
+`/api/events` holds a server thread per connected client for the life of the stream
+and answers 503 to the connection after `_SSE_MAX_CLIENTS`. The refusal is logged with
+the count that caused it, because a health snapshot says the cap is full but not since
+when. `/api/health` reports `streams.clients` against `max_clients`. A registered
+client whose watcher thread has died makes the status `degraded`, because every page
+still renders and none of them will refresh again.
+
+The peer is held beside its queue, so the queue-full warning, the cap refusal and the
+disconnect can name it. `_SSEStream._release` logs the peer and the stream's length at
+DEBUG when a stream ends. The peer goes through `server._log_safe`, because behind a
+proxy it is `REMOTE_ADDR` and as untrusted as any other request value. A disconnect is
+ordinary and the gauge already counts it; the line records the length, since a stream
+that lived 40 minutes and one that lived 4 seconds are the same `-1` on the gauge.
+`_release` is idempotent, so a second `close()` logs nothing. `TestSseEvents` in
+`tests/test_api.py` checks both (`test_a_closed_stream_is_named_and_aged` and
+`test_a_stream_peer_cannot_forge_the_close_line`).
+
+#### When health is degraded
+
+* A 5xx that finished, or was re-bucketed into 5xx by the error handler, inside the health window makes the status `degraded`, because the documents, the watcher and the caps can all be fine while the API fails. The lifetime error rate cannot judge the current state: it never falls after a recovery, and one startup failure reads as a total failure on a quiet server. Past the window the probe recovers, and the lifetime counters keep the record.
+* `devserver._MAX_CONNECTIONS` caps all connections. A server at the cap answers 503 to every new request while the open connections keep rendering. `metrics.CONNECTIONS` is the one counter: the accept path takes and releases slots through it and `/api/health` reads it, so the admission decision and the published gauge agree. `connections.refused` is a lifetime count, and a refusal keeps the status `degraded` for `metrics.REFUSAL_WINDOW_SECONDS` (60 s). `connections.max` is 0 until the first admission, so a mounted WSGI app that never ran `serve` reports no cap.
+
+#### Log lines
+
+* `http.server` can refuse a request before a Bottle route exists: an over-long request line, a malformed one, an unsupported version, or headers past the limit. It reports accesses and errors through one `log_message`, which the handler overrides. The access half is dropped, because the app writes its own per-request line. The error half goes to the `recoverage` logger at WARNING with the peer address, the only thing that tells one misbehaving client from a scanner. These lines have no request id, because `before_request` never ran.
+* The per-request line is DEBUG: one line on completion with status and duration. Past `metrics.SLOW_REQUEST_MS` (1 s, above the slowest cold read the dashboard makes) it is one WARNING line, the only per-request line at the default INFO threshold.
+* `asctime` is formatted `%Y-%m-%d %H:%M:%S%z`. A bare `HH:MM:SS` cannot be placed on a timeline, and it prints the repeated hour of a fall-back transition twice with nothing to tell the two apart. Elapsed times come only from `clock.monotonic()`.
+* `server.request_log_fields` builds the `extra=` for the request records (the per-request line, the 500, the 503 `db_unavailable`, the two security rejections) and `metrics.regen_log_fields` for the regen lifecycle. `logfmt.StructuredFormatter` renders them after the message as sorted `key=JSON` pairs, so a field value cannot forge a second field. An operator can filter on them to turn a figure in `/api/health` into the list of requests behind it. A record without fields renders as plain text, which is every record from a logger this package does not own.
+
+### Clocks and instants
+
+#### One module reads the clock
+
+`clock.py` has two reads: `monotonic()` for elapsed time (request durations, the regen
+cooldown, the idempotency-key TTL, the auth-failure window, SSE heartbeats, the
+poller's wait) and `wall_time()` for a stamp a person reads. Blocking waits use the
+same module (`sleep`, `wait_event`, `Timer`), so a patched clock drives a poll or a
+deadline without a real wait. No decision under `src/recoverage/` calls `time`
+directly. An NTP step or a manual clock change therefore cannot make a duration
+negative or end a cooldown early, and a monotonic reading is never stored or shown.
+
+`logging` fills `record.created` from `time.time()`, which would bypass that module.
+`logfmt.ClockStampedFilter` re-stamps each record from `clock.wall_time()` as the
+handler takes it, so a run driven from one patched clock writes the same stamps every
+time and can be compared with a replay. It touches only the records that reach this
+process's stderr, and `%(asctime)s` still renders `record.created`. For the unqueued
+`StreamHandler` the difference from the time the caller built the record is only the
+time to emit it, and nothing in the package orders, expires or rate-limits on
+`created`. `TestClockStampedFilter` in `tests/test_cli.py` also checks that
+`_configure_logging` attaches the filter.
+
+Nothing is scheduled against a wall clock: the package has no cron job, no daily rollup
+and no "tomorrow", so a DST change or a year boundary moves nothing. The one
+wall-clock instant the server publishes is the coverage freshness stamp, which is the
+documents' own mtime.
+
+#### String hash seed
+
+CPython seeds `hash()` of a `str` once, at startup, so a `set` or `frozenset` iterates
+in a different order in every process. A value that reaches an assertion, a served
+payload or a log line through an unsorted collection then changes between runs.
+Pinning the seed makes the order a function of the values alone, so such a leak
+reproduces. A fixture cannot do this, because the seed is read before any import this
+tree controls. Two places declare it: the Makefile's `PYTHON_HASH_SEED`, exported to
+every local recipe, and the CI test job's `env:`, which writes out its pytest command
+because the Windows runner has no make. `tests/test_supply_chain.py` fails when they
+disagree.
+
+#### Showing stamps in the reader's zone
+
+`format.dateTime` renders a coverage document's `updated_at` and
+`last_verify.verified_at` in the reader's time zone. It accepts a naive ISO string only
+when the reader's zone contains the wall time the string names. `Date` parses leniently:
+it carries a day the calendar does not have (`2026-02-30`) into the next month, and
+moves an hour a spring-forward transition skipped (`2026-03-29T02:30:00` in
+`Europe/Warsaw`, whose clocks jump from 02:00 to 03:00 that day) past the gap to 03:30.
+`dateTime` compares the string with the parsed value's fields in the reader's zone and
+returns the raw string when they differ, so the same stamp still renders for a reader
+whose zone has that hour. A stamp with an offset names an instant and always renders.
+The repeated hour of a fall-back transition is ambiguous but possible, so it is
+rendered. `TestSpaRefusesAWallTimeTheReadersZoneCannotPlace` in `tests/test_server.py`
+checks this under a real `TZ`.
+
+#### File modification times
+
+`server.mtime_ns_to_utc` converts a nanosecond mtime for both freshness displays
+(`/api/health`'s `mtime_utc` and Potato Mode's footer) with integer arithmetic. A float
+second holds about 15 significant digits, so
+`datetime.fromtimestamp(mtime_ns / 1e9)` would round a file stamped
+`12:34:59.999999999` up to `12:35:00` and announce a rebuild before it happened.
+Whole seconds plus a microsecond remainder truncate, so the stamp is never later than
+the file. The epoch float and the ISO string come from the same conversion.
+
+An mtime is filesystem input: a restored tree, a bad RTC, a `touch -d` or a FAT volume
+can carry a value outside the years `datetime` spans (`os.utime` writes a year-10000
+stamp on any Linux host), and `fromtimestamp` raises `ValueError` on one. The seconds
+are clamped to `datetime`'s range first, so a readable coverage directory still answers.
+`TestHealthDbMtime` in `tests/test_api.py` and `TestDbUpdatedLabel` in
+`tests/test_potato.py` check this.
+
+`mtime_utc` always ends in `+00:00`, whatever the host's `TZ`. The log stamp is local
+time with its numeric offset (`%z`), so an operator can compare it with their own clock.
+
+#### Socket deadline
+
+`config.client_timeout` applies to one `recv` or `send`. It decides how slow a client
+may be before a write is cut. An idle `/api/events` stream blocks on its event queue,
+not on the socket, so a deadline shorter than the SSE heartbeat does not close it.
+`TestClientConnectionDeadline::test_a_deadline_under_the_heartbeat_does_not_close_a_healthy_stream`
+in `tests/test_lifecycle.py` drives the real handler stack with the deadline at a third
+of the heartbeat.
+
+### Performance
+
+#### First draw without a render-blocking request
+
+`ui.py` answers `/` with `index.html`, the built `style.css` and the built `app.js`
+inlined into one response. `rcssmin` minifies the stylesheet. Vite has already minified
+the bundle, which goes in unchanged, since `rjsmin` does not parse template literals.
+
+The response is 45,037 B in brotli, 48,226 B in zstd and 52,219 B in gzip. `make
+payload-budget` measures all three against the committed bundle. That is more than the
+shell of about 14 KB it replaced and more than RFC 6928's initial congestion window, so `ui._TCP_CWND_BUDGET` is a 90,000-byte ceiling
+over the measurement. Past it, `ui._check_payload_budget` logs the overage and
+`tests/test_api.py` fails.
+
+#### Smallest static encoding
+
+For the shell and the packaged assets, the server produces every encoding the client
+accepts at maximum effort and sends the smallest. The bytes are compressed once per
+accepted set and then served from a dict, so the extra passes cost nothing per request.
+On the current shell brotli q11 beats zstd by 3,189 B, which a fixed `zstd`-first
+preference would send to every zstd-capable browser. Static zstd runs at level 19,
+where it stops returning a smaller frame on these bodies, and static gzip at 9. Every
+browser that has zstd also has brotli, so no current browser is served the larger pair.
+
+Dynamic responses keep a fixed order and cheap settings, so one multi-megabyte body is
+not compressed two or three ways per request. They use brotli at quality 5: on a 5.6 MB
+coverage payload, q=11 costs 5.9 s of CPU for 334 KB and q=5 costs 68 ms for 444 KB, and
+API responses pay that on every request. At q=11, clients without zstd (Safari) would
+wait about six seconds on every load and every live reload.
+
+#### Revalidation
+
+* The shell is built from the package's own assets and memoized under their stat generation (`ui._INDEX_GENERATION`, keyed as `_STATIC_CACHE` is), so `/` picks up a `make web-build` under a running server, and a degraded build made while a sibling was unreadable recovers when the file lands. It carries a strong `ETag` from the source bytes and the chosen encoding and answers `If-None-Match` with a 304.
+* `/api/targets` is the one request the SPA cannot avoid: the shell preloads it and `web/app/api.ts` fetches it with `cache: "no-cache"`. Its strong `ETag` covers both inputs `resolve_targets` merges, the coverage snapshot and `_paths.config_fingerprint`. The config-only fallback path reads no document, so a key over the snapshot alone would answer 304 after a target was added to `rebrew-project.toml`. `max-age` stays at zero, because the list changes under a running server.
+* The packaged assets (`app.js`, `style.css`, `print.css`, `favicon.svg`, `highlight.js` and the four `.woff2` faces) carry a strong `ETag` from the file's bytes and the negotiated encoding, and answer `If-None-Match` with a 304. On a repeat visit the static half (`style.css`, `print.css`, `favicon.svg`: about 6 KB in brotli) drops to 0 B. The encoding is part of the tag because brotli and zstd bodies are different representations. `max-age` is not raised, because the URLs carry no content hash and a package upgrade changes the bytes under the same name.
+* `/api/targets/<target>/data` takes its `ETag` from a snapshot of the coverage documents (`server._snapshot_db_mtime`: every `coverage-*.toml`'s name and content digest folded into one token, plus their total size). A rebuild writes one document per target, so a target added, removed or rewritten anywhere in the directory has to change the token. Unchanged documents answer `304 Not Modified`.
+* Every other coverage-derived read uses the same `server._etag_or_304` over its own identity: `/stats` (snapshot and target), `/asm` (snapshot, target, section, raw VA spelling, size, format) and `/sections/<s>/bytes` (snapshot, target, section, offset, size). The two places that show the freshness time (`/api/health`'s `db.mtime` and `db.mtime_utc`, and Potato Mode's footer) read the newest document mtime through `server._newest_mtime_ns`, so a rebuild of any one target moves them too.
+* Every coverage-derived memo (`/data` payloads, `/stats`, Potato's map and section stats) is keyed on the snapshot taken before the documents are read. A rebuild landing during a build could otherwise store an old payload under the new key after the `db-updated` broadcast had cleared the memo. Each publish therefore stats the documents again and drops the write when they moved. The disassembly memo's source is the original binary, so its key has a generation counter that `clear_disassembly_cache()` raises; a build already in flight writes its text under the old generation and is never served again.
+
+#### A first frame before the bundle runs
+
+The app cannot mount until the inline bundle has been parsed and run, and then waits for
+`/api/targets` and `/data`. The shell's `#root` therefore ships the mark, the wordmark
+and a `Loading coverage…` line, so that time is not a blank screen. `web/app/main.tsx`
+clears the host before `render`, because Preact mounts beside whatever is there. The
+rules for this block are in the shell, because the injected Tailwind output has no class
+for markup the bundler never saw. They read the type scale, the lamp color and the
+display face from the token layer, with literal fallbacks for the time before that sheet
+has loaded. The 401 page (`server._UNAUTHORIZED_HTML`) likewise has its own few rules,
+the brand faces and the token layer's colors, checked against
+`web/app/system/tokens.css` by `TestUnauthorizedPageMatchesTheTokenLayer`.
+
+#### Connections
+
+The server is wsgiref on a `ThreadingMixIn` server class, so each connection gets its
+own daemon thread and a long-lived `/api/events` stream does not stall other requests.
+wsgiref is HTTP/1.0 and serves one request per connection, so
+`devserver._KeepAliveRequestHandler` restores the stock `BaseHTTPRequestHandler` request
+loop and `devserver._KeepAliveServerHandler` announces 1.1. `/`, `favicon.svg`,
+`/api/targets` and `/potato` then share one socket.
+
+Only the streamed `/api/events` response has neither `Content-Length` nor
+`Transfer-Encoding`, since bottle sets `Content-Length` on every body it returns. It is
+sent with `Connection: close`, because under 1.1 a client would otherwise read into the
+next response. A connection idle between requests falls back to a 15 s deadline from
+the 120 s per-request one, so an open tab does not hold a handler thread.
+
+`AbortController` cancels in-flight requests when a reader clicks through several blocks
+quickly.
+
+#### Lazy Highlight.js
+
+`highlight.js` (the core, the `c` and `x86asm` grammars and the dashboard's own `hex`
+language) is a second Vite library build (`web/app/highlight-entry.ts` to
+`assets/highlight.js`) that registers itself on `window.__recoverageHljs`.
+`web/app/lib/highlight.ts` loads it with a `<script src>` the first time a code pane
+renders. Only `CoveragePanel` and `CodeModal` use `HighlightedCode`, so a reader who
+never opens a block never downloads it. Its theme stays in `web/app/index.css`, so a
+palette change moves the code panes too. When it was split out, the shell went from
+53,767 B to 40,527 B in brotli, 24.6% less; the shell has grown since, and
+`make payload-budget` gives today's figures.
+
+A dynamic `import()` would not split the bundle. `app.js` is a library build in `iife`
+format, which the shell's classic `<script>` needs, and `iife` has no module loader, so
+Vite turns `codeSplitting` off and flattens the `import()` back into the entry (measured:
+with `codeSplitting: true` set, the import was still emitted as
+`Promise.resolve().then(...)` inside `app.js`). An ES build would make the entry an ES
+module, which that `<script>` cannot run. The loader is a `<script src>` because the
+shell's CSP is `script-src 'self'` plus the hashes of its own inline scripts, with no
+`unsafe-eval` and no script `'unsafe-inline'`. `bun run build:web` runs `web/build.ts`,
+which passes both configs to Vite's `builder` API, because Vite 8 no longer accepts an
+array in a config file.
+
+A pane shows its text escaped and unhighlighted at once, then repaints in color when the
+module lands. A load that fails (a 404, a blocked request, or a script that registers
+nothing, such as a stale `highlight.js` beside a newer `app.js`) says so on the pane
+through `MSG.HIGHLIGHT_FAILED`. `loadHighlighter` memoizes the load in flight, so a second
+pane costs a resolved promise. A failed load is not memoized: the next selection tries
+again, and a success clears the notice.
+
+#### One bundle
+
+The map, the panel's three code panes, the hex dump, the data inspector, the metadata
+grid and documentation formatter, the live-reload subscription, the regen handler, the
+clipboard helper and the code dialog all live in `web/app/` and compile into the single
+inlined bundle. The shell preloads `/api/targets` (`as="fetch" crossorigin`, which
+matches the preload to `fetch()`'s credentials mode), so the target list arrives while
+the bundle is parsed. `App.tsx` seeds the selection from `?target=`, which every reload
+writes to the URL, so `/api/targets/<target>/data` runs in parallel with the list. The
+name is validated when the list lands. One the server no longer serves falls back to the
+remembered target or the first in the list, at the cost of one 404.
+
+#### Search index
+
+`search_index` is target-wide, so it is the part of `/data` that grows with the function
+count. The page fetches it once per build and off the critical path:
+
+* The first `/data` request asks for cells only (62 KB compressed at 40,000 functions, against 260 KB for the index alone on the server's measurement), and a `?section=` request adds one section's cells to a map the SPA already holds. `?index=0` omits the index (about 29 KB in brotli at 8,000 functions, which every tab click would otherwise send again), and is part of both the ETag and the memo key, so the two shapes never share a validator or a cached body.
+* `ensureSearchIndex` fetches the index on its own `?cells=0` request when the search box gains focus or a term, or once on `requestIdleCallback` after the first frame. `?cells=0` omits every `cells` key, which `merge` reads as "keep the cells you have", and is part of the ETag and memo key too. Without it the request would send every section's cells again, the multi-megabyte part of `/data`.
+* `useCoverage` tracks which target and build its index belongs to, so only a target change or a `reload()` fetches a new one. A failed index fetch is a named status with a retry (`searchIndexState`).
+
+An entry omits `symbol` when it repeats the key it is filed under. Rebrew stores that for
+a function whose symbol is its name, and an empty string for every global. The SPA labels
+a result row with the key and draws the symbol beside it only when the two differ
+(`SearchResults`), and `foldedIndex` folds `key + symbol` into one string, so the copy
+could match nothing the key does not. On a 40,000-function target of mangled C++ names
+the omission took the response from 180,576 B to 149,921 B compressed (raw index 3.90 MB
+to 1.92 MB), and on a fixture whose symbols all equal their names from 396,684 B to
+323,866 B, 18% of the whole response. `_cell_json`'s optional cell keys follow the same
+rule: an absent key, never an empty one.
+
+#### Data on demand
+
+`/data` returns the layouts and metadata. `/api/targets/<target>/functions/<va>` returns a
+function's details when the reader opens its block.
+
+Each section's cells are inline tables in one `cells` array in the document, one row per
+line, so the file stays diffable and the reader hands the section over as one tuple. A
+row has no surrogate id: no consumer reads one, and it was the only high-entropy column,
+costing 4.3x on the wire (322 KB with it and 74 KB without, for a 39k-cell `.text`). The
+normalizers that shape a row are `rebrew.coverage.db`'s, imported by the writer.
+
+#### Derived at load
+
+The document stores no aggregates. `rebrew.coverage.toml` derives them in
+`Section.__post_init__` and `_derive_function_stats` when it loads, so each figure has one
+answer and nothing to invalidate. The former SQLite build (`rebrew build-db`, later
+`rebrew coverage build`) stored the per-section cell JSON (`section_cells_json`, zstd
+level 3) and the coverage buckets (`section_cell_stats`). Reading them cost about 0.3 ms,
+where the group-by cost 10.7 ms and the stats view 17.3 ms, together 92% of a cold `/data`
+build (24.8 ms against 3.4 ms for one section, 38.9 ms against 6.8 ms for all). A stored
+aggregate is correct only while nobody derives it differently and nothing writes it
+without the rows beside it, so the document format has neither.
+
+`documents.load_all` memoizes each document on its own stat, so one parse serves every
+request until a file moves. The change token behind every memo and ETag folds each
+document's content digest, so a rebuild that wrote the same bytes invalidates nothing. The
+original binary is outside that token and has its own: `server.binary_stamp(target)`
+(`mtime_ns`, size, inode) keys the `/asm` and `/bytes` validators, Potato's validator, the
+disassembly memo and `server.DLL_DATA`, which reloads an entry whose stamp moved. A binary
+that cannot be read for its stamp (a build holding it) keeps serving the cached bytes.
+
+Live reads validate their input identities before publication, and portable exports replace
+files atomically. Every response reads one immutable snapshot. Readers never compile or
+write metadata.
+
+#### Memory caches
+
+`/api/targets/<target>/asm` keeps disassembled slices in an `@functools.lru_cache` of 128
+entries (`_DISASSEMBLY_MEMO_MAX`). The target binary is read into memory once, under a
+lock. That memo is keyed by target, so it also carries the `rebrew-project.toml` stat:
+pointing a target's `binary` at another file reaches no server code and moves no coverage
+document. The same token keys the parsed config and the resolved target list, so the
+three always agree on whether the file changed.
+
+### Assembly and address links
+
+* Capstone disassembles a `.text` block when the reader opens it.
+* The frontend turns hex addresses in the highlighted assembly (`0x10003da0`) into `<a class="asm-link">` links. The VA in the metadata grid is a link too.
+* A click switches to the address's section, opens its block, updates the panel and scrolls the map to it.
 
 ### Data inspector
-* For data sections (`.rdata`, `.data`, `.bss`), the UI uses a `DataView` to instantly parse the raw ArrayBuffer.
-* It safely reads the first few bytes and displays them in various formats (integers, floats, and a 64-byte ASCII string scan) without requiring a backend round-trip.
 
-### Hex Dump Formatting
-Custom `formatBytes()` function displays 16 bytes per line with:
-* 8-digit offset (hex)
-* Two groups of 8 hex bytes
-* ASCII representation (printable chars or `.`)
+For `.rdata`, `.data` and `.bss`, a `DataView` over the ArrayBuffer the page already holds
+reads the first bytes as integers and floats and scans 64 bytes for an ASCII string,
+without a request.
 
-### Highlight.js Custom Language
-Registered custom `hex` language with patterns for:
-* Meta (offset): `^[0-9A-Fa-f]{8}`
-* String (ASCII): `\|.*\|$`
-* Number (hex bytes): `\b[0-9A-Fa-f]{2}\b`
+### Hex dump
 
-### Original DLL Byte Slicing
-On function/global selection:
-1. Fetch original binary as ArrayBuffer (`/files/<target>/binary`). This is the
-   largest response the page ever requests, so the fetch is gated on the
-   selection rather than on the target resolving: a visit that reads the map
-   and leaves never transfers it, and the pane says `Loading...` while the one
-   that does need the bytes waits for them. The buffer is then kept for the
-   rest of the (path, build) pair, so a second selection costs nothing.
-2. Calculate raw file offset from VA using section info
-3. Slice the relevant bytes and format as hex dump
+`formatBytes()` prints 16 bytes per line: an 8-digit hex offset, two groups of 8 hex bytes,
+and the ASCII characters (`.` for a byte that does not print). A custom `hex` Highlight.js
+language colors the offset (`^[0-9A-Fa-f]{8}`), the ASCII column (`\|.*\|$`) and the hex
+bytes (`\b[0-9A-Fa-f]{2}\b`).
 
-### Documentation Extraction
-`extractDocs()` formats only the note and blocker served from the function's dedicated metadata row. It does not accept or parse C source. The Potato report uses the same metadata fields; an unavailable source file does not hide stored documentation. Inline `NOTE`, `BLOCKER`, `ORIGIN`, and `SOURCE` comments are ordinary source text and are not a metadata fallback.
+### Original DLL byte slicing
 
-### Search & Filtering
-* **Search**: Matches against function name, VA, and symbol (case-insensitive)
-* **Filters**: Set-based toggling; the state pills in the stats strip are the same toggles
-* **Dimming**: Non-matching cells are dimmed (opacity 0.15) rather than hidden, preserving grid layout.  A search dims undocumented blocks too: they are not matches either, and exempting them left most of the map lit during a search. A status filter does not dim them, and that is the one place the two dimming rules differ: see *Canvas-Based Filtering* above.
+When a block is opened, the page:
 
-### Theme Persistence
-* Checks `localStorage` for `recoverage_theme` ("light" or "dark")
-* Falls back to `prefers-color-scheme` media query
-* Theme changes are saved immediately
+1. Fetches the original binary as an ArrayBuffer (`/files/<target>/binary`). This is the largest response the page requests, so it waits for the first selection, and the pane says `Loading...` until the bytes arrive. The buffer is kept for the rest of the (path, build) pair, so a second selection costs nothing.
+2. Calculates the file offset from the VA and the section.
+3. Slices the bytes and formats them as a hex dump.
 
-## Coverage Documents
+### Documentation
+
+`extractDocs()` formats the note and blocker from the function's metadata row and accepts no
+C source. Potato Mode uses the same fields, so an unavailable source file does not hide
+stored documentation. Inline `NOTE`, `BLOCKER`, `ORIGIN` and `SOURCE` comments are ordinary
+source text and are not a fallback.
+
+## Coverage documents
 
 Normal mode uses Rebrew's shared live reader. Explicit offline mode reads [portable coverage documents](https://github.com/maci0/rebrew/blob/main/docs/COVERAGE_DOCUMENT.md) through the same immutable schema. Unsupported versions and malformed documents are refused; existing unimported history blocks export overwrite.
 
-### Derived at Load
+### Derived values
 
-Nothing below is stored.  `rebrew.coverage.toml` computes each one once, at load, and recoverage reads the derived value rather than computing a second answer to the same question:
+`rebrew.coverage.toml` computes each of these once, at load, and recoverage reads the
+result:
 
 | Derived value | Computed in | From |
 |---|---|---|
@@ -305,67 +735,83 @@ Nothing below is stored.  `rebrew.coverage.toml` computes each one once, at load
 | `CoverageSnapshot.function_stats` (`total`, `covered_bytes`, `matched_bytes`, `total_bytes`, `by_status`, `by_module_counts`) | `rebrew.coverage.toml._derive_function_stats` | the stored code rows and the `.text` size |
 | `CoverageSnapshot.functions_by_va`, the index every lookup and the search read | `CoverageSnapshot.__post_init__` | the `functions` array |
 
-Two served shapes are recoverage's own, and each has one definition so it cannot drift:
+Recoverage defines two served values itself:
 
-* `server._bucket_row` serves the bucket dict `/stats`, `/data` and Potato Mode's map header all read, as a copy of `Section.bucket_counts`, the same fold the reader derived at load, not a second pass over the cells.  `other` is the producer's catch-all, so the buckets still reconcile with `total_cells`.
-* `server._summary` rebuilds the catalog `summary` blob, which the writer does not store.  `/stats` and `/data` serve the rebuild, so a change there is a change to a served payload.  Its counts and byte sums come from the derived `Section` fields; only `totalFunctions`, which counts the function NAMES the covered cells carry, still walks them.
+* `server._bucket_row` serves the bucket dict that `/stats`, `/data` and Potato Mode's map header read, as a copy of `Section.bucket_counts`. `other` is the producer's catch-all, so the buckets still add up to `total_cells`.
+* `server._summary` rebuilds the catalog `summary`, which the writer does not store. `/stats` and `/data` serve it, so a change there changes a served payload. Its counts and byte sums come from the derived `Section` fields; only `totalFunctions`, which counts the function names the covered cells carry, still walks them.
 
-Re-deriving what the load already derived costs a pass over the largest section per request: 2-6 ms on a 40k-cell `.text`, once per `/stats`, `/data` and Potato render.  `tests/test_server.py` (`TestBucketReconciliation`) pins the served rows against an independent per-cell walk, so reading the derived value and computing it cannot silently diverge.
-
-A stored aggregate is a second place for two writers to disagree: the number would have to be computed on the way in and trusted on the way out, and a change to what counts as covered or as matched would have to be applied to the stored copy too, or the file and the reader would report different coverage for the same rows.  Each number above is a pure function of rows already in the document, so one pass at load is the whole cost and no file can hold a figure that contradicts its own cells.  That is the decision the SQLite format made the other way (see *Derived at Load Instead of Materialized*): materializing them was worth it when reading them back cost one query where re-deriving them cost a group-by.
+Deriving these again per request would cost a pass over the largest section: 2-6 ms on a
+40k-cell `.text`, once per `/stats`, `/data` and Potato render. `TestBucketReconciliation`
+in `tests/test_server.py` checks the served rows against an independent per-cell walk.
 
 ### One response, one snapshot
 
-`documents.load_all` memoizes each document on its own stat, so an unchanged directory returns the *same* snapshot objects and a rebuild re-reads only the documents it rewrote; the TOML parse persists across restarts as JSON keyed by each document's sha256, and a cached parse goes through rebrew's schema validation like a fresh one.  A snapshot is frozen: every collection is a tuple or a `MappingProxyType`.  A handler that builds its answer from several collections therefore reads them all from one build and cannot pair one build's cells with the next build's functions.  That is the guarantee the SQLite read transaction used to buy, held by the type instead: a document rewritten on disk cannot be edited into a snapshot a caller already holds.  The readers are `api._target_snapshot` (`/stats`, `/data`, the function list, both lookup routes, `/asm`, `/bytes`), `cli._open_targets` (`recoverage stats`/`export`/`check`) and the whole `potato.render_potato` render, the widest window in the package.  Pinned at `tests/test_api.py` (the lookup pin classes) and `tests/test_potato.py` (`TestRenderIsPinnedToOneSnapshot`), which drive a rebuild from inside the read and require the page to stay the first build's.  One unreadable document beside readable ones is skipped by the reader with a warning naming the file, and the other targets keep serving.
+`documents.load_all` returns the same snapshot objects for an unchanged directory and
+re-reads only the documents a rebuild rewrote. The TOML parse persists across restarts as
+JSON keyed by each document's sha256, and a cached parse goes through rebrew's schema
+validation like a fresh one. A snapshot is frozen: every collection is a tuple or a
+`MappingProxyType`. A handler that builds its answer from several collections therefore
+reads them all from one build.
+
+The readers are `api._target_snapshot` (`/stats`, `/data`, the function list, both lookup
+routes, `/asm`, `/bytes`), `cli._open_targets` (`recoverage stats`, `export` and `check`)
+and the whole `potato.render_potato` render, which takes longest. The lookup classes in
+`tests/test_api.py` and `TestRenderIsPinnedToOneSnapshot` in `tests/test_potato.py` start a
+rebuild from inside the read and require the answer to stay the first build's. The reader
+skips an unreadable document with a warning that names the file, and the other targets keep
+serving.
 
 ### Target failures
 
 A configured target whose inputs cannot produce a valid view is unavailable,
 with its failure reported beside healthy siblings. Target requests return a
-structured 503; they do not fabricate zero coverage. Default CLI checks fail on
+structured 503 and never a zero coverage figure. Default CLI checks fail on
 any unavailable target in scope. Explicit offline mode lists only its snapshot
 targets and ignores unrelated project target declarations.
 
-## Future Ideas / TODOs
-* [ ] **Minimap**: A global minimap of the entire PE file on the side.
-* [ ] **XREFs**: Show cross-references for a VA (which functions call it, and which VAs this function calls) and for data segments (which functions read/write to this `.data` block).
-* [ ] **Diff View**: Integrate the `rebrew diff` output directly into the UI for "Near-match" and "Stub" blocks.
-* [x] **Jump table absorption**: Switch/jump table bytes adjacent to a function are absorbed into that function's size rather than tracked as separate cells (rebrew `catalog/grid.py`: iteratively absorb jump tables and out-of-line code into parents).
-* [x] **Parent function linking**: Data and thunk gap cells that start where a function ends carry that function as `parent_function` (rebrew `catalog/grid.py` maps a gap offset to the function ending there; recoverage renders it in Potato Mode's detail panel).
-* [x] **Ghidra label export**: `rebrew coverage catalog --export-ghidra-labels` generates `ghidra_data_labels.json` from detected tables for round-trip sync.
+## Future ideas / TODOs
 
----
+Planned:
+
+* Minimap: the whole PE file at the side of the page.
+* XREFs: cross-references for a VA (which functions call it, and which VAs it calls) and for data segments (which functions read or write this `.data` block).
+* Diff view: the `rebrew diff` output for near-match and stub blocks.
+
+Done:
+
+* Jump table absorption: switch and jump table bytes next to a function count toward that function's size (rebrew `catalog/grid.py`).
+* Parent function links: a data or thunk gap cell that starts where a function ends carries that function as `parent_function` (rebrew `catalog/grid.py`). Potato Mode's detail panel shows it.
+* Ghidra label export: `rebrew coverage catalog --export-ghidra-labels` generates `ghidra_data_labels.json` from detected tables for round-trip sync.
 
 # Potato Mode
 
-Potato Mode is a pure HTML 5 alternative UI that works **without JavaScript and without a stylesheet request**. It is for severely constrained environments, and it draws the same lamp panel as the main SPA, in the dark set.
+Potato Mode is a plain HTML version of the dashboard for restricted or slow
+clients. It works without JavaScript and without a stylesheet request, and it draws
+the same lamp panel as the SPA in the dark set.
 
 ## Constraints
-- **No request beyond the page**: the page names the brand faces first and system stacks after them, declares no `@font-face`, and draws with whatever of them the machine has. Its icon and its lamps are data URIs.
-- **One small embedded `<style>`, no `style=` attributes**: `_PAGE_CSS` carries the layout that attributes cannot (the topbar row, the well, the key, the panes, the phone reflow) and `_lens_rules()` lights the cells. Every cell's color is still its `bgcolor`, so the map reads with the stylesheet ignored. The rules key on that `bgcolor`, not on a class per cell: a page holds up to ~1,300 of them.
-- **No halos**: a shadow on every lit cell doubled the page's raster time, on the clients this mode exists for.
-- **NO JavaScript** - All interactivity uses plain HTML forms and links
-- **HTML 5** - Uses `<!DOCTYPE html>` for modern parsing, with `lang="en"`, `<meta charset="utf-8">`, and a viewport meta so phones render at device width instead of zooming a 980px canvas out
-- **Semantics within the constraint** - `<h1>`/`<h2>`/`<h3>` carry the document outline (no `style=` attribute anywhere, which `tests/test_potato.py` enforces), and each grid cell's name repeats its address range so links are individually identifiable rather than thousands named "none"
+
+- The page makes no further request. It names the brand faces first and system stacks after them, declares no `@font-face`, and draws with whatever of them the machine has. Its icon and its lamps are data URIs.
+- It has no JavaScript. Every control is a plain HTML form or link.
+- It has one small embedded `<style>` and no `style=` attributes. `_PAGE_CSS` carries the layout that attributes cannot (the topbar row, the well, the key, the panes, the phone reflow) and `_lens_rules()` lights the cells. Every cell's color is still its `bgcolor`, so the map reads with the stylesheet ignored. The rules key on that `bgcolor`, because a page holds up to about 1,300 cells and a class on each would add to it.
+- It has no halos. A shadow on every lit cell doubled the page's raster time on slow clients.
+- It is HTML 5: `<!DOCTYPE html>`, `lang="en"`, `<meta charset="utf-8">`, and a viewport meta so phones render at device width instead of zooming out from a 980px canvas.
+- `<h1>`, `<h2>` and `<h3>` carry the document outline. `tests/test_potato.py` checks that no `style=` attribute appears. Each cell's name includes its address range, so thousands of links are not all named "none".
 
 ## Features
-- **Full coverage grid visualization** with colored cells and cell merging for large blocks
-- **Paginated grid**: a real `.text` section is ~25k cells, which unpaginated is ~7.7 MB of table markup and ~74k DOM nodes on exactly the weak clients this mode exists for.  Pages are 32 grid rows; `?page=N` navigates, and a selected `?idx=` pulls its own page into view
-- **Section navigation** (`.text`, `.data`, `.rdata`, `.bss`)
-- **Multi-select filters** (toggle multiple filters simultaneously)
-- **Search functionality** (matches function name, VA, and symbol)
-- **Segmented progress bar** (coverage breakdown by status)
-- **A color and a key entry for every cell state** `rebrew.coverage.db` can write, shared with the SPA's `STATE_SLOTS` vocabulary in `web/app/states.ts`.  An entry covers every state that shares it, so a state with none of its own still has a color and a filter
-- **Cell selection with detail panel**
-- **Target selector**
-- **Data inspector** for `.data`, `.rdata`, and `.bss` sections
-- **Hex Dump** view for original bytes
-- **Assembly View** via Capstone for `.text` cells
-- **Global Variables** support
-- **Metadata Documentation**: note and blocker from the dedicated `MODULE.0xVA` row, independent of source availability
-- **W3C Nu HTML Validator** compliant
 
-## URL Parameters
+- The full coverage map, with adjacent cells of one state merged into larger blocks
+- Pages of 32 map rows. A real `.text` section is about 25k cells, which on one page is about 7.7 MB of table markup and 74k DOM nodes. `?page=N` navigates, and a selected `?idx=` opens its own page
+- Section tabs (`.text`, `.data`, `.rdata`, `.bss`) and a target selector
+- Several filters at once, and a search over function name, VA and symbol
+- A segmented progress bar with coverage by status
+- A color and a key entry for every cell state `rebrew.coverage.db` can write, shared with the SPA's `STATE_SLOTS` in `web/app/states.ts`. States that share an entry share its color and filter
+- A detail panel for the selected cell, with the hex dump of the original bytes, the assembly from Capstone for `.text` cells, the data inspector for `.data`, `.rdata` and `.bss`, and global variables
+- The note and blocker from the `MODULE.0xVA` metadata row, whether or not the source is available
+- Markup that passes the W3C Nu HTML Checker
+
+## URL parameters
+
 | Parameter | Description | Example |
 |----------|-------------|---------|
 | `target` | Target binary | `?target=SERVER` |
@@ -373,28 +819,29 @@ Potato Mode is a pure HTML 5 alternative UI that works **without JavaScript and 
 | `filter` | Comma-separated filters; both renderers read and write it | `?filter=exact,reloc` |
 | `idx` | Cell index | `?idx=42` |
 | `search` | Search query | `?search=adler32` |
-| `view` | `functions` renders the function list instead of the grid | `?view=functions` |
+| `view` | `functions` renders the function list instead of the map | `?view=functions` |
 | `sort` | Function list sort key (`name`, `va`, `size`, `status`) | `?sort=name` |
 | `status` | Function list status filter | `?status=exact` |
-| `page` | Grid page (32 rows per page) | `?page=2` |
+| `page` | Map page (32 rows per page) | `?page=2` |
 
-## Filter Toggle Behavior
-Each filter link toggles that filter on/off while preserving other active filters:
-- Click `E` → shows only exact matches
-- Click `R` with `E` active → shows exact + reloc
-- Click `E` again → removes exact, shows only reloc
-- The `All blocks` pill (`All functions` in the function list) removes all filters (`[Clear search]` clears the search box)
+## Filters
+
+Each filter link toggles its filter and keeps the others:
+
+- `EXACT` shows only exact matches
+- `RELOC` with `EXACT` on shows both
+- `EXACT` again leaves only `RELOC`
+- `All blocks` (`All functions` in the function list) removes every filter, and `[Clear search]` clears the search box
 
 The keys are `exact`, `reloc`, `proven`, `near_match`, `stub`, `size_mismatch`,
-`problem`, `library` and `padding`, and a key stands for every cell state that shares its entry,
-not just for the state it is named after: `exact` also keeps `verified` cells
-lit, `near_match` also keeps `near_matching`, and `problem`
-stands for the ten failure states. The SPA packs those states onto one
-cell state before painting, so the two renderers dim the same cells. An
-undocumented cell is never dimmed by a status filter; it is the ground the
-statuses are read against.
+`problem`, `library` and `padding`. A key stands for every cell state that shares
+its entry: `exact` also keeps `verified` cells lit, `near_match` also keeps
+`near_matching`, and `problem` stands for the ten failure states. The SPA packs
+those states onto one cell state before painting, so the two renderers dim the
+same cells. A status filter never dims an undocumented cell.
 
-## Color Scheme & Styling (matches main UI)
+## Color scheme and styling
+
 Cell states are the keys of `potato.COLORS`, spelled as `cells.state` spells them.
 
 | Cell state | Role | Lamp | Mark |
@@ -413,18 +860,18 @@ Cell states are the keys of `potato.COLORS`, spelled as `cells.state` spells the
 | `none` | Unlit glass | `#17231d` | |
 
 Potato Mode spells the `lamp-*`, `panel-*` and dark `st-*` tokens as constants.
-Cells use lamps; words use inks. A lit state has a gradient over its lamp and no
-other state has one. A cell a filter or a search switches off keeps 17% of its
-lamp over the glass (`_DIM_COLORS`), the dashboard's own figure. SIZE_MISMATCH
-and the problem states share one red, so the hatch is what tells them apart.
-SIZE_MISMATCH has its own labeled filter in both renderers; it never renders as
-NEAR. LIBRARY identifies origin, and verification remains separate. LIVE is
-activity only and is not a verification-result entry in the key.
+Cells use lamps; words use inks. Only a lit state has a gradient over its lamp. A
+cell a filter or a search switches off keeps 17% of its lamp over the glass
+(`_DIM_COLORS`), as on the dashboard. SIZE_MISMATCH and the problem states share one
+red, and the hatch tells them apart. SIZE_MISMATCH has its own labeled filter in
+both renderers and never renders as NEAR. LIBRARY identifies origin, and
+verification remains separate. LIVE is activity only and is not a
+verification-result entry in the key.
 
 Page grounds, code backgrounds, borders and controls also follow the dark brand
-tokens. Pane headings are type alone, with no status hue assigned to an
-arbitrary pane. The exact values live in `potato.py` and the synchronized web
-token file, with parity tests guarding the copies.
+tokens. Pane headings are type alone, with no status hue. The exact values live in
+`potato.py` and the synchronized web token file, with parity tests guarding the
+copies.
 
 CLI color roles come from the synchronized `status_colors.py` export. Rich
 and Click share the approved success, warning, failure and activity hues;
@@ -432,63 +879,72 @@ and Click share the approved success, warning, failure and activity hues;
 See the canonical brand standard in the sibling `ai.relumea.brand` checkout (`docs/brand/BRAND.md`, `cli-standard` section).
 
 ### Typography
-- **Body text**: `Archivo, Arial, Helvetica Neue, Liberation Sans, sans-serif` (`SANS_FONT` in `potato.py`): proportional font for labels, headings, and UI chrome, matching the SPA's `--font-sans`.
-- **Code & metadata values**: `JetBrains Mono, Consolas, Liberation Mono, Courier New, monospace` (`MONO_FONT` in `potato.py`): used for section tabs, filter labels, code blocks, hex values, and VA addresses. Every value cell reads that one stack; a literal `Courier New` spelling bypasses it and paints a different face on the detail panel than on the tabs.
 
-### Layout Parity with Normal UI
-- **Topbar**: logo, section tabs, search, target and the links to the function list and the dashboard share one row, which wraps on a narrow window.
-- **Summary**: the coverage figure and the same sentence as the SPA's strip, then the progress bar in a glass housing. Its figures are the image's alt text.
-- **Key**: one lamp, word and count per state (`#filters`), each the link that toggles that state's filter, then the states no filter isolates as plain text.
-- **Well**: section name, address range, size and block count are engraved over the lattice, and paging and the caption are under it. Pointing at or focusing a cell prints its range and state at the foot of the window, in CSS alone.
-- **Grid cells**: a 26px lattice, `_CELL_SIZE` feeding `cell_w` and `cell_h` in `_render_coverage_map`. Every cell is a link, so WCAG 2.2 SC 2.5.8's 24x24 pointer-target floor is what the constant is set from. With a 2px gap a column is 28px, so _MAX_RENDERED_COLUMNS (40) columns are 1122px and fit a 1280px window; at 40 columns the lattice is stretched to the well. Under 75rem the cells flow and wrap to the width there is, so a phone shows the same blocks in more rows and the page never scrolls sideways.
-- **Selected cell**: `#sel` on the `<td>` draws a ring around the cell. Prev, Next and the Parent link land on it; a click on a cell lands on the panel.
-- **Detail panel**: the block's facts as one table in columns, then source, assembly and bytes side by side where there is room for them and stacked where there is not.
-- **Darker code blocks**: `bgcolor="{CODE_BG_COLOR}"` (`#0c1713`, the `code` token) for the code-pane `<td>`s.
+- Body text: `Archivo, Arial, Helvetica Neue, Liberation Sans, sans-serif` (`SANS_FONT` in `potato.py`) for labels, headings and controls, matching the SPA's `--font-sans`.
+- Code and metadata values: `JetBrains Mono, Consolas, Liberation Mono, Courier New, monospace` (`MONO_FONT` in `potato.py`) for section tabs, filter labels, code blocks, hex values and VA addresses. Every value cell reads that one stack; a literal `Courier New` would paint a different face on the detail panel than on the tabs.
+
+### Layout compared with the SPA
+
+- Topbar: the logo, section tabs, search, target and the links to the function list and the dashboard share one row, which wraps in a narrow window.
+- Summary: the coverage figure and the SPA's sentence, then the progress bar in a glass housing. The bar's figures are the image's alt text.
+- Key: one lamp, word and count per state (`#filters`), each the link that toggles that state's filter, then the states no filter isolates as plain text.
+- Well: the section name, address range, size and block count are engraved over the map, and paging and the caption are under it. Pointing at or focusing a cell prints its range and state at the foot of the window, in CSS alone.
+- Map cells: a 26px lattice, from `_CELL_SIZE`, which feeds `cell_w` and `cell_h` in `_render_coverage_map`. Every cell is a link, so the constant comes from WCAG 2.2 SC 2.5.8's 24x24 pointer target. With a 2px gap a column is 28px, so `_MAX_RENDERED_COLUMNS` (40) columns are 1122px and fit a 1280px window; at 40 columns the lattice is stretched to the well. Under 75rem the cells flow and wrap to the width there is, so a phone shows the same blocks in more rows and the page never scrolls sideways.
+- Selected cell: `#sel` on the `<td>` draws a ring around the cell. Prev, Next and the Parent link land on it; a click on a cell lands on the panel.
+- Detail panel: the block's facts as one table in columns, then source, assembly and bytes side by side where there is room for them and stacked where there is not.
+- Code panes: `bgcolor="{CODE_BG_COLOR}"` (`#0c1713`, the `code` token) on their `<td>`s.
 
 ## Implementation
 
 Potato Mode uses [Bottle](https://bottlepy.org/) for both the dev server and HTML templating:
 
-- **`server.py`**, shared Bottle application (`app`: hooks, auth, error handlers, CORS preflight catch-all) and infrastructure: compression (brotli/zstd/gzip), coverage snapshot helpers, DLL loading, target resolution, and response utilities. An opened source file's ETag is hashed from the file once (`_opened_file_etag`) and reused until that file's bytes change.
-- **`disasm.py`**, the optional capstone capability: the loadability probe, the thread-local `Cs` handle, the per-slice memo, and its invalidation hook. The probe imports capstone once and memoizes the verdict, because `find_spec` answers "is a distribution on the path", not "does it load": a wrong-architecture wheel or a missing `libcapstone.so` used to reach the operator as a 500 traceback where `/asm` documents a 501, and `/api/health` advertised an extra the process could not use. Both renderers gate on that verdict, so a broken extra answers 501 with the reason (`/asm`) or omits the panel (Potato Mode). It reads target bytes through `server.load_dll`, so the two assembly renderers (`api.py`'s `/asm` and `potato.py`'s panel) depend on this module rather than on a capstone wrapper inside the transport module.
-- **`regen.py`**, `load_project_coverage(refresh=True)`, shared by CLI and API refresh. It reports per-target errors and refuses explicit offline mode. It writes no project or snapshot files; the only file written is the cross-process regen lock beside `rebrew-project.toml`.
-- **`api.py`**, REST API routes (`/api/*`) with `@app.get`/`@app.post` decorators and `request` globals.
-- **`ui.py`**, UI routes (`/`, static files) with index caching and CSS minification (`rcssmin`).  The inlined shell is compressed once per accepted-encoding set under `INDEX_LOCK` and served from `CACHED_INDEX_COMPRESSED` as `(body, encoding, etag)`, answering `If-None-Match` with a 304; the standalone assets (`app.js`, `style.css`, `print.css`, `favicon.svg`, `highlight.js`) take the same smallest-wins compression and are memoized per `(filename, accepted-encoding set)` in `_STATIC_CACHE`, falling through to `static_file()` only when the client advertises no supported encoding, so Range and `If-Modified-Since` still work there. The four `.woff2` faces skip that path entirely: a woff2 is already brotli inside, and compressing it again produced the larger body, so each is served as the file it is, and both stay ungated by the token gate (`_UNGATED_ASSETS` in `server.py`) so the 401 page can draw with them before any credential arrives; `favicon.svg` rides the same set so the browser error page (`server._html_error`) carries the mark and its tab icon ungated too.
-- **`webapp.py`**, composition root: imports `api`, `ui` and `potato` so their routes mount on the shared `app`; this is the module the CLI actually serves.
-- **`potato.py`**, Potato Mode: the `/potato` route plus the renderer behind it.  It uses Bottle's `SimpleTemplate` engine (stpl) for the markup; only the thin route handler touches the Bottle web server.
+- `server.py`: the shared Bottle application (`app`: hooks, auth, error handlers, CORS preflight catch-all), compression (brotli, zstd, gzip), coverage snapshot helpers, DLL loading, target resolution and response utilities. An opened source file's ETag is hashed from the file once (`_opened_file_etag`) and reused until that file's bytes change.
+- `disasm.py`: the optional capstone capability, with the probe, the thread-local `Cs` handle, the per-slice memo and its invalidation hook. The probe imports capstone once and memoizes the result, because `find_spec` finds a distribution on the path without loading it, and a wrong-architecture wheel or a missing `libcapstone.so` fails only on load. Both renderers use that result: a broken extra answers 501 with the reason (`/asm`) or omits the panel (Potato Mode), and `/api/health` lists the extra only when it works. The module reads target bytes through `server.load_dll`.
+- `regen.py`: `load_project_coverage(refresh=True)`, shared by the CLI and API refresh. It reports per-target errors and refuses explicit offline mode. The only file it writes is the cross-process regen lock beside `rebrew-project.toml`.
+- `api.py`: the REST API routes (`/api/*`), with `@app.get` and `@app.post` decorators and `request` globals.
+- `ui.py`: `/` and the static files. The inlined shell is compressed once per accepted-encoding set under `INDEX_LOCK` and served from `CACHED_INDEX_COMPRESSED` as `(body, encoding, etag)`. The standalone assets (`app.js`, `style.css`, `print.css`, `favicon.svg`, `highlight.js`) take the same smallest-wins compression, memoized per `(filename, accepted-encoding set)` in `_STATIC_CACHE`. They fall through to `static_file()` only when the client advertises no supported encoding, so Range and `If-Modified-Since` work there. The four `.woff2` faces are always served as they are, because a woff2 is already brotli inside and a second pass makes it larger.
+- `webapp.py`: the composition root. It imports `api`, `ui` and `potato` so their routes mount on the shared `app`, and the CLI serves this module.
+- `potato.py`: the `/potato` route and its renderer. The markup uses Bottle's `SimpleTemplate` engine; only the route handler touches the Bottle web server.
 
-### Template Architecture
+`_UNGATED_ASSETS` in `server.py` lists the five static files served without the token:
+`archivo.woff2`, `archivo-display.woff2`, `jetbrains-mono.woff2`, `favicon.svg` and
+`og-image.svg`. The 401 page and the browser error page (`server._html_error`) draw
+with them before any credential arrives.
 
-Two compiled `SimpleTemplate` instances handle all HTML layout:
+### Templates
+
+Two compiled `SimpleTemplate` instances hold the HTML layout:
 
 | Template | Purpose |
 |----------|---------|
-| `_PAGE_TPL` | Full page: topbar, section tabs, summary, key, well and grid, panel container |
+| `_PAGE_TPL` | Full page: topbar, section tabs, summary, key, well and map, panel container |
 | `_PANEL_TPL` | Detail panel: block and function details, annotations, source code, assembly, hex dump, data inspector, globals |
 
-Templates use `% for`/`% if`/`% end` control flow and `{{!expr}}` for raw HTML output. Business logic (snapshot reads, cell merging, stats computation, syntax highlighting) stays in Python, only HTML structure lives in templates.
+Templates use `% for`, `% if` and `% end` for control flow and `{{!expr}}` for raw HTML
+output. Snapshot reads, cell merging, statistics and syntax highlighting stay in Python.
+Merging adjacent same-state cells within a row, dimming and selection are too complex for
+template loops, and Pygments' `<font color>` tags come from iterating over lexer output.
 
-### Key Design Decisions
-
-- **Filtering is visual dimming, not data exclusion.** The grid is a spatial map where position = memory address. All cells are always read from the snapshot; filtered cells keep a trace of their lamp. This preserves spatial context and avoids grid layout disruption.
-- **Grid and cell merging stay in Python.** The merging algorithm (adjacent same-state cells within a row) and per-cell dimming/selection logic are too complex for template loops.
-- **Pygments highlighting stays in Python.** Token-level `<font color>` tag generation requires iterating over lexer output, which is cleaner as helper functions than inline template code.
+A filter dims cells and removes none, because position in the map is address.
 
 ## Testing
-Run the test harness to verify all rendering paths:
+
 ```bash
 uv run --frozen --extra dev python -m pytest tests/test_potato.py -v
 ```
 
-This suite covers:
-- All sections (`.text`, `.data`, `.rdata`, `.bss`)
-- Single and multi-filter combinations
-- Cell selection at various indices
-- Invalid/unknown parameters (graceful fallbacks)
+This suite covers every section (`.text`, `.data`, `.rdata`, `.bss`), single and combined
+filters, cell selection at various indices, and invalid or unknown parameters.
 
-HTML validation is a separate gate: `bun run lint:html` (`tools/lint_html.py`) validates the static assets, the served SPA shell and Potato Mode page, the 401 page, and the three Potato fallback documents, the 503 an unreadable coverage directory answers, the 500 a failed render answers, and the "no data for target" page. The fallback three are written out from their module constants and checked strictly, because a document that only ever reaches a reader on a non-200 is a document a fetch cannot see; they carry no retro markup, so no obsolete-element family is filtered for them the way it is for the served Potato page.
+`bun run lint:html` (`tools/lint_html.py`) validates the HTML: the static assets, the
+served SPA shell and Potato Mode page, the 401 page, and three Potato fallback documents
+(the 503 for an unreadable coverage directory, the 500 for a failed render, and the "no
+data for target" page). A fetch does not reach those three, so the linter writes them out
+from their module constants. They have no retro markup, so they are checked strictly,
+without the obsolete-element filter the served Potato page gets.
 
-Playwright comparison tests verify visual and behavioral parity with the main UI:
+The Playwright tests compare both renderers in a browser:
+
 ```bash
 uv run --frozen --extra dev python -m pytest tests/test_playwright.py
 ```

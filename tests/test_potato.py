@@ -5621,7 +5621,7 @@ class TestCellStateVocabularyCoverage:
 
         root = next(p for p in Path(__file__).resolve().parents if (p / "pyproject.toml").is_file())
         design = (root / "docs" / "DESIGN.md").read_text(encoding="utf-8")
-        table = design.split("## Color Scheme & Styling")[1].split("\n## ")[0]
+        table = design.split("## Color scheme and styling")[1].split("\n## ")[0]
         unnamed = sorted(state for state in COLORS if state not in table)
         assert unnamed == [], f"DESIGN.md colour table does not name: {unnamed}"
 

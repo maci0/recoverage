@@ -555,7 +555,7 @@ def _check_payload_budget(payload: bytes, bodies: dict[str, bytes] | None = None
     over = ", ".join(f"{name} by {excess} bytes" for name, excess in overs)
     _log.warning(
         "Inlined index payload exceeds TCP cwnd budget (%d bytes) for %s"
-        " (see docs/DESIGN.md, 'First Draw Without a Render-Blocking Request')",
+        " (see docs/DESIGN.md, 'First draw without a render-blocking request')",
         _TCP_CWND_BUDGET,
         over,
         extra=_metrics.log_fields(
