@@ -41,7 +41,7 @@ export type Packed = {
   fns: Array<string | number>;
 };
 
-export function packSection(section: Section): Packed {
+export function packSection(section: { cells?: Section["cells"] | undefined }): Packed {
   const cells: Array<Cell> = section.cells ?? [];
   const n = cells.length;
   const starts = new Float64Array(n);

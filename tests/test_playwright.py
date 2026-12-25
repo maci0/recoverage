@@ -849,6 +849,73 @@ def test_no_page_scrolls_sideways(page: Any, path: str, width: int):
     assert past <= 0, f"{path} is {past}px wider than a {width}px window"
 
 
+def test_the_map_is_laid_out_once_per_load(page: Any):
+    """The address column and the search index both arrive after the cells. The
+    first narrowed the map and the second replaced its section, and each laid
+    out and painted every block again, which also cut the lamps' strike short."""
+    page.add_init_script(
+        """(() => {
+          window.__layouts = 0;
+          const set = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, 'width');
+          Object.defineProperty(HTMLCanvasElement.prototype, 'width', {
+            ...set,
+            set(value) {
+              if (this.classList.contains('grid-canvas')) window.__layouts += 1;
+              set.set.call(this, value);
+            },
+          });
+        })()"""
+    )
+    with page.expect_response(lambda reply: "cells=0" in reply.url):
+        page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_function("() => document.querySelector('.grid-canvas')?.width > 300")
+    page.fill("#search-input", "func")
+    expect(page.locator(".search-result").first).to_be_visible(timeout=15000)
+    assert page.evaluate("window.__layouts") == 1
+
+
+def test_paper_is_light_whatever_the_theme(page: Any):
+    """The print sheet asks for the light tokens. The built stylesheet switches
+    them on the reader's theme, so a dark page printed dark, and the map, drawn
+    for the window, ran off the paper."""
+    page.emulate_media(color_scheme="dark", reduced_motion="reduce")
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.wait_for_load_state("load")
+    page.set_viewport_size({"width": 700, "height": 990})
+    page.emulate_media(media="print", color_scheme="dark")
+    ground = page.wait_for_function(
+        """() => {
+          const color = getComputedStyle(document.body).backgroundColor.match(/\\d+/g).map(Number);
+          return color.every((part) => part > 200) ? color : null;
+        }""",
+        timeout=5000,
+    )
+    assert ground is not None
+    past = page.evaluate(
+        """() => document.querySelector('.grid-canvas').getBoundingClientRect().right
+             - document.querySelector('.well').getBoundingClientRect().right"""
+    )
+    assert past <= 0
+
+
+def test_forced_colors_leave_the_map_its_data(page: Any):
+    """A forced palette repaints the page's own colors. The map's are its data,
+    and its lamps read back as the text color, so the map was one black block."""
+    page.emulate_media(forced_colors="active", reduced_motion="reduce")
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    lamp = page.evaluate(
+        """() => {
+          const canvas = document.querySelector('.grid-canvas');
+          const [r, g, b] = canvas.getContext('2d')
+            .getImageData(canvas.width * 0.01 + 6, 12, 1, 1).data;
+          return { r, g, b };
+        }"""
+    )
+    assert lamp["g"] > lamp["r"] + 60, f"the first EXACT block is painted {lamp}"
+
+
 def test_no_two_states_in_the_key_are_drawn_alike(page: Any):
     """Every state in the key wears its own lamp or its own mark, in both views
     (WCAG 1.4.1)."""

@@ -201,10 +201,13 @@ export function CoverageMap({
   const [focused, setFocused] = useState(-1);
   const strikeEnd = useRef<(() => void) | null>(null);
 
-  // The pack is keyed on the section object, exactly like the VanJS memo: a
-  // rebuild hands a fresh section object, and lazy cell loads replace it, so
-  // identity is "the cells changed" and a stale hit map cannot survive it.
-  const pack = useMemo(() => packSection(section), [section]);
+  // The pack is keyed on the cells: a rebuild and a lazy load both hand a new
+  // array, so a stale hit map cannot survive one. Not on the section object,
+  // which every payload replaces: the search index arrives a moment after the
+  // first paint and carries no cells, and it repacked, laid out and painted the
+  // whole map again.
+  const { cells: loadedCells } = section;
+  const pack = useMemo(() => packSection({ cells: loadedCells }), [loadedCells]);
 
   // The packed names folded once per pack, into the form `matchedFns`
   // holds. Keyed on `pack` alone, NOT on `matchedFns`: a cell's
@@ -681,7 +684,7 @@ export function CoverageMap({
         )}
       </Plate>
       <div className="flex">
-        {laid !== null && section.va !== null && (
+        {section.va !== null && (
           <AddressMarks geo={laid} pack={pack} base={base} unitBytes={section.unitBytes} />
         )}
         <div
@@ -707,7 +710,9 @@ export function CoverageMap({
           onBlur={() => setFocused(-1)}
           onKeyDown={onKeyDown}
         >
-          <span ref={probeRef} className="hidden" aria-hidden="true" />
+          {/* Out of forced colors, where every token would read back as the
+              page's text color and paint the whole map with it. */}
+          <span ref={probeRef} className="hidden forced-color-adjust-none" aria-hidden="true" />
           <canvas ref={canvasRef} className="grid-canvas block" aria-hidden="true" />
           {laid !== null && <Outlines geo={laid} chosen={chosen} focused={focused} hovered={hovered} />}
           <p id={hintId} className="sr-only">
@@ -781,29 +786,33 @@ function Engraved({ label, children }: { label: string; children: ComponentChild
   );
 }
 
-/** Addresses down the left edge of the map, one every few rows. */
+/** Addresses down the left edge of the map, one every few rows. The column holds
+ * its width before there is a layout: the map is measured beside it, and one that
+ * arrived later narrowed the map, which then laid out and painted twice. */
 function AddressMarks({
   geo,
   pack,
   base,
   unitBytes,
 }: {
-  geo: Geometry;
+  geo: Geometry | null;
   pack: Packed;
   base: number;
   unitBytes: number;
 }): ComponentChildren {
-  const pitch = geo.cell + geo.gap;
-  const every = Math.max(1, Math.ceil(ADDRESS_MARK_PX / pitch));
   const marks: Array<{ y: number; address: string }> = [];
-  for (let row = 0; row < geo.rows; row += every) {
-    const offset = rowOffset(geo, pack, row, unitBytes);
-    if (offset >= 0) {
-      marks.push({ y: geo.pad + row * pitch + geo.cell / 2, address: hex(base + offset, 8).slice(2) });
+  if (geo !== null) {
+    const pitch = geo.cell + geo.gap;
+    const every = Math.max(1, Math.ceil(ADDRESS_MARK_PX / pitch));
+    for (let row = 0; row < geo.rows; row += every) {
+      const offset = rowOffset(geo, pack, row, unitBytes);
+      if (offset >= 0) {
+        marks.push({ y: geo.pad + row * pitch + geo.cell / 2, address: hex(base + offset, 8).slice(2) });
+      }
     }
   }
   return (
-    <svg className="shrink-0 max-sm:hidden" width="88" height={geo.height} aria-hidden="true">
+    <svg className="shrink-0 max-sm:hidden print:hidden" width="88" height={geo?.height ?? 0} aria-hidden="true">
       {marks.map(({ y, address }) => (
         <g key={address}>
           <text x="72" y={y} text-anchor="end" dominant-baseline="central" className="fill-panel-muted font-mono text-chip">
@@ -845,7 +854,7 @@ function Outlines({
         ));
   const [at] = small && chosen >= 0 ? blockRects(geo, chosen) : [];
   return (
-    <svg className="pointer-events-none absolute start-0 top-0" width={width} height={height} aria-hidden="true">
+    <svg className="pointer-events-none absolute start-0 top-0" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
       {at !== undefined && (
         <path
           d={`M0 ${at.y + cell / 2}H${width}M${at.x + at.w / 2} 0V${height}`}

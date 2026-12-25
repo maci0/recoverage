@@ -7,7 +7,13 @@
 /* Paper is light: every token takes its light half, whichever theme the page
  * was printed from. The well keeps its black glass, which is one value in both
  * themes and the ground the lamps are read against. */
-:root { color-scheme: light !important; }
+/* The built stylesheet spells `light-dark()` as this pair of switches, which
+ * follow the reader's theme and not the `color-scheme` set here. */
+:root {
+  color-scheme: light !important;
+  --lightningcss-light: initial !important;
+  --lightningcss-dark: /* off */ !important;
+}
 
 body { background: var(--color-surface) !important; }
 
@@ -41,6 +47,17 @@ body { background: var(--color-surface) !important; }
 /* A bar that follows the window has no window to follow. */
 .well p,
 .panel { position: static; }
+
+/* The map was drawn for the window, so it is scaled to the paper, with the
+ * outline of the open block over it. The addresses beside it stay at the
+ * window's scale and are dropped; the range is engraved above. */
+.grid canvas,
+.grid svg {
+  width: 100% !important;
+  height: auto !important;
+}
+
+.grid { border-radius: 0; }
 
 /* Code panes print in full, one under the other, instead of three side by side
  * that scroll. */
