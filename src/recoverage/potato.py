@@ -106,15 +106,11 @@ __all__ = [
     "ACCENT_COLOR",
     "ACCENT_C_SOURCE",
     "ACCENT_DATA",
-    "ACTIVE_L",
-    "ACTIVE_MID",
-    "ACTIVE_R",
     "BG_COLOR",
     "BORDER_COLOR",
     "CODE_BG_COLOR",
     "COLORS",
     "DOT_PNGS",
-    "FILTER_COLORS",
     "FILTER_OPTS",
     "FILTER_STATES",
     "FUNCTION_LIST_COLUMNS",
@@ -126,9 +122,6 @@ __all__ = [
     "HLJS_STRING",
     "HLJS_SYMBOL",
     "HLJS_TITLE",
-    "INACTIVE_L",
-    "INACTIVE_MID",
-    "INACTIVE_R",
     "LEGEND_ITEMS",
     "MARK_ON_DARK_SVG",
     "MONO_FONT",
@@ -162,35 +155,42 @@ _log = logging.getLogger("recoverage")
 # colour: they are distinguishable from a gap, which is the point, without
 # spending nine legend rows on states an operator cannot act on individually.
 #
-# Potato Mode draws with <font color> and bgcolor and no stylesheet, so it
-# cannot read the relumea tokens the SPA reads (web/app/system/tokens.css); it
-# spells their DARK values here, because the page has one theme and a dark
-# ground keeps the verdict fills apart. A token change there moves these too.
-_COLORS_PROBLEM = "#a05c54"  # cell-fail
+# Potato Mode loads no stylesheet, so it cannot read the relumea tokens the SPA
+# reads (web/app/system/tokens.css) and spells them here: the lamps and the
+# glass, which have one value in every theme, and the DARK enamel, because the
+# page has one theme. A token change there moves these too.
+# The well: black glass, its engraved lines and the ink printed on it.
+_GLASS_COLOR = "#070d0b"  # panel
+_GLASS_LINE_COLOR = "#24352d"  # panel-line
+_GLASS_INK = "#e6efe7"  # panel-ink
+_GLASS_MUTED = "#93a89c"  # panel-muted
+_BEZEL_COLOR = "#0b1713"  # bezel
+_BEZEL_EDGE_COLOR = "#335046"  # bezel-edge
+_COLORS_PROBLEM = "#bd5a4d"  # lamp-fail
 COLORS: Mapping[str, str] = MappingProxyType(
     {
-        "exact": "#359b64",  # cell-exact
-        "reloc": "#21787f",  # cell-reloc
-        "near_match": "#6c7ea8",  # cell-near
+        "exact": "#46d98c",  # lamp-exact
+        "reloc": "#4fc4c6",  # lamp-reloc
+        "near_match": "#6377b3",  # lamp-near
         # Canonical spelling of near_match; the map palette is its own (rebrew's
         # document carries the terminal report's STATUS_HEX, a darker set).
-        "near_matching": "#6c7ea8",
+        "near_matching": "#6377b3",
         # Post-verify semantic promotion, a state of its own rather than a match.
-        "proven": "#267e47",  # cell-proven
+        "proven": "#c9f5cf",  # lamp-proven
         "size_mismatch": _COLORS_PROBLEM,
-        "stub": "#6b6b74",  # cell-stub
-        "library": "#a05a83",  # cell-library
-        "padding": "#3a3a42",  # border-strong, as the SPA paints padding
-        "data": "#4f7088",  # cell-live
-        "thunk": "#7063a0",  # cell-thunk
-        "none": "#212124",  # cell-unlit
+        "stub": "#6f7d75",  # lamp-stub
+        "library": "#a1637a",  # lamp-library
+        "padding": "#24352d",  # panel-line; its rule tells it from a gap
+        "data": "#4f86a8",  # lamp-live
+        "thunk": "#a87348",  # lamp-thunk
+        "none": "#17231d",  # lamp-unlit
         # Data-metadata verdicts.  VERIFIED is a match (``rebrew.coverage.db`` counts it as
         # exact), so it takes the exact fill; DRIFT, DISPLACED and UNCHECKED are
         # the problem states here, and all three take _COLORS_PROBLEM, the fill the
         # SPA paints the problem slot with.  DISPLACED (the link map places the
         # symbol at another VA) is a kind of drift: rebrew counts it in data_drift
         # and folds it into the `other` bucket beside drift.
-        "verified": "#359b64",
+        "verified": "#46d98c",
         "drift": _COLORS_PROBLEM,
         "displaced": _COLORS_PROBLEM,
         "unchecked": _COLORS_PROBLEM,
@@ -203,6 +203,25 @@ COLORS: Mapping[str, str] = MappingProxyType(
         "unknown": _COLORS_PROBLEM,
     }
 )
+
+
+def _switched_off(lamp: str) -> str:
+    """*lamp* as a filter leaves it: 17% of its color over the black glass.
+
+    The share the SPA's map keeps (``DIM_ALPHA`` in ``web/app/grid/lens.ts``),
+    so the shape of the section still reads under a filter.
+    """
+    glass = _GLASS_COLOR
+    parts = (
+        round(int(lamp[i : i + 2], 16) * 0.17 + int(glass[i : i + 2], 16) * 0.83) for i in (1, 3, 5)
+    )
+    return "#" + "".join(f"{part:02x}" for part in parts)
+
+
+#: What each state is painted while a filter or a search has it switched off.
+_DIM_COLORS: Mapping[str, str] = MappingProxyType(
+    {state: _switched_off(color) for state, color in COLORS.items()}
+)
 # The same states as TEXT: the verdict words (`st-*`, dark values), which clear
 # 4.5:1 on the page and panel grounds where the fills above do not. A state
 # printed as a word or a count takes this colour; a cell or a swatch takes
@@ -210,33 +229,39 @@ COLORS: Mapping[str, str] = MappingProxyType(
 _INK_PROBLEM = "#f08a80"  # st-fail
 STATE_INK: Mapping[str, str] = MappingProxyType(
     {
-        "exact": "#4cc38a",  # st-exact
-        "verified": "#4cc38a",
+        "exact": "#4cc98b",  # st-exact
+        "verified": "#4cc98b",
         "reloc": "#33b6c4",  # st-reloc
         "near_match": "#a8b8ed",  # st-near
         "near_matching": "#a8b8ed",
         "size_mismatch": _INK_PROBLEM,
         "proven": "#8ae1af",  # st-proven
         "stub": "#a3a3ab",  # st-stub
-        "library": "#e9a3cd",  # st-library
-        "padding": "#a3a3ab",  # text-muted
+        "library": "#d492a8",  # st-library
+        "padding": "#b1c4ba",  # text-muted
         "data": "#6cb4e4",  # st-live
-        "thunk": "#b8a7f0",  # st-thunk
-        "none": "#a3a3ab",  # text-muted
+        "thunk": "#d99a70",  # st-thunk
+        "none": "#b1c4ba",  # text-muted
     }
 )
 STATE_INK = MappingProxyType(
     {**STATE_INK, **{st: _INK_PROBLEM for st in COLORS if st not in STATE_INK}}
 )
-BG_COLOR = "#0b0b0c"  # bg
-PANEL_COLOR = "#131316"  # surface
-RAISED_COLOR = "#1a1a1e"  # raised, the panel heads
-TRACK_COLOR = "#212126"  # surface-3, the bar track
-CODE_BG_COLOR = "#101012"  # code
-BORDER_COLOR = "#28282e"  # border
-TEXT_COLOR = "#ededef"  # text
-MUTED_COLOR = "#a3a3ab"  # text-muted
-ACCENT_COLOR = "#3fbf7a"  # accent
+BG_COLOR = "#10201a"  # bg
+PANEL_COLOR = "#172a23"  # surface
+RAISED_COLOR = "#1b3028"  # raised, the panel heads
+TRACK_COLOR = "#17231d"  # lamp-unlit, the bar track
+CODE_BG_COLOR = "#0c1713"  # code
+BORDER_COLOR = "#2b443a"  # border
+TEXT_COLOR = "#e9f1ea"  # text
+MUTED_COLOR = "#b1c4ba"  # text-muted
+ACCENT_COLOR = "#43c581"  # accent
+_CONTROL_LINE = "#7b9387"  # control-line
+_CONTROL_LINE_HOVER = "#9db4a8"  # control-line-hover
+_PRESSED_COLOR = "#264036"  # surface-3
+#: The states that give off light. Only proof does; every other lens is
+#: tinted glass.
+_LIT_STATES = ("exact", "reloc", "proven")
 # The pane headings. The SPA titles each pane with a muted icon rather than a
 # hue per pane kind (the brand has one accent), so all four are the muted ink.
 ACCENT_C_SOURCE = MUTED_COLOR
@@ -246,11 +271,11 @@ ACCENT_BYTES = MUTED_COLOR
 # The code-pane hues: the shared listing palette (`syn-*`) the SPA's
 # highlight.js rules read in `web/app/index.css`, dark values.
 # TestCodePaneColorsMatchTheSpa holds the two sets together.
-HLJS_COMMENT = "#8e8e97"  # syn-comment
-HLJS_KEYWORD = "#b8a7f0"  # syn-keyword
+HLJS_COMMENT = "#a6b9af"  # syn-comment
+HLJS_KEYWORD = "#d99a70"  # syn-keyword
 HLJS_SYMBOL = "#6cb4e4"  # syn-register
 HLJS_STRING = "#a8b8ed"  # syn-string
-HLJS_TITLE = "#3fbf7a"  # syn-call
+HLJS_TITLE = "#43c581"  # syn-call
 HLJS_ATTR = "#6cb4e4"  # syn-type
 HLJS_SECTION = "#6cb4e4"  # syn-type
 HLJS_NAME = TEXT_COLOR
@@ -277,13 +302,15 @@ MONO_FONT = "JetBrains Mono, Consolas, Liberation Mono, Courier New, monospace"
 #: ``lint_html.py`` filters the obsolete-element family for it by name.
 _FALLBACK_PAGE_STYLE = (
     "<style>html,body{height:100%;margin:0}"
-    "body{display:flex;align-items:center;justify-content:center;text-align:center;"
-    f"background:{BG_COLOR};color:{TEXT_COLOR};font-family:{MONO_FONT}}}"
+    "body{display:flex;align-items:center;justify-content:center;"
+    f"background:{BG_COLOR};color:{TEXT_COLOR};font:16px/1.55 {SANS_FONT}}}"
+    "main{max-width:27rem;padding:1.5rem}img{display:block;margin:0 0 1.5rem}"
+    "h1{margin:0 0 .75rem;font-size:1.75rem;line-height:1.15}p{overflow-wrap:anywhere}"
+    f"code{{font-family:{MONO_FONT};font-size:.875rem}}"
     # The fallback pages' only control is the link back, often the same sentence
     # the reader just arrived on: it needs the served page's visible focus ring
     # (WCAG 2.4.7) and the 24px target floor (2.5.8) a bare inline link misses.
-    f"main{{max-width:60ch;padding:1rem}}a{{color:{ACCENT_COLOR};display:inline-flex;"
-    f"align-items:center;min-height:24px}}"
+    "a{color:inherit;padding:4px 0;text-underline-offset:3px}"
     f"a:focus,a:focus-visible{{outline:2px solid {ACCENT_COLOR};outline-offset:2px}}"
     "@media (forced-colors:active){a{forced-color-adjust:auto}}</style>"
 )
@@ -332,10 +359,6 @@ FILTER_STATES: Mapping[str, frozenset[str]] = MappingProxyType(
             s for s, color in COLORS.items() if color == _COLORS_PROBLEM and s != "size_mismatch"
         ),
     }
-)
-# The colour each pill is drawn in, which is the colour of one of its states.
-FILTER_COLORS: Mapping[str, str] = MappingProxyType(
-    {k: STATE_INK[min(v)] for k, v in FILTER_STATES.items()}
 )
 
 
@@ -418,12 +441,34 @@ def _svg_uri(svg: str) -> str:
     return "data:image/svg+xml," + quote(svg, safe="")
 
 
-def _dot_uri(fill_hex: str) -> str:
-    """12px rounded-square swatch data URI in *fill_hex*, for legend keys."""
+#: The mark etched into a state's lens, by the color the map paints the state
+#: in: the cue that is not color. EXACT, STUB, LIBRARY and a gap carry none.
+#: Same marks as the SPA's ``MARK_CLASS``, except that Potato Mode paints
+#: SIZE_MISMATCH and PROBLEM as one color, so both take the hatch.
+_LENS_MARKS: Mapping[str, str] = MappingProxyType(
+    {
+        COLORS["reloc"]: "dot",
+        COLORS["near_match"]: "dot",
+        COLORS["proven"]: "hatch",
+        COLORS["size_mismatch"]: "hatch",
+        COLORS["padding"]: "rule",
+    }
+)
+
+
+def _dot_uri(state: str) -> str:
+    """The 16px lamp of *state* in its housing, as a data URI, for the key."""
+    fill = COLORS[state]
+    mark = {
+        "dot": f'<circle cx="8" cy="8" r="1.5" fill="{_GLASS_COLOR}"/>',
+        "hatch": (f'<path d="M3.5 9 9 3.5M3.5 12.5l9-9M7 12.5 12.5 7" stroke="{_GLASS_COLOR}"/>'),
+        "rule": f'<path d="M3 8h10" stroke="{_GLASS_MUTED}"/>',
+    }.get(_LENS_MARKS.get(fill, ""), "")
     svg = (
-        '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12">'
-        f'<rect x="0.5" y="0.5" width="11" height="11" rx="3" fill="{fill_hex}"'
-        f' stroke="{BORDER_COLOR}"/></svg>'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">'
+        f'<rect x=".5" y=".5" width="15" height="15" rx="4" fill="{_GLASS_COLOR}"'
+        f' stroke="{_BEZEL_EDGE_COLOR}"/>'
+        f'<rect x="3" y="3" width="10" height="10" rx="2.4" fill="{fill}"/>{mark}</svg>'
     )
     return _svg_uri(svg)
 
@@ -431,7 +476,7 @@ def _dot_uri(fill_hex: str) -> str:
 # Derived from COLORS so a legend key can never drift from the block colour it
 # documents (these were six hand-encoded PNG blobs, and the states without one —
 # data, thunk — rendered on the grid with nothing in the legend to explain them).
-DOT_PNGS: Mapping[str, str] = MappingProxyType({st: _dot_uri(c) for st, c in COLORS.items()})
+DOT_PNGS: Mapping[str, str] = MappingProxyType({st: _dot_uri(st) for st in COLORS})
 
 # ── Progress bar SVG ────────────────────────────────────────
 
@@ -505,92 +550,32 @@ def _progress_svg(segments: tuple[tuple[str, float], ...]) -> str:
     return _svg_uri("".join(svg))
 
 
-# The control corner (`--radius-control`, 9px): the top rung of a ladder that
-# stops at 10px (`--radius-action`). A cap rounded at half the pill's height
-# (16px) outranked every container on the page, which is the stock pill
-# silhouette the brand ladder exists to refuse.
-_PILL_CORNER = 9
-
-
-def _make_pill_caps(height: int, fill_hex: str, border_hex: str) -> tuple[str, str]:
-    """Generate left-cap and right-cap SVG data URIs for a pill shape."""
-    c = _PILL_CORNER
-    r = c - 0.5
-    h1 = height - 0.5
-    y1 = c - 0.5
-    y2 = height - c + 0.5
-    left_svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{c}" height="{height}" viewBox="0 0 {c} {height}"><path d="M{c},0.5 A{r},{r} 0 0,0 0.5,{y1} L0.5,{y2} A{r},{r} 0 0,0 {c},{h1} Z" fill="{fill_hex}" stroke="{border_hex}" stroke-width="1"/></svg>'
-    right_svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="{c}" height="{height}" viewBox="0 0 {c} {height}"><path d="M0,0.5 A{r},{r} 0 0,1 {c - 0.5},{y1} L{c - 0.5},{y2} A{r},{r} 0 0,1 0,{h1} Z" fill="{fill_hex}" stroke="{border_hex}" stroke-width="1"/></svg>'
-
-    return _svg_uri(left_svg), _svg_uri(right_svg)
-
-
-def _make_pill_mid_tile(height: int, fill_hex: str, border_hex: str) -> str:
-    """Generate a 1px-wide tile SVG with top/bottom border and fill.
-    Used as background for the middle cell of a pill."""
-    h1 = height - 1
-    svg = (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="{height}" viewBox="0 0 1 {height}">'
-        f'<rect x="0" y="0" width="1" height="{height}" fill="{fill_hex}"/>'
-        f'<rect x="0" y="0" width="1" height="1" fill="{border_hex}"/>'
-        f'<rect x="0" y="{h1}" width="1" height="1" fill="{border_hex}"/>'
-        "</svg>"
-    )
-    return _svg_uri(svg)
-
-
-# Pill cap images.  A section tab and a filter pill are the same widget, and
-# both draw the SPA's control: the pressed one is `surface-3` inside the
-# hovered control edge, the rest `surface` inside the control edge (the 3:1
-# line a control is told apart by).
-ACTIVE_L, ACTIVE_R = _make_pill_caps(32, "#212126", border_hex="#8f8f9b")
-INACTIVE_L, INACTIVE_R = _make_pill_caps(32, "#131316", border_hex="#767681")
-ACTIVE_MID = _make_pill_mid_tile(32, "#212126", "#8f8f9b")
-INACTIVE_MID = _make_pill_mid_tile(32, "#131316", "#767681")
-
-# The browser-tab icon: the SPA's assets/favicon.svg, byte for byte, which
-# follows the OS theme on the tab strip.
+# The relumea mark: the SPA's assets/favicon.svg, byte for byte. An r in lamp
+# cells set in black glass, which is one drawing on every scheme.
 R_LOGO_SVG = (
     "data:image/svg+xml;base64,"
     "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVp"
-    "Z2h0PSIzMiIgdmlld0JveD0iMCAwIDI0IDI0Ij4KICA8IS0tIFRoZSByZWx1bWVhIG1hcmsg"
-    "KEJSQU5ELm1kIHNlY3Rpb24gMikuIEluaywgdW5saXQgYW5kIGxpdCBjZWxscyBmb2xsb3cg"
-    "dGhlIHRhYiBiYXIgc2NoZW1lOiB0aGUgbGl0IGNlbGwgaXMgdGhlIGFjY2VudCB0b2tlbiBp"
-    "biBlYWNoIHNjaGVtZS4gLS0+CiAgPHN0eWxlPi5pe2ZpbGw6IzBhMGEwYn0udXtmaWxsOiNk"
-    "NWQ4ZGV9LmF7ZmlsbDojMGY3YTQyfUBtZWRpYSAocHJlZmVycy1jb2xvci1zY2hlbWU6ZGFy"
-    "ayl7Lml7ZmlsbDojZWRlZGVmfS51e2ZpbGw6IzNhM2E0Mn0uYXtmaWxsOiMzZmJmN2F9fTwv"
-    "c3R5bGU+CiAgPHJlY3QgY2xhc3M9ImkiIHg9IjEuNSIgeT0iMS41IiB3aWR0aD0iNiIgaGVp"
-    "Z2h0PSI2IiByeD0iMS41IiAvPjxyZWN0IGNsYXNzPSJpIiB4PSI5IiB5PSIxLjUiIHdpZHRo"
-    "PSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+PHJlY3QgY2xhc3M9ImEiIHg9IjE2LjUiIHk9"
-    "IjEuNSIgd2lkdGg9IjYiIGhlaWdodD0iNiIgcng9IjEuNSIgLz4KICA8cmVjdCBjbGFzcz0i"
-    "aSIgeD0iMS41IiB5PSI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI2IiByeD0iMS41IiAvPjxyZWN0"
-    "IGNsYXNzPSJ1IiB4PSI5IiB5PSI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI2IiByeD0iMS41IiAv"
-    "PjxyZWN0IGNsYXNzPSJ1IiB4PSIxNi41IiB5PSI5IiB3aWR0aD0iNiIgaGVpZ2h0PSI2IiBy"
-    "eD0iMS41IiAvPgogIDxyZWN0IGNsYXNzPSJpIiB4PSIxLjUiIHk9IjE2LjUiIHdpZHRoPSI2"
-    "IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+PHJlY3QgY2xhc3M9InUiIHg9IjkiIHk9IjE2LjUi"
-    "IHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+PHJlY3QgY2xhc3M9InUiIHg9IjE2"
-    "LjUiIHk9IjE2LjUiIHdpZHRoPSI2IiBoZWlnaHQ9IjYiIHJ4PSIxLjUiIC8+Cjwvc3ZnPgo="
+    "Z2h0PSIzMiIgdmlld0JveD0iMCAwIDI0IDI0Ij4KICA8dGl0bGU+cmVsdW1lYTwvdGl0bGU+"
+    "CiAgPCEtLSBUaGUgcmVsdW1lYSBtYXJrIChCUkFORC5tZCBzZWN0aW9uIDIpOiBhbiByIGlu"
+    "IGxhbXAgY2VsbHMsIHNldCBpbiBibGFjayBnbGFzcy4gT25lIGRyYXdpbmcgb24gZXZlcnkg"
+    "c2NoZW1lLiAtLT4KICA8cmVjdCB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSI1LjUiIGZp"
+    "bGw9IiMwNzBkMGIiIC8+CiAgPGcgZmlsbD0iI2U2ZWZlNyI+PHJlY3QgeD0iNCIgeT0iNCIg"
+    "d2lkdGg9IjQuNiIgaGVpZ2h0PSI0LjYiIHJ4PSIxLjE1IiAvPjxyZWN0IHg9IjkuNyIgeT0i"
+    "NCIgd2lkdGg9IjQuNiIgaGVpZ2h0PSI0LjYiIHJ4PSIxLjE1IiAvPjxyZWN0IHg9IjQiIHk9"
+    "IjkuNyIgd2lkdGg9IjQuNiIgaGVpZ2h0PSI0LjYiIHJ4PSIxLjE1IiAvPjxyZWN0IHg9IjQi"
+    "IHk9IjE1LjQiIHdpZHRoPSI0LjYiIGhlaWdodD0iNC42IiByeD0iMS4xNSIgLz48L2c+CiAg"
+    "PGcgZmlsbD0iIzI0MzUyZCI+PHJlY3QgeD0iOS43IiB5PSI5LjciIHdpZHRoPSI0LjYiIGhl"
+    "aWdodD0iNC42IiByeD0iMS4xNSIgLz48cmVjdCB4PSIxNS40IiB5PSI5LjciIHdpZHRoPSI0"
+    "LjYiIGhlaWdodD0iNC42IiByeD0iMS4xNSIgLz48cmVjdCB4PSI5LjciIHk9IjE1LjQiIHdp"
+    "ZHRoPSI0LjYiIGhlaWdodD0iNC42IiByeD0iMS4xNSIgLz48cmVjdCB4PSIxNS40IiB5PSIx"
+    "NS40IiB3aWR0aD0iNC42IiBoZWlnaHQ9IjQuNiIgcng9IjEuMTUiIC8+PC9nPgogIDxyZWN0"
+    "IHg9IjE1LjQiIHk9IjQiIHdpZHRoPSI0LjYiIGhlaWdodD0iNC42IiByeD0iMS4xNSIgZmls"
+    "bD0iIzQ2ZDk4YyIgLz4KICA8cmVjdCB4PSIwLjI1IiB5PSIwLjI1IiB3aWR0aD0iMjMuNSIg"
+    "aGVpZ2h0PSIyMy41IiByeD0iNS4yNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjQzNTJkIiBz"
+    "dHJva2Utd2lkdGg9IjAuNSIgLz4KPC9zdmc+Cg=="
 )
-
-# The topbar mark: the same drawing with the dark-ground fills fixed (ink
-# `text`, lit `accent`, unlit `border-strong`), because this page is dark in
-# every OS theme and the favicon's own colours follow the OS.
-MARK_ON_DARK_SVG = (
-    "data:image/svg+xml;base64,"
-    "PHN2ZyB4bWxucz0naHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmcnIHdpZHRoPScyNCcg"
-    "aGVpZ2h0PScyNCcgdmlld0JveD0nMCAwIDI0IDI0Jz48ZyBmaWxsPScjZWRlZGVmJz48"
-    "cmVjdCB4PScxLjUnIHk9JzEuNScgd2lkdGg9JzYnIGhlaWdodD0nNicgcng9JzEuNScv"
-    "PjxyZWN0IHg9JzknIHk9JzEuNScgd2lkdGg9JzYnIGhlaWdodD0nNicgcng9JzEuNScv"
-    "PjxyZWN0IHg9JzEuNScgeT0nOScgd2lkdGg9JzYnIGhlaWdodD0nNicgcng9JzEuNScv"
-    "PjxyZWN0IHg9JzEuNScgeT0nMTYuNScgd2lkdGg9JzYnIGhlaWdodD0nNicgcng9JzEu"
-    "NScvPjwvZz48cmVjdCBmaWxsPScjM2ZiZjdhJyB4PScxNi41JyB5PScxLjUnIHdpZHRo"
-    "PSc2JyBoZWlnaHQ9JzYnIHJ4PScxLjUnLz48ZyBmaWxsPScjM2EzYTQyJz48cmVjdCB4"
-    "PSc5JyB5PSc5JyB3aWR0aD0nNicgaGVpZ2h0PSc2JyByeD0nMS41Jy8+PHJlY3QgeD0n"
-    "MTYuNScgeT0nOScgd2lkdGg9JzYnIGhlaWdodD0nNicgcng9JzEuNScvPjxyZWN0IHg9"
-    "JzknIHk9JzE2LjUnIHdpZHRoPSc2JyBoZWlnaHQ9JzYnIHJ4PScxLjUnLz48cmVjdCB4"
-    "PScxNi41JyB5PScxNi41JyB3aWR0aD0nNicgaGVpZ2h0PSc2JyByeD0nMS41Jy8+PC9n"
-    "Pjwvc3ZnPg=="
-)
+#: The same drawing where the page itself carries it.
+MARK_ON_DARK_SVG = R_LOGO_SVG
 
 # One row per colour a reader has to be able to name.  data (purple) and thunk
 # (orange) cells used to render with no legend entry, so those blocks had no
@@ -621,30 +606,29 @@ _STATE_WORD: Mapping[str, str] = MappingProxyType(
     {st: w for st, w in LEGEND_ITEMS if w != "PROBLEM"}
 )
 
-#: The legend table, pre-rendered once at import: ``LEGEND_ITEMS``,
-#: ``DOT_PNGS`` and the font constant are module constants, so the markup
-#: the page template rebuilds from them on every render is invariant. Rows
-#: are (dot uri, label, mono font) pairs, two per row as the template laid
-#: them out; the template iterates this tuple instead of re-slicing
-#: ``LEGEND_ITEMS`` and re-lookuping ``DOT_PNGS`` per cell per request.
-_LEGEND_ROWS: tuple[tuple[tuple[str, str, str], ...], ...] = tuple(
-    tuple((DOT_PNGS[key], label, MONO_FONT) for key, label in LEGEND_ITEMS[i : i + 2])
-    for i in range(0, len(LEGEND_ITEMS), 2)
-)
+#: The states the key names and no filter isolates, in reading order: the gap a
+#: status filter never dims, and the two colors with no verdict behind them,
+#: which the key leaves out of a section that holds none.
+_GLASS_KEYS: tuple[str, ...] = ("none", "data", "thunk")
 
-#: The mark a fallback page shows above its heading: the same dark-ground
-#: drawing ``_section_heading`` puts beside every pane title, sized for a
-#: page whose only other content is one heading and one paragraph. Built
+#: The mark a fallback page shows above its heading, sized for a page whose
+#: only other content is one heading and one paragraph. Built
 #: here, after ``MARK_ON_DARK_SVG``, because ``_fallback_head`` sits above
 #: that constant in the module and the fallback bodies are built below it.
-_FALLBACK_MARK = f'<img src="{MARK_ON_DARK_SVG}" width="32" height="32" alt="" decoding="async">'
+_FALLBACK_MARK = f'<img src="{MARK_ON_DARK_SVG}" width="40" height="40" alt="" decoding="async">'
+
+
+#: Side of one lattice cell, in CSS pixels.  A cell IS a link, and WCAG 2.2 SC
+#: 2.5.8 puts the floor for a pointer target at 24x24, which the 12px lattice
+#: this page shipped with missed on both axes.
+_CELL_SIZE = 26
 
 
 # ── HTML Helpers ────────────────────────────────────────────────────────────────────────
 
 
 def _section_heading(title: str, *, level: int = 3) -> str:
-    """Render a subordinate pane heading with the coverage-cell mark + title text.
+    """Render a subordinate pane heading.
 
     ``title`` is escaped here, not by the caller: the heading is built by
     string concatenation into element content, so a caller that forgot the
@@ -656,22 +640,20 @@ def _section_heading(title: str, *, level: int = 3) -> str:
     here skipped a level in the outline a screen-reader user navigates by
     (WCAG 1.3.1).  The one caller that legitimately needs ``<h2>`` passes it.
     """
-    return (
-        f'<table role="presentation" border="0" cellpadding="0" cellspacing="4"><tr>'
-        f'<td valign="middle"><img src="{MARK_ON_DARK_SVG}"'
-        f' width="20" height="20" border="0" alt="" decoding="async"></td>'
-        f'<td valign="middle">'
-        f'<h{level}><font size="3">{_esc(title)}</font></h{level}>'
-        f"</td></tr></table><br>"
-    )
+    return f'<h{level} class="pane-title"><font size="3">{_esc(title)}</font></h{level}>'
 
 
 def _code_block_raw(highlighted_html: str) -> str:
-    """Wrap pre-highlighted HTML in a code block table."""
+    """Wrap pre-highlighted HTML in a code block table.
+
+    The block scrolls inside itself on both axes, so it takes keyboard focus:
+    a listing no Tab stop reaches cannot be scrolled without a pointer.
+    """
     return (
-        f'<table role="presentation" width="100%" border="0" cellpadding="10" cellspacing="1" bgcolor="{BORDER_COLOR}">'
-        f'<tr><td bgcolor="{CODE_BG_COLOR}"><font face="{MONO_FONT}" size="2">'
-        f"<pre>{highlighted_html}</pre></font></td></tr></table><br>"
+        f'<table role="presentation" class="listing" width="100%" border="0" cellpadding="12"'
+        f' cellspacing="0" bgcolor="{CODE_BG_COLOR}">'
+        f'<tr><td><font face="{MONO_FONT}" size="2">'
+        f'<pre tabindex="0">{highlighted_html}</pre></font></td></tr></table>'
     )
 
 
@@ -703,13 +685,13 @@ def _detail_rows(
             # scope="row" is what relates this label cell to its value cell
             # (WCAG 1.3.1): without it a screen reader announces a bare
             # header with no row it heads.
-            f'<tr><th scope="row" bgcolor="{PANEL_COLOR}" width="28%">'
-            f'<font size="2" color="{MUTED_COLOR}"><b>{_esc(k)}</b></font></th>'
+            f'<tr><th scope="row" width="28%">'
+            f'<font size="2" color="{MUTED_COLOR}">{_esc(k)}</font></th>'
             # dir="auto" reads the value's own first strong character, so a
             # symbol, module name or Ghidra label written right to left fills
             # the cell the way its author wrote it, and the ASCII values (a VA,
             # a size) keep the left-to-right cell they had.
-            f'<td bgcolor="{PANEL_COLOR}" dir="auto">'
+            f'<td dir="auto">'
             f'<font face="{MONO_FONT}" size="2">{val}</font></td></tr>'
         )
     return "".join(rows)
@@ -1291,16 +1273,14 @@ def _format_data_inspector(raw_bytes: bytes | None) -> str:
     parts: list[str] = []
     parts.append(
         _section_heading("Data inspector")
-        + f'<table width="100%" border="0" cellpadding="3" cellspacing="1"'
-        f' bgcolor="{BORDER_COLOR}">'
+        + '<table class="facts" width="100%" border="0" cellpadding="3" cellspacing="0">'
     )
 
     def _row(label: str, value: object) -> None:
         parts.append(
-            f'<tr><th scope="row" bgcolor="{PANEL_COLOR}" width="35%">'
-            f'<font size="2" color="{MUTED_COLOR}"><b>{_esc(label)}</b></font></th>'
-            f'<td bgcolor="{PANEL_COLOR}">'
-            f'<font face="{MONO_FONT}" size="2">{_esc(value)}</font></td></tr>'
+            f'<tr><th scope="row" width="35%">'
+            f'<font size="2" color="{MUTED_COLOR}">{_esc(label)}</font></th>'
+            f'<td><font face="{MONO_FONT}" size="2">{_esc(value)}</font></td></tr>'
         )
 
     b = raw_bytes
@@ -1322,7 +1302,7 @@ def _format_data_inspector(raw_bytes: bytes | None) -> str:
         display = ascii_str if len(ascii_str) <= 40 else ascii_str[:37] + "..."
         _row("string (ascii)", display)
 
-    parts.append("</table><br>")
+    parts.append("</table>")
     return "".join(parts)
 
 
@@ -1467,6 +1447,176 @@ def _build_url(
 
 # ── SimpleTemplate: Page Layout ─────────────────────────────────────
 
+#: The rules of the served page. The markup keeps its attributes (``bgcolor``,
+#: ``width``, ``<font>``), so a browser that reads no CSS still gets a map and a
+#: key in the right colors; everything here is what such a browser goes without.
+_PAGE_CSS = """
+*{box-sizing:border-box}
+body{margin:0}
+h1,h2,h3{margin:0;font-size:inherit}
+input,select{min-height:24px}
+a{color:inherit;padding:4px 0;text-decoration-color:var(--edge);text-underline-offset:3px}
+a:hover{text-decoration-color:currentColor}
+a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#skip:not(:focus){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
+
+#topbar{border-bottom:1px solid var(--line)}
+#topbar .bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 20px;padding:12px 24px}
+#topbar .bar>td{padding:0}
+#topbar .grow{flex:1 1 auto}
+#logo a{display:inline-flex;align-items:center;gap:10px;padding:0;text-decoration:none}
+#section-tabs tr{display:flex;flex-wrap:wrap;gap:2px}
+#section-tabs{padding:3px;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
+.tab,.key,.step{display:inline-flex;align-items:center;gap:8px;padding:0 9px;height:28px;border:1px solid transparent;border-radius:6px;text-decoration:none}
+.tab:hover,.key[href]:hover,.step:hover{border-color:var(--control)}
+.tab[aria-current],.key[aria-current]{border-color:var(--control-hover);background:var(--pressed);color:var(--ink)}
+#controls form{display:flex;align-items:center;gap:6px;margin:0}
+#controls input,#controls select{height:34px;border:1px solid var(--control);border-radius:6px;background:transparent;color:var(--ink);font:14px var(--sans);padding:0 11px}
+#controls input:hover,#controls select:hover{border-color:var(--control-hover)}
+#controls input[type=text]{flex:1 1 15rem;min-width:0;width:19rem}
+#controls input[type=text]::placeholder{color:var(--muted);opacity:1}
+#controls select{appearance:none;padding-right:30px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23b1c4ba' stroke-width='1.6'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E") right 10px center no-repeat}
+#controls option{background:var(--surface);color:var(--ink)}
+
+#summary>tbody>tr>td{padding:20px 24px 0}
+#stats{margin:0 0 12px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px}
+#stats b{font-variant-numeric:tabular-nums}
+#progress-bar{height:12px;padding:3px;border-radius:6px;background:var(--glass);box-shadow:0 0 0 1px var(--bezel-edge)}
+#progress-bar img{display:block;height:6px}
+#filters{display:flex;flex-wrap:wrap;gap:4px 2px;margin:12px 0 0;padding:0;list-style:none}
+.key{color:var(--muted)}
+.key b{color:var(--ink);font-weight:400}
+
+#layout,#map,#grid-container,.card{table-layout:fixed}
+#layout>tbody>tr>td{padding:20px 24px 0}
+#map{border-radius:12px;background:var(--glass);color:var(--glass-ink);box-shadow:inset 0 0 0 1px var(--glass-line),inset 0 2px 3px rgb(0 0 0/70%),0 0 0 4px var(--bezel),0 0 0 5px var(--bezel-edge)}
+#map>tbody>tr>td{padding:16px 16px 0}
+#map-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 22px}
+#map a:focus,#map a:focus-visible{outline-color:var(--glass-ink)}
+.engraved{margin-right:6px;color:var(--glass-muted);font:600 11px var(--sans);letter-spacing:.08em;text-transform:uppercase}
+#grid-container caption{padding:12px 0 14px;text-align:left}
+#grid{border-spacing:2px;margin:0 auto}
+#grid td{height:__CELL__px;padding:0;border-radius:5px}
+#grid td:empty{height:0}
+#grid a{display:block;height:__CELL__px;padding:0;border-radius:5px;background-image:linear-gradient(rgb(255 255 255/10%),rgb(0 0 0/14%));box-shadow:inset 0 0 0 1px rgb(255 255 255/7%)}
+#grid a:hover{box-shadow:inset 0 0 0 1px var(--glass-ink)}
+#grid #sel{border-radius:7px;outline:2px solid var(--glass-ink);outline-offset:1px}
+#grid #sel table{border:0;border-spacing:0}
+#grid a:hover::after,#grid a:focus-visible::after{position:fixed;z-index:1;left:0;bottom:0;max-width:100%;padding:8px 14px;border-top-right-radius:8px;background:var(--glass);box-shadow:0 0 0 1px var(--bezel-edge);color:var(--glass-ink);content:attr(aria-label);font:13px var(--mono);overflow-wrap:anywhere}
+#pager{margin:10px auto 0}
+
+.card{border:1px solid var(--line);border-collapse:separate;border-radius:8px;overflow:hidden}
+.card-head{padding:12px 16px;border-bottom:1px solid var(--line)}
+#panel-content{padding:16px}
+#block{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 12px}
+.facts>tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr));column-gap:28px}
+.facts tr{display:flex;align-items:baseline;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
+.facts th,.facts td{padding:0;text-align:left}
+.facts th{flex:none;width:8.5rem;font-weight:400}
+.facts td{flex:1;min-width:0;overflow-wrap:anywhere}
+#panes{display:flex;flex-wrap:wrap;gap:20px 16px;margin-top:20px}
+.pane{flex:1 1 22.5rem;min-width:0}
+.bytes{flex:1 1 37rem}
+.pane-title{margin:0 0 8px;font-weight:600}
+.listing{table-layout:fixed;border:1px solid var(--line);border-collapse:separate;border-radius:8px;overflow:hidden}
+.listing td{padding:0}
+pre{margin:0;padding:12px 14px;max-height:34rem;overflow:auto;font-family:inherit;font-size:12px;line-height:1.6;tab-size:4}
+pre a{padding:0}
+.pane>.facts{margin-top:16px}
+.functions th,.functions td{padding:8px 12px 8px 16px;border-bottom:1px solid var(--line);text-align:left}
+.functions tr:last-child td{border-bottom:0}
+.scroll{overflow-x:auto}
+#footer td{padding:20px 24px 24px}
+
+@media (max-width:75rem){
+#grid{display:block;width:auto}
+#grid>tbody{display:flex;flex-wrap:wrap;gap:2px}
+#grid>tbody>tr{display:contents}
+#grid>tbody>tr>td{display:block;max-width:100%}
+#grid>tbody>tr>td:empty{display:none}
+}
+@media (max-width:48rem){
+#topbar .bar{padding:12px 16px}
+#topbar .grow{display:none}
+#topbar .bar>td:has(#controls){flex:1 0 100%}
+#controls,#controls tbody,#controls tr{display:block}
+#controls td{display:block;padding:0 0 8px}
+#controls td:empty{display:none}
+#controls input[type=text],#controls select{flex:1 1 0;width:0}
+#controls label{width:3.25rem}
+#summary>tbody>tr>td,#layout>tbody>tr>td{padding:16px 16px 0}
+#map>tbody>tr>td{padding:12px 12px 0}
+#footer tr{display:flex;flex-direction:column;gap:8px;padding:16px}
+#footer td{padding:0;text-align:left}
+}
+@media (forced-colors:active){a{forced-color-adjust:auto}#grid a{outline:1px solid ButtonText;outline-offset:-1px}#grid #sel a{outline:2px solid Highlight;outline-offset:-2px}.tab[aria-current],.key[aria-current]{border-color:Highlight}input,select{min-height:24px}}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}}
+"""
+
+
+def _lens_rules() -> str:
+    """The rules that light a cell and etch its mark, one per map color.
+
+    Keyed on the cell's own ``bgcolor`` rather than a class on each of the
+    ~1,300 cells a page holds, and generated from :data:`COLORS` so a selector
+    cannot name a color the map no longer paints. No halo: this page is for
+    weak clients, and a shadow on every lit cell doubled its raster time.
+    """
+
+    def cells(colors: Iterable[str]) -> str:
+        return "#grid td:is(" + ",".join(f'[bgcolor="{c}"]' for c in colors) + ")>a"
+
+    light = (
+        "radial-gradient(ellipse 100% 90% at 50% 45%,rgb(255 255 255/26%),"
+        "transparent 60%,rgb(0 0 0/20%))"
+    )
+    ink = _GLASS_COLOR
+    pictures = {
+        "dot": f"radial-gradient(circle,{ink} 2px,transparent 2.5px) center/26px 100% space",
+        "hatch": f"repeating-linear-gradient(-45deg,{ink} 0 1px,transparent 1px 5px)",
+        "rule": f"linear-gradient({_GLASS_MUTED},{_GLASS_MUTED}) center/100% 1px no-repeat",
+    }
+    lit = [COLORS[state] for state in _LIT_STATES]
+    rules = [f"{cells(lit)}{{background-image:{light}}}"]
+    for color, mark in _LENS_MARKS.items():
+        under = f",{light}" if color in lit else ""
+        rules.append(f"{cells([color])}{{background:{pictures[mark]}{under}}}")
+    return "".join(rules)
+
+
+#: The served page's ``<style>`` body: the tokens as custom properties, the
+#: rules above with their line breaks taken out, and the lens rules.
+_PAGE_STYLE = (
+    ":root{color-scheme:dark;"
+    + "".join(
+        f"--{name}:{value};"
+        for name, value in (
+            ("ink", TEXT_COLOR),
+            ("muted", MUTED_COLOR),
+            ("accent", ACCENT_COLOR),
+            ("surface", PANEL_COLOR),
+            ("raised", RAISED_COLOR),
+            ("pressed", _PRESSED_COLOR),
+            ("line", BORDER_COLOR),
+            ("edge", _CONTROL_LINE),
+            ("control", _CONTROL_LINE),
+            ("control-hover", _CONTROL_LINE_HOVER),
+            ("glass", _GLASS_COLOR),
+            ("glass-line", _GLASS_LINE_COLOR),
+            ("glass-ink", _GLASS_INK),
+            ("glass-muted", _GLASS_MUTED),
+            ("bezel", _BEZEL_COLOR),
+            ("bezel-edge", _BEZEL_EDGE_COLOR),
+            ("sans", SANS_FONT),
+            ("mono", MONO_FONT),
+        )
+    )
+    + "}"
+    + _PAGE_CSS.replace("__CELL__", str(_CELL_SIZE)).replace("\n", "")
+    + _lens_rules()
+)
+
+
 # Every <table> in this page except five carries role="presentation".
 #
 # The retro look is nested layout tables, and a screen reader walking the page
@@ -1485,82 +1635,27 @@ def _build_url(
 # fifth, not the exception the count once named it.
 _PAGE_SRC = r"""<!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>recoverage · Potato Mode</title><style>a:focus,a:focus-visible{outline:2px solid {{ACCENT_COLOR}};outline-offset:2px}input:focus,select:focus{outline:2px solid {{ACCENT_COLOR}};outline-offset:1px}input,select{min-height:24px}a{display:inline-flex;align-items:center;min-height:24px}#grid a{display:block;height:{{CELL_H_PX}}px}#grid #sel a{height:calc({{CELL_H_PX}}px - 2px)}@media (forced-colors:active){a{forced-color-adjust:auto}#grid a{outline:1px solid ButtonText;outline-offset:-1px}#grid #sel a{outline:2px solid Highlight;outline-offset:-2px}input,select{min-height:24px}}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}}</style><meta name="description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="theme-color" content="{{BG_COLOR}}"><meta property="og:type" content="website"><meta property="og:title" content="recoverage · Potato Mode"><meta property="og:description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="twitter:card" content="summary_large_image"><!-- The relumea mark the topbar below and the SPA's assets/favicon.svg draw. An emoji in a data URI was this link's first spelling, so a browser tab showed a desktop-computer glyph on one view of the product and the logo on the other. The tab icon is that mark as a data URI here because this page is served inline rather than from a static file; the share image is the shell's own card (``assets/og-image.svg``, mark and wordmark on the token ground), because the 32px tab icon scaled up previewed a shared link as a favicon instead of as this product, which is the reason the shell stopped naming it too. --><link rel="icon" href="{{R_LOGO_SVG}}"><meta property="og:image" content="/og-image.svg"><meta property="og:image:type" content="image/svg+xml"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:image" content="/og-image.svg"></head>
-<body bgcolor="{{BG_COLOR}}" text="{{TEXT_COLOR}}" link="{{TEXT_COLOR}}" vlink="{{TEXT_COLOR}}" alink="{{ACCENT_COLOR}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark"><title>recoverage · Potato Mode</title><style>{{!PAGE_STYLE}}</style><meta name="description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="theme-color" content="{{BG_COLOR}}"><meta property="og:type" content="website"><meta property="og:title" content="recoverage · Potato Mode"><meta property="og:description" content="The recoverage coverage map as plain server-rendered HTML, for a browser without JavaScript."><meta name="twitter:card" content="summary_large_image"><!-- The tab icon is the relumea mark as a data URI, because this page is served inline rather than from a static file. The share image is the shell's own card (``assets/og-image.svg``): the 32px tab icon scaled up previewed a shared link as a favicon. --><link rel="icon" href="{{R_LOGO_SVG}}"><meta property="og:image" content="/og-image.svg"><meta property="og:image:type" content="image/svg+xml"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:image" content="/og-image.svg"></head>
+<body bgcolor="{{BG_COLOR}}" text="{{TEXT_COLOR}}" link="{{TEXT_COLOR}}" vlink="{{TEXT_COLOR}}" alink="{{TEXT_COLOR}}">
 <font face="{{SANS_FONT}}">
 <main>
-<!-- Page wrapper: the grid is a fixed-width lattice (grid_columns x cell_w), so
-     on a narrow viewport it is wider than the window.  Without this wrapper the
-     width="100%" chrome below (topbar, divider, layout, footer) resolves against
-     the VIEWPORT while the grid pushes the document wider, leaving the header
-     and footer visibly cut off mid-page with an unpainted band beside them.  A
-     shrink-to-fit outer cell makes those percentages resolve against the content
-     width instead, so the chrome spans the whole scrollable page. -->
-<table role="presentation" id="page" width="100%" border="0" cellpadding="0" cellspacing="0"><tr><td>
-
 <!-- Top Bar -->
 <table role="presentation" id="topbar" width="100%" border="0" cellpadding="4" cellspacing="0" bgcolor="{{PANEL_COLOR}}">
   <tr>
-    <td colspan="2">
-      <a href="#grid-container"><font size="2" color="{{MUTED_COLOR}}">[Skip to grid]</font></a>
-    </td>
+    <td><a id="skip" href="#grid-container"><font size="2" color="{{MUTED_COLOR}}">[Skip to grid]</font></a></td>
   </tr>
-  <tr>
+  <tr class="bar">
+    <td valign="middle" nowrap id="logo"><h1><a href="/"><img src="{{MARK_ON_DARK_SVG}}" width="26" height="26" border="0" alt="" decoding="async"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}"><b>recoverage</b></font></a></h1></td>
     <td valign="middle">
-      <table role="presentation" id="logo" border="0" cellpadding="0" cellspacing="0">
-        <tr>
-          <td><img src="{{MARK_ON_DARK_SVG}}" width="24" height="24" border="0" alt="" decoding="async"></td>
-          <td valign="middle" nowrap><h1><a href="/"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}">&nbsp;<b>recoverage</b></font></a></h1>&nbsp;<a href="{{spa_nav_url}}" aria-label="SPA dashboard"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[SPA]</font></a>
-          % if functions_nav_url:
-            &nbsp;<a href="{{functions_nav_url}}"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Functions]</font></a>
-          % end
-          % if grid_nav_url:
-            &nbsp;<a href="{{grid_nav_url}}" aria-label="Coverage grid"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">[Grid]</font></a>
-          % end
-          </td>
-        </tr>
-      </table>
-    </td>
-    <td valign="middle" width="100%">
-      <table role="presentation" id="section-tabs" border="0" cellpadding="0" cellspacing="4"><tr>
+      <table role="presentation" id="section-tabs" border="0" cellpadding="0" cellspacing="0"><tr>
       % for s_name, s_url, s_active, s_acc in section_tab_data:
-        <td valign="middle">
-        <!-- The <a> wraps the whole pill table, not just the label.  Wrapping
-             only the text made the clickable area the ~20px glyph while the
-             32px pill around it looked like the button and did nothing. -->
-          <a href="{{s_url}}" {{!s_acc}}{{!(' aria-current="page"' if s_active else '')}}><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td><img src="{{ACTIVE_L if s_active else INACTIVE_L}}" width="16" height="32" border="0" alt="" decoding="async"></td><td background="{{ACTIVE_MID if s_active else INACTIVE_MID}}" height="32" nowrap dir="auto"><font face="{{MONO_FONT}}" size="3" color="{{TEXT_COLOR if s_active else MUTED_COLOR}}">{{!'<b>' if s_active else ''}}{{s_name}}{{!'</b>' if s_active else ''}}</font></td><td><img src="{{ACTIVE_R if s_active else INACTIVE_R}}" width="16" height="32" border="0" alt="" decoding="async"></td></tr></table></a>
-        </td>
+        <td valign="middle"><a class="tab" href="{{s_url}}" {{!s_acc}}{{!(' aria-current="page"' if s_active else '')}}><font face="{{MONO_FONT}}" size="2" color="{{TEXT_COLOR if s_active else MUTED_COLOR}}" dir="auto">{{!'<b>' if s_active else ''}}{{s_name}}{{!'</b>' if s_active else ''}}</font></a></td>
       % end
       </tr></table>
     </td>
-  </tr>
-  <tr>
-    <td valign="middle" colspan="2">
-      <table role="presentation" id="controls" border="0" cellpadding="0" cellspacing="2" width="100%">
-        % if progress:
-        <tr><td colspan="4" valign="middle" width="100%" align="center">
-          <!-- Fluid bar: the SVG is viewBox-only, so width="100%" stretches
-               it to the cell on any viewport instead of overflowing a phone
-               with a fixed 700px lattice.  The stats sit in a second cell
-               below the bar (same contract as the SPA's stats row): overlaying
-               them on the image clipped mid-word on narrow screens, because
-               the text width is fixed while the image shrinks. -->
-          <table role="presentation" id="progress-bar" width="100%" border="0" cellpadding="0" cellspacing="1"><tr>
-            <td align="center" height="14"><img src="{{progress_bar_png}}" width="100%" height="14" border="0" alt="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes, {{progress['matched_fn_label']}}/{{progress['total_fn_label']}} functions matched" decoding="async"></td>
-          </tr><tr>
-            <td align="center"><font face="{{MONO_FONT}}" size="2" color="{{TEXT_COLOR}}"><b>{{"{:,}".format(progress['sec_size'])}}</b> B &middot; <b>{{progress['matched_fn_label']}}/{{progress['total_fn_label']}}</b> functions matched &middot; <b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b> covered</font></td>
-          </tr></table>
-        </td></tr>
-        % end
-        % for doc in unreadable:
-        <tr><td colspan="4" align="center"><font face="{{MONO_FONT}}" size="2" color="{{FAIL_INK}}">Unreadable coverage document <b>{{doc['file']}}</b>: {{doc['error']}}</font></td></tr>
-        % end
-        <!-- Search and target share the first row; the filter pills take
-             their own second row.  As one row the three groups need ~1000px,
-             which overflowed a 390px phone and clipped the filters (E/R/M/S/P
-             half off-screen).  Two rows wrap at whatever width the viewport
-             gives them. -->
-        <tr>
+    <td class="grow"></td>
+    <td valign="middle">
+      <table role="presentation" id="controls" border="0" cellpadding="0" cellspacing="2"><tr>
         <td valign="middle" nowrap>
           <form id="search-form" action="/potato" method="GET"><input type="hidden" name="target" value="{{target}}"><input type="hidden" name="section" value="{{section}}">
           % if active_filters:
@@ -1576,12 +1671,12 @@ _PAGE_SRC = r"""<!DOCTYPE html>
           % if status_filter:
             <input type="hidden" name="status" value="{{status_filter}}">
           % end
-          <label for="search-input"><font size="2" color="{{MUTED_COLOR}}">Search:&nbsp;</font></label><input id="search-input" type="text" name="search" size="24" value="{{search_query}}" placeholder="Function name or address" accesskey="{{search_accesskey}}"> <input type="submit" value="Search"></form>
+          <label for="search-input"><font size="2" color="{{MUTED_COLOR}}">Search</font></label><input id="search-input" type="text" name="search" size="24" value="{{search_query}}" placeholder="Function name or address" accesskey="{{search_accesskey}}"> <input type="submit" value="Search"></form>
         </td>
         <!-- Spacer cells, not &nbsp; text: <form> is a block box, so a leading
              text node in the same cell pushed the form onto its own line and
              left the Search and Target groups on staggered baselines. -->
-        <td width="16"></td>
+        <td width="12"></td>
         <td valign="middle" nowrap>
           <form id="target-form" action="/potato" method="GET">
             <input type="hidden" name="section" value="{{section}}">
@@ -1597,7 +1692,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
           % if active_filters:
             <input type="hidden" name="filter" value="{{','.join(sorted(active_filters))}}">
           % end
-            <label for="target-select"><font size="2" color="{{MUTED_COLOR}}">Target:&nbsp;</font></label><select id="target-select" name="target">
+            <label for="target-select"><font size="2" color="{{MUTED_COLOR}}">Target</font></label><select id="target-select" name="target">
             % for t in targets:
               <option value="{{t['id']}}" {{"selected" if t['id'] == target else ""}}>{{t['name']}}</option>
             % end
@@ -1605,40 +1700,55 @@ _PAGE_SRC = r"""<!DOCTYPE html>
             <input type="submit" value="Show">
           </form>
         </td>
-        <td valign="middle" width="100%"></td>
-        </tr>
-        <tr>
-        <td valign="middle" colspan="4">
-          <table role="presentation" id="filters" border="0" cellpadding="0" cellspacing="4"><tr>
-            % for fb_href, fb_label, fb_color, fb_active, fb_key, fb_title, fb_acc in filter_btn_data:
-              <td valign="middle">
-              <!-- Anchor wraps the whole pill: see the section-tab note above.
-                   These are the worst case: a single-letter label gave E/R/N/S/P
-                   a 10px-wide hit target inside a 32px-wide pill. -->
-              <a href="{{fb_href}}" title="{{fb_title}}" {{!fb_acc}} aria-label="{{fb_title}}, {{'on' if fb_active else 'off'}}"{{!(' aria-current="true"' if fb_active else '')}}><table role="presentation" border="0" cellpadding="0" cellspacing="0"><tr><td><img src="{{ACTIVE_L if fb_active else INACTIVE_L}}" width="16" height="32" border="0" alt="" decoding="async"></td><td background="{{ACTIVE_MID if fb_active else INACTIVE_MID}}" height="32" nowrap><font face="{{MONO_FONT}}" size="3" color="{{fb_color}}">{{!'<b>' if fb_active else ''}}{{fb_label}}{{!'</b>' if fb_active else ''}}</font></td><td><img src="{{ACTIVE_R if fb_active else INACTIVE_R}}" width="16" height="32" border="0" alt="" decoding="async"></td></tr></table></a>
-              </td>
-            % end
-          </tr></table>
-        </td>
-        </tr>
-        % if search_query:
-        <tr><td colspan="4" valign="middle" nowrap><font size="2" color="{{ACCENT_COLOR}}">{{search_match_label}} for &quot;{{search_query}}&quot;{{"." if search_match_count == 0 else ""}}</font>
-        % if search_match_count == 0:
-        <font size="2" color="{{MUTED_COLOR}}">Check the spelling, or search by address. Try another term in the search box above, or clear the search.</font>
-        % end
-        <a href="{{clear_search_url}}"><font size="2" color="{{MUTED_COLOR}}">[Clear search]</font></a></td></tr>
-        % end
-        </table>
+      </tr></table>
+    </td>
+    <td valign="middle" nowrap>
+      % if functions_nav_url:
+      <a href="{{functions_nav_url}}"><font size="2" color="{{TEXT_COLOR}}">Functions</font></a>&nbsp;&nbsp;
+      % end
+      % if grid_nav_url:
+      <a href="{{grid_nav_url}}"><font size="2" color="{{TEXT_COLOR}}">Coverage map</font></a>&nbsp;&nbsp;
+      % end
+      <a href="{{spa_nav_url}}"><font size="2" color="{{TEXT_COLOR}}">Dashboard</font></a>
     </td>
   </tr>
 </table>
-<table role="presentation" id="topbar-divider" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="{{BORDER_COLOR}}"><tr><td height="1"></td></tr></table>
+
+<table role="presentation" id="summary" width="100%" border="0" cellpadding="14" cellspacing="0"><tr><td>
+  % for doc in unreadable:
+  <p><font size="2" color="{{FAIL_INK}}">Unreadable coverage document <b>{{doc['file']}}</b>: {{doc['error']}}</font></p>
+  % end
+  % if progress:
+  <!-- The bar is one image stretched to the cell, so it fits any width; its
+       alt text carries the figures for a reader who cannot see it. -->
+  <p id="stats"><font size="6"><b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b></font> <font size="3" color="{{MUTED_COLOR}}">of <font face="{{MONO_FONT}}" color="{{TEXT_COLOR}}">{{section}}</font> covered,{{f" {progress['matched_fn_label']} of {progress['total_fn_label']} functions matched," if progress['total_fn'] else ''}} {{"{:,}".format(progress['sec_size'])}} bytes</font></p>
+  <div id="progress-bar"><img src="{{progress_bar_png}}" width="100%" height="6" border="0" alt="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes{{f", {progress['matched_fn_label']}/{progress['total_fn_label']} functions matched" if progress['total_fn'] else ''}}" decoding="async"></div>
+  % end
+  <!-- The key to the map, and its filter: one lamp, one word and one count per
+       state. The states no filter isolates close the list as plain text. -->
+  <ul id="filters">
+  % for fb_href, fb_label, fb_lamp, fb_active, fb_key, fb_title, fb_acc in filter_btn_data:
+    % fb_count = key_counts.get(fb_key, "")
+    <li><a class="key" href="{{fb_href}}" {{!fb_acc}} aria-label="{{fb_label}}{{' ' + fb_count if fb_count else ''}}, {{'on' if fb_active else 'off'}}"{{!(' aria-current="true"' if fb_active else '')}}>\\
+    % if fb_lamp:
+<img src="{{fb_lamp}}" width="16" height="16" border="0" alt="" decoding="async">\\
+    % end
+<font {{!'' if fb_key == '0' else 'face="' + MONO_FONT + '" '}}size="2">{{fb_label}}{{!' <b>' + fb_count + '</b>' if fb_count else ''}}</font></a></li>
+  % end
+  % for gk_lamp, gk_label, gk_count in glass_keys:
+    <li><span class="key"><img src="{{gk_lamp}}" width="16" height="16" border="0" alt="" decoding="async"><font face="{{MONO_FONT}}" size="2">{{gk_label}}{{!' <b>' + gk_count + '</b>' if gk_count else ''}}</font></span></li>
+  % end
+  </ul>
+  % if search_query:
+  <p><font size="2">{{search_match_label}} for &quot;{{search_query}}&quot;{{"." if search_match_count == 0 else ""}}</font>
+  % if search_match_count == 0:
+  <font size="2" color="{{MUTED_COLOR}}">Check the spelling, or search by address. Try another term in the search box above, or clear the search.</font>
+  % end
+  <a href="{{clear_search_url}}"><font size="2">Clear search</font></a></p>
+  % end
+</td></tr></table>
 
 <table role="presentation" id="layout" width="100%" border="0" cellpadding="14" cellspacing="0">
-  <!-- Map and panel stack as separate rows.  As side-by-side cells the
-       fixed-width grid lattice plus the panel's width floor forced the page
-       past 500px on a 390px phone, clipping both.  Stacked, each takes the
-       full width; the panel follows the map like the SPA below 1300px. -->
   % if view == "functions":
   <tr>
     <td valign="top" width="100%">
@@ -1648,35 +1758,18 @@ _PAGE_SRC = r"""<!DOCTYPE html>
     % else:
   <tr>
     <td valign="top" width="100%">
-      <table role="presentation" id="map" width="100%" border="1" cellpadding="0" cellspacing="0" bgcolor="{{PANEL_COLOR}}" bordercolor="{{BORDER_COLOR}}">        <tr><td id="map-header" bgcolor="{{RAISED_COLOR}}" cellpadding="8">&nbsp;<font color="{{MUTED_COLOR}}" size="2"><b>Coverage Map - {{section}}</b></font> <font color="{{MUTED_COLOR}}" size="2"> ({{block_count_label}})</font>
-        % if sec_stats.get('total', 0) > 0:
-          <br>&nbsp;<font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">E:<font color="{{STATE_INK['exact']}}">{{sec_stats['exact']}}</font> R:<font color="{{STATE_INK['reloc']}}">{{sec_stats['reloc']}}</font> N:<font color="{{STATE_INK['near_match']}}">{{sec_stats['near_match']}}</font> S:<font color="{{STATE_INK['stub']}}">{{sec_stats['stub']}}</font> P:<font color="{{STATE_INK['padding']}}">{{sec_stats.get('padding', 0)}}</font> &#x2502; {{"{:.1f}".format(sec_stats.get('pct_1dp', sec_stats.get('pct', 0)))}}% covered</font>
+      <table role="presentation" id="map" width="100%" border="0" cellpadding="12" cellspacing="0" bgcolor="{{GLASS_COLOR}}">
+        <tr><td id="map-header"><h2><font face="{{MONO_FONT}}" color="{{GLASS_INK}}" size="3">{{section}}</font></h2>
+        % for fact, value in map_facts:
+          <span>{{!f'<font class="engraved" color="{GLASS_MUTED}" size="2">{fact}</font> ' if fact else ''}}<font face="{{MONO_FONT}}" color="{{GLASS_INK}}" size="2">{{value}}</font></span>
         % end
         </td></tr>
-        <tr><td bgcolor="{{PANEL_COLOR}}" cellpadding="8">
-          <!-- Two keys per row in a fixed 2-column lattice: ten keys as a
-               single row need ~1000px, which overflowed the map cell on phones
-               and wrapped mid-key ("near- / match") once it could wrap.
-               One key per row fixed the wrap but cost ~200px of vertical
-               space for a legend.  Fixed pairs fit a 390px phone (each pair
-               is ~260px) and cost half the height. -->
-          <table role="presentation" id="legend" border="0" cellpadding="0" cellspacing="2">
-          % for leg_row in LEGEND_ROWS:
-            <tr>
-            % for leg_dot, leg_label, leg_font in leg_row:
-              <td valign="middle"><img src="{{leg_dot}}" width="12" height="12" border="0" alt="" decoding="async"></td><td valign="middle" nowrap><font face="{{leg_font}}" size="2" color="{{MUTED_COLOR}}">{{leg_label}}&nbsp;&nbsp;</font></td>
-            % end
-            </tr>
-          % end
-          </table>
-          <table id="grid-container" tabindex="-1" border="1" cellpadding="8" cellspacing="0" bordercolor="{{BORDER_COLOR}}" bgcolor="{{BG_COLOR}}" width="100%">
-          <!-- Labels the grid for the "[Skip to grid]" target, which lands here.
-               It deliberately does NOT repeat the panel header directly above
-               ("Coverage Map - {{section}} ({{block_count_label}})"): rendered
-               back to back, the two read as the same heading printed twice. -->
-          <caption align="top"><font size="2" color="{{MUTED_COLOR}}">Click a block, or move to one with Tab and press Enter, to inspect it. Each block's link reads out its address range and state.</font></caption>
+        <tr><td>
+          <table id="grid-container" tabindex="-1" border="0" cellpadding="0" cellspacing="0" bgcolor="{{GLASS_COLOR}}" width="100%">
+          <!-- Labels the grid for the "[Skip to grid]" target, which lands here. -->
+          <caption align="bottom"><font size="2" color="{{GLASS_MUTED}}">Click a block, or move to one with Tab and press Enter, to read it. Each lens is one block, in address order.</font></caption>
           <tr><td>
-          <font size="2"><center>{{!grid_html}}</center></font>
+          {{!grid_html}}
           </td></tr></table>
         </td></tr>
       </table>
@@ -1684,25 +1777,23 @@ _PAGE_SRC = r"""<!DOCTYPE html>
   </tr>
   <tr>
     <td valign="top" width="100%">
-      <table role="presentation" id="panel" width="100%" border="1" cellpadding="0" cellspacing="0" bgcolor="{{PANEL_COLOR}}" bordercolor="{{BORDER_COLOR}}">
-        <tr><td id="panel-header" bgcolor="{{RAISED_COLOR}}" cellpadding="8">&nbsp;<h2><font color="{{MUTED_COLOR}}" size="2"><b>Block Details</b></font></h2></td></tr>
-        <tr><td height="1" bgcolor="{{BORDER_COLOR}}"></td></tr>
-        <tr><td id="panel-content" bgcolor="{{PANEL_COLOR}}" cellpadding="14" valign="top">{{!panel_html}}</td></tr>
+      <table role="presentation" id="panel" class="card" width="100%" border="0" cellpadding="10" cellspacing="0" bgcolor="{{PANEL_COLOR}}">
+        <tr><td id="panel-header" class="card-head" bgcolor="{{RAISED_COLOR}}"><h2><font size="3"><b>Block details</b></font></h2></td></tr>
+        <tr><td id="panel-content" bgcolor="{{PANEL_COLOR}}" valign="top">{{!panel_html}}</td></tr>
       </table>
     </td>
   </tr>
     % end
 </table>
 <table role="presentation" id="footer" width="100%" border="0" cellpadding="8" cellspacing="0"><tr>
-<td><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">recoverage v{{version}}
+<td><font size="2" color="{{MUTED_COLOR}}">recoverage v{{version}}
 % if db_mtime:
  &middot; coverage updated <time datetime="{{db_mtime_iso}}">{{db_mtime}}</time>
 % end
 </font></td>
-<td align="center"><font face="{{MONO_FONT}}" size="2" color="{{MUTED_COLOR}}">{{!shortcuts_html}}</font></td>
+<td align="center"><font size="2" color="{{MUTED_COLOR}}">{{!shortcuts_html}}</font></td>
 <td align="right"><img src="{{MARK_ON_DARK_SVG}}" width="16" height="16" border="0" alt="" decoding="async"></td>
 </tr></table>
-</td></tr></table>
 </main>
 </font></body></html>"""
 
@@ -1744,76 +1835,68 @@ def _shortcuts_html(
 
 _PANEL_SRC = r"""
 % if not has_cell:
-<table role="presentation" width="100%" border="0" cellpadding="10" cellspacing="1" bgcolor="{{BORDER_COLOR}}"><tr><td bgcolor="{{PANEL_COLOR}}" align="center"><font size="3" color="{{MUTED_COLOR}}"><b>{{"That block is no longer here" if stale_selection else "Select a block"}}</b></font><br><br><font color="{{MUTED_COLOR}}">{{"The link named a block this section no longer holds — the coverage may have been rebuilt since it was copied. " if stale_selection else ""}}{{("This section holds no blocks to select. Another section's blocks are under its tab above." if has_sibling_sections else "This section holds no blocks to select. Check whether the build that wrote this target covered it.") if no_blocks else "Click any colored block in the grid, or search for a function above, to view details."}}</font></td></tr></table>
+<p><font size="3"><b>{{"That block is no longer here" if stale_selection else "Select a block"}}</b></font></p><p><font color="{{MUTED_COLOR}}">{{"The link named a block this section no longer holds. The coverage may have been rebuilt since it was copied. " if stale_selection else ""}}{{("This section holds no blocks to select. Another section's blocks are under its tab above." if has_sibling_sections else "This section holds no blocks to select. Check whether the build that wrote this target covered it.") if no_blocks else "Click a lens in the map, or search for a function above, to read its source, assembly and bytes."}}</font></p>
 % else:
-<table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0"><tr><td>&nbsp;<font size="2"><b>Block {{idx}}</b></font>
+<p id="block"><font size="3"><b>Block {{idx}}</b></font>
 % if prev_url:
-<a href="{{prev_url}}" aria-label="Previous block"><font size="2">&laquo; Prev</font></a>
+<a class="step" href="{{prev_url}}" aria-label="Previous block"><font size="2">&laquo; Prev</font></a>
 % end
 % if next_url:
-<a href="{{next_url}}" aria-label="Next block"><font size="2">Next &raquo;</font></a>
+<a class="step" href="{{next_url}}" aria-label="Next block"><font size="2">Next &raquo;</font></a>
 % end
-</td></tr></table>
-<table width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}"><tr><th scope="row" bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Range:</b></font></th><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2">{{cell_range}}</font></td></tr><tr><th scope="row" bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>State:</b></font></th><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2" color="{{state_color}}"><b>{{state_label}}</b></font></td></tr>
+</p>
+<table class="facts" width="100%" border="0" cellpadding="3" cellspacing="0"><tr><th scope="row" width="28%"><font size="2" color="{{MUTED_COLOR}}">Range</font></th><td><font face="{{MONO_FONT}}" size="2">{{cell_range}}</font></td></tr><tr><th scope="row"><font size="2" color="{{MUTED_COLOR}}">State</font></th><td><font face="{{MONO_FONT}}" size="2" color="{{state_color}}"><b>{{state_label}}</b></font></td></tr>
 % if cell_label:
-<tr><th scope="row" bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Label:</b></font></th><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="{{MONO_FONT}}" size="2">{{cell_label}}</font></td></tr>
+<tr><th scope="row"><font size="2" color="{{MUTED_COLOR}}">Label</font></th><td dir="auto"><font face="{{MONO_FONT}}" size="2">{{cell_label}}</font></td></tr>
 % end
 % if parent_function:
-<tr><th scope="row" bgcolor="{{PANEL_COLOR}}"><font size="2" color="{{MUTED_COLOR}}"><b>Parent:</b></font></th><td bgcolor="{{PANEL_COLOR}}" dir="auto"><font face="{{MONO_FONT}}" size="2"><a href="{{parent_url}}"><font color="{{ACCENT_COLOR}}">{{parent_function}}</font></a></font></td></tr>
+<tr><th scope="row"><font size="2" color="{{MUTED_COLOR}}">Parent</font></th><td dir="auto"><font face="{{MONO_FONT}}" size="2"><a href="{{parent_url}}">{{parent_function}}</a></font></td></tr>
+% end
+% if funcs and fn_data:
+{{!detail_rows_html}}
+  % for tag, text in annotations:
+    % tag_color = STATE_INK["near_match"] if tag == "BLOCKER" else MUTED_COLOR
+<tr><th scope="row"><font size="2" color="{{tag_color}}">{{tag}}</font></th><td><font size="2">{{text}}</font></td></tr>
+  % end
+% elif funcs and gl_data:
+{{!gl_detail_rows}}
 % end
 </table>
   % if not funcs:
-<font color="{{MUTED_COLOR}}"><i>No functions in this block — nothing to detail here. Use [Prev]/[Next] or the map above to reach a documented block.</i></font><br>
+<p><font color="{{MUTED_COLOR}}">No functions in this block. Use Prev and Next, or the map above, to reach a documented one.</font></p>
     % if hex_dump_html:
-{{!hex_heading}}
-{{!hex_dump_html}}
+<div id="panes"><div class="pane bytes">{{!hex_heading}}{{!hex_dump_html}}</div>
       % if inspector_html:
-{{!inspector_html}}
+<div class="pane">{{!inspector_html}}</div>
       % end
+</div>
     % end
   % elif fn_data:
-&nbsp;<font size="2"><b>Function Details</b></font>
     % if badge_html:
- {{!badge_html}}<br>
-    % else:
-<br>
+<p>{{!badge_html}}</p>
     % end
-<table width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">{{!detail_rows_html}}</table>
-    % if annotations:
-&nbsp;<font size="2"><b>Annotations</b></font><br>
-<table width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">
-      % for tag, text in annotations:
-        % tag_color = STATE_INK["near_match"] if tag == "BLOCKER" else ACCENT_COLOR
-<tr><th scope="row" bgcolor="{{PANEL_COLOR}}" width="25%"><font size="2" color="{{tag_color}}"><b>{{tag}}</b></font></th><td bgcolor="{{PANEL_COLOR}}"><font face="{{MONO_FONT}}" size="2">{{text}}</font></td></tr>
-      % end
-</table>
-    % end
+<div id="panes">
     % if code_html:
-{{!c_heading}}
-{{!code_html}}
+<div class="pane">{{!c_heading}}{{!code_html}}</div>
     % end
     % if asm_html:
-{{!asm_heading}}
-{{!asm_html}}
+<div class="pane">{{!asm_heading}}{{!asm_html}}</div>
     % end
     % if bytes_html:
-{{!bytes_heading}}
-{{!bytes_html}}
+<div class="pane bytes">{{!bytes_heading}}{{!bytes_html}}</div>
       % if inspector_html:
-{{!inspector_html}}
+<div class="pane">{{!inspector_html}}</div>
       % end
     % end
-  % elif gl_data:
-&nbsp;<font size="2"><b>Global Variable</b></font><br>
-<table width="100%" border="0" cellpadding="3" cellspacing="1" bgcolor="{{BORDER_COLOR}}">{{!gl_detail_rows}}</table>
-  % else:
-<font color="{{MUTED_COLOR}}"><i>Unknown: {{fn_name}} — this block names a function with no matching row in the coverage document, so there is no detail to show. Use [Prev]/[Next] or the map to reach a documented block.</i></font>
+</div>
+  % elif not gl_data:
+<p><font color="{{MUTED_COLOR}}">Unknown: {{fn_name}}. This block names a function with no matching row in the coverage document, so there is no detail to show. Use Prev and Next, or the map, to reach a documented block.</font></p>
     % if bytes_html:
-{{!bytes_heading}}
-{{!bytes_html}}
+<div id="panes"><div class="pane bytes">{{!bytes_heading}}{{!bytes_html}}</div>
       % if inspector_html:
-{{!inspector_html}}
+<div class="pane">{{!inspector_html}}</div>
       % end
+</div>
     % end
   % end
 % end
@@ -2713,12 +2796,8 @@ def _compute_section_stats(
         buckets = painted_bucket_row(section, lib_keys)
         pct = _section_pct(summary, sections, name)
         per_section_stats[name] = {
+            **buckets,
             "total": buckets["total_cells"],
-            "exact": buckets["exact"],
-            "reloc": buckets["reloc"],
-            "near_match": buckets["near_match"],
-            "stub": buckets["stub"],
-            "padding": buckets["padding"],
             "pct": pct,
             "pct_1dp": pct_1dp(pct),
         }
@@ -3102,13 +3181,12 @@ def _accesskey_attr(used: set[str], key: str) -> _AccessKey:
     return _AccessKey(letter, f'accesskey="{_esc(letter)}"')
 
 
-#: The filter pills, as ``(state, label letter, title)``.  Module scope
+#: The filter keys, as ``(state, letter, word)``.  Module scope
 #: because every row is invariant to the request: the target, the section and
 #: the active set only decide which of them is highlighted, never what they
 #: are.  The state is the filter name a ?filter= spells: it is what the pill
 #: toggles and what FILTER_STATES is keyed on, so it is the one field that says
-#: which entry a row stands for.  The label letter is also the pill's
-#: accesskey, resolved through :func:`_accesskey_attr` so a letter another
+#: which entry a row stands for.  The letter is the pill's accesskey, resolved through :func:`_accesskey_attr` so a letter another
 #: control already holds is dropped rather than duplicated.
 #: A pill's name is the word the dashboard's pill and legend print for the
 #: state (verdicts as their code tokens), and its letter is that word's initial
@@ -3116,17 +3194,13 @@ def _accesskey_attr(used: set[str], key: str) -> _AccessKey:
 FILTER_OPTS: tuple[tuple[str, str, str], ...] = (
     ("exact", "E", "EXACT"),
     ("reloc", "R", "RELOC"),
+    ("proven", "V", "PROVEN"),
     ("near_match", "N", "NEAR_MATCHING"),
     ("stub", "S", "STUB"),
-    ("padding", "P", "PADDING"),
-    # The two states the legend names that had no pill: a proven section
-    # and a cell the build or the classifier failed on.  Both were
-    # painted and both dimmed under every pill, so the operator looking
-    # for the failures had no control to narrow the map with.
-    ("proven", "V", "PROVEN"),
+    ("size_mismatch", "Z", "SIZE_MISMATCH"),
     ("problem", "X", "PROBLEM"),
     ("library", "L", "LIBRARY"),
-    ("size_mismatch", "Z", "SIZE_MISMATCH"),
+    ("padding", "P", "PADDING"),
 )
 
 
@@ -3139,11 +3213,9 @@ def _build_filter_data(
     view: str = "",
     status_filter: str = "",
 ) -> list[tuple[str, str, str, bool, str, str, _AccessKey]]:
-    # A pill is a single letter in the state's colour, so it carries the
-    # state's full name in its title: a lone V or X is a lookup the legend
-    # two hundred pixels away can answer, and a pointer answers instantly.
-    # The "All" pill has no letter of its own to claim: it spells the state
-    # every filter is off, so it takes no shortcut.
+    # The key to the map is its filter: each entry prints the state's lamp and
+    # its word. The "All states" entry spells the state every filter is off, so
+    # it has no lamp and claims no shortcut.
     # `view` and `status_filter` both ride along for the reason
     # `_section_tab_data` gives: a pill pressed from inside the function list
     # stays in the function list, and under the criterion the list was
@@ -3164,8 +3236,8 @@ def _build_filter_data(
                 view=view_arg,
                 _prefix=url_prefix,
             ),
-            "All",
-            TEXT_COLOR if not active_filters else MUTED_COLOR,
+            "All states",
+            "",
             not active_filters,
             "0",
             "Show all statuses",
@@ -3177,7 +3249,7 @@ def _build_filter_data(
     # The fifth slot is the filter key, not the pill's letter: it is what
     # names the filter the href toggles, and the template reads it as
     # fb_key. A letter there cannot be matched back to a FILTER_STATES key.
-    for f, label, title in FILTER_OPTS:
+    for f, letter, word in FILTER_OPTS:
         filter_btn_data.append(
             (
                 _build_url(
@@ -3189,15 +3261,51 @@ def _build_filter_data(
                     view=view_arg,
                     _prefix=url_prefix,
                 ),
-                label,
-                FILTER_COLORS[f],
+                word,
+                DOT_PNGS[min(FILTER_STATES[f])],
                 f in active_filters,
                 f,
-                title,
-                _accesskey_attr(used_accesskeys, label),
+                word,
+                _accesskey_attr(used_accesskeys, letter),
             )
         )
     return filter_btn_data
+
+
+#: The section-stats field behind each entry of the key. ``problem`` is the
+#: ``other`` bucket: every state the map paints as one.
+_KEY_COUNTS: Mapping[str, str] = MappingProxyType(
+    {
+        **{key: key for key, _, _ in FILTER_OPTS if key != "problem"},
+        "problem": "other",
+        **{key: key for key in _GLASS_KEYS},
+    }
+)
+
+
+def _key_counts(sec_stats: Mapping[str, Any]) -> dict[str, str]:
+    """How many blocks each entry of the key stands for, grouped for print.
+
+    Empty for a section with no statistics (the function list reads none), and
+    the key then prints its words alone.
+    """
+    return {
+        key: f"{count:,}"
+        for key, field in _KEY_COUNTS.items()
+        if type(count := sec_stats.get(field)) is int
+    }
+
+
+def _map_facts(sec_data: Mapping[str, Any], block_count: int) -> list[tuple[str, str]]:
+    """The engraved line over the lattice: the address range, size and blocks."""
+    va, size = sec_data.get("va"), sec_data.get("size")
+    facts: list[tuple[str, str]] = []
+    if type(va) is int and type(size) is int and size > 0:
+        facts.append(("Range", f"{hex_addr(va)} to {hex_addr(va + size)}"))
+    if type(size) is int:
+        facts.append(("Size", f"{size:,} bytes"))
+    facts.append(("", _block_count_label(block_count)))
+    return facts
 
 
 def _build_progress(
@@ -3567,21 +3675,18 @@ def _pager_html(
 
     def link(p: int, text: str) -> str:
         if not 1 <= p <= page_count:
-            return f'<font face="{MONO_FONT}" size="2" color="{MUTED_COLOR}">{text}</font>'
+            return f'<font size="2" color="{_GLASS_MUTED}">{text}</font>'
         href = _build_url(
             target, section, filters, search=search_query, page=p, filter_arg=active_filter_arg
         )
-        return (
-            f'<a href="{href}">'
-            f'<font face="{MONO_FONT}" size="2" color="{ACCENT_COLOR}">{text}</font></a>'
-        )
+        return f'<a href="{href}"><font size="2" color="{_GLASS_INK}">{text}</font></a>'
 
     return (
         f'<table role="presentation" id="pager" border="0" cellpadding="4" cellspacing="0"><tr>'
-        f"<td>{link(page - 1, '[&lt; Prev]')}</td>"
-        f'<td><font face="{MONO_FONT}" size="2" color="{MUTED_COLOR}">'
+        f"<td>{link(page - 1, 'Previous page')}</td>"
+        f'<td><font size="2" color="{_GLASS_INK}">'
         f"&nbsp;Page {_grouped_count(page)} of {_grouped_count(page_count)}&nbsp;</font></td>"
-        f"<td>{link(page + 1, '[Next &gt;]')}</td>"
+        f"<td>{link(page + 1, 'Next page')}</td>"
         f"</tr></table>"
     )
 
@@ -3600,10 +3705,6 @@ _DEFAULT_GRID_COLUMNS = 64
 #: them (1080px) and the page chrome fit a 1280px window; the 64 columns rebrew
 #: writes (1728px) scrolled the page sideways on a 1440px desktop.
 _MAX_RENDERED_COLUMNS = 40
-#: Side of one lattice cell, in CSS pixels.  A cell IS a link, and WCAG 2.2 SC
-#: 2.5.8 puts the floor for a pointer target at 24x24, which the 12px lattice
-#: this page shipped with missed on both axes.
-_CELL_SIZE = 26
 
 
 class _MapPiece(NamedTuple):
@@ -3685,8 +3786,8 @@ def _map_piece(
     anchor = f'<a href="{link}" title="{escaped_title}" aria-label="{escaped_title}"></a>'
     if outlined:
         return (
-            f'<td id="sel" bgcolor="{BG_COLOR}" width="{w}" height="{cell_h}" colspan="{take}">'
-            f'<table role="presentation" border="1" cellpadding="0" cellspacing="0" bordercolor="{ACCENT_COLOR}" width="100%">'
+            f'<td id="sel" bgcolor="{_GLASS_COLOR}" width="{w}" height="{cell_h}" colspan="{take}">'
+            f'<table role="presentation" border="1" cellpadding="0" cellspacing="0" bordercolor="{_GLASS_INK}" width="100%">'
             f'<tr><td bgcolor="{bgcolor}">{anchor}</td></tr></table></td>'
         )
     return f'<td bgcolor="{bgcolor}" width="{w}" height="{cell_h}" colspan="{take}">{anchor}</td>'
@@ -3776,11 +3877,12 @@ def _coverage_map(
     # is the spacing exception, and two cells 12px apart do not satisfy it.
     cell_w = _CELL_SIZE
     cell_h = _CELL_SIZE
-    sizing_tds = "".join(
-        f'<td bgcolor="{BG_COLOR}" width="{cell_w}" height="1"></td>' for _ in range(grid_columns)
-    )
+    sizing_tds = f'<td width="{cell_w}" height="1"></td>' * grid_columns
+    # A full-width lattice stretches to the well; a narrower one (a section
+    # that declares a few columns) keeps the lens size and sits in the middle.
+    width = ' width="100%"' if grid_columns == _MAX_RENDERED_COLUMNS else ""
     head = (
-        f'<table id="grid" role="presentation" border="1" frame="void" rules="all" cellpadding="0" cellspacing="0" bordercolor="{BG_COLOR}" bgcolor="{BG_COLOR}">'
+        f'<table id="grid" role="presentation" border="0" cellpadding="0" cellspacing="2"{width}>'
         f"<tr>{sizing_tds}</tr><tr>"
     )
 
@@ -3854,7 +3956,7 @@ def _coverage_map(
         dimmed = (lit_states is not None and state != "none" and state not in lit_states) or (
             _has_search and (not funcs or not any(fn in search_matched_fns for fn in funcs))
         )
-        bgcolor = BG_COLOR if dimmed else COLORS.get(state, _none_color)
+        bgcolor = (_DIM_COLORS if dimmed else COLORS).get(state, _none_color)
         # ``#panel``, not ``#sel``: the reader clicked a cell to READ its
         # detail, and the panel is below the map on this surface, so landing
         # on the outlined cell in the map left the click looking like it did
@@ -3980,8 +4082,7 @@ def _coverage_map(
     remaining = grid_columns - curr_col
     if remaining > 0:
         tail_parts.append(
-            f'<td bgcolor="{BG_COLOR}" width="{cell_w * remaining}"'
-            f' height="{cell_h}" colspan="{remaining}"></td>'
+            f'<td width="{cell_w * remaining}" height="{cell_h}" colspan="{remaining}"></td>'
         )
     tail_parts.append("</tr></table>")
     frozen = tuple(pieces)
@@ -4242,9 +4343,9 @@ def _render_function_list(
     if status_filter:
         status_note = (
             f'<font size="2" color="{MUTED_COLOR}">Status: </font>'
-            f'<font size="2" color="{ACCENT_COLOR}"><b>{_esc(status_filter)}</b></font> '
+            f'<font size="2"><b>{_esc(status_filter)}</b></font> '
             f'<a href="{_build_url(target, section, active_filters, search=search_query, view="functions")}">'
-            f'<font size="2" color="{ACCENT_COLOR}">[Clear]</font></a> '
+            '<font size="2">Clear</font></a> '
         )
     cap_note = ""
     if truncated:
@@ -4263,20 +4364,20 @@ def _render_function_list(
         base += f"&status={fs_url_quote(status_filter)}"
 
     parts = [
-        f'<table role="presentation" width="100%" border="1" cellpadding="0" cellspacing="0" bordercolor="{BORDER_COLOR}" bgcolor="{PANEL_COLOR}">',
+        f'<table role="presentation" class="card" width="100%" border="0" cellpadding="0" cellspacing="0" bgcolor="{PANEL_COLOR}">',
         (
-            f'<tr><td bgcolor="{RAISED_COLOR}" cellpadding="8">'
-            f'<font color="{MUTED_COLOR}" size="2"><b>Functions</b></font> '
+            f'<tr><td class="card-head" bgcolor="{RAISED_COLOR}">'
+            f'<h2><font size="3">Functions</font></h2> '
             f'<font size="2" color="{MUTED_COLOR}">({count_label})</font> '
             + status_note
-            + f'<a href="{_build_url(target, section, active_filters, search=search_query, status=status_filter)}"><font size="2" color="{ACCENT_COLOR}">[Grid View]</font></a>'
+            + f'<a href="{_build_url(target, section, active_filters, search=search_query, status=status_filter)}"><font size="2">Coverage map</font></a>'
             + cap_note
             + "</td></tr>"
         ),
-        "<tr><td>",
-        f'<table width="100%" border="1" cellpadding="6" cellspacing="0" bordercolor="{BORDER_COLOR}">',
+        '<tr><td><div class="scroll">',
+        '<table class="functions" width="100%" border="0" cellpadding="6" cellspacing="0">',
         (
-            f'<tr bgcolor="{PANEL_COLOR}">'
+            "<tr>"
             # scope="col" is what tells a screen reader that these header cells
             # head the column below them rather than the row they sit in.
             # aria-sort names the active column (WCAG 1.3.1): without it a
@@ -4308,7 +4409,7 @@ def _render_function_list(
                 f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions match '
                 f"&quot;{_esc(search_query)}&quot;. "
                 f"Check the spelling, or search by address. "
-                f'<a href="{without_search}"><font color="{ACCENT_COLOR}">[Clear search]</font></a>'
+                f'<a href="{without_search}">Clear search</a>'
                 "</font></td></tr>"
             )
         elif status_filter:
@@ -4316,7 +4417,7 @@ def _render_function_list(
                 f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions with status '
                 f"{_esc(status_filter)}. "
                 f"Check the criterion, or clear it to list every function. "
-                f'<a href="{without_search}"><font color="{ACCENT_COLOR}">[Clear filter]</font></a>'
+                f'<a href="{without_search}">Clear filter</a>'
                 "</font></td></tr>"
             )
         else:
@@ -4329,7 +4430,7 @@ def _render_function_list(
                 f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions in this section. '
                 f"The map and its blocks are on the "
                 f'<a href="{_build_url(target, section, active_filters)}">'
-                f'<font color="{ACCENT_COLOR}">[Grid View]</font></a>,'
+                "coverage map</a>,"
                 f" and another section's functions are under its tab above."
                 "</font></td></tr>"
             )
@@ -4366,7 +4467,7 @@ def _render_function_list(
             name_link = link_prefix + fs_url_quote(name)
             parts.append(
                 "<tr>"
-                f'<td dir="auto"><a href="{name_link}"><font color="{ACCENT_COLOR}">{_esc(name)}</font></a></td>'
+                f'<td dir="auto"><a href="{name_link}">{_esc(name)}</a></td>'
                 f'<td><font face="{MONO_FONT}" size="2">{_esc(_format_va(va))}</font></td>'
                 f'<td><font face="{MONO_FONT}" size="2">{_esc(size or "")}</font></td>'
                 f'<td><font color="{color}" face="{MONO_FONT}" size="2"><b>{_esc(st_upper)}</b></font></td>'
@@ -4374,7 +4475,7 @@ def _render_function_list(
                 "</tr>"
             )
 
-    parts.append("</table></td></tr></table>")
+    parts.append("</table></div></td></tr></table>")
     return "".join(parts), total
 
 
@@ -4489,9 +4590,8 @@ def _render_grid_view(
             has_sibling_sections=bool(others),
         )
         empty_grid = (
-            f'<table id="grid" width="100%" border="1" cellpadding="0" cellspacing="0" '
-            f'bgcolor="{PANEL_COLOR}" bordercolor="{BORDER_COLOR}" role="presentation">'
-            f'<tr><td><font color="{MUTED_COLOR}">No blocks in this section.{sibling_note}</font></td></tr></table>'
+            '<table id="grid" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation">'
+            f'<tr><td><font color="{_GLASS_MUTED}">No blocks in this section.{sibling_note}</font></td></tr></table>'
         )
         return empty_grid, block_count, panel_html, sec_stats
 
@@ -4749,23 +4849,21 @@ def _render_potato_inner(
     # different builds.
     db_mtime_str, db_mtime_iso = _db_updated_stamp(mtime_ns)
 
+    key_counts = _key_counts(sec_stats)
     rendered = _PAGE_TPL.render(
         BG_COLOR=BG_COLOR,
         PANEL_COLOR=PANEL_COLOR,
-        BORDER_COLOR=BORDER_COLOR,
         TEXT_COLOR=TEXT_COLOR,
         MUTED_COLOR=MUTED_COLOR,
-        ACCENT_COLOR=ACCENT_COLOR,
         SANS_FONT=SANS_FONT,
         MONO_FONT=MONO_FONT,
-        COLORS=COLORS,
-        STATE_INK=STATE_INK,
         RAISED_COLOR=RAISED_COLOR,
+        GLASS_COLOR=_GLASS_COLOR,
+        GLASS_INK=_GLASS_INK,
+        GLASS_MUTED=_GLASS_MUTED,
+        PAGE_STYLE=_PAGE_STYLE,
         R_LOGO_SVG=R_LOGO_SVG,
         MARK_ON_DARK_SVG=MARK_ON_DARK_SVG,
-        DOT_PNGS=DOT_PNGS,
-        LEGEND_ITEMS=LEGEND_ITEMS,
-        LEGEND_ROWS=_LEGEND_ROWS,
         target=target,
         section=section,
         functions_nav_url=functions_nav_url,
@@ -4794,21 +4892,19 @@ def _render_potato_inner(
         progress_bar_png=progress_bar_png_uri,
         unreadable=unreadable,
         FAIL_INK=_INK_PROBLEM,
-        ACTIVE_L=ACTIVE_L,
-        ACTIVE_R=ACTIVE_R,
-        ACTIVE_MID=ACTIVE_MID,
-        INACTIVE_L=INACTIVE_L,
-        INACTIVE_R=INACTIVE_R,
-        INACTIVE_MID=INACTIVE_MID,
-        sec_stats=sec_stats,
-        block_count_label=_block_count_label(block_count),
+        key_counts=key_counts,
+        glass_keys=[
+            (DOT_PNGS[key], _STATE_WORD[key], key_counts.get(key, ""))
+            for key in _GLASS_KEYS
+            if key == "none" or key_counts.get(key) != "0"
+        ],
+        map_facts=_map_facts(sec_data, block_count),
         grid_html=grid_html,
         functions_html=functions_html,
         panel_html=panel_html,
         db_mtime=db_mtime_str,
         db_mtime_iso=db_mtime_iso,
         version=__version__,
-        CELL_H_PX=_CELL_SIZE,
     )
 
     return cast(str, rendered)
@@ -5132,12 +5228,10 @@ def _panel_function_detail(
 
     badges: list[str] = []
     if fn_data.get("is_thunk"):
-        badges.append(f'<font color="{STATE_INK["near_match"]}"><b>[IAT thunk]</b></font>')
+        badges.append(f'<font color="{STATE_INK["near_match"]}"><b>IAT thunk</b></font>')
     if fn_data.get("is_export"):
-        badges.append(f'<font color="{ACCENT_COLOR}"><b>[Exported]</b></font>')
+        badges.append("<b>Exported</b>")
     badge_html = " ".join(badges)
-    if badge_html:
-        badge_html += "<br><br>"
     ctx["badge_html"] = badge_html
 
     def _fn_val(k: str, v: Any, val: str) -> str:
@@ -5146,7 +5240,7 @@ def _panel_function_detail(
             # as ?search= so the grid highlights this function's chunk instead
             # of merely switching to .text.
             va_link = _build_url(target, ".text", search=str(v))
-            return f'<a href="{va_link}"><font color="{ACCENT_COLOR}">{val}</font></a>'
+            return f'<a href="{va_link}">{val}</a>'
         # functions.similarity is stored as a 0-1 fraction (schema CHECK); the
         # SPA renders it scaled by 100 with a "%" (app.js), so Potato Mode must
         # too instead of showing the bare fraction.  It is floored through the
@@ -5179,16 +5273,16 @@ def _panel_function_detail(
         # simply had less to say. Name the file and say it could not be read.
         ctx["c_heading"] = _section_heading(f"C source ({files[0]})")
         ctx["code_html"] = (
-            f'<font color="{MUTED_COLOR}"><i>The source file could not be read. '
+            f'<font color="{MUTED_COLOR}">The source file could not be read. '
             "The Assembly and Original bytes below still hold this function's "
-            "code.</i></font><br>"
+            "code.</font>"
         )
     else:
         ctx["c_heading"] = _section_heading("C source")
         ctx["code_html"] = (
             f'<font color="{MUTED_COLOR}">'
-            "<i>No C implementation for this function yet. The Assembly and "
-            "Original bytes below still hold this function's code.</i></font><br>"
+            "No C implementation for this function yet. The Assembly and "
+            "Original bytes below still hold this function's code.</font>"
         )
 
     # Assembly (only meaningful for code cells)
@@ -5222,7 +5316,7 @@ def _panel_function_detail(
                 ctx["asm_heading"] = _section_heading("Assembly")
                 ctx["asm_html"] = (
                     f'<font color="{MUTED_COLOR}">'
-                    "<i>No disassembly available for this function.</i></font><br>"
+                    "No disassembly available for this function.</font>"
                 )
         else:
             # Capstone missing (or the document's va/size/fileOffset are not
@@ -5231,10 +5325,10 @@ def _panel_function_detail(
             ctx["asm_heading"] = _section_heading("Assembly")
             ctx["asm_html"] = (
                 f'<font color="{MUTED_COLOR}">'
-                "<i>Capstone is not installed, so disassembly is unavailable.</i></font><br>"
+                "Capstone is not installed, so disassembly is unavailable.</font>"
                 if not disassembly_available()
                 else f'<font color="{MUTED_COLOR}">'
-                "<i>No disassembly available for this function.</i></font><br>"
+                "No disassembly available for this function.</font>"
             )
 
     # Original bytes (+ data inspector outside .text, where bytes are data)
@@ -5255,14 +5349,12 @@ def _panel_function_detail(
         else:
             ctx["bytes_heading"] = _section_heading("Original bytes")
             ctx["bytes_html"] = (
-                f'<font color="{MUTED_COLOR}">'
-                "<i>These bytes are missing from the binary.</i></font><br>"
+                f'<font color="{MUTED_COLOR}">These bytes are missing from the binary.</font>'
             )
     else:
         ctx["bytes_heading"] = _section_heading("Original bytes")
         ctx["bytes_html"] = (
-            f'<font color="{MUTED_COLOR}">'
-            "<i>These bytes are missing from the binary.</i></font><br>"
+            f'<font color="{MUTED_COLOR}">These bytes are missing from the binary.</font>'
         )
     return True
 
