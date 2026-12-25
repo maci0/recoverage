@@ -80,6 +80,17 @@ except Exception:
     )
 
 
+@pytest.fixture(scope="session")
+def base_url() -> str:
+    """The server under test, for pytest-playwright's browser context.
+
+    The plugin's own fixture is an instance method with session scope, which
+    pytest 9.2 deprecates and this suite's `filterwarnings = ["error"]` turns
+    into a setup error for every test.
+    """
+    return BASE_URL
+
+
 def test_titles(page: Any):
     # Original UI: the tab names the binary and section the map is showing, so
     # two open tabs on two sections are distinguishable. The map is what says
