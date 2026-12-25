@@ -15,8 +15,8 @@
          card carries the wordmark and the mark rather than a stock preview.
          og:image is relative: the shell is served from whatever host the
          operator bound, and a link preview resolves it against that host. -->
-    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">
-    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf2ec">
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#10201a">
     <meta property="og:type" content="website">
     <meta property="og:title" content="recoverage">
     <meta property="og:description" content="Per-byte coverage map of a binary-matching decompilation project, from rebrew's coverage documents.">
@@ -28,7 +28,7 @@
     <meta name="twitter:image" content="/og-image.svg">
     <link rel="icon" href="/favicon.svg" type="image/svg+xml">
     <!-- The print sheet is fetched only once the page is idle (or the reader
-         prints), never on the critical path: it is 840 B brotli and a request
+         prints), never on the critical path: it is under 1 KB brotli and a request
          ahead of the fonts and the /api/targets preload that first paint
          waits on, and printing is a reader-initiated act seconds later. -->
     <script>
@@ -92,7 +92,7 @@
         justify-content: center;
         gap: 12px;
         min-height: 60vh;
-        color: var(--color-text-muted, #55585f);
+        color: var(--color-text-muted, #43534a);
         font-family: var(--font-sans, sans-serif);
         font-size: var(--text-data, 14px);
         line-height: 1.5;
@@ -111,21 +111,26 @@
       .boot-word {
         display: inline-flex;
         align-items: center;
-        gap: 8px;
+        gap: 12px;
         margin: 0;
-        color: var(--color-text, #0a0a0b);
-        font-size: var(--text-intro, 18px);
+        color: var(--color-text, #0b1511);
+        font-family: var(--font-display, sans-serif);
+        font-size: var(--text-figure, 32px);
         font-weight: 700;
-        letter-spacing: -0.03em;
+        line-height: 1;
+        letter-spacing: var(--tracking-tight, -0.01em);
       }
       .boot-mark {
-        fill: currentColor;
+        fill: var(--color-panel-ink, #e6efe7);
+      }
+      .boot-mark .glass {
+        fill: var(--color-panel, #070d0b);
       }
       .boot-mark .lit {
-        fill: var(--color-accent, #0f7a42);
+        fill: var(--color-lamp-exact, #46d98c);
       }
       .boot-mark .unlit {
-        fill: var(--color-border-strong, #d5d8de);
+        fill: var(--color-panel-line, #24352d);
       }
     </style>
     <!-- INJECT_CSS -->
@@ -152,7 +157,7 @@
     <div id="root">
       <div id="boot">
         <h1 class="boot-word">
-          <svg class="boot-mark" aria-hidden="true" viewBox="0 0 24 24" width="22" height="22"><rect x="1.5" y="1.5" width="6" height="6" rx="1.5"/><rect x="9" y="1.5" width="6" height="6" rx="1.5"/><rect class="lit" x="16.5" y="1.5" width="6" height="6" rx="1.5"/><rect x="1.5" y="9" width="6" height="6" rx="1.5"/><rect class="unlit" x="9" y="9" width="6" height="6" rx="1.5"/><rect class="unlit" x="16.5" y="9" width="6" height="6" rx="1.5"/><rect x="1.5" y="16.5" width="6" height="6" rx="1.5"/><rect class="unlit" x="9" y="16.5" width="6" height="6" rx="1.5"/><rect class="unlit" x="16.5" y="16.5" width="6" height="6" rx="1.5"/></svg>
+          <svg class="boot-mark" aria-hidden="true" viewBox="0 0 24 24" width="40" height="40"><rect class="glass" width="24" height="24" rx="5.5"/><rect x="4" y="4" width="4.6" height="4.6" rx="1.15"/><rect x="9.7" y="4" width="4.6" height="4.6" rx="1.15"/><rect class="lit" x="15.4" y="4" width="4.6" height="4.6" rx="1.15"/><rect x="4" y="9.7" width="4.6" height="4.6" rx="1.15"/><rect class="unlit" x="9.7" y="9.7" width="4.6" height="4.6" rx="1.15"/><rect class="unlit" x="15.4" y="9.7" width="4.6" height="4.6" rx="1.15"/><rect x="4" y="15.4" width="4.6" height="4.6" rx="1.15"/><rect class="unlit" x="9.7" y="15.4" width="4.6" height="4.6" rx="1.15"/><rect class="unlit" x="15.4" y="15.4" width="4.6" height="4.6" rx="1.15"/></svg>
           recoverage
         </h1>
         <p role="status">Loading coverage…</p>

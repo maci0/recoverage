@@ -1,69 +1,61 @@
 /* Print: a coverage map ends up in status reports, so paper gets the map and
- * the reading matter, not the controls.  Loaded with media="print", so none of
- * this counts against the inlined first-packet budget.  Paper colours are the
- * light halves of the brand tokens, named at each rule: the print sheet is a
- * surface of the same product, not a stock black-on-white fallback. */
+ * the reading matter, not the controls. Loaded with media="print", so none of
+ * this counts against the inlined first-packet budget. */
 
 @page { margin: 14mm; }
 
-body {
-  background: #ffffff !important; /* `--color-surface`, light */
-  background-image: none !important;
-  color: #0a0a0b; /* `--color-text`, light */
-  text-shadow: none;
-}
+/* Paper is light: every token takes its light half, whichever theme the page
+ * was printed from. The well keeps its black glass, which is one value in both
+ * themes and the ground the lamps are read against. */
+:root { color-scheme: light !important; }
+
+body { background: var(--color-surface) !important; }
 
 /* The controls and the copy/open affordances are all screen furniture. */
 .topbar,
 .skip-link,
-.legend .swatch,
 .panel-actions,
 .section-actions,
 .modal,
-.hint { display: none !important; }
+.hint,
+.well button,
+.filter-btn:not(:has(.lamp)) { display: none !important; }
 
-#main-content { display: block; padding: 0; }
+#main-content { padding: 0; }
 
-.map, .panel {
-  /* The panel rule must read on paper, so it takes the muted ink (7.12:1 on
-     surface) rather than `--color-border-strong` (1.43:1, a hairline meant
-     to sit beside ink fills on screen). */
-  border: 1px solid #55585f; /* `--color-text-muted`, light */
-  box-shadow: none;
-  background: #ffffff; /* `--color-surface`, light */
-  break-inside: avoid;
-}
+.panel { box-shadow: none; }
 
-.panel { margin-top: 10mm; }
-.panel-head { position: static; background: #ffffff; /* `--color-surface`, light */ }
-
-/* The canvas map keeps its status colour: the whole point of printing this
- * is the colour distribution.  print-color-adjust asks the browser not to
- * strip it. */
-.grid {
-  background: #ffffff; /* `--color-surface`, light */
-  border-color: #55585f; /* `--color-text-muted`, light: a rule that must read on paper */
-  animation: none;
-  break-inside: avoid;
-}
-.grid-canvas {
-  print-color-adjust: exact;
+/* A browser drops backgrounds to save ink. The colour distribution is what this
+ * page is printed for, so the map and its key ask to keep theirs. */
+.well,
+.well *,
+.lamp {
   -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
 }
 
-/* Code panes print in full instead of scrolling a 220px window. */
-.code {
+.well,
+.section,
+.meta-item { break-inside: avoid; }
+
+/* A bar that follows the window has no window to follow. */
+.well p,
+.panel { position: static; }
+
+/* Code panes print in full, one under the other, instead of three side by side
+ * that scroll. */
+.panes { display: block; }
+
+.panes pre {
+  height: auto;
   max-height: none;
   overflow: visible;
   white-space: pre-wrap;
-  border-color: #55585f; /* `--color-text-muted`, light: a rule that must read on paper */
-  background: #ffffff; /* `--color-surface`, light */
-  break-inside: avoid;
 }
 
-.meta-item { border-color: #d5d8de; /* `--color-border-strong`, light: a hairline, not a rule */ background: #ffffff; /* `--color-surface`, light */ break-inside: avoid; }
-.meta-label, .meta-value, .section-title-text, .panel-title, .title { color: #0a0a0b; /* `--color-text`, light */ text-shadow: none; }
-
-/* Source links are useless as underlined blue on paper; print the target. */
-.source-link { color: #0a0a0b; /* `--color-text`, light */ text-decoration: underline; }
-.source-link::after { content: " (" attr(href) ")"; font-size: 10px; color: #55585f; /* `--color-text-muted`, light */ }
+/* A link is useless on paper without its target. */
+.source-link::after {
+  color: var(--color-text-muted);
+  content: " (" attr(href) ")";
+  font-size: 10px;
+}

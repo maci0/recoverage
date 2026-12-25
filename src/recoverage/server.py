@@ -5250,7 +5250,7 @@ def _format_hex_dump(raw_bytes: bytes, base_offset: int, max_bytes: int | None =
     """Format bytes as the canonical 16-bytes-per-line hex dump.
 
     ONE definition shared by the /bytes endpoint's ``hex`` payload and
-    Potato Mode's Original Bytes block (the two inline copies had already
+    Potato Mode's Original bytes block (the two inline copies had already
     drifted: a single 48-char hex column vs 8+8 byte columns).  Layout:
     8-hex-digit offset, hex bytes in two 8-byte columns, ASCII gutter, all
     lowercase — the same layout and case as the dashboard's client-side dump
@@ -5455,6 +5455,55 @@ HTML_ERROR_TITLES: dict[int, str] = {
 }
 
 
+#: The look of the two pages that answer without the bundle: `html_error` and
+#: the 401 page.  The stylesheet can sit behind the token gate, so each carries
+#: this copy of the brand tokens (web/app/system/tokens.css): every enamel
+#: colour is a ``light-dark()`` pair and follows the OS theme.  The faces and
+#: the mark are the brand files ``_UNGATED_ASSETS`` serves without the token,
+#: over the stacks Potato Mode names (potato.SANS_FONT, MONO_FONT).
+#: TestUnauthorizedPageMatchesTheTokenLayer holds the values against that file.
+_STANDALONE_HEAD = (
+    '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+    '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    '<meta name="color-scheme" content="light dark">'
+    '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf2ec">'
+    '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#10201a">'
+    '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
+    "<style>"
+    ":root{color-scheme:light dark}"
+    '@font-face{font-family:Archivo;src:url("/archivo.woff2") format("woff2");'
+    "font-weight:100 900;font-display:swap}"
+    '@font-face{font-family:"Archivo Display";src:url("/archivo-display.woff2") format("woff2");'
+    "font-weight:600 700;font-display:swap}"
+    '@font-face{font-family:"JetBrains Mono";src:url("/jetbrains-mono.woff2") format("woff2");'
+    "font-weight:400 700;font-display:swap}"
+    "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.5rem;"
+    "box-sizing:border-box;background:light-dark(#edf2ec,#10201a);"
+    "color:light-dark(#0b1511,#e9f1ea);"
+    "font:1rem/1.55 Archivo,Arial,Helvetica Neue,Liberation Sans,sans-serif}"
+    "main{width:100%;max-width:27rem}"
+    ".brand,h1{font-family:Archivo Display,Archivo,Arial,sans-serif;letter-spacing:-.01em}"
+    ".brand{display:flex;align-items:center;gap:.625rem;margin:0 0 2rem;"
+    "font-size:1.375rem;font-weight:700;line-height:1}"
+    "h1{margin:0 0 .75rem;font-size:2rem;font-weight:700;line-height:1.1}"
+    "p{margin:0 0 1rem;overflow-wrap:anywhere}"
+    ".muted{color:light-dark(#43534a,#b1c4ba)}"
+    "a{color:inherit;text-decoration-color:light-dark(#b4c4b8,#416055);text-underline-offset:2px}"
+    "a:hover{text-decoration-color:currentColor}"
+    "a:focus-visible{outline:2px solid light-dark(#0c7040,#43c581);outline-offset:2px}"
+    "code{font-family:JetBrains Mono,Consolas,Liberation Mono,Courier New,monospace;"
+    "font-size:.875rem}"
+    "pre{margin:0 0 1rem;padding:.75rem 1rem;overflow-x:auto;border-radius:8px;"
+    "border:1px solid light-dark(#d3ddd5,#2b443a);background:light-dark(#f5f8f4,#0c1713)}"
+    "</style>"
+)
+
+#: The mark and the wordmark, above the page's own heading.
+_STANDALONE_BRAND = (
+    '<p class="brand"><img src="/favicon.svg" width="28" height="28" alt="">recoverage</p>'
+)
+
+
 def html_error(status: int, detail: str = "") -> bytes:
     """The browser error page for a status Bottle would answer as HTML.
 
@@ -5465,12 +5514,7 @@ def html_error(status: int, detail: str = "") -> bytes:
     and no focus ring on its only link.  This page spells the same facts
     the JSON envelope carries for ``/api/*`` (status, title, detail) in a
     document that is lang-tagged, titled, landmarked and themed like the
-    401 page below, which it mirrors: ``light-dark()`` pairs copied from
-    the relumea tokens, the relumea mark and the brand faces the 401 page
-    loads, both ungated (``_UNGATED_ASSETS``), so a 404 tab is tinted and
-    marked as recoverage rather than repainted in the reader's system face
-    with the browser's default icon -- the generic error page every other
-    dashboard ships, which names no product at all.
+    401 page below, with which it shares ``_STANDALONE_HEAD``.
 
     Returns the body bytes and finalizes the thread-local ``response``
     (the ``_compressed`` spelling), never a fresh ``HTTPResponse``: an
@@ -5491,44 +5535,9 @@ def html_error(status: int, detail: str = "") -> bytes:
     detail_text = html.escape(_log_safe(cast("str", _plain(detail))))
     detail_markup = f'<p class="muted">{detail_text}</p>' if detail_text else ""
     body = (
-        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        '<meta name="color-scheme" content="light dark">'
-        '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">'
-        '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">'
-        f"<title>recoverage · {status} {title}</title>"
-        '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
-        "<style>"
-        ":root{color-scheme:light dark}"
-        '@font-face{font-family:Archivo;src:url("/archivo.woff2") format("woff2");'
-        "font-weight:100 900;font-display:swap}"
-        "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem;"
-        "box-sizing:border-box;background:light-dark(#fafafa,#0b0b0c);"
-        "color:light-dark(#0a0a0b,#ededef);"
-        "font:1rem/1.55 Archivo,Arial,Helvetica Neue,Liberation Sans,sans-serif}"
-        "main{max-width:32rem;text-align:center}"
-        ".mark{display:block;margin:0 auto .75rem}"
-        "h1{margin:0 0 .25rem;font-size:1.375rem;line-height:1.14}"
-        ".muted{margin:0;color:light-dark(#55585f,#a3a3ab)}"
-        "a{color:light-dark(#0f7a42,#3fbf7a)}"
-        "a:focus-visible{outline:2px solid light-dark(#0f7a42,#3fbf7a);outline-offset:2px}"
-        ".i{fill:light-dark(#0a0a0b,#ededef)}"
-        ".u{fill:light-dark(#d5d8de,#3a3a42)}"
-        ".a{fill:light-dark(#0f7a42,#3fbf7a)}"
-        "</style></head><body><main>"
-        '<svg class="mark" width="32" height="32" viewBox="0 0 24 24" aria-hidden="true">'
-        '<rect class="i" x="1.5" y="1.5" width="6" height="6" rx="1.5"/>'
-        '<rect class="i" x="9" y="1.5" width="6" height="6" rx="1.5"/>'
-        '<rect class="a" x="16.5" y="1.5" width="6" height="6" rx="1.5"/>'
-        '<rect class="i" x="1.5" y="9" width="6" height="6" rx="1.5"/>'
-        '<rect class="u" x="9" y="9" width="6" height="6" rx="1.5"/>'
-        '<rect class="u" x="16.5" y="9" width="6" height="6" rx="1.5"/>'
-        '<rect class="i" x="1.5" y="16.5" width="6" height="6" rx="1.5"/>'
-        '<rect class="u" x="9" y="16.5" width="6" height="6" rx="1.5"/>'
-        '<rect class="u" x="16.5" y="16.5" width="6" height="6" rx="1.5"/>'
-        "</svg>"
-        f"<h1>{status} {title}</h1>{detail_markup}"
-        '<p><a href="/">open the dashboard</a></p>'
+        f"{_STANDALONE_HEAD}<title>recoverage · {status} {title}</title></head><body><main>"
+        f"{_STANDALONE_BRAND}<h1>{status} {title}</h1>{detail_markup}"
+        '<p><a href="/">Open the dashboard</a></p>'
         "</main></body></html>"
     ).encode()
     response.status = status
@@ -5556,81 +5565,32 @@ def html_error(status: int, detail: str = "") -> bytes:
 # CORS and Host policy, so a request acts on one configuration's token.
 
 
-# Deliberately does not echo the expected token.  It is also a page of this
-# product, not a generic error screen: it is the first thing a locked-out
-# operator sees.  It carries its own <style>, because the stylesheet sits
-# behind the same gate: each colour is a `light-dark()` pair copied from the
-# relumea tokens the SPA reads (web/app/system/tokens.css: bg, surface, border,
-# text, text-muted, accent, border-strong), so it follows the OS theme like
-# the dashboard.  The faces are the brand woff2 files, which
-# `_UNGATED_ASSETS` serves without the token, over the stacks Potato Mode
-# names (potato.SANS_FONT, MONO_FONT).  The relumea mark and the favicon link
-# ride the same ungated set: without them this page was the one surface in
-# the product with no logo and no tab icon — a stock centred lockout any
-# other dashboard could have shipped — while `html_error` below already
-# carried both.  TestUnauthorizedPageMatchesTheTokenLayer holds the values
-# against that file, and tools/lint_html.py checks the rendered page with Biome.
+# Deliberately does not echo the expected token.  It is the first thing a
+# locked-out operator sees, so it wears the product: the head, the mark and the
+# faces it shares with `html_error`, all served without the token.
+# TestUnauthorizedPageMatchesTheTokenLayer holds the values against the token
+# file, and tools/lint_html.py checks the rendered page with Biome.
 _UNAUTHORIZED_HTML = (
-    b'<!doctype html><html lang="en"><head><meta charset="utf-8">'
-    b'<meta name="viewport" content="width=device-width, initial-scale=1">'
-    b'<meta name="color-scheme" content="light dark">'
-    b'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa">'
-    b'<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0c">'
-    b"<title>recoverage \xc2\xb7 access token required</title>"
-    b'<meta name="description" content="This recoverage dashboard needs an access token.">'
-    b'<meta property="og:type" content="website">'
-    b'<meta property="og:title" content="recoverage">'
-    b'<meta property="og:description" content="This recoverage dashboard needs an access token.">'
-    b'<meta property="og:image" content="/og-image.svg">'
-    b'<meta property="og:image:type" content="image/svg+xml">'
-    b'<meta property="og:image:width" content="1200">'
-    b'<meta property="og:image:height" content="630">'
-    b'<meta name="twitter:card" content="summary_large_image">'
-    b'<meta name="twitter:image" content="/og-image.svg">'
-    b'<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
-    b"<style>"
-    b":root{color-scheme:light dark}"
-    b'@font-face{font-family:Archivo;src:url("/archivo.woff2") format("woff2");'
-    b"font-weight:100 900;font-display:swap}"
-    b'@font-face{font-family:"JetBrains Mono";src:url("/jetbrains-mono.woff2") format("woff2");'
-    b"font-weight:400 700;font-display:swap}"
-    b"body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1rem;"
-    b"box-sizing:border-box;background:light-dark(#fafafa,#0b0b0c);"
-    b"color:light-dark(#0a0a0b,#ededef);"
-    b"font:1rem/1.55 Archivo,Arial,Helvetica Neue,Liberation Sans,sans-serif}"
-    b"main{max-width:32rem;text-align:center}"
-    b".mark{display:block;margin:0 auto .75rem}"
-    b".i{fill:light-dark(#0a0a0b,#ededef)}"
-    b".u{fill:light-dark(#d5d8de,#3a3a42)}"
-    b".a{fill:light-dark(#0f7a42,#3fbf7a)}"
-    b"h1{margin:0 0 .25rem;font-size:1.375rem;line-height:1.14}"
-    b".muted{margin:0;color:light-dark(#55585f,#a3a3ab)}"
-    b".small{font-size:.75rem}"
-    b"code{font-family:JetBrains Mono,Consolas,Liberation Mono,Courier New,monospace;"
-    b"font-size:.875rem}"
-    b"pre{display:inline-block;margin:0;padding:.5rem .75rem;border-radius:1px;"
-    b"border:1px solid light-dark(#e7e8ec,#28282e);background:light-dark(#ffffff,#131316)}"
-    b"</style></head><body><main>"
-    b'<svg class="mark" width="32" height="32" viewBox="0 0 24 24" aria-hidden="true">'
-    b'<rect class="i" x="1.5" y="1.5" width="6" height="6" rx="1.5"/>'
-    b'<rect class="i" x="9" y="1.5" width="6" height="6" rx="1.5"/>'
-    b'<rect class="a" x="16.5" y="1.5" width="6" height="6" rx="1.5"/>'
-    b'<rect class="i" x="1.5" y="9" width="6" height="6" rx="1.5"/>'
-    b'<rect class="u" x="9" y="9" width="6" height="6" rx="1.5"/>'
-    b'<rect class="u" x="16.5" y="9" width="6" height="6" rx="1.5"/>'
-    b'<rect class="i" x="1.5" y="16.5" width="6" height="6" rx="1.5"/>'
-    b'<rect class="u" x="9" y="16.5" width="6" height="6" rx="1.5"/>'
-    b'<rect class="u" x="16.5" y="16.5" width="6" height="6" rx="1.5"/>'
-    b"</svg>"
-    b"<h1>recoverage</h1>"
-    b'<p class="muted">Access token required</p>'
-    b"<p>This dashboard was started with <code>--token</code>."
-    b" Open it with the token appended to the URL:</p>"
-    b"<pre><code>?token=YOUR_TOKEN</code></pre>"
-    b'<p class="muted small">The person who started the server has the token.'
-    b" It is stored in a cookie afterwards, so you only need the URL once.</p>"
-    b"</main></body></html>"
-)
+    f"{_STANDALONE_HEAD}<title>recoverage · access token required</title>"
+    '<meta name="description" content="This recoverage dashboard needs an access token.">'
+    '<meta property="og:type" content="website">'
+    '<meta property="og:title" content="recoverage">'
+    '<meta property="og:description" content="This recoverage dashboard needs an access token.">'
+    '<meta property="og:image" content="/og-image.svg">'
+    '<meta property="og:image:type" content="image/svg+xml">'
+    '<meta property="og:image:width" content="1200">'
+    '<meta property="og:image:height" content="630">'
+    '<meta name="twitter:card" content="summary_large_image">'
+    '<meta name="twitter:image" content="/og-image.svg">'
+    f"</head><body><main>{_STANDALONE_BRAND}"
+    "<h1>Access token required</h1>"
+    "<p>This dashboard was started with <code>--token</code>."
+    " Open it with the token appended to the URL:</p>"
+    "<pre><code>?token=YOUR_TOKEN</code></pre>"
+    '<p class="muted">The person who started the server has the token.'
+    " It is stored in a cookie afterwards, so you only need the URL once.</p>"
+    "</main></body></html>"
+).encode()
 
 
 def _auth_token_matches(provided: str, auth_token: str | None = None) -> bool:
@@ -6135,7 +6095,13 @@ def _is_cors_preflight() -> bool:
 #: project, the coverage documents or the process is in this set, and a path
 #: joins it only on that same argument (docs/THREAT_MODEL.md, flow 1).
 _UNGATED_ASSETS = frozenset(
-    {"/archivo.woff2", "/jetbrains-mono.woff2", "/favicon.svg", "/og-image.svg"}
+    {
+        "/archivo.woff2",
+        "/archivo-display.woff2",
+        "/jetbrains-mono.woff2",
+        "/favicon.svg",
+        "/og-image.svg",
+    }
 )
 
 
