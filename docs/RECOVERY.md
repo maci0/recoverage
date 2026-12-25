@@ -128,6 +128,13 @@ The default location does not meet either of these two rules:
    which arrangement you run. With neither, you accept that only the loss of the
    instance is covered.
 
+Watch the archive count. With 30 stamped archives in the directory, `backup`
+refuses every document set that differs from the newest archive, with `identical
+backup is no longer the newest`, and exits non-zero. The check is meant for a
+retry of an old set whose archive was already pruned, and it refuses new
+documents too. Move the oldest archive to other storage before the 31st run.
+Until you do, the schedule saves no new recovery point.
+
 The snapshot directory may be read-only, such as removable media mounted
 read-only or an export copied beside the backups. Backup only reads it, so its
 cross-process lock does nothing there: a directory no process can write cannot be

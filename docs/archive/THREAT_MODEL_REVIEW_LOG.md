@@ -237,3 +237,1051 @@ to its owner constant (`backup.BACKUP_OVERDUE_HOURS`,
 cannot drift a second spelling of the freshness bound. No entry point
 moves in this range; the invisible-string, mixed-snapshot, blank-flag
 and overflow classes are named where they land below.
+
+---
+
+# Passes up to 2026-12-13
+
+Moved verbatim from the header of THREAT_MODEL.md on 2026-12-25. The newest pass
+is first. The references describe the commits of their time.
+
+Thirty-third pass at HEAD `7321cee5` (2026-12-13): the 10 commits since
+`2707e3f4` were re-checked; no entry point, trust boundary or risk
+ranking moved. `09d576e5` pins Vite to production mode on every entry
+point (`mode: "production"` and the `NODE_ENV` define,
+`web/vite.config.ts:47` and `:57`), ships `tools/gen_full_fold.py`
+beside the three build tools plus `tools/_publish_lock.py` in
+`MANIFEST.in`, and records only tracked executables
+(`tools/normalize_sdist.py:_EXECUTABLE_PATHS`) at `0o755` with sorted
+members; `740db293` pins `LC_ALL: C.UTF-8` / `TZ: UTC` on the sbom
+job (`.github/workflows/ci.yml`) and adds the three uploaded SBOM
+artifacts to `make clean`; `c4b1396b` adds `ignore-scripts = true` to
+`bunfig.toml` so a bare `bun install` outside the Makefile/CI
+`--ignore-scripts` recipes still cannot run a postinstall, and gates
+lock prereleases in `tests/test_supply_chain.py`; `52bb1c36` opens
+`tools/_publish_lock.py:publish_lock` (`:64`) in binary mode (`a+b`,
+`:75`) like the regen/backup locks; `5a512d99` bounds the clone-lock
+wait in `tools/ci_clone_rebrew.sh` by both poll count and a wall-clock
+epoch deadline (`LOCK_TIMEOUT_SECONDS`, default 900, `:267`) so a
+stalled `sleep` cannot stretch the bound, and builds year-0 leap days
+at year 2000 in `calendarFieldsExist` (`web/app/lib/format.ts:912`) so
+`0000-02-29` is not refused as impossible; `b275cc42` adds the
+`og:image` dimensions/type and `twitter:card` `summary_large_image`
+to the shell (`src/recoverage/assets/index.html:23`--`:28`);
+`ba38e9ae` makes the Windows tidy gate `throw` (fail the step) rather
+than `Write-Error`-and-continue in `.github/workflows/ci.yml`;
+`fdc43969` refreshes the payload-size figures only; `c12ec1eb` guards
+the ops dispatch durations (`ops._op_duration_ms`,
+`src/recoverage/ops.py`) and the `serve --regen` elapsed reads
+(`cli._serve_regen`, `src/recoverage/cli.py`) against an overflowing
+patched clock so a broken read omits the duration / closes the
+`in_flight` gauge instead of stranding it. `SECURITY.md` re-checked:
+`11.3.0` line still holds (`src/recoverage/__init__.py:184`).
+Thirty-second pass at HEAD `2707e3f4` (2026-12-13): the 20 commits
+since `8c69a8f0` were re-checked and the live sections corrected where
+the code moved; dated pass paragraphs below are history.
+`devserver._scoped_bind_address` now SUPPORTS a scoped IPv6 bind,
+and the resolver cap is 3 with an undecided `AF_INET` fallback --
+never a fail-closed bind -- so the `8` / refused-zone / fails-closed
+claims are retired below.
+`RECOVERAGE_DEV_API` no longer accepts a bare `host:port`
+(`web/vite.config.ts`, `d28a6fe6`); `server._host_key` (`b269f167`)
+converges IDN origins by stdlib IDNA 2003 with the `ß`/final-sigma
+divergence named; `5af89ce8` binds CSP hashes to the published shell
+(`ui._register_published_shell_scripts`); `11e2be0f` serves no stale
+memo on a failed config stat; `088150e1` bounds snapshot-index claims
+(_SNAPSHOT_INDEX_BUILDING_MAX 64); `2707e3f4` brands the 401 page.
+`83569464` names the implied `src/<target>` tree
+(`sourceRoot (implied)`) in backup left-out reports.
+`e50cc051`/`8f7facf7` log closed pipes, flag-swallowed options, and
+cleanup/refusal-send failures. `c5cc04ab` omits a broken-clock
+duration on the ops success line instead of logging a false `0`.
+`04ef2a5d` names stale/zero-block states in Potato Mode. `SECURITY.md`
+was re-checked: `11.3.0` line still holds.
+Thirty-first pass at HEAD `e743a2eb` (2026-12-13): the 19 commits since
+`17a129f0` were re-checked and the live sections corrected where the code
+moved; the dated pass paragraphs that follow are history. `2b2a6bf6` replaces
+the CSP `'unsafe-inline'` script spelling with per-shell SHA-256 hashes registered
+from the exact spliced bytes (`server.register_script_hash` /
+`server.dashboard_csp` / `server.csp_for_path`, emitted by the `after_request`
+hook), escaping the same splices against `</script>` / `</style>` breakout, and
+`8189a6b9` caps stranded unresponsive-resolver threads
+(`devserver._ABANDONED_RESOLVERS_MAX`) and rejects IPv6 zone ids on a bind
+(`devserver._scoped_bind_address`). `81d718e1` replays a completed regen to a
+duplicate that lost the lock (no second 429, no second pipeline).
+`81086fff` logs a successful `ops call` (`ops_ok`, `src/recoverage/ops.py`) and
+structures warning fields; `4407cb1e` validates `--allowed-hosts` and exposes
+`ops.error_detail`; `7ffff856` refuses present-but-empty
+`RECOVERAGE_OPS_ALLOWED_HOSTS` / `RECOVERAGE_OTLP_ENDPOINT` at startup.
+Backup hardening lands beside them: read-only snapshots back up instead of
+being refused (`2a7f872a`), a published-backup verification failure rolls back
+(`backup_verify_failed_rollback`, `28cae3bd`), restore failures surface their
+signal path (`28cae3bd`), and staging names are deterministic
+(`backup._candidate_name` / `documents` candidate, `b8683156`). `eda71ec4`
+answers a missing repo file with the JSON 404 envelope, not an HTML error
+page. `6383ce92` reads a 32-bit x86 width from the header
+(`disasm._PE_MACHINE_I386`) and scopes IPv6 binds; `75d04640` keys document
+memos on `_paths.stat_identity`; `8ddbb1c8` publishes the capstone probe
+verdict as one tuple; `9840f05e` skips a binary path resolve on warm cache
+hits; `316e97be` reuses `metrics.evict_oldest` for bounded warned caches;
+`9e8a9dc1` pins wheel bytes (build-constraints, `--clear`, `tools/normalize_wheel.py`).
+No entry point, trust boundary or risk ranking moves except where a live
+section says so; the CSP and ops-log items below are corrected from
+mitigation claims the old text contradicted. `SECURITY.md` was re-checked:
+version, tag and supported line still name `11.3.0` (`src/recoverage/__init__.py:184`).
+Thirtieth pass at HEAD `17a129f0` (2026-12-13): the 5 commits since
+`e9f8e2b2` were re-checked and the live sections below corrected; the dated
+pass paragraphs that follow this one are history and were left as written.
+`ec48b76f` envelops every `ops serve`/`ops call` startup refusal through
+`ops._refuse` (`src/recoverage/ops.py:347`, keyed on the
+`ops._ops_json_output` contextvar at `src/recoverage/ops.py:136`, set from
+the global `-o`/`--json` choice in `cli._app_callback`,
+`src/recoverage/cli.py:658` (the `.set` at `:705`)), so under `-o json` the refusal lands on
+stderr as the `cli error envelope` -- the same channel the prose line
+used, now machine-readable -- and the process still exits 2; without it the refusal is the
+plain prose line this model already described, now through the one helper.
+No entry point, trust boundary or risk ranking moves: the envelope is a
+machine-readable spelling of a refusal that already existed, and every
+refusal still fails closed before a listener binds or a caller is served.
+`17a129f0` promotes seven cross-module helpers to public names
+(`server.safe_etag`, `server.contained_source_base`, `server.assets_dir`,
+`server.find_dll_path`, `server.db_unavailable_err`, `_paths.stat_identity`,
+`ops.encode_wire_value`); no behavior changed, and the live sections name
+only the public spellings from here (`server._safe_etag` and kin survive in
+the dated pass history below as written). `e0640d43` is SPA accessibility
+only (automatic-activation section tabs, a persistent `role=status`
+search region, `aria-busy` on Regenerate, label-first Retry) with no new
+request, header or trust boundary. `99cb39c6` and `9e04618a` are tests
+only. `SECURITY.md` was re-checked against the code: no claim it
+contradicts was found, so it is unchanged. The drifted `:LINE` pointers
+below were re-anchored to their definitions at HEAD (the handful that
+named an ordinal call site rather than a definition now name the
+definition; `server.py:219`/`:296`, `server.py:4603`-`:4604`,
+`server.py:5736`, `server.py:5928`, `server.py:6251`/`:6254`,
+`backup.py:514`/`:977`/`:1160`/`:2943`, `documents.py:432`/`:848`,
+`potato.py:247`/`:1147`, `cli.py:1883`/`:1999`, `api.py:1860` are stale
+spellings of definitions now at the lines cited beside each).
+Twenty-ninth pass at HEAD `e9f8e2b2` (2026-12-13): the 9 commits since
+`9a8bec60` were re-checked and the live sections below corrected; the dated
+pass paragraphs that follow are history and were left as written. Two
+mitigation claims the 28th-pass text stated wrongly are corrected, and the
+rest move no entry point, trust boundary or risk ranking: `51d80643` caps
+the static-asset memos (`ui._STATIC_CACHE_MAX` 128, `_IDENTITY_ETAG_MAX` 64,
+`_UNREADABLE_ASSET_WARNED_MAX` 64, `src/recoverage/ui.py:1163`--`:1165`, evicted
+through `metrics.evict_oldest`, `src/recoverage/metrics.py:877`), so the
+risk-2 row, the `GET /<asset>` entry and unmitigated 12 no longer describe
+`ui._STATIC_CACHE` as the one memo with no count cap -- the cap is a count of
+entries, not bytes, so an entry's compressed body still sizes it, and
+unmitigated 12a's byte point stands; `c45098df` makes a directory-fsync
+failure fail the backup/restore run (`backup._fsync_dir` raises `BackupError`,
+`src/recoverage/backup.py:899`; the retention prune keeps log-and-continue
+through `backup._sync_pruned_dir`, `:943`), so the backup-integrity
+mitigation row no longer says logged-rather-than-swallowed. Smaller moves
+named where they land: `e49efa5e` pins wheel member modes/timestamps
+(`tools/normalize_wheel.py`, run by `make build` before
+`tools/check_wheel_assets.py`, whose mode gate refuses members outside
+`0o644` -- a setuid/setgid/world-writable or owner-unreadable member breaks
+or widens a system install -- and `package.json`'s `files` allowlist), so
+the wheel-reproducibility asset below names it beside the sdist normalizer;
+`28d23340` retires a stamp-less `DLL_DATA` entry once a concrete binary
+stamp exists (`server._stamp_current`, `src/recoverage/server.py:2692`,
+returning at `:2704`), so bytes filed with no provenance no longer serve a
+replaced binary forever; `51d80643` also names the in-flight
+`webbrowser.open` worker (`cli._WEBBROWSER_WORKER`,
+`src/recoverage/cli.py:1421`) so its wedged claim is released before the
+caller wakes; `6c3f27a1` shares one 10-minute `AbortController` deadline
+across the regen resend (`web/app/api.ts`), so one click cannot hold the
+reader 20 minutes with two sends live; `f2822be3` drops `preact/compat` from
+the dashboard bundle (supply chain, `NOTICE` / `tests/test_supply_chain.py`);
+the rest are locale routing, docs and tests only. `SECURITY.md` was checked
+against the code (`__version__` then 11.3.0,
+`src/recoverage/__init__.py:184`; supported line `11.x`; loopback/token/
+remote-bind, backup and ops claims): no claim the code contradicts was
+found, so `SECURITY.md` is unchanged. No risk ranking moves: the caps and
+the fail-closed fsync tighten existing bounds inside risks 2 and 13 rather
+than opening or closing a boundary.
+Twenty-eighth pass at HEAD `9a8bec60` (2026-12-13): the 31 commits since
+`23328352` were re-checked and the live sections below corrected; the dated
+pass paragraphs that follow are history and were left as written. New
+surface, boundary and mitigation moves: `8ed14e2e` adds `og-image.svg` as an
+eighth static asset and a fourth ungated asset (`server._UNGATED_ASSETS`,
+`src/recoverage/server.py:5928`), so the entry-point list, boundary 1's
+ungated set and unmitigated 12 now name eight assets / four ungated, not
+seven / three; `b39fdfca` refuses a cross-site browser `/api/events`
+request before a slot is reserved (`api._events_refusal`,
+`src/recoverage/api.py:1729`, at the head of `handle_api_events`,
+`src/recoverage/api.py:1770`), so the abuse case stating any webpage could
+hold 32 streams is corrected below -- a non-browser client sending neither
+`Origin` nor `Sec-Fetch-Site: cross-site` is still admitted on the
+token/`Host` gates alone, as on `regen`; `837a9a37` binds `ops serve`
+through `devserver.listen_family` (`ops._ops_server_type`,
+`src/recoverage/ops.py:1887`; `devserver.listen_family`,
+`src/recoverage/devserver.py:226`) rather than a fixed `AF_INET` class, so
+an IPv6 `--host` binds as the dashboard's does; `cf089561` caps abandoned
+wedged browser-opener workers (`cli._BROWSER_WEDGED_MAX` 4, `_WEDGED_WORKERS`,
+the refusal arm of `cli._webbrowser_open`, `src/recoverage/cli.py:1394`), so
+a retry loop against a permanently wedged driver no longer strands one
+thread per attempt for the process's life; `92e824c2` treats a blank `?size=`
+as absent (defaulting) while a non-blank unreadable slice value still
+answers 400, and `bb8c1dd0` refuses a bool where a section int is required
+in the file-backed section guard (`api._file_backed_section`,
+`src/recoverage/api.py:1148`); `93818219` keeps the JSON error envelope and
+a read-only `verify` working with no boundary move; `729afa3a` drops the
+`/data` payload's top-level `summary` and per-section `function_stats` keys
+the SPA never read (a recorded served-field removal, no new entry point).
+The accepted environment set also moved: `RECOVERAGE_REQUIRE_TIDY` joined
+`config.KNOWN_VARS` (`src/recoverage/config.py:182`), so the set is thirty
+names -- ten serve, eight ops, twelve tool names including eight
+`RECOVERAGE_REQUIRE_*` knobs -- not twenty-nine/seven; risk 11, the
+environment entry point and boundary 11 below are corrected. Live line
+pointers refreshed where they had drifted materially
+(`server.folded_row_columns` `:4725`, `folded_va_columns` `:4777`,
+`_SNAPSHOT_INDEX_KINDS`/`_MAX` `:4603`/`:4604`, `_evict_spent_peer_window`
+`:5736`, `request_is_https` `:3634`, `_get_targets_config` `:2964`,
+`_log_config_error` `:2917`, `set_auth_cookie` `:5452`, `configure_security`
+`:325`, `configure_startup` `:402`, `_INERT_CSP` `:6251`, `csp_for_path`
+`:6254`, `disasm._disassemble_slice` `:651`, `_disassemble_loaded` `:879`,
+`api._LIST_TOTAL_CACHE_MAX` `:763`, `handle_api_data` `:2668`,
+`handle_api_bytes` `:3759`, `ui._serve_repo_file` `:911`,
+`backup.default_backup_dir` `:695`, `_require_outside_coverage_dir` `:1496`);
+the private aliases deleted in `b167ae01` are no longer cited as live.
+`SECURITY.md` was checked against the code (`__version__` then 11.3.0,
+`src/recoverage/__init__.py:184`; supported line `11.x`; loopback/token/
+remote-bind and ops claims): no claim the code contradicts was found, so
+`SECURITY.md` is unchanged. No risk ranking moves: the cross-site SSE
+refusal closes a browser abuse path whose residual (a headerless
+non-browser client) already sits inside risk 2's bounds and the 32-client
+cap, and the eighth asset is inert package bytes inside the existing
+structural bound.
+Twenty-seventh pass at HEAD `23328352` (2026-12-13): the 11 commits since
+`2ed1f011` were re-checked. One mitigation claim the older text
+stated wrongly (`b980522d` corrected the `ops serve` remote-bind guidance:
+no `--allow-remote` spelling exists on that command, so the env var is
+the only acknowledgement -- `SECURITY.md` now says so, and the
+boundary-10 and risk-15 rows below carry the corrected spelling), four
+correct gaps the older text missed, and the remaining commits are
+tests, CI pinning, visible-log escapes and handle-promptness only; no
+entry point, trust boundary or mitigation moved in a way that changes
+the risk ranking. `0964f372` keeps absolute paths and raw newlines out
+of log lines: the health probe's degradation reasons
+(`src/recoverage/api.py:1940`, `:1948`) now name `db.name` (the basename
+`db_info` already carried at `src/recoverage/api.py:1874`) instead of
+the resolved coverage directory, and `documents` routes every
+exception message through `metrics.log_safe`
+(`documents._write_cached`'s exception arm, `src/recoverage/documents.py:1013`),
+so a stale lock or
+a read-only parse-cache directory cannot put a filesystem path or a
+line break into the operator log. `7778aca9` hardens the structured log
+formatter and the negative-VA search arm: `logging_setup._json_field` /
+`_plain_field` (`src/recoverage/logging_setup.py:128`) render a
+non-finite float, an oversize int or a non-JSON value as `null` with
+`allow_nan=False` instead of raising out of `format` and losing the
+record to a "Logging error" traceback, and `server.fold_can_match_decimal`
+(`src/recoverage/server.py:3925`) gives the bare-decimal VA arm the
+same necessity test `fold_can_match_hex` already gave the hex arm, so a
+negative VA (stored `va` plus a cell `start`) is not folded per row for
+a term that cannot occur in a decimal spelling. `0afbd6f0` compresses
+the HTML error pages and the 401 page (`server._html_error`
+`src/recoverage/server.py:5203` and the `_require_auth` 401 arm both
+hand the body to `compress_payload` against the request's own
+`Accept-Encoding`, `src/recoverage/server.py:5287` and `:5962`): the
+same negotiated-encoding rule as the JSON arms, so an error page is
+not the one response still answered uncompressed (risk 2's compression
+cost now covers it). `23328352` corrects three date/epoch edges with
+no boundary move: `format.dateTime` rewrites a date-only stamp carrying
+an offset (`2026-12-13Z`, `YYYY-MM-DD+HH:MM`) to its midnight instant
+instead of echoing a valid instant raw (`web/app/lib/format.ts`,
+`DATE_ONLY_WITH_OFFSET`); `clock._MAX_SPAN_SECONDS` is one Julian year
+(31,557,600 s, `src/recoverage/clock.py:108` beside
+`replace_with_retry`) rather than `365 * 86_400`, so a span of exactly
+one year no longer reads expired in an ordinary year and live in a
+leap year; and `tools/normalize_sdist.py` admits a leading `-` on
+`SOURCE_DATE_EPOCH` and refuses by the full `datetime` range
+(`_MIN_EPOCH`/`_MAX_EPOCH`) rather than the spelling alone, so the two
+tools that read the stamp cannot disagree on whether it names an
+instant. `3460ad55` unifies the Windows rename retry the
+twenty-sixth-pass text named per-module: the one definition is now
+`clock.replace_with_retry` (`src/recoverage/clock.py:111`), aliased as
+`backup._replace_with_retry` (`src/recoverage/backup.py:1021`) and
+`documents._replace_with_retry` (`src/recoverage/documents.py:931`),
+with `tools/_publish_lock.py:replace_with_retry` the tools-side copy
+`normalize_sdist.py` imports. `da2dce88` fsyncs the restore staging
+entry, its `previous/` directory and a forced discard of an
+interrupted-restore leftover before the publish replaces any document
+(`backup._fsync_dir`, `src/recoverage/backup.py:860`, called at
+`:3198`--`:3199` and `:3064`), closing the last ack'd-before-durable window in
+the restore path (the mitigation row below), and adds the
+`make backup-drill` proof (`tools/backup_drill.py`, in `make all` and
+CI): synthetic coverage, a verified archive, a drill-restore and a
+loader read-back, so the restore path is exercised on every merge
+rather than only when an operator remembers the drill
+(`3b1630b4` makes that target phony so it runs unconditionally).
+`4f773296` ships the build inputs in the sdist the reproducibility
+claim needs (`MANIFEST.in`: `Makefile`, `.python-version`,
+`.node-version`, `package.json`, `bun.lock`, `uv.lock`,
+`.github/actions/uv-sync/uv_sync.sh`, `tools/_publish_lock.py`,
+`tools/check_wheel_assets.py`, `tools/normalize_sdist.py`, `web/`), so
+a rebuild from the published archive runs the same `make build` recipe
+-- bundle regeneration and asset checks included -- instead of a bare
+`uv build` that skips the gates the recipe exists to run (Assets
+below). `3c956149` retries a failed index and highlighter load in
+place (`web/app/App.tsx`, `web/app/components/HighlightedCode.tsx`,
+`web/app/components/SearchResults.tsx`) and `0b363e74` reverses the
+map's arrow keys under RTL (`web/app/components/CoverageMap.tsx`,
+`web/app/lib/format.ts`); neither moves a boundary. This pass also
+re-runs the drifted `:NNNN` pointers against the current definitions
+(`folded_row_columns` `src/recoverage/server.py:4621`,
+`folded_va_columns` `:4673`, `_SNAPSHOT_INDEX_KINDS` `:4499` /
+`_SNAPSHOT_INDEX_MAX` `:4500`, `_evict_spent_peer_window` `:5666`,
+`request_is_https` `:3530`, `_get_targets_config` `:2860`,
+`_log_config_error` `:2813`, `set_auth_cookie` `:5382`, `_INERT_CSP`
+`:6176` with `csp_for_path` `:6179`, `api._LIST_TOTAL_CACHE_MAX`
+`src/recoverage/api.py:748`, `disasm._disassemble_slice`
+`src/recoverage/disasm.py:640` / `_disassemble_loaded` `:868`,
+`devserver._CLIENT_SOCKET_TIMEOUT_SECONDS`
+`src/recoverage/devserver.py:683`, `backup.default_backup_dir`
+`src/recoverage/backup.py:656`, `server.configure_security`
+`src/recoverage/server.py:219` / `configure_startup` `:296`). Security
+claims otherwise hold: `SECURITY.md` still names the shipped tag
+(`v11.3.0`) and the 11.x line, and no other claim below was found
+contradicted by the code in this range; the pass paragraphs below this
+one remain dated records of their range.
+Twenty-fourth pass at HEAD `3d260b38` (2026-12-13): the changes between
+`60ada47e` and HEAD were re-checked against the model below. The range is
+thirty-eight commits. Security-relevant moves, named where they land below:
+`3d260b38` degrades `/api/health` when the SPA shell assets are unreadable
+(`ui.shell_asset_status`, `src/recoverage/ui.py`, registered by
+`webapp`, `src/recoverage/webapp.py`; `api.handle_api_health`,
+`src/recoverage/api.py`: `shell.assets`, the `spa_shell_unreadable` log
+transition, `server.configure_startup`/
+`server.startup_config`, `src/recoverage/server.py`) instead of serving
+healthy over a shell `/` can no longer build; `37fa87a8` closes log, CSV,
+terminal and ETag injection gaps (`metrics._LOG_CONTROL_CHARS`/
+`metrics.log_safe`/`metrics.terminal_safe`, `src/recoverage/metrics.py`;
+`reporting.csv_safe`, `src/recoverage/reporting.py`, prefixes now
+`= + - @ | % TAB CR`; `server.safe_etag`/`server._etag_part_tag`,
+`src/recoverage/server.py`, length-prefixed and type-tagged, so two
+different requests cannot share a strong validator); `f42927d6` normalizes
+the CORS echo (`server._normalize_origin`, `src/recoverage/server.py`:
+the normalized request origin is echoed only when it is in the installed
+allowlist, never the operator's raw spelling or a reflection) and escapes
+bidi controls in log values (the `U+200B..U+200F`, `U+202A..U+202E`,
+`U+2060..U+2064`, `U+2066..U+206F`, `U+FEFF` arms of `_LOG_CONTROL_CHARS`,
+`src/recoverage/metrics.py`); `95557e34` honours ELF class and IPv6 zone
+ids and refuses `killpg` escalation past the opener's own group
+(`disasm.binary_width_bits`, `src/recoverage/disasm.py`;
+`cli._kill_and_reap`, `src/recoverage/cli.py`); `caa51e94` closes the
+absolute-path leak in `documents.relative_text`
+(`src/recoverage/documents.py`); `4ac1338a` judges future cache stamps
+untrusted in prune and drill (`documents._prune`,
+`src/recoverage/documents.py`); `9bb9c941` sweeps orphaned backup staging
+candidates (`backup._sweep_stale_candidates`, `src/recoverage/backup.py`);
+`d1ad9106` bounds the browser fallback and fails closed on backup
+capacity; `60023920` validates the ops log level and the backup `--to`
+path (`cli._ops_logging`, `src/recoverage/cli.py`;
+`ops._attach_ops_log_handler`/`ops._detach_ops_log_handler`,
+`src/recoverage/ops.py`); `07d3b2f3` folds NFD target spellings in the
+binary memo gate; `3ac1e829` spells signed hex VAs in Potato Mode;
+`0b06c756` trims protocol header tokens with ASCII whitespace only
+(`server.strip_ascii_whitespace`, `src/recoverage/server.py`);
+`5f42efa8` makes coverage errors catchable as `RecoError`; `27ff7753`
+brands every served head; `0de1931a` reports left-out paths on verify and
+counts the Potato caches (`metrics.POTATO_CACHE`,
+`src/recoverage/metrics.py`). `b3ef53e5` exports `configure_startup` and
+`startup_config` at the top level (`src/recoverage/__init__.py`). No entry
+point, trust boundary, asset or risk ranking moves in this range except
+where named below (the shell-health row, the normalized CORS echo, the
+widened log/CSV/terminal sets, the injective ETag fold); the drifted
+`:NNNN` pointers in this pass are re-located. `SECURITY.md` still names
+the shipped tag (`v11.3.0`, `__version__` then 11.3.0,
+`src/recoverage/__init__.py:184`) and the 11.x line.
+Twenty-third pass at HEAD `60ada47e` (2026-12-13): the changes between
+`ab36e822` and HEAD were re-checked against the model below. The range is
+thirteen commits (`cd15bd6b`, `c75c7a6b`, `b653442e`, `6af81917`, `9c428f48`,
+`4d359730`, `47cdca8f`, `c67effe4`, `afcd81bf`, `104a6c62`, `1d4243cd`,
+`8cdb2ec8`, `60ada47e`). `60ada47e` keeps an explicit backup slot fresh:
+a repeat `backup --to` over unchanged documents converges only while the
+slot is within `BACKUP_OVERDUE_HOURS` (25,
+`src/recoverage/backup.py`); past that bound it republishes fresh
+(only the manifest `created` moves), so a nightly schedule over
+unchanged coverage cannot exit 0 over a slot `check-backup` already
+refuses as overdue (`backup._write_backup`, `src/recoverage/backup.py`).
+The same commit changes the documented monthly `restore-drill` schedule
+to a fresh dated directory removed on success
+(`docs/RECOVERY.md`), because next month's drill restores a different
+archive and would refuse as dirty in a reused directory; on failure the
+drill copy stays for inspection. `47cdca8f` retires silent error
+swallows that defaulted: a failed IPv6 `IPV6_V6ONLY=0` now warns as
+`ipv6_v6only_failed` and names that the bind proceeds with the kernel
+default, which may be dual-stack
+(`devserver._ThreadingWSGIServer6.server_bind`, `src/recoverage/devserver.py`),
+instead of continuing silently; an invalid `?limit=`/`?offset=` on the
+functions list is a 400 naming the parameter (`api._page_int`,
+`src/recoverage/api.py`) instead of the default page; and the ops and
+regen paths surface `ops_invalid_input` / `second_coverage_read_failed`
+rather than guessing. `cd15bd6b` fetches bytes-pane windows by range
+and `b653442e` memoizes per-section bucket and name-count walks
+(`server._PAINTED_BUCKET_MAX`/`_SECTION_FN_COUNT_MAX` bounds,
+`src/recoverage/server.py`), capping the per-request rows that memo can
+hold at 64 sections; `_SNAPSHOT_INDEX_MAX` (2 per kind,
+`src/recoverage/server.py`) bounds the snapshot index the same way.
+`c75c7a6b` serializes the unlistable-directory warning transition under
+its lock (`server._log_config_error`, `src/recoverage/server.py`), and
+`9c428f48` fixes the stat identity fallback
+(`server._get_targets_config`, `server.request_is_https`,
+`server.folded_row_columns`/`folded_va_columns`,
+`server._evict_spent_peer_window`, `src/recoverage/server.py`, all
+re-located below). `afcd81bf` honors an explicitly chosen output format
+on every CLI path (`cli._json_on`, `src/recoverage/cli.py`: `-o text`
+wins over `--json`, repeated `-o` follows click's last-value-wins).
+`104a6c62` records the typer floor raise and gates raised floors
+(`pyproject.toml`); `1d4243cd` attributes brand copies and bars
+prerelease floors in the supply-chain records
+(`tests/test_supply_chain.py`); `8cdb2ec8` raises inline link targets to
+24 px and fixes the tabpanel name (`web/app/App.tsx`). `6af81917`
+enables clean lint rules and retires dead type ignores; `4d359730` and
+`c67effe4` register the opened-URL ledger bound (600 s claim, 128
+entries, `cli._OPENED_URL_TTL_SECONDS`/`_OPENED_URL_MAX_ENTRIES`,
+`src/recoverage/cli.py`) in the process-growth inventory
+(`tests/test_import_graph.py`). No entry point, trust boundary, asset
+or risk ranking moves in this range; the env-var count in risk 11 was
+FOURTEEN-instead-of-ELEVEN and is corrected below (29 = 10 dashboard +
+8 ops + 11 neither-server). `SECURITY.md` still names the shipped tag
+(`v11.3.0`) and the 11.x line. This pass also re-runs the drifted
+`:NNNN` pointers and retires two never-merged SHAs cited by earlier passes
+to prose, since no reader can verify them; a platform
+refusing `IPV6_V6ONLY` no longer keeps its default silently -- it
+warns `ipv6_v6only_failed`
+(`devserver._ThreadingWSGIServer6.server_bind`,
+`src/recoverage/devserver.py`, boundary below).
+Twenty-second pass at HEAD `ab36e822` (2026-12-13): the changes between
+`81352ce0` and HEAD were re-checked against the model below. The range is
+thirteen commits (`3886daa7`, `3b9d0898`, `017b95e1`, `265a9c48`, `ab8c35f7`,
+`296705e0`, `849d9842`, `0a5dd18e`, `97f7d38d`, `c7065c27`, `ab6f27f3`,
+`2953ecc5`, `ab36e822`) and moves no entry point, trust boundary, asset or
+risk ranking; three are docs/test-only (`97f7d38d`, `3886daa7` potato-test
+collapse, `3b9d0898` a Potato mono font stack). `c7065c27` bounds backup
+convergence by freshness: an identical stamped archive converges only
+while it is still the newest AND within `BACKUP_OVERDUE_HOURS` (25) of
+now, so a days-later identical retry publishes fresh instead of exiting 0
+over an archive `check-backup` refuses as overdue; at capacity the older
+identical case still refuses rather than pruning a distinct survivor
+(`backup._write_backup`, `src/recoverage/backup.py`) -- see the backup
+mitigations rows. `ab6f27f3` makes the workflow's SLSA attestations
+partial-fixture-proof and fork-honest: the build and sbom jobs attest
+the built artifacts / the SBOM artifacts only on a non-fork run, and a
+fork pull request prints a `::warning::` naming the artifact unattested
+(`.github/workflows/ci.yml`) -- a fork-PR download carries no provenance,
+and the run says so instead of omitting the step silently. `2953ecc5`
+refuses a malformed ops environment at startup on both ops paths:
+`ops serve` and `ops call` run `config.check_unknown_vars` and
+`config.check_snapshot_override` (`src/recoverage/ops.py`), and
+`serve_command` reads its env-backed flags through `_flag_or_env` so a
+set-but-empty `RECOVERAGE_OPS_HOST`/`_PORT`/`_CONCURRENCY` reaches the
+same validation as a flag value instead of silently defaulting.
+`296705e0` routes ops dispatch logging through `_attach_ops_log_handler`
+(`src/recoverage/ops.py`): recoverage logs on the ops group render on
+stderr with the transport request id, trace id, structured fields and
+clock stamp instead of falling back to bare `logging.lastResort`; a
+successful call still leaves no per-call line (response readiness).
+`ab8c35f7` pins `IPV6_V6ONLY` off on the IPv6 listener class where the
+platform exposes it (`devserver._ThreadingWSGIServer6.server_bind`,
+`src/recoverage/devserver.py`), so a wildcard `::` bind accepts IPv4
+peers on BSD-derived kernels too, not only on Linux; a platform refusing
+the option binds with its own default. `0a5dd18e` confines the remaining
+waits and identities to the seeded seams: `clock.poll` bounds the browser
+opener reap on the injected clock (`src/recoverage/clock.py`), and
+`_paths._path_identity` (`src/recoverage/_paths.py`) is a fixed
+SHA-256 domain-tagged digest over the path bytes -- never the seeded
+builtin `hash()` -- so an inode-less Windows stamp is stable across
+processes. `265a9c48` gives the CLI and the ops worker one
+`reporting.ExportFormat` vocabulary (`src/recoverage/reporting.py`), so
+the two surfaces cannot admit different format sets. `849d9842` dedupes
+repeated browser opens by URL (`cli._claim_opened_url`,
+`src/recoverage/cli.py`: a 600 s claim, bounded at 128 entries), so a
+restart/retry within the window does not spawn a second opener.
+`017b95e1` names the package origin and purl in the browser SPDX
+inventory (`tools/bundled_js_inventory.py`). `ab36e822` dedupes
+per-request snapshot scans and the DLL stamp (`src/recoverage/server.py`,
+`src/recoverage/_paths.py`) with no boundary moved. Security claims
+otherwise hold: `SECURITY.md` still names the shipped tag (`v11.3.0`)
+and the 11.x line, and no claim below was found contradicted by the code
+in this range except the backup-convergence and `verify-backups`
+wording corrected in place; the pass paragraphs below this one remain
+dated records of their range.
+Twenty-first pass at HEAD `81352ce0` (2026-12-13): the changes between
+`5a44b765` and HEAD were re-checked against the model below. The range is
+twelve commits (`8c14a1d5`, `284e242e`, `d75ecbb8`, `be3b4b0b`, `d7d4a99c`,
+`f700b144`, `1685d380`, `f7a264dd`, `81b64b0e`, `016748a9`, `81352ce0`, and
+the docs refresh `85ea8de3` that preceded the last two) and moves no entry
+point, trust boundary, asset or risk ranking. `81352ce0` escapes the Markdown
+metacharacters a hostile target id or section name could turn into a live
+link, image, heading or raw-HTML element in a Markdown viewer (`[]()<>` `` ` ``
+`*_#` beside the backslash/pipe escapes and line-terminator folds, in
+`reporting._MD_SAFE_TABLE` / `reporting.md_safe`, `src/recoverage/reporting.py`)
+and quotes the Windows opener URL at the one shared opener
+(`cli.open_browser`, `src/recoverage/cli.py`: `cmd /c start` re-parses its
+tail, so the URL is wrapped in doubled quotes there rather than trusted to
+every caller to have spelled a bind with no `&`, `|` or quote). `81b64b0e`
+makes the uncompressed repo-file arm -- the `/files/<target>/binary` route
+included -- revalidate by a streamed content ETag handed to bottle BEFORE
+it sees the file (`ui._serve_repo_file`, `src/recoverage/ui.py`), so a
+repeat request with a matching `If-None-Match` answers 304 instead of
+resending the whole binary; a file that changes mid-hash falls back to no
+tag rather than a tag naming half-old bytes. `f700b144` carries the device
+beside the inode identity in every config/binary file stamp and falls back
+to the path spelling where `st_ino` is 0 on Windows
+(`_paths.stat_identity`, `_paths.config_fingerprint`,
+`src/recoverage/_paths.py`; `server.binary_stamp` /
+`server._binary_stamp_at`, `src/recoverage/server.py`), so two files on
+different mounts -- or two Windows files reporting no inode -- can no
+longer collide into one unchanged stamp and serve stale targets, config
+or binary bytes. `d75ecbb8` distinguishes a missing `vas` field in the
+batch lookup from a non-array one (`src/recoverage/api.py`
+`_batch_request_vas`: static `"vas is required"` headline, the expected
+shape only in `detail`), so the two fault classes do not share one
+message. `1685d380` routes the shared log/duration helpers to their
+`metrics` owner (`src/recoverage/metrics.py`; `server._log_safe` is now
+its alias there) with no rule or wire shape moved; `8c14a1d5` gates the
+sbom artifacts on `needs: test` (`.github/workflows/ci.yml`) and
+`284e242e` / `be3b4b0b` are docs-only corrections outside this package;
+`d7d4a99c` refreshes payload-budget figures, `f7a264dd` the install
+example, and `016748a9` tightens test assertions, none of which moves a
+boundary. This pass also re-runs the drifted `:NNNN` pointers against the
+current definitions (`_SNAPSHOT_INDEX_KINDS` / `_SNAPSHOT_INDEX_MAX`
+`src/recoverage/server.py:4427` / `:4428`, `folded_row_columns` `:4536`,
+`folded_va_columns` `:4588`, `_evict_spent_peer_window` `:5437`,
+`request_is_https` `:3364`, `_get_targets_config` `:2723`,
+`_log_config_error` `:2676`, `set_auth_cookie` `:5153`, `csp_for_path`
+`:5939` with `_INERT_CSP` `:5936`, `api._LIST_TOTAL_CACHE_MAX`
+`src/recoverage/api.py:748`, `disasm._disassemble_loaded`
+`src/recoverage/disasm.py:868` -- the risk-9 row named the `_disassemble_slice`
+wrapper at `:630`, which still lands but refuses nothing itself).
+Security claims otherwise hold: `SECURITY.md` still names the shipped tag
+(`v11.3.0`) and the 11.x line, and no claim below was found contradicted
+by the code in this range; the pass paragraphs below this one remain
+dated records of their range.
+Twentieth pass at HEAD `5a44b765` (2026-12-13): the changes between
+`e2a78c2e` and HEAD were re-checked against the model below. The range is
+twelve commits; `a4ad8812` already refreshed the model to `e2a78c2e`, so this
+pass covers the seven commits after it (`7cc129f3`, `9f82dad3`, `f6735161`,
+`504dfe8f`, `e2e0712b`, `df71e17a`, `5a44b765`) and moves no entry point,
+trust boundary, asset or risk ranking. `7cc129f3` routes every byte sum in
+`_section_summary` / `_summary` / `_section_stats` through `_plain`
+(`src/recoverage/server.py`), so a hostile document int past `json`'s
+4300-digit spelling bound serves as `null` instead of raising out of the
+encoder on `/stats`, `/data` and the CLI/ops consumers of those dicts, and
+bounds the ops wire `Decimal` spelling at `_WIRE_DECIMAL_FIXED_MAX_DIGITS`
+(512, `src/recoverage/ops.py`): past it the same exact value spells in
+exponent form, so a 12-byte request value cannot ask the formatter for a
+million (or a billion) output digits. `f6735161` makes a stamped-default
+backup retry converge without spending a distinct recovery point: an
+identical archive that is still the newest returns as the convergent form,
+an identical-but-older retry republishes fresh below capacity, and at
+capacity it refuses rather than publishing fresh and pruning a distinct
+older survivor (`backup._write_backup`, digest-compared under the
+archive-directory lock, `src/recoverage/backup.py`); since `c7065c27`
+the convergent form additionally requires the identical archive to be
+within `BACKUP_OVERDUE_HOURS` (25) of now, so a stale identical retry
+publishes fresh rather than exiting 0 over an overdue archive.
+`504dfe8f` keeps
+caller input out of the batch invalid-VA headline: `error` is the static
+`"invalid VA"` and the rejected value sits only in `detail`
+(`src/recoverage/api.py`), so a client matches one headline per fault
+class instead of parsing its own input back out of the message.
+`e2e0712b` preserves backup causes (the staged-candidate and
+post-publication failures chain the underlying `BackupError`;
+`backup._stage_verified_candidate` / `_verify_published_backup`,
+`src/recoverage/backup.py`) and finishes ops shutdown cleanup: every step
+-- drain, `server_close`, telemetry stop, signal-handler restore -- runs
+even when an earlier one raises, each failure logged as
+`ops_shutdown_cleanup_failed` and the first re-raised after the rest ran
+(`src/recoverage/ops.py`), so a failed drain cannot leak the listening
+socket, its request threads, or the installed stop handlers.
+`df71e17a` bounds the ops wire encoder recursion (`dispatch_json` catches
+`RecursionError` beside `TypeError`/`ValueError`, `src/recoverage/ops.py`)
+and aligns the manifest `created` grammar: `_created_is_instant`
+(`src/recoverage/backup.py`) accepts exactly the writer's fixed-width `Z`
+plus the `+00:00` isoformat spelling, and freshness ages an archive only
+through `_manifest_created_dt` (`src/recoverage/backup.py`), which gates
+on the same predicate, so a `strptime`-lenient spelling attests no
+instant at either arm. `9f82dad3` is test-only (duplicate-version and
+lock-integrity pins in `tests/test_supply_chain.py`); `5a44b765` isolates
+`uv` invocations from the ambient environment (`Makefile`,
+`.github/actions/uv-sync/uv_sync.sh`), so an inherited variable cannot
+steer a sync or a build. This pass also re-runs the drifted `:NNNN`
+pointers against the current definitions (`_SNAPSHOT_INDEX_KINDS` /
+`_SNAPSHOT_INDEX_MAX` `src/recoverage/server.py:4427` / `:4428`,
+`folded_row_columns` `:4536`, `folded_va_columns` `:4588`,
+`_evict_spent_peer_window` `:5437`, `default_backup_dir`
+`src/recoverage/backup.py:656`, `configure_security`
+`src/recoverage/server.py:211` and `configure_startup` `:288` verified in
+place; `disasm._disassemble_loaded` `src/recoverage/disasm.py:868` lands). Security claims otherwise hold: `SECURITY.md` still names the
+shipped tag and the 11.x line, and no claim below was found contradicted
+by the code in this range; the pass paragraphs above this one remain
+dated records of their range.
+Nineteenth pass at HEAD `e2a78c2e` (2026-12-13): the changes between `84697afd`
+and HEAD were re-checked against the model below. The range is five commits
+(`a68e13a4`, `c5faa185`, `c1d3af2f`, `0ba9c4c3`, `e2a78c2e`) and moves no
+entry point, trust boundary, asset or risk ranking: `a68e13a4` isolates the
+SPA search strings (`isolate`, `web/app/App.tsx`) and re-spells Potato's
+document stamps per locale, `c5faa185` seeds the Windows lock byte
+(`backup._BACKUP_LOCK_BYTE`, `tools/_publish_lock.py`) and pins LF text I/O
+(`tools/lint_html.py`, `tools/gen_full_fold.py`), and `e2a78c2e` points empty
+Potato panes at the next step. What this pass retires is citation drift in
+the live model (below the pass log): the snapshot-index memo bound is 14
+kinds / `_SNAPSHOT_INDEX_MAX` 28 (`src/recoverage/server.py:4427`), not the
+9 / 18 the risk-2 row and the mitigations table still stated, and the
+`:NNNN` pointers re-run against the current definitions (`folded_row_columns`
+`src/recoverage/server.py:4536`, `folded_va_columns` `:4588`,
+`_disassemble_slice` `src/recoverage/disasm.py:640`, the devserver caps
+`src/recoverage/devserver.py:81` and `:643`, `default_backup_dir`
+`src/recoverage/backup.py:656`). Security claims otherwise hold:
+`SECURITY.md` still names the shipped tag and the 11.x line, and no claim
+below was found contradicted by the code in this range; the pass
+paragraphs above this one remain dated records of their range.
+Eighteenth pass at HEAD `84697afd` (2026-12-13): the changes between `d971b56c`
+and HEAD were re-checked against the model below. `75eb49f2` retired two false
+claims: a completed restore (and a no-op repeat) now logs INFO
+`backup_restored` naming archive, destination and document count
+(`backup._restore_backup`, `src/recoverage/backup.py`), so unmitigated 17
+narrows from no trail to no operator identity, no persistence and no
+`/api/health` counter; and the `/files/`, `/src` and `/original` routes now
+name their content type on every arm through `ui._repo_file_type`
+(`src/recoverage/ui.py`), never a host mime guess, so a planted `.shtml`,
+`.hta` or `.php` cannot arrive as a document or script type (named beside the
+inert-CSP row below). `ef0fb7d0` made an explicit `backup --to` destination a
+rolling verified slot -- staged and verified, atomically published, previous
+verified bytes restored if post-publication verification fails
+(`backup._stage_verified_candidate` / `_verify_published_backup`,
+`src/recoverage/backup.py`) -- retiring the mitigations row's fail-if-exists
+claim for that arm; stamped names still never overwrite. `10464553` made
+`/api/health` answer `degraded` for a 5xx inside its recent window
+(`metrics.RequestStats.errors_recently`, `src/recoverage/api.py`) and a
+missing packaged asset warn once per failure rather than per request
+(`ui._unreadable_asset`, `src/recoverage/ui.py`). `c246d4a7` registered the
+seven `RECOVERAGE_REQUIRE_*` names in `config.KNOWN_VARS` (already carried at
+risk 11). The remaining commits in the range (regen-gauge clock arms
+`348c23b2`, metadata-store cache key `336d35c0`, unreadable backup-dir refusal
+`df11b0f8`, surrogate and `_plain` hardening `8c67a490` / `7aff15ba`,
+JSON-mode CLI envelope `a407957c`, repeat logging configuration `d8dcf602`,
+and refactors/perf) move no entry point, trust boundary or risk ranking
+beyond those named above.
+Seventeenth pass at HEAD `d971b56c` (2026-12-13): the changes between `4fa22ce6`
+and HEAD were re-checked against the model below. `d971b56c` made
+`check-backup` monitor an explicit-`--to` schedule, not only stamped names
+(`backup._newest_unstamped_archive` / `_check_explicit_backup_freshness_locked`,
+`src/recoverage/backup.py`): with no stamped archive present it ages the
+newest regular `*.tar` by its manifest `created` (never mtime), verifies
+that archive, and refuses a corrupt, future-stamped or overdue one by name;
+symlinks never count, and a format-matching-but-corrupt archive still counts
+as the candidate so the verify pass names it rather than reporting an empty
+directory. `docs/REFERENCE.md` / `docs/RECOVERY.md` already describe this arm;
+the mitigations row and boundary 9 below now carry it, with the stated limit
+that only the newest explicit archive gates (no retained set to re-prove, so
+`verify <archive>` remains the proof for other explicit copies). `a1a94b5b`
+pinned every JSON read at these boundaries to UTF-8
+(`json.loads(raw.decode("utf-8"))` in `src/recoverage/backup.py`
+`_manifest_digests` / `_read_archive`, `src/recoverage/documents.py`
+`_read_cached`, `src/recoverage/ops.py` `_answer`, beside the dashboard batch
+endpoint in `src/recoverage/api.py`): the `json.loads` bytes overload sniffs
+a BOM and accepts UTF-16/32, so a UTF-16 body the dashboard refused was
+accepted by the ops worker -- one wire, two encodings, now one. `a1a94b5b`
+also byte-capped Potato Mode's source panel (`potato._panel_fn_source_text`,
+`src/recoverage/potato.py`): it reads `_MAX_RAW_READ + 1` BYTES in binary
+mode, so the 1 MiB bound is the unit named rather than characters (a CJK
+source held three times the stated bound in text mode), and the truncated
+arm decodes the capped prefix through an incremental UTF-8 decoder plus
+`reporting.truncate_text`, dropping a lone Regional Indicator rather than
+manufacturing a replacement character for a halved sequence. `35f3d5f4`
+made stamped-archive ordering deterministic on the name as final tiebreak
+(`backup._stamped_archives`, `src/recoverage/backup.py`), so `-02`/`-2`
+spellings of one instant cannot order by directory-listing chance.
+`6dc8811c` collapsed the per-cell validation loops to one spelling
+(`documents._validate_cells`, `src/recoverage/documents.py`) and the cell
+serialization to one builder (`server._cell_json` fast arm,
+`src/recoverage/server.py`); no rule or wire shape moved. `b14ab5aa` guarded
+Potato's hex search arm by `match_hex` (`potato._search_match_label`,
+`src/recoverage/potato.py`). No entry point, trust boundary or mitigation
+below changed in a way that moves the risk ranking.
+Sixteenth pass at HEAD `4fa22ce6` (2026-12-13): the changes between `34fee579`
+and HEAD were re-checked against the model below. `c3d0b94b` put the
+acknowledgement in front of the ops listener (`serve_command`,
+`src/recoverage/ops.py`; `config.allow_remote`, `src/recoverage/config.py`):
+a non-loopback `--host` refuses before binding without
+`RECOVERAGE_ALLOW_REMOTE=1`, so the boundary-10 / risk-15 / unmitigated-18
+"no acknowledgement" claim is retired; the token half was already mandatory.
+`62c84fa6` made `check-backup` verify the whole retention set, not only the
+newest (`backup._check_backup_freshness_locked`, `src/recoverage/backup.py`),
+and `3a46422e` made `_prune_old_archives` verify EVERY survivor before
+deleting any stale archive and derived the retention set from the listing
+it prunes rather than re-deriving it (`src/recoverage/backup.py`), so the
+mitigations-table "retained edge" sentence is widened to every survivor.
+`4a7f6a49` bounded the backup file lock at `_BACKUP_LOCK_TIMEOUT_SECONDS`
+(300, `src/recoverage/backup.py`) and fsynced the archive directory after a
+prune and the restore staging removal (`backup._fsync_dir`); `5151efe9`
+made the document parse cache warn once per path on fsync failure
+(`documents._warn_fsync_failed_once`, event `document_cache_fsync_failed`,
+`src/recoverage/documents.py`) and raised `documents._load` listing/prune
+failures from DEBUG to WARNING. `e26676d6` keyed the SPA shell memo on its
+asset generation (`ui._INDEX_GENERATION` / `ui._index_generation`,
+`src/recoverage/ui.py`: `(size, mtime_ns)` of `index.html`/`style.css`/
+`app.js`), so a `web-build` under a running server -- and a degraded build
+that inlined an empty `app.js` -- no longer stays pinned until restart;
+named at unmitigated 12 alongside `_STATIC_CACHE`. No entry point, trust
+boundary or mitigation below changed in a way that moves the risk ranking
+beyond the ops acknowledgement (risk 15 / unmitigated 18) and the
+whole-retention-set verify (risks 12/13), as noted in those rows.
+Fifteenth pass at HEAD `34fee579` (2026-12-13): the changes between `511807e0` and HEAD were re-checked against the model below. `34fee579` closed the src-root symlink escape (`ui._repo_tree_root` / `resolve_repo_root`, `src/recoverage/ui.py`, retaining the fixed `src`/`original` spelling) and added the CSV formula guard (`reporting.csv_safe` / `_CSV_FORMULA_PREFIXES`, `src/recoverage/reporting.py`), named at the `/src` boundary and the mitigations table below. `0579f4c1` made `_section_row` wire ints plain (`server._plain`, `src/recoverage/server.py`) so a hostile huge document int cannot 500 `/data`. `c55d2468` gave `serve`/`export` startup refusals a JSON error envelope under `-o json`/`--json` (`src/recoverage/cli.py`, `src/recoverage/clispec.py`), so a refusal is not a prose line a machine reader misparses. `5b9aefaa` refused padded/empty-where-required path settings and validated the `ops call` environment (`config.check_unknown_vars` in `ops.call_command`, `src/recoverage/ops.py`; `backup` padded-path refusal, `src/recoverage/backup.py`), closing the padded-path silent-ignore class `validate_bind` held. `649b6335` joined Unicode names on NFC and kept grapheme clusters whole (`src/recoverage/server.py`, `src/recoverage/potato.py`). No entry point, trust boundary or mitigation below changed in a way that moves the risk ranking. Fourteenth pass at HEAD `511807e0`: the changes between `4592d39` and HEAD were re-checked against the model below. `2764420` put the dashboard token under the ops worker's 32-byte floor (`config.validate_token`, `config.MIN_TOKEN_BYTES`, `src/recoverage/config.py`), retiring the "no dashboard equivalent" claim in `SECURITY.md` and unmitigated 18 below (the WSGI-mount and empty-token arms stay). `34dc80f` added the ops server's opt-in OTLP/HTTP trace export (`--otlp-endpoint`, `RECOVERAGE_OTLP_ENDPOINT`, `src/recoverage/ops.py`, rebrew's `REBREW_OTLP_ALLOW_HTTP` for plain http), named at the ops entries below. `1d668ea` made `/api/health` answer `degraded` for a started-then-dead DB watcher whether or not an SSE client is connected (`src/recoverage/api.py`), retiring unmitigated 13's silent-healthy claim. `3d611d3` made `disasm.binary_width_bits` honour ELF `EI_DATA` (`src/recoverage/disasm.py`) and made `backup` refuse Windows device names and trailing dot/space member names (`backup._is_windows_safe_member_name`, `src/recoverage/backup.py`). No entry point, trust boundary or mitigation below changed in a way that moves the risk ranking, so the risk ranking stands. Thirteenth pass at HEAD `4592d39` (2026-11-09): the changes between `7621257` and HEAD were re-checked against the model below. `f267142` replaced the four unlocked process-wide security globals with a single `_SECURITY_POLICY` tuple published under `_SECURITY_LOCK` (`src/recoverage/server.py`) and read through `_security_snapshot`; `cors_enabled` and `allowed_hosts` are now functions over that snapshot (`src/recoverage/server.py`), so the boundary-8 "without a lock" claim is retired. `7ce74d4` extended `config.validate_token` to refuse non-ASCII and invisible characters via `_HIDDEN_WHITESPACE`/`_carries_hidden` (`src/recoverage/config.py`), closing the partial-credential class `validate_bind` already covered. `4592d39` bounded `/src` and `/original` reads: `ui._serve_repo_file` now reads via `ui._REPO_MAX_COMPRESS`/`_REPO_MIN_COMPRESS` and `ui.load_dll` reuses those bounds (`src/recoverage/ui.py`), retiring the unbounded-read gap on that route. `bc254c0` made `backup.drill_restore` converge on a rerun (`backup._is_converged_drill`, `backup._drill_into`, `src/recoverage/backup.py`) instead of refusing, and `ece8fa8` moved the stored-status fold to `rebrew.coverage_toml.canonical_fn_status` (`src/recoverage/potato.py`), with `canonical_status` in `src/recoverage/server.py`. `a2a36cb` aligned out-of-bounds/oversize API errors with documented codes (`src/recoverage/api.py`). The twelfth pass at HEAD `7621257` (2026-11-09): the changes between
+`9ad3c37` and HEAD were re-checked against the model below. `backup`
+grew the two verify refusals at lines 935 and 962 (a listed coverage
+document carrying a sibling that is a directory, and a member declaring
+size 0), stopped naming stale coverage documents by absolute path in the
+restore refusal (`backup.restore_backup`), and signed the refusal's path
+(`backup._verify_archive`). `dd0c64a` bounded `_DATA_CACHE_BUILDING` at 64
+by `_DATA_CACHE_BUILDING_MAX` (`src/recoverage/api.py`: a concurrent-miss
+herd can no longer grow the single-flight claim map without limit while it
+waits), and the same commit now files every claim reclaim on
+`metrics.REQUESTS.note_stale_claim` (`requests.stale_claims`), so the one
+fault that used to be silent when a leader thread was killed is a
+`log_fields` line naming target and section. `6c1e580` dropped
+`X-Forwarded-Proto` from `server.request_is_https`
+(`src/recoverage/server.py:3462`): only `wsgi.url_scheme` answers now, so a
+proxy in front of a TLS-terminating deployment must set it itself or run a
+proxy-aware WSGI middleware that strips the client-supplied header, per the
+function's docstring. `d20e4f8` put `metrics.log_fields` on the backup
+rejection, ops engine failure and shutdown-drain arms
+(`src/recoverage/backup.py`, `src/recoverage/ops.py`,
+`src/recoverage/cli.py`), so a rejected archive, an unlogged successful
+`gate`/`export`, and a drain timeout are all named fields rather than
+prose. No entry point, trust boundary or mitigation below changed in a way
+that moves the risk ranking. Item 12's memo text was already one step
+stale here: the module-level `coverage` sample it names moved from the
+retired unbounded per-target memo (`_PROJECT_CACHE_LIMIT`, no longer in
+the tree) onto `snapshot_from_document`
+(`src/recoverage/server.py`, through `server.folded_row_columns`), and
+`test_the_public_sample_keeps_one_identity_across_reloads` was deleted
+with the memo.
+Twelfth pass (review-lane, HEAD `6641f91`, 2026-11-09):
+`server.request_is_https` (`src/recoverage/server.py`, `6c1e580`) no longer reads
+`X-Forwarded-Proto`: it answers from `wsgi.url_scheme` alone, so a
+client-supplied forwarded header over plaintext no longer mints a
+`Secure` cookie or an HSTS header; a TLS-terminating proxy must set
+`wsgi.url_scheme` itself. `backup._backup_file_lock`
+(`src/recoverage/backup.py`, `4117251`) adds a cross-process advisory
+lock (`.recoverage-backup.lock` beside the coverage documents, held on
+an open descriptor via `fcntl`/`msvcrt`) beside the in-process
+`_BACKUP_LOCK`, so a cron retry and a CLI run over the same directory
+converge instead of interleaving reads/publish/prune. `regen._project_lock`
+(`src/recoverage/regen.py`, `734e057`) adds the same cross-process lock
+for refresh (`.recoverage-regen.lock` beside `rebrew-project.toml`,
+non-blocking, `RegenBusyError` on contention), so a `recoverage regen`
+cron job and a running `serve` no longer run two pipelines at once.
+`api._DATA_CACHE_BUILDING_MAX` (64, `src/recoverage/api.py`, `dd0c64a`)
+caps the `/data` single-flight claim map: a claimant that finds it full
+builds without a claim rather than dropping a live leader's claim.
+`documents._parse_toml` (`src/recoverage/documents.py`, `eeb8156`) now
+maps `RecursionError` from deeply nested TOML to `CoverageTomlError`
+(503 `db_unavailable`), not a 500 on every snapshot-keyed route.
+`ops` now refuses a non-integer verification extent at the fold
+(`src/recoverage/ops.py`, `67bb247`) rather than raising out of dispatch.
+`cli.restore_drill` (`src/recoverage/cli.py`, `1bc9d11`) is a new
+operator command: it restores a verified archive into a fresh,
+operator-chosen drill directory (never the live snapshot directory,
+which is refused), reads the restored set back through
+`documents.snapshot_set`, and exits 1 naming the archive or directory
+on a corrupt archive, a dirty drill directory, or an unreadable
+restored set; it reads no `RECOVERAGE_SNAPSHOTS` and serves nothing
+live. `backup._prune_old_archives` now verifies the retained edge
+before deleting it (`155731d`). No entry point, trust boundary or
+mitigation below changed in a way that moves the risk ranking beyond
+the cross-process lock arms (risks 7/12, boundary 7/9), the
+`request_is_https` correction (risk 4 / mitigations table), the
+`restore-drill` entry point (entry points / boundary 9), and the
+`_parse_toml` RecursionError arm (boundary 2), as noted in those rows.
+Eleventh pass at HEAD `9ad3c37` (2026-11-09): the changes between `f62d8ad`
+and HEAD were re-checked against the model below. `backup._BACKUP_LOCK`
+(`src/recoverage/backup.py`, `1e20bee`) serializes `write_backup` and
+`restore_backup` in-process, so two threads cannot interleave reads or
+double-publish a restore; `backup.write_backup` (`src/recoverage/backup.py`,
+`1efad69`) now returns an existing byte-identical archive as a converged
+retry (`_find_identical_archive`, digest comparison) and retries a default
+stamped name under the next suffix, and the archive `created` stamp is
+unified on a `Z` suffix (`ed94489`, `backup._created_stamp`). `metrics`
+(`src/recoverage/metrics.py`, `05715b6`) bounds the cache-counter map by a
+closed vocabulary: `CacheStats._count` admits only names in `CACHE_NAMES`,
+so a caller cannot grow `_by_cache` by inventing a name. The unused
+`metrics.percentile` helper was removed (`74c2f77`); the live quantile is
+`metrics._quantile`, which already answered 0.0 for a non-finite share.
+`documents.cache_dir` (`src/recoverage/documents.py`, `7215596`) now ignores
+a Windows-shaped `XDG_CACHE_HOME` on POSIX (drive/UNC via
+`PureWindowsPath`), and `cli._open_and_reap` (`src/recoverage/cli.py`,
+`7215596`) passes `creationflags` only on Windows. `backup._is_windows_safe_member_name`
+(`src/recoverage/backup.py`, `3d611d3`) now refuses Windows device member
+names (any extension, any case) and names ending in a dot or space, which
+Win32 strips to the neighbouring member, at archive read (`_read_archive`).
+`ops.call_command`
+(`src/recoverage/ops.py`, `6ad6ca0`) refuses a TTY stdin instead of waiting
+for input, and `cli.check`/`cli.regen` (`src/recoverage/cli.py`, `6ad6ca0`)
+now emit their JSON to stdout before the failure envelope (`check`) and as
+`{"status":"ok"}` on success (`regen`). Potato's `_columns_match` wrapper was
+removed in favour of the shared `server.folded_columns_match`
+(`src/recoverage/potato.py`, `14a08b8`); the static-asset error path was
+deduplicated into `ui._unreadable_asset` (`src/recoverage/ui.py`,
+`14a08b8`). No entry point, trust boundary or mitigation below changed in a
+way that moves the risk ranking, so the risk ranking stands.
+Tenth pass at HEAD `f62d8ad` (2026-11-09): the changes between `8101d4c` and
+HEAD were re-checked against the model below. `cli._remote_bind_gate`
+(`src/recoverage/cli.py`, `d2523da`) now REQUIRES a token beside
+`--allow-remote`: a non-loopback bind refuses at startup (exit 1, shared by
+`serve` and `recoverage config`) unless both `--allow-remote` and a token
+are present, so risk 1's CLI arm is closed, the WSGI-mount arm
+(`recoverage.app` without `configure_security`) is unchanged, and
+`--token` then had no length floor (`2764420` closed that, see the
+fourteenth pass above). `server.load_dll`
+(`src/recoverage/server.py`, `85d6c24`, renamed from `_load_dll` by `feb4841`) now reads the binary in bounded
+`_DLL_READ_CHUNK` (1 MiB) chunks capped at `_MAX_DLL_SIZE + 1` through the
+opened descriptor, so a file grown between stat and read is never fully
+materialised past the cap; risk 9 / unmitigated 7's `read_bytes()` arm is
+closed. `server._security_headers` (`src/recoverage/server.py`, `85d6c24`)
+drops `Cross-Origin-Embedder-Policy: require-corp` (COEP), keeping COOP and
+CORP. `backup._name_key` (`src/recoverage/backup.py`, `62e9f5e`) refuses
+NFC/casefold-colliding coverage-document and referenced-file names at
+backup time and in `_referenced_files`, so a flat archive cannot carry two
+spellings of one file; `backup._read_archive` excludes `manifest.json`
+from `_MAX_MEMBER_BYTES`/`_MAX_ARCHIVE_BYTES` (the manifest is bounded by
+`config.json_depth_exceeds` instead, `cc76560`), prune order is the stamped
+instant not the lexicographic name, and prune runs only after the new
+archive's fsync+verify (`cc76560`). Concurrent in-process backup/restore
+is serialized by `backup._BACKUP_LOCK` (`1e20bee`), and a stamped-default
+retry with identical member digests returns the existing archive instead
+of minting a new one (`backup._find_identical_archive`, `1efad69`). The
+package root now exports `ConfigError` beside `RecoError`
+(`src/recoverage/__init__.py`, `7c42e1a`), a wider mount, not a new
+boundary. The `/data` single-flight wait and the deferred-opener timer
+park on the injected `clock` (`src/recoverage/api.py`, `f62d8ad`;
+`src/recoverage/cli.py`, `6175880`), so both are driven by a patched clock
+in tests. Non-finite served numbers render as the zero fallback across the
+SPA formatters (`web/app/lib/format.ts`, `0952617`). `tools/ci_clone_rebrew.sh`
+now points `core.hooksPath` at an empty directory rather than `/dev/null`
+(`62e9f5e`). No entry point or trust boundary below changed in a way that
+moves the risk ranking beyond risk 1's CLI arm and risk 9's bounded-read
+arm, as noted in those rows.
+Ninth pass at HEAD `8101d4c` (2026-11-09): the changes between `c25016c` and
+HEAD were re-checked against the model below. The `/data` cache insert now
+publishes its entry whole (`api._cache_data_insert`, `src/recoverage/api.py`) and
+a cleared entry is rebuilt rather than served half-published
+(`api.handle_api_data`); the regen cooldown timestamp is read/written under
+`_REGEN_LAST_ATTEMPT_LOCK` (`src/recoverage/api.py`). `cli._is_browser_origin`
+rejects `@`, `\`, `%`, C0/C1 controls and unparseable URLs including ValueError
+from `urlsplit` (`src/recoverage/cli.py`, `_is_browser_origin`), so an allowed
+`RECOVERAGE_CORS_ORIGIN` entry cannot carry userinfo or a percent/backslash
+spelling `_normalize_origin` would have dropped, and a percent-encoded or
+userinfo-carrying origin cannot name an allowlist entry the browser could never
+send. `metrics` gains `error_rate` on `RequestStats.snapshot()`
+(`src/recoverage/metrics.py`, `RATE_DIGITS`), so `/api/health`'s request block
+gained `error_rate`, a `log_fields` helper for non-request transition lines
+(`api._log_health_status`, `api._log_targets_fallback`,
+`server._log_config_error`, `documents._rebuild`), and `DISASSEMBLY_CACHE`
+counted by `disasm.get_disassembly` (`src/recoverage/disasm.py`), i.e. the
+per-slice disassembly memo is counted as a cache. `api._clear_derived_caches_logged`
+now logs with `_log.exception` (`src/recoverage/api.py`) instead of a warning.
+No entry point, trust boundary or mitigation below changed in a way that moves
+the risk ranking.
+Eighth pass at HEAD `c25016c` (2026-11-09): the changes between `4d9c307` and
+HEAD were re-checked against the model below. The integer-parse and
+percentage helpers moved off `server` to their owning modules, `parse_ascii_int`/
+`strip_sign` now live in `config` (`src/recoverage/config.py`), `coverage_pct`/
+`pct_1dp` in `reporting` (`src/recoverage/reporting.py`), with `api.py`,
+`potato.py`, `ops.py` and `cli.py` importing them from there, so every
+`server.parse_ascii_int` / `server.coverage_pct` / `server.pct_1dp` citation
+below is re-pointed at the new module. `/api/targets` now also serves a
+`portable` flag (`src/recoverage/api.py`, `config.snapshot_override() is not
+None`) naming whether the served set is portable exports or the live project.
+`backup.restore_backup` now removes stale coverage documents the archive does
+not hold (`src/recoverage/backup.py`): without `--force` a restore naming
+stale documents is refused, and under `--force` they are moved to `previous/`
+with the rest of the restored set, so the restored set is the archive's set
+rather than a merge, non-coverage files in the directory are untouched.
+`regen.RegenError` carries a `precondition` flag (`src/recoverage/regen.py`)
+so a portable-mode refresh refusal is answered 400 `Regenerate unavailable`
+with a `rejected` counter and WARNING, not a 500 `failed` (`src/recoverage/api.py`
+`_do_regen`); `ops` now wraps malformed `verification_records` entries as a
+400 invalid request rather than raising out of dispatch (`src/recoverage/ops.py`);
+`cli._run_regen` no longer logs `exc_info` tracebacks for routine regen
+failures (`src/recoverage/cli.py`); and `cli._check_env_or_exit` now emits
+the JSON envelope for config errors on commands run with `--json`
+(`src/recoverage/cli.py`). No entry point, trust boundary or mitigation below
+changed in a way that moves the risk ranking.
+Seventh pass at HEAD `4d9c307` (2026-11-09): the changes between `cf1218a` and
+HEAD were re-checked against the model below. `ops._ALLOWED_HOST`
+(`src/recoverage/ops.py`, `0208607`) now refuses `:0` and `:99999`, the port
+is a real port, not any five digits, so the allowlist cannot name a spelling
+no client can legitimately send. The package root now exports `RecoError` and
+`app` lazily (`src/recoverage/__init__.py`, `459fe53`; `recoverage.app` is
+`recoverage.webapp.app` by reach-through, `src/recoverage/webapp.py`), which
+widens the mount in risk 1: `recoverage.app` is now the shortest spelling of
+the same unauthenticated-by-default posture and carries no acknowledgement.
+The unused `click` dependency is removed from the manifest (`d926909`);
+`pyproject.toml` still declares `typer`, which vendors its own
+fail-fast integer parsing through `config.parse_ascii_int` (`src/recoverage/cli.py`,
+`src/recoverage/ops.py` (`ops._merge_extents` keeps the line reference honest)), so no float/Unicode-digit value reaches a port
+or coverage threshold. `backup._referenced_files` collects every
+`metadata.paths` reference that resolves inside the snapshot directory
+(`src/recoverage/backup.py`), not only `originalDll`, tracked by
+`tests/test_fuzz.py` (`2e6df64`, `_referenced_paths` returning `(refs, ok)`).
+The `/asm`, `/bytes` and `/files` 404 bodies now use static `error` labels
+with the caller-supplied target/section in `detail` (`src/recoverage/api.py`
+`_target_not_found` / `_dll_not_found` / `_section_not_found`; `src/recoverage/ui.py`
+`_target_file_snapshot`), and the `/data` and `/asm` `section`/`search`/`fmt`
+query parameters trim ASCII whitespace only (`server.strip_ascii_whitespace`, `src/recoverage/server.py`; call sites `src/recoverage/api.py`, `src/recoverage/ops.py`),
+so a NBSP-named section is no longer read as empty. No entry point, trust
+boundary or mitigation below changed in a way that moves the risk ranking.
+Sixth pass at HEAD `cf1218a` (2026-11-09): the changes between `91a3264` and
+HEAD were re-checked against the model below. `backup._source_root_refusal`
+(`src/recoverage/backup.py`, `217badd`) refuses a document naming
+`metadata.paths.sourceRoot` at backup time: the flat tar cannot carry a tree,
+so the refusal names the exclusion rather than archiving around it and
+restoring a map with no source pane. `server._plain` (`src/recoverage/server.py`,
+`9c0a4a6`, `fea5e3a`) now sanitizes lone surrogates to U+FFFD and `_plain_key`
+keeps dict keys hashable, so a hostile document value cannot 500 a payload
+through the strict UTF-8 encode. `_function_store_dir` is memoized on the
+config stat (`533cc07`, capped at 64 entries); `api.register_cache_invalidator`
+is idempotent per callable and the db-watcher thread is published only after
+`start()` succeeds (`9bafc95`); `devserver.listen_family` bounds an abandoned
+DNS resolution with a cancel event and logs a `gaierror` fallback (`0884b56`);
+`cli.open_browser` catches a webbrowser driver raise (`327fffb`); the dead
+`_regen_rejected` helper is removed (`874a1c7`). No entry point, trust
+boundary or mitigation below changed in a way that moves the risk ranking,
+except the risk-2 memo table now correctly reads `_SNAPSHOT_INDEX_KINDS` is 9
+and `_SNAPSHOT_INDEX_MAX` is 18, as the fifth pass already stated and the
+table below still mis-stated.
+Fifth pass at HEAD `91a3264` (2026-11-09): the changes between `0cc379c` and
+HEAD were re-checked against the model below. `config.KNOWN_VARS`
+(`src/recoverage/config.py`) gained `RECOVERAGE_OPS_PORT` and
+`RECOVERAGE_OPS_HOST` (`src/recoverage/ops.py:serve_command`, `459ec73`), so
+the accepted set is now TWENTY-NINE names: EIGHT belong to the ops worker and
+the dashboard serve set is unchanged (the seven `RECOVERAGE_REQUIRE_*` test-gate
+knobs joined later, for the same reason the fuzz knobs are in the set: `make
+test` exports them in the shell a developer runs `recoverage` from). `ops serve` now also runs
+`config.check_unknown_vars` at startup (`src/recoverage/ops.py`), so a
+misspelled `RECOVERAGE_*` name is a startup error there too, and `--port` is
+parsed through `config.parse_ascii_int` rather than click's INT coercion.
+`config.json_depth_exceeds` / `MAX_JSON_DEPTH` (256, `src/recoverage/config.py`,
+`66b29c2`) refuses a JSON body nesting past the bound before `json.loads`
+allocates it, at all three JSON readers: the batch POST body
+(`src/recoverage/api.py`), the ops request body (`src/recoverage/ops.py`) and
+the backup manifest (`src/recoverage/backup.py`). `backup._read_archive`
+now refuses a tar member the manifest never names and a manifest naming no
+coverage document (`f50ce8f`), and `_prune_old_archives` only prunes names
+whose stamp parses (`b4de22b`); `_archive_stamp_instant` refuses a short or
+non-ASCII-digit fraction rather than right-padding it via `strptime %f`.
+`server._snapshot_index` gained two kinds, `summary` and
+`functions_by_status` (`src/recoverage/server.py`), so `_SNAPSHOT_INDEX_KINDS`
+is 9 and `_SNAPSHOT_INDEX_MAX` is 18. `ops.error_body` now carries `code`
+beside `error` (`91a3264`), and `open`/`config` refusals emit the JSON error
+envelope in `-o json` mode (`f18f02d`). No entry point, trust boundary or
+mitigation below changed in a way that moves the risk ranking, so the risk
+ranking stands. The `.env.example` and README rows for the two new ops
+variables were restored in this pass (their absence was a failing
+`TestEnvExample` gate).
+Second pass at HEAD `82ba29d`: the `_ServeConfig.render()` sharing
+(`src/recoverage/cli.py`) and the `--max-age-hours`/`--min-coverage` overflow
+refusals (`src/recoverage/cli.py`, landed in `b4c82a6` and `f7f7c1c`) were
+re-checked against the model below; the rendering is one `config.active_config`
+call for banner, `recoverage config` and `/api/health`, and an over-wide bound
+is refused with exit 2 / a named error rather than compared as infinity. No
+entry point, trust boundary or mitigation in this document changed in that
+pass, so the risk ranking stands. Third pass at HEAD `4a5cb91` (2026-11-09): the changes between `88062ce` and HEAD were
+re-checked against the model below. `config.RecoError`
+(`src/recoverage/config.py`) is now the common base of `ConfigError`,
+`BackupError`, `OpsError`, `RequestBodyError` and `CapstoneUnavailableError`;
+each subclass keeps its builtin base so existing `except ValueError`/`except
+RuntimeError` handlers keep working, a catch-shape change, not a new
+boundary. `ops.dispatch_json` (`src/recoverage/ops.py`) is a dict-in/dict-out
+convenience over `ops.dispatch` for in-process callers; it does not add a
+listener or a credential. `server.origin_is_this_dashboard`
+(`src/recoverage/server.py`) now answers loopback for a literal IPv4
+`127.0.0.0/8` address as well as for the `localhost` spellings, so the regen
+same-origin gate is not bypassed by an origin spelled `127.0.0.1` beside
+`localhost`. Backup freshness (`backup._archive_stamp_instant`,
+`backup.newest_archive_age_hours`, `src/recoverage/backup.py`) is now keyed on
+the instant the stamped archive NAME carries rather than the file's mtime, so
+an operator's hand-made `coverage-*.tar` never becomes "newest" by carrying a
+fresh mtime and a clock step cannot make an older-named archive outrank the
+newest one; `_epoch_plus` now clamps non-finite wall-clock values instead of
+raising inside `backup`. The CSP path decision (`server.csp_for_path`,
+`src/recoverage/server.py`) gained a fuzz campaign
+(`tests/test_fuzz.py`, `TestCampaignSeeds`/CSP seeds) over near-miss
+spellings of the three project-file prefixes, pinning that a case change, a
+doubled slash, a dot segment or a percent-encoded slash does not land a
+project file under the dashboard's own `_CSP`. No entry point, trust boundary
+or mitigation below changed in this pass, so the risk ranking stands.
+Fourth pass at HEAD `0cc379c` (2026-11-09): the changes between `4a5cb91`
+and HEAD were re-checked against the model below.
+`recoverage verify-backups DIRECTORY [--json]`
+(`src/recoverage/cli.py`, `backup.verify_all_backups` in
+`src/recoverage/backup.py`) verifies every stamped archive in the retention
+set, the same set `check-backup` now reads back (and since `c7065c27`
+the unstamped regular archives too, alone or beside the stamped set);
+it writes
+nothing, needs no `RECOVERAGE_SNAPSHOTS` selection, refuses symlinks,
+and exits 1 naming the first archive that fails.
+`config._NOT_IN_AN_ADDRESS` (`src/recoverage/config.py`) now also refuses
+shell metacharacters (`&|<>^`"' \t;()[]{}!$*~`), closing the `cmd /c start`
+path where a bind value carrying `&`, `%` or `"` executed a second command
+through `cli.open_browser` (`src/recoverage/cli.py`); no hostname or
+address carries them, so no real binding is lost. An unreadable backup
+directory now raises `BackupError` from `backup._newest_stamped_archive`
+(`src/recoverage/backup.py`) instead of reading as an empty one, so a
+permission loss cannot masquerade as "no backup taken". The persisted
+parse cache fsyncs its directory after the atomic rename
+(`documents._fsync_dir`, `src/recoverage/documents.py`), so a rename
+survives a power loss. `metrics._quantile`
+(`src/recoverage/metrics.py`) now answers 0.0 for a non-finite share
+instead of raising out of a health snapshot. Request-path failure logs
+carry the structured `request_log_fields` correlation fields
+(`src/recoverage/server.py`). No entry point, trust boundary or mitigation
+in this document changed in this pass in a way that moves the risk ranking,
+so the risk ranking stands.
+The older header note follows.
+(`verify`, `schema`, backup/restore hardening and the `ops call` stdio path
+re-checked against `src/recoverage/cli.py`, `src/recoverage/ops.py`,
+`src/recoverage/backup.py`, `src/recoverage/server.py`; backup retry suffixing, unreadable/symlink
+refusal, retention pruning and the fail-closed destination resolution re-checked
+against `src/recoverage/backup.py` at `98cf1a7`, and backup-prune WARNING logging and source-path resolve DEBUG logging
+re-checked at `992e3c4`, and the following changes since that header was
+written were re-checked on 2026-11-09 at HEAD `88062ce`: `documents.snapshot_set`
+(`src/recoverage/documents.py`) now returns snapshots, unreadable rows and
+content versions from one read of the coverage directory, so `/api/targets`,
+`/api/health` and the other snapshot-keyed readers cannot pair one build's
+cells with the next build's unreadable list;
+`ops serve` startup validation (`src/recoverage/ops.py`) now range-checks
+`--port`, validates `--host` through `config.validate_bind`, and caps
+`--concurrency` at `MAX_CONCURRENCY` (64), so an out-of-range port, a
+`host:port`/URL spelled as host, or a concurrency typo is a named startup
+error rather than a `socket.bind()` traceback or thousands of 115 MiB calls
+admitted at once; backup stamps (`src/recoverage/backup.py`) no longer call
+`datetime.fromtimestamp`, so an out-of-range wall clock cannot crash `backup`
+on Windows and clamps to the 0001/9999 extremes instead; `next` restore
+convergence (`7a54f35`, rerunning a restore is a no-op rather than a second
+publication) is a durability fix on boundary 9, not a change of its trust
+assumption; the backup member glob (`src/recoverage/backup.py`,
+`backup._is_coverage`) is now matched case-sensitively with `fnmatchcase`, so
+a member named `Coverage-X.toml` is refused on every platform rather than
+admitted only where the filesystem is case-insensitive; and a tilde spelling
+whose home cannot be determined is a named `ConfigError`/`BackupError`
+(`src/recoverage/config.py`, `src/recoverage/backup.py`, `src/recoverage/cli.py`)
+where `Path.expanduser` raised a bare `RuntimeError` out of startup. The document is maintained for
+`__version__ = "12.4.0"` (`src/recoverage/__init__.py`); releases since the
+review were not re-reviewed as a whole. For 8.7.1, only the basename-only
+health control below was re-checked, against its `/api/health` `config.source` fix.
+The historical whole-surface review below was recorded against commit `5fe9ea7` on 2026-10-03.
+The ops worker (`recoverage ops serve`, `src/recoverage/ops.py`) and the
+security-header, backup-publish and bind-DNS changes landed after that date
+are folded in here: the ops HTTP surface is modelled as boundary 10 and risk
+15, the cross-origin isolation headers as a mitigation, and the backup
+overwrite refusal and the bounded bind-host DNS lookup as durability fixes on
+their existing boundaries. Line-number citations are kept only where they
+still land on the claim they name; a citation that no longer does is left
+without a line number rather than re-anchored to a guess.
