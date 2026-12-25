@@ -107,6 +107,18 @@
   font-display: swap;
 }
 
+/* A target or section name inside a title. The mono capitals are 735 units tall
+ * and the display ones 688, and the display cut is always bold, so the name is
+ * set smaller and bold to match the words beside it. The display face's space
+ * is narrow, hence the margin. */
+@utility title-name {
+  margin-inline-start: 0.12em;
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
 /* A value with no break opportunity (a hash, a path, a signature, a base
  * address) otherwise pushes a panel wider than a phone. */
 @utility wrap-anywhere {

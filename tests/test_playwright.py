@@ -882,6 +882,8 @@ def test_paper_is_light_whatever_the_theme(page: Any):
     page.goto(f"{BASE_URL}/?section=.text")
     page.wait_for_selector(".grid-canvas")
     page.wait_for_load_state("load")
+    advice = page.get_by_text("Point at a block to read it.")
+    assert advice.is_visible()
     page.set_viewport_size({"width": 700, "height": 990})
     page.emulate_media(media="print", color_scheme="dark")
     ground = page.wait_for_function(
@@ -897,6 +899,58 @@ def test_paper_is_light_whatever_the_theme(page: Any):
              - document.querySelector('.well').getBoundingClientRect().right"""
     )
     assert past <= 0
+    # Paper has no pointer.
+    assert not advice.is_visible()
+
+
+def test_a_name_in_a_title_matches_the_words_beside_it(page: Any):
+    """The target's name is in the mono face, whose capitals are taller and
+    whose stems are thinner than the title's, so at one size and weight it read
+    as larger and lighter than the title."""
+    page.route(
+        "**/api/targets/*/data*",
+        lambda route: route.fulfill(
+            json={
+                "db_version": "1",
+                "paths": {},
+                "search_index": {},
+                "known_schema": ["1"],
+                "section_cell_stats": {},
+                "sections": {},
+            }
+        ),
+    )
+    page.goto(BASE_URL)
+    page.wait_for_selector("h2 .title-name")
+    page.evaluate("document.fonts.ready.then(() => true)")
+    cap, stem = page.evaluate(
+        """() => {
+          const canvas = document.createElement('canvas');
+          canvas.width = canvas.height = 1200;
+          const draw = canvas.getContext('2d', { willReadFrequently: true });
+          const name = document.querySelector('h2 .title-name');
+          const title = name.closest('h2');
+          const measure = (element) => {
+            const style = getComputedStyle(element);
+            // 40 times the size on the page, so a stem is wide enough to count.
+            draw.clearRect(0, 0, 1200, 1200);
+            const size = parseFloat(style.fontSize) * 40;
+            draw.font = `${style.fontWeight} ${size}px ${style.fontFamily}`;
+            draw.fillText('H', 20, 1100);
+            const row = draw.getImageData(0, 950, 1200, 1).data;
+            let from = 0;
+            while (from < 1199 && row[from * 4 + 3] < 128) from += 1;
+            let to = from;
+            while (to < 1199 && row[to * 4 + 3] >= 128) to += 1;
+            return [draw.measureText('H').actualBoundingBoxAscent, to - from];
+          };
+          const [nameCap, nameStem] = measure(name);
+          const [titleCap, titleStem] = measure(title);
+          return [nameCap / titleCap, nameStem / titleStem];
+        }"""
+    )
+    assert 0.95 <= cap <= 1.05
+    assert 0.85 <= stem <= 1.15
 
 
 def test_forced_colors_leave_the_map_its_data(page: Any):

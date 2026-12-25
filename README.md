@@ -27,7 +27,7 @@ disassembly jumps to the block that covers it.
 | Light and dark themes | Follows the OS, with a one-click override; both use the relumea brand tokens. The glass panel is the same in both |
 | Clickable cross-references | Hex addresses in the disassembly are links that jump to the block at that address |
 | Filter by verdict | The map's key is also its filter: one pill per state with its block count. Click one to switch every other block off |
-| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,070 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
+| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,205 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
 | Potato Mode | The same coverage as server-rendered HTML, for a browser without JavaScript |
 | Live regen | Refreshes the project view from the browser without restarting the server |
 

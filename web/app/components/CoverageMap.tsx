@@ -877,7 +877,7 @@ function Outlines({
 function Readout({ cell, base, name }: { cell: Cell | undefined; base: number; name: string }): ComponentChildren {
   if (cell === undefined) {
     return (
-      <p className="mx-px mt-0 mb-px flex min-h-11 items-center border-t border-panel-line px-3.75 py-2 text-micro text-panel-muted" aria-hidden="true">
+      <p className="hint mx-px mt-0 mb-px flex min-h-11 items-center border-t border-panel-line px-3.75 py-2 text-micro text-panel-muted" aria-hidden="true">
         Point at a block to read it.
       </p>
     );

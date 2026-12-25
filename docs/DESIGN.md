@@ -324,7 +324,7 @@ failure adds the red lamp and `role="alert"`.
 * Changed figures: when a live reload changes a figure in the summary (the `.text` coverage headline or a pill's block count), that figure takes one `accent-soft` tint that fades over 1.1 s (`count-changed` in `web/app/index.css`, counted by `useMoves` in `StatsStrip.tsx`). A first load, the empty gap while a reload refetches and a switch of target or section do not tint.
 * Scrollbars: every scrolling region gets the standard thin scrollbar in `--color-border-strong` (`scrollbar-width` and `scrollbar-color` in `web/app/index.css`), so both browser families follow the palette.
 * Loading: while data is on its way the map area is an unlit well with a line that says what is loading (`pending` in `components/MapArea.tsx`). It holds the room the map is fitted into, so the map appears without a shift.
-* Print: `assets/print.css`. The shell adds its link once the page is idle, or when the reader prints, so it does not delay first paint. Paper drops the controls and the copy and open buttons, keeps the status colors (`print-color-adjust: exact`), unclamps the code panes, and appends link targets after source links.
+* Print: `assets/print.css`. The shell adds its link once the page is idle, or when the reader prints, so it does not delay first paint. Paper drops the controls, the advice about pointing at a block and the copy and open buttons, keeps the status colors (`print-color-adjust: exact`), unclamps the code panes, and appends link targets after source links.
 * Favicon: `assets/favicon.svg`, the relumea mark, one drawing on every color scheme. It is a served file, which keeps it out of the shell's size.
 * Responsive layout: the topbar is a row that wraps, the map takes the width it is given, and the panel is under it at every width. The panes go from one column to two at 64rem and three at 84rem, where a window 54rem tall also docks the panel. There are no `pointer` media queries, and no width scrolls the page sideways.
 * Contrast: text tokens clear 4.5:1 on the surface they sit on, in both themes, and the focus ring is the accent. The map's lamps are graphics and have to clear 3:1 on the glass.
@@ -518,7 +518,7 @@ of the heartbeat.
 inlined into one response. `rcssmin` minifies the stylesheet. Vite has already minified
 the bundle, which goes in unchanged, since `rjsmin` does not parse template literals.
 
-The response is 45,070 B in brotli, 48,232 B in zstd and 52,226 B in gzip. `make
+The response is 45,205 B in brotli, 48,252 B in zstd and 52,248 B in gzip. `make
 payload-budget` measures all three against the committed bundle. That is more than the
 shell of about 14 KB it replaced and more than RFC 6928's initial congestion window, so `ui._TCP_CWND_BUDGET` is a 90,000-byte ceiling
 over the measurement. Past it, `ui._check_payload_budget` logs the overage and
