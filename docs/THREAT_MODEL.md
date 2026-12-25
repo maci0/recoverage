@@ -20,7 +20,7 @@ Review status:
   reviewed again on 2026-10-15 and 2026-10-16.
 - The commits up to `7321cee5` were checked against this model on 2026-12-13.
   Later commits and releases have not been reviewed as a whole. The document is
-  maintained for `__version__ = "12.4.0"` (`src/recoverage/__init__.py`).
+  maintained for `__version__ = "12.5.0"` (`src/recoverage/__init__.py`).
 - For 8.7.1, only the basename-only health control was checked again, against
   its `/api/health` `config.source` fix.
 - A citation has a line number only where that line still holds the claim.

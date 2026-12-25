@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [12.5.0] - 2026-12-25
+
+Known issue: once a backup directory holds 30 stamped archives, `recoverage backup` refuses every document set that differs from the newest archive ("identical backup is no longer the newest") and exits 1, so the schedule saves no new recovery point. Move the oldest archive to other storage before the 31st run. Every release since 12.0.0 behaves this way. A backup to one explicit file (`--to nightly.tar`) is not affected. See "Backup schedule" in `docs/RECOVERY.md`.
+
 ### Changed
 - The dashboard, Potato Mode, the sign-in and error pages, the share card and the print sheet have a new look. The coverage map is a dark panel in the light and the dark theme. A proven block (EXACT, RELOC, PROVEN) is bright with a glow, every other verdict is a duller tint without one, and undocumented bytes, padding, data and thunks are dark. A block too small for a glow keeps its fill. The marks that tell states apart without color stay, and so do the printed state words.
 - The state filter is also the map's key. The separate legend under the map is gone, and the states are listed in verdict order: EXACT, RELOC, PROVEN, NEAR_MATCHING, STUB, SIZE_MISMATCH, PROBLEM, LIBRARY, PADDING.
@@ -14,6 +18,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Potato Mode has a small embedded stylesheet. It still runs no script and requests no other file, its cells flow to the width of a phone, and pointing at or focusing a block prints its range and state.
 - Numbers in the code panes are plum and function names use the text color. Both were green, the color of a proven match.
 - Command help, warnings and errors are reworded in plain language. Exit codes, event names, JSON keys and error codes are unchanged. A script that matches the text of a message should match the event name or error code instead.
+- GitHub carries a wheel and an sdist for this release, the first since 10.0.0. The wheel fetches Rebrew's hash-pinned source archive and builds it during the install.
 - The wheel carries two more fonts, both SIL OFL 1.1 and listed in `NOTICE`: `archivo-display.woff2`, the semi-condensed cut of Archivo that headings and figures use, and `national-park.woff2`, for the labels on the map panel. The server answers the first without a token, because the sign-in page draws with it.
 - The web tools run on Bun 1.5.0, and `bun run typecheck:web` runs `bun check` in place of `tsc`, so the `typescript` package is gone. The move left the committed bundle as it was.
 

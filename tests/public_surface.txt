@@ -5,6 +5,7 @@
 # the `server`->`config`/`reporting` moves); this rewrite carries the surface
 # those entries left behind, plus `recoverage.backup::verify_archive_command`,
 # whose removal is recorded in the pending release's Breaking group.
+# v12.5.0 dropped the seven `recoverage.potato` constants its Removed group names.
 #
 # One `module::NAME` per line, read by `tests/test_release.py`
 # (`TestPublicSurfaceChangesAreRecorded`). A name in this file the package no
@@ -243,15 +244,11 @@ recoverage.potato::ACCENT_BYTES
 recoverage.potato::ACCENT_COLOR
 recoverage.potato::ACCENT_C_SOURCE
 recoverage.potato::ACCENT_DATA
-recoverage.potato::ACTIVE_L
-recoverage.potato::ACTIVE_MID
-recoverage.potato::ACTIVE_R
 recoverage.potato::BG_COLOR
 recoverage.potato::BORDER_COLOR
 recoverage.potato::CODE_BG_COLOR
 recoverage.potato::COLORS
 recoverage.potato::DOT_PNGS
-recoverage.potato::FILTER_COLORS
 recoverage.potato::FILTER_OPTS
 recoverage.potato::FILTER_STATES
 recoverage.potato::FUNCTION_LIST_COLUMNS
@@ -263,9 +260,6 @@ recoverage.potato::HLJS_SECTION
 recoverage.potato::HLJS_STRING
 recoverage.potato::HLJS_SYMBOL
 recoverage.potato::HLJS_TITLE
-recoverage.potato::INACTIVE_L
-recoverage.potato::INACTIVE_MID
-recoverage.potato::INACTIVE_R
 recoverage.potato::LEGEND_ITEMS
 recoverage.potato::MARK_ON_DARK_SVG
 recoverage.potato::MONO_FONT
