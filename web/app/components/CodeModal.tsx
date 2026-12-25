@@ -117,7 +117,7 @@ export function CodeModal({
   return createPortal(
     <dialog
       ref={dialogRef}
-      className="modal m-auto max-h-full w-full max-w-shell overflow-hidden rounded-hair border border-border bg-surface p-0 shadow-lift backdrop:bg-scrim"
+      className="modal m-auto max-h-full w-full max-w-shell overflow-hidden rounded-panel border border-border bg-surface p-0 shadow-lift backdrop:bg-scrim"
       aria-labelledby={titleId}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
@@ -148,7 +148,7 @@ export function CodeModal({
             hands the region over to it rather than declaring a second,
             identically named one over the same content. */}
         <div
-          className="modal-body min-h-0 overflow-auto p-4"
+          className="modal-body min-h-0 overflow-auto bg-code"
           tabIndex={0}
           role="region"
           aria-label={title === "" ? "Code viewer" : `${title} pane`}

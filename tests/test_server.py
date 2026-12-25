@@ -5849,7 +5849,7 @@ class TestSpaFunctionTypeRows:
 
 
 class TestSpaDataInspectorSaysWhyItIsEmpty:
-    """An empty Data Inspector says what the bytes pane says, not always "uninitialized".
+    """An empty Data inspector says what the bytes pane says, not always "uninitialized".
 
     The selection hook leaves the inspector empty while the binary downloads,
     after the download failed, for a slice outside the file, and for `.bss`;
@@ -7867,7 +7867,7 @@ class TestSpaCountsAgreeWithTheReadersLocale:
     and two kinds of surface were the exceptions, each of them beside a call
     site that did it right:
 
-    * the Data Inspector's `float32` / `float64` cells used `toPrecision`,
+    * the Data inspector's `float32` / `float64` cells used `toPrecision`,
       which spells a `.` and rounds: a de-DE reader had `3.141593` beside the
       `count`-formatted integers of the same control, an ar-EG reader had Latin
       digits in a row the rest of wrote in Arabic-Indic ones, and a
@@ -8029,7 +8029,7 @@ class TestSpaCountsAgreeWithTheReadersLocale:
     def test_a_reading_is_spelled_the_locale_spells_it_and_keeps_its_digits(
         self,
     ) -> None:
-        """The Data Inspector's float cells went through `toPrecision`, which
+        """The Data inspector's float cells went through `toPrecision`, which
         emits a `.` and rounds: beside the `count`-formatted integers of the
         same control, a de-DE reader had `3.141593` next to `1.234.567`, an
         ar-EG reader had Latin digits in a row the rest wrote in Arabic-Indic

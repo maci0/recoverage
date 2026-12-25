@@ -305,7 +305,7 @@ export function count(amount: number): string {
 
 /** A raw float reading, written the way the reader's locale writes a decimal.
  *
- * The Data Inspector's `float32` / `float64` cells print the value a PE image
+ * The Data inspector's `float32` / `float64` cells print the value a PE image
  * stores, and `toPrecision` printed it with a `.` and applied no grouping: a
  * de-DE reader had `3.141593` beside the `count`-formatted integers of the
  * same control, and an ar-EG reader had Latin digits in a row the rest of wrote
@@ -330,7 +330,7 @@ export function count(amount: number): string {
  * Both formatters are built once rather than per call. A cached formatter
  * is constructed with the same arguments a fresh `Intl.NumberFormat` would
  * be, and `format` does not mutate the formatter, so the memo changes no
- * output. The Data Inspector renders `reading` per byte-cell, so a cell
+ * output. The Data inspector renders `reading` per byte-cell, so a cell
  * dump paid a fresh format object per float. The explicit-locale form is
  * cached per locale spelling, bounded by `_FORMAT_CACHE_MAX`: an unbounded
  * Map keyed on a caller-supplied locale string grows one expensive
@@ -406,7 +406,7 @@ function _cacheGet<K, V>(cache: Map<K, V>, key: K): V | undefined {
  *
  * The two zero spellings are a pure function of the formatter (fixed
  * options, `format` mutates nothing), so they are kept beside the
- * formatter rather than re-rendered per measurement: the Data Inspector
+ * formatter rather than re-rendered per measurement: the Data inspector
  * calls this per byte-cell, and every nonzero cell paid two extra
  * `Intl.format` calls whose results never varied. The default-locale
  * formatter's pair is spelled once at module load; a per-locale
@@ -1432,12 +1432,12 @@ export const MSG = {
   ERROR_PREFIX: "Error: ",
   SELECT_FUNCTION: "(select a function)",
   NO_C_SOURCE:
-    "(no C implementation for this function yet — the Assembly and Original Bytes below still hold its code)",
+    "(no C implementation for this function yet; its assembly and original bytes are in the panes beside this one)",
   NO_DOCS: "No documentation recorded in metadata",
-  NO_C_FOR_BLOCK: "(no C implementation — the Assembly and Original Bytes below still hold this block's code)",
+  NO_C_FOR_BLOCK: "(no C implementation; the assembly and original bytes of this block are in the panes beside this one)",
   UNDOCUMENTED_BLOCK: "(undocumented block)",
   ASM_PLACEHOLDER:
-    "(no disassembly for this block — the Original Bytes below still hold its bytes)",
+    "(no disassembly for this block; its original bytes are in the pane beside this one)",
   // The disassembly fetch itself failed (network, a refused request, an
   // invalid body), as distinct from a block that settled with none to
   // show: the resting message above claims the block HAS no disassembly,

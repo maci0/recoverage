@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
 import type { ComponentChildren } from "preact";
 
@@ -48,6 +48,8 @@ export type HighlightedCodeProps = {
    * highlighter is not fetched for it, and a highlighter that failed to load
    * is not reported under a line that was never going to be coloured. */
   plain?: boolean;
+  /** The line the pane is scrolled to when its text changes. */
+  topLine?: number;
 };
 
 type Highlighter = Awaited<ReturnType<typeof loadHighlighter>>;
@@ -65,6 +67,7 @@ export function HighlightedCode({
   region = true,
   onAddressClick,
   plain = false,
+  topLine = 0,
 }: HighlightedCodeProps): ComponentChildren {
   const [highlighter, setHighlighter] = useState<Highlighter | null>(null);
   const [failed, setFailed] = useState(false);
@@ -151,6 +154,18 @@ export function HighlightedCode({
     [highlighter, language, plain, text],
   );
 
+  // Set when the text lands and left alone after that: the highlighted repaint
+  // keeps the same lines, and a reader who has scrolled keeps their place.
+  const paneRef = useRef<HTMLPreElement | null>(null);
+  useLayoutEffect(() => {
+    const pane = paneRef.current;
+    const lines = text.split("\n").length;
+    if (pane !== null && region) {
+      pane.scrollTop = topLine === 0 ? 0 : ((pane.firstElementChild?.clientHeight ?? 0) / lines) * topLine;
+      pane.scrollLeft = 0;
+    }
+  }, [region, text, topLine]);
+
   // An empty pane has nothing to colour and nothing to show, so it does not
   // render a border around a blank box and does not fetch the highlighter.
   if (text === "") {
@@ -159,7 +174,8 @@ export function HighlightedCode({
 
   return (
     <pre
-      className={cn("m-0 rounded-hair border border-border bg-code p-3", className, {
+      ref={paneRef}
+      className={cn("m-0 bg-code px-4 py-3", className, {
         "max-h-80 overflow-auto": region,
       })}
       // A scroll container that is not focusable cannot be scrolled from the
@@ -170,7 +186,12 @@ export function HighlightedCode({
       aria-label={region ? label : undefined}
     >
       <code
-        className="hljs block font-mono text-micro leading-code whitespace-pre"
+        // A message in place of code is prose, so it is set as prose and wraps.
+        className={
+          plain
+            ? "block font-sans text-data leading-snug whitespace-pre-wrap text-text-muted"
+            : "hljs block font-mono text-micro leading-code whitespace-pre"
+        }
         // The highlighter's own output once it is loaded, escaped text before
         // that: the same pane either way, and never unescaped document text.
         dangerouslySetInnerHTML={{ __html: html }}

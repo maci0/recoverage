@@ -164,7 +164,6 @@ export default defineConfig({
           "filter-btn",
           "filters",
           "hint",
-          "legend",
           "meta-item",
           "meta-label",
           "meta-value",

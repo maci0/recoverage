@@ -26,6 +26,10 @@ export const controlVariants = cva(
         primary: "border-transparent bg-text text-surface hover:bg-ink-hover",
         ghost: "border-transparent bg-transparent text-text-muted hover:bg-surface-2 hover:text-text",
         active: "border-control-line-hover bg-surface-3 text-text",
+        // On lamp glass, where only the `panel-*` tokens are set: one look in
+        // both themes, because the glass has one.
+        glass: "border-panel-muted bg-panel text-panel-muted hover:bg-panel-line hover:text-panel-ink",
+        "glass-active": "border-panel-ink bg-panel-line text-panel-ink",
       },
       // `rounded` and `font` are axes, not utilities a `className` override
       // appends beside the recipe's own: `cn` no longer merges conflicting
@@ -58,7 +62,7 @@ export const controlVariants = cva(
 
 export type ButtonProps = ComponentProps<"button"> &
   Omit<VariantProps<typeof controlVariants>, "variant"> & {
-    variant?: "secondary" | "primary" | "ghost";
+    variant?: "secondary" | "primary" | "ghost" | "glass";
     /** Rendered as the pressed control of its group. */
     active?: boolean;
     /** The ref reaches the `<button>` itself: preact/jsx-runtime leaves
@@ -78,13 +82,14 @@ export function Button({
   ref,
   ...props
 }: ButtonProps) {
+  const pressed = variant === "glass" ? "glass-active" : "active";
   return (
     <button
       ref={ref ?? null}
       type="button"
       data-active={active === true ? "" : undefined}
       className={cn(
-        controlVariants({ variant: active === true ? "active" : variant, rounded, font, size }),
+        controlVariants({ variant: active === true ? pressed : variant, rounded, font, size }),
         className,
       )}
       {...props}

@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 
 import type { InspectorItem } from "@/lib/bytes";
-import { META_GRID, MetaItem } from "@/components/ui/meta";
+import { META_PANE, MetaItem } from "@/components/ui/meta";
 
 /** The readings as the text every other pane hands to Copy and Open. One
  * spelling, so what a reader pastes is what the pane shows.
@@ -56,10 +56,10 @@ export function DataInspector({
   missing: string;
 }): ComponentChildren {
   if (items === null || items.length === 0) {
-    return <div className="rounded-hair border border-border bg-code p-3 text-micro text-text-muted">{missing}</div>;
+    return <div className="grow border-t border-border bg-code px-4 py-3 text-micro text-text-muted">{missing}</div>;
   }
   return (
-    <dl className={META_GRID}>
+    <dl className={`${META_PANE} m-0 grow content-start border-t border-border bg-code px-4 py-3`}>
       {items.map((item) => (
         <MetaItem key={item.label} label={item.label} fullWidth={item.fullWidth === true}>
           {item.value}

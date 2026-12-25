@@ -75,6 +75,32 @@
 }
 
 @font-face {
+  font-family: "Archivo Display";
+  src: url("/archivo-display.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+}
+
+/* Arial Bold narrowed to the display face's advance widths, as the other
+   relumea apps declare it, so the swap does not rewrap a title. */
+@font-face {
+  font-family: "Archivo Display Fallback";
+  src: local("Arial Bold"), local("Helvetica Neue Bold"), local("Liberation Sans Bold"), local("DejaVu Sans Bold");
+  font-weight: 600 700;
+  size-adjust: 77.18%;
+  ascent-override: 113.76%;
+  descent-override: 27.21%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "National Park";
+  src: url("/national-park.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+}
+
+@font-face {
   font-family: "JetBrains Mono";
   src: url("/jetbrains-mono.woff2") format("woff2");
   font-weight: 400 700;
@@ -87,22 +113,105 @@
   overflow-wrap: anywhere;
 }
 
-/* Verdict marks (`MARK_CLASS` in states.ts): a 1px ink pattern on a 4px tile
- * over the fill, the same tile `CoverageMap.tsx` draws on the canvas. The
- * verdict marks are `text`, the one token that clears 3:1 on every green fill
- * in both themes; padding's rule is `text-muted`, which clears it on the
- * hairline fill and keeps filler quieter than a verdict. */
+/* Verdict marks (`MARK_CLASS` in states.ts), etched into a lens over its lamp:
+ * the same mark `grid/lens.ts` draws on the canvas. On a layer of their own,
+ * because `lamp` already spends the lens's background on its light. Dark on
+ * every lamp; padding is an unlit lens, so its rule is the light one. */
 @utility mark-dots {
-  background-image: radial-gradient(circle at 2px 2px, var(--color-text) 0.75px, transparent 1px);
-  background-size: 4px 4px;
+  position: relative;
+
+  &::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: radial-gradient(circle, var(--color-panel) 1.5px, transparent 2px);
+  }
 }
 
 @utility mark-hatch {
-  background-image: repeating-linear-gradient(-45deg, var(--color-text) 0 1px, transparent 1px 2.83px);
+  position: relative;
+
+  &::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    content: "";
+    background: repeating-linear-gradient(-45deg, var(--color-panel) 0 1px, transparent 1px 3.5px);
+  }
 }
 
 @utility mark-rule {
-  background-image: repeating-linear-gradient(to bottom, var(--color-text-muted) 0 1px, transparent 1px 4px);
+  position: relative;
+
+  &::after {
+    position: absolute;
+    inset: calc(50% - 0.5px) 0;
+    content: "";
+    background: var(--color-panel-muted);
+  }
+}
+
+/* A field of unlit lenses, for a well with no map in it. `round` fits a whole
+ * number of lenses to the box, so none is cut at an edge. */
+@utility lens-field {
+  background: var(--color-lamp-unlit);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='18' height='18'%3E%3Crect x='1' y='1' width='16' height='16' rx='3.84'/%3E%3C/svg%3E") 0 0 / 18px 18px round;
+}
+
+/* The room `CoverageMap` fits a whole section into (`WELL_SHARE`). */
+@utility well-room {
+  height: max(220px, 58vh);
+}
+
+/* The disassembly, source and bytes of one block, side by side. The bytes keep
+ * the width of one row of their dump (offset, 16 bytes, the ASCII gutter) once
+ * three columns fit; below that they take a row of their own. */
+@utility panes {
+  display: grid;
+
+  @media (min-width: 64rem) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+
+    & > :nth-child(2) {
+      border-inline-start: 1px solid var(--color-border);
+    }
+
+    & > :nth-child(3) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (min-width: 84rem) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 38.5rem;
+
+    & > :nth-child(3) {
+      grid-column: auto;
+      border-inline-start: 1px solid var(--color-border);
+    }
+  }
+}
+
+/* The open block's detail, held at the foot of a window with room for it and a
+ * strip of the map, so clicking along the map keeps the code in view. The panes
+ * take one height there, so the panel does not grow under the pointer as each
+ * of them loads. In a smaller window the panel follows the map. */
+@utility dock {
+  @media (min-width: 84rem) and (min-height: 54rem) {
+    position: sticky;
+    bottom: 1rem;
+    z-index: 10;
+    box-shadow: var(--shadow-lift);
+
+    & .panes {
+      grid-auto-rows: 22.5rem;
+    }
+  }
+}
+
+/* The map's readout, on top of whatever covers the foot of the window. */
+@utility above-dock {
+  position: sticky;
+  bottom: var(--dock-h, 1px);
 }
 
 /* A served figure a live reload just changed (`useMoves` in StatsStrip.tsx): one
@@ -156,6 +265,12 @@
     outline-offset: 2px;
   }
 
+  /* The accent is an enamel color; on glass the ring is the glass's own ink. */
+  .well :focus-visible {
+    outline-color: var(--color-panel-ink);
+    outline-offset: -2px;
+  }
+
   /* Code has no ligatures: `!=` renders as typed. */
   code,
   pre {
@@ -175,8 +290,7 @@
     outline-offset: -2px;
   }
 
-  .grid-canvas,
-  .swatch {
+  .grid-canvas {
     forced-color-adjust: none;
   }
 }
@@ -301,7 +415,7 @@
      columns where they were. Adjacent addresses on a line stay distinct
      targets because the text between them is at least a space wide. */
   .asm-link {
-    color: inherit;
+    color: var(--color-text);
     text-decoration: underline;
     text-decoration-color: var(--color-border-strong);
     text-underline-offset: 2px;

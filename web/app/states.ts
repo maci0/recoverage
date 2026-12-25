@@ -110,46 +110,58 @@ export function verdictFace(label: string): string {
   return VERDICT_FACES.get(label) ?? (label === label.toUpperCase() ? VERDICT_FACE : "");
 }
 
-/** The verdict fill tokens, in slot order. The canvas resolves them on the map
- * element, so a theme switch is a token swap rather than a repaint from
- * literals. The brand has no padding verdict; padding is alignment filler, so
- * it takes the strong hairline, the quietest fill that is not the unlit cell. */
+/** The word for a raw cell state. Data and thunks share the undocumented slot
+ * (none of the three carries a verdict), and calling a data block undocumented
+ * would claim a gap the document does not have. */
+export function stateWord(state: string): string {
+  if (state === "data" || state === "thunk") {
+    return state.toUpperCase();
+  }
+  return STATE_LABEL[stateSlot(state)] ?? "";
+}
+
+/** The lamp behind each slot, in slot order, as the `data-lamp` value the
+ * brand's `lamp` utility reads. EXACT, RELOC and PROVEN are lit; the rest are
+ * tinted glass. The brand has no lamp for padding: filler is an unlit lens, and
+ * its rule tells it from a gap. */
+export type LampName = "unlit" | "exact" | "reloc" | "near" | "stub" | "proven" | "fail" | "library";
+export const LAMP: ReadonlyArray<LampName> = [
+  "unlit",
+  "exact",
+  "reloc",
+  "near",
+  "stub",
+  "unlit",
+  "proven",
+  "fail",
+  "library",
+  "fail",
+];
+
+/** The slots that give off light. Only proof does. */
+export const LIT_SLOTS: ReadonlySet<number> = new Set([1, 2, 6]);
+
+/** The same lamps as tokens, in slot order. The canvas resolves them on the
+ * map element, so the map and its key read one palette. */
 export const PALETTE_VARS = [
-  "--color-cell-unlit",
-  "--color-cell-exact",
-  "--color-cell-reloc",
-  "--color-cell-near",
-  "--color-cell-stub",
-  "--color-border-strong",
-  "--color-cell-proven",
-  "--color-cell-fail",
-  "--color-cell-library",
-  "--color-cell-fail",
+  "--color-lamp-unlit",
+  "--color-lamp-exact",
+  "--color-lamp-reloc",
+  "--color-lamp-near",
+  "--color-lamp-stub",
+  "--color-lamp-unlit",
+  "--color-lamp-proven",
+  "--color-lamp-fail",
+  "--color-lamp-library",
+  "--color-lamp-fail",
 ];
 
-/** The same fills as utility classes, in slot order, for the legend and the
- * filter swatches. Spelled out rather than built from `PALETTE_VARS`, because
- * Tailwind only generates a class it can read in the source. */
-export const SWATCH_CLASS = [
-  "bg-cell-unlit",
-  "bg-cell-exact",
-  "bg-cell-reloc",
-  "bg-cell-near",
-  "bg-cell-stub",
-  "bg-border-strong",
-  "bg-cell-proven",
-  "bg-cell-fail",
-  "bg-cell-library",
-  "bg-cell-fail",
-];
-
-/** The mark each slot draws over its fill, in slot order, as the utility the
- * legend and filter swatches use (`index.css`); the map draws the same tile on
- * the canvas. The relumea fills separate verdicts mostly by hue; EXACT, RELOC
- * and PROVEN are one success family, and STUB and padding share its grey. Steel
- * blue NEAR is close to STUB in light mode, so a colour-blind reader or anyone
- * at a glance cannot tell those apart by fill alone (WCAG 1.4.1). Every pair of
- * fills closer than the ΔE floor in tests/test_server.py carries different marks. */
+/** The mark etched into each slot's lens, in slot order, as the utility the key
+ * uses (`index.css`); the map etches the same mark into every unit on the
+ * canvas. Lamps separate verdicts mostly by hue, so a color-blind reader cannot
+ * tell the lit three, or NEAR from STUB, by color alone (WCAG 1.4.1). Every pair
+ * of lamps closer than the ΔE floor in tests/test_server.py carries different
+ * marks. */
 export type Mark = "" | "mark-dots" | "mark-hatch" | "mark-rule";
 export const MARK_CLASS: ReadonlyArray<Mark> = ["", "", "mark-dots", "mark-dots", "", "mark-rule", "mark-hatch", "", "", "mark-hatch"];
 
@@ -305,25 +317,28 @@ export function dimSummary(
   }
   return `${shown} ${count(exempt)} of them ${verb} undocumented, which a status filter never dims.`;
 }
-/** The state filters the stats strip offers, in palette order. A state the grid
- * can paint but no control can isolate is unreachable, so this list covers
- * every slot but the first (undocumented, which is the absence of a match and
- * has no filter). It is the one place the key, the pill's word and its
- * description are written. `label` is the word `STATE_LABEL` gives the same
- * slot, so the pill, the legend and the map tooltip say one thing. `swatch`
- * is `SWATCH_CLASS`/`MARK_CLASS` at that same slot, spelled once per row
- * rather than found through `FILTER_KEY.indexOf` on every pill on every
- * render: the strip already walks these rows, so the slot's own text rides
- * with the row it belongs to. */
+/** The states the map's key filters by, lit lamps first. A state the grid can
+ * paint but no control can isolate is unreachable, so this list covers every
+ * slot but the first (undocumented, which is the absence of a match and has no
+ * filter). It is the one place the key, the word and its description are
+ * written: `label` is the word `STATE_LABEL` gives the slot, and `lamp` and
+ * `mark` are `LAMP` and `MARK_CLASS` at that slot. */
 export const STATE_FILTERS = [
-  { key: "exact", label: "EXACT", title: "Recompiled bytes identical", swatch: "bg-cell-exact" },
-  { key: "reloc", label: "RELOC", title: "Identical except linker-filled addresses", swatch: "bg-cell-reloc mark-dots" },
-  { key: "near_match", label: "NEAR_MATCHING", title: "Close; the diff names the rest", swatch: "bg-cell-near mark-dots" },
-  { key: "stub", label: "STUB", title: "Control flow still diverges", swatch: "bg-cell-stub" },
-  { key: "padding", label: "PADDING", title: "Alignment filler between functions", swatch: "bg-border-strong mark-rule" },
-  { key: "proven", label: "PROVEN", title: "Semantic equivalence proven", swatch: "bg-cell-proven mark-hatch" },
-  { key: "problem", label: "PROBLEM", title: "Build or classification failure", swatch: "bg-cell-fail" },
-  { key: "library", label: "LIBRARY", title: "Library attribution; verification is separate", swatch: "bg-cell-library" },
-  { key: "size_mismatch", label: "SIZE_MISMATCH", title: "Compiled size differs from the original", swatch: "bg-cell-fail mark-hatch" },
+  { key: "exact", label: "EXACT", title: "Recompiled bytes identical", lamp: "exact", mark: "" },
+  { key: "reloc", label: "RELOC", title: "Identical except linker-filled addresses", lamp: "reloc", mark: "mark-dots" },
+  { key: "proven", label: "PROVEN", title: "Semantic equivalence proven", lamp: "proven", mark: "mark-hatch" },
+  { key: "near_match", label: "NEAR_MATCHING", title: "Close; the diff names the rest", lamp: "near", mark: "mark-dots" },
+  { key: "stub", label: "STUB", title: "Control flow still diverges", lamp: "stub", mark: "" },
+  { key: "size_mismatch", label: "SIZE_MISMATCH", title: "Compiled size differs from the original", lamp: "fail", mark: "mark-hatch" },
+  { key: "problem", label: "PROBLEM", title: "Build or classification failure", lamp: "fail", mark: "" },
+  { key: "library", label: "LIBRARY", title: "Library attribution; verification is separate", lamp: "library", mark: "" },
+  { key: "padding", label: "PADDING", title: "Alignment filler between functions", lamp: "unlit", mark: "mark-rule" },
 ] as const;
 
+/** The states with no verdict, which the key names but cannot filter by. A
+ * status filter leaves gaps lit as the ground the rest is read against. */
+export const GLASS_KEYS = [
+  { key: "none", label: "UNDOCUMENTED", title: "No function or data claims these bytes" },
+  { key: "data", label: "DATA", title: "Data inside a code section" },
+  { key: "thunk", label: "THUNK", title: "Import thunk; nothing to recover" },
+] as const;

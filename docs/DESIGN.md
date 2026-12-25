@@ -139,11 +139,11 @@ it is mounted from.
   * Parent function link: For data and thunk cells, a clickable link to the parent function that owns the data block
   * A value the document left empty (rebrew writes an unset text column as `""`) reads `(n/a)`, the one placeholder the grid uses, and a row whose value is optional (Updated by, Blocker) is left out.
 * **Source Links**: Clickable links to the original `.c` files.
-* **Copy Buttons**: "Copy VA", plus "Copy Symbol" and "Copy SHA" when the function carries a symbol and a digest, in the panel header. They wrap under the title once it would get narrower than 10rem. The header itself appears with a selection: before one, the panel is its hint alone (named "Block detail"), not a title repeating the section over buttons with nothing to copy.
-* **Code Blocks**: Three distinct sections for **C Source**, **Assembly** (or **Data Inspector**), and **Original Bytes** (hex dump). Each is headed by an icon from the shared relumea set (`braces`, `cpu` or `list`, `file-binary`) and has:
+* **Copy Buttons**: "Copy VA", plus "Copy symbol" and "Copy SHA" when the function carries a symbol and a digest, in the panel header. They wrap under the title once it would get narrower than 10rem. The header itself appears with a selection: before one, the panel is its hint alone (named "Block detail"), not a title repeating the section over buttons with nothing to copy.
+* **Code Blocks**: Three distinct sections for **C source**, **Assembly** (or **Data inspector**), and **Original bytes** (hex dump). Each is headed by an icon from the shared relumea set (`braces`, `cpu` or `list`, `file-binary`) and has:
   * **Copy** button to copy content to clipboard
   * **Open** button to launch a centered modal for expanded viewing
-* **Data Inspector**: When viewing `.rdata`, `.data`, or `.bss` sections, the Assembly view is replaced by a Data Inspector that instantly interprets the raw bytes as `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`, and `string (ascii)`.
+* **Data inspector**: When viewing `.rdata`, `.data`, or `.bss` sections, the Assembly view is replaced by a Data inspector that instantly interprets the raw bytes as `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64`, and `string (ascii)`.
 * **Documentation**: Shows the note and blocker stored on the function's dedicated `MODULE.0xVA` metadata row, even when its C source is unavailable. Source comments remain source text and never supply documentation state.
 
 ### 4. Modal (`modal`, mounted by `components/CodeModal.tsx`)
@@ -245,7 +245,7 @@ it is mounted from.
 * The `VA` field in the metadata grid is also a clickable link.
 * Clicking an address automatically switches to the correct section tab, selects the corresponding chunk, updates the side panel, and smoothly scrolls the grid to bring the target chunk into view.
 
-### Data Inspector
+### Data inspector
 * For data sections (`.rdata`, `.data`, `.bss`), the UI uses a `DataView` to instantly parse the raw ArrayBuffer.
 * It safely reads the first few bytes and displays them in various formats (integers, floats, and a 64-byte ASCII string scan) without requiring a backend round-trip.
 
@@ -352,7 +352,7 @@ Potato Mode is a pure HTML 5 alternative UI that works **without JavaScript and 
 - **A color and a legend row for every cell state** `rebrew.coverage.db` can write, shared with the SPA's `STATE_SLOTS` vocabulary in `web/app/states.ts`.  A legend row covers every state that shares it, so a state with no row of its own still has a color and a filter
 - **Cell selection with detail panel**
 - **Target selector**
-- **Data Inspector** for `.data`, `.rdata`, and `.bss` sections
+- **Data inspector** for `.data`, `.rdata`, and `.bss` sections
 - **Hex Dump** view for original bytes
 - **Assembly View** via Capstone for `.text` cells
 - **Global Variables** support

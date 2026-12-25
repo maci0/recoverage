@@ -392,7 +392,7 @@ def _parse_filters(filter_str: str) -> set[str]:
     )
 
 
-# Struct format tuples for Data Inspector: (min_bytes, label, struct_format)
+# Struct format tuples for Data inspector: (min_bytes, label, struct_format)
 _INT_FMTS: tuple[tuple[int, str, str], ...] = (
     (1, "int8", "<b"),
     (1, "uint8", "<B"),
@@ -1251,7 +1251,7 @@ def _get_raw_bytes(file_offset: int, size: int, target: str) -> bytes | None:
     ``size`` is a negative-index slice, which counts back from the END of the
     buffer: ``data[0:-4096]`` is the whole binary but its last 4096 bytes, so a
     document spelling a function's ``size`` as -4096 answered with tens of
-    thousands of unrelated bytes as that function's "Original Bytes" and Data
+    thousands of unrelated bytes as that function's "Original bytes" and Data
     Inspector, and a size of -1_000_000_000 asked the slice for a gigabyte
     while the bound above was applied to the negative number and left it
     negative.  ``rebrew.coverage.toml.Function.size`` is ``int | None`` with no
@@ -1284,13 +1284,13 @@ def _get_raw_bytes(file_offset: int, size: int, target: str) -> bytes | None:
 
 
 def _format_data_inspector(raw_bytes: bytes | None) -> str:
-    """Format raw bytes as a Data Inspector table (like the main UI)."""
+    """Format raw bytes as a Data inspector table (like the main UI)."""
     if not raw_bytes:
         return ""
 
     parts: list[str] = []
     parts.append(
-        _section_heading("Data Inspector")
+        _section_heading("Data inspector")
         + f'<table width="100%" border="0" cellpadding="3" cellspacing="1"'
         f' bgcolor="{BORDER_COLOR}">'
     )
@@ -1333,7 +1333,7 @@ def _cell_file_offset(cell: Mapping[str, Any], sec_data: dict[str, Any]) -> int 
     the api.py /asm and /bytes endpoints answer 422 for.  A fileOffset of 0 is
     a real offset (a section at the head of the file) and is served as one by
     those endpoints, so it must not be lumped in with NULL here either; a falsy
-    test dropped the whole Original Bytes block for such a section.
+    test dropped the whole Original bytes block for such a section.
     """
     if not sec_data:
         return None
@@ -1480,7 +1480,7 @@ def _build_url(
 # Annotations), whose <th scope="row"> headers head their value cells.
 # role="presentation" on a <table> strips the implicit roles of its
 # descendants too, so a <th scope="row"> inside one is announced as bare text
-# and heads nothing. The Data Inspector's table keeps its role the same way:
+# and heads nothing. The Data inspector's table keeps its role the same way:
 # its rows are _detail_rows-shaped <th scope="row"> labels, so it is the
 # fifth, not the exception the count once named it.
 _PAGE_SRC = r"""<!DOCTYPE html>
@@ -4860,7 +4860,7 @@ def _panel_base_ctx() -> dict[str, Any]:
 
 
 def _render_original_bytes(raw_bytes: bytes, address: int) -> str:
-    """Hex dump of *raw_bytes* as an Original Bytes code block (shared by the
+    """Hex dump of *raw_bytes* as an Original bytes code block (shared by the
     empty-cell and function-detail panel paths so both stay in one format).
 
     The gutter counts from *address*, the block's VA: the panel's Range row
@@ -4901,7 +4901,7 @@ def _panel_empty_cell_bytes(
     raw_bytes = _get_raw_bytes(cell_file_offset, cell_size, target)
     if not raw_bytes:
         return
-    ctx["hex_heading"] = _section_heading("Original Bytes")
+    ctx["hex_heading"] = _section_heading("Original bytes")
     section_va = sec_data.get("va")
     address = (section_va if type(section_va) is int else 0) + cell_start
     ctx["hex_dump_html"] = _render_original_bytes(raw_bytes, address)
@@ -5170,25 +5170,25 @@ def _panel_function_detail(
     files = fn_data.get("files", [])
     code_text = _panel_fn_source_text(data, target, fn_data)
     if code_text:
-        ctx["c_heading"] = _section_heading(f"C Source ({files[0]})")
+        ctx["c_heading"] = _section_heading(f"C source ({files[0]})")
         ctx["code_html"] = _code_block_raw(_highlight_c(code_text))
     elif files:
         # The SPA names this pane's absence ("(no C implementation for this
         # function yet)"); Potato omitted the section entirely, so a panel
         # over a function whose source file was deleted read as a panel that
         # simply had less to say. Name the file and say it could not be read.
-        ctx["c_heading"] = _section_heading(f"C Source ({files[0]})")
+        ctx["c_heading"] = _section_heading(f"C source ({files[0]})")
         ctx["code_html"] = (
             f'<font color="{MUTED_COLOR}"><i>The source file could not be read. '
-            "The Assembly and Original Bytes below still hold this function's "
+            "The Assembly and Original bytes below still hold this function's "
             "code.</i></font><br>"
         )
     else:
-        ctx["c_heading"] = _section_heading("C Source")
+        ctx["c_heading"] = _section_heading("C source")
         ctx["code_html"] = (
             f'<font color="{MUTED_COLOR}">'
             "<i>No C implementation for this function yet. The Assembly and "
-            "Original Bytes below still hold this function's code.</i></font><br>"
+            "Original bytes below still hold this function's code.</i></font><br>"
         )
 
     # Assembly (only meaningful for code cells)
@@ -5237,13 +5237,13 @@ def _panel_function_detail(
                 "<i>No disassembly available for this function.</i></font><br>"
             )
 
-    # Original Bytes (+ data inspector outside .text, where bytes are data)
+    # Original bytes (+ data inspector outside .text, where bytes are data)
     fn_file_offset = fn_data.get("fileOffset")
     fn_size = fn_data.get("size")
     if fn_file_offset is not None and fn_size is not None:
         raw_bytes = _get_raw_bytes(fn_file_offset, fn_size, target)
         if raw_bytes:
-            ctx["bytes_heading"] = _section_heading("Original Bytes")
+            ctx["bytes_heading"] = _section_heading("Original bytes")
             fn_va = fn_data.get("va")
             ctx["bytes_html"] = _render_original_bytes(
                 raw_bytes, fn_va if type(fn_va) is int else fn_file_offset
@@ -5253,13 +5253,13 @@ def _panel_function_detail(
                 if inspector:
                     ctx["inspector_html"] = inspector
         else:
-            ctx["bytes_heading"] = _section_heading("Original Bytes")
+            ctx["bytes_heading"] = _section_heading("Original bytes")
             ctx["bytes_html"] = (
                 f'<font color="{MUTED_COLOR}">'
                 "<i>These bytes are missing from the binary.</i></font><br>"
             )
     else:
-        ctx["bytes_heading"] = _section_heading("Original Bytes")
+        ctx["bytes_heading"] = _section_heading("Original bytes")
         ctx["bytes_html"] = (
             f'<font color="{MUTED_COLOR}">'
             "<i>These bytes are missing from the binary.</i></font><br>"

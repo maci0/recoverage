@@ -4,7 +4,8 @@ import { useRef } from "preact/hooks";
 import type { StatsPayload } from "@/api";
 import { Button } from "@/components/ui/button";
 import { count, percentLabel, plural } from "@/lib/format";
-import { STATE_FILTERS, verdictFace } from "@/states";
+import { cn } from "@/lib/cn";
+import { GLASS_KEYS, STATE_FILTERS, verdictFace } from "@/states";
 
 /** The bucket `/stats` counts a state under. Only the tooling failures differ:
  * the server folds them into `other`, which is the state the map paints as slot
@@ -39,19 +40,14 @@ const FUNCTION_FORMS = { one: "function", other: "functions" } satisfies Readonl
   Partial<Record<Intl.LDMLPluralRule, string>>
 >;
 
-/** The swatch span's class prefix. Joining the swatch token with the plain
- * template is byte-identical to the merge helper on this input: no token
- * conflicts with a later one (size-2.5 / rounded-cell against the fill and
- * its marker), so the merge returned the joined list unchanged. Verified
- * equal for every swatch slot. */
-const SWATCH_PREFIX = "swatch size-2.5 rounded-cell";
+/** A key's lamp, in the black housing that parts it from the enamel. */
+const KEY_LAMP = "lamp lamp-housed";
 
-/** The count span's class prefix, for the same reason: count-changed
- * conflicts with nothing in the prefix, so the merge returned the join. */
+/** The class of a count beside its word. */
 const COUNT_PREFIX = "font-mono tabular-nums text-text-muted";
 
 /** The headline figure's class, with and without the move tint. */
-const SUMMARY_CLASS = "text-figure font-semibold leading-title tracking-figure tabular-nums text-text";
+const SUMMARY_CLASS = "font-display text-figure leading-title tracking-title tabular-nums text-text";
 const SUMMARY_CHANGED_CLASS = `${SUMMARY_CLASS} count-changed`;
 
 export type StatsStripProps = {
@@ -69,15 +65,16 @@ export type StatsStripProps = {
   onToggleFilter: (key: string) => void;
 };
 
-/** The numbers above the map and the filter row under them.
+/** The numbers above the map and the map's key under them.
  *
  * Potato Mode prints the same two lines from the same `/stats` payload (its
  * progress bar and its map header), so the two views of one target cannot
- * disagree about the map below them. Each state is one pill: its fill, its
- * word and, once `/stats` has answered, its block count in the section on
- * screen. The pill is the filter for that state, so "where are the stubs" is
- * one click. The pills render before the counts arrive and when they never do,
- * because a filter does not depend on the numbers. */
+ * disagree about the map below them. The key is the filter: each state is its
+ * lamp, its word and, once `/stats` has answered, its block count in the section
+ * on screen, and pressing it switches every other lamp off, so "where are the
+ * stubs" is one click. The states with no verdict close the key as plain labels,
+ * because a filter leaves them lit. The key renders before the counts arrive and
+ * when they never do: a filter does not depend on the numbers. */
 export function StatsStrip({
   stats,
   error,
@@ -113,7 +110,7 @@ export function StatsStrip({
     moveValues,
   );
   return (
-    <div className="stats mb-3 flex flex-col gap-3">
+    <div className="stats flex flex-col gap-3">
       {/* Persistent live region for the summary failure (WCAG 4.1.3): the
           visible failure line in `Summary` swaps in with its text, and a
           status/alert element inserted together with its text is announced
@@ -134,13 +131,14 @@ export function StatsStrip({
         sectionPct={row?.coverage_pct ?? null}
       />
       <div
-        className="filters flex flex-wrap items-center gap-1.5"
+        className="filters flex flex-wrap items-center gap-x-1 gap-y-0.5"
         role="group"
         aria-label="Filter the map by state"
       >
         <Button
           className="filter-btn"
           size="sm"
+          variant="ghost"
           active={filters.size === 0}
           aria-pressed={filters.size === 0}
           title="Show every state"
@@ -157,6 +155,7 @@ export function StatsStrip({
               key={entry.key}
               className="filter-btn"
               size="sm"
+              variant="ghost"
               active={on}
               aria-pressed={on}
               aria-label={
@@ -167,7 +166,7 @@ export function StatsStrip({
               title={entry.title}
               onClick={() => onToggleFilter(entry.key)}
             >
-              <span className={`${SWATCH_PREFIX} ${entry.swatch}`} aria-hidden="true" />
+              <span className={cn(KEY_LAMP, entry.mark)} data-lamp={entry.lamp} aria-hidden="true" />
               <span className={verdictFace(entry.label)}>{entry.label}</span>
               {blocks === null || blockLabel === null ? null : (
                 <span
@@ -178,6 +177,16 @@ export function StatsStrip({
                 </span>
               )}
             </Button>
+          );
+        })}
+        {GLASS_KEYS.map((entry) => {
+          const blocks = blockCount(row?.[entry.key] ?? null);
+          return blocks === null || blocks === 0 ? null : (
+            <span key={entry.key} className="flex min-h-6 items-center gap-1.5 border border-transparent px-2 text-micro text-text-muted" title={entry.title}>
+              <span className={cn(KEY_LAMP, entry.key !== "none" && "inset-ring inset-ring-panel-muted")} aria-hidden="true" />
+              <span className={verdictFace(entry.label)}>{entry.label}</span>
+              <span className={COUNT_PREFIX}>{count(blocks)}</span>
+            </span>
           );
         })}
       </div>

@@ -657,7 +657,7 @@ def test_null_columns_section_renders_grid(tmp_path: Path, monkeypatch: pytest.M
 
 
 def test_render_original_bytes_keeps_dump_lines_intact() -> None:
-    """The Original Bytes dump must not be re-wrapped: every 16-byte row is a
+    """The Original bytes dump must not be re-wrapped: every 16-byte row is a
     fixed-width line whose offset column and |ascii| column stay on one
     physical line, or _highlight_hex's shape detection silently degrades to
     plain escaping and the ASCII column lands on its own ragged line."""
@@ -1887,7 +1887,7 @@ def test_unreadable_source_panel_points_at_the_panes_below(
 
     The heading names the file and the line said it could not be read, then
     stopped: a reader decides from that alone whether the function's code
-    exists anywhere, and on a `.text` panel the Assembly and Original Bytes
+    exists anywhere, and on a `.text` panel the Assembly and Original bytes
     panes below carry it. The SPA's "(failed to load: ...)" sits in a panel
     whose other panes are visibly present; Potato's bare sentence there
     read as the whole panel's verdict. Rendered over a real function row
@@ -1921,8 +1921,8 @@ def test_unreadable_source_panel_points_at_the_panes_below(
     html = render_potato_url("/potato?target=UNREADABLE_POTATO&section=.text&idx=0")
     # The pane the failure leaves behind: the bare sentence this test
     # replaces had no onward cue, so the rendered words are the assertion.
-    assert "The source file could not be read. The Assembly and Original Bytes below" in html
-    assert "The Assembly and Original Bytes below still hold this function" in html
+    assert "The source file could not be read. The Assembly and Original bytes below" in html
+    assert "The Assembly and Original bytes below still hold this function" in html
 
 
 def test_empty_block_panel_names_the_next_step(
@@ -2031,8 +2031,8 @@ def test_function_panel_names_the_sections_it_could_not_fill(
     assert "No C implementation for this function yet." in html
     # The C pane's absence must point at what carries the code instead, so
     # the reader does not stop at a bare period mid-investigation.
-    assert "The Assembly and Original Bytes below still hold this function" in html
-    assert "Original Bytes" in html
+    assert "The Assembly and Original bytes below still hold this function" in html
+    assert "Original bytes" in html
     assert "These bytes are missing from the binary." in html
 
 
@@ -3351,7 +3351,7 @@ class TestSectionHeadingEscapesTitle:
         assert "&quot;" in html
 
     def test_plain_title_is_unchanged(self) -> None:
-        assert "Original Bytes" in _section_heading("Original Bytes")
+        assert "Original bytes" in _section_heading("Original bytes")
 
     def test_pane_headings_sit_under_the_page_outline(self) -> None:
         """A pane is an ``<h3>`` under the page's ``<h2>``, not a second ``<h2>``.
@@ -3885,7 +3885,7 @@ class TestRawByteRange:
     A negative-index slice counts back from the END of the buffer, so
     `_get_raw_bytes(0, -4096)` on a 25600-byte binary answered with 21504
     bytes of unrelated code, which the function panel rendered as that
-    function's "Original Bytes" dump and Data Inspector. The clamp above the
+    function's "Original bytes" dump and Data inspector. The clamp above the
     slice is a no-op against a negative value, so a size of -1_000_000_000
     asked the slice for a gigabyte rather than the 1 MiB bound. The document is
     untrusted input: `rebrew.coverage.toml.Function.size` is `int | None` with
@@ -3961,7 +3961,7 @@ class TestRawByteRange:
         )
         monkeypatch.chdir(tmp_path)
         html = render_potato_url("/potato?target=VAS&section=.data&idx=1")
-        assert "Original Bytes" in html
+        assert "Original bytes" in html
         assert "00001010" in html
         assert "00000210" not in html
 
@@ -4401,7 +4401,7 @@ class TestSourceAnchorIsTheProject:
         assert status.startswith("200")
         status, headers, body = wsgi_get("/potato?target=T&section=.text&idx=0")
         assert status.startswith("200")
-        assert b"C Source (func_a.c)" in decode_body(body, headers)
+        assert b"C source (func_a.c)" in decode_body(body, headers)
 
 
 class TestSearchLimit:
@@ -5917,16 +5917,16 @@ class TestPageIdentityMatchesTheSpa:
         """
         from recoverage import potato
 
-        heading = potato._section_heading("Original Bytes")
+        heading = potato._section_heading("Original bytes")
         assert "polygon" not in heading, "a pane heading drew a generated hexagon again"
         assert "<text" not in heading, "a pane heading drew an initials badge again"
         assert "<img" in heading
 
         for title in (
-            "Original Bytes",
-            "C Source (server.c)",
+            "Original bytes",
+            "C source (server.c)",
             "Assembly",
-            "Data Inspector",
+            "Data inspector",
         ):
             # The mark this page already draws, not a fourth spelling of it.
             assert potato.MARK_ON_DARK_SVG in potato._section_heading(title)
@@ -5935,15 +5935,15 @@ class TestPageIdentityMatchesTheSpa:
         """The mark beside a heading carries no name of its own.
 
         The icon is aria-hidden and every cell of it is a colour square, so a
-        screen reader announcing "Data Inspector mark" before the heading
+        screen reader announcing "Data inspector mark" before the heading
         reads a decoration aloud. An empty alt is the whole reason.
         """
         from recoverage import potato
 
-        heading = potato._section_heading("Original Bytes")
+        heading = potato._section_heading("Original bytes")
         assert 'alt=""' in heading
         assert 'decoding="async"' in heading
-        assert "Original Bytes" in heading
+        assert "Original bytes" in heading
 
     def test_no_generated_hex_avatar_is_left_to_be_drawn(self) -> None:
         """The generator itself, not just one call site.

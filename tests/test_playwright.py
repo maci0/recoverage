@@ -440,7 +440,7 @@ def test_code_modal_names_one_scroll_region(page: Any):
 
     The pane has to hold real text, because Open (like Copy) is deliberately
     off for every placeholder a pane shows. The sample document's `.text`
-    functions carry no `files`, so their C Source pane holds "(no C
+    functions carry no `files`, so their C source pane holds "(no C
     implementation for this function yet)" and the button is correctly
     disabled; the `.data` block's global carries a `decl`, which is the pane's
     text. A test that clicks a block and waits 15s for a source the fixture
@@ -453,7 +453,7 @@ def test_code_modal_names_one_scroll_region(page: Any):
     assert box is not None, "coverage map canvas did not layout"
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
 
-    opener = page.locator("#panel .section", has_text="C Source").locator("button", has_text="Open")
+    opener = page.locator("#panel .section", has_text="C source").locator("button", has_text="Open")
     expect(opener).to_be_enabled(timeout=15000)
     opener.click()
 
@@ -479,12 +479,12 @@ def test_a_pane_message_is_not_reported_as_unhighlighted_code(page: Any):
     box = canvas.bounding_box()
     assert box is not None, "coverage map canvas did not layout"
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
-    source = page.locator("#panel .section", has_text="C Source")
+    source = page.locator("#panel .section", has_text="C source")
     expect(source.locator("button", has_text="Open")).to_be_enabled(timeout=15000)
     note = "syntax highlighting unavailable"
     expect(source).to_contain_text(note)
     # The sample ships no original binary, so this pane holds a message.
-    raw = page.locator("#panel .section", has_text="Original Bytes")
+    raw = page.locator("#panel .section", has_text="Original bytes")
     expect(raw.locator("button", has_text="Open")).to_be_disabled()
     expect(raw).not_to_contain_text(note)
 
@@ -576,7 +576,7 @@ def test_the_code_modal_takes_focus_and_gives_it_back(page: Any):
     assert box is not None, "coverage map canvas did not layout"
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
 
-    opener = page.locator("#panel .section", has_text="C Source").locator("button", has_text="Open")
+    opener = page.locator("#panel .section", has_text="C source").locator("button", has_text="Open")
     expect(opener).to_be_enabled(timeout=15000)
     opener.click()
     expect(page.locator(".modal-close")).to_be_focused()
@@ -852,7 +852,7 @@ def test_an_empty_project_shows_one_empty_state(page: Any):
     """A project with no coverage is one card, not a dashboard of dead parts.
 
     The empty state used to sit among the filter pills, the legend, an empty
-    section-tab frame and a detail panel offering Copy VA and Copy Symbol, all
+    section-tab frame and a detail panel offering Copy VA and Copy symbol, all
     describing a map that did not exist.
     """
     page.route(

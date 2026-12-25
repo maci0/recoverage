@@ -82,7 +82,7 @@ graph TD
 - C source fetched from project files and syntax-highlighted
 - ASM generated on-demand via Capstone (`/api/targets/<target>/asm`)
 - Original bytes formatted as hex dump (16 bytes/line)
-- Copy VA, Copy Symbol, and Copy-to-clipboard buttons work
+- Copy VA, Copy symbol, and Copy-to-clipboard buttons work
 - Open/expand button launches a modal for full viewing
 
 ```mermaid
@@ -376,13 +376,13 @@ sequenceDiagram
 
 ## 12. Inspecting Data Sections
 
-> **As an RE Dev**, I want to inspect `.rdata`, `.data`, and `.bss` cells with a Data Inspector so that I can see how raw bytes interpret as integers, floats, and strings without a separate hex editor.
+> **As an RE Dev**, I want to inspect `.rdata`, `.data`, and `.bss` cells with a Data inspector so that I can see how raw bytes interpret as integers, floats, and strings without a separate hex editor.
 
 ### Acceptance Criteria
-- Data Inspector replaces ASM view for non-`.text` sections
+- Data inspector replaces ASM view for non-`.text` sections
 - Interprets bytes as: int8, uint8, int16, uint16, int32, uint32, float32, float64, ASCII string
 - Uses `DataView` on the client-side DLL ArrayBuffer (no backend round-trip)
-- Hex dump still available alongside the Data Inspector
+- Hex dump still available alongside the Data inspector
 - Global variables show their declaration and linked source files
 
 ```mermaid
@@ -392,7 +392,7 @@ graph TD
     C -->|Yes| D["Show declaration<br/>and source files"]
     C -->|No| E["Show function metadata"]
 
-    D --> F["Data Inspector"]
+    D --> F["Data inspector"]
     E --> F
 
     F --> G["Slice DLL ArrayBuffer<br/>at file offset"]
@@ -414,7 +414,7 @@ graph TD
 > **As an RE Dev**, I want to expand C source, assembly, or hex dump into a full-screen modal so that I can study long functions without squinting in the side panel.
 
 ### Acceptance Criteria
-- Each code block (C Source, ASM, Hex) has an "Open" button
+- Each code block (C source, ASM, Hex) has an "Open" button
 - Modal is centered over a dimmed backdrop. There is no `backdrop-filter`: over a near-black ground a blur shows nothing and re-filters on every frame, and the theme cross-fade is the only page-wide animation in the package
 - Copy button available inside the modal
 - Close via button, Escape key, or clicking outside
@@ -422,7 +422,7 @@ graph TD
 
 ```mermaid
 graph TD
-    A["Viewing function<br/>in side panel"] --> B["Click 'Open' on<br/>C Source block"]
+    A["Viewing function<br/>in side panel"] --> B["Click 'Open' on<br/>C source block"]
     B --> C["Modal opens with<br/>scale/fade animation"]
     C --> D["Full code displayed<br/>with syntax highlighting"]
     D --> E{"User action?"}

@@ -1,19 +1,33 @@
-import type { TargetedKeyboardEvent } from "preact";
+import type { ComponentChildren, TargetedKeyboardEvent } from "preact";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 
-import type { Section } from "@/api";
+import type { Cell, Section } from "@/api";
 import { Button } from "@/components/ui/button";
+import {
+  bucketPlacements,
+  buildLenses,
+  paintLattice,
+  resolveGlass,
+  strikeMap,
+  type Buckets,
+  type Glass,
+  type LensSet,
+} from "@/grid/lens";
 import {
   DEFAULT_GRID_COLUMNS,
   MAX_GRID_COLUMNS,
   hitTest,
   layoutSection,
+  lensPitch,
   packSection,
+  rowOffset,
   type Geometry,
   type Packed,
+  type View,
 } from "@/grid/pack";
-import { count, foldCellName, hex, isolate, isRtl, listJoin } from "@/lib/format";
-import { MARK_CLASS, PALETTE_VARS, STATE_LABEL, dimSummary, isDimmed, type Mark } from "@/states";
+import { cn } from "@/lib/cn";
+import { byteCount, count, foldCellName, hex, isolate, isRtl, listJoin } from "@/lib/format";
+import { LAMP, MARK_CLASS, dimSummary, isDimmed, stateSlot, stateWord } from "@/states";
 
 /** Rows PageUp/PageDown walk at once: a screenful of the lattice, so crossing
  * a tall section takes page presses rather than one cell at a time. */
@@ -55,19 +69,27 @@ function stepFor(key: string, index: number, cols: number, last: number, rtl = f
   }
 }
 
-/** A colour token as the canvas can use it. The tokens are `light-dark()`
- * pairs, and the build may rewrite those into variables that only resolve on
- * a property, so the raw custom property is not a colour a 2D context parses.
- * Set on the probe's `color`, the browser resolves it for the current theme
- * and hands back `rgb()`. */
-function resolveColour(probe: HTMLElement, token: string): string {
-  probe.style.color = `var(${token})`;
-  return getComputedStyle(probe).color;
-}
-
 /** Device pixels per CSS pixel the canvas is drawn at, capped so a 3x screen
- * does not triple the backing store of a 39k-cell map. */
+ * does not triple the backing store of a large map. */
 const MAX_CANVAS_SCALE = 2;
+/** The largest canvas every current browser will draw: 4096 by 4096 in area
+ * (iOS Safari) and 16384 on a side. Past either, the canvas comes back blank,
+ * so a very tall map is drawn at fewer pixels instead. */
+const MAX_CANVAS_AREA = 16_777_216;
+const MAX_CANVAS_SIDE = 16_384;
+
+/** The share of the window a whole section is fitted into, which leaves the
+ * figures above the map and the head of the detail panel in view. */
+const WELL_SHARE = 0.58;
+const MIN_WELL_PX = 220;
+/** What the sticky topbar and the readout cover at the window's two ends. */
+const HEAD_PX = 80;
+const FOOT_PX = 64;
+/** Vertical room between two address marks beside the map. */
+const ADDRESS_MARK_PX = 44;
+
+/** The lamps strike once per page load, on the first map drawn. */
+let struck = false;
 
 /** The reduced-motion query, created once: `scrollCell` runs on every
  * arrow-key move. A cached MediaQueryList still reads live `.matches`, so
@@ -81,75 +103,31 @@ function prefersReducedMotion(): boolean {
   return reducedMotionQuery?.matches === true;
 }
 
-function canvasScale(): number {
+function canvasScale(width: number, height: number): number {
   const ratio = window.devicePixelRatio || 1;
-  // `devicePixelRatio` is positive in every browser, but the result feeds a
-  // canvas size and a `1 / scale` pattern transform: a zero, negative or
+  // `devicePixelRatio` is positive in every browser, but a zero, negative or
   // non-finite ratio (a stubbed or zoom-broken host) would size the backing
-  // store at zero or negative pixels and flip the pattern, blanking the map
-  // silently. Fall back to 1 rather than trusting the ratio's sign.
-  return Number.isFinite(ratio) && ratio > 0 ? Math.min(MAX_CANVAS_SCALE, ratio) : 1;
+  // store at nothing and blank the map silently.
+  const wanted = Number.isFinite(ratio) && ratio > 0 ? Math.min(MAX_CANVAS_SCALE, ratio) : 1;
+  const area = Math.max(1, width * height);
+  return Math.min(wanted, Math.sqrt(MAX_CANVAS_AREA / area), MAX_CANVAS_SIDE / Math.max(1, width, height));
 }
 
-/** The mark tile, in CSS px: the `mark-*` utilities in index.css draw the
- * same 1px ink on the same tile. */
-const MARK_TILE_PX = 4;
-const MARK_DOT_RADIUS_PX = 0.75;
-
-/** A verdict mark as a repeating canvas pattern in `ink`, or null for a slot
- * with no mark. The tile is drawn at the canvas scale and mapped back, so the
- * 1px lines stay sharp on a 2x screen. */
-function markPattern(
-  ctx: CanvasRenderingContext2D,
-  mark: Mark,
-  ink: string,
-  scale: number,
-): CanvasPattern | null {
-  if (mark === "") {
-    return null;
+/** The rectangles a block covers: one per row it touches. */
+function blockRects(geo: Geometry, index: number): Array<{ x: number; y: number; w: number }> {
+  const rects: Array<{ x: number; y: number; w: number }> = [];
+  for (let k = geo.cellFirst[index] ?? -1; k >= 0 && k < geo.parts && geo.pCell[k] === index; k += 1) {
+    rects.push({ x: geo.pX[k] ?? 0, y: geo.pY[k] ?? 0, w: geo.pW[k] ?? 0 });
   }
-  const tile = document.createElement("canvas");
-  // Low devicePixelRatio (deep zoom-out, e.g. 0.1) rounds 4*scale to 0, which
-  // would make a zero-size tile and blank every mark; floor at 1px like the
-  // main canvas sizing below.
-  tile.width = Math.max(1, Math.round(MARK_TILE_PX * scale));
-  tile.height = tile.width;
-  const pen = tile.getContext("2d");
-  if (pen === null) {
-    return null;
-  }
-  pen.scale(scale, scale);
-  pen.fillStyle = ink;
-  pen.strokeStyle = ink;
-  pen.lineWidth = 1;
-  if (mark === "mark-dots") {
-    pen.beginPath();
-    pen.arc(MARK_TILE_PX / 2, MARK_TILE_PX / 2, MARK_DOT_RADIUS_PX, 0, Math.PI * 2);
-    pen.fill();
-  } else if (mark === "mark-rule") {
-    pen.fillRect(0, 0, MARK_TILE_PX, 1);
-  } else {
-    pen.beginPath();
-    for (const offset of [-MARK_TILE_PX, 0, MARK_TILE_PX]) {
-      pen.moveTo(offset, MARK_TILE_PX);
-      pen.lineTo(offset + MARK_TILE_PX, 0);
-    }
-    pen.stroke();
-  }
-  const pattern = ctx.createPattern(tile, "repeat");
-  pattern?.setTransform(new DOMMatrix().scale(1 / scale));
-  return pattern;
+  return rects;
 }
 
-/** One section's coverage map.
+/** One section's coverage map: a well of lamp glass with a lens per block.
  *
- * A canvas, not one element per cell: 39k cells is a page that cannot be
- * scrolled. The port keeps the VanJS code's shape — packed columns, a layout
- * memo keyed on the packed cells and the wrapper's width, one path per state
- * per alpha pass, and a hit test against the canvas — because every part of it
- * was measured against a real target. What React changes is where the state
- * lives: the roving focus, the selection and the filters arrive as props, and
- * the geometry lives in a ref because nothing renders from it. */
+ * The lattice is one canvas, not one element per cell: 39k cells is a page that
+ * cannot be scrolled. It is repainted when the cells, the filter or the width
+ * change. The selection, the cursor and the block under the pointer are drawn
+ * over it as a few SVG outlines, so moving any of them repaints no lens. */
 
 export type CoverageMapProps = {
   section: Section;
@@ -160,7 +138,9 @@ export type CoverageMapProps = {
   selectedIndex: number | null;
   /** The selected cell's function, outlined on the map. */
   activeFn: string | number | null;
-  theme: "dark" | "light";
+  /** Whole section in one view, or lenses at a readable size. */
+  view: View;
+  onView: (view: View) => void;
   onSelect: (index: number) => void;
   /** Replaced by the component: jumps the roving tab stop and scrolls to a
    * cell (search Enter, an asm link, an arrow-key walk). */
@@ -178,18 +158,17 @@ type GridState = {
   pack: Packed;
   geometry: Geometry | null;
   layWidth: number;
+  layView: View;
   layCols: number;
-  palette: Array<string>;
-  marks: Array<CanvasPattern | null>;
-  accent: string;
-  ink: string;
+  scale: number;
+  glass: Glass | null;
+  lenses: LensSet | null;
   focus: number;
-  /** Placement buckets for the last paint, keyed on the geometry, the dimmed
-   * column and the slot count that built them. */
-  buckets: Array<Array<number>> | null;
+  /** Placement buckets for the last paint, keyed on the geometry and the dimmed
+   * column that built them. */
+  buckets: Buckets | null;
   bucketGeo: Geometry | null;
   bucketDimmed: Uint8Array | null;
-  bucketSlots: number;
 };
 
 export function CoverageMap({
@@ -198,7 +177,8 @@ export function CoverageMap({
   matchedFns,
   selectedIndex,
   activeFn,
-  theme,
+  view,
+  onView,
   onSelect,
   onGridReady,
   onClearFilters,
@@ -214,11 +194,12 @@ export function CoverageMap({
   // children, so this is the only thing a screen reader can read about the
   // cell the arrow keys walked to (WCAG 4.1.2, 1.1.1).
   const [cursor, setCursor] = useState<string>("");
-  // Whether the lattice is wider than its card. A section never draws fewer
-  // columns than it declares, so on a phone most of the map sits past the
-  // right edge of a card that shows no scrollbar until it is touched, and a
-  // reader took the visible third for the whole section.
-  const [overflows, setOverflows] = useState(false);
+  // What the overlay draws from: the geometry the canvas was last sized to, the
+  // block under the pointer, and the block the arrow keys are on.
+  const [laid, setLaid] = useState<Geometry | null>(null);
+  const [hovered, setHovered] = useState(-1);
+  const [focused, setFocused] = useState(-1);
+  const strikeEnd = useRef<(() => void) | null>(null);
 
   // The pack is keyed on the section object, exactly like the VanJS memo: a
   // rebuild hands a fresh section object, and lazy cell loads replace it, so
@@ -329,29 +310,26 @@ export function CoverageMap({
     () => dimSummary(visible.lit, visible.total, visible.ground, filters, matchedFns !== null),
     [filters, matchedFns, visible],
   );
+  const base = section.va ?? 0;
+  const cells = section.cells ?? [];
+  const wordAt = useCallback((index: number): string => stateWord(section.cells?.[index]?.state ?? "none"), [section]);
   const describe = useCallback(
     (index: number): string => {
       if (index < 0 || index >= pack.n) {
         return "";
       }
-      const base = section.va ?? 0;
       const name = pack.fns[index];
-      // Through `listJoin`, unisolated, with the name already isolated:
-      // the list formatter owns the separators (and its pre-final
-      // conjunction), so a reader's locale joins these four facts the
-      // way it joins any list. Isolating the joined string instead
-      // would wrap the whole sentence in one isolate pair and leave
-      // the range punctuation to the bidi algorithm; isolating only
-      // the name — the document's own value — keeps the page's words
-      // and the locale's separators outside it, exactly as before.
+      // Through `listJoin`, with only the name isolated: the list formatter owns
+      // the separators, so the reader's locale joins these facts the way it
+      // joins any list, and the bidi algorithm sees one foreign run at most.
       return listJoin([
         `Block ${count(index)}`,
         `${hex(base + (pack.starts[index] ?? 0), 8)} to ${hex(base + (pack.ends[index] ?? 0), 8)}`,
-        STATE_LABEL[pack.states[index] ?? 0] ?? "",
+        wordAt(index),
         name === "" ? "NO_FUNCTION" : isolate(String(name)),
       ]);
     },
-    [pack, section.va],
+    [base, pack, wordAt],
   );
 
   // The same upper bound Potato Mode applies (potato._MAX_GRID_COLUMNS), for
@@ -384,160 +362,82 @@ export function CoverageMap({
         return null;
       }
       const width = wrap.clientWidth;
-      if (!force && state.geometry !== null && state.pack === pack && state.layWidth === width) {
+      if (!force && state.geometry !== null && state.pack === pack && state.layWidth === width && state.layView === view) {
         return state.geometry;
       }
-      const next = layoutSection(pack, width, declaredColumns, window.innerWidth);
+      const height = Math.max(MIN_WELL_PX, Math.round(window.innerHeight * WELL_SHARE));
+      const next = layoutSection(pack, width, declaredColumns, window.innerWidth, { height, view });
       state.geometry = next;
       state.pack = pack;
       state.layWidth = width;
+      state.layView = view;
       state.layCols = declaredColumns;
+      state.lenses = null;
       const canvas = canvasRef.current;
       if (canvas !== null) {
+        const scale = canvasScale(next.width, next.height);
+        state.scale = scale;
         canvas.style.width = `${next.width}px`;
         canvas.style.height = `${next.height}px`;
-        const dpr = canvasScale();
-        canvas.width = Math.max(1, Math.round(next.width * dpr));
-        canvas.height = Math.max(1, Math.round(next.height * dpr));
-        canvas.getContext("2d")?.setTransform(dpr, 0, 0, dpr, 0, 0);
+        canvas.width = Math.max(1, Math.round(next.width * scale));
+        canvas.height = Math.max(1, Math.round(next.height * scale));
+        canvas.getContext("2d")?.setTransform(scale, 0, 0, scale, 0, 0);
       }
+      setLaid(next);
       return next;
     },
-    [declaredColumns, pack],
+    [declaredColumns, pack, view],
   );
 
-  /** One paint: opaque cells first, dimmed ones in a second alpha pass, then
-   * the selection and focus strokes. */
+  /** One paint of every lens. */
   const paint = useCallback(() => {
-    const wrap = wrapRef.current;
     const canvas = canvasRef.current;
     const state = stateRef.current;
-    if (wrap === null || canvas === null || state === null) {
+    const probe = probeRef.current;
+    if (canvas === null || state === null || probe === null) {
       return;
     }
     const geo = geometry(false);
-    if (geo === null) {
-      return;
-    }
     const ctx = canvas.getContext("2d");
-    if (ctx === null) {
+    if (geo === null || ctx === null) {
       return;
     }
-    if (state.palette.length === 0) {
-      const probe = probeRef.current;
-      if (probe === null) {
-        return;
-      }
-      state.palette = PALETTE_VARS.map((name) => resolveColour(probe, name));
-      state.accent = resolveColour(probe, "--color-accent");
-      state.ink = resolveColour(probe, "--color-text");
-      // Padding is filler, so its rule is drawn in the muted ink, which still
-      // clears 3:1 on the hairline fill; the verdict marks take the full ink.
-      const muted = resolveColour(probe, "--color-text-muted");
-      const { ink } = state;
-      // `canvasScale()` once for the whole palette: it is a window read, and
-      // it was re-read per mark slot — and again inside each of them — on
-      // every theme switch, for the one scale this paint is drawn at.
-      const scale = canvasScale();
-      state.marks = MARK_CLASS.map((mark) =>
-        markPattern(ctx, mark, mark === "mark-rule" ? muted : ink, scale),
-      );
-    }
-    const { cell } = geo;
-    const { states, n } = pack;
-    const { pCell, pX, pY, pW, parts } = geo;
-    // `dimmed` is the one answer `isDimmed` gave for this filter and search.
-    // Reading it here keeps the paint and the caption on that one pass.
-    //
-    // Bucket the placements by (pass, slot) in one walk, in placement order
-    // within each bucket — the same rects the slot loop below added, in the
-    // same order, so the fills and marks are unchanged. The old form scanned
-    // every placement once per slot per pass (20 walks of a 40k-cell map on
-    // every repaint: hover, cursor move, click) to keep only one slot's.
-    // The buckets are a pure function of the geometry, the packed states and
-    // the dimmed column, so they are kept on the grid state and rebuilt only
-    // when one of those changes: a hover, cursor move or selection repaint
-    // with the same dimmed column replays the same rects in the same order
-    // without re-walking every placement to re-bucket it.
-    const slotCount = state.palette.length;
-    if (state.bucketGeo !== geo || state.bucketDimmed !== dimmed || state.bucketSlots !== slotCount) {
-      const buckets: Array<Array<number>> = Array.from({ length: slotCount * 2 }, () => []);
-      for (let k = 0; k < parts; k += 1) {
-        const index = pCell[k] ?? -1;
-        const slot = states[index] ?? 0;
-        if (slot < 0 || slot >= slotCount) {
-          continue;
-        }
-        buckets[(dimmed[index] === 1 ? slotCount : 0) + slot]?.push(k);
-      }
-      state.buckets = buckets;
+    strikeEnd.current?.();
+    strikeEnd.current = null;
+    state.glass ??= resolveGlass(probe);
+    state.lenses ??= buildLenses(ctx, geo, state.glass, state.scale);
+    const { glass, lenses, scale } = state;
+    if (state.buckets === null || state.bucketGeo !== geo || state.bucketDimmed !== dimmed) {
+      state.buckets = bucketPlacements(geo, pack, dimmed);
       state.bucketGeo = geo;
       state.bucketDimmed = dimmed;
-      state.bucketSlots = slotCount;
     }
-    const { buckets } = state;
-    if (buckets === null) {
-      return;
-    }
-    ctx.clearRect(0, 0, geo.width, geo.height);
-    // The palette's slot-0 fallback, read once per paint rather than once per
-    // slot per pass: it is invariant over the fill loop below, and the `||`
-    // chain's answer is the same string whichever slot asks.
-    const slotZeroInk = state.palette[0] || "";
-    for (let pass = 0; pass < 2; pass += 1) {
-      ctx.globalAlpha = pass === 0 ? 1 : 0.15;
-      for (let slot = 0; slot < slotCount; slot += 1) {
-        const bucket = buckets[(pass === 0 ? 0 : slotCount) + slot] ?? [];
-        if (bucket.length === 0) {
-          continue;
-        }
-        ctx.fillStyle = state.palette[slot] || slotZeroInk;
-        ctx.beginPath();
-        // oxlint-disable-next-line typescript/prefer-for-of -- indexed walk, like the other pack walks above: for-of allocates an iterator per bucket per paint over the placements
-        for (let bi = 0; bi < bucket.length; bi += 1) {
-          const k = bucket[bi] ?? 0;
-          ctx.rect(pX[k] ?? 0, pY[k] ?? 0, pW[k] ?? 0, cell);
-        }
-        ctx.fill();
-        const mark = state.marks[slot] ?? null;
-        if (mark !== null) {
-          ctx.fillStyle = mark;
-          ctx.fill();
+    paintLattice(ctx, geo, state.buckets, lenses, glass, scale);
+    if (!struck && pack.n > 0 && geo.width > geo.pad * 4) {
+      struck = true;
+      if (!prefersReducedMotion() && document.visibilityState === "visible") {
+        const off = document.createElement("canvas");
+        off.width = canvas.width;
+        off.height = canvas.height;
+        const pen = off.getContext("2d");
+        if (pen !== null) {
+          pen.setTransform(scale, 0, 0, scale, 0, 0);
+          const everyLampOff = new Uint8Array(pack.n).fill(1);
+          paintLattice(pen, geo, bucketPlacements(geo, pack, everyLampOff), lenses, glass, scale);
+          strikeEnd.current = strikeMap(ctx, geo, off);
         }
       }
     }
-    ctx.globalAlpha = 1;
-    // The selection is drawn in ink, the roving focus in the accent: the
-    // accent is the focus colour everywhere else on the page.
-    const stroke = (index: number, dashed: boolean): void => {
-      ctx.strokeStyle = dashed ? state.accent : state.ink;
-      ctx.lineWidth = dashed ? 1 : 2;
-      ctx.setLineDash(dashed ? [2, 2] : []);
-      for (let k = geo.cellFirst[index] ?? -1; k >= 0 && k < parts && pCell[k] === index; k += 1) {
-        ctx.strokeRect((pX[k] ?? 0) + 0.5, (pY[k] ?? 0) + 0.5, (pW[k] ?? 0) - 1, cell - 1);
-      }
-      ctx.setLineDash([]);
-    };
-    if (selectedIndex !== null && selectedIndex >= 0 && selectedIndex < n) {
-      stroke(selectedIndex, false);
-    } else if (activeFn !== null) {
-      // The first cell naming the open function, from the per-pack index
-      // above: the same cell the scan-from-0 broke on, without re-walking
-      // the section on every repaint.
-      const first = firstCellOf.get(activeFn);
-      if (first !== undefined) {
-        stroke(first, false);
-      }
-    }
-    if (
-      document.activeElement === wrap &&
-      state.focus >= 0 &&
-      state.focus < n &&
-      state.focus !== selectedIndex
-    ) {
-      stroke(state.focus, true);
-    }
-  }, [activeFn, dimmed, firstCellOf, geometry, pack, selectedIndex]);
+  }, [dimmed, geometry, pack]);
+
+  // A sweep still running when the map goes away would draw into a canvas
+  // nobody holds.
+  useEffect(
+    () => () => {
+      strikeEnd.current?.();
+    },
+    [],
+  );
 
   // Rebuild the state on section change, then paint on every input change.
   //
@@ -553,55 +453,35 @@ export function CoverageMap({
   // and the selected block survives it, so the cursor starts at that block
   // rather than at focus: 0: a reload does not drop a keyboard reader into a
   // place unrelated to the block they were on, where the next Enter would
-  // open a different block than the one the panel is showing.
+  // open a different block than the one the panel is showing. A change of lens
+  // size keeps the pack, and with it the cursor.
   useLayoutEffect(() => {
+    const chosenBlock = selectedIndex !== null && selectedIndex >= 0 && selectedIndex < pack.n ? selectedIndex : 0;
+    const kept = stateRef.current?.pack === pack ? stateRef.current.focus : chosenBlock;
     stateRef.current = {
       pack,
       geometry: null,
       layWidth: -1,
+      layView: view,
       layCols: declaredColumns,
-      palette: [],
-      marks: [],
-      accent: "",
-      ink: "",
-      focus: 0,
+      scale: 1,
+      glass: null,
+      lenses: null,
+      focus: kept,
       buckets: null,
       bucketGeo: null,
       bucketDimmed: null,
-      bucketSlots: -1,
     };
+    setHovered(-1);
+    setFocused(-1);
     geometry(true);
-    paint();
-    // `paint` is called for its side effect on the section that was just
-    // rebuilt, and the effect below repaints on every change of its own.
-    // After the rebuild the cursor lands on the block the panel is showing
-    // when the rebuild kept the selection: the panel and the roving cursor
-    // name the same block instead of diverging after a refresh.
-    if (
-      stateRef.current !== null &&
-      selectedIndex !== null &&
-      selectedIndex >= 0 &&
-      selectedIndex < pack.n
-    ) {
-      stateRef.current.focus = selectedIndex;
-      paint();
-    }
   }, [declaredColumns, geometry, pack]);
 
-  // A theme switch changes the tokens, not the geometry. `paint` is also a
-  // function of the filters, the match set and the selection, so this is the
-  // one effect that repaints on every change of those too. Only the theme
-  // clears the resolved palette: clearing on every `paint` identity change
-  // (click, filter, search) re-ran `getComputedStyle` and rebuilt the mark
-  // tiles for unchanged tokens on every repaint.
-  const paletteThemeRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (stateRef.current !== null && paletteThemeRef.current !== theme) {
-      stateRef.current.palette = [];
-    }
-    paletteThemeRef.current = theme;
+  // `paint` is a function of the filters, the match set and the geometry, so
+  // this is the one effect that repaints on a change of any of them.
+  useLayoutEffect(() => {
     paint();
-  }, [paint, theme]);
+  }, [paint]);
 
   const scrollCell = useCallback((index: number) => {
     const wrap = wrapRef.current;
@@ -614,12 +494,18 @@ export function CoverageMap({
     // is the one place that answers it (WCAG 2.3.3).
     const smooth = !prefersReducedMotion();
     const geo = state.geometry;
-    const y = geo.pad + (geo.cellRow[index] ?? 0) * (geo.cell + geo.gap);
-    const top = wrap.getBoundingClientRect().top + window.scrollY + y;
-    window.scrollTo({
-      top: Math.max(0, top - window.innerHeight / 3),
-      behavior: smooth ? "smooth" : "auto",
-    });
+    const y = wrap.getBoundingClientRect().top + geo.pad + (geo.cellRow[index] ?? 0) * (geo.cell + geo.gap);
+    // A block already in the clear stays where it is: on a section that fits
+    // the window, a walk along the map would otherwise drag the page under it.
+    // The docked detail panel covers the foot of the window.
+    const dock = Number.parseFloat(document.documentElement.style.getPropertyValue("--dock-h")) || 0;
+    const clear = window.innerHeight - dock - FOOT_PX;
+    if (y < HEAD_PX || y + geo.cell > clear) {
+      window.scrollTo({
+        top: Math.max(0, window.scrollY + y - (HEAD_PX + clear) / 2),
+        behavior: smooth ? "smooth" : "auto",
+      });
+    }
     // Vertically the lattice is as tall as the page, so the window is the
     // scrollport; horizontally it is the wrapper, which on a narrow viewport is
     // narrower than the lattice.
@@ -654,10 +540,9 @@ export function CoverageMap({
         wrap.focus();
       }
       setCursor(describe(index));
-      paint();
       scrollCell(index);
     });
-  }, [describe, onGridReady, paint, scrollCell]);
+  }, [describe, onGridReady, scrollCell]);
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -667,8 +552,7 @@ export function CoverageMap({
     // Coalesce a size-change burst into one repaint per frame: geometry(true)
     // re-lays-out the lattice and paint() walks every cell, so a drag that
     // fires the observer per frame otherwise pays that full walk per event
-    // instead of once per painted frame. The pending flag also keeps the
-    // overflow read after the canvas is sized, in the same frame.
+    // instead of once per painted frame.
     let frame = 0;
     const observer = new ResizeObserver(() => {
       if (frame !== 0) {
@@ -676,9 +560,10 @@ export function CoverageMap({
       }
       frame = requestAnimationFrame(() => {
         frame = 0;
-        geometry(true);
-        paint();
-        setOverflows(wrap.scrollWidth > wrap.clientWidth);
+        if (wrap.clientWidth !== stateRef.current?.layWidth) {
+          geometry(true);
+          paint();
+        }
       });
     });
     observer.observe(wrap);
@@ -690,45 +575,30 @@ export function CoverageMap({
     };
   }, [geometry, paint]);
 
-  const onPointer = (clientX: number, clientY: number, select: boolean): void => {
+  /** The block under a pointer, or -1 off the lattice. */
+  const blockAt = (clientX: number, clientY: number): number => {
     const canvas = canvasRef.current;
-    const wrap = wrapRef.current;
-    const state = stateRef.current;
-    if (canvas === null || wrap === null || state === null) {
-      return;
+    if (canvas === null) {
+      return -1;
     }
     const rect = canvas.getBoundingClientRect();
-    // The dim caption lives inside this same region so it travels with the map
-    // it describes, which makes a click on it a click on the region. Its box is
-    // outside the canvas' own, so hit-testing it as canvas coordinates is what
-    // would select whatever block happened to sit under the text; the same test
-    // covers the horizontal scroll the wrapper allows.
-    if (
-      clientY < rect.top ||
-      clientY > rect.bottom ||
-      clientX < rect.left ||
-      clientX > rect.right
-    ) {
-      wrap.removeAttribute("title");
-      wrap.style.cursor = "default";
-      return;
+    if (clientY < rect.top || clientY > rect.bottom || clientX < rect.left || clientX > rect.right) {
+      return -1;
     }
-    const index = hitTest(state.geometry, clientX - rect.left, clientY - rect.top);
-    if (index < 0) {
-      wrap.removeAttribute("title");
-      wrap.style.cursor = "default";
-      return;
-    }
-    if (!select) {
-      wrap.style.cursor = "pointer";
-      wrap.title = describe(index);
+    return hitTest(stateRef.current?.geometry ?? null, clientX - rect.left, clientY - rect.top);
+  };
+
+  const onPick = (clientX: number, clientY: number): void => {
+    const index = blockAt(clientX, clientY);
+    const state = stateRef.current;
+    if (index < 0 || state === null) {
       return;
     }
     state.focus = index;
     onSelect(index);
-    wrap.focus();
+    wrapRef.current?.focus();
+    setFocused(-1);
     setCursor(`${describe(index)}, selected`);
-    paint();
   };
 
   const onKeyDown = (event: TargetedKeyboardEvent<HTMLDivElement>): void => {
@@ -749,7 +619,6 @@ export function CoverageMap({
       event.preventDefault();
       onSelect(index);
       setCursor(`${describe(index)}, selected`);
-      paint();
       return;
     }
     if (event.key === "Escape") {
@@ -766,7 +635,6 @@ export function CoverageMap({
       // the one the cursor is resting on, which is not that block.
       onSelect(selectedIndex);
       setCursor(`${describe(selectedIndex)}, selection cleared`);
-      paint();
       return;
     }
     const target = stepFor(event.key, index, cols, last, isRtl(wrapRef.current));
@@ -776,101 +644,250 @@ export function CoverageMap({
     event.preventDefault();
     state.focus = Math.max(0, Math.min(last, target));
     wrapRef.current?.focus();
+    setFocused(state.focus);
     setCursor(describe(state.focus));
-    paint();
     scrollCell(state.focus);
   };
 
+  // The outlined selection: the open block, or the first block of the open
+  // function when a jump named the function and not a block.
+  const chosen =
+    selectedIndex !== null && selectedIndex >= 0 && selectedIndex < pack.n
+      ? selectedIndex
+      : ((activeFn === null ? undefined : firstCellOf.get(activeFn)) ?? -1);
+  // A chosen block the panel would cover, or one a change of lens size moved,
+  // comes back into what is left of the map.
+  useEffect(() => {
+    if (chosen >= 0) {
+      scrollCell(chosen);
+    }
+  }, [chosen, scrollCell, view]);
+  const spoken = [hovered, focused, chosen].find((index) => index >= 0);
+  const pitch = laid === null ? 0 : laid.cell + laid.gap;
+  const zoomable = laid !== null && (view === "lens" ? laid.height > window.innerHeight * WELL_SHARE : pitch < lensPitch(window.innerWidth));
+
   return (
-    <>
-      <div
-        ref={wrapRef}
-        // The `.grid` hook and `data-cols` are what the map and the browser
-        // specs query; `id` is what a jump to an address scrolls.
-        // The map and the detail panel beside it share the hairline corner
-        // and the hairline; two boxes in one row with different corners
-        // read as two layouts.
-        className="grid max-w-full overflow-x-auto rounded-hair border border-border bg-surface"
-        id={`grid-${sectionSlug}`}
-        data-cols={declaredColumns}
-        // The canvas carries no accessible children, so this is a labelled
-        // region with a roving cursor rather than the listbox it used to
-        // claim: a listbox with no options announces an empty widget and
-        // nothing about the cell the arrow keys are on. The application
-        // role is not used either: it suspends the screen reader's
-        // browse-mode keys (WCAG 2.1.2 / 4.1.2), so the hints and the
-        // status paragraph below are what carry the contract, and they are
-        // reachable without it. The status paragraph below is the value,
-        // the hint paragraph is how to move it.
-        role="region"
-        aria-label={`${isolate(section.name)} coverage map`}
-        aria-describedby={hintId}
-        tabIndex={0}
-        onPointerMove={(event) => onPointer(event.clientX, event.clientY, false)}
-        onPointerLeave={() => {
-          const wrap = wrapRef.current;
-          if (wrap !== null) {
-            wrap.removeAttribute("title");
-            wrap.style.cursor = "default";
-          }
-        }}
-        onClick={(event) => onPointer(event.clientX, event.clientY, true)}
-        onKeyDown={onKeyDown}
-      >
-        <span ref={probeRef} className="hidden" aria-hidden="true" />
-        <canvas ref={canvasRef} className="grid-canvas block" aria-hidden="true" />
-        {/* Shown only while something is dimming the lattice, so the ordinary
-            read of a full map is unchanged. A filter or a search naming states
-            this section does not hold leaves nothing lit, and the map then reads
-            as "this section is empty" rather than as "your filter excludes
-            everything here"; this line says which rule did it, what it left and
-            what undoes it. */}
-        {summary !== null && (
-          <p className="m-0 flex flex-wrap items-center gap-2 border-t border-border px-3 py-2 text-micro text-text-muted">
-            <span>{summary}</span>
-            {filters.size > 0 && onClearFilters !== undefined && (
-              <Button size="sm" onClick={onClearFilters}>
-                Clear filter
-              </Button>
-            )}
-            {matchedFns !== null && onClearSearch !== undefined && (
-              <Button size="sm" onClick={onClearSearch}>
-                Clear search
-              </Button>
-            )}
-          </p>
+    <div className="well mx-1.25">
+      <Plate section={section} blocks={pack.n}>
+        {zoomable && (
+          <div className="flex gap-1" role="group" aria-label="Lens size">
+            <Button size="sm" variant="glass" active={view === "whole"} aria-pressed={view === "whole"} title="Fit the whole section in one view" onClick={() => onView("whole")}>
+              Whole section
+            </Button>
+            <Button size="sm" variant="glass" active={view === "lens"} aria-pressed={view === "lens"} title="Draw every lens large enough to read" onClick={() => onView("lens")}>
+              Single lenses
+            </Button>
+          </div>
         )}
-        <p id={hintId} className="sr-only">
-          Arrow keys move between blocks, Page Up and Page Down jump ten rows, Home and End jump to the first and last, Enter or Space
-          selects the block under the cursor, Escape closes the block that is open.
-        </p>
-        {/* The pixel chunking is visual only; the block state is what a
-            screen reader is asked to judge. Chunked numbers here would
-            invent coverage no other view serves. */}
-        <p className="sr-only" role="note">
-          This map shows block states for the whole section.
-        </p>
-        <p className="sr-only" role="status" aria-live="polite">
-          {cursor}
-        </p>
-        {/* The sighted half of that status: a keyboard walk moves a dashed
-            stroke nobody can read at a glance, and the block it rests on is
-            named only by the sr-only line above and the native tooltip,
-            which a keyboard never triggers. One visible line, spelled by
-            the same `describe`, so the two cannot drift; it renders only
-            once a move has named a block, so the ordinary read of a full
-            map is unchanged. */}
-        {cursor !== "" && (
-          <p className="m-0 border-t border-border px-3 py-2 text-micro text-text-muted">
+      </Plate>
+      <div className="flex">
+        {laid !== null && section.va !== null && (
+          <AddressMarks geo={laid} pack={pack} base={base} unitBytes={section.unitBytes} />
+        )}
+        <div
+          ref={wrapRef}
+          // The `.grid` hook and `data-cols` are what the browser specs query;
+          // `id` is what a jump to an address scrolls.
+          className={cn("grid relative min-w-0 grow overflow-hidden rounded-well", hovered >= 0 && "cursor-pointer")}
+          id={`grid-${sectionSlug}`}
+          data-cols={declaredColumns}
+          // The canvas carries no accessible children, so this is a labelled
+          // region with a roving cursor rather than a listbox, which would
+          // announce an empty widget. The application role is not used either:
+          // it suspends the screen reader's browse-mode keys (WCAG 2.1.2 /
+          // 4.1.2), so the hint and the status paragraph below carry the
+          // contract and are reachable without it.
+          role="region"
+          aria-label={`${isolate(section.name)} coverage map`}
+          aria-describedby={hintId}
+          tabIndex={0}
+          onPointerMove={(event) => setHovered(blockAt(event.clientX, event.clientY))}
+          onPointerLeave={() => setHovered(-1)}
+          onClick={(event) => onPick(event.clientX, event.clientY)}
+          onBlur={() => setFocused(-1)}
+          onKeyDown={onKeyDown}
+        >
+          <span ref={probeRef} className="hidden" aria-hidden="true" />
+          <canvas ref={canvasRef} className="grid-canvas block" aria-hidden="true" />
+          {laid !== null && <Outlines geo={laid} chosen={chosen} focused={focused} hovered={hovered} />}
+          <p id={hintId} className="sr-only">
+            Arrow keys move between blocks, Page Up and Page Down jump ten rows, Home and End jump to the first and last, Enter or Space
+            selects the block under the cursor, Escape closes the block that is open.
+          </p>
+          <p className="sr-only" role="note">
+            This map shows block states for the whole section.
+          </p>
+          <p className="sr-only" role="status" aria-live="polite">
             {cursor}
           </p>
-        )}
+        </div>
       </div>
-      {overflows && (
-        <p className="m-0 mt-2 text-micro text-text-muted">
-          The map is wider than the screen; swipe it sideways for the rest of the section.
+      {/* Shown only while something is dimming the lattice. A filter naming
+          states this section does not hold leaves no lamp on, and the map then
+          reads as an empty section rather than as a filter that excludes
+          everything in it; this line says which rule did it and undoes it. */}
+      {summary !== null && (
+        <p className="mx-px my-0 flex flex-wrap items-center gap-2 border-t border-panel-line px-3.75 py-2 text-micro text-panel-muted">
+          <span>{summary}</span>
+          {filters.size > 0 && onClearFilters !== undefined && (
+            <Button size="sm" variant="glass" onClick={onClearFilters}>
+              Clear filter
+            </Button>
+          )}
+          {matchedFns !== null && onClearSearch !== undefined && (
+            <Button size="sm" variant="glass" onClick={onClearSearch}>
+              Clear search
+            </Button>
+          )}
         </p>
       )}
-    </>
+      <Readout
+        cell={spoken === undefined ? undefined : cells[spoken]}
+        base={base}
+        name={spoken === undefined ? "" : String(pack.fns[spoken] ?? "")}
+      />
+    </div>
+  );
+}
+
+/** The engraving along the top of the well: which section this is, the
+ * addresses it runs between, and what one lens stands for. */
+function Plate({ section, blocks, children }: { section: Section; blocks: number; children: ComponentChildren }): ComponentChildren {
+  const { va } = section;
+  return (
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-2 px-4 pt-3 pb-1">
+      <span className="font-mono text-data text-panel-ink" dir="auto">
+        {section.name}
+      </span>
+      {va !== null && (
+        <Engraved label="Range">
+          {hex(va, 8)} to {hex(va + section.size, 8)}
+        </Engraved>
+      )}
+      <Engraved label="Size">{byteCount(section.size)}</Engraved>
+      <Engraved label="Blocks">{count(blocks)}</Engraved>
+      <Engraved label="One lens">{byteCount(section.unitBytes)}</Engraved>
+      <span className="sm:ms-auto">{children}</span>
+    </div>
+  );
+}
+
+function Engraved({ label, children }: { label: string; children: ComponentChildren }): ComponentChildren {
+  return (
+    <span className="flex items-baseline gap-2 whitespace-nowrap">
+      <span className="legend text-panel-muted">{label}</span>
+      <span className="font-mono text-micro tabular-nums text-panel-ink">{children}</span>
+    </span>
+  );
+}
+
+/** Addresses down the left edge of the map, one every few rows. */
+function AddressMarks({
+  geo,
+  pack,
+  base,
+  unitBytes,
+}: {
+  geo: Geometry;
+  pack: Packed;
+  base: number;
+  unitBytes: number;
+}): ComponentChildren {
+  const pitch = geo.cell + geo.gap;
+  const every = Math.max(1, Math.ceil(ADDRESS_MARK_PX / pitch));
+  const marks: Array<{ y: number; address: string }> = [];
+  for (let row = 0; row < geo.rows; row += every) {
+    const offset = rowOffset(geo, pack, row, unitBytes);
+    if (offset >= 0) {
+      marks.push({ y: geo.pad + row * pitch + geo.cell / 2, address: hex(base + offset, 8).slice(2) });
+    }
+  }
+  return (
+    <svg className="shrink-0 max-sm:hidden" width="88" height={geo.height} aria-hidden="true">
+      {marks.map(({ y, address }) => (
+        <g key={address}>
+          <text x="72" y={y} text-anchor="end" dominant-baseline="central" className="fill-panel-muted font-mono text-chip">
+            {address}
+          </text>
+          <path d={`M78 ${Math.round(y) + 0.5}h8`} className="stroke-panel-line" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+/** The outlines over the lattice. The chosen block takes a solid ring, the
+ * keyboard's block a dashed one, the block under the pointer a hairline. A lens
+ * too small to carry a ring is found by the two rules that cross on it. */
+function Outlines({
+  geo,
+  chosen,
+  focused,
+  hovered,
+}: {
+  geo: Geometry;
+  chosen: number;
+  focused: number;
+  hovered: number;
+}): ComponentChildren {
+  const { cell, width, height } = geo;
+  const small = cell < 8;
+  const reach = small ? 4 : 2.5;
+  const radius = small ? 2 : cell * 0.24 + reach;
+  const ring = (index: number, className: string, dash: string | undefined): ComponentChildren =>
+    index < 0
+      ? null
+      : blockRects(geo, index).map(({ x, y, w }) => (
+          <g key={`${className}-${x}-${y}`}>
+            <rect x={x - reach} y={y - reach} width={w + reach * 2} height={cell + reach * 2} rx={radius} className="fill-none stroke-panel" stroke-width="5" />
+            <rect x={x - reach} y={y - reach} width={w + reach * 2} height={cell + reach * 2} rx={radius} className={className} stroke-width={dash === undefined ? 2 : 1.5} stroke-dasharray={dash} />
+          </g>
+        ));
+  const [at] = small && chosen >= 0 ? blockRects(geo, chosen) : [];
+  return (
+    <svg className="pointer-events-none absolute start-0 top-0" width={width} height={height} aria-hidden="true">
+      {at !== undefined && (
+        <path
+          d={`M0 ${at.y + cell / 2}H${width}M${at.x + at.w / 2} 0V${height}`}
+          className="fill-none stroke-panel-ink opacity-40"
+        />
+      )}
+      {hovered !== chosen && hovered >= 0 && blockRects(geo, hovered).map(({ x, y, w }) => (
+        <rect key={`${x}-${y}`} x={x - 1} y={y - 1} width={w + 2} height={cell + 2} rx={cell * 0.24 + 1} className="fill-none stroke-panel-ink" stroke-width="1.5" />
+      ))}
+      {ring(chosen, "fill-none stroke-panel-ink", undefined)}
+      {focused !== chosen && ring(focused, "fill-none stroke-panel-ink", "3 3")}
+    </svg>
+  );
+}
+
+/** The line along the foot of the well that reads out one block: the one under
+ * the pointer, else the one the arrow keys are on, else the open one. It keeps
+ * its height with nothing to say, and stays in view on a map taller than the
+ * window. The live region in the map says the same thing to a screen reader. */
+function Readout({ cell, base, name }: { cell: Cell | undefined; base: number; name: string }): ComponentChildren {
+  if (cell === undefined) {
+    return (
+      <p className="above-dock mx-px mt-0 mb-px flex min-h-11 items-center rounded-b-well border-t border-panel-line bg-panel px-3.75 py-2 text-micro text-panel-muted" aria-hidden="true">
+        Point at a lens to read it.
+      </p>
+    );
+  }
+  const slot = stateSlot(cell.state);
+  const label = name === "" ? (cell.label ?? "") : name;
+  return (
+    <p className="above-dock mx-px mt-0 mb-px flex min-h-11 flex-wrap items-center gap-x-5 gap-y-1 rounded-b-well border-t border-panel-line bg-panel px-3.75 py-2 font-mono text-micro tabular-nums text-panel-ink" aria-hidden="true">
+      <span className="flex items-center gap-2 tracking-chip">
+        <span className={cn("lamp", MARK_CLASS[slot])} data-lamp={LAMP[slot]} />
+        {stateWord(cell.state)}
+      </span>
+      <span>
+        {hex(base + cell.start, 8)} to {hex(base + cell.end, 8)}
+      </span>
+      <span>{byteCount(cell.end - cell.start)}</span>
+      <span className="min-w-0 truncate" dir="auto">
+        {label === "" ? "no function" : label}
+      </span>
+    </p>
   );
 }

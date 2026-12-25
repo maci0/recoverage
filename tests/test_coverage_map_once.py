@@ -945,7 +945,7 @@ def test_inspect_bytes_matches_scalar_reference_on_every_lane() -> None:
     """``inspectBytes`` equals a scalar reference on every lane.
 
     The sibling ``formatBytes`` lane is executed against the Python hex
-    dump above; ``inspectBytes`` (the Data Inspector readings beside it)
+    dump above; ``inspectBytes`` (the Data inspector readings beside it)
     was only source-checked, never executed -- so a lane fault (a wrong
     endianness, a wide read past the end, a stale spare lane, a string
     that runs past its NUL) could hide behind the neighbouring dump.

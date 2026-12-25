@@ -1,7 +1,12 @@
 import type { ComponentChildren } from "preact";
 
-/** The two-column metadata grid the detail panel and the data inspector draw. */
-export const META_GRID = "meta-grid grid grid-cols-2 gap-x-4 gap-y-2 text-micro";
+import { cn } from "@/lib/cn";
+
+/** The metadata grid of the detail panel, as wide as the page. */
+export const META_GRID = "meta-grid grid grid-cols-2 gap-x-6 gap-y-2 text-micro sm:grid-cols-4 xl:grid-cols-8";
+
+/** The same rows in one of the three panes, for the data inspector. */
+export const META_PANE = "meta-grid grid grid-cols-2 gap-x-6 gap-y-3 text-micro";
 
 /** One label/value row inside a `META_GRID` list.
  *
@@ -17,20 +22,19 @@ export const META_GRID = "meta-grid grid grid-cols-2 gap-x-4 gap-y-2 text-micro"
 export function MetaItem({
   label,
   children,
-  fullWidth,
+  fullWidth = false,
+  wide = false,
 }: {
   label: string;
   children: ComponentChildren;
   fullWidth?: boolean;
+  /** Two columns, for a value one column would wrap. */
+  wide?: boolean;
 }): ComponentChildren {
   return (
-    <div
-      className={
-        fullWidth === true ? "meta-item col-span-2 flex flex-col gap-0.5" : "meta-item flex min-w-0 flex-col gap-0.5"
-      }
-    >
+    <div className={cn("meta-item flex min-w-0 flex-col gap-0", fullWidth && "col-span-full", wide && "col-span-2")}>
       <dt className="meta-label text-text-muted">{label}</dt>
-      <dd className="meta-value m-0 min-w-0 font-mono text-text wrap-anywhere" dir="auto">
+      <dd className="meta-value m-0 min-w-0 font-mono leading-6 text-text wrap-anywhere" dir="auto">
         {children}
       </dd>
     </div>

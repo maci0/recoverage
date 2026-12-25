@@ -84,7 +84,7 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
     "search-result flex min-h-8 w-full cursor-pointer items-baseline gap-2 rounded-chip px-2 py-1.5 text-start font-mono text-micro text-text",
   );
   const activeRowClass = cn(rowClass, "is-active");
-  const currentSectionClass = "shrink-0 text-st-exact";
+  const currentSectionClass = "shrink-0 text-text";
   const otherSectionClass = "shrink-0 text-text-muted";
   // The row the arrows walked to is announced through `aria-activedescendant`
   // and worn as a ring, but a row below the fold of the list's own scroll
@@ -115,7 +115,7 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
     // the map the reader is looking at every keystroke. Wider than the field
     // from `lg`, where the field is 20rem: a decompiled name and its symbol
     // were both truncated to a few letters at that width.
-    <div className="search-results absolute top-full start-0 z-30 mt-1 w-full min-w-72 max-w-form overflow-hidden rounded-hair border border-border bg-surface shadow-lift lg:w-form">
+    <div className="search-results absolute top-full start-0 z-30 mt-1 w-full min-w-72 max-w-form overflow-hidden rounded-panel border border-border bg-surface shadow-lift lg:w-form">
       <p className="m-0 flex items-center gap-2 border-0 border-b border-border px-3 py-2 text-micro text-text-muted">
         {/* `aria-hidden`: the shell's persistent live region carries this
             sentence to assistive technology; the visible span is sighted

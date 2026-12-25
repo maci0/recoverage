@@ -13,29 +13,28 @@ import { MSG, count, isolate, listJoin, plural } from "@/lib/format";
  * ways in one announcement and one ranking. */
 export const BY_LABEL_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
 
-/** The relumea mark (brand guide, "The mark"): a lowercase r in coverage-map
- * cells, one of them lit. Ink cells follow the text colour. The nine cells
- * are a constant of the mark, so they live outside the component: rebuilding
- * the array and its tuples on every render was per-frame allocation for a
- * value that never changes. */
+/** The relumea mark (brand guide, "The mark"): a lowercase r in lamp cells, one
+ * of them lit, set in black housing. One drawing in both themes. */
 const MARK_CELLS: ReadonlyArray<readonly [number, number, string]> = [
-  [1.5, 1.5, "fill-current"],
-  [9, 1.5, "fill-current"],
-  [16.5, 1.5, "fill-accent"],
-  [1.5, 9, "fill-current"],
-  [9, 9, "fill-border-strong"],
-  [16.5, 9, "fill-border-strong"],
-  [1.5, 16.5, "fill-current"],
-  [9, 16.5, "fill-border-strong"],
-  [16.5, 16.5, "fill-border-strong"],
+  [4, 4, "fill-panel-ink"],
+  [9.7, 4, "fill-panel-ink"],
+  [15.4, 4, "fill-lamp-exact"],
+  [4, 9.7, "fill-panel-ink"],
+  [9.7, 9.7, "fill-panel-line"],
+  [15.4, 9.7, "fill-panel-line"],
+  [4, 15.4, "fill-panel-ink"],
+  [9.7, 15.4, "fill-panel-line"],
+  [15.4, 15.4, "fill-panel-line"],
 ];
 
 export function Mark(): ComponentChildren {
   return (
-    <svg className="shrink-0 text-text" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+    <svg className="shrink-0" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
+      <rect className="fill-panel" width="24" height="24" rx="5.5" />
       {MARK_CELLS.map(([x, y, fill]) => (
-        <rect key={`${x}-${y}`} className={fill} x={x} y={y} width="6" height="6" rx="1.5" />
+        <rect key={`${x}-${y}`} className={fill} x={x} y={y} width="4.6" height="4.6" rx="1.15" />
       ))}
+      <rect className="fill-none stroke-panel-line" x="0.25" y="0.25" width="23.5" height="23.5" rx="5.25" stroke-width="0.5" />
     </svg>
   );
 }
@@ -50,10 +49,37 @@ export function Mark(): ComponentChildren {
  * hand. `section` is narrowed to the row the map area resolved, and
  * `onGridReady` is required here because the shell always supplies it. */
 
-/** The empty-state card's outer class, spelled once for the three cards
- * (no targets, empty target, empty section) that differ only in copy. */
-const EMPTY_CARD_CLASS =
-  "flex max-w-empty flex-col items-start gap-2 border-t-2 border-border-strong px-1 py-6 text-data text-text-muted";
+/** The map area with no map in it: the well with every lamp out, and under it
+ * what is missing and what to do about it. The words stand on the enamel, since
+ * a well holds data. A failure is announced as it lands and carries the fail
+ * lens beside its title; an absence is neither. */
+function NoMap({
+  title,
+  failed = false,
+  children,
+  actions,
+}: {
+  title: ComponentChildren;
+  failed?: boolean;
+  children: ComponentChildren;
+  actions?: ComponentChildren;
+}): ComponentChildren {
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="well mx-1.25 p-2" aria-hidden="true">
+        <div className="lens-field h-40 sm:h-60" />
+      </div>
+      <div className="flex flex-col items-start gap-3 text-data text-text-muted" role={failed ? "alert" : undefined}>
+        <h2 className="m-0 flex items-center gap-2 font-display text-lede tracking-tight text-text">
+          {failed && <span className="lamp lamp-housed" data-lamp="fail" aria-hidden="true" />}
+          <span>{title}</span>
+        </h2>
+        {children}
+        {actions === undefined ? null : <div className="flex flex-wrap gap-2">{actions}</div>}
+      </div>
+    </div>
+  );
+}
 
 export type MapAreaProps = Omit<CoverageMapProps, "section" | "onGridReady"> & {
   /** Every section the target names, in tab order. The empty-section state
@@ -102,171 +128,138 @@ export function MapArea({
   matchedFns,
   selectedIndex,
   activeFn,
-  theme,
+  view,
+  onView,
   onSelect,
   onGridReady,
   onClearFilters,
   onClearSearch,
 }: MapAreaProps): ComponentChildren {
+  const retry = (
+    <Button variant="primary" onClick={onRetry}>
+      Retry
+    </Button>
+  );
+  const regenerate = (
+    <Button variant="primary" disabled={regenBusy} onClick={onRegenerate}>
+      {regenBusy ? MSG.REGEN_IN_PROGRESS : "Regenerate"}
+    </Button>
+  );
   if (noTargets && unreadable.length > 0) {
-    const one = unreadable.length === 1;
     return (
-      <div
-        className="flex flex-col items-start gap-3 border-t-2 border-st-fail px-1 py-6 text-data text-text-muted"
-        role="alert"
-      >
-        <p className="m-0 text-intro font-semibold text-text">
-          {one
+      <NoMap
+        failed
+        title={
+          unreadable.length === 1
             ? "The coverage document could not be read"
             : `${count(unreadable.length)} ${plural(unreadable.length, {
                 one: "coverage document",
                 other: "coverage documents",
-              })} could not be read`}
-        </p>
+              })} could not be read`
+        }
+        actions={retry}
+      >
         <UnreadableList documents={unreadable} />
         <p className="m-0 max-w-prose">
           Fix the reported project inputs or selected offline snapshots.
           The map opens when coverage can be read.
         </p>
-        <Button size="sm" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
+      </NoMap>
     );
   }
   if (noTargets) {
-    // The empty-project card names the same next action its sibling empty
-    // states do: Retry only re-reads the same documents, so a reader whose
-    // first build has not run had no path onward from this card except the
-    // topbar Regenerate — beside a target picker that is not rendered here.
-    // Portable mode cannot build from here, so it keeps Retry alone, as the
-    // section-empty card below keeps its portable copy alone.
+    // Retry only re-reads the same documents, so a project whose first build
+    // has not run also gets the control that runs it: the target picker beside
+    // the topbar's own Regenerate is not drawn here. Portable mode cannot build,
+    // so it keeps Retry alone.
     return (
-      <div className={EMPTY_CARD_CLASS}>
-        <p className="m-0 text-intro font-semibold text-text">No coverage available</p>
-        <p className="m-0 max-w-empty">
+      <NoMap
+        title="No coverage available"
+        actions={
+          portable ? (
+            retry
+          ) : (
+            <>
+              {regenerate}
+              <Button onClick={onRetry}>Retry</Button>
+            </>
+          )
+        }
+      >
+        <p className="m-0 max-w-prose">
           {portable
             ? "Check the project configuration and target binaries, or the selected offline snapshots. Use Retry to re-read them."
             : "Check the project configuration and target binaries, or the selected offline snapshots. Project input changes refresh the view automatically. Use Regenerate to run the analysis now."}
         </p>
-        <div className="flex flex-wrap gap-1.5">
-          <Button size="sm" onClick={onRetry}>
-            Retry
-          </Button>
-          {!portable && (
-            <Button size="sm" disabled={regenBusy} onClick={onRegenerate}>
-              {regenBusy ? MSG.REGEN_IN_PROGRESS : <>Regenerate</>}
-            </Button>
-          )}
-        </div>
-      </div>
+      </NoMap>
     );
   }
   // A target the project config declares but no build has written yet lands
   // here rather than in the case above: it is in the dropdown, so the reader
-  // chose it deliberately, and "no sections" on its own names neither the
-  // missing document nor the command that writes it. A declared target whose
-  // document exists and does not parse is neither: its read answers empty or
-  // 503, and the card names the file and the parse error instead.
+  // chose it deliberately. A declared target whose document exists and does not
+  // parse is neither: its read answers empty or 503, and the card names the file
+  // and the parse error instead.
   if (targetUnreadable !== null && (sectionEmpty || active === null)) {
     return (
-      <div
-        className="flex flex-col items-start gap-3 border-t-2 border-st-fail px-1 py-6 text-data text-text-muted"
-        role="alert"
-      >
-        <p className="m-0 text-intro font-semibold text-text">
-          No coverage data for <span className="font-mono" dir="auto">{target}</span>
-        </p>
+      <NoMap failed title={<>No coverage data for <TargetName>{target}</TargetName></>} actions={retry}>
         <UnreadableList documents={[targetUnreadable]} />
         <p className="m-0 max-w-prose">
           Fix the reported project inputs or selected offline snapshot.
         </p>
-        <Button size="sm" onClick={onRetry}>
-          Retry
-        </Button>
-      </div>
+      </NoMap>
     );
   }
   if (sectionEmpty) {
     // The section rows have settled, so this is a confirmed empty target, not
-    // a pending read. The cause is usually a target the project config
-    // declares before its first build (the `/api/targets/<t>/data` contract
-    // answers 200 with no sections for it), and Regenerate in the topbar is
-    // the next action that writes it — naming it is what gives the reader a
-    // path onward instead of a dead end.
+    // a pending read: a target the project config declares before its first
+    // build, or a snapshot that holds no sections.
     return (
-      <div className={EMPTY_CARD_CLASS}>
-        <p className="m-0 text-intro font-semibold text-text">
-          No coverage data for <span className="font-mono" dir="auto">{target}</span>
-        </p>
-        <p className="m-0 max-w-empty">
+      <NoMap title={<>No coverage data for <TargetName>{target}</TargetName></>} actions={portable ? undefined : regenerate}>
+        <p className="m-0 max-w-prose">
           {portable
-            ? "This dashboard serves read-only portable snapshots, so this target cannot be built from here. Point the server at a live project to run the analysis."
-            : "This target has no coverage yet — either its first build has not run, or this section holds no blocks. Use Regenerate to run the analysis now."}
+            ? "This snapshot holds no sections for the target. This dashboard serves read-only snapshots, so point the server at a live project to run the analysis."
+            : "This target has no coverage yet. Use Regenerate to run the analysis now."}
         </p>
-        {!portable && (
-          <Button size="sm" disabled={regenBusy} onClick={onRegenerate}>
-            {regenBusy ? MSG.REGEN_IN_PROGRESS : <>Regenerate</>}
-          </Button>
-        )}
-      </div>
+      </NoMap>
     );
   }
   // A loaded section that holds no blocks, distinct from the empty target
-  // above: its header row is already on the tab bar, so the reader's
-  // section exists and the emptiness is its content, not a missing build.
+  // above: the reader's section exists and the emptiness is its content.
   if (active !== null && active.cells !== undefined && active.cells.length === 0) {
-    // The sibling tabs as buttons, not just words naming them: this stack sits
-    // below the topbar, and on a narrow viewport the tab row is a scroll away,
-    // so "pick another section tab" read as an instruction to go hunting for
-    // the control it named. Each button switches in place, clearing the
-    // selection exactly as the tab itself does.
+    // The sibling tabs as buttons, not just words naming them: on a narrow
+    // viewport the tab row is a scroll away. Each switches in place, clearing
+    // the selection exactly as the tab itself does.
     const siblings = sectionNames.filter((name) => name !== active.name);
     return (
-      <div className={EMPTY_CARD_CLASS}>
-        <p className="m-0 text-intro font-semibold text-text">
-          No blocks in <span className="font-mono" dir="auto">{active.name}</span>
-        </p>
-        <p className="m-0 max-w-empty">
+      <NoMap
+        title={<>No blocks in <TargetName>{active.name}</TargetName></>}
+        actions={
+          siblings.length === 0
+            ? undefined
+            : siblings.map((name) => (
+                <Button key={name} size="sm" font="mono" onClick={() => onSelectSection(name)}>
+                  {name}
+                </Button>
+              ))
+        }
+      >
+        <p className="m-0 max-w-prose">
           This section exists for <span dir="auto">{target}</span> but holds no coverage blocks.
           {siblings.length > 0
             ? " Pick another section:"
             : " Check whether the build that wrote this target covered it."}
         </p>
-        {siblings.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {siblings.map((name) => (
-              <Button
-                key={name}
-                size="sm"
-                variant="ghost"
-                font="mono"
-                onClick={() => onSelectSection(name)}
-              >
-                {name}
-              </Button>
-            ))}
-          </div>
-        ) : null}
-      </div>
+      </NoMap>
     );
   }
   // A read the shell could not recover from answers with the reason and the
-  // retry rather than a loading line that never resolves: with no target
-  // resolved, `/data` was never requested, so "Loading coverage data…" sat
-  // above an empty map for as long as the reader waited.
+  // retry rather than a loading line that never resolves.
   if (active === null) {
     if (loadError !== null) {
       return (
-        <div
-          className="flex flex-col items-start gap-3 rounded-hair border border-border bg-fail-soft p-4 text-data text-st-fail"
-          role="alert"
-        >
-          <p className="m-0">Coverage data unavailable: {loadError}</p>
-          <Button size="sm" onClick={onRetry}>
-            Retry
-          </Button>
-        </div>
+        <NoMap failed title="Coverage data unavailable" actions={retry}>
+          <p className="m-0 max-w-prose">{loadError}</p>
+        </NoMap>
       );
     }
     return pending("Loading coverage data…");
@@ -276,17 +269,17 @@ export function MapArea({
       return pending(`Loading ${isolate(active.name)}…`);
     }
     return (
-      <div
-        className="flex flex-col items-start gap-3 rounded-hair border border-border bg-fail-soft p-4 text-data text-st-fail"
-        role="alert"
+      <NoMap
+        failed
+        title={<>Could not load the <TargetName>{active.name}</TargetName> map</>}
+        actions={
+          <Button variant="primary" onClick={() => coverage.ensureCells(active.name)}>
+            Retry
+          </Button>
+        }
       >
-        <p className="m-0">
-          Could not load the {isolate(active.name)} map: {coverage.cellError.detail}
-        </p>
-        <Button size="sm" onClick={() => coverage.ensureCells(active.name)}>
-          Retry
-        </Button>
-      </div>
+        <p className="m-0 max-w-prose">{coverage.cellError.detail}</p>
+      </NoMap>
     );
   }
   return (
@@ -297,7 +290,8 @@ export function MapArea({
       matchedFns={matchedFns}
       selectedIndex={selectedIndex}
       activeFn={activeFn}
-      theme={theme}
+      view={view}
+      onView={onView}
       onSelect={onSelect}
       onGridReady={onGridReady}
       onClearFilters={onClearFilters}
@@ -375,7 +369,7 @@ export function UnreadableNotice({
 }): ComponentChildren {
   return (
     <div
-      className="mb-3 flex flex-col gap-1 rounded-hair border border-border bg-fail-soft px-3 py-2 text-data text-text"
+      className="flex flex-col gap-1 rounded-panel border border-border bg-fail-soft px-4 py-3 text-data text-text"
       role="status"
     >
       <p className="m-0">
@@ -391,15 +385,30 @@ export function UnreadableNotice({
   );
 }
 
+/** A name out of the document inside a title: data, so it keeps the mono face
+ * and its own direction. */
+function TargetName({ children }: { children: string }): ComponentChildren {
+  return (
+    <span className="font-mono" dir="auto">
+      {children}
+    </span>
+  );
+}
+
 export function pending(text: string): ComponentChildren {
   // The live region is the map area's own, which stays mounted across a
   // section switch: a `role="status"` element inserted together with the text
   // it carries is announced by some screen readers and dropped by others, and
   // this is the one place a section change lands with nothing else to say
   // (WCAG 4.1.3). `aria-busy` marks the map as replacing itself instead.
+  // The unlit field holds the room the map is fitted into, so the lamps come on
+  // where the reader is already looking.
   return (
-    <div className="border-t-2 border-border-strong px-1 py-6 text-data text-text-muted" aria-busy="true">
-      {text}
+    <div className="well mx-1.25" aria-busy="true">
+      <div className="p-2">
+        <div className="lens-field well-room" />
+      </div>
+      <p className="m-0 flex min-h-11 items-center border-t border-panel-line px-4 text-micro text-panel-muted">{text}</p>
     </div>
   );
 }

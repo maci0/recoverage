@@ -150,6 +150,15 @@ function latticeCount(pack: Packed, cols: number): Lattice {
   return { parts, rows: parts === 0 ? 0 : Math.ceil(dots / cols), dots };
 }
 
+/** How the well shows a section: `whole` shrinks the lenses until the section
+ * fits the height it was given, `lens` keeps each one large enough to read and
+ * to touch, and lets the map run down the page. */
+export type View = "whole" | "lens";
+
+/** The room a well offers the lattice. With it, `layoutSection` picks the lens
+ * size; without it the declared column count and a fixed cell do. */
+export type Room = { height: number; view: View };
+
 export type Geometry = {
   cols: number;
   gap: number;
@@ -189,6 +198,17 @@ const TARGET_CELL_PX = 10;
 const NARROW_VIEWPORT_PX = 700;
 const NARROW_CELL_PX = 12;
 const WIDE_CELL_PX = 6;
+/** Lens pitch (lens and gap) in a well, in whole px so every edge is sharp.
+ * Under `LENS_PITCH` a lens is too small to pick out; `MIN_PITCH` is two lit
+ * pixels and a gap, where a section reads as a picture. */
+const MAX_PITCH = 24;
+const LENS_PITCH = TARGET_CELL_PX + GAP;
+const NARROW_LENS_PITCH = NARROW_CELL_PX + GAP;
+const MIN_PITCH = 3;
+/** Under this pitch the gap is a single pixel, or it would outweigh the lens. */
+const FINE_PITCH = 6;
+/** The widest lattice a well draws, for a finite but absurd wrapper width. */
+const MAX_WELL_COLUMNS = 2048;
 
 function minCellPx(viewportWidth: number): number {
   // A non-finite viewport is not "wide": `NaN < 700` and `Infinity < 700`
@@ -200,11 +220,43 @@ function minCellPx(viewportWidth: number): number {
     : NARROW_CELL_PX;
 }
 
+/** The smallest pitch at which a reader can pick out one lens. */
+export function lensPitch(viewportWidth: number): number {
+  return minCellPx(viewportWidth) === NARROW_CELL_PX ? NARROW_LENS_PITCH : LENS_PITCH;
+}
+
+type Fit = { cols: number; cell: number; gap: number };
+
+/** The largest whole-pixel lens that fits `dots` of them into the room, down
+ * to the view's floor. */
+function fitWell(
+  pack: Packed,
+  width: number,
+  room: Room,
+  viewportWidth: number,
+): Fit {
+  const { spans, n } = pack;
+  let dots = 0;
+  for (let i = 0; i < n; i += 1) {
+    dots += Math.max(1, spans[i] ?? 1);
+  }
+  const floor = room.view === "lens" ? lensPitch(viewportWidth) : MIN_PITCH;
+  const columnsAt = (pitch: number): number =>
+    Math.min(MAX_WELL_COLUMNS, Math.max(1, Math.floor((width + GAP) / pitch)));
+  let pitch = MAX_PITCH;
+  while (pitch > floor && Math.ceil(dots / columnsAt(pitch)) * pitch > room.height) {
+    pitch -= 1;
+  }
+  const gap = pitch < FINE_PITCH ? 1 : GAP;
+  return { cols: columnsAt(pitch), cell: pitch - gap, gap };
+}
+
 export function layoutSection(
   pack: Packed,
   usable: number,
   declaredColumns: number,
   viewportWidth: number,
+  room: Room | null = null,
 ): Geometry {
   // A non-finite usable width is the declared-column defect in the other
   // input: `Math.max(0, NaN)` is NaN, so `cols`/`cell`/`width` all became NaN
@@ -250,8 +302,10 @@ export function layoutSection(
     Math.floor((usableWidth + GAP) / (TARGET_CELL_PX + GAP)),
     MAX_GRID_COLUMNS,
   );
-  const cols = Math.max(1, declared, widthCols);
-  const cell = Math.max(min, (usableWidth - GAP * (cols - 1)) / cols);
+  const well = room === null ? null : fitWell(pack, usableWidth, room, viewportWidth);
+  const gap = well?.gap ?? GAP;
+  const cols = well?.cols ?? Math.max(1, declared, widthCols);
+  const cell = well?.cell ?? Math.max(min, (usableWidth - GAP * (cols - 1)) / cols);
   const { parts, rows, dots } = latticeCount(pack, cols);
   const map = new Int32Array(Math.max(1, rows) * cols);
   // Dots are laid out consecutively from 0 and the filling walk writes
@@ -281,7 +335,7 @@ export function layoutSection(
   // the inner while loop re-derived the same constants for every placement,
   // including every wrapped continuation of a wide cell. `rowStart` is
   // `row * cols` maintained across the wrap, never recomputed.
-  const stride = cell + GAP;
+  const stride = cell + gap;
   let rowStart = 0;
   // `y` is PAD + row * stride, recomputed verbatim only where row changes
   // (the wrap below): the walk reads it per placement, but a row's value is
@@ -305,7 +359,7 @@ export function layoutSection(
         map.fill(i, rowStart + col, rowStart + col + span);
       }
       const x = PAD + col * stride;
-      const w = span * cell + (span - 1) * GAP;
+      const w = span * cell + (span - 1) * gap;
       if (first) {
         cellFirst[i] = placed;
         cellRow[i] = row;
@@ -330,13 +384,13 @@ export function layoutSection(
   }
   return {
     cols,
-    gap: GAP,
+    gap,
     pad: PAD,
     cell,
     rows,
     parts,
-    width: PAD * 2 + cols * cell + Math.max(0, cols - 1) * GAP,
-    height: PAD * 2 + rows * cell + Math.max(0, rows - 1) * GAP,
+    width: PAD * 2 + cols * cell + Math.max(0, cols - 1) * gap,
+    height: PAD * 2 + rows * cell + Math.max(0, rows - 1) * gap,
     map,
     cellFirst,
     cellRow,
@@ -347,6 +401,18 @@ export function layoutSection(
     pY,
     pW,
   };
+}
+
+/** The section offset a lattice row starts at, for the address marks beside
+ * the map, or -1 past the last block. */
+export function rowOffset(geometry: Geometry, pack: Packed, row: number, unitBytes: number): number {
+  const { cols, map, cellRow, cellX, cell, gap, pad } = geometry;
+  const index = map[row * cols] ?? -1;
+  if (index < 0) {
+    return -1;
+  }
+  const firstDot = (cellRow[index] ?? 0) * cols + Math.round(((cellX[index] ?? pad) - pad) / (cell + gap));
+  return (pack.starts[index] ?? 0) + (row * cols - firstDot) * unitBytes;
 }
 
 /** The cell under a canvas-relative point, or -1.

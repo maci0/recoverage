@@ -1,4 +1,4 @@
-import { useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 
 import type { ComponentChildren, TargetedKeyboardEvent } from "preact";
 
@@ -25,7 +25,7 @@ import {
   toVa,
   trimSearch,
 } from "@/lib/format";
-import { STATE_LABEL, stateSlot } from "@/states";
+import { LAMP, MARK_CLASS, stateSlot, stateWord } from "@/states";
 
 import { Icon } from "@/system/icons/Icon";
 import type { IconName } from "@/system/icons/paths";
@@ -43,7 +43,7 @@ const STORAGE_KIND_LABELS = {
 /** The ghost VA jump button's class, spelled once for its three call sites
  * (global VA, function VA, parent VA), which differ only in label and click. */
 const VA_JUMP_CLASS =
-  "meta-value asm-link min-h-6 border-0 bg-transparent px-1 py-0.5 font-mono text-micro text-text hover:bg-transparent";
+  "meta-value asm-link -ms-2 min-h-6 border-0 align-top bg-transparent font-mono text-micro leading-5 text-text hover:bg-transparent";
 
 /** One block's address range, spelled once for the Range row and Copy VA:
  * both callers read the same cell on the same render, so each paid two
@@ -79,10 +79,13 @@ export type CoveragePanelProps = {
    * from "(failed to load: ...)" was re-selecting the block or reloading
    * the page. */
   onRetry?: (() => void) | undefined;
-  /** Take the panel out of the flow below `lg`, where it stacks under the
-   * map. Beside the map (`lg` and up) it stays, since nothing above it moves. */
-  hiddenWhenStacked: boolean;
+  /** Out of the flow while the map above it is still a loading line, which
+   * would push it down when the map lands. */
+  hidden: boolean;
 };
+
+/** The `dock` utility's gap under the panel. */
+const DOCK_MARGIN_PX = 16;
 
 /** Pane text that stands for "nothing to", which turns Copy and Open off:
  * copying "(select a function)" is never what the reader wants. One frozen
@@ -106,9 +109,14 @@ const EMPTY_MESSAGES: ReadonlySet<string> = new Set([
   MSG.DETAIL_UNAVAILABLE,
 ]);
 
+/** A reason the server gave instead of a pane's text ("(not enough bytes in
+ * DLL: ...)"): one line, all of it in parentheses, which no source file,
+ * disassembly or dump is. */
+const SERVER_MESSAGE_RE = /^\([^\n]*\)$/u;
+
 function isEmptyMessage(text: string): boolean {
   return (
-    EMPTY_MESSAGES.has(text) || text.startsWith(MSG.ERROR_PREFIX) || text.startsWith("(failed to load:")
+    EMPTY_MESSAGES.has(text) || text.startsWith(MSG.ERROR_PREFIX) || text.startsWith("(failed to load:") || SERVER_MESSAGE_RE.test(text)
   );
 }
 
@@ -192,11 +200,34 @@ function PaneTitle({ icon, heading }: { icon: IconName; heading: string }): Comp
   );
 }
 
+/** The line of *source* that defines *name*, or 0. A source file holds its
+ * includes, its types and often other functions first, so a pane opened at the
+ * top shows none of the function beside its own disassembly. A definition is the
+ * name and a parenthesis on a line that starts at the margin and does not end
+ * the statement, which a call and a prototype each fail. */
+export function definitionLine(source: string, name: string): number {
+  if (name === "") {
+    return 0;
+  }
+  const lines = source.split("\n");
+  const found = lines.findIndex((line) => {
+    const at = line.indexOf(`${name}(`);
+    return at !== -1 && !/[\w$]/u.test(line.charAt(at - 1)) && !/^[\s/*]/u.test(line) && !line.trimEnd().endsWith(";");
+  });
+  return Math.max(0, found);
+}
+
+/** One of the three panes under the head: a bar with its name and controls, and
+ * its text filling the rest, so the three end on one line. */
+const PANE_CLASS = "section flex min-w-0 flex-col border-t border-border bg-surface";
+const PANE_HEAD_CLASS = "section-title flex min-h-10 items-center gap-2 py-1 ps-4 pe-2";
+
 function CodeSection({
   icon,
   heading,
   language,
   text,
+  topLine = 0,
   onOpen,
   onAddressClick,
 }: {
@@ -204,17 +235,20 @@ function CodeSection({
   heading: string;
   language: HighlightLanguage;
   text: string;
+  /** The line the pane opens at. */
+  topLine?: number;
   onOpen: (heading: string, text: string, language: HighlightLanguage) => void;
   onAddressClick?: (address: string) => void;
 }): ComponentChildren {
   const empty = isEmptyMessage(text);
   return (
-    <section className="section mt-5">
-      <div className="section-title mb-2 flex items-center gap-2">
+    <section className={PANE_CLASS}>
+      <div className={PANE_HEAD_CLASS}>
         <PaneTitle icon={icon} heading={heading} />
-        <div className="section-actions ms-auto flex gap-2">
+        <div className="section-actions ms-auto flex gap-1">
           <CopyButton
             label="Copy"
+            variant="ghost"
             value={text}
             ariaLabel={`Copy ${heading}`}
             title={empty ? "This pane holds no code to copy" : ""}
@@ -222,6 +256,7 @@ function CodeSection({
           />
           <Button
             size="sm"
+            variant="ghost"
             aria-label={`Open ${heading} in a larger view`}
             title={empty ? "This pane holds no code to open" : ""}
             disabled={empty}
@@ -234,7 +269,9 @@ function CodeSection({
       <HighlightedCode
         text={text}
         language={language}
+        className="grow border-t border-border"
         label={`${heading} pane`}
+        topLine={topLine}
         plain={empty}
         {...(onAddressClick === undefined ? {} : { onAddressClick })}
       />
@@ -376,7 +413,7 @@ export function FunctionMeta({
       <MetaItem label="Status">
         <span
           className={cn(
-            "meta-value inline-flex rounded-chip bg-surface-2 px-1.5 py-0.5 font-mono text-chip font-semibold tracking-chip",
+            "meta-value font-mono font-semibold tracking-chip",
             statusInk(status),
           )}
         >
@@ -404,7 +441,7 @@ export function FunctionMeta({
       ) : null}
       {sizeReason === null ? null : <MetaItem label="Size source">{sizeReason}</MetaItem>}
       {fn.last_verify == null ? null : (
-        <MetaItem label="Verified">
+        <MetaItem label="Verified" wide>
           {`${fn.last_verify.verified_at == null ? "" : dateTime(fn.last_verify.verified_at)}${
             fn.last_verify.byte_delta == null ? "" : ` (${isolate(`Δ${byteCount(fn.last_verify.byte_delta)}`)})`
           }`}
@@ -423,7 +460,7 @@ export function FunctionMeta({
         <MetaItem label="Effective">register-only delta, a candidate for a proof</MetaItem>
       ) : null}
       {updatedBy === null ? null : (
-        <MetaItem label="Updated by">
+        <MetaItem label="Updated by" wide>
           {`${updatedBy}${updatedAt === null ? "" : ` (${dateTime(updatedAt)})`}`}
         </MetaItem>
       )}
@@ -511,11 +548,11 @@ function PanelMeta({
   const range = cellRangeText ?? cellRange(section?.va ?? 0, cell);
   return (
     <dl className={META_GRID}>
-      <MetaItem label="State">{STATE_LABEL[stateSlot(cell.state)]}</MetaItem>
-      <MetaItem label="Range">{range}</MetaItem>
+      <MetaItem label="State">{stateWord(cell.state)}</MetaItem>
+      <MetaItem label="Range" wide>{range}</MetaItem>
       {/* `span` is the cell's width in lattice units, not its length: the
           bytes are `end - start`, the range the row above prints and the
-          Original Bytes pane dumps (Potato's block panel reads the same). */}
+          Original bytes pane dumps (Potato's block panel reads the same). */}
       <MetaItem label="Size">{byteCount(cell.end - cell.start)}</MetaItem>
       {/* A data or thunk cell carries no function of its own: `parent_function`
        * is the link to the function that owns it, and `label` the name rebrew
@@ -556,7 +593,7 @@ export function CoveragePanel({
   onJumpToAddress,
   onClose,
   onRetry,
-  hiddenWhenStacked,
+  hidden,
 }: CoveragePanelProps): ComponentChildren {
   const [modal, setModal] = useState<{
     title: string;
@@ -608,12 +645,39 @@ export function CoveragePanel({
   // anywhere: it is the one row whose full text is longer than the row.
   const copySha = filled(fn?.sha256);
   const copySymbol = filled(fn?.symbol);
-  // The Data Inspector's readings as text, for the Copy and Open its pane
+  // The Data inspector's readings as text, for the Copy and Open its pane
   // carries. Empty when the section is `.text` (no inspector) and when the
   // block has no file-backed bytes, which is the same empty message the pane
   // itself draws.
   const inspector = inspectorText(panes.inspector);
   const inspectorEmpty = inspector === "";
+
+  // What the docked panel covers, for the map to keep its cursor and its readout
+  // above it. Nothing is covered in a window too small to dock it (`dock`).
+  const panelRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (panel === null || !selected) {
+      return;
+    }
+    const root = document.documentElement.style;
+    const measure = (): void => {
+      if (getComputedStyle(panel).position === "sticky") {
+        root.setProperty("--dock-h", `${panel.offsetHeight + DOCK_MARGIN_PX}px`);
+      } else {
+        root.removeProperty("--dock-h");
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    window.addEventListener("resize", measure);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", measure);
+      root.removeProperty("--dock-h");
+    };
+  }, [selected]);
 
   function onPanelKeyDown(event: TargetedKeyboardEvent<HTMLElement>): void {
     if (event.key !== "Escape" || modal !== null || onClose === undefined) {
@@ -625,15 +689,12 @@ export function CoveragePanel({
 
   return (
     <aside
+      ref={panelRef}
       onKeyDown={onPanelKeyDown}
-      // From `xl` the panel is wide enough for one row of the Original Bytes
-      // dump (offset, 16 bytes, the ASCII gutter: 78 mono columns). At 30rem
-      // the gutter was cut off at its second character on a 1440px screen, and
-      // the long disassembly lines with it; the map still keeps the larger
-      // share of the row.
       className={cn(
-        "panel w-full shrink-0 self-start overflow-hidden rounded-hair border border-border bg-surface lg:w-form xl:w-prose-wide",
-        hiddenWhenStacked && "max-lg:hidden",
+        "panel",
+        selected && "dock overflow-hidden rounded-panel border border-border bg-raised",
+        hidden && "hidden",
       )}
       id="panel"
       style={{
@@ -652,7 +713,7 @@ export function CoveragePanel({
           exists it would be a title naming the section the tabs already
           name, over copy buttons with nothing to copy. */}
       {selected && (
-        <div className="panel-head border-b border-border bg-raised p-4">
+        <div className="panel-head p-4">
           <div className="flex flex-wrap items-start gap-2">
             {/* A decompiled C identifier is as long as the analyst's patience, and
                 in the terminal face it has no break opportunity, so it pushes the
@@ -660,6 +721,11 @@ export function CoveragePanel({
                 buttons are the part that stays whole. The title keeps at least
                 10rem; past that the buttons wrap to their own row, or a phone
                 stacks the title one letter per line. */}
+            {cell !== undefined && (
+              <span className="flex min-h-7 items-center" aria-hidden="true">
+                <span className={cn("lamp lamp-housed", MARK_CLASS[stateSlot(cell.state)])} data-lamp={LAMP[stateSlot(cell.state)]} />
+              </span>
+            )}
             <h2
               className="panel-title m-0 min-w-0 flex-1 basis-40 font-mono text-intro font-semibold leading-snug wrap-anywhere"
               id="panel-title"
@@ -690,9 +756,9 @@ export function CoveragePanel({
                   can never do anything. */}
               {copySymbol === null ? null : (
                 <CopyButton
-                  label="Copy Symbol"
+                  label="Copy symbol"
                   value={copySymbol}
-                  ariaLabel="Copy Symbol"
+                  ariaLabel="Copy symbol"
                   title="Copy the function's symbol"
                 />
               )}
@@ -741,14 +807,14 @@ export function CoveragePanel({
           </div>
         </div>
       )}
-      <div className="px-4 pb-4">
         {selected ? (
-          <>
+          <div className="panes">
             <CodeSection
               icon="braces"
-              heading="C Source"
+              heading="C source"
               language="c"
               text={panes.source}
+              topLine={fn === null ? 0 : definitionLine(panes.source, fn.name)}
               onOpen={openModal}
             />
             {section?.name === ".text" ? (
@@ -763,7 +829,7 @@ export function CoveragePanel({
                 }}
               />
             ) : (
-              <section className="section mt-5">
+              <section className={PANE_CLASS}>
                 {/* The same head and the same two controls the three text panes
                     carry: a reader who copies a block's disassembly can copy
                     its interpreted values the same way, and a data block's
@@ -773,22 +839,24 @@ export function CoveragePanel({
                     file-backed bytes leaves nothing to take, so both controls
                     go off with them, as they do on a text pane that holds only
                     a message. */}
-                <div className="section-title mb-2 flex items-center gap-2">
-                  <PaneTitle icon="list" heading="Data Inspector" />
-                  <div className="section-actions ms-auto flex gap-2">
+                <div className={PANE_HEAD_CLASS}>
+                  <PaneTitle icon="list" heading="Data inspector" />
+                  <div className="section-actions ms-auto flex gap-1">
                     <CopyButton
                       label="Copy"
+                      variant="ghost"
                       value={inspector}
-                      ariaLabel="Copy Data Inspector"
+                      ariaLabel="Copy Data inspector"
                       title={inspectorEmpty ? "This block has no file-backed bytes to copy" : ""}
                       disabled={inspectorEmpty}
                     />
                     <Button
                       size="sm"
-                      aria-label="Open Data Inspector in a larger view"
+                      variant="ghost"
+                      aria-label="Open Data inspector in a larger view"
                       title={inspectorEmpty ? "This block has no file-backed bytes to open" : ""}
                       disabled={inspectorEmpty}
-                      onClick={() => openModal("Data Inspector", inspector, "hex")}
+                      onClick={() => openModal("Data inspector", inspector, "hex")}
                     >
                       Open
                     </Button>
@@ -799,19 +867,18 @@ export function CoveragePanel({
             )}
             <CodeSection
               icon="file-binary"
-              heading="Original Bytes"
+              heading="Original bytes"
               language="hex"
               text={panes.bytes}
               onOpen={openModal}
             />
-          </>
+          </div>
         ) : (
-          <p className="hint m-0 pt-4 text-data text-text-muted">
+          <p className="hint m-0 text-data text-text-muted">
             Click a block on the map, move to one with the arrow keys and press Enter, or search
             for a function in the topbar, to see its C source, disassembly and original bytes here.
           </p>
         )}
-      </div>
       <CodeModal
         open={modal !== null}
         title={modal?.title ?? ""}

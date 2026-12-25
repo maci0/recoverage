@@ -20,12 +20,14 @@ export function CopyButton({
   ariaLabel,
   title,
   disabled,
+  variant,
 }: {
   label: string;
   value: string;
   ariaLabel: string;
   title?: string;
   disabled?: boolean;
+  variant?: "secondary" | "ghost";
 }): ComponentChildren {
   const [flashed, setFlashed] = useState<string | null>(null);
   // The pending reset, so the next copy replaces it and unmount cancels it.
@@ -118,6 +120,7 @@ export function CopyButton({
   return (
     <Button
       size="sm"
+      variant={variant ?? "secondary"}
       // The outcome replaces the visible label, so it joins the accessible name
       // too: a name that still read only "Copy VA" left a voice-control user
       // saying "click Copied" with nothing to match (WCAG 2.5.3).

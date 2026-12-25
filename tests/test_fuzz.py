@@ -8890,7 +8890,7 @@ class TestSSEStreamLifecycle:
 # ── the hex-dump renderer: ``server._format_hex_dump`` ─────────────────
 #
 # ``_format_hex_dump`` is the ONE renderer both ``/bytes`` (the ``hex``
-# payload) and Potato Mode's Original Bytes block print binary slices
+# payload) and Potato Mode's Original bytes block print binary slices
 # through.  It is pure rendering of untrusted bytes: the input is a slice
 # of the binary under analysis at a caller-chosen offset, so every byte
 # value and every length arrives here.  A renderer that dropped a byte, or

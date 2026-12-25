@@ -27,7 +27,8 @@ import {
   trimSearch,
 } from "@/lib/format";
 import { readStored, writeStored } from "@/lib/storage";
-import { FILTER_KEY, MARK_CLASS, STATE_LABEL, SWATCH_CLASS, verdictFace } from "@/states";
+import type { View } from "@/grid/pack";
+import { FILTER_KEY } from "@/states";
 import { Icon } from "@/system/icons/Icon";
 import { MapArea, Mark, UnreadableNotice, describeMapArea } from "@/components/MapArea";
 
@@ -191,6 +192,9 @@ function searchHint(
   return ". Press Enter for the first, pick one below, or clear the search to see every function again.";
 }
 
+/** How much of the detail panel has to be on screen for a selection to show. */
+const PANEL_HEAD_PX = 200;
+
 export function App() {
   const params = useMemo(() => new URLSearchParams(window.location.search), []);
   const [targets, setTargets] = useState<Array<TargetInfo>>([]);
@@ -267,6 +271,7 @@ export function App() {
   const theme = pinned ?? system;
   const otherTheme: Theme = theme === "light" ? "dark" : "light";
   const [notice, setNotice] = useState<string | null>(null);
+  const [view, setView] = useState<View>("whole");
   const [loadError, setLoadError] = useState<string | null>(null);
   const gridFocus = useRef<((index: number) => void) | null>(null);
   // The map cell a panel close returns focus to (WCAG 2.4.3 focus order):
@@ -452,8 +457,8 @@ export function App() {
     }
   }, [pinned]);
 
-  // While the OS decides, the map still has to repaint when it changes its
-  // mind: the canvas resolves its fills once per theme.
+  // While the OS decides, the toggle has to name the other theme when the OS
+  // changes its mind.
   useEffect(() => {
     const scheme = window.matchMedia?.("(prefers-color-scheme: dark)");
     if (scheme === undefined) {
@@ -1190,13 +1195,12 @@ export function App() {
     flash(`Loading ${isolate(next)}.`);
   };
 
-  /** Where a selection on a narrow viewport leaves the reader.
+  /** Where a selection leaves the reader in a window too small to dock the panel.
    *
-   * The panel is beside the map at `lg` and below it under that, and the map is
-   * a lattice as tall as the page, so a tap on a phone selected a block whose
-   * detail was thousands of pixels below the fold: the tap looked like it did
-   * nothing at all. The panel is brought into view only when it is not already
-   * on screen, so the arrow-key walk (which scrolls the map on every move) is
+   * The panel is under the map, so there a tap selected a block whose detail
+   * was below the fold: the tap looked like it did nothing at all. The panel is
+   * brought into view only when less than its head is on screen, so a docked
+   * one and the arrow-key walk (which scrolls the map on every move) are
    * untouched, and the scroll is instant under `prefers-reduced-motion`.
    *
    * The gate is the selection itself, not the parent function: a block that no
@@ -1212,7 +1216,7 @@ export function App() {
       return;
     }
     const box = panel.getBoundingClientRect();
-    if (box.top < window.innerHeight && box.bottom > 0) {
+    if (box.top < window.innerHeight - PANEL_HEAD_PX && box.bottom > 0) {
       return;
     }
     const smooth = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches !== true;
@@ -1375,7 +1379,7 @@ export function App() {
         <div className="flex min-w-0 flex-col items-start gap-x-5 gap-y-3 sm:flex-row sm:flex-wrap sm:items-center">
           <div className="flex items-center gap-2">
             <Mark />
-            <h1 className="title m-0 text-figure font-semibold leading-title tracking-logo">recoverage</h1>
+            <h1 className="title m-0 font-display text-lede leading-title tracking-tight">recoverage</h1>
           </div>
           {/* A tablist, not a row of toggle buttons: the section tabs select
               what the ONE panel below them shows, and the pattern pairs the
@@ -1494,7 +1498,10 @@ export function App() {
                   aria-owns={resultsOpen && searchResults.length > 0 ? "search-results-list" : undefined}
                   aria-autocomplete="list"
                   aria-activedescendant={resultsOpen && activeRow !== null ? searchResultOptionId(activeRow) : undefined}
-                  onChange={(event) => {
+                  // `onInput`: Preact without its compat layer leaves
+                  // `onChange` as the native event, which a text field fires on
+                  // Enter or blur and never while the reader types.
+                  onInput={(event) => {
                     coverage.ensureSearchIndex();
                     setQuery(event.currentTarget.value);
                     setResultsOpen(true);
@@ -1585,8 +1592,9 @@ export function App() {
                 on a phone and the page with them (CLS). A list that loaded
                 empty, or failed to load, removes it. */}
             {!noTargets && loadError === null && (
+              <div className="relative w-full min-w-0 sm:w-auto">
               <select
-                className="min-h-8 w-full min-w-0 max-w-full rounded-control border border-control-line bg-surface px-2 font-mono text-micro text-text hover:border-control-line-hover sm:w-auto"
+                className="min-h-8 w-full min-w-0 max-w-full cursor-pointer appearance-none rounded-control border border-control-line bg-surface ps-3 pe-8 font-mono text-micro text-text hover:border-control-line-hover"
                 aria-label="Target binary"
                 value={target}
                 disabled={targets.length === 0}
@@ -1602,6 +1610,10 @@ export function App() {
                   ))
                 )}
               </select>
+              <span className="pointer-events-none absolute end-2 top-2 text-text-muted">
+                <Icon name="chevron-down" />
+              </span>
+              </div>
             )}
             <Button
               // "Regenerate" leads the accessible name (WCAG 2.5.3), and it is
@@ -1660,7 +1672,7 @@ export function App() {
         // reader scrolls there to read what the notice is about. Reserved
         // only while shown, so no blank tail is left after it expires.
         className={cn(
-          "flex flex-col gap-6 px-4 py-6 lg:flex-row lg:items-start lg:px-6",
+          "flex flex-col gap-6 px-4 py-5 lg:px-6",
           notice !== null && "pb-24",
         )}
         id="main-content"
@@ -1670,7 +1682,7 @@ export function App() {
             describes it. The tab row is outside it so the panel is the one
             thing a tab switch replaces. */}
         <div
-          className="min-w-0 flex-1"
+          className="flex min-w-0 flex-col gap-5"
           id="section-panel"
           role="tabpanel"
           // The tab that selected this panel names it (WCAG 4.1.2): the one the panel SHOWS
@@ -1701,15 +1713,17 @@ export function App() {
             className={
               notice === null
                 ? "sr-only"
-                : "fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-prose items-center gap-3 rounded-hair border border-border bg-live-soft px-3 py-2 text-data text-text shadow-lift"
+                : "fixed inset-x-4 bottom-4 z-30 mx-auto flex max-w-prose items-center gap-3 rounded-panel border border-border bg-live-soft px-4 py-3 text-data text-text shadow-lift"
             }
             role="status"
             aria-live="polite"
             aria-busy={busy ? "true" : undefined}
             onMouseEnter={notice === null ? undefined : onNoticeEnter}
             onMouseLeave={notice === null ? undefined : onNoticeLeave}
-            onFocus={notice === null ? undefined : onNoticeEnter}
-            onBlur={notice === null ? undefined : onNoticeLeave}
+            // The bubbling pair, for the Dismiss button inside: native `focus`
+            // and `blur` never reach this element.
+            onFocusIn={notice === null ? undefined : onNoticeEnter}
+            onFocusOut={notice === null ? undefined : onNoticeLeave}
           >
             <span className="min-w-0">{notice ?? ""}</span>
             {notice !== null && notice !== MSG.REGEN_IN_PROGRESS && (
@@ -1733,7 +1747,7 @@ export function App() {
           )}
           {failure !== null && !blank && (
             <p
-              className="mb-3 flex flex-wrap items-center gap-3 rounded-hair border border-border bg-fail-soft px-3 py-2 text-data text-st-fail"
+              className="m-0 flex flex-wrap items-center gap-3 rounded-panel border border-border bg-fail-soft px-4 py-3 text-data text-st-fail"
               role="alert"
             >
               <span className="min-w-0">{failure}</span>
@@ -1774,7 +1788,8 @@ export function App() {
               matchedFns={matchedFns}
               selectedIndex={selectedIndex}
               activeFn={panes.fnKey}
-              theme={theme}
+              view={view}
+              onView={setView}
               onSelect={onGridSelect}
               onClearFilters={() => toggleFilter("all")}
               onClearSearch={clearSearch}
@@ -1783,22 +1798,6 @@ export function App() {
               }}
             />
           )}
-          <ul
-            className={cn(
-              "legend m-0 mt-3 flex list-none flex-wrap gap-x-4 gap-y-1 p-0 text-micro text-text-muted",
-              (mapPending || holdMapArea || blank) && "hidden",
-            )}
-          >
-            {STATE_LABEL.map((label, slot) => (
-              <li key={label} className="flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className={cn("swatch size-2.5 rounded-cell", SWATCH_CLASS[slot], MARK_CLASS[slot])}
-                />
-                <span className={verdictFace(label)}>{label}</span>
-              </li>
-            ))}
-          </ul>
         </div>
         {!blank && (
           <CoveragePanel
@@ -1819,7 +1818,7 @@ export function App() {
                 gridFocus.current?.(back);
               }
             }}
-            hiddenWhenStacked={mapPending || holdMapArea}
+            hidden={mapPending || holdMapArea}
           />
         )}
       </main>
