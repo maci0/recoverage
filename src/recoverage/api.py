@@ -2767,6 +2767,10 @@ def handle_api_data(target: str) -> bytes | HTTPResponse:
             # and this read; fall through and build fresh rather than serve
             # a half-published payload.
             pass
+        elif len(raw) < _server.MIN_COMPRESS_BYTES:
+            # `compress_payload` leaves a body this small alone, so naming the
+            # negotiated encoding would label plain JSON as compressed.
+            return _json_ok_precompressed(raw, "", **headers)
         else:
             if body is None:
                 # First request for this encoding: mint the variant from the

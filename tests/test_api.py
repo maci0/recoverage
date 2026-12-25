@@ -5753,6 +5753,26 @@ class TestDataPayloadMemo:
         assert status.startswith("200")
         assert len(api._DATA_CACHE) == 1
 
+    def test_a_small_memo_hit_is_not_labelled_compressed(
+        self, tmp_path: Any, monkeypatch: Any
+    ) -> None:
+        """A payload under the compression floor is served whole, on the hit as
+        on the miss: naming the negotiated encoding over plain JSON made a
+        browser fail to decode the answer for a target with no sections."""
+        import recoverage.api as api
+
+        monkeypatch.setenv("RECOVERAGE_SNAPSHOTS", str(self._make_db(tmp_path)))
+        monkeypatch.setattr(api, "_build_data_raw", lambda *_args: b'{"sections":{}}')
+        api._clear_data_cache()
+        for _ in range(2):
+            status, headers, body = wsgi_get(
+                "/api/targets/GAME/data", headers={"Accept-Encoding": "br"}
+            )
+            assert status.startswith("200")
+            assert "Content-Encoding" not in headers
+            assert body == b'{"sections":{}}'
+        assert len(api._DATA_CACHE) == 1
+
     def test_memo_stores_per_encoding_bodies(self, tmp_path: Any, monkeypatch: Any) -> None:
         """A memo hit must serve the stored per-encoding body instead of
         recompressing the multi-MB payload on every request, and an unseen
