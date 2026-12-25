@@ -1,35 +1,28 @@
-# User Stories & Workflow Diagrams
+# User stories and workflow diagrams
 
-User stories for the **recoverage** coverage dashboard, organized by persona and workflow.
-
-What the dashboard must do, one story per workflow, each with acceptance criteria
-that the shipped code satisfies. How it is built is [DESIGN.md](DESIGN.md); the
-attack surface is [THREAT_MODEL.md](THREAT_MODEL.md). Last verified against the
-code: 2026-12-14.
-
----
+One story per workflow, each with the acceptance criteria the shipped code
+meets. [DESIGN.md](DESIGN.md) describes how the dashboard is built and
+[THREAT_MODEL.md](THREAT_MODEL.md) its attack surface. Last verified against the
+code: 2026-12-25.
 
 ## Personas
 
 | Persona | Description |
 |---------|-------------|
-| **RE Dev** | A reverse engineer actively decompiling functions and inspecting match results |
-| **AI Operator** | Someone running AI-assisted batch pipelines who needs quick coverage visibility |
-| **Project Lead** | Sets up projects, reviews progress, manages targets across binaries |
-| **Contributor** | New team member learning the workflow and exploring the codebase |
+| RE Dev | A reverse engineer who decompiles functions and inspects match results |
+| AI Operator | Runs AI-assisted batch pipelines and checks coverage between runs |
+| Project Lead | Sets up projects, reviews progress, manages targets across binaries |
+| Contributor | New team member learning the workflow and the codebase |
 
----
-
-## 1. Launching the Dashboard
+## 1. Launching the dashboard
 
 > **As an RE Dev**, I want to start the coverage dashboard from my project directory so that I can visually inspect progress without reading raw JSON.
 
-### Acceptance Criteria
+### Acceptance criteria
 - `recoverage serve` serves a local web dashboard on port 8001
-- Dashboard auto-opens in the default browser (`recoverage serve --no-open` suppresses it)
-- Server finds the containing Rebrew project from the working directory and reads live canonical inputs. Target failures are reported explicitly beside healthy siblings.
-- `--regen` requests an immediate refresh without writing coverage files. Ordinary reads detect changed inputs automatically. Explicit offline mode uses `RECOVERAGE_SNAPSHOTS` and refuses refresh.
-- `--no-open` flag suppresses the browser auto-open
+- The dashboard opens in the default browser; `--no-open` turns that off
+- The server finds the containing Rebrew project from the working directory and reads its live canonical inputs. A target that fails is listed with its error beside the healthy ones
+- `--regen` refreshes at once without writing coverage files. Ordinary reads detect changed inputs on their own. Offline mode (`RECOVERAGE_SNAPSHOTS`) refuses a refresh
 
 ```mermaid
 graph TD
@@ -38,19 +31,17 @@ graph TD
     C --> D["Dashboard or explicit target errors"]
 ```
 
----
+## 2. Exploring the coverage map
 
-## 2. Exploring the Coverage Grid
+> **As an RE Dev**, I want a map where each block stands for a run of bytes in the binary so that I can see which areas are matched, partially matched, or still stubs.
 
-> **As an RE Dev**, I want to see a defrag-style grid where each cell represents a chunk of the binary so that I can instantly spot which areas are matched, partially matched, or still stubs.
-
-### Acceptance Criteria
-- Grid cells take the relumea verdict fills: `EXACT` (green), `RELOC` (teal, dotted), `PROVEN` (pale green, hatched), `NEAR` and size mismatch (steel blue, dotted), `STUB` (grey), padding (hairline grey, ruled), problem (red), undocumented (unlit); data and thunk cells render as undocumented
-- Grid cells stay square: a `ResizeObserver` triggers a relayout that resizes cells (floor 6px desktop, 12px under 700px), and the section's declared column count is never reduced
-- Section tabs (`.text`, `.rdata`, `.data`, `.bss`) switch views instantly (cached layouts)
+### Acceptance criteria
+- Blocks take the relumea lamps: `EXACT` (green, lit), `RELOC` (cyan, lit, dotted), `PROVEN` (pale mint, lit, hatched), `NEAR_MATCHING` (steel blue, dotted), `STUB` (gray), `SIZE_MISMATCH` (red, hatched), problem (red), library (mulberry), padding (unlit, with a line across it), undocumented (unlit). Data and thunk blocks are unlit glass with a rim
+- A `ResizeObserver` fits the lattice to the width again when it changes: the largest pitch up to 24px that keeps the whole section inside 58% of the window's height, down to 3px. When that takes the pitch below 12px (14px under 700px), a `Whole section` / `Single blocks` switch holds the larger size and lets the map grow down the page
+- Section tabs (`.text`, `.rdata`, `.data`, `.bss`) switch without a new layout pass, because layouts are cached
 - A section's cells are fetched on first visit; the map area says the cells are loading, and a failed fetch says what went wrong and offers a Retry
-- Hovering a cell names its address range, match state, and function
-- Grids painted to a per-section canvas; layout cached, only the active section repaints
+- The readout under the map names the state, range, length and function of the block under the pointer
+- Each section is one canvas, and only the section on screen repaints
 
 ```mermaid
 graph TD
@@ -61,35 +52,33 @@ graph TD
 
     E --> F["Click section tab"]
     F --> G["Paint the cached layout<br/>of the new section"]
-    G --> H["Instant tab switch<br/>(no re-layout, no per-cell DOM)"]
+    G --> H["Tab switched<br/>(no re-layout, no per-cell DOM)"]
 
     E --> I["Container resize"]
-    I --> J["Relayout: shrink cell size<br/>(declared column count is fixed)"]
+    I --> J["Relayout: fit the pitch<br/>and column count to the well"]
 
     style A fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
     style H fill:#d1fae5,stroke:#059669,color:#065f46
     style J fill:#d1fae5,stroke:#059669,color:#065f46
 ```
 
----
+## 3. Inspecting a function
 
-## 3. Inspecting a Function
+> **As an RE Dev**, I want to click a block and see the function's metadata, C source, disassembly, and hex dump side by side so that I can judge the match without leaving the dashboard.
 
-> **As an RE Dev**, I want to click a cell in the grid and see the function's metadata, C source, disassembly, and hex dump side-by-side so that I can evaluate match quality without leaving the dashboard.
-
-### Acceptance Criteria
-- Side panel shows: VA, size, offset, symbol, status, module, cflags, marker type
-- C source fetched from project files and syntax-highlighted
-- ASM generated on-demand via Capstone (`/api/targets/<target>/asm`)
-- Original bytes formatted as hex dump (16 bytes/line)
-- Copy VA, Copy symbol, and Copy-to-clipboard buttons work
-- Open/expand button launches a modal for full viewing
+### Acceptance criteria
+- The panel shows VA, size, offset, symbol, status, module, cflags and marker type
+- C source is fetched from the project files and syntax-highlighted
+- Capstone disassembles the block on demand (`/api/targets/<target>/asm`)
+- Original bytes are a hex dump, 16 bytes per line
+- "Copy VA" and "Copy symbol" are in the panel head, and each pane has its own Copy button
+- Open shows a pane in a dialog
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant Grid as Grid (canvas hit-test)
-    participant Panel as Side Panel
+    participant Panel as Detail panel
     participant API as /api/targets/{target}/functions/{va}
     participant ASM as /api/targets/{target}/asm
 
@@ -108,64 +97,56 @@ sequenceDiagram
     Panel->>Panel: Extract annotations (NOTE, BLOCKER)
 ```
 
----
+## 4. Filtering by match status
 
-## 4. Filtering by Match Status
+> **As a Project Lead**, I want to filter the map by match status so that I can find the stubs that still need work.
 
-> **As a Project Lead**, I want to filter the grid to show only specific match statuses so that I can focus on stubs that need work or celebrate exact matches.
-
-### Acceptance Criteria
-- Filter buttons: All, E (EXACT), R (RELOC), N (NEAR), S (STUB), P (Padding), V (PROVEN), X (Problem)
-- Filters are set-based toggles (multiple can be active simultaneously)
-- Non-matching cells are dimmed (opacity 0.15), not hidden, preserving spatial layout
-- Filtering is a second alpha pass over precomputed cell rects (no per-cell DOM, no CSS class toggling)
-- The one pill per cell state in the stats strip is the same toggle as the toolbar button, reachable by keyboard and carrying `aria-pressed`. There is no second control and no bar segment to click: the strip is text plus buttons, so nothing is measured, clipped or laid out from JavaScript
+### Acceptance criteria
+- The row of pills above the map is the filter: `All blocks`, then `EXACT`, `RELOC`, `PROVEN`, `NEAR_MATCHING`, `STUB`, `SIZE_MISMATCH`, `PROBLEM`, `LIBRARY` and `PADDING`
+- Several filters can be on at once
+- Blocks that do not match stay in place at 17% of their lamp, without a halo
+- Filtering is a second alpha pass over the same rectangles, with no per-cell DOM and no CSS class toggling
+- Each pill is reachable by keyboard and carries `aria-pressed`. It is the only filter control for its state
+- The set is written to the URL as `?filter=`
 
 ```mermaid
 graph TD
-    A["Click a filter button<br/>or the matching pill in the stats strip"] --> B["Toggle status in<br/>the filters Set"]
-    B --> C["Repaint from cached cell rects<br/>with globalAlpha 0.15"]
+    A["Click a state's pill"] --> B["Toggle the state in<br/>the filters Set"]
+    B --> C["Repaint from cached cell rects<br/>with globalAlpha 0.17"]
 
-    E["Click 'All' button"] --> F["Clear all filters"]
+    E["Click 'All blocks'"] --> F["Clear all filters"]
     F --> C
 
-    G["Click the strip's<br/>'Stub' pill"] --> H["Toggle filter = stub"]
-    H --> C
-
-    C --> I["Grid preserves spatial<br/>layout (dimmed, not removed)"]
+    C --> I["Blocks keep their place<br/>(dimmed, not removed)"]
 
     style A fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
     style E fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
-    style G fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
     style I fill:#d1fae5,stroke:#059669,color:#065f46
 ```
 
----
+## 5. Searching for functions
 
-## 5. Searching for Functions
+> **As a Contributor**, I want to search for a function by name, VA, or symbol so that I can find it without scrolling through thousands of blocks.
 
-> **As a Contributor**, I want to search for a function by name, VA, or symbol so that I can quickly locate it in the grid without scrolling through thousands of cells.
-
-### Acceptance Criteria
+### Acceptance criteria
 - Search matches against function name, VA (hex), and symbol (case-insensitive)
-- Matching is derived on each render from the payload's `search_index`, so a keystroke updates the map without a round trip
-- Non-matching cells are dimmed, matching cells highlighted
-- The field shows the live match count at its end, and the match list opens
-  with a line that names the query and says what to do when nothing matched;
-  neither grows the topbar. A Clear button inside the field empties it, and
-  `Escape` does the same from inside the box. A screen reader hears the same
-  line through a live region
+- Matching is derived on each render from the payload's `search_index`, so a keystroke updates the map without a request
+- Blocks that do not match are dimmed
+- The field shows the live match count at its end. The match list opens with a
+  line that names the query and, when nothing matched, says what to do. Neither
+  grows the topbar. A Clear button inside the field empties it, and `Escape` does
+  the same from inside the box. A screen reader hears the same line through a
+  live region
 - The matches are listed under the box in address order, capped at 20 with a
-  count of the rest, and a row jumps to its block, so a term matching
-  hundreds of names is reachable without narrowing it to one guess at a time
-- Enter jumps to the first match, selecting the cell or jumping to its VA when the match is not in the active section
-- Clearing the search restores all cells to normal
+  count of the rest. Picking a row jumps to its block
+- Enter jumps to the first match, selecting the block or jumping to its VA when the match is in another section
+- Clearing the search lights every block again
 
 ```mermaid
 graph TD
     A["Type in search box"] --> B["Derive the matching name set<br/>(name, VA, symbol)"]
     B --> C{"Any matches?"}
-    C -->|Yes| D["Dim unmatched cells<br/>highlight matched cells"]
+    C -->|Yes| D["Dim unmatched blocks"]
     C -->|Yes| E["List the matches under the box<br/>(address order, capped)"]
     C -->|No| F["Status line: no matches,<br/>search by VA"]
 
@@ -180,17 +161,15 @@ graph TD
     style C fill:#fef3c7,stroke:#d97706,color:#92400e
 ```
 
----
+## 6. Following addresses
 
-## 6. Following Addresses
+> **As an RE Dev**, I want to click a hex address in the disassembly to jump to the block it names so that I can walk a call chain without a second lookup. (There is no cross-reference view for data segments yet; see [DESIGN.md](DESIGN.md#future-ideas--todos).)
 
-> **As an RE Dev**, I want to click a hex address in the disassembly to jump to the block that address names so that I can walk a call chain without a second lookup. (A data-segment cross-reference view, which is what a call graph is, is not built; see [DESIGN.md](DESIGN.md#future-ideas--todos).)
-
-### Acceptance Criteria
+### Acceptance criteria
 - Hex addresses in ASM (e.g. `0x10003DA0`) are rendered as clickable `<a>` links
 - VA field in the metadata grid is also a clickable link
 - Clicking an address switches to the correct section tab
-- Target cell is selected, side panel updated, and grid scrolls into view
+- The block is selected, the detail panel updates, and the map scrolls it into view
 
 ```mermaid
 graph TD
@@ -199,24 +178,22 @@ graph TD
     C --> D["Resolve VA to<br/>section + cell index"]
     D --> E["Switch to correct<br/>section tab"]
     E --> F["Select target cell<br/>in grid"]
-    F --> G["Update side panel<br/>with new function"]
+    F --> G["Update the panel<br/>with the new function"]
     G --> H["Smooth scroll grid<br/>to bring cell into view"]
 
     style A fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
     style H fill:#d1fae5,stroke:#059669,color:#065f46
 ```
 
----
-
-## 7. Switching Between Targets
+## 7. Switching between targets
 
 > **As a Project Lead**, I want to switch between targets (e.g. server.dll, client.exe) in a single dashboard session so that I can compare coverage across binaries.
 
-### Acceptance Criteria
-- Target selector dropdown populated from `/api/targets`
-- Selection persisted to URL (`?target=XXX`) and `localStorage`
-- Switching targets fetches new data, rebuilds grids, and resets panel
-- The loading overlay is first-paint only: switching targets rebuilds in place rather than flashing the whole map (see the changelog)
+### Acceptance criteria
+- The target selector lists what `/api/targets` returns
+- The choice is kept in the URL (`?target=XXX`) and `localStorage`
+- Switching targets fetches the new data, rebuilds the maps and resets the panel
+- The page shows a loading state on first paint only; a target switch rebuilds in place
 
 ```mermaid
 graph TD
@@ -224,10 +201,10 @@ graph TD
     B --> C["Populate target<br/>dropdown selector"]
     C --> D["Load default target<br/>(from URL or localStorage)"]
     D --> E["Fetch /api/targets/<target>/data"]
-    E --> F["Build grids + progress bar"]
+    E --> F["Build the map + summary"]
 
     G["Select different target<br/>from dropdown"] --> I["Fetch new target data"]
-    I --> J["Rebuild grids<br/>+ update progress bar"]
+    I --> J["Rebuild the map<br/>+ update the summary"]
     J --> K["Persist selection to<br/>URL + localStorage"]
 
     style A fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
@@ -235,49 +212,40 @@ graph TD
     style K fill:#d1fae5,stroke:#059669,color:#065f46
 ```
 
----
+## 8. Reading the coverage summary
 
-## 8. Reading the Coverage Summary
+> **As a Project Lead**, I want the coverage figures and the per-status breakdown above the map so that I can track decompilation progress without counting blocks.
 
-> **As a Project Lead**, I want the coverage figures and the per-status breakdown in one row above the map so that I can track decompilation progress without counting cells.
-
-### Acceptance Criteria
-- The row above the map is a text strip, not a drawn bar: `<coverage %> of .text covered, <matched> of <total> functions matched (EXACT or RELOC, library functions included)`, then the section on screen's own figure (left out on `.text` when it repeats the headline), and one pill per cell state with its count
-- Every figure is the one `/stats` serves, so the strip cannot disagree with the map beside it; nothing in it is measured, clipped or laid out from JavaScript. Potato Mode prints the same two lines from the same payload
-- "Matched" counts exact + reloc functions only: a NEAR is a miss and a stub is a stand-in. `PROVEN` is a semantic-equivalence promotion, so it counts as covered but not as byte-matched. A library function with either verdict is matched
-- The pills count blocks of the section on screen, with a library function's block under `LIBRARY`, so `EXACT` plus `RELOC` there is not the matched figure; the pill that clears the filter is named "All blocks" for that reason
-- Each per-state pill is the filter toggle for that state, reachable by keyboard and carrying `aria-pressed`. There is no bar segment and no second vocabulary
-- Coverage stats are derived at load from the stored cells and functions and served via API; while a rebuild is in flight the row says the numbers are on their way rather than vanishing
+### Acceptance criteria
+- The line above the map reads `<coverage %> of .text covered, <matched> of <total> functions matched (EXACT or RELOC, library functions included)`, then gives the figure for the section on screen (left out on `.text` when it repeats the headline). Under it is one pill per block state with its count
+- Every figure is the one `/stats` serves, so the summary and the map cannot disagree. Potato Mode prints the same two lines from the same payload
+- "Matched" counts `EXACT` and `RELOC` functions only. `PROVEN` counts as covered but not as byte-matched, because it records semantic equivalence. A library function with either verdict is matched
+- The pills count blocks of the section on screen, with a library function's blocks under `LIBRARY`, so `EXACT` plus `RELOC` there differs from the matched figure. The pill that clears the filter is named "All blocks" for that reason
+- Each pill is also the filter for its state (see story 4)
+- The figures are derived at load from the stored cells and functions. During a rebuild the line says the numbers are on their way
 
 ```mermaid
 graph LR
-    subgraph "Coverage summary row"
-        E["EXACT 42%"]
-        R["RELOC 18%"]
-        M["NEAR 15%"]
-        S["STUB 25%"]
+    subgraph "Pills above the map"
+        E["EXACT 42"]
+        R["RELOC 18"]
+        M["NEAR_MATCHING 15"]
+        S["STUB 25"]
     end
 
     E -->|Click| FE["Toggle filter: exact"]
     R -->|Click| FR["Toggle filter: reloc"]
     M -->|Click| FM["Toggle filter: near_match"]
     S -->|Click| FS["Toggle filter: stub"]
-
-    style E fill:#33ff00,stroke:#059669,color:#000
-    style R fill:#0284c7,stroke:#0369a1,color:#fff
-    style M fill:#ffc800,stroke:#d97706,color:#000
-    style S fill:#ff0000,stroke:#dc2626,color:#fff
 ```
 
-> The counts above stand in for the four dominant states; the strip carries one pill for every state the map can paint, Padding and Problem among them. Potato Mode keeps the drawn segmented bar its retro constraints allow, from the same `/stats` payload.
+> The diagram shows four example counts. The row has a pill for every state a filter can isolate. Potato Mode also draws a segmented bar from the same `/stats` payload.
 
----
+## 9. Switching themes
 
-## 9. Switching Themes
+> **As a Contributor**, I want to switch between dark and light themes so that I can read the dashboard in a dark or a bright room.
 
-> **As a Contributor**, I want to toggle between dark and light themes so that I can use the dashboard comfortably in any lighting condition.
-
-### Acceptance Criteria
+### Acceptance criteria
 - Both themes are the relumea light and dark tokens; no component branches on the theme
 - With no stored choice, the theme follows `prefers-color-scheme`
 - The topbar's "Dark theme" / "Light theme" button sets `data-theme` on `<html>`
@@ -301,21 +269,19 @@ graph TD
     style D fill:#fef3c7,stroke:#d97706,color:#92400e
 ```
 
----
-
 ## 10. Using Potato Mode
 
-> **As a Contributor**, I want a zero-JavaScript, pure-HTML fallback so that I can view coverage on constrained environments, restricted browsers, or via SSH with a text browser.
+> **As a Contributor**, I want a plain HTML page without JavaScript so that I can read coverage in a restricted browser, or over SSH in a text browser.
 
-### Acceptance Criteria
-- Accessible at `/potato`
-- No JavaScript or external stylesheet; HTML attributes provide colors and borders, and a small embedded stylesheet provides keyboard focus indicators.
-- Same surface as the SPA: grid, filters, search, section tabs, detail panel, data inspector, hex dump, assembly, globals, target selector
+### Acceptance criteria
+- Served at `/potato`
+- No JavaScript and no external stylesheet. HTML attributes give most colors and borders, and one embedded stylesheet holds the brand tokens and the focus indicators
+- It has the SPA's map, filters, search, section tabs, detail panel, data inspector, hex dump, assembly, globals and target selector
 - The grid is paginated (32 rows per page, `?page=N`); a real `.text` section is ~25k cells, which unpaginated is ~7.7 MB of table markup
 - `?view=functions` renders the function list (`?sort=name|va|size|status`, `?status=`) instead of the grid
-- Multi-select filters via URL parameters
-- W3C Nu HTML Validator compliant
-- Syntax highlighting via Pygments (server-side `<font>` tags)
+- Several filters can be on at once, through URL parameters
+- The markup passes the W3C Nu HTML Checker
+- Pygments highlights the source on the server, as `<font>` tags
 
 ```mermaid
 graph TD
@@ -334,21 +300,19 @@ graph TD
     style J fill:#d1fae5,stroke:#059669,color:#065f46
 ```
 
----
+## 11. Live regeneration
 
-## 11. Live Regeneration
+> **As an AI Operator**, I want to rebuild the data from the dashboard so that I can refresh coverage after an overnight batch run without restarting the server.
 
-> **As an AI Operator**, I want to trigger a data rebuild from the dashboard so that after an overnight batch run I can refresh coverage without restarting the server.
-
-### Acceptance Criteria
-- Regenerate button in the topbar with a 5-second cooldown to prevent spam
-- The button reads *Regenerating...* and is disabled for the duration of the run, so the click is acknowledged where it was made and a repeat click is a no-op
-- The server enforces its own 5-second cooldown and serializes regen behind a lock, so a second caller gets `429` rather than a second build
-- `POST /api/regen` refreshes the shared live view without writing coverage files (the only file written is the cross-process regen lock)
-- The Regenerate button sends a fresh `Idempotency-Key` per click; a key whose run already completed is replayed from a bounded ledger (`{"ok": true}`, `Idempotent-Replay: true`) instead of rebuilding, and a failed run is not remembered
-- Only accessible from localhost (security gate)
-- Dashboard reloads data after regeneration completes
-- ETag-based caching: if the view is unchanged, API returns `304 Not Modified`
+### Acceptance criteria
+- The Regenerate button in the topbar has a 5-second cooldown
+- It reads *Regenerating...* and is disabled while the run lasts
+- The server has its own 5-second cooldown and one lock around regen, so a second caller gets `429`
+- `POST /api/regen` refreshes the shared live view without writing coverage files; the cross-process regen lock is the only file written
+- The button sends a fresh `Idempotency-Key` per click. A key whose run already completed is answered from a bounded ledger (`{"ok": true}`, `Idempotent-Replay: true`), and a failed run is not recorded
+- Only a loopback client can start a run
+- The dashboard reloads its data when the run ends
+- An unchanged view answers `304 Not Modified` to a request with its `ETag`
 
 ```mermaid
 sequenceDiagram
@@ -370,20 +334,18 @@ sequenceDiagram
     UI->>Server: GET /api/targets/<target>/data
     Note over Server: ETag follows project inputs
     Server-->>UI: Fresh JSON payload
-    UI->>UI: Rebuild grids + progress bar
+    UI->>UI: Rebuild the map + summary
 ```
 
----
+## 12. Inspecting data sections
 
-## 12. Inspecting Data Sections
+> **As an RE Dev**, I want a data inspector for `.rdata`, `.data`, and `.bss` blocks so that I can read raw bytes as integers, floats, and strings without a separate hex editor.
 
-> **As an RE Dev**, I want to inspect `.rdata`, `.data`, and `.bss` cells with a Data inspector so that I can see how raw bytes interpret as integers, floats, and strings without a separate hex editor.
-
-### Acceptance Criteria
-- Data inspector replaces ASM view for non-`.text` sections
-- Interprets bytes as: int8, uint8, int16, uint16, int32, uint32, float32, float64, ASCII string
-- Uses `DataView` on the client-side DLL ArrayBuffer (no backend round-trip)
-- Hex dump still available alongside the Data inspector
+### Acceptance criteria
+- The data inspector replaces the assembly pane outside code sections
+- It reads the bytes as int8, uint8, int16, uint16, int32, uint32, float32, float64 and an ASCII string
+- It reads the original binary the page already holds, so it makes no request of its own
+- The hex dump stays beside it
 - Global variables show their declaration and linked source files
 
 ```mermaid
@@ -408,27 +370,25 @@ graph TD
     style C fill:#fef3c7,stroke:#d97706,color:#92400e
 ```
 
----
+## 13. Opening code in a dialog
 
-## 13. Expanding Code in Modal View
+> **As an RE Dev**, I want to open the C source, assembly, or hex dump in a large dialog so that I can read long functions.
 
-> **As an RE Dev**, I want to expand C source, assembly, or hex dump into a full-screen modal so that I can study long functions without squinting in the side panel.
-
-### Acceptance Criteria
-- Each code block (C source, ASM, Hex) has an "Open" button
-- Modal is centered over a dimmed backdrop. There is no `backdrop-filter`: over a near-black ground a blur shows nothing and re-filters on every frame, and the theme cross-fade is the only page-wide animation in the package
-- Copy button available inside the modal
-- Close via button, Escape key, or clicking outside
-- Custom-built dialog portaled into `document.body`, with `inert` on the page behind it, so focus is contained by the platform rather than a hand-rolled Tab handler, and with the shadcn/ui `Button` primitive for its controls
+### Acceptance criteria
+- Each pane has an "Open" button
+- The dialog is centered over a dimmed page, without a `backdrop-filter`
+- It has its own Copy button
+- The Close button, Escape and a click outside close it, and focus returns to the button that opened it
+- It is a native `<dialog>` opened with `showModal()` and portaled into `document.body`, so the browser makes the page behind it inert and keeps Tab inside it
 
 ```mermaid
 graph TD
-    A["Viewing function<br/>in side panel"] --> B["Click 'Open' on<br/>C source block"]
-    B --> C["Modal opens with<br/>scale/fade animation"]
+    A["Viewing a function<br/>in the panel"] --> B["Click 'Open' on<br/>the C source pane"]
+    B --> C["Dialog opens"]
     C --> D["Full code displayed<br/>with syntax highlighting"]
     D --> E{"User action?"}
     E -->|"Copy"| F["Copy to clipboard"]
-    E -->|"Close / Esc"| G["Modal closes<br/>with fade-out"]
+    E -->|"Close / Esc"| G["Dialog closes"]
     E -->|"Click backdrop"| G
 
     style A fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
@@ -437,44 +397,44 @@ graph TD
     style E fill:#fef3c7,stroke:#d97706,color:#92400e
 ```
 
----
-
-## 14. Responsive Layout
+## 14. Responsive layout
 
 > **As a Contributor**, I want the dashboard to adapt to narrow screens so that I can use it on a laptop without horizontal scrolling.
 
-### Acceptance Criteria
-- Two-column layout (grid + panel) on wide screens, at Tailwind's `lg:` breakpoint (64rem, 1024px by default). Below it the panes stack (`flex-col`); at `lg:` the panel takes `lg:w-form` (30rem, from `--container-form`) and at `xl:` `xl:w-prose-wide` (70ch, from `--container-prose-wide`), taking the larger share of the row for the map
-- Grid cells remain square regardless of viewport width
-- Cells shrink rather than re-wrap: a section's declared column count never drops, and narrow viewports raise the cell floor from 6px to 12px below 700px
-- Every scrolling region gets the thin scrollbar the theme's `--scroll-thumb` token names, so both scrollbar families follow the palette
+### Acceptance criteria
+- The map takes the full width and the detail panel is under it at every width
+- The panel's panes are one column, two from 64rem and three from 84rem. In a window at least 84rem wide and 54rem tall the panel is held at the foot of the window
+- Blocks stay whole-pixel squares at every width; under 700px the `Single blocks` pitch rises from 12px to 14px
+- Every scrolling region gets the thin scrollbar in `--color-border-strong`, so it follows the theme
 
 ```mermaid
 graph TD
-    A["Browser viewport"] --> B{"Width ≥ lg (64rem)?"}
-    B -->|Yes| C["Two-column layout<br/>Grid | Panel"]
-    B -->|No| D["Single-column layout<br/>Grid above Panel"]
-    C --> E["ResizeObserver<br/>relayouts cell size"]
-    D --> E
+    A["Browser viewport"] --> B{"Width?"}
+    B -->|Under 64rem| C["Panes in one column"]
+    B -->|64rem to 84rem| D["Panes in two columns"]
+    B -->|84rem and up| E["Panes in three columns"]
+    E --> F["Panel docked when the window<br/>is also 54rem tall"]
+    A --> G["ResizeObserver fits<br/>the map to the width"]
 
     style A fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f
     style C fill:#d1fae5,stroke:#059669,color:#065f46
     style D fill:#d1fae5,stroke:#059669,color:#065f46
+    style E fill:#d1fae5,stroke:#059669,color:#065f46
+    style F fill:#d1fae5,stroke:#059669,color:#065f46
+    style G fill:#d1fae5,stroke:#059669,color:#065f46
     style B fill:#fef3c7,stroke:#d97706,color:#92400e
 ```
 
----
+## 15. Viewing source files
 
-## 15. Viewing Source Files
+> **As an RE Dev**, I want to click source links in the detail panel to open the `.c` files so that I can compare the dashboard with the decompiled code.
 
-> **As an RE Dev**, I want to click source links in the detail panel to view the original `.c` files so that I can cross-reference the dashboard with the actual decompiled code.
-
-### Acceptance Criteria
+### Acceptance criteria
 - Source links and source fetches use `/files/<target>/source/<file>`; the server resolves the target's source root and rejects paths outside it
-- Server serves configured target files only within the project; fixed `/src/*` and `/original/*` routes are also contained
-- Original binary bytes are fetched from `/files/<target>/binary`, as an ArrayBuffer cached by `useOriginalBinary` against the resolved path
-- A section with no file backing (or a `.bss` cell) has no bytes to slice, and the hex pane says so rather than showing unrelated bytes
-- File offset calculated from VA using section metadata
+- The server serves configured target files only within the project; the fixed `/src/*` and `/original/*` routes are also contained
+- The original binary comes from `/files/<target>/binary`, as an ArrayBuffer cached by `useOriginalBinary` against the resolved path
+- A section with no file backing (or a `.bss` block) has no bytes to slice, and the hex pane says so
+- The file offset is calculated from the VA and the section metadata
 
 ```mermaid
 graph TD
@@ -492,21 +452,19 @@ graph TD
     style I fill:#d1fae5,stroke:#059669,color:#065f46
 ```
 
----
+## 16. First load in one response
 
-## 16. Performance-Optimized First Load
+> **As an AI Operator**, I want the dashboard shell to arrive in one response so that the page appears over a high-latency connection without waiting for a render-blocking subresource.
 
-> **As an AI Operator**, I want the dashboard shell to arrive in one response so that even over high-latency connections the UI appears without waiting on a render-blocking subresource.
-
-### Acceptance Criteria
-- HTML, the built stylesheet and the built bundle inlined into a single response
-- CSS minified with `rcssmin` (the bundle arrives minified by Vite and is inlined unchanged), compressed with Brotli/Zstd/gzip
-- Total payload 40,285 B brotli, which no longer fits RFC 6928's initial congestion window; the budget in `ui._TCP_CWND_BUDGET` is a 90,000-byte ceiling over the measurement, `ui._check_payload_budget` warns with the exact overage, and `tests/test_api.py` fails, so crossing the ceiling is a regression rather than a log line. The current winner is brotli, with zstd 43,489 B and gzip 46,538 B. `make payload-budget` re-derives all three from the committed bundle
-- The whole frontend except the highlighter is one built bundle inlined into the shell, so a change to the map, the asm pane, the hex dump or the data inspector moves the same measured number, and `tests/test_api.py` fails when it crosses the ceiling
-- Compression algorithm auto-selected from `Accept-Encoding` header
-- Highlight.js is the second bundle `/highlight.js`, served by the dashboard itself and loaded the first time a code pane renders, so the shell does not carry it and no CDN is involved
-- `AbortController` cancels in-flight requests when clicking rapidly between cells
-- ETag caching returns `304 Not Modified` when the coverage documents are unchanged
+### Acceptance criteria
+- One response holds the HTML, the built stylesheet and the built bundle
+- `rcssmin` minifies the CSS. Vite has already minified the bundle, which is inlined unchanged
+- The response is 45,037 B in brotli, 48,226 B in zstd and 52,219 B in gzip. `make payload-budget` measures all three from the committed bundle. This is larger than RFC 6928's initial congestion window
+- The limit is 90,000 bytes (`ui._TCP_CWND_BUDGET`). Past it, `ui._check_payload_budget` logs the overage and `tests/test_api.py` fails
+- The server sends the smallest encoding the request's `Accept-Encoding` allows
+- Highlight.js is a second bundle, `/highlight.js`, served by the dashboard and loaded the first time a code pane renders. No CDN is involved
+- `AbortController` cancels the requests of a block the reader has already left
+- An unchanged shell or coverage view answers `304 Not Modified`
 
 ```mermaid
 graph TD
@@ -517,7 +475,7 @@ graph TD
     E -->|zstd| F["Zstandard compress"]
     E -->|br| G["Brotli compress"]
     E -->|gzip| H["Gzip compress"]
-    F --> I["Smallest accepted body wins<br/>(40,285 B brotli)"]
+    F --> I["Smallest accepted body wins<br/>(45,037 B brotli)"]
     G --> I
     H --> I
     I --> J["Browser parses + renders<br/>UI shell in first paint"]
@@ -527,16 +485,14 @@ graph TD
     style E fill:#fef3c7,stroke:#d97706,color:#92400e
 ```
 
----
-
-## 17. Serving Beyond the Loopback Interface
+## 17. Serving beyond the loopback interface
 
 > **As a Project Lead**, I want the dashboard to refuse unauthenticated access when I expose it beyond my own machine, so that a shared network cannot read the decompilation data.
 
-### Acceptance Criteria
-- `serve` binds `127.0.0.1` by default; a non-loopback `--bind` requires the explicit `--allow-remote` acknowledgment or the server refuses to start
-- `serve --token <secret>` requires every request to carry the secret as `Authorization: Bearer`, as `?token=`, or as the `recoverage_token` cookie the index route sets when the browser opens `/?token=<secret>` once
-- An unauthenticated browser gets a 401 HTML page saying to append `?token=`, and it never echoes the token; an unauthenticated API client gets the normal `{error, code, detail}` JSON envelope, and a run of failed tokens is throttled to `429` with `Retry-After`
+### Acceptance criteria
+- `serve` binds `127.0.0.1` by default. A non-loopback `--bind` needs both `--allow-remote` and a token, or the server refuses to start
+- With `--token <secret>`, requests must carry the secret as `Authorization: Bearer`, as `?token=`, or as the `recoverage_token` cookie the index route sets when the browser opens `/?token=<secret>` once. CORS preflights and the five static files the token page names are exempt
+- An unauthenticated browser gets a 401 HTML page saying to append `?token=`, which never repeats the token. An unauthenticated API client gets the normal `{error, code, detail}` JSON envelope. Repeated failed tokens are throttled to `429` with `Retry-After`
 - `--cors` is allowlist-only through repeatable `--cors-origin` flags; the wildcard is never emitted
 - Each of `RECOVERAGE_BIND`, `RECOVERAGE_ALLOW_REMOTE`, `RECOVERAGE_CORS`, `RECOVERAGE_CORS_ORIGIN` and `RECOVERAGE_TOKEN` supplies the default for its flag, and the flag still wins; a malformed value exits 2 naming the variable
 
@@ -556,13 +512,16 @@ graph TD
     style B fill:#fef3c7,stroke:#d97706,color:#92400e
 ```
 
----
+## End-to-End Dashboard Workflow
 
-## Future Features
+> **As an RE Dev**, I want to go from project setup to visual coverage tracking in a single workflow.
+## Planned
 
-Planned work (Minimap, data-segment XREFs, Diff View) is tracked in [DESIGN.md](DESIGN.md) under "Future Ideas / TODOs", which is the canonical list.
+[DESIGN.md](DESIGN.md#future-ideas--todos) lists the planned work: a minimap, data-segment XREFs and a diff view.
 
----
+## From project setup to coverage
+
+> **As an RE Dev**, I want to go from project setup to a coverage map in one workflow.
 
 ## End-to-End Dashboard Workflow
 
@@ -570,19 +529,19 @@ Planned work (Minimap, data-segment XREFs, Diff View) is tracked in [DESIGN.md](
 
 ```mermaid
 graph LR
-    subgraph "Phase 1: Project Inputs"
+    subgraph "Phase 1: Project inputs"
         A["Canonical metadata and source"] --> B["Binary, inventory and link evidence"]
         B --> C["Shared live view"]
     end
 
-    subgraph "Phase 2: Dashboard Launch"
+    subgraph "Phase 2: Dashboard launch"
         C --> E["recoverage serve"]
         E --> F["SPA dashboard<br/>or /potato"]
     end
 
     subgraph "Phase 3: Exploration"
-        F --> G["Browse grid"]
-        G --> H["Click cell"]
+        F --> G["Browse the map"]
+        G --> H["Click a block"]
         H --> I["Inspect function"]
         I --> J["Follow an address link<br/>in the disassembly"]
         J --> H

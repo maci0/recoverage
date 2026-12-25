@@ -73,7 +73,7 @@ Review the following:
      must match what the repository states: `docs/THREAT_MODEL.md` records
      "Owner and review cadence: not stated in the repository.", so a date
      line beside that sentence claims a pass happened without claiming anyone
-     owns the next one — flag a cadence the file itself then contradicts, not
+     owns the next one. Flag a cadence the file itself then contradicts, not
      the absence the file declares. A spec whose date is older than the
      newest commit touching its subject has not been reviewed since that
      change; say so rather than implying coverage.
@@ -103,7 +103,8 @@ Review the following:
    - The same fact stated in two documents with two values is a finding, and the
      code decides which is right: the payload budget in `DESIGN.md` versus
      `DESIGN_PRINCIPLES.md` versus a number quoted in `USER_STORIES.md`; the
-     Potato Mode guarantee (no JavaScript, no CSS) wherever it is restated.
+     Potato Mode guarantee (no JavaScript, no external stylesheet) wherever it is
+     restated.
    - `docs/ideas.md` defers to `DESIGN.md#future-ideas--todos` as the canonical
      list. An idea struck through as Implemented whose route or flag does not
      exist, and a planned idea that has shipped and is still unstruck, are both
