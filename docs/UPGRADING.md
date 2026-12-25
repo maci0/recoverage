@@ -2,18 +2,15 @@
 
 recoverage follows [Semantic Versioning](https://semver.org/): the HTTP API,
 the CLI and the coverage document it reads are frozen from 1.0.0, so a
-breaking change takes a major version. This file is the operator's view of
-those changes: what was true before, what is true now, and what to change
-because of it. The [changelog](../CHANGELOG.md) is the full record, one entry
-per change, including the fixes and additions that need nothing of a reader.
+breaking change takes a major version. For each one, this file gives the
+behaviour before, the behaviour after, and what you have to change. The
+[changelog](../CHANGELOG.md) lists every change, including the fixes and
+additions that need no action. [SECURITY.md](../SECURITY.md) says which versions
+still get fixes.
 
-Which versions still get fixes is [SECURITY.md](../SECURITY.md)'s answer, not
-this file's.
-
-A section below exists for every release whose changelog entry is under
-`### Breaking`, plus the pending one. If a major ships with a breaking change
-and no section here, `tests/test_release.py` (`TestUpgradeGuideCoversEveryMajor`)
-fails: the gap is a release-blocking gap, not a documentation nicety.
+Every release with a `### Breaking` changelog entry has a section below, and so
+does the pending one. `tests/test_release.py` (`TestUpgradeGuideCoversEveryMajor`)
+fails, and blocks the release, when a major with a breaking change has none.
 
 ## Before upgrading
 
@@ -29,8 +26,8 @@ recoverage config
 recoverage config --json   # the same object, for a script to diff
 ```
 
-So a deployment that upgrades onto a raised floor finds out here rather than at
-the next restart.
+Run it before the restart, so a raised minimum shows up while the old version is
+still serving.
 
 ## [12.0.0]
 

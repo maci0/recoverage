@@ -1,14 +1,14 @@
 # recoverage reference
 
 The CLI, its configuration and the HTTP API in detail. Installation and a first
-run are in the [README](../README.md); `man recoverage` carries the same CLI
-surface for an installed copy.
+run are in the [README](../README.md). An installed copy documents the same
+commands and flags in `man recoverage`.
 
-## CLI Commands
+## CLI commands
 
-The examples below write `recoverage` bare. Prefix it with `uv run` when you
-have no activated environment, or activate the one `make setup` synced so the
-entry point is on `PATH`.
+The examples call `recoverage` directly. Without an activated environment, prefix
+it with `uv run`, or activate the environment `make setup` synced so the entry
+point is on `PATH`.
 
 The wheel installs a man page with the entry point, at
 `<prefix>/share/man/man1/recoverage.1`. A system or user prefix puts that on
@@ -33,10 +33,9 @@ short form: `--port`/`-p` (`serve`, `open`), `--target`/`-t` (`stats`,
 `export`, `check`), `--format`/`-f` (`export`), `--min-coverage`/`-m`
 (`check`) and `--section`/`-s` (`check`).
 
-Errors, warnings, and gate verdicts are colored on a terminal and plain
-everywhere else (a pipe, a file, `NO_COLOR`, `TERM=dumb`), the `stats` table
-included. Under `--json`, stdout carries the machine payload only and every
-human note goes to stderr.
+Errors, warnings, gate verdicts and the `stats` table are colored on a terminal
+and plain everywhere else (a pipe, a file, `NO_COLOR`, `TERM=dumb`). Under
+`--json`, stdout holds only the JSON and every other message goes to stderr.
 
 ### `recoverage serve`
 
@@ -48,7 +47,7 @@ this command with its default settings.
 | `--port` | `8001` | HTTP port to serve on; `0` binds a free port and prints the one it got |
 | `--bind` | `127.0.0.1` | Interface to bind to (use `0.0.0.0` for LAN access) |
 | `--allow-remote` / `--no-allow-remote` | off | Required with a non-loopback `--bind`: acknowledge the API is reachable on the network; a remote bind also requires `--token` |
-| `--token` | off | Require this token except for CORS preflights and GET/HEAD of the two packaged fonts, as described under [network hosting](#hosting-it-on-a-network) (`Authorization: Bearer`, `?token=`, or open `/?token=<token>` or `/potato?token=<token>` to set the browser cookie). An empty value turns auth off; one carrying whitespace is refused |
+| `--token` | off | Require this token for every request except CORS preflights and GET/HEAD of the five static files the token page names (`archivo.woff2`, `archivo-display.woff2`, `jetbrains-mono.woff2`, `favicon.svg`, `og-image.svg`), as described under [network hosting](#hosting-it-on-a-network). Send it as `Authorization: Bearer` or `?token=`, or open `/?token=<token>` or `/potato?token=<token>` to set the browser cookie. An empty value turns auth off; one carrying whitespace is refused |
 | `--no-open` | off | Don't auto-open the browser |
 | `--regen` | off | Refresh the live project view before starting |
 | `--cors` / `--no-cors` | off | Enable CORS processing (allowlisted origins only; the wildcard is never emitted) |
@@ -93,18 +92,17 @@ recoverage serve --no-open
 `RECOVERAGE_SNAPSHOTS` is read through `Path.expanduser()`, so a leading `~` and the
 `USERPROFILE` it resolves against on Windows work as they do on POSIX.
 
-`RECOVERAGE_ALLOW_REMOTE` is still yours to set: a non-loopback bind without
-it, or without a token, exits 1, whether the address came from the flag or
-the environment. Set
-against a loopback bind it does the opposite of what it says, so both `serve`
-and `recoverage config` warn: the dashboard stays reachable only from that
-machine, and a `systemctl stop` or `docker stop` reaches it.
+You must set `RECOVERAGE_ALLOW_REMOTE` yourself. A non-loopback bind without it,
+or without a token, exits 1, whether the address came from the flag or the
+environment. With a loopback bind the variable has no effect, so `serve` and
+`recoverage config` warn that the dashboard is still reachable only from that
+machine.
 
-Stopping is `SIGINT` or `SIGTERM`; both unwind the accept loop, cancel the
-deferred browser opener and exit 0, so a unit file's `TimeoutStopSec` drains
-instead of cutting the requests in flight. Windows has no `SIGTERM` a handler
-can see, so there the stop signal is `CTRL_BREAK` (`SIGBREAK`), with `Ctrl+C`
-as the always-available one.
+`SIGINT` and `SIGTERM` (what `systemctl stop` and `docker stop` send) stop the
+server. Both end the accept loop, cancel the deferred browser opener and exit 0,
+so requests in flight can finish within a unit file's `TimeoutStopSec`. A handler
+on Windows cannot see `SIGTERM`; stop the server there with `CTRL_BREAK`
+(`SIGBREAK`) or `Ctrl+C`.
 
 `RECOVERAGE_SNAPSHOTS` selects portable exports instead of the live project.
 Portable mode is read-only: `regen` and `serve --regen` refuse it. To run a live
@@ -117,36 +115,33 @@ an unknown log level, an empty value where one is required, a bind address no
 resolver can answer (`0.0.0.0 `, `host:8001`), a CORS origin no browser could
 send, a token carrying whitespace a trimmed header could never present or a
 `; , " \ + & # %` that ends the auth cookie or changes a `?token=` link, a
-token shorter than 32 bytes, a
-`RECOVERAGE_SNAPSHOTS` that is a file rather than the portable snapshot directory, or a
-misspelled `RECOVERAGE_*` name (`RECOVERAGE_PRT`) exits 2 with the
-variable named, instead of starting with a default you did not ask for. The
-same check runs for every command that reads the environment (`serve`,
-`config`, `stats`, `export`, `check`, `open`, `regen`, and the backup
-commands), so a typo cannot quietly leave those on their defaults. `schema`
-is the one exception: it prints the CLI document without reading the
-environment, so a typo rides along unseen there. The `--port`, `--min-coverage` and `--token` flags are held to
-the floor their variables get, so a non-ASCII digit, a `1_0` spelling or a
-padded token is the same exit 2 whichever source it came through.
-`RECOVERAGE_PORT=0` binds a free port, and the banner, `/api/health` and the
-browser URL all report the one that was bound rather than the 0.
-The two `RECOVERAGE_FUZZ_*` variables are the test suite's, not the server's;
-they carry the prefix so an operator who exported one to drive a campaign is
-not stopped by the unknown-name check, and they change nothing `serve` does.
+token shorter than 32 bytes, a `RECOVERAGE_SNAPSHOTS` that names a file, or a
+misspelled `RECOVERAGE_*` name (`RECOVERAGE_PRT`) exits 2 and names the
+variable. The same check runs for every command that reads the environment
+(`serve`, `config`, `stats`, `export`, `check`, `open`, `regen`, and the backup
+commands). `schema` prints the CLI document without reading the environment, so
+it does not report a typo. The `--port`, `--min-coverage` and `--token` flags
+follow the same rules as their variables: a non-ASCII digit, a `1_0` spelling or
+a padded token exits 2 from either source.
+
+With `RECOVERAGE_PORT=0` the server binds a free port, and the banner,
+`/api/health` and the browser URL report the port it bound. The test suite reads
+the two `RECOVERAGE_FUZZ_*` variables. The unknown-name check accepts them, and
+`serve` ignores them.
+
 `recoverage serve` prints the settings it resolved on startup, with the token
 reported as `token=set`. `recoverage config` prints the same settings without
-binding a port, as `key=value` lines or `--json`, and ends the way `serve`
-ends: a non-loopback bind without `RECOVERAGE_ALLOW_REMOTE` or without
-`RECOVERAGE_TOKEN` exits 1, the CORS
-and empty-coverage-directory warnings go to stderr, and the token is never
-printed. Use it as the preflight a unit file can gate on.
+binding a port, as `key=value` lines or `--json`, and exits as `serve` would: a
+non-loopback bind without `RECOVERAGE_ALLOW_REMOTE` or without `RECOVERAGE_TOKEN`
+exits 1. CORS and empty-coverage-directory warnings go to stderr, and the token
+is never printed. A unit file can run it as a preflight.
 
-The running server answers the same question over HTTP: `GET /api/health`
-carries a `config` block with the settings that process resolved (`db` is left
-to the endpoint's own basename-only `db` block). Unlike `recoverage config`, it
-reads the server's environment, not the shell's, which under a unit file or a
-container spec are not the same thing. It is `null` in a process that never ran
-`serve`, and it is behind the token when one is set.
+`GET /api/health` reports the settings a running server resolved in its `config`
+block; the coverage source is in the endpoint's own `db` block, by basename only.
+`recoverage config` reads your shell's environment and the health endpoint reads
+the server's, which can differ under a unit file or a container spec. The block
+is `null` in a process that never ran `serve`, and it needs the token when one is
+set.
 
 ### `recoverage config`
 
@@ -232,9 +227,9 @@ winner.
 
 ### `recoverage check`
 
-CI gate, exits non-zero if coverage is below a threshold.  Sections the
-grid never records matches for (e.g. `.bss`/`.data` when only `.text`
-matches are tracked) are skipped, not failed.
+Exit non-zero when coverage is below a threshold, for use in CI. Sections with no
+recorded matches (for example `.bss` and `.data` when only `.text` matches are
+tracked) are skipped and do not fail the check.
 
 ```bash
 recoverage check --min-coverage 60                              # all targets, all sections
@@ -259,12 +254,11 @@ recoverage regen
 Progress and errors go to stderr; stdout stays empty. `serve --regen` uses the
 same operation. Normal reads also detect input changes automatically. Portable
 snapshots are read-only, so unset `RECOVERAGE_SNAPSHOTS` to refresh a project.
-Status transitions are canonical metadata; refresh does not create history from
-what the dashboard happened to observe. The API retains its in-process admission
-and idempotency rules; the run also takes a cross-process lock
-(``.recoverage-regen.lock`` beside ``rebrew-project.toml``), so a second
-process converges to a refusal instead of interleaving. The only file
-written is that lock file.
+Status transitions are canonical metadata, and a refresh does not add to that
+history. The API keeps its in-process admission and idempotency rules. The run
+also takes a cross-process lock (`.recoverage-regen.lock` beside
+`rebrew-project.toml`), so a second process running at the same time is refused.
+That lock file is the only file written.
 
 ### `recoverage backup`
 
@@ -281,33 +275,29 @@ project history and verification evidence belong to the canonical Rebrew metadat
 which these commands never overwrite. Before retiring old exports, preserve their
 history with `rebrew coverage import-history --snapshots <directory>`.
 
-So the backup is verified rather than merely written. Every archive carries a
-manifest of its members' sha256 digests, and the command reads the archive back
-and recomputes them before reporting success, so a green exit means a restore
-could read it rather than that a write returned. The archive itself is written
-through a temp file, fsynced, and only then published by an atomic rename, so
-a crash mid-run leaves the previous backup rather than a truncated one.
-On POSIX, publication also syncs the directory entry, and a failure there
-refuses the run: a backup that reports success over a name a crash could
-lose is a hypothesis, not a recovery point. Windows does not attempt
-directory sync.
+Every archive has a manifest of its members' sha256 digests. The command reads
+the archive back and recomputes the digests before it reports success, so exit 0
+means a restore can read the archive. It writes the archive to a temp file,
+fsyncs it, and then publishes it with an atomic rename, so a crash during the run
+leaves the previous backup in place. On POSIX, publication also syncs the
+directory entry, and the run fails if that sync fails, because a crash could
+still lose the archive's name. Windows does not attempt directory sync.
 
-Reading an archive refuses any member larger than 1 GiB, including `manifest.json`,
-and bounds PAX and GNU extension headers to the same limit before reading their
-metadata. Payload members also share a 1 GiB aggregate limit;
-the manifest is excluded from that aggregate payload budget.
+Reading an archive refuses any member larger than 1 GiB, including
+`manifest.json`, and applies the same limit to PAX and GNU extension headers
+before reading their metadata. Payload members together may not exceed 1 GiB; the
+manifest does not count toward that total.
 
 `--to` takes a file, or a directory to get the stamped default name: one
 that exists, or any path ending in `/`, which is created. The
 default directory is `$RECOVERAGE_BACKUP_DIR`, else a `backups/` beside the
-portable snapshot directory, never inside it, because the next run would copy the
-previous archive as if it were a document. The snapshot directory itself may be
-read-only (removable media staged beside its backups): backup only reads it, so
-the cross-process lock there degrades to a no-op where no process can write it;
-the archive directory -- the one backup publishes into -- must be writable, and
-a refusal on either names that remedy. Exits 1 when there is nothing to
-back up: an empty archive verifies, and restoring one empties the dashboard,
-so a failed build must read as an alert rather than as a green run.
+portable snapshot directory. It is never inside that directory, because the next
+run would copy the previous archive as if it were a document. The snapshot
+directory may be read-only (removable media beside its backups): backup only
+reads it, and it skips the cross-process lock there when no process can write.
+The archive directory must be writable. A refusal on either directory says so.
+The command exits 1 when there is nothing to back up, because an empty archive
+passes verification and restoring it would empty the dashboard.
 
 ### `recoverage restore`
 
@@ -325,10 +315,10 @@ not one atomic swap of the whole directory. A handled failure attempts to restor
 the originals. If rollback also fails, the error names the staging directory
 retaining them; a process or machine crash can also leave an interrupted restore.
 Inspect its `previous/` files and complete manual recovery before removing the
-staging directory and retrying, as described in [the recovery runbook](RECOVERY.md)
-— or re-run with `--force`, which discards the leftover staging directory
-(warning by name) and converges on the archive's state, since `--force` already
-authorizes discarding the pre-restore originals it holds.
+staging directory and retrying, as described in [the recovery runbook](RECOVERY.md).
+You can also re-run with `--force`, which discards the leftover staging directory
+and the pre-restore originals in it, logs a warning that names it, and restores
+the archive's documents.
 
 `--force` replaces differing archived files and removes stale coverage documents;
 the refusal names every file it would overwrite or remove. Canonical live verdicts
@@ -343,8 +333,8 @@ operation. The full procedure is in [the recovery runbook](RECOVERY.md).
 ### `recoverage verify`
 
 Check every member of a backup archive against its manifest without restoring
-it: the standalone proof a scheduled job or a drill runs against an archive
-older runs wrote or that was copied elsewhere. Exits 1 naming the member whose
+it. Use it from a scheduled job or a drill, on an archive an older run wrote or
+one that was copied elsewhere. Exits 1 naming the member whose
 size or digest disagrees; writes nothing and needs no `RECOVERAGE_SNAPSHOTS`.
 Text and `--json` both name the project paths the archive does not carry
 (`Left out` / `left_out`), recomputed from the archived documents.
@@ -357,11 +347,10 @@ recoverage verify /srv/backups/nightly.tar --json
 ### `recoverage verify-backups`
 
 Verify every archive in a backup directory: every stamped archive and
-every regular unstamped `*.tar` (an explicit `--to` rolling slot). A
-corrupt older archive, the one a logical-corruption restore would reach
-for, fails here with its name rather than at that restore. Exits 1
-naming the first archive that fails; exits 0 only when every archive in
-the directory is one a restore could load. Writes nothing and needs no
+every regular unstamped `*.tar` (an explicit `--to` rolling slot). This finds a
+corrupt older archive before you need it to undo a logical corruption. Exits 1
+naming the first archive that fails, and exits 0 only when a restore could load
+every archive in the directory. Writes nothing and needs no
 `RECOVERAGE_SNAPSHOTS`.
 
 ```bash
@@ -371,17 +360,18 @@ recoverage verify-backups /srv/backups --json
 
 ### `recoverage check-backup`
 
-Refuse when a backup directory has no fresh backup. Exits 1 when
-the newest stamped archive is older than `--max-age-hours` (default 25),
-when the directory holds none, or when it does not exist, naming the
-directory and the age so a cron alert says where the backup was expected.
-It also verifies every stamped archive before reporting fresh, and in a
-mixed directory every unstamped `*.tar` slot beside them (age still reads
-the stamped arm, so a fresh slot cannot mask an overdue stamped set). A
-directory whose schedule writes one explicit archive (`backup --to nightly.tar`)
-has no stamp to age, so the newest `*.tar` is aged by its manifest
-`created` and read back instead; it refuses a corrupt one by name. Writes
-nothing and needs no `RECOVERAGE_SNAPSHOTS`.
+Fail when a backup directory has no fresh backup. Exits 1 when the newest stamped
+archive is older than `--max-age-hours` (default 25), when the directory holds
+none, or when it does not exist. The message names the directory and the age, so
+a cron alert says where the backup was expected.
+
+Before reporting a fresh backup, it verifies every stamped archive and every
+unstamped `*.tar` slot beside them. The age still comes from the stamped archives,
+so a fresh slot cannot hide an overdue stamped set. If the schedule writes one
+explicit archive (`backup --to nightly.tar`) there is no stamp, so the command
+takes the age of the newest `*.tar` from its manifest's `created` value and reads
+the archive back. It refuses a corrupt one by name. Writes nothing and needs no
+`RECOVERAGE_SNAPSHOTS`.
 
 ```bash
 recoverage check-backup /srv/backups
@@ -390,18 +380,18 @@ recoverage check-backup /srv/backups --max-age-hours 25 --json
 
 ### `recoverage restore-drill`
 
-Prove a backup archive restores, into a fresh drill directory, serving
-nothing live. The archive is verified in full, restored into the empty
-`--into` directory, and the restored set is read back through the coverage
-loader the dashboard serves, so a restore landing bytes the reader refuses
-is a drill failure. Refuses a drill directory that already holds files —
-except a rerun converging on its own first run: a directory holding exactly
-the archive's members (a completed drill) or a strict subset of them, byte
-for byte (a drill killed mid-publish), is completed to the archive's set
-instead of refused. Neither reads nor requires `RECOVERAGE_SNAPSHOTS`, the drill target is
-`--into`, so it cannot point at the live directory by mistake. Exits 1
-naming the archive or directory on a corrupt archive, a dirty drill
-directory, or a restored set no reader can serve.
+Restore a backup archive into a fresh drill directory, without touching the live
+one. The command verifies the archive in full, restores it into the empty
+`--into` directory, and reads the result back through the coverage loader the
+dashboard uses, so documents the loader refuses fail the drill.
+
+It refuses a drill directory that already holds files, with one exception for
+reruns. If the directory holds exactly the archive's members (a completed drill),
+or a strict subset of them, byte for byte (a drill killed while publishing), the
+command fills in whatever is missing. It does not read `RECOVERAGE_SNAPSHOTS`, so
+the drill cannot write to the live directory by mistake. Exits 1 naming the
+archive or directory on a corrupt archive, a drill directory with other files, or
+a restored set the loader cannot read.
 
 ```bash
 recoverage restore-drill /srv/backups/nightly.tar --into /tmp/drill/snapshots
@@ -417,19 +407,16 @@ recoverage open --port 8001 --bind 127.0.0.1
 ```
 
 `--port` defaults to `RECOVERAGE_PORT` and `--bind` to `RECOVERAGE_BIND`, the
-same settings `serve` uses, so a deployment that moved off `127.0.0.1:8001`
-needs no second place to configure. The URL opened is the address the listener
-holds: a wildcard bind (`0.0.0.0`, `::`) opens through loopback, which every
-such listener answers on, and a named interface (`--bind 10.0.0.5`) opens on
-that interface, because loopback is a socket that bind never reached. A port of
-`0` is refused with exit 2: it names the free port `serve` picked, which only
-the banner that run printed holds.
+same settings `serve` uses. A wildcard bind (`0.0.0.0`, `::`) opens through
+loopback, which every such listener answers on. A named interface
+(`--bind 10.0.0.5`) opens on that interface, because its listener does not answer
+on loopback. A port of `0` exits 2: `serve` picked the real port, and only its
+banner shows it.
 
-When nothing accepts a connection at that address, `open` warns on stderr and
-defers the tab until a listener answers (the same probe `serve`'s opener
-waits on), so a dashboard about to start serves it without a hand reload;
-the exit code stays 0. Re-running `open` for the same URL inside the
-retention window launches no second tab; a failed launch retries for real.
+When nothing accepts a connection at that address, `open` warns on stderr, waits
+for a listener with the same probe `serve` uses, and then opens the tab. The exit
+code stays 0. Running `open` again for the same URL inside the retention window
+opens no second tab; a failed launch is tried again.
 
 ### `recoverage schema`
 
@@ -483,7 +470,7 @@ stored object that does not hash to its key is the worker's storage fault, 500
 `files` carries the function registry the staged `rebrew-project.toml`
 selects: `rebrew-functions.toml` for TOML metadata, `rebrew-metadata.sqlite3`
 for `[metadata] backend = "sqlite"`. A file set carrying the other registry as
-well is refused with `invalid-request`, because it would never be read.
+well is refused with `invalid-request`, because nothing would read it.
 The backend must verify the published source, analysis capture and current
 verification records, then pass `coverage_input`, `coverage_input_digest` and
 `verification_records` for retained scoring. The worker checks the readset and
@@ -561,7 +548,7 @@ the worker could not classify.
 
 ---
 
-## API Endpoints
+## API endpoints
 
 | Path | Method | Description |
 |------|--------|-------------|
@@ -585,22 +572,21 @@ the worker could not classify.
 | `/api/events` | GET | Server-Sent Events: `db-updated` when the live view or selected portable exports change (SPA auto-refresh) |
 | `/api/regen` | POST | Refresh the live project view (loopback peer and, when present, same-origin only; rate-limited; optional `Idempotency-Key` header) |
 
-A refresh derives an in-memory view from the current project inputs. Send an `Idempotency-Key` header with the
-request and a repeat of that key is answered with the recorded result
-(`Idempotent-Replay: true`) instead of running the pipeline again; a repeat that
-lands while the first run is still going is answered `202` with
-`{"ok": true, "in_progress": true}` (`Idempotent-Replay: in-progress`), since
-a regen runs for minutes and a proxy gives up long before it finishes. A key is
-recorded the moment the pipeline completes, not when the answer is sent, so a
-retry still replays after a connection that died on the way back. Keys are
-remembered for 10 minutes (the ledger holds more slots than the rate limit
-admits in that window, so a key is only ever dropped by its own age), and a
-failed or interrupted run is not remembered: retrying a failure retries for
-real.
+A refresh derives an in-memory view from the current project inputs. If a request
+carries an `Idempotency-Key` header, a repeat of that key gets the recorded result
+(`Idempotent-Replay: true`) and does not run the pipeline again. A repeat that
+arrives while the first run is still going gets `202` with
+`{"ok": true, "in_progress": true}` (`Idempotent-Replay: in-progress`), because a
+regen can run for minutes and a proxy would time out first. The key is recorded
+when the pipeline completes, before the answer is sent, so a retry still replays
+if the connection dropped on the way back. Keys last 10 minutes; the ledger has
+more slots than the rate limit admits in that window, so a key expires only by
+age. A failed or interrupted run is not recorded, so a retry runs the pipeline
+again.
 
-Admission and idempotency are local to this process. The run itself takes the
-cross-process regen lock (``regen.run_regen``), so independent processes
-serialize on that lock rather than interleaving.
+Admission and idempotency are local to this process. The run takes the
+cross-process regen lock (`regen.run_regen`), so independent processes run one at
+a time.
 
 ### Query parameters
 
@@ -626,33 +612,28 @@ else in the query string is ignored.
 
 A CORS preflight `OPTIONS` on every path needs no token (the browser cannot attach one to a preflight); every other `OPTIONS` stays behind the gate. Like every endpoint here, `/potato` ignores query parameters it does not read.
 
-An enum the server does not have (`status`, `sort`, `format`, `index`,
-`cells`) is a
-400: the caller asked for a value the server cannot honour, and answering 200
-with an empty, differently-shaped or differently-ordered body reads as "there
-are none". A present-but-unparseable paging value (`limit`, `offset`) is a
-400 too: defaulting it would re-read the first page forever on a typo'd
-query. Out-of-range numeric values are clamped instead (see below), and
-an absent parameter still reads its default. A present-but-blank value is a
-400 for the server's own integers and flags (`limit`, `offset`, `index`,
-`cells`) — the same present-vs-absent split as a blank `Origin` on
-`POST /api/regen` — and reads the default for the defaulted slice
-parameters (`offset` and `size` on `/bytes`) and for the string filters
-that treat blank as "no preference" (`status`, `sort`, `search` on the
-function list, `section` on `/data`).
+An unknown value for `status`, `sort`, `format`, `index` or `cells` is a 400. A
+200 with an empty or differently ordered body would read as "there are none". An
+unparseable paging value (`limit`, `offset`) is a 400 too, because falling back to
+the default would return the first page forever. Out-of-range numbers are clamped
+(see below), and an absent parameter reads its default.
 
-`status` is matched case-sensitively against rebrew's vocabulary, which is
-spelled in upper case: `EXACT` filters, `exact` is a 400. The set is read
-from rebrew rather than restated here, so it tracks whatever the installed
-rebrew writes; `GET /api/targets/<target>/functions` answers 400 naming every
-accepted value. `format` is the exception, lowercased before it is matched.
-`sort` columns are case-sensitive too, and its direction is not: `:asc` and
-`:desc` either case, and a bare column sorts ascending.
+A parameter that is present but blank is a 400 for `limit`, `offset`, `index` and
+`cells`. `POST /api/regen` likewise tells a blank `Origin` from a missing one. A
+blank value reads the default for `offset` and `size` on `/bytes`, and for the
+string filters where blank means "no preference" (`status`, `sort` and `search` on
+the function list, `section` on `/data`).
 
-`va` is spelled two ways by design: `GET /functions/<va>` and `/asm` read an
-all-digit string as decimal first, while the `POST /functions` batch body
-reads every VA as hexadecimal with an optional `0x` prefix. A VA that fits
-both readings resolves to the decimal one on the two path routes.
+`status` is matched case-sensitively against rebrew's upper-case vocabulary:
+`EXACT` filters, `exact` is a 400. The accepted values come from the installed
+rebrew, and the 400 from `GET /api/targets/<target>/functions` names all of them.
+`format` is lowercased before it is matched. `sort` columns are case-sensitive,
+the direction (`:asc`, `:desc`) is not, and a bare column sorts ascending.
+
+The routes read `va` in two ways. `GET /functions/<va>` and `/asm` read an
+all-digit string as decimal first, while the `POST /functions` batch body reads
+every VA as hexadecimal with an optional `0x` prefix. A VA that fits both readings
+is decimal on the two path routes.
 
 Real output from the sample target the smoke harness serves
 (`tools/smoke.py`), truncated at two rows:
@@ -676,10 +657,10 @@ null when rebrew recorded nothing for the row.
 
 Every response carries an `X-Request-ID` header, and every log line for that
 request repeats it as `[rid=...]`, including the traceback of a failed one.
-Send your own `X-Request-ID` and the server uses it instead of minting one,
-so a report from a client can be matched to the server log. Raise the detail
-with `--log-level DEBUG` to get one line per request with its status and
-duration; a request slower than a second is one `WARNING` line at any level.
+If you send your own `X-Request-ID`, the server uses it, so you can match a
+client's report to the server log. `--log-level DEBUG` logs one line per request
+with its status and duration. A request slower than a second logs one `WARNING`
+line at any level.
 
 `/api/health` carries the counters for the process:
 
@@ -711,44 +692,40 @@ duration; a request slower than a second is one `WARNING` line at any level.
 The example omits `version`, `db`, `extras`, `targets_count`, `cors` and
 `config`, and the newer `requests` fields (`error_rate`, `slow_rate`,
 `invalid_durations`, `stale_claims`, `transport_rejected`); read the live
-response for the full shape. `connections` is the wider admission cap (open
-against `max`, with lifetime `refused`), and `auth` is the token gate
-(`failures`, `throttled`, and the live `locked_peers` gauge). `shell`
-lists packaged SPA assets (`index.html`, `app.js`, `style.css`) that are
-unreadable right now; a non-empty list degrades the probe, because the
-dashboard page that serves those assets cannot function whole.
+response for every field. `connections` counts open connections against the
+admission cap `max`, with a lifetime `refused` count. `auth` counts token
+`failures` and `throttled` requests and gives the current number of
+`locked_peers`. `shell` lists packaged SPA assets (`index.html`, `app.js`,
+`style.css`) that cannot be read right now. A non-empty list makes the status
+`degraded`, because the dashboard page needs all three.
 
-Routes are counted by their rule, never by the raw path, so the map stays
-bounded whatever a caller asks for. The snapshot is taken before the reading
-request is filed, so it describes everything up to it. There is no metrics
-backend to configure: these numbers live in the process and reset with it.
+Routes are counted by their rule, never by the raw path, so the number of entries
+stays bounded. The snapshot is taken before the request that reads it is recorded.
+The counters live in the process and reset when it stops.
 
-`regen` measures explicit refresh: its duration, completion and
-failures are separate from ordinary request counts. Changed-input reads may also
-perform analysis without a POST refresh.
-`rejected` counts POSTs the cooldown or the run lock refused, which is a
-double-clicked Regenerate button rather than a broken pipeline, so it is kept off
-`failures`. `streams` reports live-reload saturation: each connected SSE
-stream pins a server thread for its whole life, so `clients` against
-`max_clients` is the distance to the 503 the next tab gets.
-The poller thread starts lazily on the first `/api/events` client. While no
-client is connected, that thread does not wait on the poll interval; the first subscriber
-wakes it, and a connected client keeps the interval. An interval already in
-progress ends when the last client disconnects. `watcher_alive` is `null`
-before the first client. A connected client with a dead poller
-answers `degraded`: every page still renders, none of them will ever refresh
-again.
+`regen` measures explicit refreshes separately from ordinary requests. A read
+after an input change may also run analysis without a POST. `rejected` counts POSTs
+the cooldown or the run lock refused, such as a double click on Regenerate, and
+`failures` excludes them.
 
-In portable mode, `status` also answers `degraded` when the newest document mtime
-is more than `config.DEFAULT_MAX_DB_AGE_HOURS` (24) hours old. Live reads instead
-rederive changed project inputs; they do not depend on a scheduled export job.
-Broken live targets and unreadable portable documents are reported explicitly.
+`streams` reports the live-reload connections. Each SSE stream holds a server
+thread for as long as it is open, and once `clients` reaches `max_clients` the
+next tab gets a 503. The poller thread starts with the first `/api/events` client
+and polls on its interval only while a client is connected. The wait in progress
+ends when the last client disconnects, and the next client wakes the thread.
+`watcher_alive` is `null` before the first client. If the poller dies while a
+client is connected, the status is `degraded`, because pages still render but no
+longer refresh.
 
-`serve --regen` opens the same `regen` counters and writes the same
-`event=regen` lifecycle lines `POST /api/regen` does, so one filter over that
-field finds explicit refreshes whichever entry point started them.
-The standalone `recoverage regen` command does not: it prints its outcome to a
-terminal that exits, so there would be nothing left to read the counter back.
+In portable mode, `status` is also `degraded` when the newest document's mtime is
+more than `config.DEFAULT_MAX_DB_AGE_HOURS` (24) hours old. Live reads rederive
+changed project inputs and do not depend on a scheduled export job. The endpoint
+names broken live targets and unreadable portable documents.
+
+`serve --regen` updates the same `regen` counters and writes the same
+`event=regen` log lines as `POST /api/regen`, so one filter on that field finds
+every explicit refresh. The standalone `recoverage regen` command does neither: it
+prints its outcome and exits.
 
 ### Error responses
 
@@ -773,12 +750,11 @@ request parser answers before a route exists (`request_timeout`,
 constraint at fault, and some errors add one more key (`retry_after`, on a
 429 and on the 503 `/api/events` answers once its connection cap is full),
 which is the same whole number of seconds the `Retry-After` header carries.
-That cap refusal carries `code` `rate_limited` (the admission cap's spelling
-for the same condition), not the 503 default `db_unavailable`, which is
-reserved for unreadable coverage documents.
+That 503 has the `code` `rate_limited`. The code `db_unavailable` is reserved for
+unreadable coverage documents.
 
-A wrong verb on a real path answers **405 with an `Allow` header**; a path no
-route matches answers **404**. A `405` never means "not found" here.
+A wrong verb on a real path answers 405 with an `Allow` header. A path no route
+matches answers 404.
 
 ### Caching
 
@@ -787,14 +763,11 @@ Every coverage-derived read endpoint (`/data`, `/stats`, `/asm`,
 `/potato`) carries an `ETag` over the
 freshness stamp of the coverage documents plus the request's own identity
 (target, section, VA, offset, format, and the list's filters and page window),
-and `Cache-Control: no-cache,
-must-revalidate`. Send `If-None-Match` and unchanged documents answer
-**304** with no body. `/api/health` is `no-store` instead: it
-reports the server's own state, not the coverage documents'.
-`/api/targets` revalidates as well: its tag names both the coverage snapshot
-and the project config's stat, because the list merges the two, and it falls
-back to `no-store` when the coverage source cannot be read, since there is
-then nothing to revalidate against.
+and `Cache-Control: no-cache, must-revalidate`. With `If-None-Match`, unchanged
+documents answer 304 with no body. `/api/health` is `no-store`, because it reports
+the server's own state. `/api/targets` revalidates as well: its tag covers both
+the coverage snapshot and the project config's stat, because the list merges the
+two. It answers `no-store` when the coverage source cannot be read.
 
 Query-parameter rules, the same on every endpoint:
 
@@ -802,8 +775,8 @@ Query-parameter rules, the same on every endpoint:
   (`?limit=1&limit=2` reads 2); parameters the endpoint does not read are
   ignored.
 - `/asm` requires `va` and `size`, and accepts `format=text` (default) or
-  `format=json`. An unrecognized `format` is a 400, not a silent fall back to
-  text. `size` is a byte count, decimal or 0x-prefixed, clamped to 4096.
+  `format=json`. An unrecognized `format` is a 400. `size` is a byte count,
+  decimal or 0x-prefixed, clamped to 4096.
 - `/sections/<section>/bytes` takes `offset` (default 0) and `size` (default
   256, clamped to 4096); both are decimal unless 0x-prefixed. A slice that
   would run past the section end is a 422 naming the section's size.
@@ -823,9 +796,9 @@ Query-parameter rules, the same on every endpoint:
   match are omitted from the
   response rather than reported as an error. A `Content-Type` header, if
   sent, must be `application/json` (or any `application/*+json`); anything
-  else is a 415 `unsupported_media_type`. Omitting the header entirely is
-  allowed, so a `curl -d` client must add `-H 'Content-Type: application/json'`
-  to stay off that path.
+  else is a 415 `unsupported_media_type`. A request without the header is
+  accepted. `curl -d` sends a form type by default, so add
+  `-H 'Content-Type: application/json'`.
 
 With `--cors`, an allowlisted origin may send `Content-Type`, `Authorization`
 (the `--token` bearer check), `If-None-Match` (the conditional GET every
@@ -849,17 +822,15 @@ slices and disassembly. Serving it beyond loopback needs both `--allow-remote`
 (the acknowledgement the CLI requires for any non-loopback `--bind`) and
 `--token`. The token gate exempts CORS preflights (`OPTIONS` carrying both
 `Origin` and `Access-Control-Request-Method`) and `GET`/`HEAD` of the packaged
-`/archivo.woff2`, `/archivo-display.woff2` and `/jetbrains-mono.woff2` fonts and
-the `/favicon.svg` mark the token prompt draws with, and the `/og-image.svg`
-share card.
+`/archivo.woff2`, `/archivo-display.woff2` and `/jetbrains-mono.woff2` fonts, the
+`/favicon.svg` mark on the token page, and the `/og-image.svg` share card.
 Preflights return no coverage data; the request they precede still needs the
 token, as do bare `OPTIONS` requests and every other static asset. `--cors` is
-for a separate local frontend origin and is never needed for the dashboard's
-own page.
+for a separate local frontend origin; the dashboard's own page never needs it.
 There is no TLS, so a token on a network bind travels
 in cleartext. [SECURITY.md](../SECURITY.md#deployment-assumption) states the
-deployment assumption and [THREAT_MODEL.md](THREAT_MODEL.md) what the code does
-not cover.
+deployment assumption, and [THREAT_MODEL.md](THREAT_MODEL.md) lists what the code
+does not cover.
 
 ## Mounting the app in your own WSGI server
 
@@ -870,47 +841,49 @@ mounts every route (`/api/*`, `/`, the static assets, `/potato`) on the shared
 ```python
 from recoverage import LOOPBACK_HOSTS, app, configure_security
 
-# `recoverage.app` is the fully wired application: importing it mounts every
-# route. (`recoverage.webapp.app` is the same object.) `recoverage.server.app`
-# ALONE is routeless: it is the shared kernel the route modules mount on, so
-# importing it registers no route and every path answers 404.
+# Importing `recoverage.app` (the same object as `recoverage.webapp.app`)
+# mounts every route. `recoverage.server.app` alone has no routes: the route
+# modules mount on it, so importing only that answers 404 on every path.
 
-# The call below is the CLI's own startup wiring, and it is the
-# minimum a mount needs: without `configure_security` the app runs with no
-# token, no CORS and no `Host` allowlist (the loopback posture, see below).
-# `configure_security` is fail-fast: it raises `ConfigError` on a
-# token no client could present or an origin no browser could send, the
-# same floor `serve` applies to its flags.
+# Every mount needs at least the call below, which the CLI also makes at
+# startup. Without `configure_security` the app runs with no token, no CORS
+# and no `Host` allowlist. It raises `ConfigError` on a token no client
+# could present or an origin no browser could send, as `serve` does.
 configure_security(allowed_hosts=LOOPBACK_HOSTS)
 ```
 
-Two things the CLI does are yours to do when you mount the app yourself:
+When you mount the app yourself, you also take over two things the CLI does.
 
-- **Request policy.** `recoverage.server.configure_security(...)` installs the
-  bearer token, the CORS allowlist and the `Host` allowlist, which live in
-  process-wide state read by every worker thread without a lock. Call it once
-  before the host accepts requests; without it the app runs with no token, no
-  CORS and no `Host` allowlist at all, which is the loopback posture and safe
-  for nothing else. Pass the loopback allowlist for a local bind, and a token
-  for a remote one, the way `serve` does for `--allow-remote`. Read the
-  installed policy back with `recoverage.cors_enabled()`,
-  `recoverage.cors_allowed_origins()` and `recoverage.allowed_hosts()`
-  (also on `recoverage.server`); `allowed_hosts=None` there means no Host
-  validation, an empty sequence means reject every Host.
-  `recoverage.configure_startup(settings)` publishes the settings `/api/health`
-  reports (read back with `recoverage.startup_config()`, `None` until it
-  runs); it takes the already-rendered `Mapping[str, str]` the banner shows,
-  e.g. `recoverage.config.active_config(port=8001, bind="127.0.0.1", ...)` for
-  a host that resolves its own flags, or any plain mapping of the settings it
-  wants reported; skip it and the health block's `config` reads `null` rather than a
-  configuration that was never resolved.
-- **Transport bounds.** The admission cap (`RECOVERAGE_MAX_CONNECTIONS`), the
-  per-connection deadline (`RECOVERAGE_CLIENT_TIMEOUT`) and keep-alive framing
-  live in the bundled listener (`recoverage.devserver`), not in the app, so a
-  WSGI host enforces its own. `/api/events` holds one connection open per
-  browser tab, so the host has to be threaded or asynchronous; a single-threaded
-  server serves the dashboard and then hangs on the first tab that opens.
+### Request policy
 
-The API under `/api/*` is the same either way: see
-[API Endpoints](#api-endpoints) for the routes, their query parameters and the
+`recoverage.server.configure_security(...)` installs the bearer token, the CORS
+allowlist and the `Host` allowlist in process-wide state that every worker thread
+reads without a lock. Call it once before the host accepts requests. Without it
+the app runs with no token, no CORS and no `Host` allowlist, which is safe only on
+loopback. Pass the loopback allowlist for a local bind, and a token for a remote
+one, as `serve` does for `--allow-remote`.
+
+Read the installed policy back with `recoverage.cors_enabled()`,
+`recoverage.cors_allowed_origins()` and `recoverage.allowed_hosts()` (also on
+`recoverage.server`). `allowed_hosts=None` there means no Host validation, and an
+empty sequence rejects every Host.
+
+`recoverage.configure_startup(settings)` publishes the settings `/api/health`
+reports. It takes the rendered `Mapping[str, str]` the banner shows, for example
+`recoverage.config.active_config(port=8001, bind="127.0.0.1", ...)` for a host
+that resolves its own flags, or any plain mapping of the settings you want
+reported. Read it back with `recoverage.startup_config()`, which is `None` until
+it runs; until then the health block's `config` is `null`.
+
+### Transport limits
+
+The admission cap (`RECOVERAGE_MAX_CONNECTIONS`), the per-connection deadline
+(`RECOVERAGE_CLIENT_TIMEOUT`) and keep-alive framing live in the bundled listener
+(`recoverage.devserver`), so a WSGI host enforces its own. `/api/events` holds one
+connection open per browser tab, so the host has to be threaded or asynchronous. A
+single-threaded server serves the dashboard and then hangs on the first tab that
+opens.
+
+The API under `/api/*` is the same either way. See
+[API endpoints](#api-endpoints) for the routes, their query parameters and the
 error envelope.
