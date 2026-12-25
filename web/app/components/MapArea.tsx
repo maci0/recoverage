@@ -389,7 +389,7 @@ export function UnreadableNotice({
  * and its own direction. */
 function TargetName({ children }: { children: string }): ComponentChildren {
   return (
-    <span className="font-mono" dir="auto">
+    <span className="ms-1 font-mono" dir="auto">
       {children}
     </span>
   );

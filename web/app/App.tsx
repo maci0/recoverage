@@ -1437,7 +1437,7 @@ export function App() {
             })}
           </div>
         </div>
-        <div className="flex min-w-0 grow flex-wrap items-start justify-end gap-x-3 gap-y-3">
+        <div className="flex min-w-0 grow flex-wrap items-start gap-x-3 gap-y-3 sm:justify-end">
           {/* The search column may shrink and the rows wrap: the body clips
               horizontal overflow, so a row that cannot break at 320 CSS px
               (WCAG 1.4.10) would lose its last control with no scroll

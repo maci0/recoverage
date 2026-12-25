@@ -863,12 +863,12 @@ function Outlines({
 
 /** The line along the foot of the well that reads out one block: the one under
  * the pointer, else the one the arrow keys are on, else the open one. It keeps
- * its height with nothing to say, and stays in view on a map taller than the
- * window. The live region in the map says the same thing to a screen reader. */
+ * its height with nothing to say, and with a block to read it stays in view on
+ * a map taller than the window. The live region in the map says the same thing to a screen reader. */
 function Readout({ cell, base, name }: { cell: Cell | undefined; base: number; name: string }): ComponentChildren {
   if (cell === undefined) {
     return (
-      <p className="above-dock mx-px mt-0 mb-px flex min-h-11 items-center rounded-b-well border-t border-panel-line bg-panel px-3.75 py-2 text-micro text-panel-muted" aria-hidden="true">
+      <p className="mx-px mt-0 mb-px flex min-h-11 items-center border-t border-panel-line px-3.75 py-2 text-micro text-panel-muted" aria-hidden="true">
         Point at a lens to read it.
       </p>
     );
