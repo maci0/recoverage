@@ -617,7 +617,7 @@ def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
     if _abandoned_resolvers_live() >= _ABANDONED_RESOLVERS_MAX:
         _log.error(
             "DNS resolution for bind host %r not attempted: %d resolver threads are "
-            "already stranded in a hung lookup; deciding nothing, using AF_INET anyway",
+            "already stuck in a hung lookup; using AF_INET without an answer",
             host,
             _ABANDONED_RESOLVERS_MAX,
             extra=metrics.log_fields(
@@ -648,9 +648,8 @@ def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
         # stays bounded and the reap on the next probe still frees room.
         _track_abandoned_resolver(thread)
         _log.error(
-            "DNS resolution for bind host %r timed out after %.1fs; deciding nothing, "
-            "using AF_INET anyway: an IPv6-only name will fail to bind rather than "
-            "answer on the wrong family, and this verdict must not read as a resolution",
+            "DNS resolution for bind host %r timed out after %.1fs; using AF_INET "
+            "without an answer, so an IPv6-only name will fail to bind",
             host,
             _LISTEN_FAMILY_TIMEOUT_SECONDS,
             extra=metrics.log_fields(
@@ -666,9 +665,8 @@ def _listen_family(host: str) -> tuple[socket.AddressFamily, bool]:
         exc = errors[0]
         if isinstance(exc, socket.gaierror):
             _log.error(
-                "DNS resolution for bind host %r failed (%s: %s); deciding nothing, "
-                "using AF_INET anyway: an IPv6-only name will fail to bind rather than "
-                "answer on the wrong family, and this verdict must not read as a resolution",
+                "DNS resolution for bind host %r failed (%s: %s); using AF_INET "
+                "without an answer, so an IPv6-only name will fail to bind",
                 host,
                 type(exc).__name__,
                 exc,
@@ -778,8 +776,7 @@ def resolve_listen_port(port: int, host: str) -> int:
             # logs its undecided arms -- rather than letting the banner print
             # it as the requested free port with no number behind it.
             _log.error(
-                "port probe for host %r failed (%s: %s); deciding nothing, "
-                "keeping the requested port 0",
+                "port probe for host %r failed (%s: %s); keeping the requested port 0",
                 host,
                 type(exc).__name__,
                 exc,
@@ -902,8 +899,7 @@ class _ThreadingWSGIServer(ThreadingMixIn, WSGIServer):
         except OSError as exc:
             _log.debug(
                 "Refusal 503 to %s could not be sent (%s: %s); the connection "
-                "is closed anyway and the peer sees a network fault rather "
-                "than the busy verdict",
+                "is closed, and the peer sees a network fault instead of the 503",
                 peer,
                 type(exc).__name__,
                 exc,

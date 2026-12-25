@@ -12,19 +12,18 @@ __all__ = [
 ]
 
 _RETRY = (
-    " No idempotency key is accepted, so a retry is not a safe substitute for"
-    " knowing whether the first run finished."
+    " No idempotency key is accepted, so check whether the first run finished before you retry."
 )
 
 _IDEMPOTENT_NOTE = (
-    " A repeat run converges: a retry (stamped name, identical bytes, or an"
-    " already-restored destination) is verified against what the first run"
-    " left rather than rewriting it."
+    " A repeat run is safe. It checks what the first run left (stamped name,"
+    " identical bytes, or an already-restored destination) and does not"
+    " rewrite it."
 )
 
 _REGEN_NOTE = (
-    " A repeat run refreshes the same live view again; it writes no coverage"
-    " files, so running it twice leaves the project as running it once did."
+    " A repeat run refreshes the same live view again. It writes no coverage"
+    " files, so the project stays as the first run left it."
 )
 
 _ITEMS = [
@@ -115,7 +114,7 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
         " (the backend wire contract; read the document's code/status, not"
         " the exit code alone). A startup refusal before any reply (a bad"
         " workspace) prints prose to stderr, or the cli error envelope under"
-        " a global -o json/--json; stdout stays the reply channel alone.",
+        " a global -o json/--json. Only replies are written to stdout.",
         "read_only",
     ),
     _command(
@@ -159,7 +158,7 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
     ),
     _command(
         "restore-drill",
-        "Prove a backup archive restores into a fresh drill directory.",
+        "Restore a backup archive into a fresh drill directory to prove that it restores.",
         "idempotent",
     ),
     _command(
@@ -170,9 +169,7 @@ _COMMANDS: tuple[dict[str, Any], ...] = (
         " A retry inside the retention window launches no second tab"
         " for the same URL.",
         "idempotent",
-        effect_note=(
-            " A repeat run converges: it opens the same dashboard again and writes nothing."
-        ),
+        effect_note=" A repeat run opens the same dashboard again and writes nothing.",
     ),
     _command(
         "config",

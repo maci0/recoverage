@@ -2833,13 +2833,12 @@ class TestEphemeralPort:
         The listener fails on that address with the resolver's and the OS's
         own error and a better message; a port taken off a socket this process
         could not open would be a number nothing ever answers on.  The 0 is a
-        fallback, not a resolution, so the fallback says it decides nothing:
-        :func:`devserver.listen_family` logs its undecided arms the same way,
-        and a silent 0 reads in the banner as a resolved free port.
+        fallback, not a resolution, so the log says the requested 0 was kept:
+        a silent 0 reads in the banner as a resolved free port.
         """
         with caplog.at_level(logging.DEBUG, logger="recoverage"):
             assert devserver.resolve_listen_port(0, "192.0.2.1") == 0
-        assert any("deciding nothing" in r.getMessage() for r in caplog.records)
+        assert any("keeping the requested port 0" in r.getMessage() for r in caplog.records)
 
     def test_banner_and_config_name_the_bound_port(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -3363,7 +3362,7 @@ class TestBrowserOpenerSelection:
             with caplog.at_level(logging.WARNING, logger="recoverage"):
                 assert cli._webbrowser_open("http://127.0.0.1:8001/") is False
             assert len(spawned) == 2
-            assert "refusing to strand another thread" in caplog.text
+            assert "so no further thread is started" in caplog.text
         finally:
             release.set()
             for thread in spawned:

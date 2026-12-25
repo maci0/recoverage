@@ -1492,7 +1492,9 @@ def _serve_regen(root: Path) -> None:
         shown_s = metrics.finite_elapsed_s(elapsed)
         _log.error(
             "Regen failed after %s: serve --regen did not complete",
-            f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
+            f"{shown_s:.1f}s"
+            if shown_s is not None
+            else "an unknown time (the clock could not be read)",
             extra=metrics.regen_log_fields("failed", elapsed),
         )
         raise
@@ -1507,7 +1509,9 @@ def _serve_regen(root: Path) -> None:
         shown_s = metrics.finite_elapsed_s(elapsed)
         _log.error(
             "Regen interrupted after %s: %s",
-            f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
+            f"{shown_s:.1f}s"
+            if shown_s is not None
+            else "an unknown time (the clock could not be read)",
             type(e).__name__,
             extra=metrics.regen_log_fields("interrupted", elapsed),
         )
@@ -1518,7 +1522,9 @@ def _serve_regen(root: Path) -> None:
         shown_s = metrics.finite_elapsed_s(elapsed)
         _log.info(
             "Regen completed in %s",
-            f"{shown_s:.1f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
+            f"{shown_s:.1f}s"
+            if shown_s is not None
+            else "an unknown time (the clock could not be read)",
             extra=metrics.regen_log_fields("ok", elapsed),
         )
 
@@ -1595,8 +1601,8 @@ def _webbrowser_open(url: str) -> bool:
     global _WEBBROWSER_WORKER
     if _wedged_worker_count() >= _BROWSER_WEDGED_MAX:
         _log.warning(
-            "webbrowser.open(%s) not attempted: %d wedged browser workers are "
-            "still parked; refusing to strand another thread",
+            "webbrowser.open(%s) not attempted: %d earlier browser launches "
+            "never returned, so no further thread is started",
             url,
             _BROWSER_WEDGED_MAX,
             extra=metrics.log_fields(
@@ -2889,36 +2895,35 @@ def serve(
 ) -> None:
     """Start the recoverage dashboard server.
 
-    Every setting flag also reads a RECOVERAGE_* environment variable, used as
-    its default: RECOVERAGE_PORT, RECOVERAGE_BIND, RECOVERAGE_ALLOW_REMOTE,
-    RECOVERAGE_CORS, RECOVERAGE_CORS_ORIGIN, RECOVERAGE_TOKEN,
-    RECOVERAGE_LOG_LEVEL and RECOVERAGE_SNAPSHOTS (an explicit portable snapshot
-    directory, instead of resolving rebrew-project.toml from the working directory, and
-    read by every command rather than by serve alone), plus
-    RECOVERAGE_MAX_CONNECTIONS and RECOVERAGE_CLIENT_TIMEOUT, which size the
-    transport rather than select a behavior and so have no flag.
+    Every setting flag reads a RECOVERAGE_* environment variable as its
+    default: RECOVERAGE_PORT, RECOVERAGE_BIND, RECOVERAGE_ALLOW_REMOTE,
+    RECOVERAGE_CORS, RECOVERAGE_CORS_ORIGIN, RECOVERAGE_TOKEN and
+    RECOVERAGE_LOG_LEVEL.
 
-    --no-open, --regen and --no-color are the three flags with no variable,
-    because a service that wants the browser or a rebuild asks for it in argv,
-    not in the environment, and the colour opt-out is the unprefixed NO_COLOR
-    convention rather than a RECOVERAGE_* name.
+    Three variables have no flag. RECOVERAGE_SNAPSHOTS names a portable
+    snapshot directory to read instead of the rebrew-project.toml found from
+    the working directory, and every command reads it.
+    RECOVERAGE_MAX_CONNECTIONS and RECOVERAGE_CLIENT_TIMEOUT size the
+    transport.
 
-    A flag always wins over the environment; an unrecognised RECOVERAGE_*
+    Three flags have no variable: --no-open, --regen and --no-color. The
+    environment turns color off with NO_COLOR.
+
+    A flag always wins over the environment. An unrecognised RECOVERAGE_*
     name is a startup error, and so is a value that is not a valid port,
     boolean, log level, CORS origin a browser could send, or (for every
     setting but the token) a non-empty string.
 
     Exits 2 for any of those, before the listener binds. Exits 1 when --bind
-    names a non-loopback address without --allow-remote, or with
-    --allow-remote but without --token (the refusal and the
-    firewall warning go to stderr) or when the port is already taken, and 0 on
-    Ctrl+C. serve takes no --json flag of its own: a global -o json turns
-    its startup refusals into the stderr error envelope, not JSON results.
-    recoverage config runs the same checks and ends the same way, so a
-    deployment can preflight this configuration. It reads the environment
-    only and takes none of these flags, so it preflights a deployment that
-    sets RECOVERAGE_*; one that passes these flags in argv is checked when it
-    starts.
+    names a non-loopback address without --allow-remote or without --token,
+    and when the port is already taken. Exits 0 on Ctrl+C. The refusal and
+    the firewall warning go to stderr. serve has no --json flag of its own: a
+    global -o json turns its startup refusals into the stderr error envelope.
+
+    recoverage config runs the same checks and ends the same way. It reads
+    the environment only and takes none of these flags, so it can preflight a
+    deployment that sets RECOVERAGE_*. Flags passed in argv are checked when
+    serve starts.
     """
     import recoverage.server as _server
     from recoverage._paths import project_dir as _project_dir
@@ -3398,24 +3403,22 @@ def export(
 ) -> None:
     """Export coverage data to stdout.
 
-    JSON verbatim. CSV cells that start with a spreadsheet formula or
-    control character are prefixed with an apostrophe, rows end in a line
+    JSON is written unchanged. A CSV cell that starts with a spreadsheet
+    formula or control character gets an apostrophe prefix, rows end in a line
     feed on every platform, and a line break inside a cell is written as the
     document spells it. Markdown cells escape backslashes and pipes and fold
     line breaks.
 
-    The rows are the only thing on stdout, so a redirect or a pipe gets
-    clean data. Exits 1 when the coverage source holds no document or
-    --target names a target no build has written, and the report goes to
-    stderr (as one JSON error object under --format json).
+    Only the rows go to stdout, so a redirect or a pipe gets clean data.
+    Exits 1 when the coverage source holds no document or --target names a
+    target no build has written. The error goes to stderr, as one JSON object
+    under --format json.
 
-    --json is the spelling every other reporting command takes (stats,
-    check, config), and it means --format json. Naming both, with a --format
-    that is not json, is a usage error rather than a silent winner. The
-    group ``-o``/``--json`` must agree the same way: ``-o json`` with
-    ``--format csv`` names two formats and is refused, and ``-o text``
-    suppresses ``--format json``'s envelope (the rows stay JSON, the
-    refusal reads as text). ``-o`` never overrides ``--format`` itself.
+    --json is the spelling stats, check and config take, and here it means
+    --format json. Combining it with a --format that is not json is a usage
+    error, and so is -o json with --format csv. -o text drops the JSON error
+    envelope of --format json: the rows stay JSON and an error prints as
+    text. -o never overrides --format.
     """
     _use_utf8_stdout()
     # The group choice is read once, before --format rewrites anything:
@@ -3819,7 +3822,7 @@ def check(
     sections), and 2 for a bad --min-coverage or an unreadable coverage
     document. On exit 1 the verdict document is on stdout, with the
     nothing-compared reason on stderr. A section the grid never records
-    matches for is reported SKIP, unless --section named it, which FAILs.
+    matches for is reported as SKIP, or as FAIL when --section named it.
     """
     _use_utf8_stdout()
     json_output = _json_on(json_output)
@@ -3959,20 +3962,18 @@ def backup(
     """Copy every coverage document into one archive, then read it back.
 
     Requires RECOVERAGE_SNAPSHOTS to select portable exports. Canonical project
-    metadata and history belong to Rebrew and are never backed up or overwritten
-    by this command. Preserve older exported history with coverage import-history
-    before retiring its original snapshots.
+    metadata and history belong to Rebrew, and this command never backs them
+    up or overwrites them. Before you retire older snapshots, preserve their
+    history with rebrew coverage import-history.
 
-    Every archive is verified before this command reports success: each
-    member's bytes are read back and checked against the manifest, so a
-    green exit means a restore could read it, not only that a write
-    returned. An archive is written through a temp file and fsynced before
-    its name is published, so a crash mid-run leaves the previous backup
-    rather than a truncated one.
+    The command reads every member's bytes back and checks them against the
+    manifest before it reports success, so exit 0 means a restore could read
+    the archive. It writes to a temp file and fsyncs it before publishing the
+    name. A crash mid-run leaves the previous backup, never a truncated one.
 
-    Exits 1 when there is nothing to back up (an empty archive would verify
-    and then restore to an empty dashboard), and prints the members and
-    their digests either as a table or, with --json, as an object.
+    Exits 1 when there is nothing to back up: an empty archive would verify,
+    and then restore to an empty dashboard. Prints the members and their
+    digests as a table, or as an object with --json.
     """
     from rich import box
     from rich.console import Console
@@ -4085,10 +4086,11 @@ def restore(
 ) -> None:
     """Put a verified backup's documents back into the portable snapshot directory.
 
-    The archive is verified in full before publication. Each file lands
-    through an atomic replace, but the directory is not replaced in one step:
-    stop readers during restore. Handled failures attempt rollback; incomplete
-    rollback or a process crash can require manual recovery of retained originals.
+    The archive is verified in full before any file is published. Each file
+    lands through an atomic replace, but the directory is not replaced in one
+    step, so stop readers during a restore. When a step fails, the command
+    tries to roll back. If the rollback is incomplete or the process crashes,
+    you may have to recover the retained originals by hand.
 
     Refuses differing archived files or stale coverage documents unless --force
     is given. Rolling an old archive over a rebuilt tree discards later status
@@ -4098,7 +4100,7 @@ def restore(
     are refused even with --force.
 
     Requires RECOVERAGE_SNAPSHOTS. Offline readers detect restored files
-    automatically; regen is a live-project operation and refuses offline mode.
+    automatically. regen works on a live project only and refuses offline mode.
     """
     from recoverage.backup import BackupError, restore_backup
 
@@ -4150,14 +4152,13 @@ def verify(
 ) -> None:
     """Check every member of *archive* against its manifest, without restoring.
 
-    The standalone proof for a scheduled job and for a drill: ``recoverage
-    backup`` already verifies its own output, but an archive written by an
-    older run, copied to another volume, or restored from a download has
-    never been re-read since. This command is that re-read: it exits 1 and
-    names the member when any size or digest disagrees, and exits 0 only
-    when the archive is one a restore could load. It writes nothing and
-    needs no ``RECOVERAGE_SNAPSHOTS`` selection, because it does not touch
-    the portable snapshot directory.
+    recoverage backup already verifies the archive it writes. Use this
+    command for an archive nothing has read since: one written by an older
+    run, copied to another volume, or restored from a download. It exits 1
+    and names the member when a size or digest disagrees, and exits 0 only
+    when a restore could load the archive. It writes nothing, and it does not
+    need RECOVERAGE_SNAPSHOTS because it never touches the portable snapshot
+    directory.
     """
     from recoverage.backup import BackupError, verify_backup
     from recoverage.logging_setup import log_safe as _log_safe
@@ -4197,17 +4198,15 @@ def verify_backups(
     ),
     no_color: bool = _no_color_option(),
 ) -> None:
-    """Verify every archive in DIRECTORY, not only the newest.
+    """Verify every archive in DIRECTORY, the older ones included.
 
-    Every stamped archive and every regular unstamped ``*.tar`` (the
-    explicit ``--to`` rolling slot) is verified, in that order.
+    Stamped archives are verified first, then every regular unstamped .tar
+    file (the rolling slot an explicit --to writes).
 
-    The periodic re-proof a drill runs against the whole retention set:
-    A corrupt older archive -- the one a logical-corruption restore would reach
-    for -- stays invisible until that restore. This command exits 1 and
-    names the first archive that fails, and exits 0 only when every
-    stamped archive in the directory is one a restore could load. It
-    writes nothing and needs no RECOVERAGE_SNAPSHOTS selection.
+    Run it on a schedule: a corrupt older archive goes unnoticed until a
+    restore needs it. Exits 1 and names the first archive that fails, and
+    exits 0 only when a restore could load every stamped archive in the
+    directory. It writes nothing and does not need RECOVERAGE_SNAPSHOTS.
     """
     from recoverage.backup import BackupError, verify_all_backups
 
@@ -4251,14 +4250,14 @@ def check_backup(
 ) -> None:
     """Refuse when DIRECTORY has no fresh stamped backup.
 
-    The monitor a scheduled backup job needs: the job itself exits 0 when it
-    runs, so a job that stops running fails nothing. This command exits 1
-    when the newest stamped archive in DIRECTORY is older than
-    --max-age-hours, when the directory holds none, or when it does not
-    exist, naming the directory and the age so a cron alert says where the
-    backup was expected. It reads the newest archive's stamped instant
-    (not its mtime) and verifies every stamped archive; it writes nothing and
-    needs no RECOVERAGE_SNAPSHOTS selection.
+    Use it to monitor a scheduled backup job. A job that stops running reports
+    no failure, so this command exits 1 when the newest stamped archive in
+    DIRECTORY is older than --max-age-hours, when the directory holds none, or
+    when it does not exist. The error names the directory and the age, so a
+    cron alert says where the backup was expected. The age comes from the
+    archive's stamped time, not its mtime, and every stamped archive is
+    verified. The command writes nothing and does not need
+    RECOVERAGE_SNAPSHOTS.
     """
     from recoverage.backup import BackupError, check_backup_freshness
 
@@ -4298,19 +4297,18 @@ def restore_drill(
     ),
     no_color: bool = _no_color_option(),
 ) -> None:
-    """Prove *archive* restores, into a fresh drill directory, serving nothing live.
+    """Restore *archive* into a fresh drill directory to prove that it restores.
 
-    The restore drill :func:`recoverage.backup.drill_restore` backs:
-    a verified restore into an empty directory, never the live snapshot
-    directory. ``RECOVERAGE_SNAPSHOTS`` is not read and not required: the
-    drill directory is the restore target, chosen by the operator, so
-    pointing it at the live directory by mistake is refused the same
-    way a dirty drill directory is. The restored copy is then read back
-    through the same coverage loader the dashboard serves, so a restore
-    that lands bytes the reader refuses is a drill failure, not a green
-    exit. Exits 1 on a corrupt archive, a dirty drill directory, or a
-    restored set no reader can serve, naming the archive or directory
-    so a scheduled drill says what it failed to prove.
+    The archive is verified, then restored into the empty directory --into
+    names. RECOVERAGE_SNAPSHOTS is not read and not required. A directory that
+    already holds files is refused, so naming the live snapshot directory by
+    mistake is refused too. The restored copy is then read through the same
+    coverage loader the dashboard uses, and a document the loader refuses
+    fails the drill.
+
+    Exits 1 on a corrupt archive, a drill directory that already holds files,
+    or a restored set the loader cannot read, and names the archive or
+    directory.
     """
     from recoverage.backup import BackupError, drill_restore
 
@@ -4397,21 +4395,17 @@ def open_cmd(
 ) -> None:
     """Open the dashboard in a browser.
 
-    The port falls back to RECOVERAGE_PORT and the address to
-    RECOVERAGE_BIND, the same defaults serve uses, so a deployment that
-    moved the server off 127.0.0.1:8001 does not need every operator to
-    remember the new address and port as well. A port of 0 is refused: it
-    names the free port the server picked, which is in the banner serve
-    printed and is not something this command can know.
+    The port falls back to RECOVERAGE_PORT and the address to RECOVERAGE_BIND,
+    the same defaults serve uses, so a deployment that moved the server off
+    127.0.0.1:8001 needs no flags here. A port of 0 is refused: it asks the
+    server to pick a free port, and only the banner serve printed names it.
 
     Warns on stderr, and opens the tab anyway, when nothing accepts a
     connection at that address.
 
-    Writes nothing to stdout: the "Opening ..." line and every error are
-    status, and status goes to stderr, so a caller reads the outcome from
-    the exit code alone. Exits 1 when no browser could be launched, so a
-    script or a container entrypoint that runs this and finds nothing open
-    learns why.
+    Writes nothing to stdout. The "Opening ..." line and every error go to
+    stderr, so a script reads the outcome from the exit code. Exits 1 when no
+    browser could be launched.
     """
     json_output = _json_on(json_output)
     _check_env_or_exit(json_output=json_output)
@@ -4483,22 +4477,19 @@ def config_cmd(
 ) -> None:
     """Print the configuration serve would start with, without binding a port.
 
-    The values come from the same merge and validation serve runs, over the
-    environment: this command declares no setting flags, so a flag given to
-    serve on the command line is not a value it can see or check. It
-    preflights the deployment that configures serve through RECOVERAGE_*; to
-    preflight one that passes flags in argv, read the answers back from a
-    serve that starts and stops on them. The token is reported as set or
-    unset; its value is never printed.
+    The values go through the same merge and validation serve runs, over the
+    environment only. This command declares no setting flags, so it cannot see
+    or check a flag given to serve. Use it to preflight a deployment that
+    configures serve through RECOVERAGE_*. For one that passes flags in argv,
+    start serve with them and stop it. The token is reported as set or unset;
+    its value is never printed.
 
-    It is a preflight, so it also ends the way serve ends: the same
-    network-bind refusal (exit 1) and the same CORS warnings, after the
-    values. A check that exited 0 for a configuration serve refuses is a
-    deployment that finds out at boot instead of at the check.
+    It ends the way serve ends. After the values it prints the same CORS
+    warnings and makes the same network-bind refusal (exit 1), so a
+    configuration serve would refuse fails here and not at boot.
 
-    A port of 0 prints as 0: it is the configured value, and the free port
-    serve binds in its place is a different one on every run. The banner
-    that run prints is where the real number is.
+    A port of 0 prints as 0. serve binds a different free port on every run
+    and prints it in the banner.
     """
     _use_utf8_stdout()
     _use_utf8_stderr()

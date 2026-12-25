@@ -35,17 +35,17 @@ stops on
 .B SIGINT
 (Ctrl+C) or
 .BR SIGTERM ,
-the signal a service manager or a container runtime sends: both unwind the
+the signal a service manager or a container runtime sends. Both close the
 listener, cancel the deferred browser opener and exit 0.
 .PP
 Run
 .B recoverage config
 to print the settings
 .B serve
-would start with, without binding a port. It reads the environment, so it
-preflights a deployment configured through RECOVERAGE_*, not one that passes
+would start with, without binding a port. It reads only the environment, so it
+can preflight a deployment configured through RECOVERAGE_*. It cannot check
 .BR serve 's
-flags in argv.
+flags passed in argv.
 .SH COMMANDS
 .TP
 .B serve
@@ -54,9 +54,9 @@ Start the recoverage dashboard server.
 .B stats
 Print coverage stats as a table, or as JSON with
 .BR \-\-json .
-The table heads its verdict columns EXACT, RELOC, NEAR and STUB, the words
-the dashboard uses, and lists the sections in the order the coverage document
-does, which is the load order rebrew writes.
+The verdict columns are EXACT, RELOC, NEAR and STUB, the words the dashboard
+uses. Sections are listed in the order of the coverage document, which is the
+load order rebrew writes.
 .TP
 .B export
 Export coverage data to stdout as JSON, CSV or Markdown.
@@ -137,12 +137,12 @@ opens the tab anyway.
 .B config
 Print the configuration
 .B serve
-would start with, without binding a port. It resolves the environment only
-and declares no setting flags, so it preflights a deployment that configures
+would start with, without binding a port. It reads only the environment and
+declares no setting flags, so it can preflight a deployment that configures
 .B serve
-through RECOVERAGE_*; a flag passed to
+through RECOVERAGE_*. A flag passed to
 .B serve
-in argv is not a value it can see or check, and is checked when
+in argv is checked when
 .B serve
 starts.
 .TP
@@ -150,9 +150,9 @@ starts.
 Copy the portable coverage documents in the
 .B RECOVERAGE_SNAPSHOTS
 directory into one verified archive, then read it back. Exits 2 when that
-variable is unset: canonical project metadata and history belong to Rebrew and
-are never backed up or overwritten by this command. Every archive is verified
-before this reports success, so a green exit means a restore could read it.
+variable is unset. Canonical project metadata and history belong to Rebrew, and
+this command never backs them up or overwrites them. It verifies the archive
+before it reports success, so exit 0 means a restore could read it.
 .BI \-\-to " PATH"
 Archive path, or a directory for a stamped default name (an existing one, or
 any path ending in
@@ -163,18 +163,18 @@ else a
 .B backups
 directory beside the snapshot directory). Exits 1 when there is nothing to back
 up: an empty archive verifies, and restoring one empties the dashboard. A
-destination inside the coverage directory is refused: an archive there shares
-its failure domain with the data it protects.
+destination inside the coverage directory is refused, because one deletion
+would remove the data and its backup together.
 .B \-\-json
-writes the verified members and their digests as JSON, for a scheduled job
-that reads the result rather than the table.
+writes the verified members and their digests as JSON, for a scheduled job.
 .TP
 .B restore
 Put a verified backup's documents back into the selected portable directory. The
-archive is verified in full before publication. Each file lands through an
-atomic replace, but publication is per file, so stop readers during restore.
-Handled failures attempt rollback; incomplete rollback or a process crash can
-require manual recovery of retained originals.
+archive is verified in full before any file is published. Each file lands
+through an atomic replace, but publication is per file, so stop readers during
+a restore. When a step fails, the command tries to roll back. If the rollback is
+incomplete or the process crashes, you may have to recover the retained
+originals by hand.
 .B \-\-force
 permits replacing differing archived files and removing stale coverage documents.
 Rolling an old archive over a rebuilt tree discards later status transitions, and
@@ -188,8 +188,8 @@ Offline readers detect the restored files on their own;
 refuses portable mode. A leftover staging directory from an interrupted
 restore is also refused: its
 .B previous/
-files hold the only copy of the pre-restore documents, so the error names it
-for manual inspection rather than overwriting it.
+files hold the only copy of the pre-restore documents. The error names the
+directory so you can inspect it.
 .TP
 .B verify-backups
 Verify every archive in a backup directory (stamped archives and regular unstamped
@@ -206,20 +206,21 @@ the directory does not exist, holds no stamped archive, or its newest
 archive is older than
 .BI \-\-max\-age\-hours
 (default 25, one missed nightly run plus slack), or when any stamped
-archive does not verify, or -- in a mixed directory -- any unstamped
+archive does not verify. In a directory that also holds unstamped
 .B *.tar
-slot beside the stamped set does not verify (its age does not gate the
-stamped arm). The monitor for a scheduled
+slots, one that does not verify fails the command too; the age of a slot is
+not checked. Use it to monitor a scheduled
 .B backup
-job, which exits 0 only while it runs. Writes nothing and needs no
+job: a job that stops running reports no failure. Writes nothing and needs no
 .BR RECOVERAGE_SNAPSHOTS .
 .TP
 .B verify
 Check every member of a backup archive against its manifest, without
-restoring it. The standalone proof for an archive written by an older run,
-copied to another volume, or taken from a download, which
+restoring it.
 .B backup
-has not re-read since. Exits 1 naming the member whose size or digest
+already verifies the archive it writes. Use this command for an archive nothing
+has read since: one written by an older run, copied to another volume, or
+taken from a download. Exits 1 naming the member whose size or digest
 disagrees, and 0 only when a restore could load it. Writes nothing and
 needs no
 .BR RECOVERAGE_SNAPSHOTS .
@@ -229,11 +230,11 @@ from the archived documents.
 writes the verified members, their digests and the paths left out as JSON.
 .TP
 .B restore\-drill
-Prove an archive restores, into a fresh drill directory, serving nothing
-live. Verifies the archive in full, restores it into the empty
+Restore an archive into a fresh drill directory to prove that it restores.
+Verifies the archive in full, restores it into the empty
 .BI \-\-into
-directory, and reads the restored set back through the coverage loader, so a
-restore landing bytes the reader refuses is a drill failure. Refuses a drill
+directory, and reads the restored set back through the coverage loader. A
+document the loader refuses fails the drill. Refuses a drill
 directory that already holds files. Needs no
 .BR RECOVERAGE_SNAPSHOTS .
 .B \-\-json
@@ -299,9 +300,9 @@ network; a remote bind also requires
 .BR \-\-token
 (env:
 .BR RECOVERAGE_ALLOW_REMOTE ).
-Set with a loopback
-.BR \-\-bind ,
-it acknowledges nothing, and both
+With a loopback
+.BR \-\-bind
+it has no effect, and both
 .B serve
 and
 .B config
@@ -329,11 +330,13 @@ in the environment (env:
 .BR RECOVERAGE_CORS_ORIGIN ).
 An origin that is not
 .IR scheme://host[:port]
-is refused at startup rather than dropped.
+is refused at startup.
 .TP
 .BI \-\-token " TOKEN"
 Require this bearer token for every request except CORS preflights and
-GET/HEAD of the two packaged fonts, as
+GET/HEAD of the five static files the token page names: archivo.woff2,
+archivo\-display.woff2, jetbrains\-mono.woff2, favicon.svg and og\-image.svg.
+Pass it as
 .BR "Authorization: Bearer <token>" ,
 as
 .BR "?token=" ,
@@ -381,11 +384,10 @@ Port of the running server.
 .B open
 only: it takes the same flag, default and RECOVERAGE_PORT as
 .BR serve ,
-so a deployment that moved the dashboard off 8001 does not need every operator
-to remember the new port as well. A port of 0 is refused: it names the free
-port the server picked, which is in the banner
+so a deployment that moved the dashboard off 8001 needs no flag here. A port of
+0 is refused: it asks the server to pick a free port, and only the banner
 .B serve
-printed and not something this command can know.
+printed names it.
 .TP
 .BI \-\-format " FORMAT" "\fR, \fP" \-f " FORMAT"
 .B export
@@ -414,13 +416,11 @@ opens.
 .B RECOVERAGE_BIND
 Default for
 .BR \-\-bind .
-An interface address or a hostname. A value carrying a character no address
-can hold is refused at startup, so an interface spec and a URL pasted into the
-unit file fail with the variable named rather than as a bind error blaming
-another instance. A percent sign is legal in one place only: the zone of a
-link-local IPv6 literal, which
-.B fe80::1
-with a zone after it is.
+An interface address or a hostname. A value with a character no address
+can hold is refused at startup with the variable named, for example an
+interface spec or a URL pasted into the unit file. A percent sign is legal in
+one place only, the zone of a link-local IPv6 literal such as
+.BR fe80::1%eth0 .
 .TP
 .B RECOVERAGE_ALLOW_REMOTE
 Default for
@@ -450,8 +450,8 @@ Default for
 .BR \-\-log\-level .
 A level name, or one of the numbers
 .BR 0 ", " 10 ", " 20 ", " 30 ", " 40 ", " 50 .
-Any other number is refused at startup: a threshold no record clears would
-log nothing at all.
+Any other number is refused at startup, because it could be a threshold above
+every record, which logs nothing.
 .TP
 .B RECOVERAGE_SNAPSHOTS
 Explicit portable/offline snapshot directory. Leave unset for live project reads;
@@ -514,14 +514,13 @@ Default for
 extra exact HTTP Host authorities, with ports, besides the bind address.
 .TP
 .B RECOVERAGE_MAX_CONNECTIONS
-Cap on concurrent client connections. There is no flag for it: it sizes the
-transport rather than selecting a behavior. An integer 1-65536, default 128; a
-value outside the range is refused at startup.
+Cap on concurrent client connections. It has no flag. An integer 1-65536,
+default 128; a value outside the range is refused at startup.
 .TP
 .B RECOVERAGE_CLIENT_TIMEOUT
-Seconds a client socket may take to send a request, per socket operation and
-not for a connection's lifetime. Transport, not behavior. An integer 16-86400,
-default 120; a value outside the range is refused at startup.
+Seconds a client socket may take to send a request, counted per socket
+operation and not over a connection's lifetime. It has no flag. An integer
+16-86400, default 120; a value outside the range is refused at startup.
 .TP
 .B RECOVERAGE_BACKUP_DIR
 Directory

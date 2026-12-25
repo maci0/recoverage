@@ -2882,8 +2882,7 @@ def _binary_stamp_at(path: Path | None) -> tuple[int, int, int, int, int] | None
         # the way devserver's undecided bind arms do, rather than letting a
         # later verdict read the fallback as a resolution.
         _log.warning(
-            "binary stamp for %s undecided (%s: %s); deciding nothing, "
-            "treating the binary as unstamped for this read",
+            "cannot stamp the binary at %s (%s: %s); treating it as unstamped for this read",
             _log_safe(str(path)),
             type(exc).__name__,
             _log_safe(str(exc)),
@@ -5786,7 +5785,7 @@ def _finish_request() -> None:
         # harness-shaped case (a mounted app, a unit test driving the hook
         # directly) is the ordinary one and must not warn on every call.
         _log.debug(
-            "Request %s %s -> %d untimed: no start stamp, deciding nothing",
+            "Request %s %s -> %d untimed: it has no start stamp",
             _log_safe(request.method),
             _log_safe(request.path),
             status,
@@ -6339,7 +6338,7 @@ def db_unavailable_err(exc: Exception) -> HTTPResponse:
         {
             "error": "Database unavailable",
             "detail": f"{type(exc).__name__}: inspect project inputs or explicit snapshots; "
-            "the server log names the cause",
+            "the server log has the cause",
         },
     )
 
@@ -6383,14 +6382,14 @@ def _handle_unexpected_error(error: Any) -> Any:
             500,
             {
                 "error": "Internal server error",
-                "detail": "the server log names the cause",
+                "detail": "the server log has the cause",
             },
         )
     # A browser path gets the accessible page, not Bottle's default, which
     # names no language and carries no <main> (server.html_error).  The
     # detail stays generic here: the traceback text is log material, and a
     # browser page carrying it would leak internals the JSON arm withholds.
-    return html_error(500, "the server log names the cause")
+    return html_error(500, "the server log has the cause")
 
 
 @app.hook("before_request")

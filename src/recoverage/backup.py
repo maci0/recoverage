@@ -475,8 +475,7 @@ def _backup_file_lock_locked(db_dir: Path) -> Generator[None]:
             except OSError as exc:
                 _log.warning(
                     "Cannot unlock backup lock %r (%s: %s); closing the "
-                    "descriptor still releases it, but the failed unlock is "
-                    "named here",
+                    "descriptor still releases it",
                     str(lock_path),
                     type(exc).__name__,
                     exc,
@@ -1041,8 +1040,8 @@ def _sync_pruned_dir(path: Path) -> None:
         # _fsync_dir already warned; name what it was: a pruned name may
         # resurrect, which the next prune re-lists -- visible here only.
         _log.warning(
-            "backup: directory sync after pruning %r failed (%s); a pruned "
-            "name may resurrect and will be re-listed by the next prune",
+            "backup: directory sync after pruning %r failed (%s); after a crash the "
+            "pruned archive may reappear until the next prune",
             str(path),
             exc,
             extra=metrics.log_fields(
@@ -1401,8 +1400,8 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
             # of deleting the only copy it just wrote.
             raise BackupError(
                 f"cannot fsync directory {path.parent} after publishing {path}; "
-                "the archive is on disk but its name is not durable -- "
-                "treat this run as failed and re-run the backup"
+                "the archive is on disk but its name is not durable: a crash could lose it. "
+                "Treat this run as failed and re-run the backup"
             ) from None
         return
     except BaseException:
@@ -1471,8 +1470,8 @@ def _atomic_write(path: Path, data: bytes, *, overwrite: bool = False) -> None:
         # operator keeps the bytes and fails the run honestly.
         raise BackupError(
             f"cannot fsync directory {path.parent} after publishing {path}; "
-            "the archive is on disk but its name is not durable -- "
-            "treat this run as failed and re-run the backup"
+            "the archive is on disk but its name is not durable: a crash could lose it. "
+            "Treat this run as failed and re-run the backup"
         ) from None
 
 
@@ -1634,8 +1633,8 @@ def _members(db_dir: Path) -> list[tuple[str, bytes]]:
     if _document_token(db_dir) != before:
         raise BackupError(
             "coverage documents changed while the backup was being read; "
-            "refusing to archive a mixture of two builds -- rerun against "
-            "a settled snapshot directory"
+            "refusing to archive a mixture of two builds. Re-run the backup "
+            "when nothing is writing to the snapshot directory"
         )
     return out
 
@@ -1806,8 +1805,8 @@ def _require_outside_coverage_dir(db_dir: Path, destination: Path) -> None:
         _log.warning(
             "backup destination %s is inside %s, the directory containing the "
             "coverage directory %s: one deletion of that tree removes data and "
-            "backup together — copy the archive off that tree to a separate "
-            "volume or failure domain (see docs/RECOVERY.md)",
+            "backup together. Copy the archive to a separate volume or "
+            "failure domain (see docs/RECOVERY.md)",
             _log_safe(str(destination)),
             _log_safe(str(parent)),
             _log_safe(str(db_dir)),
@@ -1834,7 +1833,7 @@ def _prune_old_archives(archive_dir: Path) -> None:
 
     Pruning is itself a deletion path, and the oldest archive it deletes
     is the recovery point for a logical corruption discovered later
-    ("restore the oldest archive that predates it" — ``docs/RECOVERY.md``).
+    (``docs/RECOVERY.md``: restore the newest archive that predates it).
     A prune that deletes against a directory whose retained set contains
     an unreadable survivor turns recoverable corruption into total loss,
     so every survivor is verified before any non-survivor is deleted; a
@@ -2969,7 +2968,7 @@ def _newest_archive_age_hours_locked(directory: Path) -> float | None:
         return age
     _log.warning(
         "newest backup in %r is stamped %.1fh in the future; "
-        "age decides nothing (system clock or archive name untrusted)",
+        "its age is not checked (the system clock or the archive name cannot be trusted)",
         str(directory),
         -age,
         extra=metrics.log_fields(
@@ -3174,8 +3173,8 @@ def verify_all_backups(directory: Path) -> list[Path]:
     re-proof runs on its own, rather than the monitor's only coverage of
     the archives between the newest and the oldest retained one; a corrupt
     archive in that middle range fails here instead of surfacing at the
-    restore that reaches for it (``docs/RECOVERY.md``: "restoring the
-    oldest archive that predates it"), after the next backup's prune can
+    restore that reaches for it (``docs/RECOVERY.md``: restore the newest
+    archive that predates the corruption), after the next backup's prune can
     delete the good archives around it.
 
     An explicit-``--to`` schedule writes no stamped name, so a directory

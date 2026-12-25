@@ -1637,7 +1637,9 @@ class _SSEStream:
         _log.debug(
             "Event stream for %s ended after %s",
             _log_safe(self._peer),
-            f"{shown_s:.0f}s" if shown_s is not None else "?s (broken clock read; decides nothing)",
+            f"{shown_s:.0f}s"
+            if shown_s is not None
+            else "an unknown time (the clock could not be read)",
         )
 
     def __iter__(self) -> Generator[bytes]:
@@ -4175,7 +4177,9 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
             shown = _metrics.finite_elapsed_s(elapsed)
             _log.warning(
                 "Regen refused after %s: %s",
-                f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
+                f"{shown:.1f}s"
+                if shown is not None
+                else "an unknown time (the clock could not be read)",
                 e,
                 extra=_metrics.regen_log_fields("rejected", elapsed),
             )
@@ -4218,7 +4222,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
             500,
             {
                 "error": "Regen failed",
-                "detail": f"{type(e).__name__}; the server log has the full cause",
+                "detail": f"{type(e).__name__}; the server log has the cause",
             },
         )
     except BaseException as e:
@@ -4235,7 +4239,9 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
         shown = _metrics.finite_elapsed_s(elapsed)
         _log.error(
             "Regen interrupted after %s: %s",
-            f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
+            f"{shown:.1f}s"
+            if shown is not None
+            else "an unknown time (the clock could not be read)",
             type(e).__name__,
             extra=_metrics.regen_log_fields("interrupted", elapsed),
         )
@@ -4262,7 +4268,7 @@ def _do_regen(remote: str, key: str = "") -> bytes | HTTPResponse:
     shown = _metrics.finite_elapsed_s(elapsed)
     _log.info(
         "Regen completed in %s",
-        f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)",
+        f"{shown:.1f}s" if shown is not None else "an unknown time (the clock could not be read)",
         extra=_metrics.regen_log_fields("ok", elapsed),
     )
     return _json_ok({"ok": True})
@@ -4315,7 +4321,11 @@ def _regen_failed(started_at: float, reason: str, *args: object) -> None:
     shown = _metrics.finite_elapsed_s(elapsed)
     _log.error(
         "Regen failed after "
-        + (f"{shown:.1f}s" if shown is not None else "?s (broken clock read; decides nothing)")
+        + (
+            f"{shown:.1f}s"
+            if shown is not None
+            else "an unknown time (the clock could not be read)"
+        )
         + ": "
         + reason,
         *args,

@@ -170,8 +170,7 @@ def _project_lock(root: Path) -> Generator[None]:
                 except OSError as exc:
                     _log.warning(
                         "Cannot unlock project lock %r (%s: %s); closing the "
-                        "descriptor still releases it, but the failed unlock "
-                        "is named here",
+                        "descriptor still releases it",
                         str(lock_path),
                         type(exc).__name__,
                         exc,

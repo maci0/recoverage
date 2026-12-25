@@ -1946,13 +1946,12 @@ def call_command(
 ) -> None:
     """Answer one op: the JSON request on stdin, the reply on stdout.
 
-    Writes the JSON request body from stdin; when stdin is a terminal,
-    refuses with exit 2 instead of waiting for input. A refusal prints
+    Reads the JSON request body from stdin. When stdin is a terminal, it
+    exits 2 instead of waiting for input. A refusal prints
     {"error","code","detail","status"} on stdout and exits 2. A startup
-    refusal before any reply (a bad workspace, a misspelled
-    ``RECOVERAGE_*`` name) prints prose to stderr, or the cli error
-    envelope under a global ``-o json``/``--json``; stdout stays the
-    reply channel alone either way.
+    refusal before any reply (a bad workspace, a misspelled RECOVERAGE_*
+    name) prints prose to stderr, or the cli error envelope under a global
+    -o json or --json. Only replies are written to stdout.
     """
     if sys.stdin.isatty():
         _refuse("request must be piped on stdin, not typed")
@@ -2158,14 +2157,17 @@ def serve_command(
 ) -> None:
     """Serve POST /<op> over HTTP until interrupted or terminated.
 
-    Every request needs Authorization: Bearer $RECOVERAGE_OPS_TOKEN.  --workspace
-    is required: every project path a request names must lie inside it, and the
-    retained snapshots a call builds are written under it.  With --otlp-endpoint,
-    each POST exports one server span (``POST /<op>``) continuing the caller's
-    traceparent to that OTLP/HTTP collector. A startup refusal (a bad port,
-    token, host or workspace, a misspelled ``RECOVERAGE_*`` name) exits 2
-    writing prose to stderr, or the cli error envelope under a global
-    ``-o json``/``--json``.
+    Every request needs Authorization: Bearer $RECOVERAGE_OPS_TOKEN.
+
+    --workspace is required. Every project path a request names must lie inside
+    it, and the retained snapshots a call builds are written under it.
+
+    With --otlp-endpoint, each POST exports one server span, named POST /<op>,
+    to that OTLP/HTTP collector. The span continues the caller's traceparent.
+
+    A startup refusal (a bad port, token, host or workspace, a misspelled
+    RECOVERAGE_* name) exits 2 and writes prose to stderr, or the cli error
+    envelope under a global -o json or --json.
     """
     import os
     import signal
