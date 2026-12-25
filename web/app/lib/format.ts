@@ -86,9 +86,9 @@ export function hex(address: number, width: number): string {
 
 /** *address*'s unsigned two's-complement reading, at *digits* hex digits.
  *
- *  A `Number` is a double: 2 ** 64 is not exactly representable as one, so a
- *  modulus built that way loses the value, and a 32-bit shift reads 32 of the
- *  64 bits.  A BigInt is the only integer type here that holds all 64, and the
+ *  A `Number` is a double and loses precision above 2 ** 53, so a modulus
+ *  built that way loses the value, and a 32-bit shift reads 32 of the 64 bits.
+ *  A BigInt is the only integer type here that holds all 64, and the
  *  bitwise `&` is the only spelling that reaches it, so this is the one
  *  function in the file that turns `no-bitwise` off.  The mask itself is
  *  exponentiation, not a shift, and needs no exemption. */
