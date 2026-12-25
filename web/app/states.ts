@@ -194,7 +194,7 @@ export function survivesFilter(slot: number, ground: number, active: ReadonlySet
  * `CoverageMap.paint` was the only place either dimming rule was spelled out,
  * and nothing counted what survived them, so a filter naming states this
  * section does not hold painted an empty map that read as "this section is
- * empty", with the way back a hunt for the "All states" pill. One predicate
+ * empty", with the way back a hunt for the "All blocks" pill. One predicate
  * answers both the paint and the count the caption reports, so the sentence
  * under the lattice and the lattice itself cannot disagree.
  *
@@ -225,16 +225,16 @@ export function isDimmed(
 /** What `dimSummary` says about each combination of the two armed rules: the
  * clause naming what dimmed the lattice, and the clause naming what undoes it.
  * Indexed by the one key each combination has. The undo clause names the
- * control the reader presses ("All states" is the pill's own label, and a
+ * control the reader presses ("All blocks" is the pill's own label, and a
  * prose "turn off the status filter" is a hunt through the pill row for the
  * one that unsets it); the caption's own "Clear filter" / "Clear search"
  * buttons beside the sentence answer the same two actions in one click. */
 const DIM_CAUSE = {
-  filter: ["the status filter", "press All states"],
+  filter: ["the status filter", "press All blocks"],
   search: ["the search", "clear the search"],
   both: [
     "the status filter and the search",
-    "press All states and clear the search",
+    "press All blocks and clear the search",
   ],
 } as const satisfies Record<string, readonly [string, string]>;
 

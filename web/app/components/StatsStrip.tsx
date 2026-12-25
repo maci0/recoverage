@@ -135,16 +135,20 @@ export function StatsStrip({
         role="group"
         aria-label="Filter the map by state"
       >
+        {/* The key counts blocks of one section and files a library function's
+            blocks under LIBRARY; the line above counts functions of the whole
+            target by verdict. Each names its unit, because EXACT plus RELOC
+            here is not the matched figure there. */}
         <Button
           className="filter-btn"
           size="sm"
           variant="ghost"
           active={filters.size === 0}
           aria-pressed={filters.size === 0}
-          title="Show every state"
+          title="Show the blocks of every state"
           onClick={() => onToggleFilter("all")}
         >
-          All states
+          All blocks
         </Button>
         {STATE_FILTERS.map((entry, index) => {
           const blocks = blockValues[index] ?? null;
@@ -330,7 +334,8 @@ function Summary({
         {matchedFunctions === null || totalFunctions === null ? null : (
           <>
             , {count(matchedFunctions)} of {count(totalFunctions)}{" "}
-            {plural(matchedFunctions, FUNCTION_FORMS)} matched
+            {plural(matchedFunctions, FUNCTION_FORMS)} matched (EXACT or RELOC, library
+            functions included)
           </>
         )}
         {section === null ||

@@ -1897,6 +1897,14 @@ class TestSpaFilterControls:
         strip = _web("components/StatsStrip.tsx")
         assert "{entry.label}" in strip
 
+    def test_the_headline_and_the_key_name_their_units(self) -> None:
+        """The headline counts functions by verdict and the key counts blocks,
+        with a library function's block under LIBRARY, so EXACT plus RELOC in
+        the key is not the matched figure. Each says what it counts."""
+        strip = " ".join(_web("components/StatsStrip.tsx").split())
+        assert "matched (EXACT or RELOC, library functions included)" in strip
+        assert "> All blocks </Button>" in strip
+
     def test_every_packed_state_survives_a_filter(self) -> None:
         """A "" in FILTER_KEY means the cell is dimmed by every pill and lit by
         none, which is the state the two missing buttons were for."""
@@ -1915,7 +1923,7 @@ class TestSpaDimmedMapSaysSo:
     alone reads as "this section is empty", and the status strip's counts are
     per state over the whole target rather than over the section on screen, so
     neither surface said how much of THIS section was still shown or which of
-    the two rules hid the rest. The way back was to find the "All states" pill
+    the two rules hid the rest. The way back was to find the "All blocks" pill
     or the search box's Clear by eye.
 
     The caption is the fix, and these pin it from both sides: the map renders
@@ -2022,16 +2030,16 @@ class TestSpaDimmedMapSaysSo:
     def test_the_caption_names_the_rule_and_the_way_back(self) -> None:
         """Every combination names both, because the reader who has to act is
         the one whose map went blank. The way back names the control the
-        reader presses ("All states" is the pill's own label), not a prose
+        reader presses ("All blocks" is the pill's own label), not a prose
         description of unsetting a filter."""
         states = _web("states.ts")
         for phrase in (
             "the status filter",
             "the search",
             "the status filter and the search",
-            "press All states",
+            "press All blocks",
             "clear the search",
-            "press All states and clear the search",
+            "press All blocks and clear the search",
         ):
             assert phrase in states, f"the caption cannot say {phrase!r}"
         # The all-dimmed arm is the one that used to be a dead end.

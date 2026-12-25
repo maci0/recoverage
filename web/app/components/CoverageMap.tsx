@@ -264,7 +264,7 @@ export function CoverageMap({
   /** How many blocks the lattice is still showing at full strength.
    *
    * A filter or a search that leaves nothing lit painted an empty map that read as
-   * "this section is empty", and the only way back was finding the "All states"
+   * "this section is empty", and the only way back was finding the "All blocks"
    * pill or the search box's Clear by eye. Counting here rather than in the
    * caller is what makes the figure honest: it walks the same columns the paint
    * walks, through the same `isDimmed`, so the number and the picture cannot

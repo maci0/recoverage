@@ -6353,6 +6353,53 @@ class TestRenderedPageNamesAndStates:
         )
         return render_potato_url(f"/potato?target=T&section=.text{query}")
 
+    def test_the_matched_figure_says_what_it_counts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The headline counts functions by verdict; the key counts blocks.
+
+        A library function with an EXACT verdict is matched, and its block is
+        under LIBRARY in the key. A PROVEN one is covered and not matched. So
+        EXACT plus RELOC in the key is not the matched figure, and a page that
+        prints both without their units reads as two answers to one question."""
+        rows = [("own", "EXACT"), ("moved", "RELOC"), ("same", "PROVEN"), ("lib", "EXACT")]
+        states = {"EXACT": "exact", "RELOC": "reloc", "PROVEN": "proven"}
+        _write_doc(
+            tmp_path,
+            monkeypatch,
+            "T",
+            {
+                ".text": {
+                    "size": 64,
+                    "va": 0x1000,
+                    "cells": [
+                        cell(16 * at, 16 * at + 16, states[status], functions=[name])
+                        for at, (name, status) in enumerate(rows)
+                    ],
+                }
+            },
+            functions=[
+                {
+                    "va": 0x1000 + 16 * at,
+                    "name": name,
+                    "vaStart": hex(0x1000 + 16 * at),
+                    "size": 16,
+                    "status": status,
+                    "markerType": "LIBRARY" if name == "lib" else "FUNCTION",
+                }
+                for at, (name, status) in enumerate(rows)
+            ],
+        )
+        said = "3 of 4 functions matched (EXACT or RELOC, library functions included)"
+        html = render_potato_url("/potato?target=T&section=.text")
+        assert said in html
+        assert 'aria-label="All blocks, on"' in html
+        for key in ("EXACT 1", "RELOC 1", "PROVEN 1", "LIBRARY 1"):
+            assert f'aria-label="{key}, off"' in html, key
+        # A row of the function list is a function, so its key says so.
+        listed = render_potato_url("/potato?target=T&section=.text&view=functions")
+        assert 'aria-label="All functions, on"' in listed
+
     def test_the_active_tab_and_pill_are_bold_not_escaped_tags(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -6376,7 +6423,7 @@ class TestRenderedPageNamesAndStates:
         assert status.startswith("200")
         html = decode_body(body, headers).decode()
         assert "<b>&lt;i&gt;x</b>" in html
-        assert ">All states<" in html
+        assert ">All blocks<" in html
         assert "&lt;b&gt;" not in html
 
     def test_states_use_the_dashboards_words(
@@ -6406,7 +6453,7 @@ class TestRenderedPageNamesAndStates:
     ) -> None:
         html = self._render(tmp_path, monkeypatch, "")
         assert 'aria-current="true"' in html  # the "All" pill
-        assert 'aria-label="All states, on"' in html
+        assert 'aria-label="All blocks, on"' in html
 
     def test_active_section_tab_is_marked_current(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

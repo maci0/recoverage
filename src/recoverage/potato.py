@@ -1721,7 +1721,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
   % if progress:
   <!-- The bar is one image stretched to the cell, so it fits any width; its
        alt text carries the figures for a reader who cannot see it. -->
-  <p id="stats"><font size="6"><b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b></font> <font size="3" color="{{MUTED_COLOR}}">of <font face="{{MONO_FONT}}" color="{{TEXT_COLOR}}">{{section}}</font> covered,{{f" {progress['matched_fn_label']} of {progress['total_fn_label']} functions matched," if progress['total_fn'] else ''}} {{"{:,}".format(progress['sec_size'])}} bytes</font></p>
+  <p id="stats"><font size="6"><b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b></font> <font size="3" color="{{MUTED_COLOR}}">of <font face="{{MONO_FONT}}" color="{{TEXT_COLOR}}">{{section}}</font> covered,{{f" {progress['matched_fn_label']} of {progress['total_fn_label']} functions matched (EXACT or RELOC, library functions included)," if progress['total_fn'] else ''}} {{"{:,}".format(progress['sec_size'])}} bytes</font></p>
   <div id="progress-bar"><img src="{{progress_bar_png}}" width="100%" height="6" border="0" alt="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes{{f", {progress['matched_fn_label']}/{progress['total_fn_label']} functions matched" if progress['total_fn'] else ''}}" decoding="async"></div>
   % end
   <!-- The key to the map, and its filter: one lamp, one word and one count per
@@ -3214,7 +3214,7 @@ def _build_filter_data(
     status_filter: str = "",
 ) -> list[tuple[str, str, str, bool, str, str, _AccessKey]]:
     # The key to the map is its filter: each entry prints the state's lamp and
-    # its word. The "All states" entry spells the state every filter is off, so
+    # its word. The first entry spells the state every filter is off, so
     # it has no lamp and claims no shortcut.
     # `view` and `status_filter` both ride along for the reason
     # `_section_tab_data` gives: a pill pressed from inside the function list
@@ -3236,7 +3236,7 @@ def _build_filter_data(
                 view=view_arg,
                 _prefix=url_prefix,
             ),
-            "All states",
+            "All functions" if view == "functions" else "All blocks",
             "",
             not active_filters,
             "0",
