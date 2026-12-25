@@ -65,12 +65,10 @@ from coverage_fixture import (
 from rebrew.coverage.toml import CoverageSnapshot, load_coverage_from
 
 from recoverage.potato import (
+    _GLASS_COLOR,
     _MAX_RENDERED_COLUMNS,
     _RENDER_ERROR_BODY,
-    BG_COLOR,
-    BORDER_COLOR,
     MUTED_COLOR,
-    PANEL_COLOR,
     TRACK_UNITS,
     _AccessKey,
     _accesskey_attr,
@@ -410,7 +408,7 @@ def test_cell_less_section_renders_an_empty_grid(
     assert '<table id="grid"' in html, "an empty section still renders its grid"
     # The map header counts the section rather than dropping it: zero blocks,
     # not an absent heading.
-    assert "(0 blocks)" in html
+    assert ">0 blocks<" in html
 
 
 def test_the_map_header_block_count_is_grouped_and_agrees() -> None:
@@ -663,7 +661,7 @@ def test_render_original_bytes_keeps_dump_lines_intact() -> None:
     plain escaping and the ASCII column lands on its own ragged line."""
     raw = bytes(range(64))
     html = _render_original_bytes(raw, 0x200)
-    body = html.split("<pre>", 1)[1].split("</pre>", 1)[0]
+    body = html.split('<pre tabindex="0">', 1)[1].split("</pre>", 1)[0]
     lines = [ln for ln in body.splitlines() if ln.strip()]
     assert len(lines) == 4, f"one output line per 16-byte row, got {len(lines)}: {lines!r}"
     for i, line in enumerate(lines):
@@ -1782,7 +1780,7 @@ def test_globals_detail_panel():
         pytest.fail("synthetic .data carries no cell mapped to g_counter (GLOBALS)")
     idx, sec = match
     html = render_potato_url(f"/potato?target={target}&section={sec}&idx={idx}")
-    assert "Global Variable" in html
+    assert "Global variable" in html
 
 
 @pytest.mark.parametrize(
@@ -1875,9 +1873,9 @@ def test_multi_function_cell(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     assert "Unknown: _a" in html
     # The Unknown arm is a dead end unless it says why there is no detail
     # and where to go next: the reader arrived from the map mid-investigation
-    # and [Prev]/[Next] is the way onward.
+    # and Prev and Next are the way onward.
     assert "no matching row in the coverage document" in html
-    assert "Use [Prev]/[Next] or the map to reach a documented block" in html
+    assert "Use Prev and Next, or the map, to reach a documented block" in html
 
 
 def test_unreadable_source_panel_points_at_the_panes_below(
@@ -1954,8 +1952,7 @@ def test_empty_block_panel_names_the_next_step(
     )
     html = render_potato_url("/potato?target=EMPTYBLOCK_POTATO&section=.text&idx=0")
     assert "No functions in this block" in html
-    assert "nothing to detail here" in html
-    assert "Use [Prev]/[Next] or the map above to reach a documented block" in html
+    assert "Use Prev and Next, or the map above, to reach a documented one" in html
 
 
 def test_target_switch_carries_the_search_and_filter(
@@ -2058,7 +2055,7 @@ def test_function_list_no_match_says_what_to_do():
     )
     assert "No functions match" in html
     assert "zzz_no_such_function" in html
-    assert "[Clear search]" in html
+    assert ">Clear search<" in html
     # The clear link keeps the view and the status filter, and drops the query.
     assert f'href="?target={quote(target)}&section=.text&view=functions"' in html
 
@@ -2076,7 +2073,9 @@ def test_every_clear_link_inside_the_function_list_keeps_the_view():
     html = render_potato_url(
         f"/potato?target={target}&section=.text&view=functions&status=STUB&search=_func_c"
     )
-    clear_links = re.findall(r'<a href="([^"]*)"><font[^>]*>\[Clear(?: search)?\]</font></a>', html)
+    clear_links = re.findall(
+        r'<a href="([^"]*)">(?:<font[^>]*>)?Clear(?: search)?(?:</font>)?</a>', html
+    )
     assert clear_links, html[:400]
     assert all("view=functions" in href for href in clear_links), clear_links
     # ... and the status criterion is only dropped by the [Clear] beside it,
@@ -2132,7 +2131,7 @@ def test_function_list_no_match_status_filter_offers_a_way_back():
         f"/potato?target={target}&section=.text&view=functions&status=NO_SUCH_STATUS"
     )
     assert "No functions with status" in html
-    assert "[Clear filter]" in html
+    assert ">Clear filter<" in html
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
@@ -2174,12 +2173,12 @@ def test_function_list_empty_result_names_the_next_step():
     )
     assert "No functions match" in searched
     assert "Check the spelling, or search by address." in searched
-    assert "[Clear search]" in searched
+    assert ">Clear search<" in searched
 
     filtered = render_potato_url(f"/potato?target={target}&view=functions&status=NO_SUCH_STATUS")
     assert "No functions with status" in filtered
     assert "Check the criterion, or clear it to list every function." in filtered
-    assert "[Clear filter]" in filtered
+    assert ">Clear filter<" in filtered
 
 
 def test_function_list_empty_without_criteria_names_the_next_step(
@@ -2197,7 +2196,7 @@ def test_function_list_empty_without_criteria_names_the_next_step(
     _write_doc(tmp_path, monkeypatch, "EMPTY_POTATO", {".bss": {"va": 0x2000, "size": 64}})
     html = render_potato_url("/potato?target=EMPTY_POTATO&section=.bss&view=functions")
     assert "No functions in this section." in html
-    assert "[Grid View]" in html
+    assert ">coverage map<" in html
     assert "No functions found." not in html
 
 
@@ -2248,7 +2247,7 @@ def test_parent_url_selects_the_parents_own_block():
     target = require_target()
     html = render_potato_url(f"/potato?target={target}&section=.text&idx=5")
     assert 'href="?target=FAKEDLL&amp;section=.text&amp;idx=0#sel"' in html
-    assert "Parent:" in html
+    assert ">Parent<" in html
 
 
 def test_parent_url_index_matches_the_linear_walk():
@@ -2364,8 +2363,8 @@ def test_the_status_filter_is_named_and_survives_navigation():
     target = require_target()
     html = render_potato_url(f"/potato?target={target}&section=.text&view=functions&status=STUB")
     assert "Status:" in html
-    assert "[Clear]" in html
-    # Section tabs, the grid link and the [Functions] link all keep it.
+    assert ">Clear<" in html
+    # Section tabs and the map links all keep it.
     assert html.count("status=STUB") >= 4
     unfiltered = render_potato_url(f"/potato?target={target}&section=.text&view=functions")
     assert "Status:" not in unfiltered
@@ -2505,18 +2504,20 @@ def test_every_accesskey_is_listed_in_the_footer():
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
 def test_header_nav_never_links_to_the_page_already_open():
-    # The header offers the OTHER view: [Functions] on the grid, [Grid] on the
+    # The header offers the OTHER view: Functions on the map, Coverage map on the
     # list. A link to the view already open reads as a control that does
-    # nothing on the click, and the grid has carried the omission since the
-    # [Grid] link existed; the list kept its self-link, so the two arms sat
+    # nothing on the click, and the map has carried the omission since the
+    # link back to it existed; the list kept its self-link, so the two arms sat
     # side by side in one header reading as different rules for one choice.
     target = require_target()
     grid = render_potato_url(f"/potato?target={target}&section=.text")
-    assert "[Functions]" in grid
-    assert "[Grid]" not in grid
+    bar = grid[: grid.index('id="summary"')]
+    assert ">Functions<" in bar
+    assert ">Coverage map<" not in bar
     listed = render_potato_url(f"/potato?target={target}&section=.text&view=functions")
-    assert "[Grid]" in listed
-    assert "[Functions]" not in listed
+    bar = listed[: listed.index('id="summary"')]
+    assert ">Coverage map<" in bar
+    assert ">Functions<" not in bar
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
@@ -2824,7 +2825,7 @@ class TestDocumentNamesCarryTheirOwnDirection:
             ],
         )
         panel = render_potato_url("/potato?target=RTL_POTATO&section=.text&idx=0")
-        assert f'<td bgcolor="{PANEL_COLOR}" dir="auto">' in panel
+        assert '<td dir="auto">' in panel
         assert "النواة" in panel
 
     def test_the_function_list_name_cell_takes_its_own_direction(
@@ -2902,8 +2903,8 @@ def test_detail_panel_label_value_rows():
     if idx is None:
         pytest.fail("synthetic .text carries no function cell (_func_a/_func_b/_func_c)")
     html = render_potato_url(f"/potato?target={target}&section=.text&idx={idx}")
-    assert "<b>Range:</b>" in html
-    assert "<b>State:</b>" in html
+    assert ">Range<" in html
+    assert ">State<" in html
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
@@ -2976,7 +2977,7 @@ def test_function_detail_similarity_fraction_rendered_as_percent(
     )
 
     panel = render_potato_url("/potato?target=SIMFRAC_POTATO&section=.text&idx=0")
-    assert "<b>similarity</b>" in panel
+    assert ">similarity<" in panel
     assert "87.3%" in panel
     assert "0.8734" not in panel
 
@@ -3357,14 +3358,14 @@ class TestSectionHeadingEscapesTitle:
         """A pane is an ``<h3>`` under the page's ``<h2>``, not a second ``<h2>``.
 
         Every pane this heading draws sits inside the detail panel under its
-        ``Block Details`` ``<h2>`` (or the functions list head), so an ``<h2>``
+        ``Block details`` ``<h2>`` (or the functions list head), so an ``<h2>``
         skipped a level in the outline heading navigation walks (WCAG 1.3.1).
         The escape tests above still hold at the new level.
         """
         html = _section_heading("Assembly")
-        assert "<h3>" in html and "</h3>" in html
-        assert "<h2>" not in html
-        assert "<h2>" in _section_heading("Assembly", level=2)
+        assert html.startswith("<h3 ") and html.endswith("</h3>")
+        assert "<h2" not in html
+        assert _section_heading("Assembly", level=2).startswith("<h2 ")
 
 
 class TestSectionTabAccesskey:
@@ -3420,7 +3421,7 @@ class TestIdxParsing:
     """
 
     EMPTY_PANEL_MARKER = "Select a block"
-    CELL_MARKER = "<b>Range:</b>"
+    CELL_MARKER = ">Range</font></th>"
 
     def _render(self, idx_value: str) -> str:
         target = require_target()
@@ -3460,7 +3461,7 @@ class TestIdxParsing:
             assert "That block is no longer here" not in html
         else:
             assert "That block is no longer here" in html
-            assert "the coverage may have been rebuilt since it was copied" in html
+            assert "The coverage may have been rebuilt since it was copied" in html
 
     def test_absent_idx_keeps_the_plain_prompt(self) -> None:
         target = require_target()
@@ -3868,10 +3869,10 @@ class TestV4StateColors:
     @pytest.mark.parametrize(
         ("state", "fill"),
         [
-            ("proven", "#267e47"),
-            ("near_matching", "#6c7ea8"),
-            ("size_mismatch", "#a05c54"),
-            ("some_future_state", "#212124"),
+            ("proven", "#c9f5cf"),
+            ("near_matching", "#6377b3"),
+            ("size_mismatch", "#bd5a4d"),
+            ("some_future_state", "#17231d"),
         ],
     )
     def test_each_state_renders_its_fill(self, state: str, fill: str) -> None:
@@ -5767,13 +5768,6 @@ def _favicon_svg() -> str:
 
 
 @functools.cache
-def _button_tsx() -> str:
-    return (
-        Path(__file__).resolve().parents[1] / "web" / "app" / "components" / "ui" / "button.tsx"
-    ).read_text(encoding="utf-8")
-
-
-@functools.cache
 def _dark_tokens() -> dict[str, str]:
     tokens = (
         Path(__file__).resolve().parents[1] / "web" / "app" / "system" / "tokens.css"
@@ -5792,6 +5786,16 @@ def _dark_token(name: str) -> str:
     table = _dark_tokens()
     assert name in table, f"tokens.css declares no --color-{name}"
     return table[name]
+
+
+def _glass_token(name: str) -> str:
+    """The one value of a glass or lamp token: glass does not follow the theme."""
+    tokens = (
+        Path(__file__).resolve().parents[1] / "web" / "app" / "system" / "tokens.css"
+    ).read_text(encoding="utf-8")
+    found = re.search(rf"--color-{re.escape(name)}:\s*(#[0-9a-fA-F]{{6}});", tokens)
+    assert found, f"tokens.css declares no single-value --color-{name}"
+    return found.group(1).lower()
 
 
 class TestSectionAccentsMatchSpa:
@@ -5829,7 +5833,11 @@ class TestSectionAccentsMatchSpa:
             ("BG_COLOR", "bg"),
             ("PANEL_COLOR", "surface"),
             ("RAISED_COLOR", "raised"),
-            ("TRACK_COLOR", "surface-3"),
+            ("_PRESSED_COLOR", "surface-3"),
+            ("_CONTROL_LINE", "control-line"),
+            ("_CONTROL_LINE_HOVER", "control-line-hover"),
+            ("_BEZEL_COLOR", "bezel"),
+            ("_BEZEL_EDGE_COLOR", "bezel-edge"),
             ("CODE_BG_COLOR", "code"),
             ("BORDER_COLOR", "border"),
             ("TEXT_COLOR", "text"),
@@ -5843,31 +5851,83 @@ class TestSectionAccentsMatchSpa:
         assert getattr(potato, constant).lower() == _dark_token(token)
 
     @pytest.mark.parametrize(
-        ("state", "fill", "word"),
+        ("constant", "token"),
         [
-            ("exact", "cell-exact", "st-exact"),
-            ("reloc", "cell-reloc", "st-reloc"),
-            ("near_match", "cell-near", "st-near"),
-            ("proven", "cell-proven", "st-proven"),
-            ("library", "cell-library", "st-library"),
-            ("size_mismatch", "cell-fail", "st-fail"),
-            ("stub", "cell-stub", "st-stub"),
-            ("thunk", "cell-thunk", "st-thunk"),
-            ("data", "cell-live", "st-live"),
-            ("none", "cell-unlit", "text-muted"),
-            ("padding", "border-strong", "text-muted"),
-            ("compile_error", "cell-fail", "st-fail"),
+            ("TRACK_COLOR", "lamp-unlit"),
+            ("_GLASS_COLOR", "panel"),
+            ("_GLASS_LINE_COLOR", "panel-line"),
+            ("_GLASS_INK", "panel-ink"),
+            ("_GLASS_MUTED", "panel-muted"),
         ],
     )
-    def test_state_fill_and_word_are_the_dark_tokens(
-        self, state: str, fill: str, word: str
-    ) -> None:
-        """A cell takes the fill, a printed state takes the word: the fills
-        are graphics and do not clear 4.5:1 as text on the dark grounds."""
+    def test_the_well_is_the_brand_glass(self, constant: str, token: str) -> None:
         from recoverage import potato
 
-        assert potato.COLORS[state].lower() == _dark_token(fill)
+        assert getattr(potato, constant).lower() == _glass_token(token)
+
+    @pytest.mark.parametrize(
+        ("state", "fill", "word"),
+        [
+            ("exact", "lamp-exact", "st-exact"),
+            ("reloc", "lamp-reloc", "st-reloc"),
+            ("near_match", "lamp-near", "st-near"),
+            ("proven", "lamp-proven", "st-proven"),
+            ("library", "lamp-library", "st-library"),
+            ("size_mismatch", "lamp-fail", "st-fail"),
+            ("stub", "lamp-stub", "st-stub"),
+            ("thunk", "lamp-thunk", "st-thunk"),
+            ("data", "lamp-live", "st-live"),
+            ("none", "lamp-unlit", "text-muted"),
+            ("padding", "panel-line", "text-muted"),
+            ("compile_error", "lamp-fail", "st-fail"),
+        ],
+    )
+    def test_state_lamp_and_word_are_the_brand_tokens(
+        self, state: str, fill: str, word: str
+    ) -> None:
+        """A cell sits in the well, so it takes the lamp; a printed state sits
+        on enamel, so it takes the dark value of the verdict word."""
+        from recoverage import potato
+
+        assert potato.COLORS[state].lower() == _glass_token(fill)
         assert potato.STATE_INK[state].lower() == _dark_token(word)
+
+    def test_only_proof_gives_off_light(self) -> None:
+        """EXACT, RELOC and PROVEN are lit; every other lens is tinted glass."""
+        from recoverage import potato
+
+        rules = potato._lens_rules()
+        light = rules[: rules.index("}")]
+        assert "background-image" in light
+        lit = set(re.findall(r'bgcolor="(#[0-9a-f]{6})"', light))
+        assert lit == {potato.COLORS[state] for state in ("exact", "reloc", "proven")}
+
+    def test_color_is_never_the_only_cue(self) -> None:
+        """The states whose lamps a color-vision deficiency confuses carry a mark
+        in the map and the same mark in the key (WCAG 1.4.1)."""
+        from recoverage import potato
+
+        rules = potato._lens_rules()
+        for state in ("proven", "reloc", "near_match", "size_mismatch", "padding"):
+            color = potato.COLORS[state]
+            assert f'#grid td:is([bgcolor="{color}"])>a{{background:' in rules, state
+        plain = unquote(potato.DOT_PNGS["exact"])
+        assert "<path" not in plain and "<circle" not in plain
+        assert "<path" in unquote(potato.DOT_PNGS["proven"])
+        assert "<circle" in unquote(potato.DOT_PNGS["reloc"])
+        assert potato.DOT_PNGS["none"] != potato.DOT_PNGS["padding"]
+
+    def test_a_switched_off_lens_keeps_a_trace_of_its_state(self) -> None:
+        """A filter dims a lens the way the SPA's map does, so the regions still
+        read: never lit, never the plain glass of a gap."""
+        from recoverage import potato
+
+        lens_ts = (
+            Path(__file__).resolve().parents[1] / "web" / "app" / "grid" / "lens.ts"
+        ).read_text(encoding="utf-8")
+        assert "const DIM_ALPHA = 0.17;" in lens_ts
+        assert potato._DIM_COLORS["exact"] == "#123021"
+        assert not set(potato._DIM_COLORS.values()) & set(potato.COLORS.values())
 
     def test_every_state_has_a_word_colour(self) -> None:
         from recoverage import potato
@@ -5904,46 +5964,21 @@ class TestPageIdentityMatchesTheSpa:
     rendered.
     """
 
-    def test_a_pane_heading_carries_the_mark_and_not_a_generated_badge(self) -> None:
-        """No initials avatar where the logo belongs.
+    def test_a_pane_heading_is_type_alone(self) -> None:
+        """No badge and no repeated mark beside a pane title.
 
-        A pane heading drew a hexagon holding a caller-chosen label (``01``,
-        ``C``, ``ASM``), which is the placeholder-avatar pattern: a generated
-        tile standing in for a mark nobody bothered to draw, and the same
-        ``01`` on two unrelated panes. The page already carries the real mark
-        in its topbar and its tab icon, so a second invented one contradicted
-        both. The mark is the product's subject, so it is what a heading
-        carries now, on every pane.
+        A pane heading once drew a hexagon holding a caller-chosen label, the
+        placeholder-avatar pattern. The mark took its place and was then drawn
+        five times on one page. It is a lit panel, and lamps belong to verdicts,
+        so it stays where it names the product: the topbar, the tab and the
+        footer.
         """
         from recoverage import potato
 
-        heading = potato._section_heading("Original bytes")
-        assert "polygon" not in heading, "a pane heading drew a generated hexagon again"
-        assert "<text" not in heading, "a pane heading drew an initials badge again"
-        assert "<img" in heading
-
-        for title in (
-            "Original bytes",
-            "C source (server.c)",
-            "Assembly",
-            "Data inspector",
-        ):
-            # The mark this page already draws, not a fourth spelling of it.
-            assert potato.MARK_ON_DARK_SVG in potato._section_heading(title)
-
-    def test_a_pane_heading_marks_itself_decoratively(self) -> None:
-        """The mark beside a heading carries no name of its own.
-
-        The icon is aria-hidden and every cell of it is a colour square, so a
-        screen reader announcing "Data inspector mark" before the heading
-        reads a decoration aloud. An empty alt is the whole reason.
-        """
-        from recoverage import potato
-
-        heading = potato._section_heading("Original bytes")
-        assert 'alt=""' in heading
-        assert 'decoding="async"' in heading
-        assert "Original bytes" in heading
+        for title in ("Original bytes", "C source (server.c)", "Assembly", "Data inspector"):
+            heading = potato._section_heading(title)
+            assert title in heading
+            assert "<img" not in heading and "<svg" not in heading, title
 
     def test_no_generated_hex_avatar_is_left_to_be_drawn(self) -> None:
         """The generator itself, not just one call site.
@@ -5958,14 +5993,13 @@ class TestPageIdentityMatchesTheSpa:
         assert "_hex_logo_svg" not in source, "the generated hex avatar is back"
         assert "polygon points=" not in source, "a hexagon is drawn again"
 
-    def test_the_topbar_mark_is_the_same_nine_cells(self) -> None:
-        """The dark-ground mark is the favicon's geometry, not a lookalike."""
+    def test_the_topbar_mark_is_the_shared_drawing(self) -> None:
+        """The mark is black glass with one lit cell in every scheme, so the
+        page draws the favicon itself rather than a second version of it."""
         from recoverage import potato
 
-        favicon = _favicon_svg()
-        mark = base64.b64decode(potato.MARK_ON_DARK_SVG.split(",", 1)[1]).decode("utf-8")
-        assert sorted(_FAVICON_CELLS_RE.findall(mark)) == sorted(_FAVICON_CELLS_RE.findall(favicon))
-        assert potato.ACCENT_COLOR in mark
+        assert potato.MARK_ON_DARK_SVG == potato.R_LOGO_SVG
+        assert len(_FAVICON_CELLS_RE.findall(_favicon_svg())) == 10, "nine cells and the rim"
 
     def test_potato_tab_icon_is_the_shared_logo(self) -> None:
         from recoverage import potato
@@ -5973,19 +6007,12 @@ class TestPageIdentityMatchesTheSpa:
         assert '<link rel="icon" href="{{R_LOGO_SVG}}">' in potato._PAGE_SRC
         assert "data:image/svg+xml,%3Csvg" not in potato._PAGE_SRC
 
-    def test_the_favicon_lit_cell_flips_with_the_scheme(self) -> None:
-        """The lit cell is the accent token in each scheme, not a fixed green.
-
-        Ink and unlit cells already flipped with `prefers-color-scheme`;
-        the lit cell carried the light accent (#0f7a42) on every tab strip,
-        so a dark tab showed the dimmer green the light scheme uses beside
-        the dark scheme's own accent (#3fbf7a). The mark is one drawing in
-        two schemes, so the lit cell flips with the other two.
-        """
+    def test_the_favicon_is_one_drawing_on_every_scheme(self) -> None:
+        """Glass does not follow the theme, so the mark names no media query and
+        lights its one cell with the EXACT lamp."""
         favicon = _favicon_svg()
-        assert ".a{fill:#0f7a42}" in favicon
-        assert ".a{fill:#3fbf7a}" in favicon
-        assert 'class="a"' in favicon
+        assert "prefers-color-scheme" not in favicon
+        assert favicon.count(_glass_token("lamp-exact")) == 1
 
     def test_the_page_carries_the_product_identity_metadata(self) -> None:
         """The tab chrome and the share card are this page's own.
@@ -6140,53 +6167,54 @@ class TestCodePaneColorsMatchTheSpa:
         assert potato.HLJS_NAME in dump
 
 
-class TestSelectionIsOneControlState:
+class TestControlsAreOneWidget:
     """A pressed control looks the same in both renderers.
 
     The SPA's pressed button is `bg-surface-3` inside `border-control-line-hover`
-    (`web/app/components/ui/button.tsx`); Potato Mode's active pill images
-    draw the dark values of the same two tokens, and its resting pills the
-    3:1 control edge a control is told apart by.
+    (`web/app/components/ui/button.tsx`). Potato Mode's section tabs and filter
+    keys draw the dark values of the same two tokens from the page stylesheet.
+    They were nine-slice pill images, drawn when the page carried no stylesheet,
+    whose caps and middle never met.
     """
 
     def test_the_spa_pressed_variant_names_the_two_tokens(self) -> None:
-        active = re.search(r'active:\s*"([^"]+)"', _button_tsx())
+        button = (
+            Path(__file__).resolve().parents[1] / "web" / "app" / "components" / "ui" / "button.tsx"
+        ).read_text(encoding="utf-8")
+        active = re.search(r'active:\s*"([^"]+)"', button)
         assert active is not None
         assert {"bg-surface-3", "border-control-line-hover"} <= set(active.group(1).split())
 
-    def test_potato_pill_corners_are_the_control_radius(self) -> None:
-        """A fully-rounded pill is the stock silhouette the ladder refuses.
-
-        The SPA control takes `--radius-control` (9px, the rung below the
-        10px action maximum); a cap rounded at half the 32px height (16px)
-        outranked every container on the page and contradicted the comment
-        over the caps, which says the pills draw the SPA's control. The cap
-        SVG spells the corner in its width and arc radii.
-        """
+    def test_a_pressed_tab_and_a_pressed_key_draw_the_same_tokens(self) -> None:
         from recoverage import potato
 
-        assert potato._PILL_CORNER == 9
-        for name in ("ACTIVE_L", "ACTIVE_R", "INACTIVE_L", "INACTIVE_R"):
-            svg = unquote(getattr(potato, name).split(",", 1)[1])
-            assert f'width="{potato._PILL_CORNER}"' in svg, name
-            assert "A8.5,8.5" in svg, name
+        style = potato._PAGE_STYLE
+        assert (
+            ".tab[aria-current],.key[aria-current]"
+            "{border-color:var(--control-hover);background:var(--pressed)" in style
+        )
+        assert f"--control-hover:{_dark_token('control-line-hover')};" in style
+        assert f"--pressed:{_dark_token('surface-3')};" in style
 
-    @pytest.mark.parametrize(
-        ("names", "fill", "edge"),
-        [
-            (("ACTIVE_L", "ACTIVE_R", "ACTIVE_MID"), "surface-3", "control-line-hover"),
-            (("INACTIVE_L", "INACTIVE_R", "INACTIVE_MID"), "surface", "control-line"),
-        ],
-    )
-    def test_potato_pills_draw_the_same_tokens(
-        self, names: tuple[str, ...], fill: str, edge: str
-    ) -> None:
+    def test_controls_take_the_control_radius(self) -> None:
+        """`--radius-control` is 6px; the well's 12px is the one larger corner."""
         from recoverage import potato
 
-        for name in names:
-            svg = unquote(getattr(potato, name).split(",", 1)[1])
-            assert _dark_token(fill) in svg.lower(), name
-            assert _dark_token(edge) in svg.lower(), name
+        tokens = (
+            Path(__file__).resolve().parents[1] / "web" / "app" / "system" / "tokens.css"
+        ).read_text(encoding="utf-8")
+        assert "--radius-control: 6px;" in tokens
+        rule = re.search(r"\.tab,\.key,\.step\{([^}]*)\}", potato._PAGE_STYLE)
+        assert rule is not None
+        assert "border-radius:6px" in rule.group(1)
+        assert "height:28px" in rule.group(1), "a pointer target of at least 24px (WCAG 2.5.8)"
+
+    def test_the_page_carries_no_inline_style_and_no_script(self) -> None:
+        from recoverage import potato
+
+        for source in (potato._PAGE_SRC, potato._PANEL_SRC):
+            assert " style=" not in source
+            assert "<script" not in source
 
 
 class TestRenderIsPinnedToOneSnapshot:
@@ -6348,29 +6376,28 @@ class TestRenderedPageNamesAndStates:
         assert status.startswith("200")
         html = decode_body(body, headers).decode()
         assert "<b>&lt;i&gt;x</b>" in html
-        assert "<b>All</b>" in html
+        assert ">All states<" in html
         assert "&lt;b&gt;" not in html
 
     def test_states_use_the_dashboards_words(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The legend and the pills name a state the way the dashboard and the
-        CLI do: uppercase tokens, with NEAR_MATCHING keeping its N access key."""
+        """The key names a state the way the dashboard and the CLI do: uppercase
+        tokens, with NEAR_MATCHING keeping its N access key."""
         html = self._render(tmp_path, monkeypatch, "")
-        legend = html[html.index('id="map"') :]
+        key = html[html.index('id="filters"') : html.index('id="map"')]
         for token in ("EXACT", "RELOC", "NEAR_MATCHING", "STUB", "PROVEN", "PADDING", "PROBLEM"):
-            assert f">{token}&nbsp;&nbsp;<" in legend, token
+            assert re.search(rf">{token} <b>\d+</b><", key), token
         assert "near-match" not in html
-        assert 'aria-label="NEAR_MATCHING, off"' in html
+        assert re.search(r'aria-label="NEAR_MATCHING \d+, off"', html)
         assert 'accesskey="n"' in html
-        assert "N:<font" in html and "M:<font" not in html
 
     def test_every_filter_link_names_its_filter_and_its_state(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         html = self._render(tmp_path, monkeypatch, "&filter=exact")
-        assert 'aria-label="EXACT, on"' in html
-        assert 'aria-label="STUB, off"' in html
+        assert re.search(r'aria-label="EXACT \d+, on"', html)
+        assert re.search(r'aria-label="STUB \d+, off"', html)
         # Exactly one pill is current: the one the query selected.
         assert html.count('aria-current="true"') == 1
 
@@ -6379,7 +6406,7 @@ class TestRenderedPageNamesAndStates:
     ) -> None:
         html = self._render(tmp_path, monkeypatch, "")
         assert 'aria-current="true"' in html  # the "All" pill
-        assert 'aria-label="Show all statuses, on"' in html
+        assert 'aria-label="All states, on"' in html
 
     def test_active_section_tab_is_marked_current(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -6412,16 +6439,12 @@ class TestRenderedPageNamesAndStates:
         functions = self._render(tmp_path, monkeypatch, "&view=functions")
         assert re.findall(r"<table(?![^>]*role=)[^>]*>", grid) == [
             (
-                '<table id="grid-container" tabindex="-1" border="1" '
-                'cellpadding="8" cellspacing="0" '
-                f'bordercolor="{BORDER_COLOR}" bgcolor="{BG_COLOR}" width="100%">'
+                '<table id="grid-container" tabindex="-1" border="0" '
+                f'cellpadding="0" cellspacing="0" bgcolor="{_GLASS_COLOR}" width="100%">'
             ),
         ]
         assert re.findall(r"<table(?![^>]*role=)[^>]*>", functions) == [
-            (
-                '<table width="100%" border="1" cellpadding="6" cellspacing="0" '
-                f'bordercolor="{BORDER_COLOR}">'
-            ),
+            ('<table class="functions" width="100%" border="0" cellpadding="6" cellspacing="0">'),
         ]
 
     def test_the_lattice_is_not_announced_as_a_table(
@@ -6463,33 +6486,28 @@ class TestRenderedPageNamesAndStates:
     def test_header_navigation_links_name_where_they_go(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """`[SPA]`/`[Grid]` are bracketed shorthand: a links-list reader
-        hears only the glyphs and cannot tell the destination (WCAG 2.4.4).
-        `[Functions]` is already a word, so it needs no override."""
+        """A links-list reader hears the link text alone (WCAG 2.4.4), so the
+        header prints the destination in words. `[SPA]` and `[Grid]` were
+        bracketed shorthand that needed a second name to be understood."""
         html = self._render(tmp_path, monkeypatch, "")
-        assert 'aria-label="SPA dashboard"' in html
+        assert ">Dashboard<" in html
         functions = self._render(tmp_path, monkeypatch, "&view=functions")
-        assert 'aria-label="Coverage grid"' in functions
+        assert ">Coverage map<" in functions
         detail = self._render(tmp_path, monkeypatch, "&idx=1")
         assert 'aria-label="Previous block"' in detail
 
     def test_spa_link_carries_the_open_block(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The ``[SPA]`` round trip restores the same detail: a page opened
+        """The dashboard round trip restores the same detail: a page opened
         on a block names that block in its header link, so returning lands
         on the panel just read rather than the map's default prompt."""
         detail = self._render(tmp_path, monkeypatch, "&idx=1")
-        # The href precedes the aria-label in the template's anchor tag.
-        spa_href = (
-            detail.split('aria-label="SPA dashboard"')[0].rsplit('href="', 1)[1].split('"')[0]
-        )
+        spa_href = detail.split(">Dashboard<")[0].rsplit('href="', 1)[1].split('"')[0]
         assert "idx=1" in spa_href
         # No selection, no parameter: the ordinary first visit is unchanged.
         plain = self._render(tmp_path, monkeypatch, "")
-        plain_href = (
-            plain.split('aria-label="SPA dashboard"')[0].rsplit('href="', 1)[1].split('"')[0]
-        )
+        plain_href = plain.split(">Dashboard<")[0].rsplit('href="', 1)[1].split('"')[0]
         assert "idx=" not in plain_href
 
     def test_forced_colors_keeps_links_distinguishable(
