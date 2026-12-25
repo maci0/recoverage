@@ -1880,16 +1880,20 @@ class TestSpaFilterControls:
 
     def test_each_pill_says_the_legends_word(self) -> None:
         """A pill prints its state's word, the one `STATE_LABEL` gives the same
-        slot below the map and in the map's tooltip. It used to print one
+        slot in the map's readout. It used to print one
         letter with a key line spelling the letters out, which was legible on
         hover, to a screen reader and to nobody reading the toolbar."""
         states = _web("states.ts")
         filters = states.split("export const STATE_FILTERS = [", 1)[1].split("] as const;", 1)[0]
-        labels = re.findall(r'label: "([^"]+)"', filters)
+        labels = dict(re.findall(r'key: "([a-z_]+)", label: "([^"]+)"', filters))
         assert len(labels) == 9, "a state the map paints has no pill"
         label_block = states.split("export const STATE_LABEL = [", 1)[1].split("];", 1)[0]
         legend = re.findall(r'"([^"]+)"', label_block)
-        assert labels == legend[1:], "a pill spells a state in words the legend does not use"
+        raw = re.search(r"export const FILTER_KEY = \[(.*?)\];", states).group(1)
+        keys = re.findall(r'"([a-z_]*)"', raw)
+        assert labels == dict(zip(keys[1:], legend[1:], strict=True)), (
+            "a pill spells a state in words the map's readout does not use"
+        )
         strip = _web("components/StatsStrip.tsx")
         assert "{entry.label}" in strip
 
@@ -1947,7 +1951,8 @@ class TestSpaDimmedMapSaysSo:
         # It counts the SAME column the paint reads. `isDimmed` runs once per
         # cell when the filter or the search changes; the paint reads the byte.
         assert "isDimmed(pack.states[i] ?? 0" in map_source
-        assert "dimmed[index] === 1" in map_source
+        assert "bucketPlacements(geo, pack, dimmed)" in map_source
+        assert "dimmed[index] === 1" in _web("grid/lens.ts")
         # The indexed walk that replaced `dimmed.entries()`: it counts the
         # same column, without allocating an iterator pair per cell.
         assert "for (let index = 0; index < dimmed.length; index += 1)" in map_source
@@ -2512,7 +2517,7 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         from recoverage.server import _UNGATED_ASSETS
 
         loaded = set(re.findall(r'@font-face\{[^}]*src:url\("([^"]+)"\)', self._page()))
-        assert loaded == {"/archivo.woff2", "/jetbrains-mono.woff2"}
+        assert loaded == {"/archivo.woff2", "/archivo-display.woff2", "/jetbrains-mono.woff2"}
         assert loaded <= _UNGATED_ASSETS, "a face the 401 page loads sits behind the gate"
 
     def test_the_page_uses_no_obsolete_markup(self) -> None:
@@ -2528,31 +2533,16 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
     def test_the_page_carries_the_product_mark_and_tab_icon(self) -> None:
         """The lockout page is recognised before it is read.
 
-        It is the one page a locked-out operator sees, served before any
-        stylesheet, so identity has to be inline: the relumea mark over the
-        wordmark (the same centred mark `html_error` draws) and the favicon
-        link every other surface carries. Both ride `_UNGATED_ASSETS`, so
-        naming them here cannot 401. Without them this page named the
-        product only in an `<h1>` \u2014 the stock lockout any other dashboard
-        ships, with the browser's default tab icon beside it."""
+        It is the one page a locked-out operator sees, so it draws the mark
+        beside the wordmark, as `html_error` does, and links the tab icon every
+        other surface carries. Both are `/favicon.svg`, which rides
+        `_UNGATED_ASSETS`, so naming it here cannot 401."""
         from recoverage.server import _UNGATED_ASSETS
 
         page = self._page()
         assert '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
         assert "/favicon.svg" in _UNGATED_ASSETS
-        assert (
-            '<svg class="mark" width="32" height="32" viewBox="0 0 24 24" aria-hidden="true">'
-            in page
-        )
-        # The mark's three inks are token pairs (ink, unlit, lit/accent):
-        # the colour test above pins every pair on the page to the token
-        # layer, so these spellings are the ones that layer publishes.
-        for spelling in (
-            ".i{fill:light-dark(#0a0a0b,#ededef)}",
-            ".u{fill:light-dark(#d5d8de,#3a3a42)}",
-            ".a{fill:light-dark(#0f7a42,#3fbf7a)}",
-        ):
-            assert spelling in page, spelling
+        assert '<img src="/favicon.svg" width="28" height="28" alt="">recoverage' in page
 
     def test_the_page_carries_the_large_share_card(self) -> None:
         """The lockout page previews at the size its 1200x630 card earns.
@@ -2568,16 +2558,12 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         assert '<meta name="twitter:card" content="summary_large_image">' in page
         assert '<meta name="twitter:image" content="/og-image.svg">' in page
 
-    def test_the_page_bench_box_keeps_the_hairline_corner(self) -> None:
-        """The code pane is the bench the SPA draws, not a stock card.
-
-        ``TestSpaBenchCornerIsPinned`` pins every SPA box to the 1px hairline;
-        this page is the same product before login, and its one boxed element
-        carried the library-demo 9px softening instead, so the lockout screen
-        read a different brand from the dashboard behind it."""
+    def test_the_page_code_box_takes_the_card_corner(self) -> None:
+        """The one boxed element before login has the corner every card has."""
+        assert "--radius-card: 8px;" in _web("system/tokens.css")
         page = self._page()
-        assert "border-radius:1px" in page, "the 401 code pane lost the bench corner"
-        assert "border-radius:9px" not in page, "the 401 code pane re-softened to a card"
+        assert "border-radius:8px" in page
+        assert set(re.findall(r"border-radius:([^;}]+)", page)) == {"8px"}
 
 
 class TestCorsPreflightBypassesTheTokenGate:
@@ -3301,7 +3287,7 @@ class TestStaticAssetRevalidation:
         Pointing og:image at the 32px favicon previewed a shared link as a
         tab icon scaled up: the drawing the shell comment promises (the
         wordmark and the mark on the token ground) did not exist.  The card
-        is the favicon's drawing at share size -- nine cells, one lit, on
+        is the favicon's drawing at share size -- nine cells in glass, one lit, on
         ``--color-bg`` in each scheme -- and it is reachable on the asset
         route without the token, like the favicon it replaces, so a crawler
         prefetches the drawing rather than a login wall."""
@@ -3312,15 +3298,15 @@ class TestStaticAssetRevalidation:
         assert headers["Content-Type"] == "image/svg+xml", headers
         card = body.decode("utf-8")
         pairs = _token_pairs()
-        # The ground is --color-bg in both schemes, the ink the favicon's
-        # cells take in each, and the lit cell the accent token.
+        # The ground is --color-bg in both schemes. The mark is glass, so its
+        # housing, its cells and its one lit cell are single values.
         assert f".b{{fill:{pairs['bg'][0]}}}" in card, card
         assert f"@media (prefers-color-scheme:dark){{.b{{fill:{pairs['bg'][1]}}}" in card, card
-        assert f".i{{fill:{pairs['text'][0]}}}" in card, card
-        assert f".a{{fill:{pairs['accent'][0]}}}" in card, card
-        assert card.count('class="a"') == 1, card
-        assert card.count('class="i"') == 4, card
-        assert card.count('class="u"') == 4, card
+        assert f".w{{fill:{pairs['text'][0]}}}" in card, card
+        assert card.count(_glass("lamp-exact")) == 1, card
+        assert _glass("panel") in card, card
+        cells = re.findall(r'<rect x="\d+" y="\d+" width="46" height="46" rx="11.5"', card)
+        assert len(cells) == 9, card
         # The wordmark rides the card in the brand sans, not a raster.
         assert ">recoverage</text>" in card, card
         assert 'viewBox="0 0 1200 630"' in card, card
@@ -3346,13 +3332,14 @@ class TestStaticAssetRevalidation:
         assert '<p class="boot-word">' not in boot
         assert "recoverage" in boot
         assert 'class="boot-mark" aria-hidden="true"' in boot
-        # The mark is nine cells, one of them lit.
-        assert boot.count("<rect") == 9
+        # The mark is nine cells in a glass housing, one of them lit.
+        assert boot.count("<rect") == 10
+        assert boot.count('class="glass"') == 1
         assert boot.count('class="lit"') == 1
         # The shell's own rules, which is where a hand-typed stack would live.
         rules = html.split("<style>", 1)[1].split("</style>", 1)[0]
         assert "system-ui" not in rules
-        for token in ("--font-sans", "--text-intro", "--color-text", "--color-accent"):
+        for token in ("--font-display", "--text-figure", "--color-text", "--color-lamp-exact"):
             assert token in rules, f"the boot block hardcodes {token} instead of reading it"
 
     def test_index_preloads_the_target_list(self) -> None:
@@ -5116,7 +5103,7 @@ class TestSummaryHoldsOnlyTheTextFigures:
             # The figure rides the bar image's alt text (see
             # test_potato.py's progressbar test): the same sentence, at
             # the same place, now on the element a reader actually meets.
-            assert f'alt="{header},' in decode_body(body, headers).decode(), section
+            assert f'alt="{header}' in decode_body(body, headers).decode(), section
 
 
 class TestLibraryRowsPaintAsLibrary:
@@ -5675,8 +5662,8 @@ _STOCK_TAILWIND_UTILITIES = re.compile(
 )
 
 # The `bg-*` and `fill-*` names that are not tokens: `transparent` and the two
-# `clip-*` names set no hue, and `current` is the inherited text colour.
-_BUILTIN_UTILITY_NAMES = frozenset({"transparent", "clip-path", "clip-border", "current"})
+# `clip-*` names set no hue, `none` paints nothing, and `current` is the inherited text colour.
+_BUILTIN_UTILITY_NAMES = frozenset({"transparent", "none", "clip-path", "clip-border", "current"})
 
 
 class TestSpaCarriesNoStockTailwindUtilities:
@@ -5754,7 +5741,8 @@ class TestSpaCarriesNoStockTailwindUtilities:
         judged: set[str] = set()
         for path in self._sources():
             for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-                for name in re.findall(r"\b(?:bg|fill|stroke)-([a-z][a-z0-9-]*)\b", line):
+                # Not the SVG attributes spelled the same way (`stroke-width=`).
+                for name in re.findall(r"\b(?:bg|fill|stroke)-([a-z][a-z0-9-]*)\b(?!=)", line):
                     judged.add(name)
                     if name in _BUILTIN_UTILITY_NAMES or name in published:
                         continue
@@ -6230,17 +6218,16 @@ class TestSpaStateVocabulary:
         for name in _array_items(_web("states.ts"), "PALETTE_VARS"):
             assert f"{name}:" in tokens, f"{name} is not a token"
 
-    def test_legend_names_every_painted_slot(self) -> None:
-        """Every slot the map can paint needs a legend row.
-
-        The legend is rendered from STATE_LABEL, so the rows are its indices:
-        a state the map paints into a slot the label table does not reach has
-        no word to show in the legend or the hover title.
-        """
-        app = _web("App.tsx")
-        assert "STATE_LABEL.map((label, slot) =>" in app
-        labels = len(_array_items(_web("states.ts"), "STATE_LABEL"))
+    def test_every_painted_slot_has_a_word(self) -> None:
+        """A state the map paints into a slot the label table does not reach has
+        no word in the readout. The three states that share the unlit slot keep
+        their own: a data block is not an undocumented gap."""
+        states = _web("states.ts")
+        labels = len(_array_items(states, "STATE_LABEL"))
         assert set(_packed_slots().values()) <= set(range(labels))
+        word = states.split("export function stateWord", 1)[1].split("\n}", 1)[0]
+        assert 'state === "data" || state === "thunk"' in word
+        assert "STATE_LABEL[stateSlot(state)]" in word
 
     def test_the_status_filter_agrees_with_potato_mode_cell_for_cell(self) -> None:
         """One filter rule in both renderers, not two that happened to match once.
@@ -6293,22 +6280,38 @@ class TestSpaStateVocabulary:
                 assert not _spa_survives_filter(state, {key}), (state, key)
                 assert not _state_survives_filter(state, {key}), (state, key)
 
-    def test_legend_swatches_read_the_palette_variables(self) -> None:
-        """A legend row draws its swatch from SWATCH_CLASS, and SWATCH_CLASS is
-        PALETTE_VARS spelled as utilities, slot for slot, so a row cannot name
-        a colour the map paints from somewhere else."""
-        app = _web("App.tsx")
-        assert "SWATCH_CLASS[slot]" in app
+    def test_the_key_and_the_map_read_one_set_of_lamps(self) -> None:
+        """The key draws a lamp by name and the canvas resolves the same lamp's
+        token, slot for slot, and both etch the same mark into it."""
         states = _web("states.ts")
         palette = _array_items(states, "PALETTE_VARS")
-        swatches = _array_items(states, "SWATCH_CLASS")
-        assert swatches == [f"bg-{name.removeprefix('--color-')}" for name in palette]
+        lamps = _lamps()
+        assert palette == [f"--color-lamp-{lamp}" for lamp in lamps]
+        keys = re.findall(
+            r'key: "([a-z_]+)", label: "[^"]+", title: "[^"]+", lamp: "([a-z]+)", mark: "([^"]*)"',
+            states,
+        )
+        slots = _filter_keys()
+        assert len(keys) == 9
+        for key, lamp, mark in keys:
+            slot = slots.index(key)
+            assert (lamps[slot], _marks()[slot]) == (lamp, mark), key
 
-    def test_cell_tooltip_names_the_state_and_function(self) -> None:
-        """The hover title says what the cell is, not a 0/1 flag."""
+    def test_only_proof_gives_off_light(self) -> None:
+        """EXACT, RELOC and PROVEN are lit. Every other state is tinted glass:
+        a halo on a near match would claim a result nobody proved."""
+        states = _web("states.ts")
+        lit = re.search(r"LIT_SLOTS[^=]*= new Set\(\[([\d, ]+)\]\)", states)
+        assert lit is not None
+        slots = {int(slot) for slot in lit.group(1).split(",")}
+        assert {_filter_keys()[slot] for slot in slots} == {"exact", "reloc", "proven"}
+        assert "LIT_SLOTS.has(slot)" in _web("grid/lens.ts")
+
+    def test_the_readout_names_the_state_and_the_function(self) -> None:
+        """The readout says what the block is, not a 0/1 flag."""
         map_source = _web("components/CoverageMap.tsx")
         assert "Block ${count(index)}" in map_source
-        assert "STATE_LABEL[pack.states[index]" in map_source
+        assert "stateWord(section.cells?.[index]?.state" in map_source
         assert "NO_FUNCTION" in map_source
 
 
@@ -6987,8 +6990,18 @@ def _token_pairs() -> dict[str, tuple[str, str]]:
     }
 
 
+def _glass(name: str) -> str:
+    """The one value of a glass or lamp token, which does not follow the theme."""
+    found = re.search(
+        rf"--color-{re.escape(name)}:\s*(#[0-9a-fA-F]{{6}});", _web("system/tokens.css")
+    )
+    assert found is not None, f"tokens.css declares no single-value --color-{name}"
+    return found.group(1).lower()
+
+
 def _token(name: str, theme: str) -> tuple[float, float, float]:
-    value = _token_pairs()[name][_THEMES.index(theme)]
+    pair = _token_pairs().get(name)
+    value = _glass(name) if pair is None else pair[_THEMES.index(theme)]
     return tuple(int(value[index : index + 2], 16) / 255 for index in (1, 3, 5))  # type: ignore[return-value]
 
 
@@ -7027,6 +7040,13 @@ def _delta_e(left: tuple[float, float, float], right: tuple[float, float, float]
     return math.dist(_lab(left), _lab(right))
 
 
+def _lamps() -> list[str]:
+    """`LAMP` from `states.ts`, in slot order."""
+    block = re.search(r"export const LAMP: [^=]*= \[(.*?)\];", _web("states.ts"), re.DOTALL)
+    assert block is not None, "states.ts no longer defines LAMP"
+    return re.findall(r'"([^"]*)"', block.group(1))
+
+
 def _marks() -> list[str]:
     """`MARK_CLASS` from `states.ts`, empty slots included."""
     block = re.search(r"export const MARK_CLASS[^=]*= \[(.*?)\];", _web("states.ts"), re.DOTALL)
@@ -7034,77 +7054,56 @@ def _marks() -> list[str]:
     return re.findall(r'"([^"]*)"', block.group(1))
 
 
-class TestCellFillsAreDrawnPerTheme:
-    """A cell fill is a graphic, so it owes 3:1 against what it is painted on.
+class TestLensesReadOnTheGlass:
+    """A lens is a graphic, so it owes 3:1 against the glass it is set in.
 
-    The map paints on `surface` (the card the canvas sits in). The fills are
-    `PALETTE_VARS` in `states.ts`, minus the unlit cell, which is the ground
-    of an unread byte and is quiet on purpose.
+    The map is a well, and a well is one value in both themes, so a lamp is one
+    value too. The unlit lens is the ground of an unread byte and is quiet on
+    purpose; padding is that lens with a rule etched in it.
 
-    The fills differ mostly by hue, with a success family (EXACT, RELOC,
-    PROVEN) and two greys among them, so a pair closer than `SAME_HUE_DELTA_E`
-    must differ in its ink mark (`MARK_CLASS`), and the mark ink must clear the
-    floor on the fill it is drawn over.  Padding's fill is the hairline token
-    and is exempt from the fill floor; its mark is what makes it visible.
+    The lamps differ mostly by hue, with a success family (EXACT, RELOC, PROVEN)
+    and two grays among them, so a pair closer than `SAME_HUE_DELTA_E` must
+    differ in its mark (`MARK_CLASS`), and the mark's ink must clear the floor on
+    the lens it is etched in.
     """
 
     NON_TEXT_FLOOR = 3.0
-    # Measured on the relumea fills: the success family pairs at ΔE 11.2 to
-    # 39.4, NEAR and STUB at 19.2 (light) and 20.9 (dark), every other pair at
-    # 25.1 or more.
     SAME_HUE_DELTA_E = 20.0
-    # The ink each mark is drawn in; padding is filler and takes the muted ink.
+    # A mark is etched down to the glass; padding's rule is printed on an unlit
+    # lens, so it takes the muted ink.
     MARK_INK: ClassVar[dict[str, str]] = {
-        "mark-dots": "text",
-        "mark-hatch": "text",
-        "mark-rule": "text-muted",
+        "mark-dots": "panel",
+        "mark-hatch": "panel",
+        "mark-rule": "panel-muted",
     }
 
     @staticmethod
     def _fills() -> list[str]:
-        palette = _array_items(_web("states.ts"), "PALETTE_VARS")
-        # The unlit ground and the padding filler are background, not state.
-        quiet = {"--color-cell-unlit", "--color-border-strong"}
-        return [name.removeprefix("--color-") for name in palette if name not in quiet]
+        return sorted({f"lamp-{lamp}" for lamp in _lamps() if lamp != "unlit"})
 
-    def test_every_fill_is_a_light_dark_pair(self) -> None:
-        pairs = _token_pairs()
+    def test_a_lamp_is_one_value_in_both_themes(self) -> None:
         fills = self._fills()
-        # Eight fills once the unlit ground and padding are quieted (the
-        # ten PALETTE_VARS slots). Guard here, not just in the slot-count
-        # test: an emptied PALETTE_VARS must fail this test too, not pass
-        # it with zero iterations.
-        assert len(fills) == 8, fills
-        for name in fills:
-            light, dark = pairs[name]
-            assert light != dark, f"{name} is one value read over two grounds"
+        # Guard here, not just in the slot-count test: an emptied LAMP must fail
+        # this test too, not pass it with zero iterations.
+        assert len(fills) == 7, fills
+        for name in (*fills, "lamp-unlit", "panel"):
+            assert name not in _token_pairs(), f"{name} follows the theme"
+            assert _glass(name)
 
-    def test_dark_fills_clear_the_non_text_floor(self) -> None:
+    def test_every_lamp_clears_the_non_text_floor(self) -> None:
         # The floor is judged on the unrounded ratio: rounding first would
         # read a 2.999 fill as 3.0 and pass a fill below the floor.
         fills = self._fills()
-        assert len(fills) == 8, fills
+        assert len(fills) == 7, fills
         low = {
             name: round(ratio, 2)
             for name in fills
-            if (ratio := _contrast(_token(name, "dark"), _token("surface", "dark")))
+            if (ratio := _contrast(_token(name, "dark"), _token("panel", "dark")))
             < self.NON_TEXT_FLOOR
         }
         assert not low, low
 
-    def test_light_fills_clear_the_non_text_floor(self) -> None:
-        fills = self._fills()
-        assert len(fills) == 8, fills
-        low = {
-            name: round(ratio, 2)
-            for name in fills
-            if (ratio := _contrast(_token(name, "light"), _token("surface", "light")))
-            < self.NON_TEXT_FLOOR
-        }
-        assert not low, low
-
-    @pytest.mark.parametrize("theme", _THEMES)
-    def test_fills_that_share_a_hue_carry_different_marks(self, theme: str) -> None:
+    def test_lamps_that_share_a_hue_carry_different_marks(self) -> None:
         palette = _array_items(_web("states.ts"), "PALETTE_VARS")
         marks = _marks()
         assert len(marks) == len(palette)
@@ -7116,15 +7115,14 @@ class TestCellFillsAreDrawnPerTheme:
             if left < right
             and marks[left] == marks[right]
             and _delta_e(
-                _token(palette[left].removeprefix("--color-"), theme),
-                _token(palette[right].removeprefix("--color-"), theme),
+                _token(palette[left].removeprefix("--color-"), "dark"),
+                _token(palette[right].removeprefix("--color-"), "dark"),
             )
             < self.SAME_HUE_DELTA_E
         ]
-        assert clashes == [], f"{theme}: " + "; ".join(clashes)
+        assert clashes == [], "; ".join(clashes)
 
-    @pytest.mark.parametrize("theme", _THEMES)
-    def test_every_mark_is_drawn_in_an_ink_that_clears_the_floor(self, theme: str) -> None:
+    def test_every_mark_is_drawn_in_an_ink_that_clears_the_floor(self) -> None:
         palette = _array_items(_web("states.ts"), "PALETTE_VARS")
         css = _web("index.css")
         low: dict[str, float] = {}
@@ -7135,15 +7133,15 @@ class TestCellFillsAreDrawnPerTheme:
             assert rule is not None, mark
             assert f"var(--color-{self.MARK_INK[mark]})" in rule.group(1), mark
             ratio = _contrast(
-                _token(self.MARK_INK[mark], theme), _token(fill.removeprefix("--color-"), theme)
+                _token(self.MARK_INK[mark], "dark"), _token(fill.removeprefix("--color-"), "dark")
             )
             if ratio < self.NON_TEXT_FLOOR:
                 low[mark] = round(ratio, 2)
-        assert low == {}, f"{theme}: {low}"
-        source = _web("components/CoverageMap.tsx")
-        for ink in set(self.MARK_INK.values()):
-            assert f'resolveColour(probe, "--color-{ink}")' in source, ink
-        assert 'mark === "mark-rule" ? muted : ink' in source
+        assert low == {}, low
+        lens = _web("grid/lens.ts")
+        assert 'panel: read("--color-panel")' in lens
+        assert 'muted: read("--color-panel-muted")' in lens
+        assert 'mark === "mark-rule" ? glass.muted : glass.panel' in lens
 
     def test_the_padding_slot_carries_a_mark(self) -> None:
         padding = _filter_keys().index("padding")
@@ -7153,13 +7151,17 @@ class TestCellFillsAreDrawnPerTheme:
 class TestSpaTextTokensClearTheTextFloor:
     """Every text token the dashboard prints clears 4.5:1 where it prints it.
 
-    The grounds are the ones the shell paints: the page, a card, a chip or
-    hover fill, a panel head and the code plate, plus the two tints a message
+    The grounds are the ones the shell prints words on: the page, a card, a
+    hover fill, a panel head and the code plate, the pressed control for the two
+    inks a control takes, plus the two tints a message
     sits on (the notice on `live-soft`, the error on `fail-soft`).
     """
 
     TEXT_FLOOR = 4.5
-    GROUNDS = ("bg", "surface", "surface-2", "surface-3", "raised", "code")
+    GROUNDS = ("bg", "surface", "surface-2", "raised", "code")
+    #: A pressed control's fill, and the inks printed on it.
+    PRESSED = "surface-3"
+    PRESSED_INKS = ("text", "text-muted", "text-faint")
     INKS = (
         "text",
         "text-muted",
@@ -7182,10 +7184,11 @@ class TestSpaTextTokensClearTheTextFloor:
 
     @pytest.mark.parametrize("theme", _THEMES)
     def test_every_ink_clears_the_floor_on_every_ground(self, theme: str) -> None:
+        painted = [(ink, ground) for ink in self.INKS for ground in self.GROUNDS]
+        painted += [(ink, self.PRESSED) for ink in self.PRESSED_INKS]
         low = [
             f"{ink} on {ground}: {ratio:.2f}"
-            for ink in self.INKS
-            for ground in self.GROUNDS
+            for ink, ground in painted
             if (ratio := _contrast(_token(ink, theme), _token(ground, theme))) < self.TEXT_FLOOR
         ]
         assert low == [], f"{theme}: " + "; ".join(low)
@@ -7197,6 +7200,24 @@ class TestSpaTextTokensClearTheTextFloor:
     ) -> None:
         ratio = _contrast(_token(ink, theme), _token(tint, theme))
         assert ratio >= self.TEXT_FLOOR, f"{theme} {ink} on {tint}: {ratio:.2f}"
+
+    def test_only_a_pressed_control_paints_the_pressed_fill(self) -> None:
+        """No verdict word or listing sits on `surface-3`, which is why the test
+        above leaves those pairs out. The brand's STUB word is 4.49:1 there, so
+        a surface that starts to print one has to fail here first."""
+        painted = [
+            (path.relative_to(WEB_APP).as_posix(), line.strip())
+            for path in sorted(WEB_APP.rglob("*"))
+            if path.suffix in (".ts", ".tsx", ".css") and path.name != "tokens.css"
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if self.PRESSED in line
+        ]
+        assert painted == [
+            (
+                "components/ui/button.tsx",
+                'active: "border-control-line-hover bg-surface-3 text-text",',
+            )
+        ]
 
     def test_every_ink_is_one_the_sources_name(self) -> None:
         """An ink listed here and printed nowhere is a gate over nothing."""
@@ -8604,15 +8625,15 @@ class TestSpaLayoutAndFeedback:
         assert "state.layWidth === width" in map_source
 
     def test_the_grid_state_is_rebuilt_on_the_section_alone(self) -> None:
-        """The rebuilt state starts at `focus: 0`, so it is the section's
-        geometry that may drop it and nothing else. `paint` is a function of the
+        """The rebuilt state starts at the selected block, so it is the section's
+        geometry that may rebuild it and nothing else. `paint` is a function of the
         selection, the filters and the match set, so listing it in the teardown's
         deps re-ran the rebuild on every click and every search keystroke, and
         the roving cursor went back to the first block on the render the click
         that moved it caused. `geometry` is keyed on `pack` and `declaredColumns`,
         which is the section, so the section is still the trigger."""
         map_source = _web("components/CoverageMap.tsx")
-        rebuild = map_source.index("focus: 0,")
+        rebuild = map_source.index("focus: kept,")
         end = map_source.index("}, [", rebuild)
         deps = map_source[end : map_source.index("]);", end)]
         assert "paint" not in deps, deps
@@ -8822,8 +8843,10 @@ class TestSpaLayoutAndFeedback:
         """
         map_area = _web("components/MapArea.tsx")
         empty = map_area.split("No coverage data for", 1)[1]
-        assert "onRegenerate" in empty
-        assert ">Regenerate<" in empty
+        assert "portable ? undefined : regenerate" in empty
+        button = map_area.split("const regenerate = (", 1)[1].split("</Button>", 1)[0]
+        assert "onClick={onRegenerate}" in button
+        assert '"Regenerate"' in button
 
     def test_the_share_link_token_leaves_the_address_bar(self) -> None:
         """`?token=` is a credential, not page state, and the address bar is
@@ -8902,52 +8925,31 @@ class TestSpaLayoutAndFeedback:
     def test_map_states_are_readouts_not_the_same_centered_card(self) -> None:
         """Nothing-here, something-broke and loading read differently.
 
-        Every non-map state used to be the same centered `rounded-card`
-        `px-6 py-12` box, the stock empty-state card: a missing document
-        and a loading line looked identical, and the left-aligned
-        failure list sat inside a centered box. Empty states are a
-        left-aligned readout under a hairline rule, unreadable
-        documents carry the failure rule, and only an actual load
-        failure keeps the fail-soft card.
+        A state with no map to draw is `NoMap`: a well of unlit lenses with the
+        words beside it, left aligned. A failure adds the fail lamp and the
+        alert role, so the two are told apart by more than the sentence, and a
+        read still on its way is a line of text, not a box.
         """
-        app = _web("App.tsx")
         map_area = _web("components/MapArea.tsx")
-        assert "py-12" not in app, "a map state still stamps the centered empty-state card"
-        assert "py-12" not in map_area, "a map state still stamps the centered empty-state card"
-        assert (
-            "text-center"
-            not in map_area.split("export function MapArea", 1)[1].split(
-                "export function UnreadableList", 1
-            )[0]
-        ), "a map state is still centered"
-        # The three quiet cards read their rule off EMPTY_CARD_CLASS, spelled
-        # once above MapArea, so the pin follows the constant rather than the
-        # first `<div` before the heading, which is now the const's own
-        # declaration line rather than a rendered card. The empty cards wear
-        # `EMPTY_CARD_CLASS`, defined above MapArea; the card the reader sees
-        # is that constant's value, so pin the value rather than the inline
-        # spelling the split used to read.
-        empty_class = re.search(r'const EMPTY_CARD_CLASS\s*=\s*"([^"]*)"', map_area, re.DOTALL)
-        assert empty_class is not None, "EMPTY_CARD_CLASS is gone"
-        assert "border-t-2 border-border-strong" in empty_class.group(1), empty_class.group(1)
-        empty = map_area.split("No coverage available", 1)[0].rsplit("<div", 1)[1]
-        assert "EMPTY_CARD_CLASS" in empty, empty
-        # The three empty cards share EMPTY_CARD_CLASS; the "No coverage
-        # available" card names it, so resolve the constant rather than
-        # requiring the literal class on the div. A slice ending at the
-        # `<div>` cannot see through the name, so it reads the constant
-        # the card carries instead.
-        if "EMPTY_CARD_CLASS" in empty:
-            start = map_area.index("const EMPTY_CARD_CLASS")
-            empty = map_area[start : map_area.index(";", start)]
-            assert "py-12" not in empty, empty
-        assert "border-t-2 border-border-strong" in empty, empty
-        broken = map_area.split("The coverage document could not be read", 1)[0].rsplit("<div", 1)[
-            1
-        ]
-        assert "border-t-2 border-st-fail" in broken, broken
-        pending = map_area.split("export function pending", 1)[1]
-        assert "rounded-card" not in pending, pending
+        no_map = map_area.split("function NoMap(", 1)[1].split("\n}\n", 1)[0]
+        assert "text-center" not in map_area, "a map state is centered"
+        assert "py-12" not in _web("App.tsx") + map_area
+        assert 'role={failed ? "alert" : undefined}' in no_map
+        assert 'data-lamp="fail"' in no_map
+        arms = map_area.split("export function MapArea(", 1)[1]
+        failed = {
+            "The coverage document could not be read",
+            "<>No coverage data for <TargetName>{target}</TargetName></>} actions={retry}",
+            "Coverage data unavailable",
+            "<>Could not load the <TargetName>",
+        }
+        quiet = {"No coverage available", "<>No blocks in <TargetName>"}
+        for heading in failed | quiet:
+            opening = arms.split(heading, 1)[0].rsplit("<NoMap", 1)[1]
+            assert ("failed" in opening) is (heading in failed), heading
+        pending = map_area.split("export function pending", 1)[1].split("\n}", 1)[0]
+        assert "NoMap" not in pending
+        assert "rounded-" not in pending
 
 
 class TestSpaTargetScopedState:
@@ -9130,7 +9132,10 @@ class TestSpaBidirectionalText:
         app = _web("App.tsx")
         map_area = _web("components/MapArea.tsx")
         assert "Loading ${isolate(active.name)}" in map_area
-        assert "Could not load the {isolate(active.name)} map" in map_area
+        # `TargetName` is the `dir="auto"` element a heading sets a name in.
+        assert "Could not load the <TargetName>{active.name}</TargetName> map" in map_area
+        name = map_area.split("function TargetName(", 1)[1].split("\n}", 1)[0]
+        assert 'dir="auto"' in name
         # The reader's own query is document-shaped text too (an RTL or
         # mixed-direction term reorders against the English around it), so
         # every sentence that quotes it isolates it the same way.
@@ -9149,8 +9154,8 @@ class TestSpaBidirectionalText:
         # standalone `dir="auto"` values above: an Arabic target id in
         # "No coverage data for …" reorders against the English around it
         # without it.
-        assert '<span className="font-mono" dir="auto">{target}</span>' in map_area
-        assert '<span className="font-mono" dir="auto">{active.name}</span>' in map_area
+        assert map_area.count("No coverage data for <TargetName>{target}</TargetName>") == 2
+        assert "No blocks in <TargetName>{active.name}</TargetName>" in map_area
         assert 'This section exists for <span dir="auto">{target}</span>' in map_area
         # The verified byte delta goes through `byteCount`, like every
         # other byte amount: a bare `Δ${count(...)} B` loses the sign's
@@ -9279,10 +9284,16 @@ class TestSpaSearchIsACombobox:
 
     def test_a_new_term_drops_the_row_the_arrows_were_on(self) -> None:
         """`aria-activedescendant` may only name an element in the DOM, and the
-        list is rebuilt from the new term's matches."""
+        list is rebuilt from the new term's matches.
+
+        The handler is `onInput`: Preact core binds `onChange` to the native
+        `change` event, which fires on Enter or blur, so a list bound to it
+        stayed one term behind the field."""
         app = _web("App.tsx")
+        field = app.split('id="search-input"', 1)[1].split("/>", 1)[0]
+        assert "onChange={" not in field
         start = app.index(
-            "onChange={(event) => {\n                    coverage.ensureSearchIndex();"
+            "onInput={(event) => {\n                    coverage.ensureSearchIndex();"
         )
         block = app[start : app.index("}}", start) + 2]
         assert "setActiveResult(null);" in block
@@ -9318,7 +9329,9 @@ class TestSpaSearchIsACombobox:
         by no function (a data block, or a byte range the symbol inventory does
         not cover) selected and scrolled nothing. The gate is the selection."""
         app = _web("App.tsx")
-        start = app.index("Where a selection on a narrow viewport leaves the reader.")
+        start = app.index(
+            "Where a selection leaves the reader in a window too small to dock the panel."
+        )
         block = app[start : app.index("onGridSelect", start)]
         assert "if (selectedIndex === null)" in block
         assert "panes.fn === null" not in block
@@ -9342,9 +9355,10 @@ class TestSpaSearchIsACombobox:
         that never lands."""
         app = _web("components/MapArea.tsx")
         start = app.index("Could not load the")
-        block = app[max(0, start - 400) : start + 400]
-        assert 'role="alert"' in block
+        block = app[app.rindex("<NoMap", 0, start) : app.index("</NoMap>", start)]
+        assert block.split()[1] == "failed", block
         assert 'aria-busy="true' not in block
+        assert 'role={failed ? "alert" : undefined}' in app
 
     def test_the_active_row_is_worn_not_merely_announced(self) -> None:
         """The option holds no focus, so the ring is the only cue a sighted
@@ -9485,7 +9499,7 @@ class TestSpaNamedControls:
         `min-h-8` floors the box the way `Button`'s sizes do."""
         app = _web("App.tsx")
         assert 'className="min-h-8 w-full min-w-0 rounded-control' in app
-        assert 'className="min-h-8 w-full min-w-0 max-w-full rounded-control' in app
+        assert 'className="min-h-8 w-full min-w-0 max-w-full cursor-pointer appearance-none' in app
         assert 'className="h-8 w-full' not in app
 
     def test_the_disassembly_link_still_carries_its_own_text(self) -> None:
@@ -10946,37 +10960,36 @@ class TestMtimeNsToUtc:
         assert stamp.utcoffset() == timedelta(0)
 
 
-class TestSpaBenchCornerIsPinned:
-    """Every non-control box shares the 1px bench corner, not a card radius.
+class TestSpaCornerLadderIsPinned:
+    """A corner says what kind of thing it is on, so each size has one job.
 
-    The token file is a verbatim brand copy whose comment still promises
-    `radius-action` for panels; the shipped surfaces read `rounded-hair`
-    instead, which is the deliberate bench look (a floating box lifts on
-    its shadow, not on a softened corner). `radius-action` stays the
-    control corner (`rounded-control` on buttons and fields); a notice,
-    code pane, search popover or map that takes it reads as a stock card
-    the library demo would have softened. Pin every shipped box so a
-    later pass cannot re-soften one surface at a time unnoticed, in the
-    direction the copy's comment drifted.
+    The well has the largest (12px), a card or a floating box the panel's 8px, a
+    field or a button the control's 6px and a small part inside one of those the
+    chip's 4px. A box that takes the wrong one nests two corners that do not
+    share a center, or makes a card look like a button. Every use is counted, so
+    a new one is a decision made here.
     """
 
-    _BENCH_BOXES = (
-        "App.tsx",
-        "components/CoverageMap.tsx",
-        "components/CoveragePanel.tsx",
-        "components/CodeModal.tsx",
-        "components/SearchResults.tsx",
-        "components/HighlightedCode.tsx",
-        "components/DataInspector.tsx",
-    )
+    LADDER: ClassVar[dict[str, dict[str, int]]] = {
+        "App.tsx": {"rounded-control": 4, "rounded-panel": 2},
+        "components/CodeModal.tsx": {"rounded-panel": 1},
+        "components/CoverageMap.tsx": {"rounded-well": 1, "rounded-b-well": 1},
+        "components/CoveragePanel.tsx": {"rounded-panel": 1},
+        "components/MapArea.tsx": {"rounded-panel": 1},
+        "components/SearchResults.tsx": {"rounded-chip": 1, "rounded-panel": 1},
+        "components/ui/button.tsx": {"rounded-chip": 3, "rounded-control": 2},
+    }
 
-    def test_every_bench_box_reads_the_hairline_corner(self) -> None:
-        for rel in self._BENCH_BOXES:
-            src = _web(rel)
-            assert "rounded-hair" in src, f"{rel} lost the bench corner"
-            assert "rounded-action" not in src, (
-                f"{rel} re-softened to the action corner; it holds a bench box, not a control"
-            )
+    def test_every_corner_is_on_the_ladder(self) -> None:
+        drawn = {}
+        for path in sorted(WEB_APP.rglob("*.tsx")):
+            rel = path.relative_to(WEB_APP)
+            if rel.parts[0] == "system":
+                continue
+            found = re.findall(r"\brounded-[a-z-]+", path.read_text(encoding="utf-8"))
+            if found:
+                drawn[rel.as_posix()] = {name: found.count(name) for name in sorted(set(found))}
+        assert drawn == self.LADDER
 
 
 class TestSpaFirstPaint:
@@ -11016,18 +11029,21 @@ class TestSpaFirstPaint:
             "the pre-paint attribute and the app no longer read the same setting"
         )
 
-    @pytest.mark.parametrize("source", ["App.tsx", "components/StatsStrip.tsx"])
-    def test_the_swatch_is_a_sized_box(self, source: str) -> None:
-        """A fill on an unsized span is a colour nobody can see.
+    def test_every_key_lamp_is_the_brands_sized_lens(self) -> None:
+        """A fill on an unsized span is a color nobody can see.
 
-        The legend under the map and the filter pills both name a state beside
-        the fill the map paints it in; a swatch with no size was a 0x0 box, so
-        the key to the map printed the words and never the colours.
-        """
-        swatches = re.findall(r'"swatch ([^"]+)"', _web(source))
-        assert swatches, f"{source} draws no swatch"
-        for classes in swatches:
-            assert "size-2.5" in classes.split(), classes
+        The key prints a state's word beside the lens the map paints it in. The
+        lens is the brand's `lamp` utility, which carries its own size, so a key
+        cannot print the words and leave out the colors."""
+        strip = _web("components/StatsStrip.tsx")
+        assert 'KEY_LAMP = "lamp lamp-housed"' in strip
+        # The states that filter wear their lamp; the quiet glass beside them is
+        # the unlit lens, which is what `lamp` draws with no name.
+        assert "cn(KEY_LAMP, entry.mark)} data-lamp={entry.lamp}" in strip
+        assert strip.count("cn(KEY_LAMP") == 2
+        lamp = _web("system/tokens.css").split("@utility lamp {", 1)[1].split("\n}", 1)[0]
+        assert "width: var(--lamp-size" in lamp
+        assert "height: var(--lamp-size" in lamp
 
     def test_no_live_call_carries_two_utilities_from_one_group(self) -> None:
         """`cn` is `clsx` alone; conflicting utilities are resolved where written.
@@ -11063,34 +11079,14 @@ class TestSpaFirstPaint:
                 f"a Button call site overrides the font beside the recipe: {site[:120]}"
             )
 
-    def test_the_empty_stack_height_comes_from_the_palette_not_the_class(self) -> None:
-        """The empty map's measure is a palette value, not a Tailwind step.
-
-        The guidance line caps at one reading line (`max-w-empty`); a stock
-        `max-w-prose` stretch would run the short message to the panel's
-        full width and read as a wide card — the template-card look the bench
-        identity exists to avoid. The empty stack is the de-templated surface
-        where the height and rhythm are the deliberate choice, so its measure
-        is held against the palette rather than left to the class.
-        """
-        tokens = _web("system/tokens.css")
-        assert "--container-empty:" in tokens, "the empty stack names no palette measure"
-        app = _web("components/MapArea.tsx")
-        assert app.count("max-w-empty") >= 3, "the empty stacks do not read the palette measure"
-        # The three stacks whose guidance line is the verb-led heading's own
-        # measure: no targets, a declared-but-empty target, and an empty
-        # section. The unreadable-document arms keep their wider list, so
-        # only those three are named here.
-        for marker in (
-            "No coverage available",
-            (
-                'No coverage data for <span className="font-mono" dir="auto">{target}</span>\n'
-                "        </p>\n"
-                '        <p className="m-0 max-w-empty">'
-            ),
-            "No blocks in",
-        ):
-            assert marker in app, f"an empty stack lost its palette-measure read: {marker[:32]}"
+    def test_every_empty_stack_reads_the_palette_measure(self) -> None:
+        """A sentence beside the unlit lenses stops at the prose measure; without
+        one it runs the full width of the page on a wide screen."""
+        arms = _web("components/MapArea.tsx").split("export function MapArea(", 1)[1]
+        arms = arms.split("\n}\n", 1)[0]
+        assert arms.count("<NoMap") == 7
+        assert arms.count('<p className="m-0 max-w-prose">') == arms.count("<NoMap")
+        assert '<p className="m-0">' not in arms
 
     def test_max_w_prose_reads_the_palette_measure_not_the_framework_default(self) -> None:
         """`max-w-prose` measures at the token's 46ch, not Tailwind's 65ch.
@@ -11107,7 +11103,7 @@ class TestSpaFirstPaint:
         assert "--container-prose: 46ch;" in tokens
         assert "--max-width-*: initial;" in _web("index.css")
         app = _web("App.tsx") + _web("components/MapArea.tsx")
-        assert app.count("max-w-prose") == 4, "a max-w-prose surface lost its palette measure"
+        assert app.count("max-w-prose") == 9, "a max-w-prose surface lost its palette measure"
         emitted = (REPO_ROOT / "src" / "recoverage" / "assets" / "style.css").read_text(
             encoding="utf-8"
         )
