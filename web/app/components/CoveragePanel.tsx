@@ -769,7 +769,7 @@ export function CoveragePanel({
                 <Button
                   size="sm"
                   aria-label="Retry loading this block's detail"
-                  title="Reload this block's panes"
+                  title="Retry loading this block's detail"
                   onClick={onRetry}
                 >
                   Retry

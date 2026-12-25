@@ -1919,8 +1919,10 @@ def test_unreadable_source_panel_points_at_the_panes_below(
     html = render_potato_url("/potato?target=UNREADABLE_POTATO&section=.text&idx=0")
     # The pane the failure leaves behind: the bare sentence this test
     # replaces had no onward cue, so the rendered words are the assertion.
-    assert "The source file could not be read. The Assembly and Original bytes below" in html
-    assert "The Assembly and Original bytes below still hold this function" in html
+    assert (
+        "The source file could not be read. The function's assembly and original bytes are below."
+        in html
+    )
 
 
 def test_empty_block_panel_names_the_next_step(
@@ -2028,7 +2030,7 @@ def test_function_panel_names_the_sections_it_could_not_fill(
     assert "No C implementation for this function yet." in html
     # The C pane's absence must point at what carries the code instead, so
     # the reader does not stop at a bare period mid-investigation.
-    assert "The Assembly and Original bytes below still hold this function" in html
+    assert "Its assembly and original bytes are below." in html
     assert "Original bytes" in html
     assert "These bytes are missing from the binary." in html
 
@@ -2177,7 +2179,7 @@ def test_function_list_empty_result_names_the_next_step():
 
     filtered = render_potato_url(f"/potato?target={target}&view=functions&status=NO_SUCH_STATUS")
     assert "No functions with status" in filtered
-    assert "Check the criterion, or clear it to list every function." in filtered
+    assert "Check the status, or clear it to list every function." in filtered
     assert ">Clear filter<" in filtered
 
 

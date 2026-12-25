@@ -1770,7 +1770,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
         <tr><td>
           <table id="grid-container" tabindex="-1" border="0" cellpadding="0" cellspacing="0" bgcolor="{{GLASS_COLOR}}" width="100%">
           <!-- Labels the grid for the "[Skip to grid]" target, which lands here. -->
-          <caption align="bottom"><font size="2" color="{{GLASS_MUTED}}">Click a block, or move to one with Tab and press Enter, to read it. Each lens is one block, in address order.</font></caption>
+          <caption align="bottom"><font size="2" color="{{GLASS_MUTED}}">Click a block, or move to one with Tab and press Enter, to read it. Blocks run in address order.</font></caption>
           <tr><td>
           {{!grid_html}}
           </td></tr></table>
@@ -1838,7 +1838,7 @@ def _shortcuts_html(
 
 _PANEL_SRC = r"""
 % if not has_cell:
-<p><font size="3"><b>{{"That block is no longer here" if stale_selection else "Select a block"}}</b></font></p><p><font color="{{MUTED_COLOR}}">{{"The link named a block this section no longer holds. The coverage may have been rebuilt since it was copied. " if stale_selection else ""}}{{("This section holds no blocks to select. Another section's blocks are under its tab above." if has_sibling_sections else "This section holds no blocks to select. Check whether the build that wrote this target covered it.") if no_blocks else "Click a lens in the map, or search for a function above, to read its source, assembly and bytes."}}</font></p>
+<p><font size="3"><b>{{"That block is no longer here" if stale_selection else "Select a block"}}</b></font></p><p><font color="{{MUTED_COLOR}}">{{"The link named a block this section no longer holds. The coverage may have been rebuilt since it was copied. " if stale_selection else ""}}{{("This section holds no blocks to select. Another section's blocks are under its tab above." if has_sibling_sections else "This section holds no blocks to select. Check whether the build that wrote this target covered it.") if no_blocks else "Click a block in the map, or search for a function above, to read its source, assembly and bytes."}}</font></p>
 % else:
 <p id="block"><font size="3"><b>Block {{idx}}</b></font>
 % if prev_url:
@@ -2004,8 +2004,8 @@ def _no_data_page(target: str, error: str | None) -> str:
 _RENDER_ERROR_BODY = (
     _fallback_head("internal server error")
     + f"<body><main>{_FALLBACK_MARK}<h1>Internal server error</h1>"
-    "<p>Potato Mode could not render this page. The server log carries the "
-    'detail; <a href="/potato">retry</a> or <a href="/">open the SPA</a>.</p>'
+    "<p>Potato Mode could not render this page. The server log has the cause. "
+    '<a href="/potato">Retry</a> or <a href="/">open the dashboard</a>.</p>'
     "</main></body></html>"
 )
 
@@ -4419,7 +4419,7 @@ def _render_function_list(
             parts.append(
                 f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions with status '
                 f"{_esc(status_filter)}. "
-                f"Check the criterion, or clear it to list every function. "
+                f"Check the status, or clear it to list every function. "
                 f'<a href="{without_search}">Clear filter</a>'
                 "</font></td></tr>"
             )
@@ -5277,15 +5277,14 @@ def _panel_function_detail(
         ctx["c_heading"] = _section_heading(f"C source ({files[0]})")
         ctx["code_html"] = (
             f'<font color="{MUTED_COLOR}">The source file could not be read. '
-            "The Assembly and Original bytes below still hold this function's "
-            "code.</font>"
+            "The function's assembly and original bytes are below.</font>"
         )
     else:
         ctx["c_heading"] = _section_heading("C source")
         ctx["code_html"] = (
             f'<font color="{MUTED_COLOR}">'
-            "No C implementation for this function yet. The Assembly and "
-            "Original bytes below still hold this function's code.</font>"
+            "No C implementation for this function yet. "
+            "Its assembly and original bytes are below.</font>"
         )
 
     # Assembly (only meaningful for code cells)

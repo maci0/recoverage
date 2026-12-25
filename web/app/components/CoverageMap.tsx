@@ -673,12 +673,12 @@ export function CoverageMap({
     <div className="well mx-1.25">
       <Plate section={section} blocks={pack.n}>
         {zoomable && (
-          <div className="flex gap-1" role="group" aria-label="Lens size">
+          <div className="flex gap-1" role="group" aria-label="Map scale">
             <Button size="sm" variant="glass" active={view === "whole"} aria-pressed={view === "whole"} title="Fit the whole section in one view" onClick={() => onView("whole")}>
               Whole section
             </Button>
-            <Button size="sm" variant="glass" active={view === "lens"} aria-pressed={view === "lens"} title="Draw every lens large enough to read" onClick={() => onView("lens")}>
-              Single lenses
+            <Button size="sm" variant="glass" active={view === "lens"} aria-pressed={view === "lens"} title="Draw every block large enough to read" onClick={() => onView("lens")}>
+              Single blocks
             </Button>
           </div>
         )}
@@ -771,7 +771,7 @@ function Plate({ section, blocks, children }: { section: Section; blocks: number
       )}
       <Engraved label="Size">{byteCount(section.size)}</Engraved>
       <Engraved label="Blocks">{count(blocks)}</Engraved>
-      <Engraved label="One lens">{byteCount(section.unitBytes)}</Engraved>
+      <Engraved label="One square">{byteCount(section.unitBytes)}</Engraved>
       <span className="sm:ms-auto">{children}</span>
     </div>
   );
@@ -878,7 +878,7 @@ function Readout({ cell, base, name }: { cell: Cell | undefined; base: number; n
   if (cell === undefined) {
     return (
       <p className="mx-px mt-0 mb-px flex min-h-11 items-center border-t border-panel-line px-3.75 py-2 text-micro text-panel-muted" aria-hidden="true">
-        Point at a lens to read it.
+        Point at a block to read it.
       </p>
     );
   }

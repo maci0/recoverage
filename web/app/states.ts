@@ -327,7 +327,7 @@ export const STATE_FILTERS = [
   { key: "exact", label: "EXACT", title: "Recompiled bytes identical", lamp: "exact", mark: "" },
   { key: "reloc", label: "RELOC", title: "Identical except linker-filled addresses", lamp: "reloc", mark: "mark-dots" },
   { key: "proven", label: "PROVEN", title: "Semantic equivalence proven", lamp: "proven", mark: "mark-hatch" },
-  { key: "near_match", label: "NEAR_MATCHING", title: "Close; the diff names the rest", lamp: "near", mark: "mark-dots" },
+  { key: "near_match", label: "NEAR_MATCHING", title: "Close; the diff shows what still differs", lamp: "near", mark: "mark-dots" },
   { key: "stub", label: "STUB", title: "Control flow still diverges", lamp: "stub", mark: "" },
   { key: "size_mismatch", label: "SIZE_MISMATCH", title: "Compiled size differs from the original", lamp: "fail", mark: "mark-hatch" },
   { key: "problem", label: "PROBLEM", title: "Build or classification failure", lamp: "fail", mark: "" },
