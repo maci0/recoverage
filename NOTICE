@@ -44,23 +44,43 @@ clsx, class-variance-authority
 
 relumea design tokens and icons
   Upstream: relumea/ai.relumea.brand, commit
-            36c575575f9186181664f73e320680af9c828246, as recorded with a
+            9d5fb8eb11f82009c0d458cd966fd40bd6aa9dba, as recorded with a
             per-file sha256 in brand-source.json (shipped in the sdist).
   Copied verbatim into this tree as web/app/system/tokens.css,
-  web/app/system/icons/Icon.tsx, web/app/system/icons/paths.ts and
-  src/recoverage/status_colors.py; the tokens and icons are compiled into
-  src/recoverage/assets/style.css and src/recoverage/assets/app.js. The
-  grant for the copies is the upstream repository's; this entry records
-  where the shipped copies came from so a consumer can trace them.
+  web/app/system/icons/Icon.tsx, web/app/system/icons/paths.ts,
+  src/recoverage/status_colors.py and src/recoverage/assets/favicon.svg;
+  the tokens and icons are compiled into src/recoverage/assets/style.css
+  and src/recoverage/assets/app.js. The grant for the copies is the
+  upstream repository's; this entry records where the shipped copies came
+  from so a consumer can trace them.
+
+  The same copy carries the sign-in provider marks, which this dashboard
+  does not use and no built asset contains:
+  web/app/system/icons/ProviderIcon.tsx,
+  web/app/system/icons/ProviderIcon.css,
+  web/app/system/icons/providers/README.md and
+  web/app/system/icons/providers/github.svg. The GitHub mark is a
+  trademark of GitHub, Inc.
 
 Archivo
   Copyright: Omnibus-Type (https://www.omnibus-type.com)
   Upstream: https://github.com/Omnibus-Type/Archivo
   License: SIL Open Font License 1.1 (full text below)
-  Shipped as src/recoverage/assets/archivo.woff2, a Latin subset with the
-  width axis pinned, copied from the relumea brand files. Its per-file
-  sha256 is recorded in brand-source.json beside the tokens and icons
-  above, under the same recorded commit.
+  Shipped twice, both Latin subsets copied from the relumea brand files:
+  src/recoverage/assets/archivo.woff2 with the width axis pinned, and
+  src/recoverage/assets/archivo-display.woff2, a semi-condensed cut for
+  titles. The per-file sha256 values are recorded in brand-source.json
+  beside the tokens and icons above, under the same recorded commit.
+
+National Park
+  Copyright: 2025 The National Park Project Authors
+             (https://github.com/benhoepner/National-Park)
+  Upstream: https://github.com/benhoepner/National-Park
+  License: SIL Open Font License 1.1 (full text below)
+  Shipped as src/recoverage/assets/national-park.woff2, a Latin subset
+  copied from the relumea brand files. Its per-file sha256 is recorded in
+  brand-source.json beside the tokens and icons above, under the same
+  recorded commit.
 
 JetBrains Mono
   Copyright: JetBrains Mono contributors (https://github.com/JetBrains/JetBrainsMono)

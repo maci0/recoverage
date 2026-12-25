@@ -43,51 +43,87 @@
   --ease-*: initial;
 
   /* Grounds and surfaces, back to front. */
-  --color-bg: light-dark(#fafafa, #0b0b0c);
-  --color-surface: light-dark(#ffffff, #131316);
-  --color-surface-2: light-dark(#f5f6f8, #1a1a1e);
-  --color-surface-3: light-dark(#eef0f3, #212126);
+  --color-bg: light-dark(#edf2ec, #10201a);
+  --color-surface: light-dark(#fafcf9, #172a23);
+  --color-surface-2: light-dark(#f0f4ef, #1d332b);
+  --color-surface-3: light-dark(#dfe7e0, #264036);
   /* Panel heads: not the ground, not the card. */
-  --color-raised: light-dark(#fcfcfd, #1a1a1e);
-  --color-code: light-dark(#fafafb, #101012);
+  --color-raised: light-dark(#f4f8f3, #1b3028);
+  --color-code: light-dark(#f5f8f4, #0c1713);
+
+  /* The painted wall: the brand ground behind a page's one claim (landing hero,
+     sign-in, covers). Working pages stand on `bg`. Only `text` and
+     `text-muted` are set on it. */
+  --color-wall: light-dark(#bfd3c4, #17342b);
+  --color-wall-line: light-dark(#a3bba9, #2f4e43);
+
+  /* The well: black lamp glass let into the enamel. One value in both themes,
+     because the glass does not repaint when the room goes dark. Everything
+     inside a well uses the `panel-*` and `lamp-*` tokens, never a themed one. */
+  --color-panel: #070d0b;
+  --color-panel-seat: #0f1915;
+  --color-panel-line: #24352d;
+  --color-panel-ink: #e6efe7;
+  --color-panel-muted: #93a89c;
+  --color-bezel: light-dark(#a9c0b0, #0b1713);
+  --color-bezel-edge: light-dark(#8ea797, #335046);
+
+  /* Lamps: a function in a well. EXACT, RELOC and PROVEN are lit and are the
+     only things on any surface that give off light. The rest are tinted glass
+     with no lamp behind it. `unlit` is a lens nobody has tried. */
+  --color-lamp-exact: #46d98c;
+  --color-lamp-reloc: #4fc4c6;
+  --color-lamp-proven: #c9f5cf;
+  --color-lamp-library: #a1637a;
+  --color-lamp-thunk: #a87348;
+  --color-lamp-near: #6377b3;
+  --color-lamp-stub: #6f7d75;
+  --color-lamp-live: #4f86a8;
+  --color-lamp-fail: #bd5a4d;
+  --color-lamp-unlit: #17231d;
 
   /* Hairlines are decoration (about 1.2:1). A control is told apart from its
      surface by its edge alone, so control lines carry 3:1 (WCAG 1.4.11). */
-  --color-border: light-dark(#e7e8ec, #28282e);
-  --color-border-strong: light-dark(#d5d8de, #3a3a42);
-  --color-control-line: light-dark(#82828a, #767681);
-  --color-control-line-hover: light-dark(#63636c, #8f8f9b);
+  --color-border: light-dark(#d3ddd5, #2b443a);
+  --color-border-strong: light-dark(#b4c4b8, #416055);
+  --color-control-line: light-dark(#6b7d73, #7b9387);
+  --color-control-line-hover: light-dark(#4b5c52, #9db4a8);
 
   /* Ink. The primary action is filled with `text` and labeled with `surface`,
      so it inverts with the theme. */
-  --color-text: light-dark(#0a0a0b, #ededef);
-  --color-text-muted: light-dark(#55585f, #a3a3ab);
-  --color-text-faint: light-dark(#686d75, #8f8f98);
-  --color-ink-hover: light-dark(#26262a, #c9c9cf);
+  --color-text: light-dark(#0b1511, #e9f1ea);
+  --color-text-muted: light-dark(#43534a, #b1c4ba);
+  /* `text-faint` is real text everywhere (labels, counts, slugs), so it is held
+     to 4.5:1 on every ground (WCAG 1.4.3): #5c6168 is 6.0:1 on the lightest
+     ground and #a8a8b0 7.9:1 on the darkest; the raised ground is higher. */
+  --color-text-faint: light-dark(#4a5a51, #adc0b6);
+  --color-ink-hover: light-dark(#22312a, #c8d5cb);
 
   /* The one accent: verdict green. */
-  --color-accent: light-dark(#0f7a42, #3fbf7a);
-  --color-accent-hover: light-dark(#0b6234, #5ccf91);
+  --color-accent: light-dark(#0c7040, #43c581);
+  --color-accent-hover: light-dark(#0a5a33, #64d699);
   --color-accent-ink: light-dark(#ffffff, #04170d);
-  --color-accent-soft: light-dark(#eaf5ef, #192b24);
+  --color-accent-soft: light-dark(#dcece1, #1b3d30);
 
   /* Tints behind a stopped run, a gated row and a failure. */
-  --color-warn-soft: light-dark(#fdf3ea, #2c271e);
-  --color-near-soft: light-dark(#eef1fa, #212635);
-  --color-fail-soft: light-dark(#f8eded, #322425);
-  --color-live-soft: light-dark(#ebf2f6, #1f2a33);
-  --color-scrim: light-dark(rgb(10 10 11 / 72%), rgb(0 0 0 / 72%));
+  --color-warn-soft: light-dark(#f8eedd, #33301f);
+  --color-near-soft: light-dark(#e6ebf5, #213042);
+  --color-fail-soft: light-dark(#f6e6e2, #3b2823);
+  --color-live-soft: light-dark(#e1edf1, #1a323b);
+  --color-scrim: light-dark(rgb(7 13 11 / 72%), rgb(0 0 0 / 72%));
   /* The invitation rail above the nav: an ink band in light, a quiet surface
      in dark, where an inverted band would be the brightest thing on the page. */
-  --color-rail: light-dark(#0a0a0b, #1a1a1e);
-  --color-rail-ink: light-dark(#ffffff, #ededef);
+  --color-rail: light-dark(#0b1511, #1b3028);
+  --color-rail-ink: light-dark(#ffffff, #e9f1ea);
 
-  /* Verdict words (`st-*`) are text and clear 4.5:1 on every surface. */
-  --color-st-exact: light-dark(#0f7a42, #4cc38a);
+  /* Verdict words (`st-*`) are text and clear 4.5:1 on every surface.
+     Library and thunk are plum and rust, not violet: the pair is told
+     from exact/reloc at a glance without reading as a purple gradient. */
+  --color-st-exact: light-dark(#0c7040, #4cc98b);
   --color-st-reloc: light-dark(#00686e, #33b6c4);
   --color-st-proven: light-dark(#265937, #8ae1af);
-  --color-st-library: light-dark(#943a77, #e9a3cd);
-  --color-st-thunk: light-dark(#5b3fa8, #b8a7f0);
+  --color-st-library: light-dark(#7a3b4f, #d492a8);
+  --color-st-thunk: light-dark(#8a4a2b, #d99a70);
   --color-st-near: light-dark(#445b99, #a8b8ed);
   --color-st-warn: light-dark(#8a5a00, #e3b65c);
   --color-st-stub: light-dark(#5f6673, #a3a3ab);
@@ -104,16 +140,16 @@
      EXACT, RELOC and PROVEN split by hue and lightness (emerald, cyan teal,
      forest and mint), so a dense map separates them; check-status-colors.py holds
      their minimum OKLab distance. */
-  --color-cell-exact: light-dark(#1f8249, #359b64);
-  --color-cell-reloc: light-dark(#258b93, #21787f);
-  --color-cell-proven: light-dark(#459873, #267e47);
-  --color-cell-library: light-dark(#a65d89, #a05a83);
-  --color-cell-thunk: light-dark(#8f83b3, #7063a0);
-  --color-cell-near: light-dark(#6f7fa7, #6c7ea8);
-  --color-cell-stub: light-dark(#868a92, #6b6b74);
-  --color-cell-live: light-dark(#628fab, #4f7088);
-  --color-cell-fail: light-dark(#ba7972, #a05c54);
-  --color-cell-unlit: light-dark(#eff0f3, #212124);
+  --color-cell-exact: light-dark(#187a42, #2fa566);
+  --color-cell-reloc: light-dark(#258b93, #3f9299);
+  --color-cell-proven: light-dark(#2f5f41, #a3d9b6);
+  --color-cell-library: light-dark(#9e5f75, #b87a90);
+  --color-cell-thunk: light-dark(#a8734e, #c99a7a);
+  --color-cell-near: light-dark(#6f7fa7, #7486b1);
+  --color-cell-stub: light-dark(#7b7f87, #86868f);
+  --color-cell-live: light-dark(#5985a1, #6a8ba4);
+  --color-cell-fail: light-dark(#ae6e68, #ba746a);
+  --color-cell-unlit: light-dark(#dde5de, #223a31);
   /* How much of a background coverage field shows, as mask alpha. Fills sit
      3:1 off their ground in both themes, so a field behind text shows at half
      strength in both. */
@@ -121,81 +157,81 @@
 
   /* Registry fills: one cell per tool. Gated shares the NEAR steel blue because
      both mean "stops here until something changes". */
-  --color-tool-read: light-dark(#cdd2da, #39393b);
+  --color-tool-read: light-dark(#c3cec6, #385046);
   --color-tool-gated: light-dark(#a8b8ed, #6c7ea8);
 
   /* Code listing palette, shared with the workspace so a sample on the landing
      looks like the product. Each clears AA on the ground and on accent-soft,
-     the tint of a selected line. */
-  --color-syn-keyword: light-dark(#5b3fa8, #b8a7f0);
+     the tint of a selected line. Keyword is rust, not violet. */
+  --color-syn-keyword: light-dark(#8a4a2b, #d99a70);
   --color-syn-type: light-dark(#0b5c8a, #6cb4e4);
   --color-syn-string: light-dark(#445b99, #a8b8ed);
-  --color-syn-number: light-dark(#0f7a42, #4cc38a);
+  --color-syn-number: light-dark(#0c7040, #4cc98b);
   --color-syn-register: light-dark(#0b5c8a, #6cb4e4);
-  --color-syn-call: light-dark(#0f7a42, #3fbf7a);
-  --color-syn-comment: light-dark(#62666e, #8e8e97);
+  --color-syn-call: light-dark(#0c7040, #43c581);
+  --color-syn-comment: light-dark(#4a5a51, #a6b9af);
 
   --font-sans: "Archivo", "Archivo Fallback", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  /* Nameplate: Archivo cut semi-condensed (wdth 76, wght 640). Headings only,
+     at `text-title` and up. */
+  --font-display: "Archivo Display", "Archivo Display Fallback", "Archivo", sans-serif;
+  /* Engraved legend: National Park, drawn from router-cut sign lettering.
+     Capitals on a panel or above a column, 11 to 13px, `tracking-legend`. */
+  --font-legend: "National Park", "Archivo", sans-serif;
 
   /* Type scale. Six body steps and four display steps, each visibly apart:
-     11 / 12 / 14 / 18 / 22, then 32 / 30-42 / 36-60 / 40-72. */
+     11 / 12 / 14 / 16 / 18 / 22, then 32 / 34-56 / 44-92 / 52-138. */
   --text-chip: 0.6875rem;
   --text-micro: 0.75rem;
   --text-data: 0.875rem;
+  --text-body: 1rem;
   --text-intro: 1.125rem;
   --text-lede: 1.375rem;
   --text-figure: 2rem;
-  --text-title: clamp(1.875rem, 3vw, 2.625rem);
-  --text-headline: clamp(2.25rem, 4.4vw, 3.75rem);
-  --text-display: clamp(2.5rem, 5vw, 4.5rem);
+  --text-title: clamp(2.125rem, 3.9vw, 3.5rem);
+  --text-headline: clamp(2.75rem, 6.4vw, 5.75rem);
+  --text-display: clamp(3.25rem, 9.6vw, 8.625rem);
 
-  --leading-display: 1.05;
-  --leading-title: 1.14;
+  --leading-display: 0.88;
+  --leading-title: 0.98;
   --leading-snug: 1.5;
   --leading-body: 1.55;
   --leading-prose: 1.6;
   --leading-code: 1.7;
 
-  --tracking-display: -0.028em;
-  --tracking-title: -0.025em;
+  --tracking-display: -0.032em;
+  --tracking-title: -0.024em;
   --tracking-figure: -0.02em;
   --tracking-tight: -0.01em;
   --tracking-logo: -0.03em;
-  --tracking-label: 0.06em;
-  --tracking-chip: 0.04em;
+  --tracking-label: 0.08em;
+  --tracking-chip: 0.05em;
+  --tracking-legend: 0.12em;
 
   /* Spacing: every `p-*`, `gap-*`, `m-*` step is a multiple of 4px. No named
      overrides: `p-7` is 28px in every repo. */
   --spacing: 0.25rem;
 
   /* Corners, ascending. A literal radius in a class is a rung this ladder does
-     not have. The ladder stops at `action` (10px): a coverage instrument
-     reads as a bench, not a card stack, so no rung above a control exists
-     to soft-bound a panel. Panels, the map and modal content therefore read
-     `radius-action` rather than `rounded-none`: the hairline takes the bench
-     corner, and the stock `rounded-md` the library default would have used
-     was never a choice this surface made. */
+     not have. Sharp by design: this is an instrument, not a marketing surface,
+     so containers stay near-square and only chips and controls carry a curve. */
   --radius-hair: 1px;
-  --radius-cell: 3px;
-  --radius-chip: 5px;
-  --radius-control: 9px;
-  --radius-action: 10px;
+  --radius-cell: 2px;
+  --radius-chip: 4px;
+  --radius-control: 6px;
+  --radius-action: 6px;
+  --radius-card: 8px;
+  --radius-panel: 8px;
+  /* A well, and the lens in it: the mark's own corner, a quarter of the cell. */
+  --radius-well: 12px;
+  --radius-lamp: 24%;
 
-  /* The empty map's stack: one verb-led heading, one guidance line, one
-     action. The measure caps the guidance at a reading line so a short
-     message does not stretch to the panel's full width and read as a wide
-     card; the vertical padding is the pause that separates the state from
-     the column it sits in. */
-  --container-empty: 46ch;
-
-  /* The one shadow: floating popovers only (search results, the code modal,
-     the regen notice). Panels and the map take a border instead, never
-     both, and the shadow is flat and hard-edged: no soft lift, no blur
-     spread, so a floating surface reads as paper on the bench. */
+  /* The one shadow: the floating nav and popovers. Content panels take a
+     border instead, never both. */
   --shadow-lift:
-    0 1px 0 light-dark(rgb(10 10 11 / 10%), rgb(0 0 0 / 55%)),
-    0 0 0 1px light-dark(rgb(10 10 11 / 8%), rgb(237 237 239 / 14%));
+    0 1px 2px light-dark(rgb(11 21 17 / 8%), rgb(0 0 0 / 40%)),
+    0 14px 36px -18px light-dark(rgb(11 21 17 / 28%), rgb(0 0 0 / 70%));
 
   /* Motion. Short functional transitions, and one authored moment (the
      coverage scan). `prefers-reduced-motion: reduce` stops both. */
@@ -204,6 +240,7 @@
   --default-transition-duration: 150ms;
   --default-transition-timing-function: var(--ease-standard);
   --duration-meter: 260ms;
+  --duration-strike: 420ms;
   --duration-scan: 1500ms;
 
   /* Icons: 24-unit grid; the stroke in px at every rendered size. */
@@ -266,4 +303,80 @@
   [data-icon][width="16"] {
     stroke-width: calc(var(--icon-stroke) * 24 / 16);
   }
+
+  /* Directional icons mirror with the document's inline direction, so a
+     "next" chevron points to the reading direction's end in RTL as well as
+     LTR. The list is the inline-axis glyphs only; up/down chevrons, and
+     rotation or exchange glyphs whose mirror is their own meaning, stay put. */
+  [dir="rtl"] [data-icon="chevron-left"],
+  [dir="rtl"] [data-icon="chevron-right"],
+  [dir="rtl"] [data-icon="chevrons-left"],
+  [dir="rtl"] [data-icon="chevrons-right"],
+  [dir="rtl"] [data-icon="arrow-left"],
+  [dir="rtl"] [data-icon="arrow-right"] {
+    transform: scaleX(-1);
+  }
+}
+
+/* The lamp panel. `well` is the black glass and its bezel; `lamp` is one lens.
+   A lamp takes its state from `data-lamp`; only the three proven states carry
+   a lamp behind the glass (`--lamp-lit`), so nothing else can glow. The halo
+   scales with the lens because it is set in `em` of the lens size. */
+@utility well {
+  position: relative;
+  border-radius: var(--radius-well);
+  background-color: var(--color-panel);
+  color: var(--color-panel-ink);
+  box-shadow:
+    inset 0 0 0 1px var(--color-panel-line),
+    inset 0 2px 3px rgb(0 0 0 / 70%),
+    0 0 0 4px var(--color-bezel),
+    0 0 0 5px var(--color-bezel-edge);
+}
+
+@utility legend {
+  font-family: var(--font-legend);
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: var(--tracking-legend);
+  text-transform: uppercase;
+}
+
+@utility lamp {
+  --lamp: var(--color-lamp-unlit);
+  --lamp-size: 0.75rem;
+  display: inline-block;
+  flex: none;
+  width: var(--lamp-size);
+  height: var(--lamp-size);
+  border-radius: var(--radius-lamp);
+  background-color: var(--lamp);
+  background-image: linear-gradient(rgb(255 255 255 / 12%), rgb(0 0 0 / 14%));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 9%);
+  forced-color-adjust: none;
+
+  &[data-lamp="exact"] { --lamp: var(--color-lamp-exact); }
+  &[data-lamp="reloc"] { --lamp: var(--color-lamp-reloc); }
+  &[data-lamp="proven"] { --lamp: var(--color-lamp-proven); }
+  &[data-lamp="library"] { --lamp: var(--color-lamp-library); }
+  &[data-lamp="thunk"] { --lamp: var(--color-lamp-thunk); }
+  &[data-lamp="near"] { --lamp: var(--color-lamp-near); }
+  &[data-lamp="stub"] { --lamp: var(--color-lamp-stub); }
+  &[data-lamp="live"] { --lamp: var(--color-lamp-live); }
+  &[data-lamp="fail"] { --lamp: var(--color-lamp-fail); }
+
+  &[data-lamp="exact"],
+  &[data-lamp="reloc"],
+  &[data-lamp="proven"] {
+    background-image: radial-gradient(circle at 50% 42%, rgb(255 255 255 / 46%), transparent 62%);
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 16%),
+      0 0 calc(var(--lamp-size) * 0.7) color-mix(in srgb, var(--lamp) 42%, transparent);
+  }
+}
+
+/* A lamp outside a well (a legend row, a table cell) keeps its own housing. */
+@utility lamp-housed {
+  outline: calc(var(--lamp-size) * 0.22) solid var(--color-panel);
+  margin: calc(var(--lamp-size) * 0.22);
 }

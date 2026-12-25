@@ -54,14 +54,16 @@ _DERIVED_PRESET = _ROOT / "tools" / "oxlint" / "rikalabs-strict.json"
 # Third-party code copied into the repo, and the record of what that copy is.
 _VENDOR_TREE = _ROOT / "tools" / "oxlint" / "anti-slop"
 _VENDOR_MANIFEST = _ROOT / "tools" / "oxlint" / "anti-slop.manifest.json"
-# The relumea-brand copies (web/app/system/, status_colors.py and the two
-# shipped fonts) and the record of their upstream and per-file digests.
+# The relumea-brand copies (web/app/system/, status_colors.py, the favicon and
+# the shipped fonts) and the record of their upstream and per-file digests.
 _BRAND_SOURCE = _ROOT / "brand-source.json"
 # The shipped font copies: brand files with an OFL grant in NOTICE, shipped
 # as binary assets no other provenance record reached.
 _BRAND_FONT_ASSETS = (
+    "src/recoverage/assets/archivo-display.woff2",
     "src/recoverage/assets/archivo.woff2",
     "src/recoverage/assets/jetbrains-mono.woff2",
+    "src/recoverage/assets/national-park.woff2",
 )
 # The one place a CI job may fetch the sibling. A job may not clone rebrew
 # itself, and the action may not carry a pin: tools/ci_clone_rebrew.sh owns it.
@@ -5075,8 +5077,8 @@ class TestVendoredLintPlugin:
 class TestBrandSourceProvenance:
     """`brand-source.json` records the verbatim relumea-brand copies.
 
-    `web/app/system/`, `src/recoverage/status_colors.py` and the two shipped
-    fonts are copies, not first-party code: AGENTS.md says never edit them,
+    `web/app/system/`, `src/recoverage/status_colors.py`, the favicon and the
+    shipped fonts are copies, not first-party code: AGENTS.md says never edit them,
     re-copy after an upstream change. The anti-slop tree has the same shape
     and is held by `TestVendoredLintPlugin`; this record had no gate, so four
     of its eight files drifted (three edited in-tree, four provider icons
@@ -5129,7 +5131,11 @@ class TestBrandSourceProvenance:
             path.relative_to(_ROOT).as_posix()
             for path in (_ROOT / "web" / "app" / "system").rglob("*")
             if path.is_file()
-        } | {"src/recoverage/status_colors.py", *_BRAND_FONT_ASSETS}
+        } | {
+            "src/recoverage/status_colors.py",
+            "src/recoverage/assets/favicon.svg",
+            *_BRAND_FONT_ASSETS,
+        }
         assert recorded, "brand-source.json records no files; the gate checked nothing"
         assert on_disk, "no brand copies found; the gate checked nothing"
         assert recorded == on_disk, (

@@ -1275,6 +1275,8 @@ _STATIC_TYPE_BY_NAME = {
     "og-image.svg": _STATIC_TYPES[".svg"],
     "highlight.js": _STATIC_TYPES[".js"],
     "archivo.woff2": _STATIC_TYPES[".woff2"],
+    "archivo-display.woff2": _STATIC_TYPES[".woff2"],
+    "national-park.woff2": _STATIC_TYPES[".woff2"],
     "jetbrains-mono.woff2": _STATIC_TYPES[".woff2"],
 }
 
@@ -1332,7 +1334,7 @@ def _note_asset_served(filename: str) -> None:
 
 @app.get(
     "/<filename:re:(?:app\\.js|style\\.css|print\\.css|favicon\\.svg|og-image\\.svg|highlight\\.js"
-    "|archivo\\.woff2|jetbrains-mono\\.woff2)>"
+    "|archivo\\.woff2|archivo-display\\.woff2|national-park\\.woff2|jetbrains-mono\\.woff2)>"
 )
 def serve_static_asset(filename: str) -> bytes | HTTPResponse:
     """Serve a packaged static asset (``app.js``, ``style.css``, the fonts).
