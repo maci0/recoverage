@@ -15,9 +15,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Potato Mode carries a small embedded stylesheet. It still runs no script and requests no other file, its cells flow to the width of a phone, and pointing at or focusing a block prints its range and state.
 - The wheel carries two more fonts, both SIL OFL 1.1 and listed in `NOTICE`: `archivo-display.woff2`, the semi-condensed cut of Archivo that headings and figures use, and `national-park.woff2`, for the legends engraved in the well. The server answers the first without a token, because the sign-in page draws with it.
 
-### Removed
-- `recoverage.potato.ACTIVE_L`, `ACTIVE_MID`, `ACTIVE_R`, `INACTIVE_L`, `INACTIVE_MID`, `INACTIVE_R` and `FILTER_COLORS`, which held the slices of Potato Mode's drawn button images. Its controls are styled links now.
-
 ### Fixed
 - The map is packed, laid out and painted once per load. The search index, which carries no blocks, replaced the section and did it all again.
 - The map keeps its colors in a forced-colors mode. Every block was painted in the page's text color.
@@ -27,6 +24,9 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A cached `/data` answer below the compression floor is sent without a `Content-Encoding` header. It carried `br` over plain JSON, which a browser fails to decode.
 - Potato Mode no longer prints "21/0 functions matched" in a section that holds blocks and no functions.
 - Potato Mode no longer scrolls sideways on a phone.
+
+### Removed
+- `recoverage.potato.ACTIVE_L`, `ACTIVE_MID`, `ACTIVE_R`, `INACTIVE_L`, `INACTIVE_MID`, `INACTIVE_R` and `FILTER_COLORS`, which held the slices of Potato Mode's drawn button images. Its controls are styled links now.
 
 ## [12.4.0] - 2026-12-17
 

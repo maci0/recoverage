@@ -10,6 +10,7 @@ asset that ships, and a rebuild of one commit normalizes to the same bytes.
 
 from __future__ import annotations
 
+import collections
 import copy
 import fnmatch
 import gzip
@@ -842,13 +843,6 @@ class TestLongDescriptionLinksResolveWhereItIsRendered:
         assert matched >= 1, "README.md links no repository file; this check is vacuous"
 
 
-#: How far a shot's mean chrome channel may sit from the nearest brand ground
-#: and still be read as that ground. 12/255 covers a page whose top rows mix
-#: the ground with one raised surface and its border; the pre-token slate and
-#: sky grounds land 60+ away from every ground the tokens declare.
-_GROUND_TOLERANCE = 12
-
-
 class TestShippedScreenshotsAreWhatTheyAreNamed:
     """A screenshot the README shows is part of the product.
 
@@ -865,8 +859,8 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
     gate rather than a hand-maintained list that drifts from the bytes.
     """
 
-    #: The mean channel a ground has to be under to count as dark. The
-    #: brand's own two are `#0b0b0c` (11) and `#fafafa` (250), so the
+    #: The channel a ground has to be under to count as dark. The brand's
+    #: own two are `#10201a` (16) and `#edf2ec` (237), so the
     #: midpoint is nowhere near either and the gate does not depend on where
     #: between them a re-shoot lands.
     _LIGHT_GROUND = 128
@@ -931,7 +925,7 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
         ]
         assert dark_shots, "no dark-captioned PNG shot was checked; the verdict would be vacuous"
         mislabelled = [
-            f"{path} is captioned dark but its ground averages {_png_ground(_ROOT / path)}/255"
+            f"{path} is captioned dark but its ground is {_png_ground(_ROOT / path)}/255"
             for path in dark_shots
             if _png_ground(_ROOT / path) > self._LIGHT_GROUND
         ]
@@ -1021,6 +1015,14 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
                 255,
             )
         )
+        # A dark mark over a third of a light ground leaves the ground light.
+        cases.append(
+            (
+                "a mark is not the ground",
+                png(9, 9, 8, 0, (b"\x00" + b"\x07" * 3 + b"\xfa" * 6) * 9),
+                0xFA,
+            )
+        )
         # Interlaced RGB, all white: seven passes of partial rows.
         raw = b""
         for x0, y0, xs, ys in (
@@ -1087,6 +1089,31 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
                 path = Path(fh.name)
             with pytest.raises(UnreadablePngError):
                 _png_ground(path)
+
+    def test_a_corner_no_value_covers_half_of_has_no_ground(self) -> None:
+        """The commonest value of a gradient is an accident, not a ground."""
+        import struct
+        import zlib
+
+        def chunk(kind: bytes, body: bytes) -> bytes:
+            return (
+                struct.pack(">I", len(body))
+                + kind
+                + body
+                + struct.pack(">I", zlib.crc32(kind + body) & 0xFFFFFFFF)
+            )
+
+        blob = (
+            b"\x89PNG\r\n\x1a\n"
+            + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 0, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress((b"\x00" + bytes(range(8))) * 8))
+            + chunk(b"IEND", b"")
+        )
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as fh:
+            fh.write(blob)
+            path = Path(fh.name)
+        with pytest.raises(UnreadablePngError, match="no ground"):
+            _png_ground_uncached(path)
 
     def test_a_huge_width_header_refuses_before_allocating_its_stride(self) -> None:
         """Width 0xFFFFFFFF RGB8 spells a ~12 GB stride a one-row stream
@@ -1164,14 +1191,12 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
             )
         }
         assert len(grounds) == 2, "tokens.css no longer spells both grounds for bg/surface"
-        # `_png_ground` returns the MEAN red channel of the chrome, so a whole
-        # ground never survives the division: a page that is 66% `#ffffff` and
-        # 34% `#f5f6f8` averages to a byte no token holds. So a shot is read as
-        # the NEAREST ground, which is what the eye does, and the test is about
-        # which palette a shot wears rather than about one pixel row.
+        # The header is one flat ground around the brand mark, so the value most
+        # of the corner wears is a token's own byte and is matched exactly.
         candidates = sorted({value for pair in grounds.values() for value in pair})
-        # The pre-token palette's grounds, named so a failure says what moved.
-        stale = {"#f8fafc", "#0f1319", "#3f4958"}  # slate-50, the old dark bg, slate-700
+        # The red of the pre-token palette's grounds, so a failure says what
+        # moved: slate-50 `#f8fafc`, the old dark `#0f1319`, slate-700 `#3f4958`.
+        stale = {0xF8, 0x0F, 0x3F}
 
         shots = [
             _ROOT / match["path"]
@@ -1181,11 +1206,12 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
         assert len(shots) >= 3, "the README no longer shows the dashboard this gate reads"
         offenders = []
         for shot in shots:
-            mean = _png_ground(shot)
-            nearest = min(candidates, key=lambda hex_: abs(int(hex_[1:3], 16) - mean))
-            if abs(int(nearest[1:3], 16) - mean) > _GROUND_TOLERANCE:
-                note = " (a ground from the pre-token palette)" if f"#{mean:02x}" in stale else ""
-                offenders.append(f"{shot.name} sits on #{mean:02x}, nearest {nearest}{note}")
+            ground = _png_ground(shot)
+            if ground not in {int(hex_[1:3], 16) for hex_ in candidates}:
+                note = " (a ground from the pre-token palette)" if ground in stale else ""
+                offenders.append(
+                    f"{shot.name} sits on red {ground:02x}, not one of {candidates}{note}"
+                )
         assert not offenders, (
             "a screenshot shows a palette this package does not ship: "
             f"{offenders}. Re-shoot it from a running `recoverage serve` and delete "
@@ -1198,7 +1224,12 @@ class UnreadablePngError(ValueError):
 
 
 def _png_ground_uncached(path: Path) -> int:
-    """The mean channel of a PNG's top-left 64x64 block, the page chrome.
+    """The channel value most of a PNG's top-left 64x64 block wears.
+
+    The block is the page chrome with the brand mark on it, so it is the
+    commonest value and not the mean: the mark is dark in both themes and
+    pulled a light ground of 250 down to 214. A block no value covers half
+    of has no ground and raises UnreadablePngError.
 
     Enough to tell a light ground from a dark one, and stdlib only, so the
     gate needs no image library. The PNG filters are un-applied because a
@@ -1215,20 +1246,15 @@ def _png_ground_uncached(path: Path) -> int:
     channel: it is read through the PLTE chunk (white is often index 0 and
     black index 255, so the index itself reads inversely), and a sub-8-bit
     sample is unpacked and scaled to a byte, because every one of those
-    encodings read as ground 0, which is within tolerance of the dark
-    ground and so satisfied both verdicts for a light shot. An interlaced
+    encodings read as ground 0, a dark ground, for a light shot. An interlaced
     (Adam7) stream is seven sub-images with their own strides, decoded pass
     by pass; read as full rows it likewise read short and returned 0. A
     header naming no pixels, an unknown colour type or bit depth, a
     palette index with no PLTE entry, an unknown filter, or a stream too
-    short for the rows claimed all raise UnreadablePngError: ground 0 is within
-    tolerance of the dark ground, so returning it passed both verdicts for
-    an unreadable shot. The mean is ROUNDED,
-    not floored: flooring biases every ground down by up to one step, in
-    the same direction as the tolerance, so the tolerance was spent on the
-    reader before the shot was judged. The mean runs over the first
-    channel only -- for greyscale it is the pixel, for RGB/RGBA the red
-    the palette grounds are quoted in.
+    short for the rows claimed all raise UnreadablePngError, since
+    ground 0 would read as a dark shot. Only the first channel is counted:
+    for greyscale it is the pixel, for RGB/RGBA the red the palette grounds
+    are quoted in.
     """
     import struct
     import zlib
@@ -1317,8 +1343,7 @@ def _png_ground_uncached(path: Path) -> int:
             (0, 1, 1, 2),
         ]
     )
-    total = 0
-    samples = 0
+    counts: collections.Counter[int] = collections.Counter()
     pos = 0
     for x_start, y_start, x_step, y_step in passes:
         pass_width = len(range(x_start, width, x_step))
@@ -1353,7 +1378,7 @@ def _png_ground_uncached(path: Path) -> int:
             # remaining passes (whose first rows are likewise below y=64
             # only for their own first rows) still enter through this
             # loop; skipping the unfilter arithmetic here is the whole win.
-            if not interlace and samples and y_start + row * y_step >= 64:
+            if not interlace and counts and y_start + row * y_step >= 64:
                 # Non-interlaced: every later row is likewise past 64, so
                 # the block is complete. Validate only that the stream
                 # holds the remaining rows (one bounds check), then stop.
@@ -1405,14 +1430,13 @@ def _png_ground_uncached(path: Path) -> int:
                     raise UnreadablePngError(
                         f"unreadable PNG {path}: verdict refused, not ground 0"
                     )
-                total += value
-                samples += 1
-    if samples == 0:
+                counts[value] += 1
+    if not counts:
         raise UnreadablePngError(f"unreadable PNG {path}: no samples in the 64x64 block")
-    # Rounded mean, half up, in integers: adding half the divisor before
-    # the floor division ``samples`` is non-zero here because the block is
-    # non-empty (width and height both passed the guard above).
-    return (total + samples // 2) // samples
+    ground, share = counts.most_common(1)[0]
+    if share * 2 <= counts.total():
+        raise UnreadablePngError(f"no ground in {path}: no value covers half of its corner")
+    return ground
 
 
 #: Two tests decode the same committed screenshots (40-60 ms each: full
