@@ -7,6 +7,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 - The web tools run on Bun 1.5.0, and `bun run typecheck:web` runs `bun check` in place of `tsc`, so the `typescript` package is gone. The committed bundle is unchanged.
+- The dashboard, Potato Mode, the sign-in and error pages, the share card and the print sheet wear the relumea lamp panel. The coverage map is one dark glass well in both themes: a block with proof (EXACT, RELOC, PROVEN) is a lit lens with a halo, every other verdict is tinted glass without one, and undocumented bytes, padding, data and thunks are unlit. Where a lens is drawn too small for a halo, it keeps its fill. The marks that tell states apart without color stay, and so do the printed state words.
+- The state filter is also the map's key. The separate legend under the map is gone, and the states are listed in verdict order: EXACT, RELOC, PROVEN, NEAR_MATCHING, STUB, SIZE_MISMATCH, PROBLEM, LIBRARY, PADDING.
+- The block panel docks beside the map in a window wide enough for both and shows source, assembly and bytes as columns. In a smaller window it stays under the map.
+- Potato Mode carries a small embedded stylesheet. It still runs no script and loads no file but its icon, its cells flow to the width of a phone, and pointing at or focusing a block prints its range and state.
+- The wheel carries `archivo-display.woff2`, the semi-condensed cut of Archivo the headings and figures use (SIL OFL 1.1, listed in `NOTICE`). The server answers it without a token, as it does the other two faces.
+
+### Removed
+- `recoverage.potato.ACTIVE_L`, `ACTIVE_MID`, `ACTIVE_R`, `INACTIVE_L`, `INACTIVE_MID`, `INACTIVE_R` and `FILTER_COLORS`, which held the slices of Potato Mode's drawn button images. Its controls are styled links now.
+
+### Fixed
+- Search filters the map while the reader types. It used to wait for Enter or for the field to lose focus.
+- A notice stays on screen while it holds keyboard focus. The handlers that pause its timer never fired.
+- A cached `/data` answer below the compression floor is sent without a `Content-Encoding` header. It carried `br` over plain JSON, which a browser fails to decode.
+- Potato Mode no longer prints "21/0 functions matched" in a section that holds blocks and no functions.
+- Potato Mode no longer scrolls sideways on a phone.
 
 ## [12.4.0] - 2026-12-17
 
