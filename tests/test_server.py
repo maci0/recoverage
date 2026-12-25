@@ -10968,6 +10968,71 @@ class TestMtimeNsToUtc:
         assert stamp.utcoffset() == timedelta(0)
 
 
+class TestSpaWellHelpersRun:
+    """The well's own arithmetic, run rather than read."""
+
+    @staticmethod
+    def _run(tmp_path: Path, driver: str) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        script = tmp_path / "well.ts"
+        script.write_text(driver, encoding="utf-8")
+        proc = subprocess.run(
+            [bun, "run", str(script)], capture_output=True, text=True, timeout=60, check=False
+        )
+        assert proc.returncode == 0, f"{proc.stdout} {proc.stderr}"
+        assert proc.stdout.strip() == "ok"
+
+    def test_a_section_opens_whole_and_can_be_drawn_larger(self, tmp_path: Path) -> None:
+        """The fitted lattice stays inside its room until its pitch is 3px, and the
+        single-lens view holds a readable size and grows instead. Each row's
+        address is the offset of the byte its first lens stands for."""
+        pack = (WEB_APP / "grid" / "pack.ts").resolve().as_uri()
+        self._run(
+            tmp_path,
+            "import { layoutSection, lensPitch, packSection, rowOffset } from "
+            f"{json.dumps(pack)};\n"
+            "const fail = (why: string): never => { console.error(why); process.exit(1); };\n"
+            "const cells = (n: number) => Array.from({ length: n }, (_, i) =>"
+            " ({ start: i * 32, end: i * 32 + 32, span: 2, state: 'exact', functions: [] }));\n"
+            "for (const n of [1, 500, 5000, 40000]) {\n"
+            "  const packed = packSection({ cells: cells(n) });\n"
+            "  const draw = (view: 'whole' | 'lens') =>"
+            " layoutSection(packed, 1292, 64, 1440, { height: 520, view });\n"
+            "  const whole = draw('whole'), single = draw('lens');\n"
+            "  const pitch = whole.cell + whole.gap;\n"
+            "  if (pitch < 3) fail(`${n} blocks drawn under the smallest pitch`);\n"
+            "  if (pitch > 3 && whole.rows * pitch > 520) fail(`${n} blocks overflow`);\n"
+            "  if (!Number.isInteger(whole.cell)) fail(`${n} blocks have blurred edges`);\n"
+            "  if (single.cell + single.gap < lensPitch(1440)) fail(`${n} lenses too small`);\n"
+            "  for (const geo of [whole, single]) for (let row = 0; row < geo.rows; row += 1) {\n"
+            "    const want = row * geo.cols * 16, got = rowOffset(geo, packed, row, 16);\n"
+            "    if (got !== want) fail(`row ${row} of ${n} reads ${got}, not ${want}`);\n"
+            "  }\n"
+            "  if (rowOffset(whole, packed, whole.rows, 16) !== -1) fail('a row past the end');\n"
+            "}\n"
+            "console.log('ok');\n",
+        )
+
+    def test_the_source_pane_opens_at_the_definition(self, tmp_path: Path) -> None:
+        """A call, a prototype, a comment and a longer name are not the function."""
+        module = (WEB_APP / "lib" / "format.ts").resolve().as_uri()
+        source = (
+            "/* unpack(x) */\nint unpack(int x);\nint my_unpack(int x)\n{\n"
+            "    return unpack(x);\n}\n\nint unpack(int x)\n{\n    return x;\n}\n"
+        )
+        self._run(
+            tmp_path,
+            f"import {{ definitionLine }} from {json.dumps(module)};\n"
+            f"const source = {json.dumps(source)};\n"
+            "const got = [definitionLine(source, 'unpack'), definitionLine(source, 'gone'),"
+            " definitionLine(source, '')];\n"
+            "if (String(got) !== '7,0,0') { console.error(got); process.exit(1); }\n"
+            "console.log('ok');\n",
+        )
+
+
 class TestSpaCornerLadderIsPinned:
     """A corner says what kind of thing it is on, so each size has one job.
 

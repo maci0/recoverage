@@ -17,6 +17,7 @@ import {
   byteCount,
   count,
   dateTime,
+  definitionLine,
   hex,
   isolate,
   listJoin,
@@ -198,23 +199,6 @@ function PaneTitle({ icon, heading }: { icon: IconName; heading: string }): Comp
       <h3 className="section-title-text m-0 text-data font-semibold text-text">{heading}</h3>
     </div>
   );
-}
-
-/** The line of *source* that defines *name*, or 0. A source file holds its
- * includes, its types and often other functions first, so a pane opened at the
- * top shows none of the function beside its own disassembly. A definition is the
- * name and a parenthesis on a line that starts at the margin and does not end
- * the statement, which a call and a prototype each fail. */
-export function definitionLine(source: string, name: string): number {
-  if (name === "") {
-    return 0;
-  }
-  const lines = source.split("\n");
-  const found = lines.findIndex((line) => {
-    const at = line.indexOf(`${name}(`);
-    return at !== -1 && !/[\w$]/u.test(line.charAt(at - 1)) && !/^[\s/*]/u.test(line) && !line.trimEnd().endsWith(";");
-  });
-  return Math.max(0, found);
 }
 
 /** One of the three panes under the head: a bar with its name and controls, and

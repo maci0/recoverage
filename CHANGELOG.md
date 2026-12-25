@@ -6,19 +6,21 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
-- The web tools run on Bun 1.5.0, and `bun run typecheck:web` runs `bun check` in place of `tsc`, so the `typescript` package is gone. The committed bundle is unchanged.
+- The web tools run on Bun 1.5.0, and `bun run typecheck:web` runs `bun check` in place of `tsc`, so the `typescript` package is gone. The move left the committed bundle as it was.
 - The dashboard, Potato Mode, the sign-in and error pages, the share card and the print sheet wear the relumea lamp panel. The coverage map is one dark glass well in both themes: a block with proof (EXACT, RELOC, PROVEN) is a lit lens with a halo, every other verdict is tinted glass without one, and undocumented bytes, padding, data and thunks are unlit. A lens too small for a halo keeps its fill. The marks that tell states apart without color stay, and so do the printed state words.
 - The state filter is also the map's key. The separate legend under the map is gone, and the states are listed in verdict order: EXACT, RELOC, PROVEN, NEAR_MATCHING, STUB, SIZE_MISMATCH, PROBLEM, LIBRARY, PADDING.
 - The headline over the map says what its matched figure counts: functions whose verdict is EXACT or RELOC, library functions included. The key's first control reads "All blocks" (it was "All states"), because the key counts blocks and files a library function's block under LIBRARY. The figures are unchanged.
 - The block panel shows source, assembly and bytes side by side, and in a window at least 84rem by 54rem it docks at the foot, so clicking along the map keeps the code in view. In a smaller window it stays under the map.
 - The map opens with the whole section in view. When that makes its lenses too small to pick out, two buttons in the well switch between the whole section and single lenses, and the engraved line above the map gives the address range, the size and what one lens stands for.
 - Potato Mode carries a small embedded stylesheet. It still runs no script and requests no other file, its cells flow to the width of a phone, and pointing at or focusing a block prints its range and state.
-- The wheel carries `archivo-display.woff2`, the semi-condensed cut of Archivo the headings and figures use (SIL OFL 1.1, listed in `NOTICE`). The server answers it without a token, as it does the other two faces.
+- The wheel carries two more fonts, both SIL OFL 1.1 and listed in `NOTICE`: `archivo-display.woff2`, the semi-condensed cut of Archivo that headings and figures use, and `national-park.woff2`, for the legends engraved in the well. The server answers the first without a token, because the sign-in page draws with it.
 
 ### Removed
 - `recoverage.potato.ACTIVE_L`, `ACTIVE_MID`, `ACTIVE_R`, `INACTIVE_L`, `INACTIVE_MID`, `INACTIVE_R` and `FILTER_COLORS`, which held the slices of Potato Mode's drawn button images. Its controls are styled links now.
 
 ### Fixed
+- The map is packed, laid out and painted once per load. The search index, which carries no blocks, replaced the section and did it all again.
+- The map keeps its colors in a forced-colors mode. Every block was painted in the page's text color.
 - Search filters the map while the reader types. It used to wait for Enter or for the field to lose focus.
 - Closing the full-size code dialog returns focus to the button that opened it. It went to the top of the page.
 - A notice stays on screen while it holds keyboard focus. The handlers that pause its timer never fired.

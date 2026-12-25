@@ -28,7 +28,7 @@ block that covers it.
 | Light and dark themes | Follows the OS, with a one-click override; both use the relumea brand tokens. The glass panel is the same in both |
 | Clickable cross-references | Hex addresses in the disassembly are live links that jump to that chunk |
 | Filter by verdict | The map's key is its filter: one pill per state with its block count; click one to switch every other block off |
-| First draw without a subrequest | HTML, CSS, and the JS bundle inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,082 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
+| First draw without a subrequest | HTML, CSS, and the JS bundle inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,125 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
 | Potato Mode | Zero-JS server-rendered fallback for constrained environments |
 | Live regen | Refresh the project view from the browser without restarting the server |
 
@@ -161,7 +161,9 @@ failures through one base class:
 ```python
 from recoverage import LOOPBACK_HOSTS, RecoError, allowed_hosts, app, configure_security
 
-configure_security(allowed_hosts=LOOPBACK_HOSTS)  # fail-fast: raises RecoError; read back with allowed_hosts()
+configure_security(
+    allowed_hosts=LOOPBACK_HOSTS
+)  # fail-fast: raises RecoError; read back with allowed_hosts()
 # ... serve `app` from your WSGI host ...
 ```
 
