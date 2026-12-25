@@ -66,16 +66,14 @@ external stylesheet and does not load the SPA.
 
 Install the published GitHub wheel into a virtual environment. Its dependency
 metadata fetches the exact hash-pinned Rebrew release archive, so you do not
-need a local Rebrew checkout. Tags v8.9.0 through v8.12.0, v8.14.0 and v8.15.0
-have no GitHub release, and v10.0.1, v10.0.2, v11.0.0, v11.1.0, v11.2.0, v11.2.1,
-v11.2.2, v11.3.0, v12.0.0, v12.1.0, v12.2.0, v12.3.0 and v12.4.0 publish no wheel. v12.5.0 does: the wheel and its sha256 are on
-[its release page](https://github.com/maci0/recoverage/releases/tag/v12.5.0). The
-example installs the 10.0.0 wheel, pinned by its sha256 so the installer
-verifies the bytes it fetches.
+need a local Rebrew checkout; uv builds Rebrew from that archive during the
+install. Not every tag has a wheel. The example installs the 12.5.0 wheel, the
+newest published one, pinned by its sha256 so the installer verifies the bytes
+it fetches.
 
 ```bash
 uv venv --python 3.15.2
-uv pip install "https://github.com/maci0/recoverage/releases/download/v10.0.0/recoverage-10.0.0-py3-none-any.whl#sha256=6c92fbf2aaae8a2a7f09a51e97f54edc8d717a35263a5117a64437b3657dd4f2"
+uv pip install "https://github.com/maci0/recoverage/releases/download/v12.5.0/recoverage-12.5.0-py3-none-any.whl#sha256=73952ea966688ee4cc413dbc345f73dd93a0c07f8f1ef5674cfea40599c2ad3d"
 ```
 
 Launch the installed server from the virtual environment. Its bin
