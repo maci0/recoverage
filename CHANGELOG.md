@@ -14,6 +14,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The map opens with the whole section in view. When that makes its lenses too small to pick out, two buttons in the well switch between the whole section and single lenses, and the engraved line above the map gives the address range, the size and what one lens stands for.
 - Potato Mode carries a small embedded stylesheet. It still runs no script and requests no other file, its cells flow to the width of a phone, and pointing at or focusing a block prints its range and state.
 - The wheel carries two more fonts, both SIL OFL 1.1 and listed in `NOTICE`: `archivo-display.woff2`, the semi-condensed cut of Archivo that headings and figures use, and `national-park.woff2`, for the legends engraved in the well. The server answers the first without a token, because the sign-in page draws with it.
+- Numbers in the code panes are plum and function names use the text color. Green now appears only where it means a proven match.
 
 ### Fixed
 - The map is packed, laid out and painted once per load. The search index, which carries no blocks, replaced the section and did it all again.

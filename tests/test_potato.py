@@ -6111,6 +6111,7 @@ class TestCodePaneColorsMatchTheSpa:
         ("syn-register", "HLJS_SYMBOL"),
         ("syn-string", "HLJS_STRING"),
         ("syn-call", "HLJS_TITLE"),
+        ("syn-number", "HLJS_NUMBER"),
         ("syn-type", "HLJS_SECTION"),
         ("text", "HLJS_NAME"),
         ("syn-comment", "HLJS_COMMENT"),
@@ -6153,6 +6154,21 @@ class TestCodePaneColorsMatchTheSpa:
         pinned |= {potato.TEXT_COLOR.lower(), potato.MUTED_COLOR.lower()}
         for colors in (c_colors, asm_colors):
             assert {value.lower() for value in colors.values()} <= pinned
+
+    def test_a_number_and_a_call_take_their_own_tokens(self) -> None:
+        """Green means a proven match, so no listing prints a number or a
+        function name in it."""
+        from pygments.token import Name, Number
+
+        from recoverage import potato
+
+        pg = potato._pygments()
+        assert pg is not None
+        _, c_colors, _, asm_colors = pg
+        for colors in (c_colors, asm_colors):
+            assert colors[Number].lower() == _dark_token("syn-number")
+            assert colors[Name.Function].lower() == _dark_token("syn-call")
+            assert potato.ACCENT_COLOR not in colors.values()
 
     def test_the_hex_dump_reads_the_same_palette(self) -> None:
         """The dump draws its filler and its printable ASCII by name.

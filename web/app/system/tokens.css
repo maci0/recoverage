@@ -166,9 +166,9 @@
   --color-syn-keyword: light-dark(#8a4a2b, #d99a70);
   --color-syn-type: light-dark(#0b5c8a, #6cb4e4);
   --color-syn-string: light-dark(#445b99, #a8b8ed);
-  --color-syn-number: light-dark(#0c7040, #4cc98b);
+  --color-syn-number: light-dark(#7d3a80, #d7a6dc);
   --color-syn-register: light-dark(#0b5c8a, #6cb4e4);
-  --color-syn-call: light-dark(#0c7040, #43c581);
+  --color-syn-call: light-dark(#0b1511, #e9f1ea);
   --color-syn-comment: light-dark(#4a5a51, #a6b9af);
 
   --font-sans: "Archivo", "Archivo Fallback", system-ui, sans-serif;

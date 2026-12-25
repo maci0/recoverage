@@ -1,19 +1,15 @@
 {
   "repository": "relumea/ai.relumea.brand",
-  "commit": "55d7de6b422b85dddbe943b7112d5005212dd475",
+  "commit": "58b463a67bcc862e42904d9f4cf63a8e7c4ccb21",
   "files": {
-    "web/app/system/tokens.css": "fa7c147ce30d3c36059b05eebcf9218b20fd76c1feb1c9828da085a57e5f259a",
+    "web/app/system/tokens.css": "71aa8ddcfbd056f12566f8f9f4d9eeae1cf476bd0388892a7dcb33f86f74d6ae",
     "web/app/system/icons/Icon.tsx": "f9126bf2a0ece973b5fee43e871c60d1596ae825b579a4772e2a9a906933738d",
     "web/app/system/icons/paths.ts": "4c908e9817d04fa69fb7a7cd7edeb5dfee8f1b6db01edd7f4a004beee9ef565c",
-    "web/app/system/icons/ProviderIcon.tsx": "6ca479d5da91808b0937ccf77cdefd0837d7e1f22a72405089b30b75953594ce",
-    "web/app/system/icons/ProviderIcon.css": "750a6bb18f7f3fdb6896051590d83fbc003fbadca2934e29de4e39b37d08ffbd",
     "src/recoverage/status_colors.py": "c5ef10f8c1c0f239c8caf28f68b733c543b9c3ad57c2a612bcb14a3cac77c799",
-    "src/recoverage/assets/archivo-display.woff2": "f14f82523754e282e412dd16666257bea399ede0fb8c8b246e72986397c8e9bb",
-    "src/recoverage/assets/archivo.woff2": "0f4fd11034243b9acdd486a22d8f8a8574413c0bad306657a2cfa041eeb0e8f2",
+    "src/recoverage/assets/archivo-display.woff2": "c6d3ea2eefd67ee29480dc10092465dde99cb796b9326f5ef569b4ad17ff75f9",
+    "src/recoverage/assets/archivo.woff2": "c76a5fbd3e788171060aaa7c0cdf923c45257818951b0be69ec226b9c97473d1",
     "src/recoverage/assets/jetbrains-mono.woff2": "8d695ce448fbb85673563df608bc58ea0e46a976f0b3b745c2569893f91b468c",
     "src/recoverage/assets/national-park.woff2": "86665c99bc29cedde78421ecf134607e4431d880ea26231102903af458396653",
-    "src/recoverage/assets/favicon.svg": "5c9c7fdd41fcb66ece3124d09df57fef1417242ac8dd578b38a90d97f849b604",
-    "web/app/system/icons/providers/README.md": "d4420621e8db61aaa7c9db46146ded60d9fa3765f56114873bf8711cf7649b1f",
-    "web/app/system/icons/providers/github.svg": "693d7abe6f899646cc2e96856723b45e95f71885a54910b2749f6decdf7e1ee1"
+    "src/recoverage/assets/favicon.svg": "5c9c7fdd41fcb66ece3124d09df57fef1417242ac8dd578b38a90d97f849b604"
   }
 }

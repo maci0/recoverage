@@ -118,6 +118,7 @@ __all__ = [
     "HLJS_COMMENT",
     "HLJS_KEYWORD",
     "HLJS_NAME",
+    "HLJS_NUMBER",
     "HLJS_SECTION",
     "HLJS_STRING",
     "HLJS_SYMBOL",
@@ -275,7 +276,8 @@ HLJS_COMMENT = "#a6b9af"  # syn-comment
 HLJS_KEYWORD = "#d99a70"  # syn-keyword
 HLJS_SYMBOL = "#6cb4e4"  # syn-register
 HLJS_STRING = "#a8b8ed"  # syn-string
-HLJS_TITLE = "#43c581"  # syn-call
+HLJS_TITLE = "#e9f1ea"  # syn-call
+HLJS_NUMBER = "#d7a6dc"  # syn-number
 HLJS_ATTR = "#6cb4e4"  # syn-type
 HLJS_SECTION = "#6cb4e4"  # syn-type
 HLJS_NAME = TEXT_COLOR
@@ -867,8 +869,8 @@ def _load_pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
     }
     c_colors = {
         **base,
-        Comment.Preproc: HLJS_TITLE,
-        Number: HLJS_ATTR,
+        Comment.Preproc: HLJS_ATTR,
+        Number: HLJS_NUMBER,
         Name.Function: HLJS_TITLE,
     }
     asm_colors = {
@@ -877,9 +879,9 @@ def _load_pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
         Name.Function: HLJS_TITLE,
         Name.Label: HLJS_SECTION,
         Name.Variable: HLJS_NAME,
-        Number: HLJS_ATTR,
-        Number.Hex: HLJS_ATTR,
-        Number.Integer: HLJS_ATTR,
+        Number: HLJS_NUMBER,
+        Number.Hex: HLJS_NUMBER,
+        Number.Integer: HLJS_NUMBER,
     }
     return CLexer(), c_colors, NasmLexer(), asm_colors
 

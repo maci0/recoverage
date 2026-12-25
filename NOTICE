@@ -44,7 +44,7 @@ clsx, class-variance-authority
 
 relumea design tokens and icons
   Upstream: relumea/ai.relumea.brand, commit
-            55d7de6b422b85dddbe943b7112d5005212dd475, as recorded with a
+            58b463a67bcc862e42904d9f4cf63a8e7c4ccb21, as recorded with a
             per-file sha256 in brand-source.json (shipped in the sdist).
   Copied verbatim into this tree as web/app/system/tokens.css,
   web/app/system/icons/Icon.tsx, web/app/system/icons/paths.ts,
@@ -53,14 +53,6 @@ relumea design tokens and icons
   and src/recoverage/assets/app.js. The grant for the copies is the
   upstream repository's; this entry records where the shipped copies came
   from so a consumer can trace them.
-
-  The same copy carries the sign-in provider marks, which this dashboard
-  does not use and no built asset contains:
-  web/app/system/icons/ProviderIcon.tsx,
-  web/app/system/icons/ProviderIcon.css,
-  web/app/system/icons/providers/README.md and
-  web/app/system/icons/providers/github.svg. The GitHub mark is a
-  trademark of GitHub, Inc.
 
 Archivo
   Copyright: Omnibus-Type (https://www.omnibus-type.com)
