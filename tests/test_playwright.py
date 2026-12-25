@@ -86,7 +86,8 @@ def test_titles(page: Any):
     # the target resolved, and the target is part of the title.
     page.goto(f"{BASE_URL}/")
     page.wait_for_selector(".grid")
-    expect(page).to_have_title(re.compile(r"^recoverage · .+ · \S+$"))
+    # The parts are a list in the reader's locale, English here.
+    expect(page).to_have_title(re.compile(r"^recoverage, .+, and \S+$"))
 
     # Potato UI
     page.goto(f"{BASE_URL}/potato")
@@ -231,19 +232,18 @@ def test_filters_present(page: Any):
     # Original UI
     page.goto(f"{BASE_URL}/")
     page.wait_for_selector(".filter-btn")
-    og_filters = page.locator(".filter-btn").all_inner_texts()
-    assert og_filters, "the SPA drew no filter pills, so the comparison below checked nothing"
+    expect(page.locator(".filter-btn", has_text="EXACT")).to_contain_text(re.compile(r"\d"))
+    og_filters = [" ".join(text.split()) for text in page.locator(".filter-btn").all_inner_texts()]
 
     # Potato UI
     page.goto(f"{BASE_URL}/potato")
-    pt_filters_text = page.locator("#filters").inner_text()
+    pt_filters = [
+        " ".join(text.split()) for text in page.locator("#filters a.key").all_inner_texts()
+    ]
 
-    # The SPA's pills print the verdict words, Potato Mode its one-letter keys,
-    # one pill per state in both.
-    og_text = " ".join(og_filters)
-    for word, letter in [("EXACT", "E"), ("RELOC", "R"), ("NEAR", "N"), ("STUB", "S")]:
-        assert word in og_text
-        assert letter in pt_filters_text
+    # One key per state, in one order, with one word and one count.
+    assert len(og_filters) == 10, og_filters
+    assert pt_filters == og_filters
 
 
 def test_cell_selection_panel(page: Any):
@@ -253,17 +253,24 @@ def test_cell_selection_panel(page: Any):
     page.goto(f"{BASE_URL}/potato?section=.text&idx=0")
     panel_text = page.locator("#panel").inner_text()
 
-    assert "Block Details" in panel_text
-    assert "State:" in panel_text
-    assert "EXACT" in panel_text
+    assert "Block details" in panel_text
+    assert "State\nEXACT" in panel_text
     assert "0x10001000" in panel_text
     assert "_func_a" in panel_text
-    assert "Function Details" in panel_text
+    for pane in ("C source", "Assembly", "Original bytes"):
+        expect(page.locator("#panel h3", has_text=pane)).to_have_count(1)
 
 
 def test_asm_pane_renders_disassembly(page: Any):
-    """Selecting a function must fill the Assembly section — text first,
-    then the highlight pass."""
+    """Selecting a function must fill the Assembly section, text first and then
+    the highlight pass. The sample ships no original binary to disassemble, so
+    the listing is served here."""
+    page.route(
+        "**/api/targets/*/asm?*",
+        lambda route: route.fulfill(
+            json={"asm": "0x10001000  push     ebp\n0x10001001  mov      ebp, esp\n"}
+        ),
+    )
     page.goto(f"{BASE_URL}/?section=.text")
     page.wait_for_selector(".grid-canvas")
     page.locator(".tab-btn", has_text=".text").click()
@@ -282,13 +289,13 @@ def test_asm_pane_renders_disassembly(page: Any):
     canvas = page.locator(".grid-canvas")
     box = canvas.bounding_box()
     assert box is not None, "coverage map canvas did not layout"
-    # Click the first cell (padding 8 + half a cell). Selecting whatever
-    # lives at 0,0 is enough to exercise the asm pane.
+    # Any point inside the first cell selects it.
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
 
-    asm = page.locator("#panel .section", has_text="Assembly").first
+    # By its heading: the C source pane's placeholder says "assembly" too.
+    asm = page.locator("#panel .section", has=page.locator("h3", has_text="Assembly"))
     expect(asm).to_contain_text(
-        re.compile(r"\b(push|mov|pop|ret|call|lea|xor|add|sub|cmp|jmp|test|inc|dec)\b"),
+        re.compile(r"\bpush\b"),
         timeout=15000,
     )
     # highlightInto() adds hljs's class; unhighlighted plain text would not.
@@ -490,7 +497,9 @@ def test_a_pane_message_is_not_reported_as_unhighlighted_code(page: Any):
 
 
 @pytest.mark.parametrize("width", [360, 1280])
-def test_a_recovered_highlighter_clears_its_failure_notice(tmp_path: Path, width: int) -> None:
+def test_a_recovered_highlighter_clears_its_failure_notice(
+    page: Any, tmp_path: Path, width: int
+) -> None:
     """Render the real pane and loader through a failed request and a successful retry."""
     root = Path(__file__).resolve().parents[1]
     entry = tmp_path / "probe.tsx"
@@ -523,40 +532,34 @@ def test_a_recovered_highlighter_clears_its_failure_notice(tmp_path: Path, width
         cwd=root,
         check=True,
     )
-    with sync_playwright() as browser_driver:
-        browser = browser_driver.chromium.launch(headless=True)
-        page = browser.new_page()
-        try:
-            page.route(
-                "**/__highlight_probe.js",
-                lambda route: route.fulfill(
-                    body=bundle.read_text(encoding="utf-8"), content_type="application/javascript"
-                ),
-            )
-            page.route(
-                "**/__highlight_probe",
-                lambda route: route.fulfill(
-                    body='<!doctype html><html lang="en"><head><meta charset="utf-8">'
-                    '<meta name="viewport" content="width=device-width,initial-scale=1">'
-                    '<link rel="stylesheet" href="/style.css">'
-                    "<title>Highlight recovery</title></head><body>"
-                    '<div id="root"></div><script src="/__highlight_probe.js"></script>'
-                    "</body></html>",
-                    content_type="text/html",
-                ),
-            )
-            page.route("**/highlight.js", lambda route: route.abort())
-            page.set_viewport_size({"width": width, "height": 400})
-            page.goto(f"{BASE_URL}/__highlight_probe")
-            notice = page.get_by_text("syntax highlighting unavailable", exact=False)
-            expect(notice).to_be_visible()
-            page.unroute("**/highlight.js")
-            page.get_by_role("button", name="Next code").click()
-            expect(page.locator("code .hljs-type")).to_have_text("int")
-            expect(page.locator("code")).to_have_text("int value1;")
-            expect(notice).to_have_count(0)
-        finally:
-            browser.close()
+    page.route(
+        "**/__highlight_probe.js",
+        lambda route: route.fulfill(
+            body=bundle.read_text(encoding="utf-8"), content_type="application/javascript"
+        ),
+    )
+    page.route(
+        "**/__highlight_probe",
+        lambda route: route.fulfill(
+            body='<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            '<link rel="stylesheet" href="/style.css">'
+            "<title>Highlight recovery</title></head><body>"
+            '<div id="root"></div><script src="/__highlight_probe.js"></script>'
+            "</body></html>",
+            content_type="text/html",
+        ),
+    )
+    page.route("**/highlight.js", lambda route: route.abort())
+    page.set_viewport_size({"width": width, "height": 400})
+    page.goto(f"{BASE_URL}/__highlight_probe")
+    notice = page.get_by_text("syntax highlighting unavailable", exact=False)
+    expect(notice).to_be_visible()
+    page.unroute("**/highlight.js")
+    page.get_by_role("button", name="Next code").click()
+    expect(page.locator("code .hljs-type")).to_have_text("int")
+    expect(page.locator("code")).to_have_text("int value1;")
+    expect(notice).to_have_count(0)
 
 
 def test_the_code_modal_takes_focus_and_gives_it_back(page: Any):
@@ -755,7 +758,7 @@ def test_the_session_window_cls_follows_the_web_vitals_rule() -> None:
 
 
 def test_phone_load_holds_its_layout(page: Any):
-    """On a phone the panel and legend stack under the map, and the summary
+    """On a phone the panel stacks under the map, and the summary, the key
     and the topbar sit above it, so a loading line or a control whose size
     changes when data arrives moved everything below it. The first frame that
     named a target also drew "No coverage data" before its load started."""
@@ -810,7 +813,7 @@ def test_cells_wait_for_delayed_summary_without_hiding_summary_failures(
     expect(page.locator("[role=tab]", has_text=".text")).to_be_visible()
     expect(page.locator(".stats")).to_contain_text("Loading the coverage summary")
     expect(page.locator(".grid-canvas")).to_have_count(0)
-    expect(page.locator(".legend")).to_be_hidden()
+    expect(page.locator(".grid[role=region]")).to_have_count(0)
     expect(page.locator("#panel")).to_be_hidden()
     assert len(held) == 1
     if summary_fails:
@@ -822,50 +825,69 @@ def test_cells_wait_for_delayed_summary_without_hiding_summary_failures(
         held[0].continue_()
         expect(page.locator(".stats b")).to_be_visible()
     expect(page.locator(".grid-canvas")).to_be_visible()
-    expect(page.locator(".legend")).to_be_visible()
+    expect(page.locator(".grid[role=region]")).to_be_visible()
     expect(page.locator("#panel")).to_be_visible()
 
 
-def test_a_map_wider_than_the_screen_says_so(page: Any):
-    """A section never draws fewer columns than it declares, so on a phone the
-    lattice runs past the card's right edge with no scrollbar until touched.
-    The line under it is the only cue; on a desktop the map fits and it is
-    absent."""
-    hint = "swipe it sideways for the rest of the section"
-    page.set_viewport_size({"width": 390, "height": 844})
+@pytest.mark.parametrize("width", [390, 1024, 1440])
+@pytest.mark.parametrize("path", ["/", "/potato?idx=0", "/potato?view=functions"])
+def test_no_page_scrolls_sideways(page: Any, path: str, width: int):
+    """A long name, a hex line or a wide lattice scrolls inside its own box.
+
+    Potato Mode was 761px wide on a 390px phone, and the dashboard's map ran past
+    its card with a line of text under it to say so (WCAG 1.4.10)."""
+    page.set_viewport_size({"width": width, "height": 844})
+    page.goto(f"{BASE_URL}{path}")
+    page.wait_for_selector(".grid-canvas" if path == "/" else "#layout")
+    if path == "/":
+        page.locator(".grid[role=region]").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("#panel-title")).to_be_visible(timeout=15000)
+    past = page.evaluate(
+        "() => document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    )
+    assert past <= 0, f"{path} is {past}px wider than a {width}px window"
+
+
+def test_no_two_states_in_the_key_are_drawn_alike(page: Any):
+    """Every state in the key wears its own lamp or its own mark, in both views
+    (WCAG 1.4.1)."""
     page.goto(f"{BASE_URL}/")
     page.wait_for_selector(".grid-canvas")
-    overflows = page.evaluate(
-        "() => { const g = document.querySelector('.grid'); return g.scrollWidth > g.clientWidth; }"
+    keys = page.evaluate(
+        """() => [...document.querySelectorAll('.filter-btn .lamp')].map((lamp) => {
+          const glass = getComputedStyle(lamp), mark = getComputedStyle(lamp, '::after');
+          return [glass.backgroundColor, mark.content, mark.backgroundImage].join(' ');
+        })"""
     )
-    if not overflows:
-        # Same rule: the gate's synthetic section overflows a phone by
-        # construction (28 columns at the 12px floor), so a fit there is a
-        # broken gate, while a foreign ``BASE_URL`` may honestly fit.
-        _skip_or_fail("the served section fits a phone; nothing to say")
-    expect(page.get_by_text(hint)).to_be_visible()
-    page.set_viewport_size({"width": 1440, "height": 900})
-    expect(page.get_by_text(hint)).to_have_count(0)
+    assert len(keys) == 9
+    assert len(set(keys)) == 9, "two states in the key are drawn alike"
+    page.goto(f"{BASE_URL}/potato")
+    potato_keys = page.evaluate(
+        "() => [...document.querySelectorAll('#filters a.key img')].map((lamp) => lamp.src)"
+    )
+    assert len(potato_keys) == 9
+    assert len(set(potato_keys)) == 9, "two states in Potato Mode's key are drawn alike"
 
 
 def test_an_empty_project_shows_one_empty_state(page: Any):
     """A project with no coverage is one card, not a dashboard of dead parts.
 
-    The empty state used to sit among the filter pills, the legend, an empty
+    The empty state used to sit among the filter pills, a legend, an empty
     section-tab frame and a detail panel offering Copy VA and Copy symbol, all
     describing a map that did not exist.
     """
     page.route(
         "**/api/targets",
         lambda route: route.fulfill(
-            status=200, content_type="application/json", body='{"targets": []}'
+            status=200, content_type="application/json", body='{"targets": [], "unreadable": []}'
         ),
     )
     page.goto(f"{BASE_URL}/")
     expect(page.locator("#section-panel")).to_contain_text("No coverage available")
     expect(page.locator(".filter-btn")).to_have_count(0)
-    expect(page.locator(".legend")).to_be_hidden()
-    expect(page.locator(".tabs")).to_be_hidden()
+    expect(page.locator(".filters")).to_have_count(0)
+    expect(page.locator(".tab-btn")).to_have_count(0)
     expect(page.locator("#panel")).to_have_count(0)
     expect(page.locator("#search-input")).to_be_hidden()
 
@@ -887,7 +909,7 @@ def test_a_corrupt_only_document_is_named_not_an_empty_project(page: Any):
     page.goto(f"{BASE_URL}/")
     card = page.locator("#section-panel [role=alert]")
     expect(card).to_contain_text("The coverage document could not be read")
-    expect(card).to_contain_text("coverage-GAME.toml: malformed TOML (at line 3, column 11)")
+    expect(card).to_contain_text("coverage-GAME.toml (GAME): malformed TOML (at line 3, column 11)")
     expect(page.locator("#section-panel")).not_to_contain_text("No coverage available")
 
 

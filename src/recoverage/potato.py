@@ -441,17 +441,17 @@ def _svg_uri(svg: str) -> str:
     return "data:image/svg+xml," + quote(svg, safe="")
 
 
-#: The mark etched into a state's lens, by the color the map paints the state
-#: in: the cue that is not color. EXACT, STUB, LIBRARY and a gap carry none.
-#: Same marks as the SPA's ``MARK_CLASS``, except that Potato Mode paints
-#: SIZE_MISMATCH and PROBLEM as one color, so both take the hatch.
+#: The mark etched into a state's lens: the cue that is not color, and the one
+#: thing that tells SIZE_MISMATCH from the PROBLEM states, which share its lamp.
+#: Same marks as the SPA's ``MARK_CLASS``.
 _LENS_MARKS: Mapping[str, str] = MappingProxyType(
     {
-        COLORS["reloc"]: "dot",
-        COLORS["near_match"]: "dot",
-        COLORS["proven"]: "hatch",
-        COLORS["size_mismatch"]: "hatch",
-        COLORS["padding"]: "rule",
+        "reloc": "dot",
+        "near_match": "dot",
+        "near_matching": "dot",
+        "proven": "hatch",
+        "size_mismatch": "hatch",
+        "padding": "rule",
     }
 )
 
@@ -463,7 +463,7 @@ def _dot_uri(state: str) -> str:
         "dot": f'<circle cx="8" cy="8" r="1.5" fill="{_GLASS_COLOR}"/>',
         "hatch": (f'<path d="M3.5 9 9 3.5M3.5 12.5l9-9M7 12.5 12.5 7" stroke="{_GLASS_COLOR}"/>'),
         "rule": f'<path d="M3 8h10" stroke="{_GLASS_MUTED}"/>',
-    }.get(_LENS_MARKS.get(fill, ""), "")
+    }.get(_LENS_MARKS.get(state, ""), "")
     svg = (
         '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16">'
         f'<rect x=".5" y=".5" width="15" height="15" rx="4" fill="{_GLASS_COLOR}"'
@@ -1578,10 +1578,13 @@ def _lens_rules() -> str:
     }
     lit = [COLORS[state] for state in _LIT_STATES]
     rules = [f"{cells(lit)}{{background-image:{light}}}"]
-    for color, mark in _LENS_MARKS.items():
+    for state, mark in _LENS_MARKS.items():
+        color = COLORS[state]
+        # The title is the cell's only other fact: "<range> | <word> | <name>".
+        only = '[title*="| SIZE_MISMATCH"]' if state == "size_mismatch" else ""
         under = f",{light}" if color in lit else ""
-        rules.append(f"{cells([color])}{{background:{pictures[mark]}{under}}}")
-    return "".join(rules)
+        rules.append(f"{cells([color])}{only}{{background:{pictures[mark]}{under}}}")
+    return "".join(dict.fromkeys(rules))
 
 
 #: The served page's ``<style>`` body: the tokens as custom properties, the

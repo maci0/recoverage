@@ -19,6 +19,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Search filters the map while the reader types. It used to wait for Enter or for the field to lose focus.
+- Closing the full-size code dialog returns focus to the button that opened it. It went to the top of the page.
 - A notice stays on screen while it holds keyboard focus. The handlers that pause its timer never fired.
 - A cached `/data` answer below the compression floor is sent without a `Content-Encoding` header. It carried `br` over plain JSON, which a browser fails to decode.
 - Potato Mode no longer prints "21/0 functions matched" in a section that holds blocks and no functions.

@@ -5910,7 +5910,12 @@ class TestSectionAccentsMatchSpa:
         rules = potato._lens_rules()
         for state in ("proven", "reloc", "near_match", "size_mismatch", "padding"):
             color = potato.COLORS[state]
-            assert f'#grid td:is([bgcolor="{color}"])>a{{background:' in rules, state
+            # SIZE_MISMATCH shares its lamp with the PROBLEM states, so its mark
+            # is what tells it from them and must not land on theirs.
+            only = '[title*="| SIZE_MISMATCH"]' if state == "size_mismatch" else ""
+            assert f'#grid td:is([bgcolor="{color}"])>a{only}{{background:' in rules, state
+        assert "<path" in unquote(potato.DOT_PNGS["size_mismatch"])
+        assert "<path" not in unquote(potato.DOT_PNGS["compile_error"])
         plain = unquote(potato.DOT_PNGS["exact"])
         assert "<path" not in plain and "<circle" not in plain
         assert "<path" in unquote(potato.DOT_PNGS["proven"])

@@ -48,13 +48,6 @@ export function CodeModal({
     dialogSeq += 1;
     return `code-modal-title-${dialogSeq}`;
   });
-  // The element this open stole focus from, WITH its generation: a close
-  // whose effect runs after a newer open has already saved its own element
-  // must not restore the older one over the newer dialog — the save below
-  // overwrites the ref, so the close reads back its own generation's value
-  // and a superseded close restores nothing.
-  const lastFocused = useRef<{ generation: number; element: HTMLElement | null } | null>(null);
-  const openGeneration = useRef(0);
   // The latest close callback for the lifetime `cancel`/`close` listeners:
   // `addEventListener` matches on function identity, so a handler rebuilt
   // per render would stack instead of replace.
@@ -66,13 +59,7 @@ export function CodeModal({
     if (!open || dialog === null) {
       return;
     }
-    openGeneration.current += 1;
-    const generation = openGeneration.current;
-    lastFocused.current = {
-      generation,
-      element:
-        document.activeElement instanceof HTMLElement ? document.activeElement : null,
-    };
+    const opener = document.activeElement;
     if (!dialog.open) {
       dialog.showModal();
     }
@@ -86,26 +73,22 @@ export function CodeModal({
       event.stopPropagation();
       latestClose.current();
     };
-    const onCloseEvent = (): void => {
-      if (lastFocused.current?.generation === generation && generation === openGeneration.current) {
-        const saved = lastFocused.current.element;
-        if (saved !== null && !saved.closest("dialog")) {
-          saved.focus();
-        }
-        lastFocused.current = null;
-      }
-    };
+    // A browser may close the dialog without a cancelable `cancel` first (a
+    // second Escape with no click between), and the state has to follow.
+    const onCloseEvent = (): void => latestClose.current();
     dialog.addEventListener("cancel", onCancel);
     dialog.addEventListener("close", onCloseEvent);
     return () => {
       dialog.removeEventListener("cancel", onCancel);
       dialog.removeEventListener("close", onCloseEvent);
-      // Unmounting while open (the panel unmounts when the target or the
-      // section changes under a dialog) must not leave a modal dialog up:
-      // `close()` fires the close arm, which restores focus if this
-      // generation still owns it.
       if (dialog.open) {
         dialog.close();
+      }
+      // Here and not on the `close` event: that event is queued, and by the
+      // time it fires this listener is gone and the dialog is out of the page,
+      // which left the focus on <body>.
+      if (opener instanceof HTMLElement && opener.isConnected) {
+        opener.focus();
       }
     };
   }, [open]);
