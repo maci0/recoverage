@@ -12,7 +12,7 @@ The frontend is one built bundle: Preact (through `preact/compat`) with Tailwind
 
 The page shell is one response: `index.html` with `style.css` and `app.js` inlined, minified and compressed (Brotli, Zstd or gzip, whichever is smallest). The first paint therefore waits for no other request.
 
-The shell measured 45,037 B in Brotli on 2026-12-25, which does not fit RFC 6928's initial congestion window. `ui._TCP_CWND_BUDGET` is therefore a checked ceiling of 90,000 bytes, not the protocol constant. `ui._check_payload_budget` logs a shell over the ceiling when it builds one, and `tests/test_api.py` fails on it. `make payload-budget` measures the three compressed sizes again.
+The shell measured 45,070 B in Brotli on 2026-12-25, which does not fit RFC 6928's initial congestion window. `ui._TCP_CWND_BUDGET` is therefore a checked ceiling of 90,000 bytes, not the protocol constant. `ui._check_payload_budget` logs a shell over the ceiling when it builds one, and `tests/test_api.py` fails on it. `make payload-budget` measures the three compressed sizes again.
 
 ## 3. Recoverage only reads
 

@@ -459,7 +459,7 @@ graph TD
 ### Acceptance criteria
 - One response holds the HTML, the built stylesheet and the built bundle
 - `rcssmin` minifies the CSS. Vite has already minified the bundle, which is inlined unchanged
-- The response is 45,037 B in brotli, 48,226 B in zstd and 52,219 B in gzip. `make payload-budget` measures all three from the committed bundle. This is larger than RFC 6928's initial congestion window
+- The response is 45,070 B in brotli, 48,232 B in zstd and 52,226 B in gzip. `make payload-budget` measures all three from the committed bundle. This is larger than RFC 6928's initial congestion window
 - The limit is 90,000 bytes (`ui._TCP_CWND_BUDGET`). Past it, `ui._check_payload_budget` logs the overage and `tests/test_api.py` fails
 - The server sends the smallest encoding the request's `Accept-Encoding` allows
 - Highlight.js is a second bundle, `/highlight.js`, served by the dashboard and loaded the first time a code pane renders. No CDN is involved
@@ -475,7 +475,7 @@ graph TD
     E -->|zstd| F["Zstandard compress"]
     E -->|br| G["Brotli compress"]
     E -->|gzip| H["Gzip compress"]
-    F --> I["Smallest accepted body wins<br/>(45,037 B brotli)"]
+    F --> I["Smallest accepted body wins<br/>(45,070 B brotli)"]
     G --> I
     H --> I
     I --> J["Browser parses + renders<br/>UI shell in first paint"]

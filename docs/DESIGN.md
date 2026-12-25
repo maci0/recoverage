@@ -518,7 +518,7 @@ of the heartbeat.
 inlined into one response. `rcssmin` minifies the stylesheet. Vite has already minified
 the bundle, which goes in unchanged, since `rjsmin` does not parse template literals.
 
-The response is 45,037 B in brotli, 48,226 B in zstd and 52,219 B in gzip. `make
+The response is 45,070 B in brotli, 48,232 B in zstd and 52,226 B in gzip. `make
 payload-budget` measures all three against the committed bundle. That is more than the
 shell of about 14 KB it replaced and more than RFC 6928's initial congestion window, so `ui._TCP_CWND_BUDGET` is a 90,000-byte ceiling
 over the measurement. Past it, `ui._check_payload_budget` logs the overage and

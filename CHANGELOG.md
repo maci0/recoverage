@@ -6,15 +6,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
-- The web tools run on Bun 1.5.0, and `bun run typecheck:web` runs `bun check` in place of `tsc`, so the `typescript` package is gone. The move left the committed bundle as it was.
-- The dashboard, Potato Mode, the sign-in and error pages, the share card and the print sheet wear the relumea lamp panel. The coverage map is one dark glass well in both themes: a block with proof (EXACT, RELOC, PROVEN) is a lit lens with a halo, every other verdict is tinted glass without one, and undocumented bytes, padding, data and thunks are unlit. A lens too small for a halo keeps its fill. The marks that tell states apart without color stay, and so do the printed state words.
+- The dashboard, Potato Mode, the sign-in and error pages, the share card and the print sheet have a new look. The coverage map is a dark panel in the light and the dark theme. A proven block (EXACT, RELOC, PROVEN) is bright with a glow, every other verdict is a duller tint without one, and undocumented bytes, padding, data and thunks are dark. A block too small for a glow keeps its fill. The marks that tell states apart without color stay, and so do the printed state words.
 - The state filter is also the map's key. The separate legend under the map is gone, and the states are listed in verdict order: EXACT, RELOC, PROVEN, NEAR_MATCHING, STUB, SIZE_MISMATCH, PROBLEM, LIBRARY, PADDING.
 - The headline over the map says what its matched figure counts: functions whose verdict is EXACT or RELOC, library functions included. The key's first control reads "All blocks" (it was "All states"), because the key counts blocks and files a library function's block under LIBRARY. The figures are unchanged.
 - The block panel shows source, assembly and bytes side by side, and in a window at least 84rem by 54rem it docks at the foot, so clicking along the map keeps the code in view. In a smaller window it stays under the map.
-- The map opens with the whole section in view. When that makes its lenses too small to pick out, two buttons in the well switch between the whole section and single lenses, and the engraved line above the map gives the address range, the size and what one lens stands for.
-- Potato Mode carries a small embedded stylesheet. It still runs no script and requests no other file, its cells flow to the width of a phone, and pointing at or focusing a block prints its range and state.
-- The wheel carries two more fonts, both SIL OFL 1.1 and listed in `NOTICE`: `archivo-display.woff2`, the semi-condensed cut of Archivo that headings and figures use, and `national-park.woff2`, for the legends engraved in the well. The server answers the first without a token, because the sign-in page draws with it.
-- Numbers in the code panes are plum and function names use the text color. Green now appears only where it means a proven match.
+- The map opens with the whole section in view. When its blocks are then too small to pick out, two buttons in the map switch between the whole section and single blocks. The line above the map gives the address range, the size and how many bytes one square covers.
+- Potato Mode has a small embedded stylesheet. It still runs no script and requests no other file, its cells flow to the width of a phone, and pointing at or focusing a block prints its range and state.
+- Numbers in the code panes are plum and function names use the text color. Both were green, the color of a proven match.
+- Command help, warnings and errors are reworded in plain language. Exit codes, event names, JSON keys and error codes are unchanged. A script that matches the text of a message should match the event name or error code instead.
+- The wheel carries two more fonts, both SIL OFL 1.1 and listed in `NOTICE`: `archivo-display.woff2`, the semi-condensed cut of Archivo that headings and figures use, and `national-park.woff2`, for the labels on the map panel. The server answers the first without a token, because the sign-in page draws with it.
+- The web tools run on Bun 1.5.0, and `bun run typecheck:web` runs `bun check` in place of `tsc`, so the `typescript` package is gone. The move left the committed bundle as it was.
 
 ### Fixed
 - The map is packed, laid out and painted once per load. The search index, which carries no blocks, replaced the section and did it all again.
