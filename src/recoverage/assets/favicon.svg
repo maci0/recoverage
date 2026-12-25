@@ -1,4 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 24 24">
+  <title>relumea</title>
   <!-- The relumea mark (BRAND.md section 2): an r in lamp cells, set in black glass. One drawing on every scheme. -->
   <rect width="24" height="24" rx="5.5" fill="#070d0b" />
   <g fill="#e6efe7"><rect x="4" y="4" width="4.6" height="4.6" rx="1.15" /><rect x="9.7" y="4" width="4.6" height="4.6" rx="1.15" /><rect x="4" y="9.7" width="4.6" height="4.6" rx="1.15" /><rect x="4" y="15.4" width="4.6" height="4.6" rx="1.15" /></g>
