@@ -23,12 +23,12 @@ block that covers it.
 
 | What | How |
 |---|---|
-| Defrag-style grid | One cell per chunk, colored by verdict: `EXACT` (green), `RELOC` (teal), `PROVEN` (pale green), `NEAR_MATCHING` (steel blue), `STUB` (grey), `PROBLEM` (red), `UNDOCUMENTED` (unlit) |
+| Defrag-style grid | One lens per chunk in a dark glass panel. Proof is lit: `EXACT` (green), `RELOC` (cyan), `PROVEN` (pale mint). The rest is tinted glass: `NEAR_MATCHING` (steel blue), `STUB` (gray), `SIZE_MISMATCH` and `PROBLEM` (red), `LIBRARY` (mulberry). `UNDOCUMENTED` bytes are unlit. States with similar hues also carry dots or a hatch |
 | Function detail panel | Click any cell for metadata, C source, disassembly, and hex dump side by side |
-| Light and dark themes | Follows the OS, with a one-click override; both use the relumea brand tokens |
+| Light and dark themes | Follows the OS, with a one-click override; both use the relumea brand tokens. The glass panel is the same in both |
 | Clickable cross-references | Hex addresses in the disassembly are live links that jump to that chunk |
-| Filter by verdict | One pill per state with its block count; click one to dim every other block |
-| First draw without a subrequest | HTML, CSS, and the JS bundle inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 40,382 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
+| Filter by verdict | The map's key is its filter: one pill per state with its block count; click one to switch every other block off |
+| First draw without a subrequest | HTML, CSS, and the JS bundle inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,082 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
 | Potato Mode | Zero-JS server-rendered fallback for constrained environments |
 | Live regen | Refresh the project view from the browser without restarting the server |
 
@@ -43,7 +43,7 @@ block that covers it.
 
 ### Main dashboard
 
-![Main dashboard, the coverage grid with section tabs and filter buttons](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_main.png)
+![Main dashboard, the coverage map as a panel of lenses under its key](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_main.png)
 
 ### Function detail
 
@@ -55,11 +55,11 @@ block that covers it.
 
 ### Potato Mode
 
-![Potato Mode, the retro pure-HTML table view](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_potato.png)
+![Potato Mode, the coverage map as a plain HTML table](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_potato.png)
 
 Potato Mode is a **zero-JavaScript**, server-side rendered HTML fallback.
-Views use HTML tables styled with HTML attributes (never `style=` attributes)
-and a small embedded focus stylesheet, with no external stylesheet. They work on low-spec machines and restricted
+Views use HTML tables colored with HTML attributes (never `style=` attributes)
+and one small embedded stylesheet, with no external one. They work on low-spec machines and restricted
 browsers without loading the SPA.
 
 ---

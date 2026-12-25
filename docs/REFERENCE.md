@@ -849,7 +849,9 @@ slices and disassembly. Serving it beyond loopback needs both `--allow-remote`
 (the acknowledgement the CLI requires for any non-loopback `--bind`) and
 `--token`. The token gate exempts CORS preflights (`OPTIONS` carrying both
 `Origin` and `Access-Control-Request-Method`) and `GET`/`HEAD` of the packaged
-`/archivo.woff2` and `/jetbrains-mono.woff2` fonts used by the token prompt.
+`/archivo.woff2`, `/archivo-display.woff2` and `/jetbrains-mono.woff2` fonts and
+the `/favicon.svg` mark the token prompt draws with, and the `/og-image.svg`
+share card.
 Preflights return no coverage data; the request they precede still needs the
 token, as do bare `OPTIONS` requests and every other static asset. `--cors` is
 for a separate local frontend origin and is never needed for the dashboard's

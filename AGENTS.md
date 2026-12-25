@@ -1357,13 +1357,13 @@ explicit upstream development only; it is never the default package source.
 - The coverage map is a canvas, so the accessibility of the whole map is
   carried by three things in `CoverageMap.tsx` and one stylesheet rule, and a
   change to any of them is a change to all of them. The wrapper is
-  `role="application"` with `aria-label` (section) and `aria-describedby` (the
+  `role="region"` with `aria-label` (section) and `aria-describedby` (the
   key map, in the hidden hint paragraph); it is NOT a listbox, which promises
   `option` descendants a canvas cannot have and announces an empty widget. The
   value lives in the hidden `role="status"` paragraph, written by
   `describe` on every cursor move, selection and jump, so a screen reader
-  hears the same block, address range, state and function name the hover
-  `title` shows. A new way to move the cursor calls `setCursor` with
+  hears the same block, address range, state and function name the readout
+  under the map prints. A new way to move the cursor calls `setCursor` with
   `describe`; a new cell field worth announcing goes in `describe`
   alone, so the tooltip and the announcement cannot drift. A scroll container
   that holds content no other control reaches (the code panes, the modal body)
@@ -1396,10 +1396,18 @@ explicit upstream development only; it is never the default package source.
   `--badge-near-text` were the two that did (4.34:1 and 4.20:1 on `--bg` in
   light mode, against 8.74:1 for each in dark). `tests/test_server.py`
   (`TestSpaTextTokensClearTheTextFloor`) computes every pairing off the file
-  rather than a restated table, and the colour maths it shares with the cell
-  fill gate (`TestCellFillsAreDrawnPerTheme`, 3:1 for a graphic) sits at
-  module scope because both answer the same compositing question. A new text
-  token joins `TOKENS` in the same change, a new ground joins `GROUNDS`.
+  rather than a restated table, and the color maths it shares with the lamp
+  gate (`TestLensesReadOnTheGlass`, 3:1 for a graphic on the well's glass) sits
+  at module scope because both answer the same compositing question. A new text
+  token joins `INKS` in the same change, a new ground joins `GROUNDS`.
+- Only proof gives off light. `LIT_SLOTS` in `web/app/states.ts` and
+  `_LIT_STATES` in `potato.py` hold EXACT, RELOC and PROVEN and nothing else, so
+  no other state, control or decoration gets a halo or a glow. A well
+  (`panel-*`, `lamp-*`) is one value in both themes and takes no enamel token;
+  the page around it takes no glass token. Two states that share a lamp differ
+  in their mark (`MARK_CLASS`, `_LENS_MARKS`), and every state is also printed
+  as a word. Nothing is drawn per block that can be drawn once: the canvas
+  stamps one sprite per state, and Potato Mode keys its rules on `bgcolor`.
 - An `aria-labelledby` names an element that EXISTS. The map area is the
   section tablist's `tabpanel`, labelled by the tab that selected it, and a
   target whose document names no section renders no tab to point at: the

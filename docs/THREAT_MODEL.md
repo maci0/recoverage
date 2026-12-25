@@ -1182,14 +1182,14 @@ Network (all on the single Bottle app, all threaded):
 - `GET /<asset>` (allowlist regex) - `src/recoverage/ui.py`, the asset
   route's filename regex. Package-shipped
   JS/CSS/SVG. The matched set is `app.js`, `style.css`, `print.css`,
-  `favicon.svg`, `og-image.svg`, `highlight.js`, `archivo.woff2` and
-  `jetbrains-mono.woff2`;
+  `favicon.svg`, `og-image.svg`, `highlight.js`, `archivo.woff2`,
+  `archivo-display.woff2`, `national-park.woff2` and `jetbrains-mono.woff2`;
   `highlight.js` joined it with the highlighter's own second bundle
   (`web/vite.config.ts`, `highlighter`), which the SPA loads from
   `web/app/lib/highlight.ts:26` on the first code pane, and `og-image.svg`
   joined it as the committed share-card mark-and-wordmark drawing the shell
   and the 401 page name in `og:image` (`src/recoverage/assets/index.html`,
-  `src/recoverage/server.py`; `8ed14e2e`). Each of the eight
+  `src/recoverage/server.py`; `8ed14e2e`). Each of the ten
   answers from `ui._STATIC_CACHE` (`src/recoverage/ui.py`, its declaration), capped at
   `_STATIC_CACHE_MAX` 128 entries since `51d80643` (unmitigated 12); `app.js` is the bundle the shell inlines
   and `highlight.js` is the one the shell does not, so a request for it is
@@ -1531,8 +1531,9 @@ describe, not a wrong one.
    `OPTIONS` carries no `Origin` and stays gated, the request the preflight
    precedes is authenticated by the same hook, and an exempt preflight does not
    clear the failed-token window (only a verified token does).
-   The other requests it passes are a `GET` or `HEAD` of the two brand fonts,
-   `/archivo.woff2` and `/jetbrains-mono.woff2`, the mark `/favicon.svg`, and
+   The other requests it passes are a `GET` or `HEAD` of three brand fonts,
+   `/archivo.woff2`, `/archivo-display.woff2` and `/jetbrains-mono.woff2`, the
+   mark `/favicon.svg`, and
    the share card `/og-image.svg` (`server._UNGATED_ASSETS`,
    `src/recoverage/server.py`), which the 401 page and the browser
    error page draw in (the fonts and the mark) and the shell/401 page name
@@ -1541,7 +1542,8 @@ describe, not a wrong one.
    project assets listed below: a peer fetching one learns only that recoverage is
    listening, which the 401 page already tells it. The fetch neither charges
    nor clears the failed-token window, and every other static asset
-   (`style.css`, `app.js`, `print.css`, `highlight.js`) stays gated.
+   (`style.css`, `app.js`, `print.css`, `highlight.js`, `national-park.woff2`)
+   stays gated.
 2. **App to coverage inputs.** Live reads use Rebrew's shared project reader,
    which validates configured binary, source, inventory, metadata and link inputs
    and isolates failed targets (`coverage_project.load_project_coverage`,

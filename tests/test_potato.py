@@ -2442,9 +2442,8 @@ def test_skip_link():
     assert '<table id="grid-container" tabindex="-1"' in html
     # Inside the topbar frame, not above it: the link outside the page wrapper
     # was painted over the viewport's top edge with the header starting below
-    # it. Potato Mode ships no stylesheet, so it cannot be hidden until focus
-    # the way the SPA hides its own; in flow inside the header it is the
-    # document's first focusable control and the header's own first row.
+    # it. It is the document's first focusable control, and hidden until it has
+    # focus, as the SPA's is.
     assert (
         html.index('id="topbar"')
         < html.index('href="#grid-container"')
@@ -3981,8 +3980,8 @@ class TestGridColumnsValidation:
 class TestGridFitsADesktopWindow:
     """A 64-column section, which is what rebrew writes, renders narrower.
 
-    At 27px a column the declared 64 made a 1728px lattice, so Potato Mode
-    scrolled sideways on a 1440px desktop.  The page reflows the same blocks
+    At 28px a column the declared 64 would be a 1794px lattice, wider than a
+    1440px desktop.  The page reflows the same blocks
     into at most ``_MAX_RENDERED_COLUMNS`` columns.
     """
 
@@ -5962,11 +5961,10 @@ class TestPageIdentityMatchesTheSpa:
 
     The SPA serves the relumea mark as ``assets/favicon.svg`` and draws it
     again in its topbar; Potato Mode embeds the same file as ``R_LOGO_SVG``
-    for its tab icon, and draws the mark in its dark-ground colours as
-    ``MARK_ON_DARK_SVG`` in its topbar. An unrelated glyph on the Potato tab
-    strip meant the same product wore a different icon depending on which view
-    a browser tab was showing, and nothing caught it because both pages
-    rendered.
+    for its tab icon, and as ``MARK_ON_DARK_SVG`` in its topbar. An unrelated
+    glyph on the Potato tab strip meant the same product wore a different icon
+    depending on which view a browser tab was showing, and nothing caught it
+    because both pages rendered.
     """
 
     def test_a_pane_heading_is_type_alone(self) -> None:

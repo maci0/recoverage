@@ -1,6 +1,6 @@
 """Potato Mode — zero-JS, server-side HTML renderer for the recoverage dashboard.
 
-Generates complete HTML pages using only HTML attributes for styling (no JS, no external stylesheet, no `style=` attributes; the only embedded CSS carries the focus ring, the 24px target floor, the grid link sizing and the forced-colors and reduced-motion media rules).
+Generates complete HTML pages (no JS, no external stylesheet, no `style=` attributes). Colors are HTML attributes, so the map reads without CSS; one embedded stylesheet (`_PAGE_STYLE`) carries the layout and the lens marks.
 Uses Bottle's SimpleTemplate engine for layout and Pygments for optional syntax
 highlighting via inline <font> tags.
 """
@@ -3704,9 +3704,9 @@ _MAX_GRID_COLUMNS = 256
 _DEFAULT_GRID_COLUMNS = 64
 #: Widest lattice the page draws, whatever the section declares.  Cells flow
 #: left to right and wrap, so a narrower lattice shows the same blocks in more
-#: rows.  At :data:`_CELL_SIZE` plus the 1px rule a column is 27px, so 40 of
-#: them (1080px) and the page chrome fit a 1280px window; the 64 columns rebrew
-#: writes (1728px) scrolled the page sideways on a 1440px desktop.
+#: rows.  At :data:`_CELL_SIZE` plus the 2px gap a column is 28px, so 40 of
+#: them (1122px with the outer gaps) and the page chrome fit a 1280px window;
+#: the 64 columns rebrew writes would scroll a 1440px desktop sideways.
 _MAX_RENDERED_COLUMNS = 40
 
 
@@ -3875,9 +3875,9 @@ def _coverage_map(
     """
     # One cell is one link, so the cell and the image inside it are the target
     # size SC 2.5.8 asks for rather than the pitch a denser map would prefer.
-    # The page renders at most _MAX_RENDERED_COLUMNS (1080px), which is what it
-    # scrolls for on a viewport narrower than that; shrinking the cell instead
-    # is the spacing exception, and two cells 12px apart do not satisfy it.
+    # The page renders at most _MAX_RENDERED_COLUMNS, and a window too narrow for
+    # them wraps the row (`_PAGE_CSS`); shrinking the cell instead is the spacing
+    # exception, and two cells 12px apart do not satisfy it.
     cell_w = _CELL_SIZE
     cell_h = _CELL_SIZE
     sizing_tds = f'<td width="{cell_w}" height="1"></td>' * grid_columns
