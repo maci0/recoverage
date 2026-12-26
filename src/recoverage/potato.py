@@ -305,10 +305,11 @@ MONO_FONT = "JetBrains Mono, Consolas, Liberation Mono, Courier New, monospace"
 _FALLBACK_PAGE_STYLE = (
     "<style>html,body{height:100%;margin:0}"
     "body{display:flex;align-items:center;justify-content:center;"
-    f"background:{BG_COLOR};color:{TEXT_COLOR};font:16px/1.55 {SANS_FONT}}}"
+    f"background:{BG_COLOR};color:{TEXT_COLOR};font:16px/1.55 {SANS_FONT};"
+    "word-spacing:.06em}"
     "main{max-width:27rem;padding:1.5rem}img{display:block;margin:0 0 1.5rem}"
     "h1{margin:0 0 .75rem;font-size:1.75rem;line-height:1.15}p{overflow-wrap:anywhere}"
-    f"code{{font-family:{MONO_FONT};font-size:.875rem}}"
+    f"code{{font-family:{MONO_FONT};font-size:.875rem;word-spacing:0}}"
     # The fallback pages' only control is the link back, often the same sentence
     # the reader just arrived on: it needs the served page's visible focus ring
     # (WCAG 2.4.7) and the 24px target floor (2.5.8) a bare inline link misses.
@@ -1454,9 +1455,10 @@ def _build_url(
 #: key in the right colors; everything here is what such a browser goes without.
 _PAGE_CSS = """
 *{box-sizing:border-box}
-body{margin:0}
+body{margin:0;word-spacing:.06em}
 h1,h2,h3{margin:0;font-size:inherit}
-input,select{min-height:24px}
+input,select{min-height:24px;word-spacing:inherit}
+pre,font[face^=JetBrains]{word-spacing:0}
 a{color:inherit;padding:4px 0;text-decoration-color:var(--edge);text-underline-offset:3px}
 a:hover{text-decoration-color:currentColor}
 a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -1475,7 +1477,7 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 #controls form{display:flex;align-items:center;gap:6px;margin:0}
 #controls input,#controls select{height:34px;border:1px solid var(--control);border-radius:6px;background:transparent;color:var(--ink);font:14px var(--sans);padding:0 11px}
 #controls input:hover,#controls select:hover{border-color:var(--control-hover)}
-#controls input[type=text]{flex:1 1 15rem;min-width:0;width:19rem}
+#controls input[type=text]{flex:1 1 15rem;min-width:0;width:19rem;text-overflow:ellipsis}
 #controls input[type=text]::placeholder{color:var(--muted);opacity:1}
 #controls select{appearance:none;padding-right:30px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23b1c4ba' stroke-width='1.6'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E") right 10px center no-repeat}
 #controls option{background:var(--surface);color:var(--ink)}
@@ -1504,7 +1506,7 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 #grid a:hover{box-shadow:inset 0 0 0 1px var(--glass-ink)}
 #grid #sel{border-radius:7px;outline:2px solid var(--glass-ink);outline-offset:1px}
 #grid #sel table{border:0;border-spacing:0}
-#grid a:hover::after,#grid a:focus-visible::after{position:fixed;z-index:1;left:0;bottom:0;max-width:100%;padding:8px 14px;border-top-right-radius:8px;background:var(--glass);box-shadow:0 0 0 1px var(--bezel-edge);color:var(--glass-ink);content:attr(aria-label);font:13px var(--mono);overflow-wrap:anywhere}
+#grid a:hover::after,#grid a:focus-visible::after{position:fixed;z-index:1;left:0;bottom:0;max-width:100%;padding:8px 14px;border-top-right-radius:8px;background:var(--glass);box-shadow:0 0 0 1px var(--bezel-edge);color:var(--glass-ink);content:attr(aria-label);font:13px var(--mono);word-spacing:0;overflow-wrap:anywhere}
 #pager{margin:10px auto 0}
 
 .card{border:1px solid var(--line);border-collapse:separate;border-radius:8px;overflow:hidden}
@@ -1529,6 +1531,7 @@ pre a{padding:0}
 .functions tr:last-child td{border-bottom:0}
 .scroll{overflow-x:auto}
 #footer td{padding:20px 24px 24px}
+#footer time{white-space:nowrap}
 
 @media (max-width:75rem){
 #grid{display:block;width:auto}

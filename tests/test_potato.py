@@ -6230,6 +6230,20 @@ class TestControlsAreOneWidget:
         assert "border-radius:6px" in rule.group(1)
         assert "height:28px" in rule.group(1), "a pointer target of at least 24px (WCAG 2.5.8)"
 
+    def test_text_takes_the_word_spacing_and_code_does_not(self) -> None:
+        from recoverage import potato
+
+        tokens = (
+            Path(__file__).resolve().parents[1] / "web" / "app" / "system" / "tokens.css"
+        ).read_text(encoding="utf-8")
+        value = re.search(r"--word-spacing-text: 0(\.\d+em);", tokens)
+        assert value is not None
+        for style in (potato._PAGE_STYLE, potato._FALLBACK_PAGE_STYLE):
+            assert re.search(rf"body\{{[^}}]*word-spacing:{re.escape(value.group(1))}\}}", style)
+        assert "pre,font[face^=JetBrains]{word-spacing:0}" in potato._PAGE_STYLE
+        assert potato.MONO_FONT.startswith("JetBrains")
+        assert re.search(r"code\{[^}]*word-spacing:0\}", potato._FALLBACK_PAGE_STYLE)
+
     def test_the_page_carries_no_inline_style_and_no_script(self) -> None:
         from recoverage import potato
 

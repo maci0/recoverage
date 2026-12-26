@@ -518,7 +518,7 @@ of the heartbeat.
 inlined into one response. `rcssmin` minifies the stylesheet. Vite has already minified
 the bundle, which goes in unchanged, since `rjsmin` does not parse template literals.
 
-The response is 45,205 B in brotli, 48,252 B in zstd and 52,248 B in gzip. `make
+The response is 45,307 B in brotli, 48,381 B in zstd and 52,438 B in gzip. `make
 payload-budget` measures all three against the committed bundle. That is more than the
 shell of about 14 KB it replaced and more than RFC 6928's initial congestion window, so `ui._TCP_CWND_BUDGET` is a 90,000-byte ceiling
 over the measurement. Past it, `ui._check_payload_budget` logs the overage and
@@ -529,7 +529,7 @@ over the measurement. Past it, `ui._check_payload_budget` logs the overage and
 For the shell and the packaged assets, the server produces every encoding the client
 accepts at maximum effort and sends the smallest. The bytes are compressed once per
 accepted set and then served from a dict, so the extra passes cost nothing per request.
-On the current shell brotli q11 beats zstd by 3,189 B, which a fixed `zstd`-first
+On the current shell brotli q11 beats zstd by 3,074 B, which a fixed `zstd`-first
 preference would send to every zstd-capable browser. Static zstd runs at level 19,
 where it stops returning a smaller frame on these bodies, and static gzip at 9. Every
 browser that has zstd also has brotli, so no current browser is served the larger pair.
@@ -880,7 +880,7 @@ See the canonical brand standard in the sibling `ai.relumea.brand` checkout (`do
 
 ### Typography
 
-- Body text: `Archivo, Arial, Helvetica Neue, Liberation Sans, sans-serif` (`SANS_FONT` in `potato.py`) for labels, headings and controls, matching the SPA's `--font-sans`.
+- Body text: `Archivo, Arial, Helvetica Neue, Liberation Sans, sans-serif` (`SANS_FONT` in `potato.py`) for labels, headings and controls, matching the SPA's `--font-sans`. It takes the SPA's `--word-spacing-text` too; `pre` and every `<font>` in the code face reset it.
 - Code and metadata values: `JetBrains Mono, Consolas, Liberation Mono, Courier New, monospace` (`MONO_FONT` in `potato.py`) for section tabs, filter labels, code blocks, hex values and VA addresses. Every value cell reads that one stack; a literal `Courier New` would paint a different face on the detail panel than on the tabs.
 
 ### Layout compared with the SPA

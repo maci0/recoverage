@@ -212,6 +212,8 @@
   /* The display cut's space is 0.151em and display tracking closes it further,
      so words set in it stand this much wider apart. */
   --word-spacing-display: 0.07em;
+  /* Archivo's space is 0.21em, which runs "Try it out" together. */
+  --word-spacing-text: 0.06em;
 
   /* Spacing: every `p-*`, `gap-*`, `m-*` step is a multiple of 4px. No named
      overrides: `p-7` is 28px in every repo. */
@@ -286,8 +288,25 @@
   --color-ring: var(--color-accent);
 }
 
-/* The display face carries its word spacing wherever the class is set. */
+/* Running text and the display face carry their word spacing. A browser gives
+   a control its own, so controls inherit it; a fixed-width face keeps its grid. */
 @layer base {
+  body {
+    word-spacing: var(--word-spacing-text);
+  }
+  button,
+  input,
+  select,
+  textarea {
+    word-spacing: inherit;
+  }
+  code,
+  kbd,
+  samp,
+  pre,
+  .font-mono {
+    word-spacing: 0;
+  }
   .font-display {
     word-spacing: var(--word-spacing-display);
   }
