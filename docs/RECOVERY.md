@@ -128,12 +128,11 @@ The default location does not meet either of these two rules:
    which arrangement you run. With neither, you accept that only the loss of the
    instance is covered.
 
-Watch the archive count. With 30 stamped archives in the directory, `backup`
-refuses every document set that differs from the newest archive, with `identical
-backup is no longer the newest`, and exits non-zero. The check is meant for a
-retry of an old set whose archive was already pruned, and it refuses new
-documents too. Move the oldest archive to other storage before the 31st run.
-Until you do, the schedule saves no new recovery point.
+With 30 stamped archives in the directory, a backup of new documents deletes the
+oldest archive. A backup of documents that match an older archive, but not the
+newest, is refused with `identical backup is no longer the newest`: it would
+delete a distinct recovery point to save one the directory already holds.
+Releases 12.0.0 to 12.5.2 refused new documents too.
 
 The snapshot directory may be read-only, such as removable media mounted
 read-only or an export copied beside the backups. Backup only reads it, so its

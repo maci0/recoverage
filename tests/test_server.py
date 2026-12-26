@@ -2528,7 +2528,8 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         for name, rule in (("text", r"body\{[^}]*"), ("display", r"\.brand,h1\{[^}]*")):
             value = re.search(rf"--word-spacing-{name}: 0(\.\d+em);", tokens)
             assert value is not None, f"tokens.css declares no --word-spacing-{name}"
-            assert re.search(rf"{rule}word-spacing:{re.escape(value.group(1))}\}}", page), name
+            assert re.search(rf"{rule}word-spacing:{re.escape(value.group(1))}[;}}]", page), name
+        assert re.search(r"body\{[^}]*text-rendering:geometricPrecision[;}]", page)
         assert re.search(r"code\{[^}]*word-spacing:0\}", page)
 
     def test_the_page_loads_the_faces_it_names_from_ungated_paths(self) -> None:

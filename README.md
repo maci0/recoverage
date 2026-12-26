@@ -27,7 +27,7 @@ disassembly jumps to the block that covers it.
 | Light and dark themes | Follows the OS, with a one-click override; both use the relumea brand tokens. The glass panel is the same in both |
 | Clickable cross-references | Hex addresses in the disassembly are links that jump to the block at that address |
 | Filter by verdict | The map's key is also its filter: one pill per state with its block count. Click one to switch every other block off |
-| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,307 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
+| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,295 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
 | Potato Mode | The same coverage as server-rendered HTML, for a browser without JavaScript |
 | Live regen | Refreshes the project view from the browser without restarting the server |
 
@@ -67,14 +67,14 @@ external stylesheet and does not load the SPA.
 Install the published GitHub wheel into a virtual environment. Its dependency
 metadata fetches the exact hash-pinned Rebrew release archive, so you do not
 need a local Rebrew checkout; uv builds Rebrew from that archive during the
-install. Not every tag has a wheel. v12.5.2 has one: the wheel and its sha256 are
-on [its release page](https://github.com/maci0/recoverage/releases/tag/v12.5.2).
-The example installs the 12.5.2 wheel, pinned by its sha256 so the installer
+install. Not every tag has a wheel. v12.5.3 has one: the wheel and its sha256 are
+on [its release page](https://github.com/maci0/recoverage/releases/tag/v12.5.3).
+The example installs the 12.5.3 wheel, pinned by its sha256 so the installer
 verifies the bytes it fetches.
 
 ```bash
 uv venv --python 3.15.2
-uv pip install "https://github.com/maci0/recoverage/releases/download/v12.5.2/recoverage-12.5.2-py3-none-any.whl#sha256=01fe52527d4e5e6369e68a89277997e59c02246e9b6778b359e9c0d7a7f387a2"
+uv pip install "https://github.com/maci0/recoverage/releases/download/v12.5.3/recoverage-12.5.3-py3-none-any.whl#sha256=25088181b093c4b413e46559f6c386aad2fe197d62ec49f17dfb7b852cb8a78b"
 ```
 
 Launch the installed server from the virtual environment. Its bin

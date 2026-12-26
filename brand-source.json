@@ -1,8 +1,8 @@
 {
   "repository": "relumea/ai.relumea.brand",
-  "commit": "f31b3bcac7e1d6369feaa9dd5b1c0c94563ca564",
+  "commit": "b1f2d669a98f12d70dd15226373291cc8bcf0878",
   "files": {
-    "web/app/system/tokens.css": "0c0033144d9f9777d493c754848aa7db6d4ff0a6358f31eeaf5800c73e8ed3a4",
+    "web/app/system/tokens.css": "27751b8a00913c78ff9d624e7dc6a3a30d01d7a6d0fbd52daf42984823e846b8",
     "web/app/system/icons/Icon.tsx": "f9126bf2a0ece973b5fee43e871c60d1596ae825b579a4772e2a9a906933738d",
     "web/app/system/icons/paths.ts": "4c908e9817d04fa69fb7a7cd7edeb5dfee8f1b6db01edd7f4a004beee9ef565c",
     "src/recoverage/status_colors.py": "c5ef10f8c1c0f239c8caf28f68b733c543b9c3ad57c2a612bcb14a3cac77c799",

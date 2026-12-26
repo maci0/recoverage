@@ -6239,7 +6239,8 @@ class TestControlsAreOneWidget:
         value = re.search(r"--word-spacing-text: 0(\.\d+em);", tokens)
         assert value is not None
         for style in (potato._PAGE_STYLE, potato._FALLBACK_PAGE_STYLE):
-            assert re.search(rf"body\{{[^}}]*word-spacing:{re.escape(value.group(1))}\}}", style)
+            assert re.search(rf"body\{{[^}}]*word-spacing:{re.escape(value.group(1))};", style)
+            assert re.search(r"body\{[^}]*text-rendering:geometricPrecision[;}]", style)
         assert "pre,font[face^=JetBrains]{word-spacing:0}" in potato._PAGE_STYLE
         assert potato.MONO_FONT.startswith("JetBrains")
         assert re.search(r"code\{[^}]*word-spacing:0\}", potato._FALLBACK_PAGE_STYLE)
