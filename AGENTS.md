@@ -174,6 +174,7 @@ recoverage/
         ├── archivo-display.woff2  # wordmark, titles and the headline figure
         ├── national-park.woff2    # engraved legends
         ├── jetbrains-mono.woff2
+        ├── *-ext.woff2      # accented letters for each of the four, fetched only when a page prints one
         ├── og-image.svg     # social-preview image, committed as-is (not a Vite output)
         └── favicon.svg      # the relumea mark
 ```
@@ -452,7 +453,7 @@ for the same reason: a moving label would change the platform under test.
 | `/files/<target>/binary` | GET | The selected target's configured, project-contained binary |
 | `/src/<filepath:path>` | GET | A file under the project's fixed `src/` tree |
 | `/original/<filepath:path>` | GET | A file under the project's fixed `original/` tree |
-| `/<filename:app.js, style.css, print.css, favicon.svg, og-image.svg, highlight.js, archivo.woff2, archivo-display.woff2, national-park.woff2, jetbrains-mono.woff2>` | GET | The packaged static assets, one-hour `Cache-Control` with a strong `ETag`. `highlight.js` is the second Vite build: the dashboard bundle is an IIFE and cannot code-split |
+| `/<filename:app.js, style.css, print.css, favicon.svg, og-image.svg, highlight.js, archivo.woff2, archivo-display.woff2, national-park.woff2, jetbrains-mono.woff2, or one of those four fonts with -ext>` | GET | The packaged static assets, one-hour `Cache-Control` with a strong `ETag`. `highlight.js` is the second Vite build: the dashboard bundle is an IIFE and cannot code-split |
 | `/potato` | GET | Potato Mode (pure-HTML fallback) |
 | `/api/health` | GET | Server version, the settings the process resolved, DB info, installed extras, request/regen/stream/connection counters, cache hit-miss |
 | `/api/targets` | GET | Configured/readable targets plus `unreadable` entries for failed live targets or unreadable portable documents (ETag-revalidating) |

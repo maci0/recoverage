@@ -65,6 +65,18 @@
   font-display: swap;
 }
 
+/* The -ext files hold accented letters; a page that prints none never asks
+ * for them. */
+@font-face {
+  font-family: "Archivo";
+  src: url("/archivo-ext.woff2") format("woff2");
+  font-weight: 100 900;
+  font-stretch: normal;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0100-017F;
+}
+
 @font-face {
   font-family: "Archivo Fallback";
   src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans"), local("DejaVu Sans");
@@ -79,6 +91,14 @@
   src: url("/archivo-display.woff2") format("woff2");
   font-weight: 600 700;
   font-display: swap;
+}
+
+@font-face {
+  font-family: "Archivo Display";
+  src: url("/archivo-display-ext.woff2") format("woff2");
+  font-weight: 600 700;
+  font-display: swap;
+  unicode-range: U+00A1-00A8, U+00AA-00AC, U+00AE-00B6, U+00B8-00D6, U+00D8-017F;
 }
 
 /* Arial Bold narrowed to the display face's advance widths, as the other
@@ -101,10 +121,26 @@
 }
 
 @font-face {
+  font-family: "National Park";
+  src: url("/national-park-ext.woff2") format("woff2");
+  font-weight: 600;
+  font-display: swap;
+  unicode-range: U+00A1-00AC, U+00AE-00B6, U+00B8-00D6, U+00D8-0148, U+014A-017E;
+}
+
+@font-face {
   font-family: "JetBrains Mono";
   src: url("/jetbrains-mono.woff2") format("woff2");
   font-weight: 400 700;
   font-display: swap;
+}
+
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("/jetbrains-mono-ext.woff2") format("woff2");
+  font-weight: 400 700;
+  font-display: swap;
+  unicode-range: U+0100-0131, U+0134-017F;
 }
 
 /* A target or section name inside a title. The mono capitals are 735 units tall

@@ -348,7 +348,7 @@ BUNDLE_DIR = src/recoverage/assets
 # from a renamed output stays where it was dropped. The `build` recipe refuses a
 # directory holding anything else, and a missing member, so a contaminated
 # bundle fails the build instead of shipping.
-BUNDLE_ASSETS = app.js archivo-display.woff2 archivo.woff2 favicon.svg highlight.js index.html jetbrains-mono.woff2 national-park.woff2 og-image.svg print.css style.css
+BUNDLE_ASSETS = app.js archivo-display-ext.woff2 archivo-display.woff2 archivo-ext.woff2 archivo.woff2 favicon.svg highlight.js index.html jetbrains-mono-ext.woff2 jetbrains-mono.woff2 national-park-ext.woff2 national-park.woff2 og-image.svg print.css style.css
 
 check-bundle-clean: web-build
 	@$(SET_STRICT) \

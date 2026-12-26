@@ -5,6 +5,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [12.5.1] - 2026-12-26
+
+The known issue of 12.5.0 stands: once a backup directory holds 30 stamped archives, `recoverage backup` refuses a changed document set.
+
+### Changed
+- The light theme is off-white. The page, cards, code panes and rules had a green tint, which competed with the color of a proven match. The dark theme and the map are unchanged.
+- Accented letters are drawn in the brand's fonts. The wheel carries one more file per font, and the browser fetches it only for a page that prints such a letter.
+
 ## [12.5.0] - 2026-12-25
 
 Known issue: once a backup directory holds 30 stamped archives, `recoverage backup` refuses every document set that differs from the newest archive ("identical backup is no longer the newest") and exits 1, so the schedule saves no new recovery point. Move the oldest archive to other storage before the 31st run. Every release since 12.0.0 behaves this way. A backup to one explicit file (`--to nightly.tar`) is not affected. See "Backup schedule" in `docs/RECOVERY.md`.

@@ -42,20 +42,20 @@
   --tracking-*: initial;
   --ease-*: initial;
 
-  /* Grounds and surfaces, back to front. */
-  --color-bg: light-dark(#edf2ec, #10201a);
-  --color-surface: light-dark(#fafcf9, #172a23);
-  --color-surface-2: light-dark(#f0f4ef, #1d332b);
-  --color-surface-3: light-dark(#dfe7e0, #264036);
+  /* Grounds and surfaces, back to front: porcelain by day, bottle green by night. */
+  --color-bg: light-dark(#f6f7f3, #10201a);
+  --color-surface: light-dark(#fdfdfb, #172a23);
+  --color-surface-2: light-dark(#f1f3ed, #1d332b);
+  --color-surface-3: light-dark(#e3e6de, #264036);
   /* Panel heads: not the ground, not the card. */
-  --color-raised: light-dark(#f4f8f3, #1b3028);
-  --color-code: light-dark(#f5f8f4, #0c1713);
+  --color-raised: light-dark(#f9faf6, #1b3028);
+  --color-code: light-dark(#f8f9f5, #0c1713);
 
   /* The painted wall: the brand ground behind a page's one claim (landing hero,
-     sign-in, covers). Working pages stand on `bg`. Only `text` and
-     `text-muted` are set on it. */
-  --color-wall: light-dark(#bfd3c4, #17342b);
-  --color-wall-line: light-dark(#a3bba9, #2f4e43);
+     sign-in, covers). Working pages stand on `bg`. It takes `text`,
+     `text-muted` and control edges only. */
+  --color-wall: light-dark(#eceee7, #17342b);
+  --color-wall-line: light-dark(#cdd2c7, #2f4e43);
 
   /* The well: black lamp glass let into the enamel. One value in both themes,
      because the glass does not repaint when the room goes dark. Everything
@@ -65,8 +65,8 @@
   --color-panel-line: #24352d;
   --color-panel-ink: #e6efe7;
   --color-panel-muted: #93a89c;
-  --color-bezel: light-dark(#a9c0b0, #0b1713);
-  --color-bezel-edge: light-dark(#8ea797, #335046);
+  --color-bezel: light-dark(#c7ccc1, #0b1713);
+  --color-bezel-edge: light-dark(#a5aca1, #335046);
 
   /* Lamps: a function in a well. EXACT, RELOC and PROVEN are lit and are the
      only things on any surface that give off light. The rest are tinted glass
@@ -83,10 +83,11 @@
   --color-lamp-unlit: #17231d;
 
   /* Hairlines are decoration (about 1.2:1). A control is told apart from its
-     surface by its edge alone, so control lines carry 3:1 (WCAG 1.4.11). */
-  --color-border: light-dark(#d3ddd5, #2b443a);
-  --color-border-strong: light-dark(#b4c4b8, #416055);
-  --color-control-line: light-dark(#6b7d73, #7b9387);
+     surface by its edge alone, so control lines carry 3:1 (WCAG 1.4.11) on
+     every ground and on the wall. */
+  --color-border: light-dark(#d8dcd3, #2b443a);
+  --color-border-strong: light-dark(#b9bfb4, #416055);
+  --color-control-line: light-dark(#65776d, #7b9387);
   --color-control-line-hover: light-dark(#4b5c52, #9db4a8);
 
   /* Ink. The primary action is filled with `text` and labeled with `surface`,
@@ -94,8 +95,7 @@
   --color-text: light-dark(#0b1511, #e9f1ea);
   --color-text-muted: light-dark(#43534a, #b1c4ba);
   /* `text-faint` is real text everywhere (labels, counts, slugs), so it is held
-     to 4.5:1 on every ground (WCAG 1.4.3): #5c6168 is 6.0:1 on the lightest
-     ground and #a8a8b0 7.9:1 on the darkest; the raised ground is higher. */
+     to 4.5:1 on every ground (WCAG 1.4.3). */
   --color-text-faint: light-dark(#4a5a51, #adc0b6);
   --color-ink-hover: light-dark(#22312a, #c8d5cb);
 
@@ -126,7 +126,7 @@
   --color-st-thunk: light-dark(#8a4a2b, #d99a70);
   --color-st-near: light-dark(#445b99, #a8b8ed);
   --color-st-warn: light-dark(#8a5a00, #e3b65c);
-  --color-st-stub: light-dark(#5f6673, #a3a3ab);
+  --color-st-stub: light-dark(#5f6673, #a4a4ac);
   --color-st-live: light-dark(#0b5c8a, #6cb4e4);
   --color-st-fail: light-dark(#a32318, #f08a80);
 
@@ -209,6 +209,10 @@
   --tracking-chip: 0.05em;
   --tracking-legend: 0.12em;
 
+  /* The display cut's space is 0.151em and display tracking closes it further,
+     so words set in it stand this much wider apart. */
+  --word-spacing-display: 0.07em;
+
   /* Spacing: every `p-*`, `gap-*`, `m-*` step is a multiple of 4px. No named
      overrides: `p-7` is 28px in every repo. */
   --spacing: 0.25rem;
@@ -280,6 +284,13 @@
   --color-destructive: var(--color-st-fail);
   --color-input: var(--color-control-line);
   --color-ring: var(--color-accent);
+}
+
+/* The display face carries its word spacing wherever the class is set. */
+@layer base {
+  .font-display {
+    word-spacing: var(--word-spacing-display);
+  }
 }
 
 /* Icons (src/system/icons): every icon is one stroked path on the 24-unit

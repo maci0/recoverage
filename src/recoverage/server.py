@@ -5465,7 +5465,7 @@ _STANDALONE_HEAD = (
     '<!doctype html><html lang="en"><head><meta charset="utf-8">'
     '<meta name="viewport" content="width=device-width, initial-scale=1">'
     '<meta name="color-scheme" content="light dark">'
-    '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf2ec">'
+    '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f3">'
     '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#10201a">'
     '<link rel="icon" href="/favicon.svg" type="image/svg+xml">'
     "<style>"
@@ -5477,7 +5477,7 @@ _STANDALONE_HEAD = (
     '@font-face{font-family:"JetBrains Mono";src:url("/jetbrains-mono.woff2") format("woff2");'
     "font-weight:400 700;font-display:swap}"
     "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.5rem;"
-    "box-sizing:border-box;background:light-dark(#edf2ec,#10201a);"
+    "box-sizing:border-box;background:light-dark(#f6f7f3,#10201a);"
     "color:light-dark(#0b1511,#e9f1ea);"
     "font:1rem/1.55 Archivo,Arial,Helvetica Neue,Liberation Sans,sans-serif}"
     "main{width:100%;max-width:27rem}"
@@ -5487,13 +5487,13 @@ _STANDALONE_HEAD = (
     "h1{margin:0 0 .75rem;font-size:2rem;font-weight:700;line-height:1.1}"
     "p{margin:0 0 1rem;overflow-wrap:anywhere}"
     ".muted{color:light-dark(#43534a,#b1c4ba)}"
-    "a{color:inherit;text-decoration-color:light-dark(#b4c4b8,#416055);text-underline-offset:2px}"
+    "a{color:inherit;text-decoration-color:light-dark(#b9bfb4,#416055);text-underline-offset:2px}"
     "a:hover{text-decoration-color:currentColor}"
     "a:focus-visible{outline:2px solid light-dark(#0c7040,#43c581);outline-offset:2px}"
     "code{font-family:JetBrains Mono,Consolas,Liberation Mono,Courier New,monospace;"
     "font-size:.875rem}"
     "pre{margin:0 0 1rem;padding:.75rem 1rem;overflow-x:auto;border-radius:8px;"
-    "border:1px solid light-dark(#d3ddd5,#2b443a);background:light-dark(#f5f8f4,#0c1713)}"
+    "border:1px solid light-dark(#d8dcd3,#2b443a);background:light-dark(#f8f9f5,#0c1713)}"
     "</style>"
 )
 

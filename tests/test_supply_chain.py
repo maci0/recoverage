@@ -60,9 +60,13 @@ _BRAND_SOURCE = _ROOT / "brand-source.json"
 # The shipped font copies: brand files with an OFL grant in NOTICE, shipped
 # as binary assets no other provenance record reached.
 _BRAND_FONT_ASSETS = (
+    "src/recoverage/assets/archivo-display-ext.woff2",
     "src/recoverage/assets/archivo-display.woff2",
+    "src/recoverage/assets/archivo-ext.woff2",
     "src/recoverage/assets/archivo.woff2",
+    "src/recoverage/assets/jetbrains-mono-ext.woff2",
     "src/recoverage/assets/jetbrains-mono.woff2",
+    "src/recoverage/assets/national-park-ext.woff2",
     "src/recoverage/assets/national-park.woff2",
 )
 # The one place a CI job may fetch the sibling. A job may not clone rebrew

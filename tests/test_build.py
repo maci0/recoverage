@@ -860,7 +860,7 @@ class TestShippedScreenshotsAreWhatTheyAreNamed:
     """
 
     #: The channel a ground has to be under to count as dark. The brand's
-    #: own two are `#10201a` (16) and `#edf2ec` (237), so the
+    #: own two are `#10201a` (16) and `#f6f7f3` (246), so the
     #: midpoint is nowhere near either and the gate does not depend on where
     #: between them a re-shoot lands.
     _LIGHT_GROUND = 128

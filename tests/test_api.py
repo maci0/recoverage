@@ -8305,7 +8305,7 @@ class TestBrowserErrorPage:
 
         page = server_mod._html_error(404, "no such endpoint: /nope")
         assert (
-            b'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#edf2ec">'
+            b'<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f3">'
             in page
         )
         assert (
@@ -8314,7 +8314,7 @@ class TestBrowserErrorPage:
         )
         assert b'<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
         assert b'<img src="/favicon.svg" width="28" height="28" alt="">recoverage' in page
-        assert b"background:light-dark(#edf2ec,#10201a)" in page
+        assert b"background:light-dark(#f6f7f3,#10201a)" in page
         assert b"color:light-dark(#0b1511,#e9f1ea)" in page
         assert b"system-ui" not in page
         for asset in ("/favicon.svg", "/archivo.woff2", "/archivo-display.woff2"):

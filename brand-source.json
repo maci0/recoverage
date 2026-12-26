@@ -1,14 +1,18 @@
 {
   "repository": "relumea/ai.relumea.brand",
-  "commit": "58b463a67bcc862e42904d9f4cf63a8e7c4ccb21",
+  "commit": "25e0cb0b4c6e0fcbc5b620d660ede6417abc1577",
   "files": {
-    "web/app/system/tokens.css": "71aa8ddcfbd056f12566f8f9f4d9eeae1cf476bd0388892a7dcb33f86f74d6ae",
+    "web/app/system/tokens.css": "85182c62fb96df67da3cb6846cc7845ebd7eced987d952cd9dbd75f4a83f6b3b",
     "web/app/system/icons/Icon.tsx": "f9126bf2a0ece973b5fee43e871c60d1596ae825b579a4772e2a9a906933738d",
     "web/app/system/icons/paths.ts": "4c908e9817d04fa69fb7a7cd7edeb5dfee8f1b6db01edd7f4a004beee9ef565c",
     "src/recoverage/status_colors.py": "c5ef10f8c1c0f239c8caf28f68b733c543b9c3ad57c2a612bcb14a3cac77c799",
+    "src/recoverage/assets/archivo-display-ext.woff2": "24bf7b73679b2a84e267bdbdf6428ad067768c08569520ca1e5887ff65bd016a",
     "src/recoverage/assets/archivo-display.woff2": "c6d3ea2eefd67ee29480dc10092465dde99cb796b9326f5ef569b4ad17ff75f9",
-    "src/recoverage/assets/archivo.woff2": "c76a5fbd3e788171060aaa7c0cdf923c45257818951b0be69ec226b9c97473d1",
+    "src/recoverage/assets/archivo-ext.woff2": "050375b7f008df5c41b0dc948557e579d203e7afc3d82cc686e1152396389876",
+    "src/recoverage/assets/archivo.woff2": "deb509f629ce344b495bbe440538904530000d92b0d54e225b954e1970d3afc5",
+    "src/recoverage/assets/jetbrains-mono-ext.woff2": "984c8c69d42223df5c062d45664ad1aaa269dae58061f9cbb6b6fbfd1b9f7d21",
     "src/recoverage/assets/jetbrains-mono.woff2": "8d695ce448fbb85673563df608bc58ea0e46a976f0b3b745c2569893f91b468c",
+    "src/recoverage/assets/national-park-ext.woff2": "1a856ca08a45ec3ce49b56047cc40c5dbb9e809cca90e292e6bec99ca914340b",
     "src/recoverage/assets/national-park.woff2": "86665c99bc29cedde78421ecf134607e4431d880ea26231102903af458396653",
     "src/recoverage/assets/favicon.svg": "5c9c7fdd41fcb66ece3124d09df57fef1417242ac8dd578b38a90d97f849b604"
   }

@@ -3,7 +3,7 @@
        at ten times its size, one drawing on every scheme) and the wordmark on
        the enamel ground. The light values are the defaults a crawler with no
        colour scheme preference renders. -->
-  <style>.b{fill:#edf2ec}.w{fill:#0b1511}.c{fill:#43534a}@media (prefers-color-scheme:dark){.b{fill:#10201a}.w{fill:#e9f1ea}.c{fill:#b1c4ba}}</style>
+  <style>.b{fill:#f6f7f3}.w{fill:#0b1511}.c{fill:#43534a}@media (prefers-color-scheme:dark){.b{fill:#10201a}.w{fill:#e9f1ea}.c{fill:#b1c4ba}}</style>
   <rect class="b" width="1200" height="630" />
   <rect x="110" y="195" width="240" height="240" rx="55" fill="#070d0b" />
   <g fill="#e6efe7"><rect x="150" y="235" width="46" height="46" rx="11.5" /><rect x="207" y="235" width="46" height="46" rx="11.5" /><rect x="150" y="292" width="46" height="46" rx="11.5" /><rect x="150" y="349" width="46" height="46" rx="11.5" /></g>

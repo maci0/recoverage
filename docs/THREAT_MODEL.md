@@ -20,7 +20,7 @@ Review status:
   reviewed again on 2026-10-15 and 2026-10-16.
 - The commits up to `7321cee5` were checked against this model on 2026-12-13.
   Later commits and releases have not been reviewed as a whole. The document is
-  maintained for `__version__ = "12.5.0"` (`src/recoverage/__init__.py`).
+  maintained for `__version__ = "12.5.1"` (`src/recoverage/__init__.py`).
 - For 8.7.1, only the basename-only health control was checked again, against
   its `/api/health` `config.source` fix.
 - A citation has a line number only where that line still holds the claim.
@@ -120,13 +120,14 @@ Network, all on the single threaded Bottle app:
   uncompressed path (`ui._serve_repo_file`) revalidates with a streamed content
   ETag, so a matching `If-None-Match` answers 304 without sending the binary
   again (`81b64b0e`); a file that changes while it is hashed gets no tag.
-- `GET /<asset>` (`src/recoverage/ui.py`) matches an allowlist regex of ten
+- `GET /<asset>` (`src/recoverage/ui.py`) matches an allowlist regex of 14
   packaged files: `app.js`, `style.css`, `print.css`, `favicon.svg`,
   `og-image.svg`, `highlight.js`, `archivo.woff2`, `archivo-display.woff2`,
-  `national-park.woff2` and `jetbrains-mono.woff2`. The shell inlines `app.js`;
+  `national-park.woff2`, `jetbrains-mono.woff2` and an `-ext.woff2` file of
+  accented letters for each of those four fonts. The shell inlines `app.js`;
   the SPA fetches `highlight.js`, the highlighter's own bundle, for the first
   code pane (`web/app/lib/highlight.ts:26`). `og-image.svg` is the share card
-  named in `og:image` by the shell and the 401 page (`8ed14e2e`). All ten are
+  named in `og:image` by the shell and the 401 page (`8ed14e2e`). All 14 are
   answered from `ui._STATIC_CACHE` (unmitigated 12).
 - `GET /api/health`, `GET /api/targets` and
   `GET /api/targets/<t>/stats|data|functions|functions/<va>|asm|sections/<s>/bytes`
@@ -385,7 +386,7 @@ refusal leaves the disassembly panel empty beside the bytes.
      credited in `NOTICE`, so a peer that fetches one learns only that
      recoverage is listening. The fetch neither charges nor clears the
      failed-token window. Every other static asset (`style.css`, `app.js`,
-     `print.css`, `highlight.js`, `national-park.woff2`) stays gated.
+     `print.css`, `highlight.js`, `national-park.woff2`, the `-ext` fonts) stays gated.
 2. App to coverage inputs. Live reads use Rebrew's shared project reader, which
    validates the configured binary, source, inventory, metadata and link inputs
    and isolates failed targets (`load_project_coverage`,
