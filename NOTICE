@@ -44,7 +44,7 @@ clsx, class-variance-authority
 
 relumea design tokens and icons
   Upstream: relumea/ai.relumea.brand, commit
-            58b463a67bcc862e42904d9f4cf63a8e7c4ccb21, as recorded with a
+            25e0cb0b4c6e0fcbc5b620d660ede6417abc1577, as recorded with a
             per-file sha256 in brand-source.json (shipped in the sdist).
   Copied verbatim into this tree as web/app/system/tokens.css,
   web/app/system/icons/Icon.tsx, web/app/system/icons/paths.ts,
@@ -58,9 +58,11 @@ Archivo
   Copyright: Omnibus-Type (https://www.omnibus-type.com)
   Upstream: https://github.com/Omnibus-Type/Archivo
   License: SIL Open Font License 1.1 (full text below)
-  Shipped twice, both Latin subsets copied from the relumea brand files:
-  src/recoverage/assets/archivo.woff2 with the width axis pinned, and
-  src/recoverage/assets/archivo-display.woff2, a semi-condensed cut for
+  Shipped as two cuts, each in two Latin subsets copied from the relumea
+  brand files: src/recoverage/assets/archivo.woff2 and
+  src/recoverage/assets/archivo-ext.woff2 (accented letters) with the width
+  axis pinned, and src/recoverage/assets/archivo-display.woff2 and
+  src/recoverage/assets/archivo-display-ext.woff2, a semi-condensed cut for
   titles. The per-file sha256 values are recorded in brand-source.json
   beside the tokens and icons above, under the same recorded commit.
 
@@ -69,18 +71,20 @@ National Park
              (https://github.com/benhoepner/National-Park)
   Upstream: https://github.com/benhoepner/National-Park
   License: SIL Open Font License 1.1 (full text below)
-  Shipped as src/recoverage/assets/national-park.woff2, a Latin subset
-  copied from the relumea brand files. Its per-file sha256 is recorded in
-  brand-source.json beside the tokens and icons above, under the same
+  Shipped as src/recoverage/assets/national-park.woff2 and
+  src/recoverage/assets/national-park-ext.woff2 (accented letters), Latin
+  subsets copied from the relumea brand files. The per-file sha256 values
+  are recorded in brand-source.json beside the tokens and icons above, under the same
   recorded commit.
 
 JetBrains Mono
   Copyright: JetBrains Mono contributors (https://github.com/JetBrains/JetBrainsMono)
   Upstream: https://github.com/JetBrains/JetBrainsMono
   License: SIL Open Font License 1.1 (full text below)
-  Shipped as src/recoverage/assets/jetbrains-mono.woff2, a Latin subset,
-  copied from the relumea brand files. Its per-file sha256 is recorded in
-  brand-source.json beside the tokens and icons above, under the same
+  Shipped as src/recoverage/assets/jetbrains-mono.woff2 and
+  src/recoverage/assets/jetbrains-mono-ext.woff2 (accented letters), Latin
+  subsets copied from the relumea brand files. The per-file sha256 values
+  are recorded in brand-source.json beside the tokens and icons above, under the same
   recorded commit.
 
 SIL Open Font License 1.1

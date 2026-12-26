@@ -237,7 +237,7 @@ STATE_INK: Mapping[str, str] = MappingProxyType(
         "near_matching": "#a8b8ed",
         "size_mismatch": _INK_PROBLEM,
         "proven": "#8ae1af",  # st-proven
-        "stub": "#a3a3ab",  # st-stub
+        "stub": "#a4a4ac",  # st-stub
         "library": "#d492a8",  # st-library
         "padding": "#b1c4ba",  # text-muted
         "data": "#6cb4e4",  # st-live
