@@ -5,6 +5,18 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [12.5.2] - 2026-12-26
+
+The known issue of 12.5.0 stands: once a backup directory holds 30 stamped archives, `recoverage backup` refuses a changed document set.
+
+### Changed
+- Words stand further apart in the dashboard, Potato Mode, the sign-in and error pages and the share card. The space of the text face is narrow, and short words ran together. Code keeps its fixed width.
+
+### Fixed
+- The address in the block panel is set in the code face, like the values beside it.
+- On a narrow screen `--token` stays on one line on the sign-in page, and the search hint in Potato Mode ends in an ellipsis where the field is too short for it.
+- The Potato Mode footer keeps the date of the coverage on one line.
+
 ## [12.5.1] - 2026-12-26
 
 The known issue of 12.5.0 stands: once a backup directory holds 30 stamped archives, `recoverage backup` refuses a changed document set.

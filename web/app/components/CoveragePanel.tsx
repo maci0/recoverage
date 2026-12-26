@@ -44,7 +44,7 @@ const STORAGE_KIND_LABELS = {
 /** The ghost VA jump button's class, spelled once for its three call sites
  * (global VA, function VA, parent VA), which differ only in label and click. */
 const VA_JUMP_CLASS =
-  "meta-value asm-link -ms-2 min-h-6 border-0 align-top bg-transparent font-mono text-micro leading-5 text-text hover:bg-transparent";
+  "meta-value asm-link -ms-2 min-h-6 border-0 align-top bg-transparent text-micro leading-5 text-text hover:bg-transparent";
 
 /** One block's address range, spelled once for the Range row and Copy VA:
  * both callers read the same cell on the same render, so each paid two
@@ -302,6 +302,7 @@ export function FunctionMeta({
           <Button
             variant="ghost"
             size="sm"
+            font="mono"
             className={VA_JUMP_CLASS}
             title={`Jump the map to ${vaHex}`}
             aria-label={`Jump the map to ${vaHex}`}
@@ -383,6 +384,7 @@ export function FunctionMeta({
         <Button
           variant="ghost"
           size="sm"
+          font="mono"
           className={VA_JUMP_CLASS}
           title={`Jump the map to ${addressHex}`}
           aria-label={`Jump the map to ${addressHex}`}
@@ -554,6 +556,7 @@ function PanelMeta({
             <Button
               variant="ghost"
               size="sm"
+              font="mono"
               className={VA_JUMP_CLASS}
               title={`Jump the map to ${parent}`}
               aria-label={`Jump the map to ${parent}`}

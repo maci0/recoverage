@@ -2521,6 +2521,16 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         assert f"font-family:{MONO_FONT.replace(', ', ',')}" in page
         assert "system-ui" not in page
 
+    def test_the_page_carries_the_word_spacing_of_its_faces(self) -> None:
+        """The page loads no token file, so it repeats the two values and resets code."""
+        tokens = _web("system/tokens.css")
+        page = self._page()
+        for name, rule in (("text", r"body\{[^}]*"), ("display", r"\.brand,h1\{[^}]*")):
+            value = re.search(rf"--word-spacing-{name}: 0(\.\d+em);", tokens)
+            assert value is not None, f"tokens.css declares no --word-spacing-{name}"
+            assert re.search(rf"{rule}word-spacing:{re.escape(value.group(1))}\}}", page), name
+        assert re.search(r"code\{[^}]*word-spacing:0\}", page)
+
     def test_the_page_loads_the_faces_it_names_from_ungated_paths(self) -> None:
         from recoverage.server import _UNGATED_ASSETS
 
@@ -11141,7 +11151,10 @@ class TestSpaFirstPaint:
         assert "rounded: {" in button and 'chip: "rounded-chip"' in button, (
             "the Button recipe lost its rounded axis"
         )
-        app = _web("App.tsx") + _web("components/MapArea.tsx")
+        app = (
+            _web("App.tsx") + _web("components/MapArea.tsx") + _web("components/CoveragePanel.tsx")
+        )
+        assert "font-" not in app.split("const VA_JUMP_CLASS =", 1)[1].split(";", 1)[0]
         for site in re.findall(r"<Button\b[^>]*>", app, re.DOTALL):
             assert "rounded-" not in site.split("className=", 1)[-1], (
                 f"a Button call site overrides the radius beside the recipe: {site[:120]}"
