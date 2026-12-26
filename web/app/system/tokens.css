@@ -288,17 +288,21 @@
   --color-ring: var(--color-accent);
 }
 
-/* Running text and the display face carry their word spacing. A browser gives
-   a control its own, so controls inherit it; a fixed-width face keeps its grid. */
+/* Running text and the display face carry their word spacing. At 1x, Chromium on
+   Linux rounds each advance to a whole pixel, which spaces small text unevenly;
+   geometricPrecision keeps the fractions. A browser gives a control its own
+   values, so controls inherit both. A fixed-width face keeps its grid. */
 @layer base {
   body {
     word-spacing: var(--word-spacing-text);
+    text-rendering: geometricPrecision;
   }
   button,
   input,
   select,
   textarea {
     word-spacing: inherit;
+    text-rendering: inherit;
   }
   code,
   kbd,

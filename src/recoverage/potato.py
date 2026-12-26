@@ -306,7 +306,7 @@ _FALLBACK_PAGE_STYLE = (
     "<style>html,body{height:100%;margin:0}"
     "body{display:flex;align-items:center;justify-content:center;"
     f"background:{BG_COLOR};color:{TEXT_COLOR};font:16px/1.55 {SANS_FONT};"
-    "word-spacing:.06em}"
+    "word-spacing:.06em;text-rendering:geometricPrecision}"
     "main{max-width:27rem;padding:1.5rem}img{display:block;margin:0 0 1.5rem}"
     "h1{margin:0 0 .75rem;font-size:1.75rem;line-height:1.15}p{overflow-wrap:anywhere}"
     f"code{{font-family:{MONO_FONT};font-size:.875rem;word-spacing:0}}"
@@ -1455,9 +1455,9 @@ def _build_url(
 #: key in the right colors; everything here is what such a browser goes without.
 _PAGE_CSS = """
 *{box-sizing:border-box}
-body{margin:0;word-spacing:.06em}
+body{margin:0;word-spacing:.06em;text-rendering:geometricPrecision}
 h1,h2,h3{margin:0;font-size:inherit}
-input,select{min-height:24px;word-spacing:inherit}
+input,select{min-height:24px;word-spacing:inherit;text-rendering:inherit}
 pre,font[face^=JetBrains]{word-spacing:0}
 a{color:inherit;padding:4px 0;text-decoration-color:var(--edge);text-underline-offset:3px}
 a:hover{text-decoration-color:currentColor}

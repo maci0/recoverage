@@ -8,6 +8,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - `recoverage backup` saves a new document set when the backup directory already holds 30 stamped archives, and deletes the oldest one. Releases 12.0.0 to 12.5.2 refused it with "identical backup is no longer the newest", so a daily schedule stopped saving after a month.
+- On Linux at normal zoom, the letters of the dashboard, Potato Mode and the sign-in and error pages are spaced evenly (brand 0.16.1). Chromium there rounded each letter's width to a whole pixel.
 
 ## [12.5.2] - 2026-12-26
 
