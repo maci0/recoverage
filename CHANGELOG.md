@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `recoverage backup` saves a new document set when the backup directory already holds 30 stamped archives, and deletes the oldest one. Releases 12.0.0 to 12.5.2 refused it with "identical backup is no longer the newest", so a daily schedule stopped saving after a month.
+
 ## [12.5.2] - 2026-12-26
 
 The known issue of 12.5.0 stands: once a backup directory holds 30 stamped archives, `recoverage backup` refuses a changed document set.

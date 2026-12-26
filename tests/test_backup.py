@@ -643,6 +643,25 @@ class TestWriteBackup:
         assert {p.name for p in out.glob("coverage-*.tar")} == survivors
         verify_all_backups(out)
 
+    def test_a_new_document_set_is_archived_at_capacity(self, db: Path, tmp_path: Path) -> None:
+        """A full directory takes a new document set and drops its oldest archive."""
+        out = tmp_path / "out"
+        out.mkdir()
+        doc = next(iter(db.glob("coverage-*.toml")))
+        base = doc.read_bytes()
+        for day in range(backup._RETENTION_COUNT):
+            doc.write_bytes(base + f"\n# day {day}\n".encode())
+            write_backup(db, out)
+        before = [name for _instant, name, _path in backup._stamped_archives(out)]
+        assert len(before) == backup._RETENTION_COUNT
+        for day in range(backup._RETENTION_COUNT, backup._RETENTION_COUNT + 2):
+            doc.write_bytes(base + f"\n# day {day}\n".encode())
+            info = write_backup(db, out)
+            after = [name for _instant, name, _path in backup._stamped_archives(out)]
+            assert after == [*before[1:], info.path.name]
+            before = after
+        verify_all_backups(out)
+
     def test_an_uncountable_archive_dir_refuses_instead_of_guessing_zero(
         self, db: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

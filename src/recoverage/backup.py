@@ -2081,11 +2081,12 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                 )
                 if fresh:
                     return replace(_verify_backup_unlocked(found), left_out=left_out)
-        # An identical archive exists but is no longer the newest, or
-        # retention already pruned it (found is None): fall through and
-        # publish fresh below capacity -- unless at capacity, where the
-        # fresh publish would prune a distinct older recovery point a
-        # single run would have kept.  Refuse there.
+        # An identical archive exists but is no longer the newest: fall
+        # through and publish fresh below capacity -- unless at capacity,
+        # where the fresh publish would prune a distinct older recovery
+        # point a single run would have kept.  Refuse there.  With no
+        # identical archive the documents are a new recovery point, which
+        # is what retention makes room for.
         if newest is not None:
             try:
                 _count = len(_stamped_archives(destination.parent))
@@ -2100,7 +2101,7 @@ def _write_backup(db_dir: Path, destination: Path | None = None) -> BackupInfo:
                     "refusing to publish a fresh archive that could prune "
                     "a distinct older recovery point"
                 ) from exc
-            if _count >= _RETENTION_COUNT and found != newest:
+            if _count >= _RETENTION_COUNT and found is not None and found != newest:
                 raise BackupError(
                     f"identical backup is no longer the newest in {destination.parent}; "
                     "refusing to publish it fresh and prune a distinct older archive "
