@@ -69,12 +69,12 @@ metadata fetches the exact hash-pinned Rebrew release archive, so you do not
 need a local Rebrew checkout; uv builds Rebrew from that archive during the
 install. Not every tag has a wheel. v12.5.1 has one: the wheel and its sha256 are
 on [its release page](https://github.com/maci0/recoverage/releases/tag/v12.5.1).
-The example installs the 12.5.0 wheel, pinned by its sha256 so the installer
+The example installs the 12.5.1 wheel, pinned by its sha256 so the installer
 verifies the bytes it fetches.
 
 ```bash
 uv venv --python 3.15.2
-uv pip install "https://github.com/maci0/recoverage/releases/download/v12.5.0/recoverage-12.5.0-py3-none-any.whl#sha256=73952ea966688ee4cc413dbc345f73dd93a0c07f8f1ef5674cfea40599c2ad3d"
+uv pip install "https://github.com/maci0/recoverage/releases/download/v12.5.1/recoverage-12.5.1-py3-none-any.whl#sha256=ef44a51e00aefc5845864fab5816f9674aa85538df6418d2a1b7d658a0295d5e"
 ```
 
 Launch the installed server from the virtual environment. Its bin
