@@ -999,10 +999,10 @@ def test_potato_grid_titles_skip_hex_and_escape_calls_on_the_common_cell():
     title = built_hostile.pieces[0].escaped_title
     # Negative VAs read at hex_addr's default width (8), not width 1: the
     # width-1 mask titled [-16, 0) as "0x0..0x0", a range it is not.
-    assert title == "0xfffff000..0xfffff010 | EXACT | a&lt;b&gt;&amp;&quot;x&quot;", title
-    assert built.pieces[0].escaped_title.startswith("0x1000..0x1010 | UNDOCUMENTED"), built.pieces[
-        0
-    ].escaped_title
+    assert title == "0xfffff000 to 0xfffff010 | EXACT | a&lt;b&gt;&amp;&quot;x&quot;", title
+    assert built.pieces[0].escaped_title.startswith("0x1000 to 0x1010 | UNDOCUMENTED"), (
+        built.pieces[0].escaped_title
+    )
 
 
 def test_potato_pane_highlight_quotes_the_target_once_per_pane():

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import type { ComponentChildren } from "preact";
 
 import { Button } from "@/components/ui/button";
+import { Message } from "@/components/ui/message";
 import { cn } from "@/lib/cn";
 import { MSG } from "@/lib/format";
 import { highlightCode, loadHighlighter, type HighlightLanguage } from "@/lib/highlight";
@@ -58,6 +59,22 @@ type Highlighter = Awaited<ReturnType<typeof loadHighlighter>>;
  * hoisted to module scope, and `replaceAll` resets `lastIndex` on a global
  * RegExp, so sharing one across renders is safe. */
 const ESCAPABLE_RE = /[&<>]/gu;
+
+/** Scroll *scroller* so that line *topLine* of *text* is its first one, whole.
+ * Near the end of the text, where the scroller cannot go that far, it stops at
+ * the last line it can put at its top edge. */
+export function scrollToLine(scroller: HTMLElement, pane: HTMLElement, text: string, topLine: number): void {
+  const code = pane.firstElementChild;
+  scroller.scrollLeft = 0;
+  if (topLine === 0 || code === null) {
+    scroller.scrollTop = 0;
+    return;
+  }
+  const lineHeight = code.clientHeight / text.split("\n").length;
+  const start = code.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop + scroller.scrollTop;
+  const last = Math.floor((scroller.scrollHeight - scroller.clientHeight - start) / lineHeight);
+  scroller.scrollTop = last < 0 ? 0 : start + Math.min(topLine, last) * lineHeight;
+}
 
 export function HighlightedCode({
   text,
@@ -159,10 +176,8 @@ export function HighlightedCode({
   const paneRef = useRef<HTMLPreElement | null>(null);
   useLayoutEffect(() => {
     const pane = paneRef.current;
-    const lines = text.split("\n").length;
     if (pane !== null && region) {
-      pane.scrollTop = topLine === 0 ? 0 : ((pane.firstElementChild?.clientHeight ?? 0) / lines) * topLine;
-      pane.scrollLeft = 0;
+      scrollToLine(pane, pane, text, topLine);
     }
   }, [region, text, topLine]);
 
@@ -185,29 +200,31 @@ export function HighlightedCode({
       role={region ? "region" : undefined}
       aria-label={region ? label : undefined}
     >
-      <code
+      {plain ? (
         // A message in place of code is prose, so it is set as prose and wraps.
-        className={
-          plain
-            ? "block font-sans text-data leading-snug whitespace-pre-wrap text-text-muted"
-            : "hljs block font-mono text-micro leading-code whitespace-pre"
-        }
-        // The highlighter's own output once it is loaded, escaped text before
-        // that: the same pane either way, and never unescaped document text.
-        dangerouslySetInnerHTML={{ __html: html }}
-        onClick={(event) => {
-          const { target } = event;
-          if (!(target instanceof HTMLElement) || onAddressClick === undefined) {
-            return;
-          }
-          const { dataset } = target.closest<HTMLElement>(".asm-link") ?? {};
-          const address = dataset?.["addr"];
-          if (address !== undefined) {
-            event.preventDefault();
-            onAddressClick(address);
-          }
-        }}
-      />
+        <span className="block font-sans text-data leading-snug whitespace-pre-wrap text-text-muted">
+          <Message text={text} />
+        </span>
+      ) : (
+        <code
+          className="hljs block font-mono text-micro leading-code whitespace-pre"
+          // The highlighter's own output once it is loaded, escaped text before
+          // that: the same pane either way, and never unescaped document text.
+          dangerouslySetInnerHTML={{ __html: html }}
+          onClick={(event) => {
+            const { target } = event;
+            if (!(target instanceof HTMLElement) || onAddressClick === undefined) {
+              return;
+            }
+            const { dataset } = target.closest<HTMLElement>(".asm-link") ?? {};
+            const address = dataset?.["addr"];
+            if (address !== undefined) {
+              event.preventDefault();
+              onAddressClick(address);
+            }
+          }}
+        />
+      )}
       {/* The status line is inside the labelled region, so a screen reader
        * reaching the pane is told the same thing the line shows. `role=status`
        * announces it without taking focus. */}

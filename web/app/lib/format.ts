@@ -12,8 +12,7 @@
  *
  * A `catch` binding is `unknown`, so every call site has to narrow it before
  * it can render, and the narrowings drift: one wrote the message and four
- * wrote a different form of it, and `isPaneMessage` decides whether a pane
- * holds a resting message or a failure by the `Error: ` prefix alone. ONE
+ * wrote a different form of it. ONE
  * narrowing, so a site cannot spell it a second way. A thrown non-Error (a
  * `fetch` rejection carries a `TypeError`, a `throw "..."` from a caller does
  * not) reads as its own text, which is what the previous copies rendered. */
@@ -833,10 +832,8 @@ type NaiveStamp = {
 
 /** `parsed.toLocaleString()` spelled through one cached formatter.
  *
- * A no-argument `toLocaleString()` is an `Intl.DateTimeFormat` with the
- * default locale and these options (`year`/`month`/`day` numeric, hour
- * numeric, minute/second two-digit), built fresh per call. The cached
- * instance renders field for field the same string while being built once.
+ * "Dec 20, 2026, 4:30 PM" in the reader's own locale, the form the web app
+ * prints. The cached instance is built once instead of per call.
  * `format()` throws on an invalid date where `toLocaleString()` spelled
  * "Invalid Date", which is why the `Number.isNaN` guard in `dateTime` stays.
  *
@@ -844,12 +841,8 @@ type NaiveStamp = {
  * `Intl` instance here. A mid-session locale switch would need a fresh
  * formatter, the same upgrade path the count caches name. */
 const LOCALE_DATE_TIME = new Intl.DateTimeFormat(undefined, {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit",
+  dateStyle: "medium",
+  timeStyle: "short",
 });
 
 export function dateTime(stamp: string): string {
@@ -1428,30 +1421,37 @@ export const MSG = {
   /** The pane's text is shown, but the highlighter that colours it could not
    * be loaded. A chunk fetch that fails is a visible state: plain text with no
    * word here reads as a pane that simply has no colours. */
-  HIGHLIGHT_FAILED: "(syntax highlighting unavailable: the highlighter failed to load)",
-  ERROR_PREFIX: "Error: ",
-  SELECT_FUNCTION: "(select a function)",
-  NO_C_SOURCE:
-    "(no C implementation for this function yet; its assembly and original bytes are in the panes beside this one)",
-  NO_DOCS: "No documentation recorded in metadata",
-  NO_C_FOR_BLOCK: "(no C implementation; the assembly and original bytes of this block are in the panes beside this one)",
-  UNDOCUMENTED_BLOCK: "(undocumented block)",
-  ASM_PLACEHOLDER:
-    "(no disassembly for this block; its original bytes are in the pane beside this one)",
+  HIGHLIGHT_FAILED: "The syntax colors did not load.",
+  /** How every failure a pane shows begins: the panel's Retry keys on it. */
+  FAILED_PREFIX: "relumea could not ",
+  SELECT_FUNCTION: "No block selected.",
+  NO_C_SOURCE: "No C source for this function.",
+  NO_DOCS: "No documentation in the metadata.",
+  NO_C_FOR_BLOCK: "No C source for this block.",
+  UNDOCUMENTED_BLOCK: "Undocumented block",
+  ASM_PLACEHOLDER: "No disassembly for this block.",
+  /** The server's reason for having none, after the prefix `isEmptyMessage`
+   * reads. */
+  ASM_REFUSED: (reason: string) => `No disassembly: ${reason}`,
   // The disassembly fetch itself failed (network, a refused request, an
   // invalid body), as distinct from a block that settled with none to
   // show: the resting message above claims the block HAS no disassembly,
   // so a failure spelled with it sent the reader past a retryable miss.
-  // It starts with `Error: ` so the panel's failure test puts Retry beside
-  // it, and it carries the cause the way the detail failure does.
-  ASM_FAILED: (detail: string) => `Error: could not load the disassembly: ${detail}`,
-  DATA_SECTION_NO_ASM: "(data section: no disassembly)",
-  BYTES_FAILED: "(byte range falls outside the original binary)",
-  BYTES_BSS: "(uninitialized data: no bytes in the file)",
-  BYTES_LOAD_FAILED:
-    "(original binary not found: expected it at /original/ in the project directory)",
+  // It starts with `FAILED_PREFIX` so the panel's failure test puts Retry
+  // beside it, and it carries the cause the way the detail failure does.
+  ASM_FAILED: (detail: string) => `relumea could not load the disassembly: ${detail}`,
+  DETAIL_FAILED: (detail: string) => `relumea could not load this block: ${detail}`,
+  FUNCTION_MISSING: (name: string, target: string) =>
+    `relumea could not find ${isolate(name)} in ${isolate(target)}.`,
+  DATA_SECTION_NO_ASM: "No disassembly for a data section.",
+  BYTES_FAILED: "This range lies outside the original binary.",
+  BYTES_BSS: "Uninitialized data. The file holds no bytes for it.",
+  BINARY_MISSING: (target: string) =>
+    `relumea could not find the original binary of ${isolate(target)}.`,
+  /** The last line of a dump that shows the head of a longer block. */
+  MORE_BYTES: (left: number) => `… ${count(left)} more ${plural(left, BYTE_FORMS)}`,
   GLOBAL_VAR: "Global variable",
-  NA: "(n/a)",
+  NA: "Not recorded",
   REGEN_USING_CACHE: (remaining: number) =>
     `Using cached data. Regeneration available in ${secondsLabel(remaining)}.`,
   REGEN_IN_PROGRESS: "Regenerating…",
@@ -1460,15 +1460,25 @@ export const MSG = {
   REGEN_DONE: "Coverage data regenerated.",
   REGEN_UNAVAILABLE: "Regeneration unavailable",
   LIVE_RELOAD_OFF:
-    "Live reload disconnected: the map refreshes only when you reload the page. Reconnecting…",
-  FETCH_FAILED: (url: string) => `(failed to load: ${url})`,
-  JUMP_NO_BLOCK: (address: string) =>
-    `No block covers ${address} in this target, so there is nothing to select.`,
+    "The live connection is lost and relumea is reconnecting. Reload the page to see newer results.",
+  FETCH_FAILED: (url: string) => `relumea could not load ${isolate(url)}.`,
+  JUMP_NO_BLOCK: (address: string) => `No block covers ${address} in this target.`,
   JUMP_LOADING_SECTION: (section: string) =>
     `Loading ${isolate(section)} to reach that address…`,
-  NO_DECL: "(no declaration found)",
-  DETAIL_UNAVAILABLE: "(the detail view did not load; use Retry above)",
+  NO_DECL: "No declaration found.",
 } as const;
+
+/** A failure message, and the request id set apart from it. */
+export type FailureParts = { body: string; request: string | null };
+
+const REQUEST_TAIL_RE = /^(?<body>[\s\S]*) \[request (?<request>[^\]\n]+)\]$/u;
+
+/** A failure message and the request id `api.describeRefusal` ends it with,
+ * apart, so the id can be set smaller than the sentence. */
+export function splitRequest(message: string): FailureParts {
+  const groups = REQUEST_TAIL_RE.exec(message)?.groups;
+  return { body: groups?.["body"] ?? message, request: groups?.["request"] ?? null };
+}
 
 /** `paths.sourceRoot` and `paths.originalDll` come out of the coverage
  * documents, so a document built from a hostile binary can hold any string.

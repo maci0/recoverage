@@ -337,12 +337,16 @@ type RegenEnvelope = ErrorEnvelope & { ok?: boolean; in_progress?: boolean };
 /** The reason a JSON endpoint refused, read as the pane states it.
  *
  * `server._json_err` sends `{error, code, detail}` for every failure, so the
- * reason is in the body rather than in the status alone. */
-async function refusal(res: Response): Promise<string> {
+ * reason is in the body rather than in the status alone. *notFound* is the
+ * caller's sentence for a 404 that means "no such row". */
+async function refusal(res: Response, notFound?: string): Promise<string> {
   // SAFETY: this origin's own JSON, whose shape `recoverage.server._json_err`
   // pins. A body outside that contract (a proxy's HTML error page) parses to
   // nothing to read, which is the empty envelope, not a wrong answer.
-  return describeRefusal(res, (await res.json().catch(() => NO_ENVELOPE)) ?? NO_ENVELOPE);
+  const payload: ErrorEnvelope = (await res.json().catch(() => NO_ENVELOPE)) ?? NO_ENVELOPE;
+  return notFound !== undefined && res.status === 404 && payload.error === "Not found"
+    ? notFound + requestTail(res)
+    : describeRefusal(res, payload);
 }
 
 /** Render a refusal from a body that has already been read.
@@ -365,8 +369,14 @@ function describeRefusal(res: Response, payload: ErrorEnvelope): string {
   // error and the server holds the line, and nothing joins them. Absent only
   // when something between here and the app answered (a proxy's own error
   // page), where the header is not the one this dashboard minted.
+  return reason + requestTail(res);
+}
+
+/** The response's correlation id as the tail `format.splitRequest` reads back
+ * off a message, or nothing when the response carries none. */
+function requestTail(res: Response): string {
   const id = res.headers.get("X-Request-ID");
-  return id === null ? reason : `${reason} [request ${id}]`;
+  return id === null ? "" : ` [request ${id}]`;
 }
 
 /** Wire spelling of a numeric VA/address: `0x` kept (bare digits re-parse
@@ -387,6 +397,8 @@ export async function fetchFunction(
   target: string,
   va: string | number,
   signal?: AbortSignal,
+  /** The target as a message names it. */
+  targetName: string = target,
 ): Promise<FunctionDetail> {
   // `priority: "high"` for the same reason `fetchTextSafe` asks it: this
   // fetch fires because the reader selected a cell, the pane is waiting on
@@ -414,7 +426,7 @@ export async function fetchFunction(
     // for an unknown VA and also 401 without a token and 503 when the coverage
     // document is unreadable, and a pane reading "Not found" for either of
     // those names the wrong cause. `fetchAsm` reads the same envelope.
-    throw new Error(await refusal(res));
+    throw new Error(await refusal(res, MSG.FUNCTION_MISSING(String(va), targetName)));
   }
   // SAFETY: this origin's own JSON, whose shape `recoverage.server.function_json`
   // pins: the fields read below are the ones it writes.
@@ -427,6 +439,8 @@ export async function fetchAsm(
   size: number,
   section: string,
   signal?: AbortSignal,
+  /** The target as a message names it. */
+  targetName: string = target,
 ): Promise<string> {
   // `size` crosses into the query string verbatim: a fractional, NaN,
   // infinite, negative or zero spelling (`size=NaN`, `size=4096.5`) is one
@@ -462,18 +476,19 @@ export async function fetchAsm(
   // envelope that also carried an `asm` field (or a proxy error page that
   // parsed as one) rendered as disassembly, so the pane showed refusal
   // bytes as if the timed work had run.
-  if (!res.ok) {
-    return payload.error === undefined
-      ? describeRefusal(res, payload)
-      : `(${payload.error}${payload.detail === undefined ? "" : `: ${payload.detail}`})`;
+  if (!res.ok && payload.error === undefined) {
+    return MSG.ASM_FAILED(describeRefusal(res, payload));
   }
-  if (payload.asm !== undefined && payload.asm !== "") {
+  if (res.ok && payload.asm !== undefined && payload.asm !== "") {
     return payload.asm;
+  }
+  if (payload.error === "DLL not found") {
+    return MSG.BINARY_MISSING(targetName);
   }
   if (payload.error !== undefined) {
     // The endpoint answers failures with {error, detail}; showing that beats a
     // generic fallback, which would blame the wrong cause.
-    return `(${payload.error}${payload.detail === undefined ? "" : `: ${payload.detail}`})`;
+    return MSG.ASM_REFUSED(payload.detail ?? payload.error);
   }
   return MSG.ASM_PLACEHOLDER;
 }
@@ -494,7 +509,7 @@ export async function fetchTextSafe(url: string | null, signal?: AbortSignal): P
       return MSG.FETCH_FAILED(url);
     }
     return await res.text();
-    // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- a missing source file renders as the pane's own "(failed to load: …)" text; only an abort is re-thrown
+    // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- a missing source file renders as the pane's own failure text; only an abort is re-thrown
   } catch (error: unknown) {
     if (signal?.aborted === true) {
       throw error;

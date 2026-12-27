@@ -2801,7 +2801,7 @@ class TestPotatoQuery:
             "GET", f"/potato?view=functions&{field}={_pct(canary)}"
         )
         text = decode_body(body, headers).decode("utf-8")
-        assert "No functions" in text, f"{field}: empty-result branch not reached, canary untested"
+        assert "No function" in text, f"{field}: empty-result branch not reached, canary untested"
         assert canary not in text, f"{field}: unescaped {canary!r} in the no-result message"
 
     def test_html_escaping_matches_the_canary(self) -> None:
@@ -5800,21 +5800,25 @@ def _declared_width(data: bytes) -> int | None:
     are what the campaign would otherwise agree with itself about, so this
     spells them out again and a change to either has to be made twice.  ``None``
     is "no answer the format fixes": the header is not a container this module
-    reads, and the documented floor is then the contract.
+    reads, and the documented floor is then the contract.  0 is a machine
+    outside the x86 family, which nothing here decodes.
     """
     if data[:4] == b"\x7fELF" and len(data) >= 0x14:
         order = "big" if data[5] == 2 else "little"  # EI_DATA
         # EI_CLASS (2 is ELF64) is part of the declaration: an x86-64
         # machine in a 32-bit container names no 64-bit image.
-        if data[4] == 2 and int.from_bytes(data[0x12:0x14], order) == ELF_X86_64:
+        machine = int.from_bytes(data[0x12:0x14], order)
+        if data[4] == 2 and machine == ELF_X86_64:
             return 64
-        return None
+        return None if machine in (0, 3, ELF_X86_64) else 0
     if len(data) >= 0x40 and data[:2] == b"MZ":
         offset = int.from_bytes(data[0x3C:0x40], "little", signed=True)
         if offset < 0 or offset + 6 > len(data) or data[offset : offset + 4] != b"PE\x00\x00":
             return None
         machine = int.from_bytes(data[offset + 4 : offset + 6], "little")
-        return 64 if machine == PE_AMD64 else None
+        if machine == PE_AMD64:
+            return 64
+        return None if machine in (0, 0x014C) else 0
     return None
 
 
@@ -5998,7 +6002,7 @@ class TestContainerHeaderWidth:
 
         def check(data: bytes) -> None:
             bits = disasm.binary_width_bits(data)
-            assert bits in (32, 64), f"{data[:16]!r}: answered a width of {bits} bits"
+            assert bits in (0, 32, 64), f"{data[:16]!r}: answered a width of {bits} bits"
             expected = _declared_width(data)
             if expected is None:
                 assert bits == disasm._DEFAULT_WIDTH_BITS, (
@@ -6038,6 +6042,8 @@ class TestContainerHeaderWidth:
 
         def check(data: bytes) -> None:
             bits = disasm.binary_width_bits(data)
+            if bits == 0:
+                return
             instructions = list(disasm.get_capstone_md(bits).disasm(code, 0x1000))
             assert instructions, f"{data[:16]!r}: the {bits}-bit decode produced nothing"
             if bits != 64:
@@ -8928,7 +8934,7 @@ class TestHexDumpRenderer:
                 else:
                     shown = data
                 lines = rendered.split("\n") if rendered else []
-                body = [ln for ln in lines if not ln.startswith("... (")]
+                body = [ln for ln in lines if not ln.startswith("… ")]
                 assert len(body) == (len(shown) + 15) // 16, (
                     f"{len(shown)} bytes rendered {len(body)} rows"
                 )
@@ -8943,7 +8949,8 @@ class TestHexDumpRenderer:
                         f"row {i} hex is not {row_bytes.hex()!r} in {ln!r}"
                     )
                 if max_bytes is not None and len(data) > max_bytes:
-                    assert lines[-1] == f"... ({len(data) - max_bytes} more bytes)"
+                    left = len(data) - max_bytes
+                    assert lines[-1] == f"… {left:,} more byte{'' if left == 1 else 's'}"
                 # The ASCII gutter is the buffer's bytes with non-printables
                 # as '.', row by row, so a shifted byte fails here too.
                 for i, ln in enumerate(body):

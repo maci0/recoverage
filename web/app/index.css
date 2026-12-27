@@ -212,6 +212,37 @@
   height: max(220px, 58vh);
 }
 
+/* The data inspector's two columns: the second is as wide as its longest value. */
+@utility inspector-grid {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+/* The larger view of one pane. 24px of the page stay around it, except on a
+ * phone, where it is the page. */
+@utility code-window {
+  margin: auto;
+  width: calc(100% - 3rem);
+  max-width: var(--container-shell);
+  max-height: calc(100dvh - 3rem);
+
+  @media (width < 40rem) {
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+  }
+}
+
+@utility code-window-body {
+  max-height: calc(100dvh - 3rem - 2px);
+
+  @media (width < 40rem) {
+    height: 100%;
+    max-height: none;
+  }
+}
+
 /* The disassembly, source and bytes of one block, side by side. The bytes keep
  * the width of one row of their dump (offset, 16 bytes, the ASCII gutter) once
  * three columns fit; below that they take a row of their own. */
@@ -377,7 +408,6 @@
 
   .hljs-doctag,
   .hljs-keyword,
-  .hljs-meta .hljs-keyword,
   .hljs-template-tag,
   .hljs-template-variable,
   .hljs-variable.language_ {
@@ -388,6 +418,7 @@
   .hljs-attr,
   .hljs-attribute,
   .hljs-meta,
+  .hljs-meta .hljs-keyword, /* a whole directive in one color: `#else` is not C's `else` */
   .hljs-section,
   .hljs-selector-attr,
   .hljs-selector-class,

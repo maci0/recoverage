@@ -40,6 +40,8 @@ const IDLE: Panes = {
 
 export type SelectionInput = {
   target: string;
+  /** The target's name for the reader, which a message uses in place of the id. */
+  targetName: string;
   section: string;
   sections: Record<string, Section>;
   cellIndex: number | null;
@@ -51,6 +53,22 @@ export type SelectionInput = {
    * it as a dependency so a bump re-runs the whole fetch for this cell. */
   reloadToken: number;
 };
+
+/** The most a data block shows of itself: its inspector reads the head alone. */
+const DATA_WINDOW = 256;
+
+/** How many bytes of a *size*-byte data block to show, or one row of the dump
+ * when the document gives it no size. */
+function dataWindow(size: number): number {
+  return Number.isSafeInteger(size) && size > 0 ? Math.min(size, DATA_WINDOW) : 16;
+}
+
+/** The dump, and how much of the block is left out of it. */
+function bytesText(sliced: ArrayBuffer, base: number, total: number): string {
+  const dump = formatBytes(sliced, base);
+  const left = total - sliced.byteLength;
+  return left > 0 && total > DATA_WINDOW ? `${dump}\n${MSG.MORE_BYTES(left)}` : dump;
+}
 
 /** Hex-spelling gates for `vaDeltaFromSection`, hoisted so they compile once
  * instead of on every global selection's delta. */
@@ -177,18 +195,18 @@ export function cellIndexForVa(section: Section | undefined, va: number): number
   return -1;
 }
 
-function bytesMissMessage(dll: OriginalBinary): string {
+function bytesMissMessage(dll: OriginalBinary, target: string): string {
   if (dll.buffer !== null) {
     return MSG.BYTES_FAILED;
   }
   // A ladder over the hook's three states rather than `loading ? ... : ...`.
   // The download starts on the first SELECTION rather than the moment a
   // target resolves, so the first frame of a selection carries neither flag
-  // yet: the old pair read that as a failure and flashed "(failed to load)"
+  // yet: the old pair read that as a failure and flashed the failure text
   // over a download that was about to start. Nothing requested yet is
   // "loading"; only a finished one is "failed".
   if (dll.failed) {
-    return MSG.BYTES_LOAD_FAILED;
+    return MSG.BINARY_MISSING(target);
   }
   return MSG.LOADING;
 }
@@ -228,6 +246,7 @@ function sliceAt(
 /** The panes for a selection of *cellIndex* in *section*, fetched and sliced. */
 export function useSelection({
   target,
+  targetName,
   section,
   sections,
   cellIndex,
@@ -244,6 +263,8 @@ export function useSelection({
     start: number | null;
     size: number | null;
     base: number | null;
+    /** The block's own size, of which `size` may be only the head. */
+    total: number;
     /** Identity of the selection the slice was recorded for, and of the
      * effect run that recorded it. The bytes effect compares both before
      * re-slicing: the fetch effect records only after its first await for a
@@ -305,7 +326,7 @@ export function useSelection({
     const sectionBase = row.va ?? 0;
     const sectionOffset = row.fileOffset;
 
-    const bytesPane = (buffer: ArrayBuffer | null, start: number | null, size: number | null, base: number): Pick<Panes, "bytes" | "inspector"> => {
+    const bytesPane = (buffer: ArrayBuffer | null, start: number | null, size: number | null, base: number, total = size ?? 0): Pick<Panes, "bytes" | "inspector"> => {
       const sliced = sliceAt(buffer, start, size);
       if (isCurrentSelection()) {
         // Record every decision, including a miss: recording only a success
@@ -315,7 +336,7 @@ export function useSelection({
         // block's bytes painted under the new block's address). A slice
         // recorded with this buffer can never be mistaken for one still
         // waiting on it.
-        setByteSlice({ buffer, start, size, base, epoch });
+        setByteSlice({ buffer, start, size, base, total, epoch });
       }
       if (sliced === null) {
         // While no buffer is held the miss is "still loading" and the bytes
@@ -323,11 +344,11 @@ export function useSelection({
         // itself missed. dll.failed is settled here: the bytes effect
         // re-reads it once the download settles (see below).
         return {
-          bytes: bytesMissMessage({ buffer, failed: false, loading: false, path: dll.path }),
+          bytes: bytesMissMessage({ buffer, failed: false, loading: false, path: dll.path }, targetName),
           inspector: null,
         };
       }
-      return { bytes: formatBytes(sliced, base), inspector: inspectBytes(sliced) };
+      return { bytes: bytesText(sliced, base, total), inspector: inspectBytes(sliced) };
     };
 
     // The undocumented arm's bytes, fetched by range when no buffer is
@@ -346,6 +367,7 @@ export function useSelection({
       start: number | null,
       size: number | null,
       base: number,
+      total: number,
     ): Promise<Pick<Panes, "bytes" | "inspector">> => {
       if (dll.buffer === null && dll.path !== "" && start !== null && size !== null && size > 0 && Number.isSafeInteger(start) && start >= 0) {
         try {
@@ -354,7 +376,12 @@ export function useSelection({
             return { bytes: MSG.LOADING, inspector: null };
           }
           if (window !== null) {
-            return bytesPane(window, 0, size, base);
+            const shown = bytesPane(window, 0, size, base, total);
+            // `window` starts at the block, not at the head of the file, so the
+            // offset 0 it was read at names other bytes in the whole download.
+            // A null base keeps the bytes effect from reading them there.
+            setByteSlice({ buffer: window, start: null, size: null, base: null, total, epoch });
+            return shown;
           }
           // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- an aborted read is superseded work the epoch guard declines; any other failure falls through to the whole-buffer arm, which spells the pane's own state
         } catch {
@@ -363,7 +390,7 @@ export function useSelection({
           }
         }
       }
-      return bytesPane(dll.buffer, start, size, base);
+      return bytesPane(dll.buffer, start, size, base, total);
     };
 
     void (async () => {
@@ -381,14 +408,15 @@ export function useSelection({
               // runs (setPanes below already shows BYTES_BSS correctly).
               ((): Pick<Panes, "bytes" | "inspector"> => {
                 if (isCurrentSelection()) {
-                  setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, epoch });
+                  setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, total: 0, epoch });
                 }
                 return { bytes: MSG.BYTES_BSS, inspector: null };
               })()
             : await rangedBytesPane(
                 sectionOffset === null ? null : sectionOffset + cell.start,
-                section === ".text" ? size : 16,
+                section === ".text" ? size : dataWindow(size),
                 base,
+                size,
               );
         if (!isCurrentSelection()) {
           return;
@@ -430,7 +458,7 @@ export function useSelection({
           // here keeps the placeholder a local verdict, not a trip.
           const asm =
             Number.isSafeInteger(size) && size > 0
-              ? await fetchAsm(target, hex(base, 8), size, section, signal)
+              ? await fetchAsm(target, hex(base, 8), size, section, signal, targetName)
               : MSG.ASM_PLACEHOLDER;
           if (isCurrentSelection()) {
             setPanes((current) => ({ ...current, asm }));
@@ -443,7 +471,7 @@ export function useSelection({
             // A failed fetch is not "no disassembly for this block": the
             // placeholder would claim a settled fact about the block and
             // leave the reader no Retry, so the pane states the failure
-            // (whose `Error: ` prefix puts Retry beside it) instead.
+            // (whose prefix puts Retry beside it) instead.
             setPanes((current) => ({ ...current, asm: MSG.ASM_FAILED(errorMessage(error)) }));
           }
         }
@@ -462,7 +490,7 @@ export function useSelection({
       });
 
       try {
-        const detail = await fetchFunction(target, firstFn, signal);
+        const detail = await fetchFunction(target, firstFn, signal, targetName);
         if (!isCurrentSelection()) {
           return;
         }
@@ -485,15 +513,16 @@ export function useSelection({
                 // stale slice survives onto it.
                 ((): Pick<Panes, "bytes" | "inspector"> => {
                   if (isCurrentSelection()) {
-                    setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, epoch });
+                    setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, total: 0, epoch });
                   }
                   return { bytes: MSG.BYTES_BSS, inspector: null };
                 })()
               : bytesPane(
                   dll.buffer,
                   sectionOffset === null || row.va === null ? null : start,
-                  16,
+                  dataWindow(detail.size ?? 0),
                   address,
+                  detail.size ?? 0,
                 );
           setPanes({
             fn: { ...detail, isGlobal: true },
@@ -528,7 +557,7 @@ export function useSelection({
         // for this block", which claims a settled fact and offers no Retry.
         const disasm = async (): Promise<string> => {
           try {
-            return await fetchAsm(target, address, size, section, signal);
+            return await fetchAsm(target, address, size, section, signal, targetName);
             // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the failure is rendered in the pane, not swallowed
           } catch (error: unknown) {
             return MSG.ASM_FAILED(errorMessage(error));
@@ -565,15 +594,16 @@ export function useSelection({
         // than leaving the previous selection's slice standing for a late
         // download to re-slice under this selection's address.
         if (currentEpoch.current === epoch) {
-          setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, epoch });
+          setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, total: 0, epoch });
         }
+        const message = errorMessage(error);
         setPanes({
           fn: null,
           fnKey: firstFn,
-          source: MSG.ERROR_PREFIX + (errorMessage(error)),
+          source: message.startsWith(MSG.FAILED_PREFIX) ? message : MSG.DETAIL_FAILED(message),
           docs: MSG.NO_DOCS,
           asm: global ? MSG.DATA_SECTION_NO_ASM : MSG.ASM_PLACEHOLDER,
-          bytes: bytesMissMessage({ buffer: dll.buffer, failed: false, loading: dll.loading, path: dll.path }),
+          bytes: bytesMissMessage({ buffer: dll.buffer, failed: false, loading: dll.loading, path: dll.path }, targetName),
           inspector: null,
         });
       }
@@ -611,6 +641,9 @@ export function useSelection({
     // `row === undefined` guard (which `cells === undefined` already implies —
     // `cells` is `row?.cells`) and to take `cells`, so the dep that moves when
     // the effect's inputs move is the array.
+    //
+    // `targetName` is out as well: it is a label that arrives with the target
+    // list, and a message read before that names the id.
   }, [cellIndex, cells, section, target, reloadToken]);
 
   // The bytes pane alone follows the download: when the buffer arrives (or
@@ -637,20 +670,20 @@ export function useSelection({
       // "not found" one. A miss decided with no buffer and no failure yet
       // is still the loading text the fetch effect showed.
       if (byteSlice.buffer === null && dllFailed) {
-        setPanes((current) => ({ ...current, bytes: MSG.BYTES_LOAD_FAILED, inspector: null }));
+        setPanes((current) => ({ ...current, bytes: MSG.BINARY_MISSING(targetName), inspector: null }));
       }
       return;
     }
     const sliced = sliceAt(dllBuffer, byteSlice.start, byteSlice.size);
-    const { base } = byteSlice;
+    const { base, total } = byteSlice;
     setByteSlice({ ...byteSlice, buffer: dllBuffer });
     setPanes((current) => ({
       ...current,
       ...(sliced === null
-        ? { bytes: bytesMissMessage(dll), inspector: null }
-        : { bytes: formatBytes(sliced, base), inspector: inspectBytes(sliced) }),
+        ? { bytes: bytesMissMessage(dll, targetName), inspector: null }
+        : { bytes: bytesText(sliced, base, total), inspector: inspectBytes(sliced) }),
     }));
-  }, [byteSlice, dll, dllBuffer, dllFailed]);
+  }, [byteSlice, dll, dllBuffer, dllFailed, targetName]);
 
   return panes;
 }

@@ -9,6 +9,19 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The mark is drawn for each size: 26 px beside the name, 24 px in Potato Mode, 32 px on the error pages and while the dashboard loads, and a detailed one on the share card. Its cells start and end on whole pixels. The error page scaled the tab icon to 28 px.
 - Icons are redrawn on a 16-pixel grid with a tint and one solid detail (brand `69c06af`). The typefaces carry a line-height of their own, so text sits centered in its line.
 - Body text has a line height of 22 px at 14 px.
+- Texts of the dashboard, Potato Mode and the README are shorter, and both views use the same words. A failed read says "relumea could not ..." with its cause; the request id stands apart in small print. Messages name the target by its name instead of its id. Values that are not stored read "Not recorded".
+- The label of a near match is `NEAR` on the map key, in the panel and in Potato Mode. The API keeps `NEAR_MATCHING` and `near_match`.
+- The block panel names its rows the same way in both views: "Last check" for the date of the last verification, "Kind" with "(exported)" or "(exported and import thunk)", "SHA-256". Similarity is printed once unless the metadata and the last check disagree. Dates read "Dec 20, 2026, 4:30 PM", ranges "0x1000 to 0x1040".
+- The larger view of a pane keeps 24 px from every edge of the window, fills a phone's screen, and opens C source at the function on a whole line.
+- A section or a search with nothing to show says what holds instead, for example "25 matches for "infl", none in .data. Press Enter to go to the first."
+- Sections that share the address 0 come last.
+- A block outside `.text` shows its first 256 bytes and how many are left. It showed 16 without a word about the rest.
+- A preprocessor directive in C source has one color. Its `#` was blue and `else` had the color of the C keyword.
+
+### Fixed
+- The original bytes of an undocumented block are the ones at its address. Once the whole binary had loaded, the pane showed the first bytes of the file (`7f 45 4c 46` for an ELF) beside the block's address, and the data inspector read those.
+- A binary that is not x86 or x86-64 gets no disassembly. ARM code was decoded as 32-bit x86, so the Assembly pane listed instructions the binary does not hold. The pane now reads "No disassembly: recoverage decodes x86 and x86-64 only." and `/api/targets/<target>/asm` answers 422 `machine not supported`.
+- After an upgrade the browser fetches the API's answers and the Potato Mode pages again. It kept the ones of the last release until the coverage changed.
 
 ## [12.5.3] - 2026-12-26
 

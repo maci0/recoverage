@@ -75,6 +75,7 @@ lazy from recoverage.disasm import (
     disassembly_available,
     get_capstone_md,
     get_disassembly,
+    machine_is_decodable,
 )
 lazy from recoverage.logging_setup import log_safe as _log_safe
 lazy from recoverage.regen import (
@@ -3702,6 +3703,14 @@ def handle_api_asm(target: str) -> bytes | HTTPResponse:
         )
         if target_data is None:
             return _dll_not_found(target)
+        if not machine_is_decodable(target_data):
+            return json_err(
+                422,
+                {
+                    "error": "machine not supported",
+                    "detail": "recoverage decodes x86 and x86-64 only.",
+                },
+            )
 
         if fmt == "json":
             code_bytes = target_data[file_offset : file_offset + size]

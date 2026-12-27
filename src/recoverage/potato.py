@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, NamedTuple, cast, override
 lazy import codecs
@@ -90,7 +91,11 @@ lazy import recoverage.reporting as _reporting
 lazy from recoverage import __version__
 lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.config import parse_ascii_int, strip_sign
-lazy from recoverage.disasm import disassembly_available, get_disassembly
+lazy from recoverage.disasm import (
+    disassembly_available,
+    get_disassembly,
+    machine_is_decodable,
+)
 lazy from recoverage.logging_setup import log_safe as _log_safe
 lazy from recoverage.reporting import (
     copy_json_value,
@@ -656,7 +661,7 @@ LEGEND_ITEMS: tuple[tuple[str, str], ...] = (
     ("none", "UNDOCUMENTED"),
     ("exact", "EXACT"),
     ("reloc", "RELOC"),
-    ("near_match", "NEAR_MATCHING"),
+    ("near_match", "NEAR"),
     ("stub", "STUB"),
     ("proven", "PROVEN"),
     ("library", "LIBRARY"),
@@ -725,6 +730,75 @@ def _code_block_raw(highlighted_html: str) -> str:
     )
 
 
+#: The row labels of the detail table, by the served field: the words the
+#: dashboard's panel prints for the same fields (``CoveragePanel.tsx``). A
+#: field without one keeps its own name.
+_ROW_LABELS: Mapping[str, str] = MappingProxyType(
+    {
+        "va": "VA",
+        "vaStart": "VA",
+        "name": "Name",
+        "size": "Size",
+        "fileOffset": "Offset",
+        "textOffset": "Offset in .text",
+        "status": "Status",
+        "module": "Module",
+        "cflags": "Compiler",
+        "symbol": "Symbol",
+        "markerType": "Kind",
+        "ghidra_name": "Ghidra",
+        "list_name": "Function list",
+        "detected_by": "Detected by",
+        "size_by_tool": "Size by tool",
+        "size_reason": "Size source",
+        "blocker": "Blocker",
+        "blockerDelta": "Delta",
+        "similarity": "Similarity",
+        "updated_by": "Updated by",
+        "updated_at": "Updated",
+        "last_verify_time": "Last check",
+        "last_verify_delta": "Byte delta",
+        "last_verify_diff_lines": "Diff lines",
+        "last_verify_similarity": "Similarity, last check",
+        "last_verify_reg_delta": "Register delta",
+        "last_verify_effective": "Effective",
+        "decl": "Declaration",
+        "backing": "Backing",
+        "type": "Type",
+        "owner": "Owner",
+        "users": "Users",
+        "declarations": "Declarations",
+    }
+)
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _stamp_label(value: Any) -> str | None:
+    """An ISO instant as ``Dec 20, 2026, 4:30 PM UTC``, or None to print it as stored.
+
+    The page has no script to ask for the reader's zone, so it names its own. A
+    stamp without an offset names no instant and stays as the document wrote it.
+    """
+    try:
+        instant = datetime.fromisoformat(value) if isinstance(value, str) else None
+        if instant is None or instant.tzinfo is None:
+            return None
+        instant = instant.astimezone(UTC)
+    except ValueError, OverflowError:
+        return None
+    hour = instant.hour % 12 or 12
+    return (
+        f"{_MONTHS[instant.month - 1]} {instant.day}, {instant.year}, "
+        f"{hour}:{instant.minute:02d} {'AM' if instant.hour < 12 else 'PM'} UTC"
+    )
+
+
+def _bytes_label(size: int) -> str:
+    """A byte count with its noun, as the dashboard's ``byteCount`` prints it."""
+    return f"{size:,} {'byte' if size in (1, -1) else 'bytes'}"
+
+
 def _detail_rows(
     data_dict: dict[str, Any],
     skip_fields: set[str],
@@ -754,7 +828,7 @@ def _detail_rows(
             # (WCAG 1.3.1): without it a screen reader announces a bare
             # header with no row it heads.
             f'<tr><th scope="row" width="28%">'
-            f'<font size="2" color="{MUTED_COLOR}">{_esc(k)}</font></th>'
+            f'<font size="2" color="{MUTED_COLOR}">{_esc(_ROW_LABELS.get(k, k))}</font></th>'
             # dir="auto" reads the value's own first strong character, so a
             # symbol, module name or Ghidra label written right to left fills
             # the cell the way its author wrote it, and the ASCII values (a VA,
@@ -936,6 +1010,7 @@ def _load_pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
     c_colors = {
         **base,
         Comment.Preproc: HLJS_ATTR,
+        Comment.PreprocFile: HLJS_STRING,
         Number: HLJS_NUMBER,
         Name.Function: HLJS_TITLE,
     }
@@ -1813,10 +1888,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
   % end
   </ul>
   % if search_query:
-  <p><font size="2">{{search_match_label}} for &quot;{{search_query}}&quot;{{"." if search_match_count == 0 else ""}}</font>
-  % if search_match_count == 0:
-  <font size="2" color="{{MUTED_COLOR}}">Check the spelling, or search by address. Try another term in the search box above, or clear the search.</font>
-  % end
+  <p><font size="2">{{"No function matches" if search_match_count == 0 else search_match_label + " for"}} &quot;{{search_query}}&quot;{{"." if search_match_count == 0 else ""}}</font>
   <a href="{{clear_search_url}}"><font size="2">Clear search</font></a></p>
   % end
 </td></tr></table>
@@ -1840,7 +1912,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
         <tr><td>
           <table id="grid-container" tabindex="-1" border="0" cellpadding="0" cellspacing="0" bgcolor="{{GLASS_COLOR}}" width="100%">
           <!-- Labels the grid for the "[Skip to grid]" target, which lands here. -->
-          <caption align="bottom"><font size="2" color="{{GLASS_MUTED}}">Click a block, or move to one with Tab and press Enter, to read it. Blocks run in address order.</font></caption>
+          <caption align="bottom"><font size="2" color="{{GLASS_MUTED}}">Blocks run in address order.</font></caption>
           <tr><td>
           {{!grid_html}}
           </td></tr></table>
@@ -1908,7 +1980,7 @@ def _shortcuts_html(
 
 _PANEL_SRC = r"""
 % if not has_cell:
-<p><font size="3"><b>{{"That block is no longer here" if stale_selection else "Select a block"}}</b></font></p><p><font color="{{MUTED_COLOR}}">{{"The link named a block this section no longer holds. The coverage may have been rebuilt since it was copied. " if stale_selection else ""}}{{("This section holds no blocks to select. Another section's blocks are under its tab above." if has_sibling_sections else "This section holds no blocks to select. Check whether the build that wrote this target covered it.") if no_blocks else "Click a block in the map, or search for a function above, to read its source, assembly and bytes."}}</font></p>
+<p><font size="3"><b>{{"That block is no longer here" if stale_selection else "No block selected"}}</b></font></p><p><font color="{{MUTED_COLOR}}">{{"The coverage may have been rebuilt since the link was copied. " if stale_selection else ""}}{{("" if has_sibling_sections else "Check whether the build that wrote this target covered this section.") if no_blocks else "Select a block to see its C source, disassembly and original bytes."}}</font></p>
 % else:
 <p id="block"><font size="3"><b>Block {{idx}}</b></font>
 % if prev_url:
@@ -1936,7 +2008,7 @@ _PANEL_SRC = r"""
 % end
 </table>
   % if not funcs:
-<p><font color="{{MUTED_COLOR}}">No functions in this block. Use Prev and Next, or the map above, to reach a documented one.</font></p>
+<p><font color="{{MUTED_COLOR}}">No function in this block.</font></p>
     % if hex_dump_html:
 <div id="panes"><div class="pane bytes">{{!hex_heading}}{{!hex_dump_html}}</div>
       % if inspector_html:
@@ -1945,9 +2017,6 @@ _PANEL_SRC = r"""
 </div>
     % end
   % elif fn_data:
-    % if badge_html:
-<p>{{!badge_html}}</p>
-    % end
 <div id="panes">
     % if code_html:
 <div class="pane">{{!c_heading}}{{!code_html}}</div>
@@ -1963,7 +2032,7 @@ _PANEL_SRC = r"""
     % end
 </div>
   % elif not gl_data:
-<p><font color="{{MUTED_COLOR}}">Unknown: {{fn_name}}. This block names a function with no matching row in the coverage document, so there is no detail to show. Use Prev and Next, or the map, to reach a documented block.</font></p>
+<p><font color="{{MUTED_COLOR}}">relumea could not find {{fn_name}} in {{target}}.</font></p>
     % if bytes_html:
 <div id="panes"><div class="pane bytes">{{!bytes_heading}}{{!bytes_html}}</div>
       % if inspector_html:
@@ -2393,13 +2462,16 @@ def _load_section_data(
     # address.  Only a plain int ranks by its value: ``int()`` of a float
     # truncates (1.9 ties with 1), of inf/nan raises, and of a bool reads
     # True as 1 -- the funnel every other VA reader here takes, so a
-    # wrong-typed va ranks with the missing instead of ordering wrong.
-    sections = dict(
-        sorted(
-            sections.items(),
-            key=lambda kv: kv[1]["va"] if type(kv[1]["va"]) is int else 1 << 64,
-        )
-    )
+    # wrong-typed va ranks with the missing instead of ordering wrong. Several
+    # sections at VA 0 rank with the missing too: an ELF file writes 0 for a
+    # section it does not load.
+    unloaded = sum(type(row["va"]) is int and row["va"] == 0 for row in sections.values()) > 1
+
+    def _load_order(row: Mapping[str, Any]) -> int:
+        va = row["va"]
+        return va if type(va) is int and not (unloaded and va == 0) else 1 << 64
+
+    sections = dict(sorted(sections.items(), key=lambda kv: _load_order(kv[1])))
 
     # Publish guard: snap was taken before pinning, so a rebuild landing
     # during the build must not file this payload under the old key.
@@ -3268,7 +3340,7 @@ FILTER_OPTS: tuple[tuple[str, str, str], ...] = (
     ("exact", "E", "EXACT"),
     ("reloc", "R", "RELOC"),
     ("proven", "V", "PROVEN"),
-    ("near_match", "N", "NEAR_MATCHING"),
+    ("near_match", "N", "NEAR"),
     ("stub", "S", "STUB"),
     ("size_mismatch", "Z", "SIZE_MISMATCH"),
     ("problem", "X", "PROBLEM"),
@@ -4058,7 +4130,7 @@ def _coverage_map(
         # no call; a negative address still takes hex_addr -- the one arm the
         # f-string cannot spell.  It must NOT take width 1 there: hex_addr
         # reads a negative at the caller's width, so width 1 masked the VA
-        # to one nibble (va=-1 titled "0xf..0xf", [-16, 0) titled "0x0..0x0",
+        # to one nibble (va=-1 titled "0xf to 0xf", [-16, 0) "0x0 to 0x0",
         # two different ranges announced as one) beside the panel range,
         # which reads the same addresses at the default width 8.  Width 8 is
         # also a floor for non-negatives, so the shortest-spelling intent
@@ -4071,7 +4143,7 @@ def _coverage_map(
         _va0 = sec_va + (_start_raw if type(_start_raw) is int else 0)
         _va1 = sec_va + (_end_raw if type(_end_raw) is int else 0)
         # The pieces of the title and which one can carry a special: the
-        # addresses are hex digits and the separators are ".." / " | ", so
+        # addresses are hex digits and the separators are " to " / " | ", so
         # only the verdict word and the function name can.  Both are tested
         # once per distinct value (the word beside its memo above, the name
         # in _fn_clean) rather than the assembled title once per cell, and
@@ -4094,7 +4166,7 @@ def _coverage_map(
         # no call; a negative address still takes hex_addr at the default
         # width -- the one arm the f-string cannot spell.
         title = (
-            f"{f'0x{_va0:x}' if _va0 >= 0 else hex_addr(_va0)}.."
+            f"{f'0x{_va0:x}' if _va0 >= 0 else hex_addr(_va0)} to "
             f"{f'0x{_va1:x}' if _va1 >= 0 else hex_addr(_va1)} | {st_word}{suffix}"
         )
         escaped_title = title if word_clean else _esc(title)
@@ -4479,17 +4551,15 @@ def _render_function_list(
     if not rows:
         if search_query:
             parts.append(
-                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions match '
+                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No function matches '
                 f"&quot;{_esc(search_query)}&quot;. "
-                f"Check the spelling, or search by address. "
                 f'<a href="{without_search}">Clear search</a>'
                 "</font></td></tr>"
             )
         elif status_filter:
             parts.append(
-                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions with status '
+                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No function has the status '
                 f"{_esc(status_filter)}. "
-                f"Check the status, or clear it to list every function. "
                 f'<a href="{without_search}">Clear filter</a>'
                 "</font></td></tr>"
             )
@@ -4501,10 +4571,7 @@ def _render_function_list(
             # (section, target) is the way onward the reader already has.
             parts.append(
                 f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions in this section. '
-                f"The map and its blocks are on the "
-                f'<a href="{_build_url(target, section, active_filters)}">'
-                "coverage map</a>,"
-                f" and another section's functions are under its tab above."
+                f'<a href="{_build_url(target, section, active_filters)}">Coverage map</a>'
                 "</font></td></tr>"
             )
     else:
@@ -4640,14 +4707,8 @@ def _render_grid_view(
         # say "Select a block", a prompt with nothing to select — the same
         # dead end the SPA's MapArea and this module's own empty function
         # list already answer with the fact and the way onward. The sibling
-        # sections are the tabs above; naming them here keeps the next step
-        # beside the message instead of a hunt back to the topbar.
+        # sections are the tabs above.
         others = [s for s in sections if s != section]
-        sibling_note = (
-            " Another section's blocks are under its tab above."
-            if others
-            else " Check whether the build that wrote this target covered it."
-        )
         sec_stats = per_section_stats.get(section, {})
         panel_html = _render_panel(
             coverage,
@@ -4664,7 +4725,7 @@ def _render_grid_view(
         )
         empty_grid = (
             '<table id="grid" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation">'
-            f'<tr><td><font color="{_GLASS_MUTED}">No blocks in this section.{sibling_note}</font></td></tr></table>'
+            f'<tr><td><font color="{_GLASS_MUTED}">No blocks in this section.</font></td></tr></table>'
         )
         return empty_grid, block_count, panel_html, sec_stats
 
@@ -4998,7 +5059,6 @@ def _panel_base_ctx() -> dict[str, Any]:
         "fn_data": None,
         "gl_data": None,
         "fn_name": "",
-        "badge_html": "",
         "detail_rows_html": "",
         "annotations": [],
         "code_html": "",
@@ -5043,7 +5103,7 @@ def _render_original_bytes(raw_bytes: bytes, address: int) -> str:
     _highlight_hex's line-shape detection (offset/hex/ASCII colouring).
 
     Capped at _format_hex_dump's default 256 bytes: a cell or a function larger
-    than that renders 256 bytes and a ``... (N more bytes)`` line, which the
+    than that renders 256 bytes and a ``… N more bytes`` line, which the
     panel renders as it stands.  _format_hex_dump's max_bytes=None is what
     dumps a whole slice; nothing here needs one.
     """
@@ -5159,7 +5219,7 @@ def _panel_fn_attach_verify(coverage: CoverageSnapshot, fn_data: dict[str, Any])
     fields = verify_payload(record)
     fn_data["last_verify_time"] = fields["verified_at"]
     if fields["byte_delta"] is not None:
-        fn_data["last_verify_delta"] = f"{fields['byte_delta']}B"
+        fn_data["last_verify_delta"] = _bytes_label(fields["byte_delta"])
     if fields["diff_lines"] is not None:
         fn_data["last_verify_diff_lines"] = fields["diff_lines"]
     similarity = fields["similarity"]
@@ -5178,12 +5238,13 @@ def _panel_fn_attach_verify(coverage: CoverageSnapshot, fn_data: dict[str, Any])
         # non-finite fraction rather than a fabricated figure (see
         # _similarity_pct).
         rendered = _similarity_pct(similarity)
-        if rendered is not None:
+        # One measure read twice: a second row only when the two differ.
+        if rendered is not None and rendered != _similarity_pct(fn_data.get("similarity")):
             fn_data["last_verify_similarity"] = rendered
     if fields["reg_delta"] is not None:
         fn_data["last_verify_reg_delta"] = fields["reg_delta"]
     if fields["effective_match"]:
-        fn_data["last_verify_effective"] = True
+        fn_data["last_verify_effective"] = "register-only delta, a candidate for a proof"
 
 
 def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, Any]) -> str | None:
@@ -5294,18 +5355,23 @@ def _panel_function_detail(
 
     hex_fields = {"va", "fileOffset"}
     skip_fields = {"files", "sha256", "is_thunk", "is_export", "note"}
+    if fn_data.get("vaStart"):
+        skip_fields.add("va")
     if not fn_data.get("blocker"):
         skip_fields.add("blocker")
     if fn_data.get("blockerDelta") is None:
         skip_fields.add("blockerDelta")
 
-    badges: list[str] = []
-    if fn_data.get("is_thunk"):
-        badges.append(f'<font color="{STATE_INK["near_match"]}"><b>IAT thunk</b></font>')
-    if fn_data.get("is_export"):
-        badges.append("<b>Exported</b>")
-    badge_html = " ".join(badges)
-    ctx["badge_html"] = badge_html
+    roles = " and ".join(
+        word
+        for word, held in (
+            ("exported", fn_data.get("is_export")),
+            ("import thunk", fn_data.get("is_thunk")),
+        )
+        if held
+    )
+    kind = fn_data.get("markerType") or ("Not recorded" if roles else "")
+    rows = {**fn_data, "markerType": f"{kind} ({roles})" if roles else kind}
 
     def _fn_val(k: str, v: Any, val: str) -> str:
         if k == "vaStart" and v:
@@ -5324,9 +5390,15 @@ def _panel_function_detail(
             rendered = _similarity_pct(v)
             if rendered is not None:
                 return rendered
+        if k in ("size", "blockerDelta") and type(v) is int:
+            return _bytes_label(v)
+        if k in ("updated_at", "last_verify_time"):
+            return _stamp_label(v) or val
+        if k == "status":
+            return _STATE_WORD.get(val.casefold(), val)
         return val
 
-    ctx["detail_rows_html"] = _detail_rows(fn_data, skip_fields, hex_fields, _fn_val)
+    ctx["detail_rows_html"] = _detail_rows(rows, skip_fields, hex_fields, _fn_val)
 
     # Documentation comes from metadata even when the C file is unavailable.
     # ASCII edges only, like `server._row_note_blocker`: a note made of
@@ -5340,22 +5412,14 @@ def _panel_function_detail(
         ctx["c_heading"] = _section_heading(f"C source ({files[0]})")
         ctx["code_html"] = _code_block_raw(_highlight_c(code_text))
     elif files:
-        # The SPA names this pane's absence ("(no C implementation for this
-        # function yet)"); Potato omitted the section entirely, so a panel
+        # The SPA names this pane's absence; Potato omitted the section, so a panel
         # over a function whose source file was deleted read as a panel that
         # simply had less to say. Name the file and say it could not be read.
         ctx["c_heading"] = _section_heading(f"C source ({files[0]})")
-        ctx["code_html"] = (
-            f'<font color="{MUTED_COLOR}">The source file could not be read. '
-            "The function's assembly and original bytes are below.</font>"
-        )
+        ctx["code_html"] = f'<font color="{MUTED_COLOR}">relumea could not read this file.</font>'
     else:
         ctx["c_heading"] = _section_heading("C source")
-        ctx["code_html"] = (
-            f'<font color="{MUTED_COLOR}">'
-            "No C implementation for this function yet. "
-            "Its assembly and original bytes are below.</font>"
-        )
+        ctx["code_html"] = f'<font color="{MUTED_COLOR}">No C source for this function.</font>'
 
     # Assembly (only meaningful for code cells)
     if section == ".text":
@@ -5385,22 +5449,23 @@ def _panel_function_detail(
                 # Same absence-naming as the C pane above: a .text panel
                 # with no Assembly section read as a shorter panel, not as
                 # a failed disassembly.
-                ctx["asm_heading"] = _section_heading("Assembly")
-                ctx["asm_html"] = (
-                    f'<font color="{MUTED_COLOR}">'
-                    "No disassembly available for this function.</font>"
+                binary = load_dll(target)
+                reason = (
+                    "No disassembly for this function."
+                    if binary is None or machine_is_decodable(binary)
+                    else "No disassembly: recoverage decodes x86 and x86-64 only."
                 )
+                ctx["asm_heading"] = _section_heading("Assembly")
+                ctx["asm_html"] = f'<font color="{MUTED_COLOR}">{reason}</font>'
         else:
             # Capstone missing (or the document's va/size/fileOffset are not
-            # ints): the SPA names this "(Capstone unavailable)", so Potato
-            # names the same absence instead of dropping the section.
+            # ints): the SPA names this absence, so Potato does too instead of
+            # dropping the section.
             ctx["asm_heading"] = _section_heading("Assembly")
             ctx["asm_html"] = (
-                f'<font color="{MUTED_COLOR}">'
-                "Capstone is not installed, so disassembly is unavailable.</font>"
+                f'<font color="{MUTED_COLOR}">No disassembly: capstone is not installed.</font>'
                 if not disassembly_available()
-                else f'<font color="{MUTED_COLOR}">'
-                "No disassembly available for this function.</font>"
+                else f'<font color="{MUTED_COLOR}">No disassembly for this function.</font>'
             )
 
     # Original bytes (+ data inspector outside .text, where bytes are data)
@@ -5547,7 +5612,7 @@ def _render_panel(
         {
             "has_cell": True,
             "idx": _grouped_count(idx),
-            "cell_range": (f"{hex_addr(sec_va + _start)} .. {hex_addr(sec_va + _end)}"),
+            "cell_range": f"{hex_addr(sec_va + _start)} to {hex_addr(sec_va + _end)}",
             "state_label": _STATE_WORD.get(state.casefold(), state.upper()),
             "state_color": STATE_INK.get(state.casefold(), TEXT_COLOR),
             "funcs": funcs,
@@ -5601,12 +5666,12 @@ def _render_panel(
             elif gl_data["backing"]:
                 owner_label = f"View of {gl_data['backing']}"
             gl_data["owner"] = ", ".join(gl_data["owners"]) or owner_label
-            gl_data["users"] = ", ".join(gl_data["referenced_in"]) or "(n/a)"
+            gl_data["users"] = ", ".join(gl_data["referenced_in"]) or "Not recorded"
             # ``files`` is declaration provenance, so it backs Declarations
             # when a producer left ``declared_in`` empty -- the SPA's global
             # panel spells the same fallback (CoveragePanel.tsx).
             gl_data["declarations"] = (
-                ", ".join(gl_data["declared_in"]) or ", ".join(gl_data["files"]) or "(n/a)"
+                ", ".join(gl_data["declared_in"]) or ", ".join(gl_data["files"]) or "Not recorded"
             )
             ctx["gl_detail_rows"] = _detail_rows(
                 gl_data,

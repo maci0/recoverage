@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import type { Section, UnreadableDocument } from "@/api";
 import { CoverageMap, type CoverageMapProps } from "@/components/CoverageMap";
 import { Button } from "@/components/ui/button";
+import { Message } from "@/components/ui/message";
 import type { Coverage } from "@/hooks/useCoverage";
 import { MSG, count, isolate, listJoin, plural } from "@/lib/format";
 
@@ -245,10 +246,7 @@ export function MapArea({
         }
       >
         <p className="m-0 max-w-prose">
-          This section exists for <span dir="auto">{target}</span> but holds no coverage blocks.
-          {siblings.length > 0
-            ? " Pick another section:"
-            : " Check whether the build that wrote this target covered it."}
+          {siblings.length > 0 ? "Other sections:" : "Check whether the build that wrote this target covered this section."}
         </p>
       </NoMap>
     );
@@ -259,7 +257,9 @@ export function MapArea({
     if (loadError !== null) {
       return (
         <NoMap failed title="Coverage data unavailable" actions={retry}>
-          <p className="m-0 max-w-prose">{loadError}</p>
+          <p className="m-0 max-w-prose">
+            <Message text={loadError} />
+          </p>
         </NoMap>
       );
     }
@@ -279,7 +279,9 @@ export function MapArea({
           </Button>
         }
       >
-        <p className="m-0 max-w-prose">{coverage.cellError.detail}</p>
+        <p className="m-0 max-w-prose">
+          <Message text={coverage.cellError.detail} />
+        </p>
       </NoMap>
     );
   }

@@ -391,13 +391,13 @@ def test_a_selected_block_can_be_closed(page: Any):
     corner = {"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)}
 
     def panel_is_open() -> bool:
-        return "Click a block on the map" not in page.locator("#panel").inner_text()
+        return "Select a block to see" not in page.locator("#panel").inner_text()
 
     # The same block again closes it, rather than re-selecting it.
     canvas.click(position=corner)
-    expect(page.locator("#panel")).not_to_contain_text("Click a block on the map", timeout=15000)
+    expect(page.locator("#panel")).not_to_contain_text("Select a block to see", timeout=15000)
     canvas.click(position=corner)
-    expect(page.locator("#panel")).to_contain_text("Click a block on the map", timeout=15000)
+    expect(page.locator("#panel")).to_contain_text("Select a block to see", timeout=15000)
 
     # And so does Escape from the map, the way every other panel on this page
     # leaves.
@@ -405,7 +405,7 @@ def test_a_selected_block_can_be_closed(page: Any):
     assert panel_is_open()
     page.locator(".grid[role=region]").focus()
     page.keyboard.press("Escape")
-    expect(page.locator("#panel")).to_contain_text("Click a block on the map", timeout=15000)
+    expect(page.locator("#panel")).to_contain_text("Select a block to see", timeout=15000)
 
 
 def test_a_block_panel_states_its_length_in_bytes(page: Any):
@@ -425,6 +425,43 @@ def test_a_block_panel_states_its_length_in_bytes(page: Any):
     expect(panel).to_contain_text("Block 3", timeout=15000)
     expect(panel).to_contain_text("16 bytes")
     expect(panel).not_to_contain_text("1 bytes")
+
+
+def test_the_whole_download_leaves_a_blocks_bytes_alone(page: Any):
+    """The bytes of an undocumented block are read by range first. When the
+    whole file arrived behind them, the pane was sliced again at offset 0 and
+    showed the file's header under the address of the block."""
+    offset = 0x200 + 96  # .text's fileOffset, and the sample's seventh block
+    binary = b"\x7fELF".ljust(offset, b"\x00") + bytes(range(0xA0, 0xB0)) + bytes(64)
+    whole: list[Any] = []
+
+    def serve(route: Any) -> None:
+        wanted = route.request.headers.get("range")
+        if wanted is None:
+            whole.append(route)
+            return
+        start, end = (int(part) for part in wanted.removeprefix("bytes=").split("-"))
+        route.fulfill(
+            status=206,
+            body=binary[start : end + 1],
+            headers={"Content-Range": f"bytes {start}-{end}/{len(binary)}"},
+        )
+
+    page.route("**/files/*/binary", serve)
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    for _ in range(6):
+        page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")
+    raw = page.locator("#panel .section", has=page.locator("h3", has_text="Original bytes"))
+    expect(raw).to_contain_text("a0 a1 a2 a3", timeout=15000)
+    assert len(whole) == 1, "the whole file was not asked for"
+    with page.expect_response(lambda reply: reply.url.endswith("/binary") and reply.status == 200):
+        whole[0].fulfill(body=binary)
+    page.wait_for_timeout(250)
+    expect(raw).to_contain_text("a0 a1 a2 a3")
+    expect(raw).not_to_contain_text("7f 45 4c 46")
 
 
 def test_typing_a_search_does_not_move_the_page(page: Any):
@@ -458,7 +495,7 @@ def test_code_modal_names_one_scroll_region(page: Any):
 
     The pane has to hold real text, because Open (like Copy) is deliberately
     off for every placeholder a pane shows. The sample document's `.text`
-    functions carry no `files`, so their C source pane holds "(no C
+    functions carry no `files`, so their C source pane holds "No C
     implementation for this function yet)" and the button is correctly
     disabled; the `.data` block's global carries a `decl`, which is the pane's
     text. A test that clicks a block and waits 15s for a source the fixture
@@ -486,8 +523,8 @@ def test_code_modal_names_one_scroll_region(page: Any):
 def test_a_pane_message_is_not_reported_as_unhighlighted_code(page: Any):
     """With the highlighter unreachable, only panes holding code say so.
 
-    Every pane, the "(no disassembly ...)" placeholders and the error lines
-    included, carried "(syntax highlighting unavailable ...)" under it, which
+    Every pane, the "No disassembly ..." placeholders and the error lines
+    included, carried that note under it, which
     turned one fact into a note per pane about text that is never coloured.
     """
     page.route("**/highlight.js", lambda route: route.abort())
@@ -499,7 +536,7 @@ def test_a_pane_message_is_not_reported_as_unhighlighted_code(page: Any):
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
     source = page.locator("#panel .section", has_text="C source")
     expect(source.locator("button", has_text="Open")).to_be_enabled(timeout=15000)
-    note = "syntax highlighting unavailable"
+    note = "The syntax colors did not load."
     expect(source).to_contain_text(note)
     # The sample ships no original binary, so this pane holds a message.
     raw = page.locator("#panel .section", has_text="Original bytes")
@@ -564,13 +601,43 @@ def test_a_recovered_highlighter_clears_its_failure_notice(
     page.route("**/highlight.js", lambda route: route.abort())
     page.set_viewport_size({"width": width, "height": 400})
     page.goto(f"{BASE_URL}/__highlight_probe")
-    notice = page.get_by_text("syntax highlighting unavailable", exact=False)
+    notice = page.get_by_text("The syntax colors did not load.")
     expect(notice).to_be_visible()
     page.unroute("**/highlight.js")
     page.get_by_role("button", name="Next code").click()
     expect(page.locator("code .hljs-type")).to_have_text("int")
     expect(page.locator("code")).to_have_text("int value1;")
     expect(notice).to_have_count(0)
+
+
+def test_a_preprocessor_directive_has_one_color(page: Any):
+    """`#` was blue and `else` in the orange of C's own `else`."""
+    page.goto(f"{BASE_URL}/")
+    page.add_script_tag(url="/highlight.js")
+    words = ("if A", "elif B", "ifdef C", "ifndef D", "else", "endif", "define E", "undef E")
+    code = "".join(f"#{word}\n" for word in words) + "if (a) b(); else c();\n"
+    colors = page.evaluate(
+        """(code) => {
+          const box = document.createElement('code');
+          box.className = 'hljs';
+          box.innerHTML = window.__recoverageHljs.highlight(code, { language: 'c' }).value;
+          document.body.append(box);
+          const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+          const lines = [new Set()];
+          while (walk.nextNode()) {
+            const color = getComputedStyle(walk.currentNode.parentElement).color;
+            walk.currentNode.data.split('\\n').forEach((part, at) => {
+              if (at > 0) lines.push(new Set());
+              if (part.trim() !== '') lines.at(-1).add(color);
+            });
+          }
+          return lines.map((line) => [...line]);
+        }""",
+        code,
+    )
+    directives = {tuple(line) for line in colors[: len(words)]}
+    assert len(directives) == 1 and len(next(iter(directives))) == 1, colors
+    assert next(iter(directives))[0] not in colors[len(words)][:1], "a directive looks like `if`"
 
 
 def test_the_code_modal_takes_focus_and_gives_it_back(page: Any):
@@ -893,7 +960,7 @@ def test_paper_is_light_whatever_the_theme(page: Any):
     page.goto(f"{BASE_URL}/?section=.text")
     page.wait_for_selector(".grid-canvas")
     page.wait_for_load_state("load")
-    advice = page.get_by_text("Point at a block to read it.")
+    advice = page.get_by_text("No block selected.")
     assert advice.is_visible()
     page.set_viewport_size({"width": 700, "height": 990})
     page.emulate_media(media="print", color_scheme="dark")

@@ -58,7 +58,7 @@ lazy from rebrew.workspace import (
     targets_table,
 )
 
-from recoverage import clock, config, metrics
+from recoverage import __version__, clock, config, metrics
 from recoverage.config import RecoError, parse_ascii_int
 from recoverage.logging_setup import LOG_FIELDS_ATTR as _LOG_FIELDS_ATTR
 from recoverage.logging_setup import log_safe as _ls_log_safe
@@ -2204,13 +2204,17 @@ def etag_or_304(snap: tuple[int, int] | None, *parts: object) -> str | None:
 
     Shared tail of every cacheable DB-derived endpoint (/api/targets, /stats,
     /data, the function list, the function detail route, /asm, /bytes,
-    /potato): compute ``safe_etag(snap[0], parts...)``, answer
+    /potato): compute ``safe_etag(__version__, snap[0], parts...)``, answer
     ``If-None-Match`` with a 304, else hand the ETag back for the caller to
     attach to its response.  Callers pass their own
     :func:`snapshot_db_mtime` result — endpoints that also key a memo on
     that snapshot (/data) stat the DB exactly once.  Returns None when *snap*
     is None (DB unreadable) — the caller then sends no ETag (the endpoint
     itself fails with 503 shortly after).
+
+    The release is a part because it decides the bytes as much as the documents
+    do: without it a browser that held a page from the last release was
+    answered 304 and went on showing it until the next rebuild.
 
     Counts the conditional GET both ways on ``metrics.CACHES``: a 304 is a hit
     and a full answer is a miss, which is what tells an operator reading a
@@ -2225,7 +2229,7 @@ def etag_or_304(snap: tuple[int, int] | None, *parts: object) -> str | None:
     """
     if snap is None:
         return None
-    etag = safe_etag(snap[0], *parts)
+    etag = safe_etag(__version__, snap[0], *parts)
     if _if_none_match_matches(_header("If-None-Match", ""), etag):
         metrics.CACHES.hit(metrics.REVALIDATION_CACHE)
         raise HTTPResponse(
@@ -5254,7 +5258,7 @@ def _format_hex_dump(raw_bytes: bytes, base_offset: int, max_bytes: int | None =
     8-hex-digit offset, hex bytes in two 8-byte columns, ASCII gutter, all
     lowercase — the same layout and case as the dashboard's client-side dump
     (``web/app/lib/bytes.ts``), so one slice reads the same on both.  *max_bytes*
-    caps the dump and appends a ``... (N more bytes)`` tail; ``None`` dumps
+    caps the dump and appends a ``… N more bytes`` tail; ``None`` dumps
     everything.
     """
     # A negative cap is not Python's from-the-end slice: it showed every byte
@@ -5288,7 +5292,8 @@ def _format_hex_dump(raw_bytes: bytes, base_offset: int, max_bytes: int | None =
         offset = hex_addr(base_offset + i)[2:]
         lines.append(f"{offset}  {hex_left:<23s}  {hex_right:<23s}  |{ascii_repr}|")
     if max_bytes is not None and len(raw_bytes) > max_bytes:
-        lines.append(f"... ({len(raw_bytes) - max_bytes} more bytes)")
+        left = len(raw_bytes) - max_bytes
+        lines.append(f"… {left:,} more byte{'' if left == 1 else 's'}")
     return "\n".join(lines)
 
 
@@ -5479,7 +5484,8 @@ _STANDALONE_HEAD = (
     "body{margin:0;min-height:100vh;display:grid;place-items:center;padding:1.5rem;"
     "box-sizing:border-box;background:light-dark(#f6f7f3,#10201a);"
     "color:light-dark(#0b1511,#e9f1ea);"
-    "font:1rem/calc(22 / 14) Archivo,Arial,Helvetica Neue,Liberation Sans,sans-serif;word-spacing:.06em;"
+    "font:1rem/calc(22 / 14) Archivo,Arial,Helvetica Neue,Liberation Sans,sans-serif;"
+    "word-spacing:.06em;"
     "text-rendering:geometricPrecision}"
     "main{width:100%;max-width:27rem}"
     ".brand,h1{font-family:Archivo Display,Archivo,Arial,sans-serif;letter-spacing:-.01em;"

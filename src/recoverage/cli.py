@@ -1220,10 +1220,9 @@ def _load_coverage_or_exit(
             lines = "\n".join(
                 f"  {_log_safe(entry['file'])}: {_log_safe(entry['error'])}" for entry in broken
             )
-            it = "it" if len(broken) == 1 else "them"
             _fail(
                 f"Error: no coverage document in {p} could be read:\n{lines}\n"
-                f"Fix the reported inputs or selected offline snapshots ({it}).",
+                "Fix the reported inputs or selected offline snapshots.",
                 f"cannot read coverage: {exc}",
                 2,
                 json_output,

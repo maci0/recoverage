@@ -137,6 +137,7 @@ recoverage.disasm::clear_width_cache
 recoverage.disasm::disassembly_available
 recoverage.disasm::get_capstone_md
 recoverage.disasm::get_disassembly
+recoverage.disasm::machine_is_decodable
 recoverage.documents::COVERAGE_GLOB
 recoverage.documents::cache_dir
 recoverage.documents::load_all

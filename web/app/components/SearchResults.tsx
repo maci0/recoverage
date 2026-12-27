@@ -41,28 +41,17 @@ export type SearchResultsProps = {
    * retry, but it sits below the topbar under this list, so a reader with
    * the list open could not reach the control the head named. */
   onRetry?: (() => void) | undefined;
-  /** Clear the typed term, shown beside the head while the list is open.
-   * The head's guidance names this action ("…— press Escape or Clear
-   * search to go back" on the zero-match arm), but the only Clear in the
-   * topbar is the field's own `×`, hidden behind the open list it sits
-   * under, and Escape is a keyboard habit a pointer reader has no reason
-   * to reach for in a list with no visible way out: the guidance named an
-   * action that was not where it was read. The shell routes it to the
-   * same reset its Clear button and Escape run, so the three spellings of
-   * "clear the search" cannot drift apart. */
-  onClear?: (() => void) | undefined;
 };
 
 /** The matches a live search found, as a list the reader can pick from.
  *
- * The status line at the head of this list counts the matches and Enter jumps to
- * the first one, which left a target-wide term ("Init") matching 400 names with
+ * The head counts the matches and Enter jumps to the first one, which left a target-wide term ("Init") matching 400 names with
  * no way to reach any but the first: the reader had to narrow the term until
  * one match survived, guessing a spelling. The list is that answer, ordered by
  * address so it reads in the same order the map does, and capped by
  * `SEARCH_RESULT_LIMIT` in the shell. */
 export function SearchResults(props: SearchResultsProps): ComponentChildren {
-  const { status, results, total, section, activeIndex, listId, optionId, onPick, onRetry, onClear } = props;
+  const { status, results, total, section, activeIndex, listId, optionId, onPick, onRetry } = props;
   // A count, read as one: `total` arrives from the shell as a set size, but
   // the subtraction itself claims nothing else — a non-finite total (NaN, or
   // Infinity from a caller that summed spellings) would spell "NaN/Infinity
@@ -120,29 +109,12 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
         {/* `aria-hidden`: the shell's persistent live region carries this
             sentence to assistive technology; the visible span is sighted
             only, so the status reads once rather than twice. It stays on
-            this span alone: the Clear/Retry controls below are focusable,
+            this span alone: the Retry control below is focusable,
             and `aria-hidden` on an ancestor hiding focusable content is a
             WCAG 4.1.2 barrier (the pattern StatsStrip already keeps). */}
         <span className="min-w-0" aria-hidden="true">
           {status}
         </span>
-        {/* The way back out of the list the head's guidance names, in the head
-            itself: beside Retry when the index failed (the status names the
-            retry there too, so the two offered actions read as one pair),
-            alone otherwise. Same focus rule as Retry: blurring the field
-            would close this list before the click could clear it. */}
-        {onClear === undefined ? null : (
-          <Button
-            size="sm"
-            className={onRetry === undefined ? "ms-auto" : undefined}
-            aria-label="Clear search"
-            title="Clear search"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onClear}
-          >
-            Clear search
-          </Button>
-        )}
         {onRetry === undefined ? null : (
           // The visible label leads the accessible name (WCAG 2.5.3):
           // "Retry" first, the reason after it, so a voice-control user
