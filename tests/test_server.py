@@ -2561,7 +2561,7 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         page = self._page()
         assert '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
         assert "/favicon.svg" in _UNGATED_ASSETS
-        assert '<img src="/favicon.svg" width="28" height="28" alt="">recoverage' in page
+        assert '<img src="/favicon.svg" width="32" height="32" alt="">recoverage' in page
 
     def test_the_page_carries_the_large_share_card(self) -> None:
         """The lockout page previews at the size its 1200x630 card earns.
@@ -3317,14 +3317,15 @@ class TestStaticAssetRevalidation:
         assert headers["Content-Type"] == "image/svg+xml", headers
         card = body.decode("utf-8")
         pairs = _token_pairs()
-        # The ground is --color-bg in both schemes. The mark is glass, so its
-        # housing, its cells and its one lit cell are single values.
+        # The ground is --color-bg in both schemes. The mark is the brand's detailed
+        # drawing on its 20-unit grid at 240px: nine cells, one of them lit.
         assert f".b{{fill:{pairs['bg'][0]}}}" in card, card
         assert f"@media (prefers-color-scheme:dark){{.b{{fill:{pairs['bg'][1]}}}" in card, card
         assert f".w{{fill:{pairs['text'][0]}}}" in card, card
-        assert card.count(_glass("lamp-exact")) == 1, card
+        assert _glass("lamp-exact") in card, card
         assert _glass("panel") in card, card
-        cells = re.findall(r'<rect x="\d+" y="\d+" width="46" height="46" rx="11.5"', card)
+        assert '<g transform="translate(110 195) scale(12)">' in card, card
+        cells = set(re.findall(r'<rect (x="\d+" y="\d+") width="4" height="4" rx="1"', card))
         assert len(cells) == 9, card
         # The wordmark rides the card in the brand sans, not a raster.
         assert ">recoverage</text>" in card, card
