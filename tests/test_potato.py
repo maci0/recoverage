@@ -5758,7 +5758,7 @@ _DARK_TOKEN_RE = re.compile(
 
 # The favicon is read by two mark tests; one cached read serves both,
 # like `_dark_tokens` below (per-test reads re-opened the same file).
-_FAVICON_CELLS_RE = re.compile(r"""x=['"]([\d.]+)['"] y=['"]([\d.]+)['"]""")
+_FAVICON_DRAWINGS_RE = re.compile(r'<g id="s(\d+)"(.*?)</g>', re.DOTALL)
 
 
 @functools.cache
@@ -6004,7 +6004,10 @@ class TestPageIdentityMatchesTheSpa:
         from recoverage import potato
 
         assert potato.MARK_ON_DARK_SVG == potato.R_LOGO_SVG
-        assert len(_FAVICON_CELLS_RE.findall(_favicon_svg())) == 10, "nine cells and the rim"
+        drawings = dict(_FAVICON_DRAWINGS_RE.findall(_favicon_svg()))
+        assert list(drawings) == ["16", "20", "24", "32"], "one drawing for each size"
+        for size, drawing in drawings.items():
+            assert len(re.findall(r"M[\d.]+,", drawing)) == 9, f"{size}px: an r in nine cells"
 
     def test_potato_tab_icon_is_the_shared_logo(self) -> None:
         from recoverage import potato
@@ -6013,11 +6016,12 @@ class TestPageIdentityMatchesTheSpa:
         assert "data:image/svg+xml,%3Csvg" not in potato._PAGE_SRC
 
     def test_the_favicon_is_one_drawing_on_every_scheme(self) -> None:
-        """Glass does not follow the theme, so the mark names no media query and
-        lights its one cell with the EXACT lamp."""
+        """Glass does not follow the theme, so the mark asks for no color scheme,
+        and each size lights its one cell with the EXACT lamp."""
         favicon = _favicon_svg()
         assert "prefers-color-scheme" not in favicon
-        assert favicon.count(_glass_token("lamp-exact")) == 1
+        for size, drawing in _FAVICON_DRAWINGS_RE.findall(favicon):
+            assert drawing.count(_glass_token("lamp-exact")) == 1, size
 
     def test_the_page_carries_the_product_identity_metadata(self) -> None:
         """The tab chrome and the share card are this page's own.

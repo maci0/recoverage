@@ -1,10 +1,10 @@
 {
   "repository": "relumea/ai.relumea.brand",
-  "commit": "b1f2d669a98f12d70dd15226373291cc8bcf0878",
+  "commit": "85b2811f28d056766e0bd0ed9800830207dc39ec",
   "files": {
-    "web/app/system/tokens.css": "27751b8a00913c78ff9d624e7dc6a3a30d01d7a6d0fbd52daf42984823e846b8",
-    "web/app/system/icons/Icon.tsx": "f9126bf2a0ece973b5fee43e871c60d1596ae825b579a4772e2a9a906933738d",
-    "web/app/system/icons/paths.ts": "4c908e9817d04fa69fb7a7cd7edeb5dfee8f1b6db01edd7f4a004beee9ef565c",
+    "web/app/system/tokens.css": "94ebf86e027c78064aba12f46ee44fabe867b3aa014bd8585a27f2a76e5a163a",
+    "web/app/system/icons/Icon.tsx": "9832760d9cdfa43d695fdeae0d40de3630a8dc4c9e89c6ca6fdb3e330c92c330",
+    "web/app/system/icons/paths.ts": "4f9974cc19854e5f36990e155624fae74095679403b563e1fd98b1ae1d40c795",
     "src/recoverage/status_colors.py": "c5ef10f8c1c0f239c8caf28f68b733c543b9c3ad57c2a612bcb14a3cac77c799",
     "src/recoverage/assets/archivo-display-ext.woff2": "24bf7b73679b2a84e267bdbdf6428ad067768c08569520ca1e5887ff65bd016a",
     "src/recoverage/assets/archivo-display.woff2": "c6d3ea2eefd67ee29480dc10092465dde99cb796b9326f5ef569b4ad17ff75f9",
@@ -14,6 +14,6 @@
     "src/recoverage/assets/jetbrains-mono.woff2": "8d695ce448fbb85673563df608bc58ea0e46a976f0b3b745c2569893f91b468c",
     "src/recoverage/assets/national-park-ext.woff2": "1a856ca08a45ec3ce49b56047cc40c5dbb9e809cca90e292e6bec99ca914340b",
     "src/recoverage/assets/national-park.woff2": "86665c99bc29cedde78421ecf134607e4431d880ea26231102903af458396653",
-    "src/recoverage/assets/favicon.svg": "5c9c7fdd41fcb66ece3124d09df57fef1417242ac8dd578b38a90d97f849b604"
+    "src/recoverage/assets/favicon.svg": "d8e5dad73b1c079f95ccc2148cc191680c731a705907732a1d51e6fcf134c971"
   }
 }

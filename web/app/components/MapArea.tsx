@@ -14,27 +14,28 @@ import { MSG, count, isolate, listJoin, plural } from "@/lib/format";
 export const BY_LABEL_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
 
 /** The relumea mark (brand guide, "The mark"): a lowercase r in lamp cells, one
- * of them lit, set in black housing. One drawing in both themes. */
+ * of them lit, set in black housing. The 26px drawing: every cell starts and
+ * ends on a whole pixel. One drawing in both themes. */
 const MARK_CELLS: ReadonlyArray<readonly [number, number, string]> = [
-  [4, 4, "fill-panel-ink"],
-  [9.7, 4, "fill-panel-ink"],
-  [15.4, 4, "fill-lamp-exact"],
-  [4, 9.7, "fill-panel-ink"],
-  [9.7, 9.7, "fill-panel-line"],
-  [15.4, 9.7, "fill-panel-line"],
-  [4, 15.4, "fill-panel-ink"],
-  [9.7, 15.4, "fill-panel-line"],
-  [15.4, 15.4, "fill-panel-line"],
+  [3, 3, "fill-panel-ink"],
+  [10, 3, "fill-panel-ink"],
+  [17, 3, "fill-lamp-exact"],
+  [3, 10, "fill-panel-ink"],
+  [10, 10, "fill-panel-line"],
+  [17, 10, "fill-panel-line"],
+  [3, 17, "fill-panel-ink"],
+  [10, 17, "fill-panel-line"],
+  [17, 17, "fill-panel-line"],
 ];
 
 export function Mark(): ComponentChildren {
   return (
-    <svg className="shrink-0" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-      <rect className="fill-panel" width="24" height="24" rx="5.5" />
+    <svg className="shrink-0" viewBox="0 0 26 26" width="26" height="26" aria-hidden="true">
+      <rect className="fill-panel" width="26" height="26" rx="6" />
       {MARK_CELLS.map(([x, y, fill]) => (
-        <rect key={`${x}-${y}`} className={fill} x={x} y={y} width="4.6" height="4.6" rx="1.15" />
+        <rect key={`${x}-${y}`} className={fill} x={x} y={y} width="6" height="6" rx="1.5" />
       ))}
-      <rect className="fill-none stroke-panel-line" x="0.25" y="0.25" width="23.5" height="23.5" rx="5.25" stroke-width="0.5" />
+      <rect className="fill-none stroke-panel-line" x="0.5" y="0.5" width="25" height="25" rx="5.5" />
     </svg>
   );
 }

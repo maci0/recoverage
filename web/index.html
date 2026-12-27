@@ -81,6 +81,10 @@
       .boot-mark .unlit {
         fill: var(--color-panel-line, #24352d);
       }
+      .boot-mark .rim {
+        fill: none;
+        stroke: var(--color-panel-line, #24352d);
+      }
     </style>
     <script>
       (() => {
@@ -100,7 +104,7 @@
     <div id="root">
       <div id="boot">
         <p class="boot-word">
-          <svg class="boot-mark" aria-hidden="true" viewBox="0 0 24 24" width="40" height="40"><rect class="glass" width="24" height="24" rx="5.5"/><rect x="4" y="4" width="4.6" height="4.6" rx="1.15"/><rect x="9.7" y="4" width="4.6" height="4.6" rx="1.15"/><rect class="lit" x="15.4" y="4" width="4.6" height="4.6" rx="1.15"/><rect x="4" y="9.7" width="4.6" height="4.6" rx="1.15"/><rect class="unlit" x="9.7" y="9.7" width="4.6" height="4.6" rx="1.15"/><rect class="unlit" x="15.4" y="9.7" width="4.6" height="4.6" rx="1.15"/><rect x="4" y="15.4" width="4.6" height="4.6" rx="1.15"/><rect class="unlit" x="9.7" y="15.4" width="4.6" height="4.6" rx="1.15"/><rect class="unlit" x="15.4" y="15.4" width="4.6" height="4.6" rx="1.15"/></svg>
+          <svg class="boot-mark" aria-hidden="true" viewBox="0 0 32 32" width="32" height="32"><rect class="glass" width="32" height="32" rx="7.5"/><rect x="5" y="5" width="6" height="6" rx="1.5"/><rect x="13" y="5" width="6" height="6" rx="1.5"/><rect class="lit" x="21" y="5" width="6" height="6" rx="1.5"/><rect x="5" y="13" width="6" height="6" rx="1.5"/><rect class="unlit" x="13" y="13" width="6" height="6" rx="1.5"/><rect class="unlit" x="21" y="13" width="6" height="6" rx="1.5"/><rect x="5" y="21" width="6" height="6" rx="1.5"/><rect class="unlit" x="13" y="21" width="6" height="6" rx="1.5"/><rect class="unlit" x="21" y="21" width="6" height="6" rx="1.5"/><rect class="rim" x="0.5" y="0.5" width="31" height="31" rx="7"/></svg>
           recoverage
         </p>
         <p role="status">Loading coverage…</p>

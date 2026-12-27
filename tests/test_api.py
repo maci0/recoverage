@@ -8313,7 +8313,7 @@ class TestBrowserErrorPage:
             in page
         )
         assert b'<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
-        assert b'<img src="/favicon.svg" width="28" height="28" alt="">recoverage' in page
+        assert b'<img src="/favicon.svg" width="32" height="32" alt="">recoverage' in page
         assert b"background:light-dark(#f6f7f3,#10201a)" in page
         assert b"color:light-dark(#0b1511,#e9f1ea)" in page
         assert b"system-ui" not in page

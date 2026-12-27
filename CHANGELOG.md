@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- The mark is drawn for each size: 26 px beside the name, 24 px in Potato Mode, 32 px on the error pages and while the dashboard loads, and a detailed one on the share card. Its cells start and end on whole pixels. The error page scaled the tab icon to 28 px.
+- Icons are redrawn on a 16-pixel grid with a tint and one solid detail (brand `85b2811`).
+
 ## [12.5.3] - 2026-12-26
 
 ### Fixed

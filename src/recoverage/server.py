@@ -5502,7 +5502,7 @@ _STANDALONE_HEAD = (
 
 #: The mark and the wordmark, above the page's own heading.
 _STANDALONE_BRAND = (
-    '<p class="brand"><img src="/favicon.svg" width="28" height="28" alt="">recoverage</p>'
+    '<p class="brand"><img src="/favicon.svg" width="32" height="32" alt="">recoverage</p>'
 )
 
 
