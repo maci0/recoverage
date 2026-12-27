@@ -8335,6 +8335,20 @@ class TestBrowserErrorPage:
         page = decode_body(body, headers)
         assert b'<html lang="en">' in page and b"<main>" in page
 
+    def test_a_mistyped_address_is_a_page_in_a_browser(self) -> None:
+        """The tab showed the raw JSON body."""
+        accept = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+        status, headers, body = wsgi_get("/nope", headers=accept)
+        assert status.startswith("404")
+        assert "text/html" in headers.get("Content-Type", "")
+        page = decode_body(body, headers)
+        assert b"<h1>404 Not found</h1>" in page and b"No page at /nope." in page
+        # The API, a client and the inert project-file paths keep the JSON body.
+        for path, sent in (("/api/nope", accept), ("/files/nope", accept), ("/nope", {})):
+            status, headers, body = wsgi_get(path, headers=sent)
+            assert status.startswith("404"), path
+            assert json.loads(decode_body(body, headers))["code"] == "not_found", path
+
     def test_html_error_escapes_the_path(self) -> None:
         """The path is attacker text: a ``<script>`` spelling must arrive
         as text, not markup, on the page built from it."""

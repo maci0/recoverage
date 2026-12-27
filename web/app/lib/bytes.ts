@@ -6,7 +6,7 @@
  * `format.count`, because a `uint32` is ten digits wide and `String` spells
  * those the same for every reader. */
 
-import { count, hex, reading } from "@/lib/format";
+import { count, hex, reading, shortestFloat32 } from "@/lib/format";
 
 export type InspectorItem = { label: string; value: string; fullWidth?: boolean };
 
@@ -218,7 +218,7 @@ export function inspectBytes(buffer: ArrayBuffer): Array<InspectorItem> {
     },
     {
       label: "float32",
-      value: read(4, () => reading(view.getFloat32(0, true))),
+      value: read(4, () => reading(shortestFloat32(view.getFloat32(0, true)))),
     },
     {
       label: "float64",

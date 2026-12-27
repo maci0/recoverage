@@ -59,10 +59,6 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
   // match. Clamp to the whole matches the list could not show: at least
   // zero, never more than the matches there are.
   const hidden = Number.isFinite(total) ? Math.max(0, Math.trunc(total) - results.length) : 0;
-  // The current section's label is fixed for this render, and every row in
-  // it spelled ``in ${isolate(section)}`` anew: one isolation, computed
-  // once, spells the same string on every such row.
-  const currentSectionLabel = section === null ? null : `in ${isolate(section)}`;
   // The two class strings the row list alternates between, fixed for this
   // render: spelling them inside the map paid a `cn` (and its merge) per
   // row for a string that cannot change between rows. Verbatim: the same
@@ -192,16 +188,15 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
                   target-wide term matches `.rdata` and `.text` alike, and the
                   rows that were not in the section on screen carried nothing at
                   all, so two rows in different sections read identically and the
-                  pick silently switched tabs. The current section is marked in
-                  the accent and says "in", so a row that needs a tab switch is
-                  the one that looks like it. */}
+                  pick silently switched tabs. The open section is set in the
+                  text color and another one muted. */}
               {result.section === null ? null : (
                 <span
                   className={
                     result.section === section ? currentSectionClass : otherSectionClass
                   }
                 >
-                  {result.section === section ? currentSectionLabel : isolate(result.section)}
+                  {isolate(result.section)}
                 </span>
               )}
             </div>

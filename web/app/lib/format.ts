@@ -372,67 +372,6 @@ function _cacheGet<K, V>(cache: Map<K, V>, key: K): V | undefined {
   return entry;
 }
 
-/**
- * The locale rendering of one reading, with the subnormal escape.
- *
- * `Intl` rounds to its fraction cap, so a double whose shortest spelling
- * needs more places than the cap (the smallest subnormals, 5e-324 first)
- * formats to a bare `0` — indistinguishable from a stored zero beside the
- * hex dump, which is the false zero the cap exists not to print. The
- * escape keys on the VALUE, never on the rendered text: re-parsing the
- * rendering would have to undo the locale's digits and decimal separator
- * first (a German reader's `0,000…014` reads back as 14), so a nonzero
- * finite measurement whose rendering is the text a stored `0` gives
- * takes the exact shortest spelling instead — re-digited through this
- * formatter (`_exactReading`), a real number rather than a zero the
- * bytes do not hold.
- * Comparing renderings to renderings keeps every locale's own digits:
- * the text of `0` in Arabic-Indic digits is not the text of `0` in
- * Latin ones, and a numeric comparison between them is `NaN` there.
- * Negative zero is a stored zero: `measurement !== 0` is false for it,
- * so it keeps `-0` through `Intl` as it did. Non-finite values render
- * through `Intl` unchanged (`∞`, `NaN`), as they did.
- *
- * The same escape covers the values the cap ROUNDS rather than zeroes.
- * A double's shortest spelling has at most 17 significant digits, so
- * its last digit sits at most 100 places right of the point exactly
- * when the value is at least 1e-83; below that, the cap can round in
- * the last place (9.9e-100 became 1e-99 beside the same hex dump) or
- * flush to the zero above. Those magnitudes take the exact shortest
- * spelling, re-digited through the same formatter (`_exactReading`);
- * at and above `1e-83` the decimal rendering is exact at the cap, as
- * every normal-sized reading always was.
- *
- * The two zero spellings are a pure function of the formatter (fixed
- * options, `format` mutates nothing), so they are kept beside the
- * formatter rather than re-rendered per measurement: the Data inspector
- * calls this per byte-cell, and every nonzero cell paid two extra
- * `Intl.format` calls whose results never varied. The default-locale
- * formatter's pair is spelled once at module load; a per-locale
- * formatter's pair is computed on its first escape check and kept in
- * this WeakMap, so the memo lives exactly as long as the formatter it
- * derives from and adds no unbounded map keyed on a caller spelling.
- */
-type ReadingZeros = Readonly<{ zero: string; negativeZero: string }>;
-
-const READING_ZEROS = new WeakMap<Intl.NumberFormat, ReadingZeros>();
-const READING_FORMAT_ZEROS: ReadingZeros = {
-  zero: READING_FORMAT.format(0),
-  negativeZero: READING_FORMAT.format(-0),
-};
-
-function _readingZeros(format: Intl.NumberFormat): ReadingZeros {
-  if (format === READING_FORMAT) {
-    return READING_FORMAT_ZEROS;
-  }
-  let zeros = READING_ZEROS.get(format);
-  if (zeros === undefined) {
-    zeros = { zero: format.format(0), negativeZero: format.format(-0) };
-    READING_ZEROS.set(format, zeros);
-  }
-  return zeros;
-}
-
 /** `_formatReading`'s exact escape: `String(measurement)` is the shortest
  * round-trip spelling (Latin digits, `.`/`e`/`-`), and `Intl` cannot
  * spell those magnitudes exactly. Re-digit it through `format`'s own
@@ -448,8 +387,7 @@ function _readingZeros(format: Intl.NumberFormat): ReadingZeros {
  * one glyph with no decimal-format source: it borrows a scientific
  * formatter's `exponentSeparator` part for the same resolved locale,
  * falling back to Latin `e` only when the platform has none. */
-// WeakMaps, like `_READING_ZEROS` above: the bounded `_cacheGet` LRU drops
-// a formatter from `READING_FORMATS`, but a strong Map keyed by the formatter
+// WeakMaps: the bounded `_cacheGet` LRU drops a formatter from `READING_FORMATS`, but a strong Map keyed by the formatter
 // would pin every formatter ever created (one per distinct locale spelling a
 // caller enumerated) for the life of the page. Keyed weakly, each entry
 // lives exactly as long as the formatter it derives from.
@@ -534,21 +472,28 @@ function _exactReading(format: Intl.NumberFormat, measurement: number): string {
   return minus + whole + fraction + exp;
 }
 
+/** One reading in the caller's formatter. JavaScript writes a magnitude below
+ * 1e-6 or from 1e21 up with an exponent, and so does this: as a plain decimal
+ * those are up to 309 digits, and `Intl` flushes the smallest ones to 0. */
 function _formatReading(format: Intl.NumberFormat, measurement: number): string {
-  // `0` and non-finite values still take the formatter, so `-0` keeps its
-  // sign and `NaN`/`Infinity` keep the locale's glyph.
-  const rendered = format.format(measurement);
-  if (!Number.isFinite(measurement) || measurement === 0) {
-    return rendered;
+  return Number.isFinite(measurement) && String(measurement).includes("e")
+    ? _exactReading(format, measurement)
+    : format.format(measurement);
+}
+
+/** The shortest decimal that reads back as the float32 *stored*: 49.2, where the
+ * double it widens to is 49.20000076293945. */
+export function shortestFloat32(stored: number): number {
+  if (stored === 0) {
+    return stored;
   }
-  if (Math.abs(measurement) < 1e-83) {
-    return _exactReading(format, measurement);
+  for (let digits = 6; digits < 9; digits += 1) {
+    const short = Number(stored.toPrecision(digits));
+    if (Math.fround(short) === stored) {
+      return short;
+    }
   }
-  const zeros = _readingZeros(format);
-  if (rendered === zeros.zero || rendered === zeros.negativeZero) {
-    return _exactReading(format, measurement);
-  }
-  return rendered;
+  return Number(stored.toPrecision(9));
 }
 
 export function reading(measurement: number, locale?: string | ReadonlyArray<string>): string {
@@ -1431,8 +1376,8 @@ export const MSG = {
   UNDOCUMENTED_BLOCK: "Undocumented block",
   ASM_PLACEHOLDER: "No disassembly for this block.",
   /** The server's reason for having none, after the prefix `isEmptyMessage`
-   * reads. */
-  ASM_REFUSED: (reason: string) => `No disassembly: ${reason}`,
+   * reads. A word joiner keeps "x86-64" whole at the end of a line. */
+  ASM_REFUSED: (reason: string) => `No disassembly: ${reason.replaceAll("x86-64", "x86-\u206064")}`,
   // The disassembly fetch itself failed (network, a refused request, an
   // invalid body), as distinct from a block that settled with none to
   // show: the resting message above claims the block HAS no disassembly,

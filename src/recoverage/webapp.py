@@ -44,7 +44,15 @@ import recoverage.potato as _potato  # mounts /potato on server.app
 import recoverage.ui  # mounts /files, /src, /original and static routes
 from recoverage.config import RecoError
 from recoverage.logging_setup import log_safe as _log_safe
-from recoverage.server import app, html_error, json_err, request
+from recoverage.server import (
+    app,
+    csp_for_path,
+    dashboard_csp,
+    html_error,
+    json_err,
+    request,
+    wants_page,
+)
 
 __all__ = ["RecoError", "app"]
 
@@ -182,7 +190,9 @@ def _method_not_allowed(allow: list[str] | None = None) -> Any:
 
 
 def _not_found() -> Any:
-    """The JSON 404 body both misses answer."""
+    """The 404 both misses answer: a page for a browser, else the JSON body."""
+    if wants_page() and csp_for_path(request.path) == dashboard_csp():
+        return html_error(404, f"No page at {_log_safe(request.path)}.")
     return json_err(
         404,
         {
@@ -222,10 +232,10 @@ def _api_error(status: int, error: Any) -> Any:
             allow = _allowed_methods(request.path)
             detail = (
                 f"{_log_safe(request.method)} is not allowed on "
-                f"{_log_safe(request.path)}; allowed: {', '.join(allow) or 'none'}"
+                f"{_log_safe(request.path)}. Allowed: {', '.join(allow) or 'none'}."
             )
         else:
-            detail = f"no such endpoint: {_log_safe(request.path)}"
+            detail = f"No page at {_log_safe(request.path)}."
         return html_error(status, detail)
     return _method_not_allowed() if status == 405 else _not_found()
 

@@ -299,7 +299,8 @@ function Summary({
       // for a screen-reader user, who hears neither that the summary
       // loaded nor what it says (WCAG 4.1.3). The region is this line
       // itself, so it exists before the text lands in it.
-      <p className="m-0 text-data text-text-muted" role="status" aria-live="polite" aria-busy="true">
+      // As tall as the headline it makes room for.
+      <p className="m-0 flex min-h-8.5 items-center text-data text-text-muted" role="status" aria-live="polite" aria-busy="true">
         Loading the coverage summary…
       </p>
     ) : null;

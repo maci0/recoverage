@@ -70,7 +70,8 @@ export function scrollToLine(scroller: HTMLElement, pane: HTMLElement, text: str
     scroller.scrollTop = 0;
     return;
   }
-  const lineHeight = code.clientHeight / text.split("\n").length;
+  // A final line break ends the last line and draws no line of its own.
+  const lineHeight = code.clientHeight / (text.split("\n").length - (text.endsWith("\n") ? 1 : 0));
   const start = code.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientTop + scroller.scrollTop;
   const last = Math.floor((scroller.scrollHeight - scroller.clientHeight - start) / lineHeight);
   scroller.scrollTop = last < 0 ? 0 : start + Math.min(topLine, last) * lineHeight;

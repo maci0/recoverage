@@ -894,9 +894,11 @@ function Readout({ cell, base, name }: { cell: Cell | undefined; base: number; n
         {hex(base + cell.start, 8)} to {hex(base + cell.end, 8)}
       </span>
       <span>{byteCount(cell.end - cell.start)}</span>
-      <span className="min-w-0 truncate" dir="auto">
-        {label === "" ? "no function" : label}
-      </span>
+      {label === "" ? null : (
+        <span className="min-w-0 truncate" dir="auto">
+          {label}
+        </span>
+      )}
     </p>
   );
 }

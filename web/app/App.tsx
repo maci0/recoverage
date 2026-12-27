@@ -1380,9 +1380,9 @@ export function App() {
             // not grow under the reader when it does (CLS).
             className={cn(
               "tabs flex min-h-8.5 flex-wrap gap-0.5 rounded-control border border-border bg-surface-2 p-0.5",
-              // Held empty while the sections load; with none coming it is an
-              // empty frame beside the wordmark.
-              blank && names.length === 0 && "hidden",
+              // Its height is held while the sections load. The empty frame is
+              // not drawn: it is a stub beside the wordmark.
+              names.length === 0 && (blank ? "hidden" : "invisible"),
             )}
             role="tablist"
             aria-label="Sections"

@@ -1408,6 +1408,19 @@ def _get_raw_bytes(file_offset: int, size: int, target: str) -> bytes | None:
     return dll_data[file_offset:end]
 
 
+def _shortest_float32(raw: bytes) -> str:
+    """The shortest decimal that reads back as the float32 in *raw*.
+
+    ``repr`` of the double it widens to is 49.20000076293945 for 49.2.
+    """
+    value = struct.unpack("<f", raw)[0]
+    for digits in range(6, 9):
+        short = float(f"{value:.{digits}g}")
+        if struct.pack("<f", short) == raw:
+            return repr(short)
+    return repr(float(f"{value:.9g}"))
+
+
 def _format_data_inspector(raw_bytes: bytes | None) -> str:
     """Format raw bytes as a Data inspector table (like the main UI)."""
     if not raw_bytes:
@@ -1430,12 +1443,9 @@ def _format_data_inspector(raw_bytes: bytes | None) -> str:
     for min_len, label, fmt in _INT_FMTS:
         if len(b) >= min_len:
             _row(label, str(struct.unpack_from(fmt, b)[0]))
-    # ``repr`` round-trips the stored value; ``%.6g`` truncated it to six
-    # significant digits (``1234567.5`` as ``1.23457e+06``), so the cell
-    # beside the hex dump disagreed with the bytes.  The SPA made the
-    # same fix (``reading`` / ``maximumFractionDigits: 20``).
+    # Both spellings round-trip the stored value, as the dashboard's do.
     if len(b) >= 4:
-        _row("float32", repr(struct.unpack_from("<f", b)[0]))
+        _row("float32", _shortest_float32(b[:4]))
     if len(b) >= 8:
         _row("float64", repr(struct.unpack_from("<d", b)[0]))
 
@@ -5453,7 +5463,7 @@ def _panel_function_detail(
                 reason = (
                     "No disassembly for this function."
                     if binary is None or machine_is_decodable(binary)
-                    else "No disassembly: recoverage decodes x86 and x86-64 only."
+                    else "No disassembly: recoverage decodes x86 and x86-&#8288;64 only."
                 )
                 ctx["asm_heading"] = _section_heading("Assembly")
                 ctx["asm_html"] = f'<font color="{MUTED_COLOR}">{reason}</font>'

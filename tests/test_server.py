@@ -6123,8 +6123,8 @@ console.log(JSON.stringify(dateTime("2026-12-20T16:30:00+00:00")));
         shown = self._run(
             tmp_path,
             f"""import {{ scrollToLine }} from {self._module("components/HighlightedCode.tsx")};
-const text = Array.from({{ length: 20 }}, (_, i) => `line ${{i}}`).join("\\n");
-const at = (topLine) => {{
+const lines = Array.from({{ length: 20 }}, (_, i) => `line ${{i}}`).join("\\n");
+const at = (topLine, text = lines) => {{
   const pane = {{
     scrollTop: 0, scrollLeft: 7, clientTop: 0, clientHeight: 50, scrollHeight: 224,
     getBoundingClientRect: () => ({{ top: 100 }}),
@@ -6133,11 +6133,12 @@ const at = (topLine) => {{
   scrollToLine(pane, pane, text, topLine);
   return pane.scrollTop;
 }};
-console.log(JSON.stringify([at(0), at(3), at(19)]));
+console.log(JSON.stringify([at(0), at(3), at(19), at(3, `${{lines}}\\n`)]));
 """,
         )
         # The last line cannot reach the top edge: line 16 is the last that can.
-        assert shown == [0, 42, 172]
+        # A file ends in a line break, which is not a 21st line.
+        assert shown == [0, 42, 172, 42]
 
     def test_sections_an_elf_does_not_load_come_last(self, tmp_path: Path) -> None:
         shown = self._run(
@@ -8342,8 +8343,8 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         assert "listJoin(" in filtered, "the filter line no longer uses listJoin"
 
     def test_the_data_inspector_reads_its_floats_through_the_helper(self) -> None:
-        """`toPrecision` is the one number formatter left in the tree with no
-        locale in it, and the one that rounded a binary reading."""
+        """`toPrecision` has no locale in it and rounded a binary reading; its one
+        use, in `shortestFloat32`, is checked against the stored bits."""
         source = _web("lib/bytes.ts")
         assert "toPrecision(" not in source, "the float readings are back on toPrecision"
         assert "reading(" in source
@@ -8355,8 +8356,22 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         assert "Number.isFinite(value) ? reading(value) : String(value)" not in source, (
             "a non-finite reading is back on the locale-less String spelling"
         )
-        assert "reading(view.getFloat32" in source
+        assert "reading(shortestFloat32(view.getFloat32" in source
         assert "reading(view.getFloat64" in source
+
+    def test_a_very_small_or_large_reading_has_an_exponent(self) -> None:
+        """They were plain decimals of up to 309 digits, over a dozen lines."""
+        rendered = self._render(
+            "out.far = [1.1754943508222875e-38, -2.5e228, 1e21, 0.000001, 123456789012]"
+            ".map((n) => reading(n, 'en-US'));\n"
+        )
+        assert rendered["far"] == [
+            "1.1754943508222875E-38",
+            "-2.5E228",
+            "1E21",
+            "0.000001",
+            "123456789012",
+        ]
 
     def test_a_subnormal_reading_keeps_the_locales_own_digits(self) -> None:
         """The exact escape for magnitudes `Intl` cannot spell (`5e-324`
@@ -9391,13 +9406,15 @@ class TestSpaSearchIsACombobox:
 
     def test_asm_link_carries_a_width_floor(self) -> None:
         """WCAG 2.5.8: the inline disassembly address buttons carried only
-        `min-height: 24px`; a short address's box is its text width, so
-        the width floor was the only dimension left under 24px."""
+        `min-height: 24px`; a short address's box is its text width. The
+        padding takes the shortest one, `0x5`, past 24px, and a width floor
+        would move the text after it (`test_an_address_link_keeps_its_column`
+        measures both)."""
         css = _web("index.css")
         at = css.index(".asm-link {")
         block = css[at : css.index("}", at)]
         assert "min-height: 24px" in block, block
-        assert "min-width: 24px" in block, block
+        assert "padding: 0 2px" in block, block
 
     def test_an_option_is_not_a_tab_stop(self) -> None:
         """The list used to be buttons, so Tab walked twenty of them after the

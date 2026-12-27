@@ -16,10 +16,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A section or a search with nothing to show says what holds instead, for example "25 matches for "infl", none in .data. Press Enter to go to the first."
 - Sections that share the address 0 come last.
 - A block outside `.text` shows its first 256 bytes and how many are left. It showed 16 without a word about the rest.
+- The data inspector writes a float32 with the digits it stores (49.2, not 49.20000076293945) and a very small or large number with an exponent. Such numbers ran to 309 digits.
+- An address nobody serves is a page in a browser, with a link to the dashboard. It was the raw JSON body. API clients still get JSON.
+- Search results name every section the same way. The open one had an "in" before it.
+- The section row draws no empty frame while the dashboard loads.
 - A preprocessor directive in C source has one color. Its `#` was blue and `else` had the color of the C keyword.
 
 ### Fixed
 - The original bytes of an undocumented block are the ones at its address. Once the whole binary had loaded, the pane showed the first bytes of the file (`7f 45 4c 46` for an ELF) beside the block's address, and the data inspector read those.
+- The C source of a function starts at a whole line. The further down the file it stood, the more of the line before it showed.
+- An address in the disassembly keeps its column. It stood 2 px to the left and touched the bracket after it.
 - A binary that is not x86 or x86-64 gets no disassembly. ARM code was decoded as 32-bit x86, so the Assembly pane listed instructions the binary does not hold. The pane now reads "No disassembly: recoverage decodes x86 and x86-64 only." and `/api/targets/<target>/asm` answers 422 `machine not supported`.
 - After an upgrade the browser fetches the API's answers and the Potato Mode pages again. It kept the ones of the last release until the coverage changed.
 

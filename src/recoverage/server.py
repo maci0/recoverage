@@ -5512,6 +5512,11 @@ _STANDALONE_BRAND = (
 )
 
 
+def wants_page() -> bool:
+    """Whether a browser asks for a page here, and not a client for JSON."""
+    return "text/html" in _header("Accept", "") and not request.path.startswith("/api/")
+
+
 def html_error(status: int, detail: str = "") -> bytes:
     """The browser error page for a status Bottle would answer as HTML.
 
@@ -6211,8 +6216,7 @@ def _require_auth() -> None:
     # A browser asking for a page gets a page; API clients keep the JSON
     # error contract.  Someone handed a share URL who dropped the query
     # string used to land on a raw JSON blob with no way to tell what to do.
-    wants_html = "text/html" in _header("Accept", "") and not request.path.startswith("/api/")
-    if wants_html:
+    if wants_page():
         # Compressed like _html_error's pages (the same ~2 KB shape): raised
         # raw, this was the second HTML response that ignored
         # Accept-Encoding, and with no Vary a shared cache could hand the
@@ -6398,7 +6402,7 @@ def _handle_unexpected_error(error: Any) -> Any:
     # names no language and carries no <main> (server.html_error).  The
     # detail stays generic here: the traceback text is log material, and a
     # browser page carrying it would leak internals the JSON arm withholds.
-    return html_error(500, "the server log has the cause")
+    return html_error(500, "The server log has the cause.")
 
 
 @app.hook("before_request")

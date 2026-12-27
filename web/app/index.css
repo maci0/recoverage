@@ -212,9 +212,10 @@
   height: max(220px, 58vh);
 }
 
-/* The data inspector's two columns: the second is as wide as its longest value. */
+/* The data inspector's two columns: the first as wide as its longest value, the
+ * rest for the second, which holds an unsigned number with its hex. */
 @utility inspector-grid {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
 }
 
 /* The larger view of one pane. 24px of the page stay around it, except on a
@@ -501,16 +502,16 @@
     text-underline-offset: 2px;
     background: none;
     border: 0;
-    padding: 0;
+    /* The target is 2px wider than its text on each side, and the text keeps
+       its column. */
+    padding: 0 2px;
     margin-inline: -2px;
     font: inherit;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     min-height: 24px;
-    min-width: 24px;
-    justify-content: center;
-    vertical-align: middle;
+    vertical-align: baseline;
   }
 
   .asm-link:hover {

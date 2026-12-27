@@ -464,6 +464,86 @@ def test_the_whole_download_leaves_a_blocks_bytes_alone(page: Any):
     expect(raw).not_to_contain_text("7f 45 4c 46")
 
 
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_data_inspector_keeps_each_reading_on_a_line(page: Any, width: int):
+    """The string row took the first column's width: `49` stood as 4 over 9 and
+    `int16uint16` was one word. 0x80 in every byte gives the longest readings."""
+
+    def longer(route: Any) -> None:
+        reply = route.fetch()
+        route.fulfill(response=reply, json={**reply.json(), "size": 64})
+
+    page.route("**/files/*/binary", lambda route: route.fulfill(body=b"\x80" * 0x1600))
+    page.route("**/api/targets/*/functions/*", longer)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{BASE_URL}/?section=.data")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    pane = page.locator("#panel .section", has=page.locator("h3", has_text="Data inspector"))
+    expect(pane).to_contain_text("2,155,905,152 (0x80808080)", timeout=15000)
+    expect(pane).to_contain_text("." * 64)
+    rows = pane.locator(".meta-item").evaluate_all(
+        """(items) => items.map((item) => [...item.children].map((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const boxes = [...range.getClientRects()].filter((box) => box.width > 0);
+          return { text: cell.textContent, left: Math.min(...boxes.map((box) => box.left)),
+                   right: Math.max(...boxes.map((box) => box.right)), top: boxes[0].top,
+                   lines: new Set(boxes.map((box) => Math.round(box.top))).size };
+        }))"""
+    )
+    readings = [row for row in rows if not row[0]["text"].startswith("string")]
+    assert len(readings) == 8, rows
+    assert all(cell["lines"] == 1 for row in readings for cell in row), readings
+    for left, right in zip(readings[::2], readings[1::2], strict=True):
+        assert left[0]["top"] == right[0]["top"], (left, right)
+        assert max(cell["right"] for cell in left) + 8 <= right[0]["left"], (left, right)
+
+
+def test_an_address_link_keeps_its_column(page: Any):
+    """A linked operand stood 2px left of an unlinked one and touched the
+    bracket after it."""
+    listing = (
+        "0x10001000  je       0x7c08\n"
+        "0x10001002  mov      eax, dword ptr [rsp + 0x5]\n"
+        "0x10001006  test     rax, rax\n"
+    )
+    page.route("**/api/targets/*/asm?*", lambda route: route.fulfill(json={"asm": listing}))
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    code = page.locator("#panel .section", has=page.locator("h3", has_text="Assembly"))
+    expect(code.locator(".asm-link")).to_have_count(5, timeout=15000)
+    for box in (link.bounding_box() for link in code.locator(".asm-link").all()):
+        assert box is not None and min(box["width"], box["height"]) >= 24, box
+    lines = code.locator("code").evaluate(
+        """(code) => {
+          const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          const lines = [[]];
+          while (walk.nextNode()) {
+            const { data } = walk.currentNode;
+            for (let at = 0; at < data.length; at += 1) {
+              if (data[at] === '\\n') { lines.push([]); continue; }
+              range.setStart(walk.currentNode, at);
+              range.setEnd(walk.currentNode, at + 1);
+              const box = range.getBoundingClientRect();
+              lines.at(-1).push([box.left, box.bottom]);
+            }
+          }
+          return lines;
+        }"""
+    )
+    left = lines[0][0][0]
+    step = (lines[2][-1][0] - left) / (len(lines[2]) - 1)  # the line that ends unlinked
+    for line in filter(None, lines):
+        off = [round(x - left - at * step, 1) for at, (x, _) in enumerate(line)]
+        assert max(map(abs, off)) <= 0.5, off
+        assert max(y for _, y in line) - min(y for _, y in line) <= 0.5, line
+
+
 def test_typing_a_search_does_not_move_the_page(page: Any):
     """The search status is not a row of the topbar.
 

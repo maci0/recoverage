@@ -1582,6 +1582,11 @@ def test_format_data_inspector():
         else:
             assert str(value) in inspector, inspector
 
+    # The shortest decimal of the stored float, not of the double it widens to.
+    for value, shown in ((49.2, "49.2"), (0.1, "0.1"), (16777217.0, "16777216.0")):
+        inspector = _format_data_inspector(struct.pack("<f", value))
+        assert f">{shown}<" in inspector, inspector
+
     inspector = _format_data_inspector(struct.pack("<b", -42))
     assert "<table" in inspector and "</table>" in inspector
     assert _format_data_inspector(b"") == ""

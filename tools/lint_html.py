@@ -255,7 +255,7 @@ def main() -> int:
                 ("potato-500.html", _RENDER_ERROR_BODY),
                 (
                     "browser-405.html",
-                    _html_error(405, "TRACE is not allowed on /; allowed: GET, HEAD").decode(
+                    _html_error(405, "TRACE is not allowed on /. Allowed: GET, HEAD.").decode(
                         "utf-8"
                     ),
                 ),
