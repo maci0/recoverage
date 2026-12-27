@@ -1576,15 +1576,17 @@ export function App() {
               />
             )}
           </div>
-          <div className="actions flex flex-wrap items-center gap-1.5 max-sm:w-full">
-            <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full">
+          <div className="actions flex flex-wrap items-center gap-x-4.75 gap-y-1.5 max-sm:w-full">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:w-full">
               {/* Rendered while the target list loads, disabled, and as wide as
                   its row allows below `sm`: sized to its longest option, the
                   arrival of the list moved the buttons after it onto or off a
-                  second line on a phone and the page with them (CLS). A list
-                  that loaded empty, or failed to load, removes it. */}
+                  second line on a phone and the page with them (CLS). At 200%
+                  text the button takes a line of its own, so the name stays
+                  readable. A list that loaded empty, or failed to load,
+                  removes it. */}
               {!noTargets && loadError === null && (
-                <div className="relative min-w-0 max-sm:grow">
+                <div className="relative min-w-0 max-sm:grow max-sm:basis-36">
                 <select
                   className="min-h-8 w-full min-w-0 max-w-full cursor-pointer appearance-none rounded-control border border-control-line bg-surface ps-3 pe-8 font-mono text-micro text-text hover:border-control-line-hover"
                   aria-label="Target binary"
@@ -1630,7 +1632,7 @@ export function App() {
             </div>
             {/* Pulled out by a link's own padding, so the words and not their
                 empty boxes stand on the page's margin. */}
-            <div className="flex items-center gap-1.5 max-sm:-ms-3.25 sm:-me-3.25">
+            <div className="-mx-3.25 flex flex-wrap items-center gap-1.5">
               <a
                 className={cn(controlVariants({ variant: "ghost" }), "no-underline")}
                 href={potatoHref}

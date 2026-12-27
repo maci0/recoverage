@@ -15,6 +15,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The map sits in the middle of its frame. The width that whole pixels leave over was all on the right.
 - The filters of a second row start on the page's margin.
 - On a phone the target list and Regenerate share a row, and the links under them start on the page's margin. On a wide screen the last link ends on it. A search field on a row of its own fills that row.
+- With text at 200% on a phone the links wrap in place of running past the window, and the target list is wide enough for its name.
 
 ## [12.6.1] - 2026-12-28
 

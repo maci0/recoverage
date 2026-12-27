@@ -252,8 +252,12 @@ def test_filters_present(page: Any):
         " ".join(text.split()) for text in page.locator("#filters a.key").all_inner_texts()
     ]
 
-    # One key per state, in one order, with one word and one count.
-    assert len(og_filters) == 10, og_filters
+    # One key per state, in one order, with one word and one count. The sample
+    # section has a data block, a thunk and padding, and no library function.
+    assert [text.rsplit(" ", 1)[0] for text in og_filters[1:]] == [
+        "EXACT", "RELOC", "PROVEN", "NEAR", "STUB",
+        "SIZE_MISMATCH", "PROBLEM", "DATA", "THUNK", "PADDING",
+    ]  # fmt: skip
     assert pt_filters == og_filters
 
 
@@ -1185,6 +1189,10 @@ def test_twice_the_text_on_a_phone_keeps_the_term_and_the_address_range(page: An
     page.goto(f"{BASE_URL}/?section=.text")
     page.wait_for_selector(".grid-canvas")
     page.add_style_tag(content="html { font-size: 200%; }")
+    # Beside the button the list of targets was as wide as two letters.
+    targets = page.get_by_label("Target binary").bounding_box()
+    assert targets is not None
+    assert targets["width"] >= 300, targets
     page.fill("#search-input", "_func")
     expect(page.locator(".search-results")).to_contain_text("matches", timeout=15000)
     expect(page.locator(".search-count")).to_be_hidden()
@@ -1280,14 +1288,14 @@ def test_no_two_states_in_the_key_are_drawn_alike(page: Any):
           return [glass.backgroundColor, mark.content, mark.backgroundImage].join(' ');
         })"""
     )
-    assert len(keys) == 9
-    assert len(set(keys)) == 9, "two states in the key are drawn alike"
+    assert len(keys) == 10
+    assert len(set(keys)) == 10, "two states in the key are drawn alike"
     page.goto(f"{BASE_URL}/potato")
     potato_keys = page.evaluate(
         "() => [...document.querySelectorAll('#filters a.key img')].map((lamp) => lamp.src)"
     )
-    assert len(potato_keys) == 9
-    assert len(set(potato_keys)) == 9, "two states in Potato Mode's key are drawn alike"
+    assert len(potato_keys) == 10
+    assert len(set(potato_keys)) == 10, "two states in Potato Mode's key are drawn alike"
 
 
 def test_an_empty_project_shows_one_empty_state(page: Any):
