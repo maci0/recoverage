@@ -1854,6 +1854,15 @@ class TestSpaFilterControls:
     deep link, the dimming pass and Potato Mode all read the same vocabulary.
     """
 
+    def test_both_keys_leave_out_the_same_absent_states(self) -> None:
+        from recoverage.potato import _NO_VERDICT
+
+        named = re.search(r"NO_VERDICT[^=]*= new Set\(\[(.*?)\]\)", _web("states.ts"))
+        assert named is not None
+        assert set(re.findall(r'"([a-z]+)"', named.group(1))) == _NO_VERDICT
+        strip = _web("components/StatsStrip.tsx")
+        assert "blocks === 0 && !on && NO_VERDICT.has(entry.key) ? null" in strip
+
     def test_filter_url_names_are_allowlisted(self) -> None:
         from recoverage.potato import FILTER_STATES
 
@@ -1886,7 +1895,7 @@ class TestSpaFilterControls:
         states = _web("states.ts")
         filters = states.split("export const STATE_FILTERS = [", 1)[1].split("] as const;", 1)[0]
         labels = dict(re.findall(r'key: "([a-z_]+)", label: "([^"]+)"', filters))
-        assert len(labels) == 9, "a state the map paints has no pill"
+        assert len(labels) == 11, "a state the map paints has no pill"
         label_block = states.split("export const STATE_LABEL = [", 1)[1].split("];", 1)[0]
         legend = re.findall(r'"([^"]+)"', label_block)
         raw = re.search(r"export const FILTER_KEY = \[(.*?)\];", states).group(1)
@@ -1912,7 +1921,7 @@ class TestSpaFilterControls:
         raw = re.search(r"export const FILTER_KEY = \[(.*?)\];", states, re.DOTALL).group(1)
         keys = [value.strip().strip('"') for value in raw.split(",") if value.strip()]
         assert keys[:6] == ["", "exact", "reloc", "near_match", "stub", "padding"]
-        assert keys[6:] == ["proven", "problem", "library", "size_mismatch"]
+        assert keys[6:] == ["proven", "problem", "library", "size_mismatch", "data", "thunk"]
 
 
 class TestSpaDimmedMapSaysSo:
@@ -6371,20 +6380,22 @@ class TestSpaStateVocabulary:
         assert slots["none"] == 0
 
     def test_palette_filter_and_label_tables_match_the_state_count(self) -> None:
-        """Slot 9 is SIZE_MISMATCH; every lookup table must be ten long.
+        """Slot 11 is THUNK; every lookup table must be twelve long.
 
         A short table makes `palette[slot]` undefined (silently `--none`) and
         `FILTER_KEY[slot]` undefined (a filter mismatch on every such cell),
         while a short `STATE_LABEL` prints "undefined" in the hover title.
         """
         states = _web("states.ts")
-        assert len(_array_items(states, "PALETTE_VARS")) == 10
+        assert len(_array_items(states, "PALETTE_VARS")) == 12
         raw_filters = re.search(r"export const FILTER_KEY = \[(.*?)\];", states).group(1)
-        assert len(re.findall(r'"([a-z_]*)"', raw_filters)) == 10
-        assert len(_array_items(states, "STATE_LABEL")) == 10
+        assert len(re.findall(r'"([a-z_]*)"', raw_filters)) == 12
+        assert len(_array_items(states, "STATE_LABEL")) == 12
         assert _packed_slots()["library"] == 8
         assert _packed_slots()["size_mismatch"] == 9
-        assert max(_packed_slots().values()) == 9
+        assert _packed_slots()["data"] == 10
+        assert _packed_slots()["thunk"] == 11
+        assert max(_packed_slots().values()) == 11
 
     def test_every_palette_variable_is_a_published_token(self) -> None:
         """The canvas resolves each name at paint time, and a name the token
@@ -6395,13 +6406,11 @@ class TestSpaStateVocabulary:
 
     def test_every_painted_slot_has_a_word(self) -> None:
         """A state the map paints into a slot the label table does not reach has
-        no word in the readout. The three states that share the unlit slot keep
-        their own: a data block is not an undocumented gap."""
+        no word in the readout."""
         states = _web("states.ts")
         labels = len(_array_items(states, "STATE_LABEL"))
         assert set(_packed_slots().values()) <= set(range(labels))
         word = states.split("export function stateWord", 1)[1].split("\n}", 1)[0]
-        assert 'state === "data" || state === "thunk"' in word
         assert "STATE_LABEL[stateSlot(state)]" in word
 
     def test_the_status_filter_agrees_with_potato_mode_cell_for_cell(self) -> None:
@@ -6411,8 +6420,7 @@ class TestSpaStateVocabulary:
         was not, which is how the undocumented ground came to be the one cell
         the two renderers disagreed about: `potato._state_survives_filter`
         exempts it by raw state, and the map used to read the exemption off the
-        paint slot, where it is indistinguishable from the data and thunk
-        states that a filter does dim. Same cell, same `?filter=`, two answers.
+        paint slot. Same cell, same `?filter=`, two answers.
         """
         from recoverage.potato import FILTER_STATES, _state_survives_filter
 
@@ -6440,20 +6448,16 @@ class TestSpaStateVocabulary:
         assert all(_state_survives_filter(ground, {key}) for key in FILTER_STATES)
 
     def test_data_and_thunk_are_not_the_ground(self) -> None:
-        """They share palette slot 0 with the ground and are not exempt.
-
-        The pack carries the exemption per cell for exactly this reason: read
-        off the slot, these two would inherit the ground's exemption and stop
-        dimming, and no cell in either renderer could isolate them any more.
-        """
+        """Each has its own lamp and its own filter in both renderers: a data
+        block is not an undocumented gap, and a reader can isolate it."""
         from recoverage.potato import FILTER_STATES, _state_survives_filter
 
         for state in ("data", "thunk"):
-            assert _packed_slots()[state] == 0
+            assert _packed_slots()[state] != _packed_slots()["none"]
             assert state != _spa_ground_state()
             for key in FILTER_STATES:
-                assert not _spa_survives_filter(state, {key}), (state, key)
-                assert not _state_survives_filter(state, {key}), (state, key)
+                assert _spa_survives_filter(state, {key}) == (key == state), (state, key)
+                assert _state_survives_filter(state, {key}) == (key == state), (state, key)
 
     def test_the_key_and_the_map_read_one_set_of_lamps(self) -> None:
         """The key draws a lamp by name and the canvas resolves the same lamp's
@@ -6467,7 +6471,7 @@ class TestSpaStateVocabulary:
             states,
         )
         slots = _filter_keys()
-        assert len(keys) == 9
+        assert len(keys) == 11
         for key, lamp, mark in keys:
             slot = slots.index(key)
             assert (lamps[slot], _marks()[slot]) == (lamp, mark), key
@@ -7260,7 +7264,7 @@ class TestLensesReadOnTheGlass:
         fills = self._fills()
         # Guard here, not just in the slot-count test: an emptied LAMP must fail
         # this test too, not pass it with zero iterations.
-        assert len(fills) == 7, fills
+        assert len(fills) == 9, fills
         for name in (*fills, "lamp-unlit", "panel"):
             assert name not in _token_pairs(), f"{name} follows the theme"
             assert _glass(name)
@@ -7269,7 +7273,7 @@ class TestLensesReadOnTheGlass:
         # The floor is judged on the unrounded ratio: rounding first would
         # read a 2.999 fill as 3.0 and pass a fill below the floor.
         fills = self._fills()
-        assert len(fills) == 7, fills
+        assert len(fills) == 9, fills
         low = {
             name: round(ratio, 2)
             for name in fills
@@ -11281,10 +11285,10 @@ class TestSpaFirstPaint:
         cannot print the words and leave out the colors."""
         strip = _web("components/StatsStrip.tsx")
         assert 'KEY_LAMP = "lamp lamp-housed"' in strip
-        # The states that filter wear their lamp; the quiet glass beside them is
-        # the unlit lens, which is what `lamp` draws with no name.
+        # The states that filter wear their lamp; UNDOCUMENTED beside them is the
+        # unlit lens, which is what `lamp` draws with no name.
         assert "cn(KEY_LAMP, entry.mark)} data-lamp={entry.lamp}" in strip
-        assert strip.count("cn(KEY_LAMP") == 2
+        assert "className={KEY_LAMP} aria-hidden" in strip
         lamp = _web("system/tokens.css").split("@utility lamp {", 1)[1].split("\n}", 1)[0]
         assert "width: var(--lamp-size" in lamp
         assert "height: var(--lamp-size" in lamp

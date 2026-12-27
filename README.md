@@ -21,7 +21,7 @@ of the original binary and is colored by how closely your C matches it.
 
 | What | How |
 |---|---|
-| Coverage map | One cell per block, colored by state: `EXACT` (green), `RELOC` (cyan), `PROVEN` (pale mint), `NEAR` (steel blue), `STUB` (gray), `SIZE_MISMATCH` and `PROBLEM` (red), `LIBRARY` (mulberry), `UNDOCUMENTED` (near black). States with similar hues also carry dots or a hatch |
+| Coverage map | One cell per block, colored by state: `EXACT` (green), `RELOC` (cyan), `PROVEN` (pale mint), `NEAR` (steel blue), `STUB` (gray), `SIZE_MISMATCH` and `PROBLEM` (red), `LIBRARY` (mulberry), `DATA` (blue), `THUNK` (copper), `PADDING` and `UNDOCUMENTED` (near black). States with similar hues also carry dots or a hatch |
 | Function detail panel | Click any block for its metadata, C source, disassembly and hex dump side by side |
 | Light and dark themes | Follows the OS, with a one-click override |
 | Clickable cross-references | A search result or a hex address in the disassembly jumps to the block at that address |

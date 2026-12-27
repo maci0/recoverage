@@ -20,12 +20,10 @@ const HALO_ALPHA = 0.42;
 /** How much of a lens shows while a filter or a search has it switched off. */
 const DIM_ALPHA = 0.17;
 const MARK_ALPHA = 0.7;
-/** Data and thunks: glass with a rim and no lamp to speak of. */
-const RIM_SLOT = PALETTE_VARS.length;
+const SLOTS = PALETTE_VARS.length;
 
 export type Glass = {
   panel: string;
-  rim: string;
   muted: string;
   lamps: Array<string>;
 };
@@ -40,7 +38,6 @@ export function resolveGlass(probe: HTMLElement): Glass {
   };
   return {
     panel: read("--color-panel"),
-    rim: read("--color-panel-line"),
     muted: read("--color-panel-muted"),
     lamps: PALETTE_VARS.map((token) => read(token)),
   };
@@ -72,7 +69,7 @@ function sheet(width: number, height: number, scale: number): Sheet {
   return { image, pen };
 }
 
-function bodySprite(color: string, cell: number, width: number, scale: number, lit: boolean, rim: string | null): Sprite {
+function bodySprite(color: string, cell: number, width: number, scale: number, lit: boolean): Sprite {
   const { image, pen } = sheet(width, cell, scale);
   if (pen !== null) {
     pen.beginPath();
@@ -98,7 +95,7 @@ function bodySprite(color: string, cell: number, width: number, scale: number, l
     pen.beginPath();
     pen.roundRect(0.5, 0.5, width - 1, cell - 1, Math.max(0, cell * CORNER - 0.5));
     pen.lineWidth = 1;
-    pen.strokeStyle = rim ?? (lit ? "rgb(255 255 255 / 16%)" : "rgb(255 255 255 / 6%)");
+    pen.strokeStyle = lit ? "rgb(255 255 255 / 16%)" : "rgb(255 255 255 / 6%)";
     pen.stroke();
   }
   return { image, margin: 0 };
@@ -172,19 +169,17 @@ export function buildLenses(ctx: CanvasRenderingContext2D, geo: Geometry, glass:
   // Long enough for two whole ends: the shortest block it stands in for is two
   // units and the gap between them.
   const long = cell * 2 + gap;
-  const lamps = [...glass.lamps, glass.lamps[0] ?? glass.panel];
   return {
     cell,
     marks,
-    bodies: lamps.map((color, slot) => {
+    bodies: glass.lamps.map((color, slot) => {
       const lit = LIT_SLOTS.has(slot);
-      const rim = slot === RIM_SLOT ? glass.rim : null;
       return {
-        one: bodySprite(color, cell, cell, scale, lit, rim),
-        long: bodySprite(color, cell, long, scale, lit, rim),
+        one: bodySprite(color, cell, cell, scale, lit),
+        long: bodySprite(color, cell, long, scale, lit),
       };
     }),
-    halos: lamps.map((color, slot) =>
+    halos: glass.lamps.map((color, slot) =>
       LIT_SLOTS.has(slot)
         ? { one: haloSprite(color, cell, cell, scale), long: haloSprite(color, cell, long, scale) }
         : null,
@@ -217,15 +212,12 @@ function drawLens(ctx: CanvasRenderingContext2D, lens: Lens, x: number, y: numbe
 export type Buckets = Array<Array<number>>;
 
 export function bucketPlacements(geo: Geometry, pack: Packed, dimmed: Uint8Array): Buckets {
-  const slots = RIM_SLOT + 1;
-  const buckets: Buckets = Array.from({ length: slots * 2 }, () => []);
+  const buckets: Buckets = Array.from({ length: SLOTS * 2 }, () => []);
   const { pCell, parts } = geo;
-  const { states, ground } = pack;
+  const { states } = pack;
   for (let k = 0; k < parts; k += 1) {
     const index = pCell[k] ?? 0;
-    const state = states[index] ?? 0;
-    const slot = state === 0 && ground[index] === 0 ? RIM_SLOT : state;
-    buckets[(dimmed[index] === 1 ? slots : 0) + slot]?.push(k);
+    buckets[(dimmed[index] === 1 ? SLOTS : 0) + (states[index] ?? 0)]?.push(k);
   }
   return buckets;
 }
@@ -242,7 +234,6 @@ export function paintLattice(
   scale: number,
 ): void {
   const { pX, pY, pW, cell, gap, width, height } = geo;
-  const slots = RIM_SLOT + 1;
   ctx.globalAlpha = 1;
   ctx.fillStyle = glass.panel;
   ctx.fillRect(0, 0, width, height);
@@ -257,13 +248,13 @@ export function paintLattice(
     }
   };
   const drawSlot = (slot: number, off: boolean): void => {
-    const bucket = buckets[(off ? slots : 0) + slot];
+    const bucket = buckets[(off ? SLOTS : 0) + slot];
     const body = lenses.bodies[slot];
     if (body === undefined) {
       // At one pixel of gap a row of short blocks loses a third of its light
       // to the gaps, so blocks on a row run together and only rows are parted.
       const bleed = gap === 1 ? 1 : 0;
-      ctx.fillStyle = glass.lamps[slot] ?? glass.rim;
+      ctx.fillStyle = glass.lamps[slot] ?? glass.panel;
       if (bleed === 1 && LIT_SLOTS.has(slot)) {
         // The light a lens this small gives off: half its color over the gap
         // under it, so a proven region is one bright field from across a room.
@@ -290,8 +281,8 @@ export function paintLattice(
       });
     }
   };
-  const order = Array.from({ length: slots }, (_, slot) => slot);
-  const dark = order.filter((slot) => slot === RIM_SLOT || PALETTE_VARS[slot] === PALETTE_VARS[0]);
+  const order = Array.from({ length: SLOTS }, (_, slot) => slot);
+  const dark = order.filter((slot) => PALETTE_VARS[slot] === PALETTE_VARS[0]);
   for (const slot of dark) {
     drawSlot(slot, false);
   }

@@ -23,8 +23,6 @@ import { count, plural } from "@/lib/format";
  * ("other"): distinguishable from a gap without spending a palette entry each. */
 const STATE_SLOTS = new Map<string, number>([
   ["none", 0],
-  ["data", 0],
-  ["thunk", 0],
   ["exact", 1],
   ["verified", 1],
   ["reloc", 2],
@@ -33,6 +31,8 @@ const STATE_SLOTS = new Map<string, number>([
   ["size_mismatch", 9],
   ["stub", 4],
   ["library", 8],
+  ["data", 10],
+  ["thunk", 11],
   ["padding", 5],
   ["proven", 6],
   ["compile_error", 7],
@@ -88,6 +88,8 @@ export const STATE_LABEL = [
   "PROBLEM",
   "LIBRARY",
   "SIZE_MISMATCH",
+  "DATA",
+  "THUNK",
 ];
 
 /** The face a state word is set in. A verdict is a code token (relumea brand
@@ -110,13 +112,8 @@ export function verdictFace(label: string): string {
   return VERDICT_FACES.get(label) ?? (label === label.toUpperCase() ? VERDICT_FACE : "");
 }
 
-/** The word for a raw cell state. Data and thunks share the undocumented slot
- * (none of the three carries a verdict), and calling a data block undocumented
- * would claim a gap the document does not have. */
+/** The word for a raw cell state. */
 export function stateWord(state: string): string {
-  if (state === "data" || state === "thunk") {
-    return state.toUpperCase();
-  }
   return STATE_LABEL[stateSlot(state)] ?? "";
 }
 
@@ -124,7 +121,7 @@ export function stateWord(state: string): string {
  * brand's `lamp` utility reads. EXACT, RELOC and PROVEN are lit; the rest are
  * tinted glass. The brand has no lamp for padding: filler is an unlit lens, and
  * its rule tells it from a gap. */
-export type LampName = "unlit" | "exact" | "reloc" | "near" | "stub" | "proven" | "fail" | "library";
+export type LampName = "unlit" | "exact" | "reloc" | "near" | "stub" | "proven" | "fail" | "library" | "live" | "thunk";
 export const LAMP: ReadonlyArray<LampName> = [
   "unlit",
   "exact",
@@ -136,6 +133,8 @@ export const LAMP: ReadonlyArray<LampName> = [
   "fail",
   "library",
   "fail",
+  "live",
+  "thunk",
 ];
 
 /** The slots that give off light. Only proof does. */
@@ -154,6 +153,8 @@ export const PALETTE_VARS = [
   "--color-lamp-fail",
   "--color-lamp-library",
   "--color-lamp-fail",
+  "--color-lamp-live",
+  "--color-lamp-thunk",
 ];
 
 /** The mark etched into each slot's lens, in slot order, as the utility the key
@@ -163,19 +164,17 @@ export const PALETTE_VARS = [
  * of lamps closer than the ΔE floor in tests/test_server.py carries different
  * marks. */
 export type Mark = "" | "mark-dots" | "mark-hatch" | "mark-rule";
-export const MARK_CLASS: ReadonlyArray<Mark> = ["", "", "mark-dots", "mark-dots", "", "mark-rule", "mark-hatch", "", "", "mark-hatch"];
+export const MARK_CLASS: ReadonlyArray<Mark> = ["", "", "mark-dots", "mark-dots", "", "mark-rule", "mark-hatch", "", "", "mark-hatch", "", ""];
 
 /** A packed state's filter key. A state the grid can paint but no button can
  * isolate would be unreachable by filter. */
-export const FILTER_KEY = ["", "exact", "reloc", "near_match", "stub", "padding", "proven", "problem", "library", "size_mismatch"];
+export const FILTER_KEY = ["", "exact", "reloc", "near_match", "stub", "padding", "proven", "problem", "library", "size_mismatch", "data", "thunk"];
 
 /** Whether a cell survives the active status filter.
  *
- * `FILTER_KEY` is indexed by the PAINT slot, and slot 0 is a projection of
- * three different states: the undocumented ground and the two data/thunk
- * states. They cannot share a filter answer, so the exemption is carried per
- * cell as a fact of the cell's own state rather than inferred from the slot it
- * happens to paint into. Potato Mode reaches the same answer through
+ * `FILTER_KEY` is indexed by the PAINT slot. The undocumented ground has no
+ * key, and its exemption is a fact of the cell's own state, carried per cell
+ * rather than inferred from the slot it paints into. Potato Mode reaches the same answer through
  * `potato._state_survives_filter`, which tests the raw state; the two rules
  * are pinned to each other by
  * `test_the_status_filter_agrees_with_potato_mode_cell_for_cell` in
@@ -319,13 +318,19 @@ export const STATE_FILTERS = [
   { key: "size_mismatch", label: "SIZE_MISMATCH", title: "Compiled size differs from the original", lamp: "fail", mark: "mark-hatch" },
   { key: "problem", label: "PROBLEM", title: "Build or classification failure", lamp: "fail", mark: "" },
   { key: "library", label: "LIBRARY", title: "Library attribution; verification is separate", lamp: "library", mark: "" },
+  { key: "data", label: "DATA", title: "Data inside a code section", lamp: "live", mark: "" },
+  { key: "thunk", label: "THUNK", title: "A jump to another function; nothing to recover", lamp: "thunk", mark: "" },
   { key: "padding", label: "PADDING", title: "Alignment filler between functions", lamp: "unlit", mark: "mark-rule" },
 ] as const;
 
-/** The states with no verdict, which the key names but cannot filter by. A
- * status filter leaves gaps lit as the ground the rest is read against. */
-export const GLASS_KEYS = [
-  { key: "none", label: "UNDOCUMENTED", title: "No function or data claims these bytes" },
-  { key: "data", label: "DATA", title: "Data inside a code section" },
-  { key: "thunk", label: "THUNK", title: "Import thunk; nothing to recover" },
-] as const;
+/** The states that are no verdict. The key leaves one out of a section that
+ * holds none of it, unless the reader filters by it; a verdict's 0 is news. */
+export const NO_VERDICT: ReadonlySet<string> = new Set(["library", "data", "thunk", "padding"]);
+
+/** The one state the key names but cannot filter by: a status filter leaves
+ * gaps lit as the ground the rest is read against. */
+export const GROUND_KEY = {
+  key: "none",
+  label: "UNDOCUMENTED",
+  title: "No function or data claims these bytes",
+} as const;

@@ -712,7 +712,7 @@ export function CoverageMap({
           ref={wrapRef}
           // The `.grid` hook and `data-cols` are what the browser specs query;
           // `id` is what a jump to an address scrolls.
-          className={cn("grid relative min-w-0 grow overflow-hidden rounded-well", hovered >= 0 && "cursor-pointer")}
+          className={cn("grid min-w-0 grow overflow-hidden rounded-well", hovered >= 0 && "cursor-pointer")}
           id={`grid-${sectionSlug}`}
           data-cols={declaredColumns}
           // The canvas carries no accessible children, so this is a labelled
@@ -734,8 +734,12 @@ export function CoverageMap({
           {/* Out of forced colors, where every token would read back as the
               page's text color and paint the whole map with it. */}
           <span ref={probeRef} className="hidden forced-color-adjust-none" aria-hidden="true" />
-          <canvas ref={canvasRef} className="grid-canvas block" aria-hidden="true" />
-          {laid !== null && <Outlines geo={laid} chosen={chosen} focused={focused} hovered={hovered} />}
+          {/* Lenses are whole pixels wide, so the lattice rarely fills the well:
+              the rest is split between its two sides. */}
+          <div className="relative mx-auto w-fit">
+            <canvas ref={canvasRef} className="grid-canvas block" aria-hidden="true" />
+            {laid !== null && <Outlines geo={laid} chosen={chosen} focused={focused} hovered={hovered} />}
+          </div>
           <p id={hintId} className="sr-only">
             Arrow keys move between blocks, Page Up and Page Down jump ten rows, Home and End jump to the first and last, Enter or Space
             selects the block under the cursor, Escape closes the block that is open.

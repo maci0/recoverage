@@ -171,7 +171,7 @@ containers for the map, the panel and the dialog. Each section below names the
 ### 2. Summary and key (`components/StatsStrip.tsx`)
 
 * The line above the map reads `<coverage %> of .text covered, <matched> of <total> functions matched (EXACT or RELOC, library functions included)`. `summary.coveragePercent` is `.text`'s byte figure, so the line names that section. The figure for the section on screen follows, scoped by its name, and is left out on `.text` when it repeats the headline.
-* Under it is one pill per cell state with its lamp and its count. The pills are the map's key and its filter (`STATE_FILTERS` in `web/app/states.ts`, in verdict order), each reachable by keyboard and carrying `aria-pressed`. Undocumented bytes, data and thunks follow as plain labels (`GLASS_KEYS`), because no filter isolates them. Every verdict the map paints has a pill.
+* Under it is one pill per cell state with its lamp and its count. The pills are the map's key and its filter (`STATE_FILTERS` in `web/app/states.ts`, in verdict order), each reachable by keyboard and carrying `aria-pressed`. Undocumented bytes follow as a plain label (`GROUND_KEY`), because a filter never dims them. Every other state the map paints has a pill. `LIBRARY`, `DATA`, `THUNK` and `PADDING` are no verdict (`NO_VERDICT`), so the key leaves one out of a section that holds none of it, unless the reader filters by it; a verdict is listed with its 0.
 * The headline counts functions of the target by verdict and the pills count blocks of the section on screen, with a library function's blocks under `LIBRARY`, so `EXACT` plus `RELOC` in the pills differs from the matched figure. The headline therefore says which verdicts it counts, and the pill that clears the filter reads `All blocks`.
 * Every toggle writes the set to the URL as `?filter=`, the parameter Potato Mode uses, so a filtered map survives a reload and can be shared.
 * Verdict words (`EXACT`, `RELOC`, `NEAR`, `STUB`, `PROVEN`) are code tokens, set in the mono face in the pills and the readout (`verdictFace` in `web/app/states.ts`). `UNDOCUMENTED`, `PADDING` and `PROBLEM` use the same uppercase format and face.
@@ -223,6 +223,8 @@ value for both themes:
 | `SIZE_MISMATCH` | `lamp-fail`, red, hatched | Compiled size differs from the original (`size_mismatch`) |
 | Problem | `lamp-fail`, red | Tooling failures and unclassified annotations (`compile_error`, `extract_error`, `invalid_va`, `missing_file`, `missing_size`, `skip`, `unknown`) and the data verdicts `drift`, `displaced` and `unchecked` |
 | `LIBRARY` | `lamp-library`, mulberry | Library origin, which is separate from byte verification |
+| `DATA` | `lamp-live`, blue | Data inside a code section |
+| `THUNK` | `lamp-thunk`, copper | A jump to another function |
 | Padding | `lamp-unlit`, with a line in `panel-muted` | Alignment padding |
 | Undocumented | `lamp-unlit` | No claim on the block |
 
@@ -230,9 +232,6 @@ Rebrew writes no `library` cell state. The server serves a cell whose `functions
 name a `markerType = "LIBRARY"` row as `library` (`server.painted_state`) on
 `/data` and in Potato Mode, and `/stats` and `/data` count it under `library`
 instead of its verdict. The ops replies keep rebrew's state.
-
-Data and thunk cells keep their stored states and are drawn as unlit glass with a
-rim. The readout and the key name them. Potato Mode still colors those states.
 
 The lamps differ mostly by hue: `EXACT`, `RELOC` and `PROVEN` run from green to
 cyan, and `SIZE_MISMATCH` and Problem are both red. Those slots also carry a mark
@@ -266,10 +265,8 @@ is address.
 `survivesFilter(slot, ground, active)` in `states.ts` is the map's whole status
 filter, and Potato Mode's `_state_survives_filter` is the same rule over the raw
 state. `TestSpaStateVocabulary` in `tests/test_server.py` compares the two cell for
-cell. The rule takes a per-cell `ground` column because palette slot 0 stands for
-three states: the undocumented ground, data and thunk. A status filter exempts only
-the ground, so a rule keyed on the slot could not tell them apart. Both renderers
-dim a data or thunk cell under every status filter, and no pill isolates it.
+cell. A status filter never dims an undocumented cell, which the pack marks in a
+per-cell `ground` column. Every other state has a pill that isolates it.
 
 The caption under a filtered map counts the lit ground apart from the blocks that
 match, so a filter that matches nothing in the section says so. A search dims

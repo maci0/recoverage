@@ -36,7 +36,7 @@ graph TD
 > **As an RE Dev**, I want a map where each block stands for a run of bytes in the binary so that I can see which areas are matched, partially matched, or still stubs.
 
 ### Acceptance criteria
-- Blocks are colored by state: `EXACT` (green), `RELOC` (cyan, dotted), `PROVEN` (pale mint, hatched), `NEAR` (steel blue, dotted), `STUB` (gray), `SIZE_MISMATCH` (red, hatched), problem (red), library (mulberry), padding (dark, with a line across it), undocumented (dark). Data and thunk blocks are dark with a rim
+- Blocks are colored by state: `EXACT` (green), `RELOC` (cyan, dotted), `PROVEN` (pale mint, hatched), `NEAR` (steel blue, dotted), `STUB` (gray), `SIZE_MISMATCH` (red, hatched), problem (red), library (mulberry), data (blue), thunk (copper), padding (dark, with a line across it), undocumented (dark)
 - A `ResizeObserver` fits the lattice to the width again when it changes: the largest pitch up to 24px that keeps the whole section inside 58% of the window's height, down to 3px. When that takes the pitch below 12px (14px under 700px), a `Whole section` / `Single blocks` switch holds the larger size and lets the map grow down the page
 - Section tabs (`.text`, `.rdata`, `.data`, `.bss`) switch without a new layout pass, because layouts are cached
 - A section's cells are fetched on first visit; the map area says the cells are loading, and a failed fetch says what went wrong and offers a Retry

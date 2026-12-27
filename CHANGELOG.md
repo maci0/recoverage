@@ -5,6 +5,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- `DATA` and `THUNK` blocks have a color of their own on the map, blue and copper, and a filter in both views. They were dark like undocumented bytes, and a filter for them did not exist.
+- The map key lists `LIBRARY`, `DATA`, `THUNK` and `PADDING` only for a section that has some. A verdict is listed with its 0.
+
+### Fixed
+
+- The map sits in the middle of its frame. The width that whole pixels leave over was all on the right.
+- The filters of a second row start on the page's margin.
+- On a phone the target list and Regenerate share a row, and the links under them start on the page's margin. On a wide screen the last link ends on it. A search field on a row of its own fills that row.
+
 ## [12.6.1] - 2026-12-28
 
 ### Changed

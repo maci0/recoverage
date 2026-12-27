@@ -1434,7 +1434,7 @@ export function App() {
           <div
             // One width with and without a term. The field's own width counted
             // the room for the match count, and the row wrapped at 1280px.
-            className="search relative flex w-full min-w-0 grow flex-col gap-1 sm:w-56 sm:max-w-80"
+            className="search relative flex w-full min-w-0 grow flex-col gap-1 sm:w-56 xl:max-w-80"
             ref={searchBoxRef}
             // Nothing to search: no target was served, or the list failed.
             hidden={noTargets || loadError !== null}
@@ -1576,76 +1576,82 @@ export function App() {
               />
             )}
           </div>
-          <div className="actions flex flex-wrap items-center gap-1.5">
-            {/* Rendered while the target list loads, disabled, and a row of its
-                own below `sm`: sized to its longest option, the arrival of
-                the list moved the buttons after it onto or off a second line
-                on a phone and the page with them (CLS). A list that loaded
-                empty, or failed to load, removes it. */}
-            {!noTargets && loadError === null && (
-              <div className="relative w-full min-w-0 sm:w-auto">
-              <select
-                className="min-h-8 w-full min-w-0 max-w-full cursor-pointer appearance-none rounded-control border border-control-line bg-surface ps-3 pe-8 font-mono text-micro text-text hover:border-control-line-hover"
-                aria-label="Target binary"
-                value={target}
-                disabled={targets.length === 0}
-                onChange={(event) => onTarget(event.currentTarget.value)}
+          <div className="actions flex flex-wrap items-center gap-1.5 max-sm:w-full">
+            <div className="flex min-w-0 items-center gap-1.5 max-sm:w-full">
+              {/* Rendered while the target list loads, disabled, and as wide as
+                  its row allows below `sm`: sized to its longest option, the
+                  arrival of the list moved the buttons after it onto or off a
+                  second line on a phone and the page with them (CLS). A list
+                  that loaded empty, or failed to load, removes it. */}
+              {!noTargets && loadError === null && (
+                <div className="relative min-w-0 max-sm:grow">
+                <select
+                  className="min-h-8 w-full min-w-0 max-w-full cursor-pointer appearance-none rounded-control border border-control-line bg-surface ps-3 pe-8 font-mono text-micro text-text hover:border-control-line-hover"
+                  aria-label="Target binary"
+                  value={target}
+                  disabled={targets.length === 0}
+                  onChange={(event) => onTarget(event.currentTarget.value)}
+                >
+                  {targets.length === 0 ? (
+                    <option value="">Loading targets…</option>
+                  ) : (
+                    targets.map((entry) => (
+                      <option key={entry.id} value={entry.id} dir="auto">
+                        {entry.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+                <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-text-muted">
+                  <Icon name="chevron-down" />
+                </span>
+                </div>
+              )}
+              <Button
+                // "Regenerate" leads the accessible name (WCAG 2.5.3), and it is
+                // the honest name for what the click runs: rebrew's catalog
+                // analysis, for minutes at a time.
+                aria-label={regenLabel}
+                title={regenTitle}
+                // Under a minute-scale run the button must leave the tab order
+                // while keeping a visible busy state: a keep-focusable button
+                // invites a second click and a second pipeline, and the
+                // progress is announced by the topbar status, not by focus.
+                // In portable mode the server always refuses the run, so the
+                // button is disabled rather than inviting a click that can only
+                // fail: it stays visible (no layout shift) and the title names
+                // why it is off.
+                disabled={busy || portable}
+                aria-busy={busy ? true : undefined}
+                onClick={reload}
               >
-                {targets.length === 0 ? (
-                  <option value="">Loading targets…</option>
-                ) : (
-                  targets.map((entry) => (
-                    <option key={entry.id} value={entry.id} dir="auto">
-                      {entry.name}
-                    </option>
-                  ))
-                )}
-              </select>
-              <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-text-muted">
-                <Icon name="chevron-down" />
-              </span>
-              </div>
-            )}
-            <Button
-              // "Regenerate" leads the accessible name (WCAG 2.5.3), and it is
-              // the honest name for what the click runs: rebrew's catalog
-              // analysis, for minutes at a time.
-              aria-label={regenLabel}
-              title={regenTitle}
-              // Under a minute-scale run the button must leave the tab order
-              // while keeping a visible busy state: a keep-focusable button
-              // invites a second click and a second pipeline, and the
-              // progress is announced by the topbar status, not by focus.
-              // In portable mode the server always refuses the run, so the
-              // button is disabled rather than inviting a click that can only
-              // fail: it stays visible (no layout shift) and the title names
-              // why it is off.
-              disabled={busy || portable}
-              aria-busy={busy ? true : undefined}
-              onClick={reload}
-            >
-              {busy ? MSG.REGEN_IN_PROGRESS : "Regenerate"}
-            </Button>
-            <a
-              className={cn(controlVariants({ variant: "ghost" }), "no-underline")}
-              href={potatoHref}
-              title="Potato Mode: this view as plain server-rendered HTML, with no JavaScript"
-              // Potato Mode replaces the dashboard in this tab, so the
-              // frame word travels in the accessible name alone (WCAG 3.2.5).
-              aria-label="Potato Mode (opens in this tab)"
-            >
-              Potato Mode
-            </a>
-            <Button
-              variant="ghost"
-              aria-label={`Switch to the ${otherTheme} theme`}
-              onClick={() => {
-                setPinned(otherTheme);
-                writeStored(THEME_KEY, otherTheme);
-              }}
-            >
-              {otherTheme === "dark" ? "Dark theme" : "Light theme"}
-            </Button>
+                {busy ? MSG.REGEN_IN_PROGRESS : "Regenerate"}
+              </Button>
+            </div>
+            {/* Pulled out by a link's own padding, so the words and not their
+                empty boxes stand on the page's margin. */}
+            <div className="flex items-center gap-1.5 max-sm:-ms-3.25 sm:-me-3.25">
+              <a
+                className={cn(controlVariants({ variant: "ghost" }), "no-underline")}
+                href={potatoHref}
+                title="Potato Mode: this view as plain server-rendered HTML, with no JavaScript"
+                // Potato Mode replaces the dashboard in this tab, so the
+                // frame word travels in the accessible name alone (WCAG 3.2.5).
+                aria-label="Potato Mode (opens in this tab)"
+              >
+                Potato Mode
+              </a>
+              <Button
+                variant="ghost"
+                aria-label={`Switch to the ${otherTheme} theme`}
+                onClick={() => {
+                  setPinned(otherTheme);
+                  writeStored(THEME_KEY, otherTheme);
+                }}
+              >
+                {otherTheme === "dark" ? "Dark theme" : "Light theme"}
+              </Button>
+            </div>
           </div>
         </div>
       </header>

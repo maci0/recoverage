@@ -360,6 +360,8 @@ FILTER_STATES: Mapping[str, frozenset[str]] = MappingProxyType(
         "near_match": frozenset({"near_match", "near_matching"}),
         "stub": frozenset({"stub"}),
         "library": frozenset({"library"}),
+        "data": frozenset({"data"}),
+        "thunk": frozenset({"thunk"}),
         "size_mismatch": frozenset({"size_mismatch"}),
         "padding": frozenset({"padding"}),
         "proven": frozenset({"proven"}),
@@ -650,10 +652,7 @@ R_LOGO_SVG = (
 #: The same drawing where the page itself carries it.
 MARK_ON_DARK_SVG = R_LOGO_SVG
 
-# One row per colour a reader has to be able to name.  data (purple) and thunk
-# (orange) cells used to render with no legend entry, so those blocks had no
-# way to be identified; the SPA greys them out, Potato Mode keeps the colours
-# (docs/DESIGN.md "Potato Mode still colors those states"), so they get rows.
+# One row per color a reader has to be able to name.
 # `problem` names all nine states sharing _COLORS_PROBLEM at once, and the
 # states that share an existing row's colour (near_matching, verified) need no
 # entry of their own.  COLORS, not this list, is what must cover every state.
@@ -680,10 +679,9 @@ _STATE_WORD: Mapping[str, str] = MappingProxyType(
     {st: w for st, w in LEGEND_ITEMS if w != "PROBLEM"} | {"near_matching": "NEAR"}
 )
 
-#: The states the key names and no filter isolates, in reading order: the gap a
-#: status filter never dims, and the two colors with no verdict behind them,
-#: which the key leaves out of a section that holds none.
-_GLASS_KEYS: tuple[str, ...] = ("none", "data", "thunk")
+#: The state the key names and no filter isolates: the gap a status filter never
+#: dims. The key leaves it out of a section that holds none.
+_GROUND_KEY = "none"
 
 #: The mark a fallback page shows above its heading, sized for a page whose
 #: only other content is one heading and one paragraph. Built
@@ -1638,8 +1636,9 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 #stats b{font-variant-numeric:tabular-nums}
 #progress-bar{height:12px;padding:3px;border-radius:6px;background:var(--glass);box-shadow:0 0 0 1px var(--bezel-edge)}
 #progress-bar img{display:block;height:6px}
-#filters{display:flex;flex-wrap:wrap;gap:4px 2px;margin:12px 0 0;padding:0;list-style:none}
-.key{color:var(--muted)}
+#filters{display:flex;flex-wrap:wrap;gap:4px 0;margin:12px 0 0 -7px;padding:0;list-style:none}
+#filters>:first-child{margin-left:7px}
+.key{padding:0 6px;color:var(--muted)}
 .key b{color:var(--ink);font-weight:400}
 
 #layout,#map,#grid-container,.card{table-layout:fixed}
@@ -1885,7 +1884,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
   <div id="progress-bar"><img src="{{progress_bar_png}}" width="100%" height="6" border="0" alt="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes{{f", {progress['matched_fn_label']}/{progress['total_fn_label']} functions matched" if progress['total_fn'] else ''}}" decoding="async"></div>
   % end
   <!-- The key to the map, and its filter: one lamp, one word and one count per
-       state. The states no filter isolates close the list as plain text. -->
+       state. UNDOCUMENTED, which no filter isolates, closes the list as plain text. -->
   <ul id="filters">
   % for fb_href, fb_label, fb_lamp, fb_active, fb_key, fb_title, fb_acc in filter_btn_data:
     % fb_count = key_counts.get(fb_key, "")
@@ -1895,8 +1894,8 @@ _PAGE_SRC = r"""<!DOCTYPE html>
     % end
 <font {{!'' if fb_key == '0' else 'face="' + MONO_FONT + '" '}}size="2">{{fb_label}}{{!' <b>' + fb_count + '</b>' if fb_count else ''}}</font></a></li>
   % end
-  % for gk_lamp, gk_label, gk_count in glass_keys:
-    <li><span class="key"><img src="{{gk_lamp}}" width="16" height="16" border="0" alt="" decoding="async"><font face="{{MONO_FONT}}" size="2">{{gk_label}}{{!' <b>' + gk_count + '</b>' if gk_count else ''}}</font></span></li>
+  % if ground_count != "0":
+    <li><span class="key"><img src="{{ground_key[0]}}" width="16" height="16" border="0" alt="" decoding="async"><font face="{{MONO_FONT}}" size="2">{{ground_key[1]}}{{!' <b>' + ground_count + '</b>' if ground_count else ''}}</font></span></li>
   % end
   </ul>
   % if search_query:
@@ -3358,6 +3357,8 @@ FILTER_OPTS: tuple[tuple[str, str, str], ...] = (
     ("size_mismatch", "Z", "SIZE_MISMATCH"),
     ("problem", "X", "PROBLEM"),
     ("library", "L", "LIBRARY"),
+    ("data", "D", "DATA"),
+    ("thunk", "T", "THUNK"),
     ("padding", "P", "PADDING"),
 )
 
@@ -3430,13 +3431,17 @@ def _build_filter_data(
     return filter_btn_data
 
 
+#: The states that are no verdict. The key leaves one out of a section that holds
+#: none of it, unless the reader filters by it. The SPA's ``NO_VERDICT``.
+_NO_VERDICT: frozenset[str] = frozenset({"library", "data", "thunk", "padding"})
+
 #: The section-stats field behind each entry of the key. ``problem`` is the
 #: ``other`` bucket: every state the map paints as one.
 _KEY_COUNTS: Mapping[str, str] = MappingProxyType(
     {
         **{key: key for key, _, _ in FILTER_OPTS if key != "problem"},
         "problem": "other",
-        **{key: key for key in _GLASS_KEYS},
+        _GROUND_KEY: _GROUND_KEY,
     }
 )
 
@@ -5003,6 +5008,11 @@ def _render_potato_inner(
     db_mtime_str, db_mtime_iso = _db_updated_stamp(mtime_ns)
 
     key_counts = _key_counts(sec_stats)
+    filter_btn_data = [
+        pill
+        for pill in filter_btn_data
+        if pill[3] or pill[4] not in _NO_VERDICT or key_counts.get(pill[4]) != "0"
+    ]
     rendered = _PAGE_TPL.render(
         BG_COLOR=BG_COLOR,
         PANEL_COLOR=PANEL_COLOR,
@@ -5046,11 +5056,8 @@ def _render_potato_inner(
         unreadable=unreadable,
         FAIL_INK=_INK_PROBLEM,
         key_counts=key_counts,
-        glass_keys=[
-            (DOT_PNGS[key], _STATE_WORD[key], key_counts.get(key, ""))
-            for key in _GLASS_KEYS
-            if key == "none" or key_counts.get(key) != "0"
-        ],
+        ground_key=(DOT_PNGS[_GROUND_KEY], _STATE_WORD[_GROUND_KEY]),
+        ground_count=key_counts.get(_GROUND_KEY, ""),
         map_facts=_map_facts(sec_data, block_count),
         grid_html=grid_html,
         functions_html=functions_html,

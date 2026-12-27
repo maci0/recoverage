@@ -5,7 +5,7 @@ import type { StatsPayload } from "@/api";
 import { Button } from "@/components/ui/button";
 import { count, percentLabel, plural } from "@/lib/format";
 import { cn } from "@/lib/cn";
-import { GLASS_KEYS, STATE_FILTERS, verdictFace } from "@/states";
+import { GROUND_KEY, NO_VERDICT, STATE_FILTERS, verdictFace } from "@/states";
 
 /** The bucket `/stats` counts a state under. Only the tooling failures differ:
  * the server folds them into `other`, which is the state the map paints as slot
@@ -20,6 +20,8 @@ const BUCKET_KEY = {
   problem: "other",
   library: "library",
   size_mismatch: "size_mismatch",
+  data: "data",
+  thunk: "thunk",
 } as const satisfies Record<string, string>;
 
 /** The section `summary.coveragePercent` measures (`server._summary` divides
@@ -72,8 +74,8 @@ export type StatsStripProps = {
  * disagree about the map below them. The key is the filter: each state is its
  * lamp, its word and, once `/stats` has answered, its block count in the section
  * on screen, and pressing it switches every other lamp off, so "where are the
- * stubs" is one click. The states with no verdict close the key as plain labels,
- * because a filter leaves them lit. The key renders before the counts arrive and
+ * stubs" is one click. UNDOCUMENTED closes the key as a plain label, because a
+ * filter leaves it lit. The key renders before the counts arrive and
  * when they never do: a filter does not depend on the numbers. */
 export function StatsStrip({
   stats,
@@ -109,6 +111,7 @@ export function StatsStrip({
     stats === null || row === undefined ? null : `${stats.target}\n${section}`,
     moveValues,
   );
+  const gaps = blockCount(row?.[GROUND_KEY.key] ?? null);
   return (
     <div className="stats flex flex-col gap-3">
       {/* Persistent live region for the summary failure (WCAG 4.1.3): the
@@ -130,8 +133,10 @@ export function StatsStrip({
         section={row === undefined ? null : section}
         sectionPct={row?.coverage_pct ?? null}
       />
+      {/* Pulled out by a pill's own padding, so the lamps of a wrapped row start
+          on the page's margin. */}
       <div
-        className="filters flex flex-wrap items-center gap-0.5"
+        className="filters -ms-2.25 flex flex-wrap items-center gap-0.5"
         role="group"
         aria-label="Filter the map by state"
       >
@@ -140,7 +145,7 @@ export function StatsStrip({
             target by verdict. Each names its unit, because EXACT plus RELOC
             here is not the matched figure there. */}
         <Button
-          className="filter-btn"
+          className="filter-btn ms-2.25"
           size="sm"
           variant="ghost"
           active={filters.size === 0}
@@ -154,7 +159,7 @@ export function StatsStrip({
           const blocks = blockValues[index] ?? null;
           const blockLabel = blockLabels[index] ?? null;
           const on = filters.has(entry.key);
-          return (
+          return blocks === 0 && !on && NO_VERDICT.has(entry.key) ? null : (
             <Button
               key={entry.key}
               className="filter-btn"
@@ -183,16 +188,13 @@ export function StatsStrip({
             </Button>
           );
         })}
-        {GLASS_KEYS.map((entry) => {
-          const blocks = blockCount(row?.[entry.key] ?? null);
-          return blocks === null || blocks === 0 ? null : (
-            <span key={entry.key} className="flex min-h-6 items-center gap-1.5 px-2.25 text-micro text-text-muted" title={entry.title}>
-              <span className={cn(KEY_LAMP, entry.key !== "none" && "inset-ring inset-ring-panel-muted")} aria-hidden="true" />
-              <span className={verdictFace(entry.label)}>{entry.label}</span>
-              <span className={COUNT_PREFIX}>{count(blocks)}</span>
-            </span>
-          );
-        })}
+        {gaps === null || gaps === 0 ? null : (
+          <span className="flex min-h-6 items-center gap-1.5 px-2.25 text-micro text-text-muted" title={GROUND_KEY.title}>
+            <span className={KEY_LAMP} aria-hidden="true" />
+            <span className={verdictFace(GROUND_KEY.label)}>{GROUND_KEY.label}</span>
+            <span className={COUNT_PREFIX}>{count(gaps)}</span>
+          </span>
+        )}
       </div>
     </div>
   );

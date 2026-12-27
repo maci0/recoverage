@@ -5606,11 +5606,8 @@ class TestFilterKeysCoverTheLegend:
     they pressed dimmed those cells along with everything else.
     """
 
-    # data and thunk are excluded: the SPA greys them into the undocumented
-    # row and Potato keeps the colour, so neither renderer offers a filter
-    # for them and the two agree.  none is excluded because a status filter
-    # never dims it; it is the ground the statuses are read against.
-    UNFILTERED = frozenset({"data", "thunk", "none"})
+    # A status filter never dims the ground the statuses are read against.
+    UNFILTERED = frozenset({"none"})
 
     def test_every_legend_state_survives_its_filter(self) -> None:
         from recoverage.potato import FILTER_STATES, LEGEND_ITEMS
@@ -6444,11 +6441,24 @@ class TestRenderedPageNamesAndStates:
         tokens, with NEAR keeping its N access key."""
         html = self._render(tmp_path, monkeypatch, "")
         key = html[html.index('id="filters"') : html.index('id="map"')]
-        for token in ("EXACT", "RELOC", "NEAR", "STUB", "PROVEN", "PADDING", "PROBLEM"):
+        for token in ("EXACT", "RELOC", "NEAR", "STUB", "PROVEN", "PROBLEM"):
             assert re.search(rf">{token} <b>\d+</b><", key), token
         assert "near-match" not in html
         assert re.search(r'aria-label="NEAR \d+, off"', html)
         assert 'accesskey="n"' in html
+
+    def test_the_key_leaves_out_a_state_without_a_verdict_that_the_section_lacks(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A verdict is listed with its 0. Data, thunks, padding and library code
+        are listed when the section has some, or while a filter names them, so
+        that the filter can be switched off."""
+        html = self._render(tmp_path, monkeypatch, "")
+        key = html[html.index('id="filters"') : html.index('id="map"')]
+        assert ">PROBLEM <b>0</b><" in key
+        assert not re.search(r">(LIBRARY|DATA|THUNK|PADDING)\b", key)
+        html = self._render(tmp_path, monkeypatch, "&filter=thunk")
+        assert 'aria-label="THUNK 0, on"' in html
 
     def test_the_map_header_counts_the_blocks_the_key_counts(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
