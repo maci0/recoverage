@@ -66,8 +66,8 @@ external stylesheet and does not load the SPA.
 Install the published GitHub wheel into a virtual environment. Its dependency
 metadata fetches the exact hash-pinned Rebrew release archive, so you do not
 need a local Rebrew checkout; uv builds Rebrew from that archive during the
-install. Not every tag has a wheel. v12.5.3 has one: the wheel and its sha256 are
-on [its release page](https://github.com/maci0/recoverage/releases/tag/v12.5.3).
+install. Not every tag has a wheel. v12.6.0 has one: the wheel and its sha256 are
+on [its release page](https://github.com/maci0/recoverage/releases/tag/v12.6.0).
 The example installs the 12.5.3 wheel, pinned by its sha256 so the installer
 verifies the bytes it fetches.
 
