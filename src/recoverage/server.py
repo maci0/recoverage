@@ -5525,6 +5525,49 @@ def wants_page() -> bool:
     return "text/html" in _header("Accept", "") and not request.path.startswith("/api/")
 
 
+#: Set on the request once it is answered with a page of this package. Such a
+#: page holds no project bytes, so it keeps the dashboard's policy under a path
+#: whose files are served inert (:func:`csp_for_path`), which would leave it
+#: without its styles.
+_OWN_PAGE = "recoverage.own_page"
+
+
+def _error_document(status: int, detail: str) -> bytes:
+    """The document of the error page."""
+    title = HTML_ERROR_TITLES.get(status, "Error")
+    # ``detail`` carries the request path (``_api_error`` spells it), and a
+    # path decoded surrogateescape-style holds lone surrogates (U+DC80..DCFF)
+    # for bytes outside UTF-8: the strict ``.encode()`` below then raises
+    # ``UnicodeEncodeError`` out of the error handler itself, turning the 404
+    # into a 500.  ``_plain``'s string arm is the wire policy for exactly
+    # this (lone surrogate -> U+FFFD, the glyph the browser would have
+    # shown for the raw byte), so the detail takes it before escaping.
+    detail_text = html.escape(_log_safe(cast("str", _plain(detail))))
+    detail_markup = f'<p class="muted">{detail_text}</p>' if detail_text else ""
+    return (
+        f"{_STANDALONE_HEAD}<title>recoverage · {status} {title}</title></head><body><main>"
+        f"{_STANDALONE_BRAND}<h1>{status} {title}</h1>{detail_markup}"
+        '<p><a href="/">Open the dashboard</a></p>'
+        "</main></body></html>"
+    ).encode()
+
+
+def page_or_json_err(status: int, page: str, data: dict[str, Any]) -> HTTPResponse:
+    """*page* on the error page for a browser, else *data* as :func:`json_err`.
+
+    For a route handler: :func:`html_error` finalizes the response itself, which
+    a raised refusal cannot. A block's Source link opens in a tab of its own, so
+    a reader sees this answer as the whole page.
+    """
+    if not wants_page():
+        return json_err(status, data)
+    body, encoding = compress_payload(_error_document(status, page), _header("Accept-Encoding", ""))
+    request.environ[_OWN_PAGE] = True
+    resp = HTTPResponse(status=status, body=body)
+    _finalized(resp, body, "text/html; charset=utf-8", encoding, Cache_Control="no-store")
+    return resp
+
+
 def html_error(status: int, detail: str = "") -> bytes:
     """The browser error page for a status Bottle would answer as HTML.
 
@@ -5545,22 +5588,7 @@ def html_error(status: int, detail: str = "") -> bytes:
     and request-id headers would be wiped (``TestSecurityHeaders`` pins
     the inert policy on exactly these paths).
     """
-    title = HTML_ERROR_TITLES.get(status, "Error")
-    # ``detail`` carries the request path (``_api_error`` spells it), and a
-    # path decoded surrogateescape-style holds lone surrogates (U+DC80..DCFF)
-    # for bytes outside UTF-8: the strict ``.encode()`` below then raises
-    # ``UnicodeEncodeError`` out of the error handler itself, turning the 404
-    # into a 500.  ``_plain``'s string arm is the wire policy for exactly
-    # this (lone surrogate -> U+FFFD, the glyph the browser would have
-    # shown for the raw byte), so the detail takes it before escaping.
-    detail_text = html.escape(_log_safe(cast("str", _plain(detail))))
-    detail_markup = f'<p class="muted">{detail_text}</p>' if detail_text else ""
-    body = (
-        f"{_STANDALONE_HEAD}<title>recoverage · {status} {title}</title></head><body><main>"
-        f"{_STANDALONE_BRAND}<h1>{status} {title}</h1>{detail_markup}"
-        '<p><a href="/">Open the dashboard</a></p>'
-        "</main></body></html>"
-    ).encode()
+    body = _error_document(status, detail)
     response.status = status
     # Compressed on the dynamic path like every other HTML body this package
     # serves: the page is ~2 KB (measured 2,079 B uncompressed on a TRACE
@@ -6583,7 +6611,10 @@ def _merge_vary(origin: str) -> None:
 def _security_headers() -> None:
     response.set_header("X-Content-Type-Options", "nosniff")
     response.set_header("X-Frame-Options", "DENY")
-    response.set_header("Content-Security-Policy", csp_for_path(request.path))
+    response.set_header(
+        "Content-Security-Policy",
+        dashboard_csp() if _OWN_PAGE in request.environ else csp_for_path(request.path),
+    )
     # The dashboard uses no powerful browser features: no camera, mic,
     # geolocation, payment, USB/serial, fullscreen or workers.  An empty
     # allowlist denies every feature not named, so a future script that

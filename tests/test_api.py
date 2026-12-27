@@ -8343,8 +8343,8 @@ class TestBrowserErrorPage:
         assert "text/html" in headers.get("Content-Type", "")
         page = decode_body(body, headers)
         assert b"<h1>404 Not found</h1>" in page and b"No page at /nope." in page
-        # The API, a client and the inert project-file paths keep the JSON body.
-        for path, sent in (("/api/nope", accept), ("/files/nope", accept), ("/nope", {})):
+        # The API and a client keep the JSON body.
+        for path, sent in (("/api/nope", accept), ("/files/nope", {}), ("/nope", {})):
             status, headers, body = wsgi_get(path, headers=sent)
             assert status.startswith("404"), path
             assert json.loads(decode_body(body, headers))["code"] == "not_found", path

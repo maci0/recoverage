@@ -74,6 +74,12 @@ export function stateSlot(state: string): number {
   return STATE_SLOTS_OBJECT[state] ?? 7;
 }
 
+/** Whether a block is disassembled or read as data. A jump table inside the code
+ * section would decode to instructions that are not there. */
+export function holdsCode(section: string | undefined, state: string | undefined): boolean {
+  return section === ".text" && state !== "data";
+}
+
 /** The words for each packed slot, in palette order. The grid tooltip shows
  * one, so hovering a cell says what the cell is instead of a raw index.
  * Verdicts keep their code casing (relumea brand guide, "Terminology"). */

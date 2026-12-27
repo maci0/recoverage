@@ -425,7 +425,9 @@ refusal leaves the disassembly panel empty beside the bytes.
    - A missing file under `/src/`, `/original/` or `/files/<target>/source/`
      answers the JSON 404 with `Cache-Control: no-store` (`eda71ec4`,
      `ui._serve_repo_file`), so a consumer cannot mistake an HTML error page for
-     a served document.
+     a served document. A client that asks for `text/html` gets the error page
+     (`server.page_or_json_err`). It holds no project bytes, its path is escaped,
+     and it answers under the dashboard's policy.
    - Native parsing runs in process. Replacing a readable binary changes cached
      analysis inputs and no authorization.
 4. App to local process (regen). This is the only privilege transition: a POST
@@ -641,7 +643,8 @@ Both tokens must have at least `MIN_TOKEN_BYTES` (32) bytes.
   (`75eb49f2`), so an unlisted `.shtml`, `.hta` or `.php` cannot arrive as a
   document or script, and `.html` and `.svg` are inert text.
   `server.csp_for_path` answers `/files/`, `/src/` and `/original/` with
-  `_INERT_CSP`, which gives the file an opaque origin without scripts.
+  `_INERT_CSP`, which gives the file an opaque origin without scripts. The error
+  page of a missing file is the one answer there with the dashboard's policy.
   `server.is_plain_relative` keeps the path inside the tree.
 - Information disclosure, deployment: `GET /api/health` tells any authenticated
   client the bind address, `allow_remote`, the CORS allowlist, the log level,

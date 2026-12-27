@@ -162,7 +162,7 @@ export function StatsStrip({
           return blocks === 0 && !on && NO_VERDICT.has(entry.key) ? null : (
             <Button
               key={entry.key}
-              className="filter-btn"
+              className="filter-btn max-w-full flex-wrap"
               size="sm"
               variant="ghost"
               active={on}

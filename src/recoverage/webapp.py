@@ -46,12 +46,10 @@ from recoverage.config import RecoError
 from recoverage.logging_setup import log_safe as _log_safe
 from recoverage.server import (
     app,
-    csp_for_path,
-    dashboard_csp,
     html_error,
     json_err,
+    page_or_json_err,
     request,
-    wants_page,
 )
 
 __all__ = ["RecoError", "app"]
@@ -191,10 +189,9 @@ def _method_not_allowed(allow: list[str] | None = None) -> Any:
 
 def _not_found() -> Any:
     """The 404 both misses answer: a page for a browser, else the JSON body."""
-    if wants_page() and csp_for_path(request.path) == dashboard_csp():
-        return html_error(404, f"No page at {_log_safe(request.path)}.")
-    return json_err(
+    return page_or_json_err(
         404,
+        f"No page at {_log_safe(request.path)}.",
         {
             "error": "Not found",
             "detail": f"no such endpoint: {_log_safe(request.path)}",

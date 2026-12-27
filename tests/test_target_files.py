@@ -49,6 +49,42 @@ class TestTargetFileRoutes:
         assert body == b"game binary"
         assert "default-src 'none'" in headers["Content-Security-Policy"]
 
+    @pytest.mark.parametrize(
+        ("path", "status", "words"),
+        [
+            ("/files/game/source/gone.c", "404", "The project has no file named gone.c."),
+            ("/files/gone/source/main.c", "404", "No target named gone."),
+            ("/files/other/binary", "404", "The project has no file named other.exe."),
+            ("/files/game/source/../../x.c", "403", "This path leaves the project folder."),
+            ("/src/<b>.c", "404", "The project has no file named &lt;b&gt;.c."),
+            ("/files/nope", "404", "No page at /files/nope."),
+        ],
+    )
+    def test_a_browser_gets_a_page_for_a_missing_file(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        path: str,
+        status: str,
+        words: str,
+    ) -> None:
+        """A block's Source link opens a tab, which showed the raw JSON body.
+
+        The page has the dashboard's policy: the one of a project file, which its
+        address asks for, would leave it without styles.
+        """
+        _project(tmp_path, monkeypatch)
+        got, headers, body = wsgi_get(path, headers={"Accept": "text/html,*/*;q=0.8"})
+        assert got.startswith(status), got
+        assert headers["Content-Type"] == "text/html; charset=utf-8"
+        assert headers["Content-Security-Policy"] == server.dashboard_csp()
+        assert headers["Cache-Control"] == "no-store"
+        assert words in decode_body(body, headers).decode()
+        got, headers, body = wsgi_get(path)
+        assert got.startswith(status), got
+        assert "error" in json.loads(decode_body(body, headers))
+        assert "sandbox" in headers["Content-Security-Policy"]
+
     def test_targets_do_not_fall_back_to_another_source_or_binary(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

@@ -1396,7 +1396,7 @@ export const MSG = {
   DETAIL_FAILED: (detail: string) => `relumea could not load this block: ${detail}`,
   FUNCTION_MISSING: (name: string, target: string) =>
     `relumea could not find ${isolate(name)} in ${isolate(target)}.`,
-  DATA_SECTION_NO_ASM: "No disassembly for a data section.",
+  DATA_NO_ASM: "No disassembly for data.",
   BYTES_FAILED: "This range lies outside the original binary.",
   BYTES_BSS: "Uninitialized data. The file holds no bytes for it.",
   BINARY_MISSING: (target: string) =>
@@ -1589,4 +1589,12 @@ export function definitionLine(source: string, name: string): number {
     return at !== -1 && !/[\w$]/u.test(line.charAt(at - 1)) && !/^[\s/*]/u.test(line) && !line.trimEnd().endsWith(";");
   });
   return Math.max(0, found);
+}
+
+/** The lines of the function that starts at line *start* of *source*, through
+ * the brace that closes it at the margin, or null when no line does. */
+export function functionLines(source: string, start: number): string | null {
+  const lines = source.split("\n");
+  const end = lines.findIndex((line, index) => index >= start && line.startsWith("}"));
+  return end === -1 ? null : lines.slice(start, end + 1).join("\n");
 }

@@ -1453,6 +1453,64 @@ def test_every_panel_row_has_a_value(page: Any):
     assert not blank, f"rows with no value: {blank}"
 
 
+def test_a_data_block_in_the_code_section_is_read_as_data(page: Any):
+    """A jump table was disassembled: the pane listed instructions that are not there."""
+
+    def jump_table(route: Any) -> None:
+        response = route.fetch()
+        payload = response.json()
+        payload["sections"][".text"]["cells"] = [
+            {"start": 0, "end": 16, "span": 1, "state": "data", "label": "jt_10001000"},
+            {"start": 16, "end": 32, "span": 1, "state": "none"},
+        ]
+        route.fulfill(response=response, json=payload)
+
+    asked: list[str] = []
+
+    def listing(route: Any) -> None:
+        asked.append(route.request.url)
+        route.fulfill(json={"asm": "0x10001010  nop\n"})
+
+    page.route("**/api/targets/*/data?*", jump_table)
+    page.route("**/files/*/binary", lambda route: route.fulfill(body=b"\x90" * 0x1600))
+    page.route("**/api/targets/*/asm?*", listing)
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    heads = page.locator("#panel .section h3")
+    expect(page.locator("#panel")).to_contain_text("90 90 90 90", timeout=15000)
+    expect(heads).to_have_text(["C source", "Data inspector", "Original bytes"])
+    expect(page.locator("#panel")).to_contain_text("int32")
+    assert asked == []
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")
+    expect(heads).to_have_text(["C source", "Assembly", "Original bytes"])
+    expect(page.locator("#panel")).to_contain_text("nop", timeout=15000)
+
+
+def test_paper_gets_the_open_function_alone(page: Any):
+    """The pane scrolls to its function; the printed one began at the file's first line."""
+    file = "".join(f"int other_{n}(void)\n{{\n    return {n};\n}}\n" for n in range(90))
+    page.route(
+        "**/files/*/source/**",
+        lambda route: route.fulfill(
+            body=f"{file}int _func_a(void)\n{{\n    return 7;\n}}\nint last;\n",
+            content_type="text/plain",
+        ),
+    )
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.fill("#search-input", "_func_a")
+    page.keyboard.press("Enter")
+    code = page.locator("#panel .section", has=page.locator("h3", has_text="C source"))
+    expect(code.get_by_role("region")).to_contain_text("int other_89", timeout=15000)
+    page.emulate_media(media="print")
+    expect(code.get_by_role("region")).to_be_hidden()
+    printed = code.locator("pre:visible")
+    expect(printed).to_have_text("int _func_a(void)\n{\n    return 7;\n}")
+
+
 @pytest.mark.parametrize("parent", ["_func_b", "0x10001010"])
 def test_parent_links_accept_names_and_rebrew_addresses(page: Any, parent: str):
     def parent_cell(route: Any) -> None:

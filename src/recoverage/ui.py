@@ -782,8 +782,9 @@ def _repo_file_forbidden(reason: str, filepath: str) -> HTTPResponse:
         _log_safe(request.environ.get("REMOTE_ADDR", "") or "unknown"),
         extra=_server.request_log_fields(403),
     )
-    return _server.json_err(
+    return _server.page_or_json_err(
         403,
+        "This path leaves the project folder.",
         {
             "error": "Forbidden",
             "detail": "path escapes the project tree",
@@ -807,8 +808,10 @@ def _target_file_snapshot(target: str) -> CoverageSnapshot:
         # is shorter than building the set it searches.
         wanted = _server.target_key(target)
         if not any(_server.target_key(row["id"]) == wanted for row in known):
-            raise _server.json_err(
-                404, {"error": "Not found", "detail": f"unknown target {target!r}"}
+            raise _server.page_or_json_err(
+                404,
+                f"No target named {target}.",
+                {"error": "Not found", "detail": f"unknown target {target!r}"},
             )
         return _server.coverage_for(target)
     except CoverageTomlError as exc:
@@ -836,8 +839,9 @@ def serve_target_binary(target: str) -> bytes | HTTPResponse:
     _target_file_snapshot(target)
     candidate = _server.find_dll_path(target)
     if candidate is None:
-        return _server.json_err(
+        return _server.page_or_json_err(
             404,
+            f"The project has no binary for {target}.",
             {
                 "error": "Not found",
                 "detail": f"target {target!r} has no available binary ([targets.{target}].binary)",
@@ -868,8 +872,9 @@ def serve_repo_file(filepath: str) -> bytes | HTTPResponse:
     # with a traceback for a path no filesystem holds.  404 is the honest
     # answer: there is no such file.
     if "\x00" in filepath:
-        return _server.json_err(
+        return _server.page_or_json_err(
             404,
+            "A file name cannot hold a NUL byte.",
             {
                 "error": "Not found",
                 "detail": "no such file: the path holds a NUL byte",
@@ -979,18 +984,19 @@ def _serve_repo_file(filepath: str, candidate: Path, root: Path) -> bytes | HTTP
     per request.
     """
 
-    # A path that resolves inside the tree but names no file there is a
-    # JSON 404 like every other miss on this route family (the NUL arm in
-    # `serve_repo_file`, `_target_file_snapshot`'s files): delegating it to
-    # bottle's `static_file` below answered the HTML error page instead of
-    # the `{"error", "code", "detail"}` envelope every other failure here
-    # uses, with no `Cache-Control: no-store` on the refusal.  Checked
+    # A path that resolves inside the tree but names no file there is a 404
+    # like every other miss on this route family (the NUL arm in
+    # `serve_repo_file`, `_target_file_snapshot`'s files): bottle's
+    # `static_file` below would answer a client with a page in place of the
+    # `{"error", "code", "detail"}` envelope, and without
+    # `Cache-Control: no-store`.  Checked
     # before either arm so the compressible and uncompressed paths answer
     # alike; a file vanishing after this check still falls through to
     # bottle, as the arms below already note.
     if not candidate.is_file():
-        return _server.json_err(
+        return _server.page_or_json_err(
             404,
+            f"The project has no file named {filepath}.",
             {
                 "error": "Not found",
                 "detail": f"no such file: {_log_safe(filepath)}",

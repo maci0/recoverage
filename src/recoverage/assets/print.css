@@ -29,7 +29,12 @@ body { background: var(--color-surface) !important; }
 
 #main-content { padding: 0; }
 
-.panel { box-shadow: none; }
+/* Each sheet of a panel that runs over two has a whole frame. */
+.panel {
+  box-shadow: none;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
 
 /* A browser drops backgrounds to save ink. The colour distribution is what this
  * page is printed for, so the map and its key ask to keep theirs. */
@@ -67,5 +72,6 @@ body { background: var(--color-surface) !important; }
   height: auto;
   max-height: none;
   overflow: visible;
+  border-color: transparent;
   white-space: pre-wrap;
 }

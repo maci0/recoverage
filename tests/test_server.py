@@ -11208,6 +11208,22 @@ class TestSpaWellHelpersRun:
             "console.log('ok');\n",
         )
 
+    def test_paper_gets_the_lines_of_one_function(self, tmp_path: Path) -> None:
+        """Through the brace at the margin, or nothing when the file has none."""
+        module = (WEB_APP / "lib" / "format.ts").resolve().as_uri()
+        source = "int a;\nint f(void)\n{\n    if (a) {\n    }\n}\nint g(void) { return 1; }\n"
+        self._run(
+            tmp_path,
+            f"import {{ functionLines }} from {json.dumps(module)};\n"
+            f"const source = {json.dumps(source)};\n"
+            "const got = [functionLines(source, 1), functionLines(source, 6)];\n"
+            "const want = [source.split('\\n').slice(1, 6).join('\\n'), null];\n"
+            "if (JSON.stringify(got) !== JSON.stringify(want)) {\n"
+            "  console.error(got); process.exit(1);\n"
+            "}\n"
+            "console.log('ok');\n",
+        )
+
 
 class TestSpaCornerLadderIsPinned:
     """A corner says what kind of thing it is on, so each size has one job.

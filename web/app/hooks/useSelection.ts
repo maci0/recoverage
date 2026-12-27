@@ -8,6 +8,7 @@ import { fetchAsm, fetchBytesSlice, fetchFunction, fetchTextSafe, type FunctionD
 import type { OriginalBinary } from "@/hooks/useOriginalBinary";
 import { formatBytes, inspectBytes, type InspectorItem } from "@/lib/bytes";
 import { MSG, errorMessage, extractDocs, hex, sourceFileUrl, toVa, trimSearch } from "@/lib/format";
+import { holdsCode } from "@/states";
 
 /** The selected block's detail panes.
  *
@@ -323,6 +324,7 @@ export function useSelection({
     const isCurrentSelection = (): boolean =>
       epoch !== null && !signal.aborted && currentEpoch.current === epoch;
     const firstFn = cell.functions?.[0] ?? null;
+    const isCode = holdsCode(section, cell.state);
     const sectionBase = row.va ?? 0;
     const sectionOffset = row.fileOffset;
 
@@ -393,7 +395,7 @@ export function useSelection({
       return bytesPane(dll.buffer, start, size, base, total);
     };
 
-    // The block without its record: its bytes and, in .text, its disassembly
+    // The block without its record: its bytes and, for code, its disassembly
     // are worth showing whether no function is there or its record did not load.
     const showBlock = async (source: string, docs: string): Promise<void> => {
       const base = sectionBase + cell.start;
@@ -413,7 +415,7 @@ export function useSelection({
             })()
           : await rangedBytesPane(
               sectionOffset === null ? null : sectionOffset + cell.start,
-              section === ".text" ? size : dataWindow(size),
+              isCode ? size : dataWindow(size),
               base,
               size,
             );
@@ -425,10 +427,10 @@ export function useSelection({
         fnKey: firstFn,
         source,
         docs,
-        asm: section === ".text" ? MSG.ASM_LOADING : MSG.DATA_SECTION_NO_ASM,
+        asm: isCode ? MSG.ASM_LOADING : MSG.DATA_NO_ASM,
         ...bytes,
       });
-      if (section !== ".text") {
+      if (!isCode) {
         return;
       }
       // A VA-less section has no address to disassemble at: the display
@@ -488,7 +490,7 @@ export function useSelection({
         fnKey: firstFn,
         source: MSG.LOADING,
         docs: MSG.LOADING,
-        asm: global ? MSG.DATA_SECTION_NO_ASM : MSG.ASM_LOADING,
+        asm: isCode ? MSG.ASM_LOADING : MSG.DATA_NO_ASM,
         bytes: MSG.LOADING,
         inspector: null,
       });
@@ -533,7 +535,7 @@ export function useSelection({
             fnKey: firstFn,
             source: detail.decl ?? MSG.NO_DECL,
             docs: MSG.GLOBAL_VAR,
-            asm: MSG.DATA_SECTION_NO_ASM,
+            asm: MSG.DATA_NO_ASM,
             ...bytes,
           });
           return;
@@ -568,9 +570,9 @@ export function useSelection({
           }
         };
         const asm =
-          Number.isSafeInteger(size) && size > 0
+          isCode && Number.isSafeInteger(size) && size > 0
             ? disasm()
-            : Promise.resolve(MSG.ASM_PLACEHOLDER);
+            : Promise.resolve(isCode ? MSG.ASM_PLACEHOLDER : MSG.DATA_NO_ASM);
         const source = await fetchTextSafe(sourceUrl, signal);
         if (!isCurrentSelection()) {
           return;
@@ -581,7 +583,7 @@ export function useSelection({
           fnKey: firstFn,
           source,
           docs: extractDocs({ note: detail.note, blocker: detail.blocker }) ?? MSG.NO_DOCS,
-          asm: MSG.ASM_LOADING,
+          asm: isCode ? MSG.ASM_LOADING : MSG.DATA_NO_ASM,
           ...bytes,
         });
         const text = await asm;

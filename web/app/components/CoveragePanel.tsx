@@ -18,6 +18,7 @@ import {
   count,
   dateTime,
   definitionLine,
+  functionLines,
   hex,
   isolate,
   listJoin,
@@ -26,7 +27,7 @@ import {
   toVa,
   trimSearch,
 } from "@/lib/format";
-import { LAMP, MARK_CLASS, stateSlot, stateWord } from "@/states";
+import { LAMP, MARK_CLASS, holdsCode, stateSlot, stateWord } from "@/states";
 
 import { Icon } from "@/system/icons/Icon";
 import type { IconName } from "@/system/icons/paths";
@@ -94,7 +95,7 @@ const EMPTY_MESSAGES: ReadonlySet<string> = new Set([
   MSG.NO_C_SOURCE,
   MSG.NO_C_FOR_BLOCK,
   MSG.UNDOCUMENTED_BLOCK,
-  MSG.DATA_SECTION_NO_ASM,
+  MSG.DATA_NO_ASM,
   MSG.BYTES_FAILED,
   MSG.BYTES_BSS,
   MSG.GLOBAL_VAR,
@@ -214,6 +215,8 @@ function CodeSection({
   onAddressClick?: (address: string) => void;
 }): ComponentChildren {
   const empty = isEmptyMessage(text);
+  // On paper nothing scrolls to the function, so it is printed without the rest of its file.
+  const printed = topLine === 0 || empty ? null : functionLines(text, topLine);
   return (
     <section className={PANE_CLASS}>
       <div className={PANE_HEAD_CLASS}>
@@ -242,12 +245,21 @@ function CodeSection({
       <HighlightedCode
         text={text}
         language={language}
-        className="grow"
+        className={cn("grow", printed !== null && "print:hidden")}
         label={`${heading} pane`}
         topLine={topLine}
         plain={empty}
         {...(onAddressClick === undefined ? {} : { onAddressClick })}
       />
+      {printed !== null && (
+        <HighlightedCode
+          text={printed}
+          language={language}
+          className="hidden pt-3 print:block"
+          label={`${heading} pane`}
+          region={false}
+        />
+      )}
     </section>
   );
 }
@@ -800,7 +812,7 @@ export function CoveragePanel({
               topLine={fn === null ? 0 : definitionLine(panes.source, fn.name)}
               onOpen={openModal}
             />
-            {section?.name === ".text" ? (
+            {holdsCode(section?.name, cell?.state) ? (
               <CodeSection
                 icon="cpu"
                 heading="Assembly"

@@ -44,7 +44,7 @@ three-pane detail view.
    * `/api/events` is a Server-Sent Events stream that sends `db-updated` when the live view or the selected portable exports change, so the SPA refreshes itself. It needs the threaded WSGI server, which gives each connection its own thread.
    * `/api/regen` refreshes the shared live view without writing coverage files. It checks for a loopback, same-origin caller and applies in-process admission, a cooldown and a bounded idempotency ledger. The run takes the cross-process regen lock, so independent processes take turns. Portable snapshot mode refuses the refresh.
    * With `--token`, an unauthenticated request is answered by content type. A browser asking for `text/html` gets a short page saying to append `?token=`, which never repeats the token. An API client gets the usual `{error, code, detail}` JSON. Repeated failed tokens inside `_AUTH_FAIL_WINDOW_SECONDS` are throttled to `429` with `Retry-After`, which limits online guessing on a network bind. The window is per peer. With a shared window, any unauthenticated client could lock the operator out by never stopping, and the operator's own successful requests would refill a guesser's allowance; a verified request therefore clears only its own peer's window. A share link (`?token=`) authenticates once, and `server.set_auth_cookie` writes the HttpOnly cookie both page routes need, because every link on `/` and `/potato` is relative and carries no token.
-   * `/files/<target>/source/*` resolves beneath the target's configured source root and `/files/<target>/binary` resolves its configured binary; both must lie within the project. The fixed `/src/*` and `/original/*` routes remain. All project file routes answer under a `sandbox`ed `default-src 'none'` policy of their own. Their content type is guessed from the file's suffix, so under the dashboard's policy, which allows inline script, an `.html` or `.svg` in the project tree would be a document at the dashboard's origin.
+   * `/files/<target>/source/*` resolves beneath the target's configured source root and `/files/<target>/binary` resolves its configured binary; both must lie within the project. The fixed `/src/*` and `/original/*` routes remain. All project file routes answer files under a `sandbox`ed `default-src 'none'` policy of their own. A missing file is a page with a link to the dashboard in a browser and JSON for every other client. Their content type is guessed from the file's suffix, so under the dashboard's policy, which allows inline script, an `.html` or `.svg` in the project tree would be a document at the dashboard's origin.
 
 ## Frontend layering
 
@@ -323,7 +323,7 @@ failure adds the red lamp and `role="alert"`.
 * Changed figures: when a live reload changes a figure in the summary (the `.text` coverage headline or a pill's block count), that figure takes one `accent-soft` tint that fades over 1.1 s (`count-changed` in `web/app/index.css`, counted by `useMoves` in `StatsStrip.tsx`). A first load, the empty gap while a reload refetches and a switch of target or section do not tint.
 * Scrollbars: every scrolling region gets the standard thin scrollbar in `--color-border-strong` (`scrollbar-width` and `scrollbar-color` in `web/app/index.css`), so both browser families follow the palette.
 * Loading: while data is on its way the map area is an unlit well with a line that says what is loading (`pending` in `components/MapArea.tsx`). It holds the room the map is fitted into, so the map appears without a shift.
-* Print: `assets/print.css`. The shell adds its link once the page is idle, or when the reader prints, so it does not delay first paint. Paper names the target above the figures, drops the controls, the advice about pointing at a block and the copy, open and close buttons, keeps the status colors (`print-color-adjust: exact`), and unclamps the code panes.
+* Print: `assets/print.css`. The shell adds its link once the page is idle, or when the reader prints, so it does not delay first paint. Paper names the target above the figures, drops the controls, the advice about pointing at a block and the copy, open and close buttons, keeps the status colors (`print-color-adjust: exact`), and unclamps the code panes. The C source pane prints the open function alone, through the brace at the margin that closes it, or the whole file when it finds none.
 * Favicon: `assets/favicon.svg`, the relumea mark, one drawing on every color scheme. It is a served file, which keeps it out of the shell's size.
 * Responsive layout: the topbar is a row that wraps, the map takes the width it is given, and the panel is under it at every width. The panes go from one column to two at 64rem and three at 84rem, where a window 54rem tall also docks the panel. There are no `pointer` media queries, and no width scrolls the page sideways.
 * Contrast: text tokens clear 4.5:1 on the surface they sit on, in both themes, and the focus ring is the accent. The map's lamps are graphics and have to clear 3:1 on the glass.
@@ -687,13 +687,13 @@ three always agree on whether the file changed.
 
 ### Assembly and address links
 
-* Capstone disassembles a `.text` block when the reader opens it.
+* Capstone disassembles a `.text` block when the reader opens it. A `DATA` block there, such as a jump table, has the data inspector instead.
 * The frontend turns hex addresses in the highlighted assembly (`0x10003da0`) into `<a class="asm-link">` links. The VA in the metadata grid is a link too.
 * A click switches to the address's section, opens its block, updates the panel and scrolls the map to it.
 
 ### Data inspector
 
-For `.rdata`, `.data` and `.bss`, a `DataView` over the ArrayBuffer the page already holds
+For `.rdata`, `.data`, `.bss` and a `DATA` block in `.text`, a `DataView` over the ArrayBuffer the page already holds
 reads the first bytes as integers and floats and scans 64 bytes for an ASCII string,
 without a request.
 
