@@ -6153,13 +6153,14 @@ console.log(JSON.stringify(dateTime("2026-12-20T16:30:00+00:00")));
         assert re.sub(r"\s", " ", shown) == "Dec 20, 2026, 4:30 PM"
 
     def test_a_stamp_takes_the_comma_from_every_engine(self, tmp_path: Path) -> None:
-        """macOS joins a date style and a time style with "at"; named fields take the comma."""
+        """macOS joins a date and a time with "at", by styles and by named fields alike."""
         shown = self._run(
             tmp_path,
             f"""const Native = Intl.DateTimeFormat;
 Intl.DateTimeFormat = function (locale, options) {{
   const native = new Native(locale, options);
-  if (options?.dateStyle === undefined || options.timeStyle === undefined) return native;
+  const asked = (...names) => names.some((name) => options?.[name] !== undefined);
+  if (!asked("dateStyle", "day") || !asked("timeStyle", "hour")) return native;
   return {{ format: (when) => native.format(when).replace(/, (?=\\d+:)/, " at ") }};
 }};
 const {{ dateTime }} = await import({self._module("lib/format.ts")});

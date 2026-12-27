@@ -16,6 +16,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The filters of a second row start on the page's margin.
 - On a phone the target list and Regenerate share a row, and the links under them start on the page's margin. On a wide screen the last link ends on it. A search field on a row of its own fills that row.
 - With text at 200% on a phone the links wrap in place of running past the window, and the target list is wide enough for its name.
+- On macOS a date and its time are joined by a comma there too; 12.6.1 still printed "Dec 20, 2026 at 4:30 PM".
 
 ## [12.6.1] - 2026-12-28
 

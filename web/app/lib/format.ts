@@ -771,29 +771,32 @@ type NaiveStamp = {
  * ever read. Neither is a rendering choice, so both come back as the raw
  * string they arrived as, like any other stamp no engine can place.
  *
- * The rendering goes through one cached `Intl.DateTimeFormat` (see
- * `LOCALE_DATE_TIME` above `dateTime`'s callers below): the no-argument
- * `toLocaleString()` it replaces built a fresh formatter per call. */
+ * The rendering goes through cached `Intl.DateTimeFormat` instances (see
+ * `localDateTime` below): the no-argument `toLocaleString()` they replace
+ * built a fresh formatter per call. */
 
-/** `parsed.toLocaleString()` spelled through one cached formatter.
+/** "Dec 20, 2026, 4:30 PM" in the reader's own locale, as the web app prints it.
  *
- * "Dec 20, 2026, 4:30 PM" in the reader's own locale, the form the web app
- * prints. The fields are named one by one: with `dateStyle` and `timeStyle`
- * some engines, macOS among them, join date and time with " at ".
- * The cached instance is built once instead of per call.
+ * Apple's locale data joins an English date and time with " at ", however the
+ * fields are asked for. Where the joiner is a word, a comma takes its place;
+ * a locale that joins them with a space or a mark of its own keeps it.
  * `format()` throws on an invalid date where `toLocaleString()` spelled
  * "Invalid Date", which is why the `Number.isNaN` guard in `dateTime` stays.
  *
  * Ceiling: the locale resolves once per page load, like every other
  * `Intl` instance here. A mid-session locale switch would need a fresh
  * formatter, the same upgrade path the count caches name. */
-const LOCALE_DATE_TIME = new Intl.DateTimeFormat(undefined, {
-  year: "numeric",
-  month: "short",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-});
+const LOCALE_DATE = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const LOCALE_TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+const LOCALE_DATE_TIME = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+function localDateTime(when: Date): string {
+  const both = LOCALE_DATE_TIME.format(when);
+  const date = LOCALE_DATE.format(when);
+  const time = LOCALE_TIME.format(when);
+  const joiner = both.startsWith(date) ? both.slice(date.length, -time.length) : "";
+  return /\p{L}/u.test(joiner) ? `${date}, ${time}` : both;
+}
 
 export function dateTime(stamp: string): string {
   const dayWithOffset = DATE_ONLY_WITH_OFFSET.exec(stamp);
@@ -830,7 +833,7 @@ export function dateTime(stamp: string): string {
   if (literal === undefined && OFFSET_STAMP.test(anchored) && !calendarFieldsExist(anchored)) {
     return stamp;
   }
-  return LOCALE_DATE_TIME.format(parsed);
+  return localDateTime(parsed);
 }
 
 /** Did the calendar fields of an offset stamp name a day and time that
