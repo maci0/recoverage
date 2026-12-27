@@ -10,7 +10,7 @@
 A coverage dashboard for binary-matching decompilation projects. Its map shows the
 recorded status of every range of the binary, undocumented ranges included.
 
-[Install](#installation) · [Quick Start](#quick-start) · [Screenshots](#screenshots) ·
+[Install](#installation) · [Quick start](#quick-start) · [Screenshots](#screenshots) ·
 [Potato Mode](#potato-mode) · [Docs](#documentation)
 
 ## Features
@@ -26,7 +26,7 @@ of the original binary and is colored by how closely your C matches it.
 | Light and dark themes | Follows the OS, with a one-click override |
 | Clickable cross-references | A search result or a hex address in the disassembly jumps to the block at that address |
 | Filter by verdict | The map's key is also its filter: one pill per state with its block count. Click one to dim the other states; undocumented blocks never dim |
-| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts. `make payload-budget` prints the current size beside its limit, the 90,000 bytes of `ui._TCP_CWND_BUDGET` |
+| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli, Zstd and gzip the client accepts. `make payload-budget` prints the current size beside its limit, the 90,000 bytes of `ui._TCP_CWND_BUDGET` |
 | Potato Mode, the pages without JavaScript | The same coverage as server-rendered HTML |
 | Live regen | Refreshes the project view from the browser without restarting the server |
 
@@ -116,7 +116,7 @@ for what each breaking major changed and
 [CHANGELOG.md](https://github.com/maci0/recoverage/blob/main/CHANGELOG.md)
 for the full record.
 
-## Quick Start
+## Quick start
 
 From anywhere inside an existing Rebrew project:
 
@@ -229,7 +229,7 @@ with nothing in its argv, which keeps the token out of the process listing. Vali
 | `RECOVERAGE_OPS_ALLOWED_HOSTS` | unset | comma-separated exact additional HTTP `Host` authorities to accept |
 | `RECOVERAGE_OPS_HOST` | `127.0.0.1` | address to bind to |
 | `RECOVERAGE_OPS_PORT` | unset | TCP port to bind to, required by `ops serve`; integer from `0` to `65535` (`0` picks a free port) |
-| `RECOVERAGE_OTLP_ENDPOINT` | unset | OTLP/HTTP collector base URL for the trace export of `ops serve`, which is off when unset; `http(s)` URL without credentials (plain `http` to a host other than `localhost`/`127.0.0.1`/`::1` also needs `REBREW_OTLP_ALLOW_HTTP=1`) |
+| `RECOVERAGE_OTLP_ENDPOINT` | unset | OTLP/HTTP collector base URL for the trace export of `ops serve`, which is off when unset; `http(s)` URL without credentials (plain `http` to a host other than `localhost`, `127.0.0.1` or `::1` also needs `REBREW_OTLP_ALLOW_HTTP=1`) |
 
 The test suite and the frontend dev server read these. The commands accept the
 names and ignore them:
