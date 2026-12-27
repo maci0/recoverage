@@ -70,7 +70,8 @@ recoverage/
 │   ├── RECOVERY.md         # Backup/restore runbook: what state exists, RPO/RTO, the
 │   │                        #   restore drill
 │   ├── archive/            # Dated logs moved out of current docs (threat model review log)
-│   ├── mascot.jpg          # The raccoon detective the README shows
+│   ├── mascot-*.png       # The raccoon detective the README shows, for a light and a dark page
+│   ├── mascot.jpg         # The same, for the READMEs of releases up to 12.5.3
 │   └── *.png               # Screenshots for the README
 ├── tools/                  # lint_html.py, smoke.py, payload_budget.py, backup_drill.py,
 │                           # _serve_harness.py, oxlint/, ci_clone_rebrew.sh,

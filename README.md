@@ -1,6 +1,11 @@
 # recoverage
 
-![recoverage mascot: a raccoon detective reading a coverage grid](https://raw.githubusercontent.com/maci0/recoverage/main/docs/mascot.jpg)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/maci0/recoverage/main/docs/mascot-dark.png">
+    <img src="https://raw.githubusercontent.com/maci0/recoverage/main/docs/mascot-light.png" alt="recoverage mascot: a raccoon detective reading a coverage grid" width="248">
+  </picture>
+</p>
 
 A coverage dashboard for binary-matching decompilation projects. It shows which
 parts of your C still compile to the original bytes and which stopped matching.
@@ -8,24 +13,19 @@ parts of your C still compile to the original bytes and which stopped matching.
 [Install](#installation) · [Quick Start](#quick-start) · [Screenshots](#screenshots) ·
 [Potato Mode](#potato-mode) · [Docs](#documentation)
 
----
-
-## What is recoverage?
+## Features
 
 recoverage serves a local web dashboard that shows the match status of every
 byte in `.text`, `.data`, `.bss` and the other PE sections of a decompilation
-project. The map looks like a disk defragmenter: each block covers a range of
-the original binary and is colored by how closely your C matches it. Fix the
-blocks that stopped matching next. Click a block to read its C, its disassembly
-and its raw bytes side by side. A search result or an address in the
-disassembly jumps to the block that covers it.
+project. Each block of the map covers a range of the original binary and is
+colored by how closely your C matches it.
 
 | What | How |
 |---|---|
-| Coverage map | One lamp per block in a dark glass panel. Proven matches are lit: `EXACT` (green), `RELOC` (cyan), `PROVEN` (pale mint). The rest is tinted glass: `NEAR_MATCHING` (steel blue), `STUB` (gray), `SIZE_MISMATCH` and `PROBLEM` (red), `LIBRARY` (mulberry). `UNDOCUMENTED` bytes are unlit. States with similar hues also carry dots or a hatch |
+| Coverage map | One cell per block, colored by state: `EXACT` (green), `RELOC` (cyan), `PROVEN` (pale mint), `NEAR_MATCHING` (steel blue), `STUB` (gray), `SIZE_MISMATCH` and `PROBLEM` (red), `LIBRARY` (mulberry), `UNDOCUMENTED` (near black). States with similar hues also carry dots or a hatch |
 | Function detail panel | Click any block for its metadata, C source, disassembly and hex dump side by side |
-| Light and dark themes | Follows the OS, with a one-click override; both use the relumea brand tokens. The glass panel is the same in both |
-| Clickable cross-references | Hex addresses in the disassembly are links that jump to the block at that address |
+| Light and dark themes | Follows the OS, with a one-click override |
+| Clickable cross-references | A search result or a hex address in the disassembly jumps to the block at that address |
 | Filter by verdict | The map's key is also its filter: one pill per state with its block count. Click one to switch every other block off |
 | First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,295 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
 | Potato Mode | The same coverage as server-rendered HTML, for a browser without JavaScript |
@@ -60,8 +60,6 @@ and restricted browsers. Its views are HTML tables colored with HTML attributes
 (never `style=` attributes) and one small embedded stylesheet. It requests no
 external stylesheet and does not load the SPA.
 
----
-
 ## Installation
 
 Install the published GitHub wheel into a virtual environment. Its dependency
@@ -81,8 +79,11 @@ Launch the installed server from the virtual environment. Its bin
 directory is `.venv/bin` on Linux and macOS and `.venv\Scripts` on Windows:
 
 ```bash
-.venv/bin/recoverage serve        # Linux / macOS
-.venv\Scripts\recoverage.exe serve  # Windows (PowerShell or cmd)
+# Linux and macOS
+.venv/bin/recoverage serve
+
+# Windows (PowerShell or cmd)
+.venv\Scripts\recoverage.exe serve
 ```
 
 Run the server from your Rebrew project directory to view its canonical coverage.
@@ -113,8 +114,6 @@ major version. Run `recoverage config` before upgrading, then read
 for what each breaking major changed and
 [CHANGELOG.md](https://github.com/maci0/recoverage/blob/main/CHANGELOG.md)
 for the full record.
-
----
 
 ## Quick Start
 
@@ -147,8 +146,6 @@ The import does not change current verdicts or bindings. Keep configured invento
 files even if they live under `db/`. Canonical function metadata holds the
 status transitions, so they survive dashboard restarts and export removal.
 
----
-
 ## Using recoverage as a library
 
 `recoverage` is a Python package with type information (`py.typed`, PEP 561). A
@@ -158,9 +155,9 @@ through one base class:
 ```python
 from recoverage import LOOPBACK_HOSTS, RecoError, allowed_hosts, app, configure_security
 
-configure_security(
-    allowed_hosts=LOOPBACK_HOSTS
-)  # fail-fast: raises RecoError; read back with allowed_hosts()
+# Raises RecoError on a bad value; read back with allowed_hosts()
+configure_security(allowed_hosts=LOOPBACK_HOSTS)
+
 # ... serve `app` from your WSGI host ...
 ```
 
@@ -197,8 +194,6 @@ for transport bounds and the full WSGI mounting steps.
 
 An installed copy also answers `man recoverage`.
 
----
-
 ## Configuration
 
 `recoverage serve` reads its settings from flags or from `RECOVERAGE_*`
@@ -209,28 +204,28 @@ with nothing in its argv, which keeps the token out of the process listing. Vali
 
 | Variable | Default | Accepts |
 |----------|---------|---------|
-| `RECOVERAGE_PORT` | `8001` | integer `0`-`65535` |
+| `RECOVERAGE_PORT` | `8001` | integer from `0` to `65535` |
 | `RECOVERAGE_BIND` | `127.0.0.1` | an interface address or hostname; no whitespace, no `host:port` (the port belongs to `RECOVERAGE_PORT`), and no character an address or hostname cannot hold. A `0.0.0.0%eth0` interface spec or a URL pasted into the unit file is a startup error naming this variable. A `%` is legal in one place only, the zone of a link-local IPv6 literal (`fe80::1%1`) |
 | `RECOVERAGE_ALLOW_REMOTE` | `false` | `1`/`0`, `true`/`false`, `yes`/`no`, `on`/`off` |
 | `RECOVERAGE_CORS` | `false` | same booleans |
 | `RECOVERAGE_CORS_ORIGIN` | none | comma-separated origin URLs; each must be one a browser could send (`scheme://host[:port]`, no userinfo, path or whitespace). A value naming no origin at all (empty, or only commas and whitespace) is a startup error, because that server would refuse every cross-origin read. To leave CORS unconfigured, unset the variable |
 | `RECOVERAGE_TOKEN` | none | the bearer token; set it empty to run unauthenticated, and give it no surrounding or interior whitespace (headers arrive trimmed, so a padded value locks every reader out) and none of `; , " \ + & # %` (they end the auth cookie or change a `?token=` share link); at least 32 bytes, and not a repeated low-variety value (`"x" * 32` is refused) |
 | `RECOVERAGE_LOG_LEVEL` | `INFO` | a `logging` level name, or its number (`0`, `10`, `20`, `30`, `40`, `50`; any other number is a startup error, because it could be a threshold above every record, which logs nothing) |
-| `RECOVERAGE_MAX_CONNECTIONS` | `128` | integer `1`-`65536`: concurrent client connections admitted, one thread and one descriptor each |
-| `RECOVERAGE_CLIENT_TIMEOUT` | `120` | integer `16`-`86400`: per-socket-operation deadline in seconds; a client that cannot absorb a write inside it is cut mid-body |
+| `RECOVERAGE_MAX_CONNECTIONS` | `128` | integer from `1` to `65536`: concurrent client connections admitted, one thread and one descriptor each |
+| `RECOVERAGE_CLIENT_TIMEOUT` | `120` | integer from `16` to `86400`: per-socket-operation deadline in seconds; a client that cannot absorb a write inside it is cut mid-body |
 | `RECOVERAGE_SNAPSHOTS` | unset (live project) | explicit portable snapshot directory; a file path is a startup error |
-| `RECOVERAGE_BACKUP_DIR` | a `backups/` in the `RECOVERAGE_SNAPSHOTS` directory's parent | directory `recoverage backup` writes its archive into; no other command reads it. Never point it inside the snapshot directory: the next backup would copy the previous archive as if it were a document. A destination anywhere else in its parent tree warns on every write, because deleting that tree removes data and backup together. Copy the archive to a separate volume or failure domain (see `docs/RECOVERY.md`). Use it for a scheduled job that cannot pass `--to` |
+| `RECOVERAGE_BACKUP_DIR` | a `backups/` in the `RECOVERAGE_SNAPSHOTS` directory's parent | directory `recoverage backup` writes its archive into; no other command reads it. Never point it inside the snapshot directory: the next backup would copy the previous archive as if it were a document. A destination anywhere else in its parent tree warns on every write, because deleting that tree removes data and backup together. Copy the archive to a separate volume or failure domain ([recovery runbook](https://github.com/maci0/recoverage/blob/main/docs/RECOVERY.md)). Use it for a scheduled job that cannot pass `--to` |
 | `RECOVERAGE_FUZZ_SEED` | unset | seed for the mutation campaigns (`make fuzz`); read by the test suite, not the server |
 | `RECOVERAGE_FUZZ_ITERATIONS` | unset | round count for those campaigns; same reader |
 | `RECOVERAGE_DEV_API` | `http://127.0.0.1:8001` | the running server the `make web-dev` Vite proxy forwards `/api`, `/files`, `/src`, `/original` and `/highlight.js` to; read by `web/vite.config.ts`, not by any subcommand. Like the two fuzz variables, the name is accepted so that exporting it does not make a command fail, and it changes nothing `serve` does |
-| `RECOVERAGE_OPS_WORKSPACE` | unset | workspace `recoverage ops serve`/`ops call` confines every request's `project_dir` to; read by `ops.py`, not by `serve` (see `docs/REFERENCE.md` for the ops) |
+| `RECOVERAGE_OPS_WORKSPACE` | unset | workspace `recoverage ops serve`/`ops call` confines every request's `project_dir` to; read by `ops.py`, not by `serve` ([the ops](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md)) |
 | `RECOVERAGE_OPS_FILESTORE` | unset | retained object store `recoverage ops serve`/`ops call` stage files and binaries under; read by `ops.py`, not by `serve` |
 | `RECOVERAGE_OPS_TOKEN` | unset | bearer token `recoverage ops serve` requires on every request (at least 32 bytes, and not a repeated low-variety value); read by `ops.py`, not by `serve` |
 | `RECOVERAGE_OPS_CONCURRENCY` | `2` | calls `recoverage ops serve` answers at once; the next is refused 503 with `Retry-After`; read by `ops.py`, not by `serve` |
 | `RECOVERAGE_OPS_ALLOWED_HOSTS` | unset | comma-separated exact additional HTTP `Host` authorities `recoverage ops serve` accepts; read by `ops.py`, not by `serve` |
 | `RECOVERAGE_OPS_HOST` | `127.0.0.1` | address `recoverage ops serve` binds to; loopback by default; read by `ops.py`, not by `serve` |
-| `RECOVERAGE_OPS_PORT` | unset (required by `ops serve`) | TCP port `recoverage ops serve` binds to; integer `0`-`65535` (`0` picks a free port); read by `ops.py`, not by `serve` |
-| `RECOVERAGE_OTLP_ENDPOINT` | unset (export off) | OTLP/HTTP collector base URL for `recoverage ops serve` trace export; `http(s)` URL without credentials (plain `http` to a host other than `localhost`/`127.0.0.1`/`::1` also needs `REBREW_OTLP_ALLOW_HTTP=1`); read by `ops.py`, not by `serve` (see `docs/REFERENCE.md`) |
+| `RECOVERAGE_OPS_PORT` | unset (required by `ops serve`) | TCP port `recoverage ops serve` binds to; integer from `0` to `65535` (`0` picks a free port); read by `ops.py`, not by `serve` |
+| `RECOVERAGE_OTLP_ENDPOINT` | unset (export off) | OTLP/HTTP collector base URL for `recoverage ops serve` trace export; `http(s)` URL without credentials (plain `http` to a host other than `localhost`/`127.0.0.1`/`::1` also needs `REBREW_OTLP_ALLOW_HTTP=1`); read by `ops.py`, not by `serve` ([reference](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md)) |
 
 `.env.example` lists the same variables, commented out, each with its default
 and a note on what it accepts. Copy it to draft a `systemd` `EnvironmentFile`
@@ -238,8 +233,6 @@ or a container spec. It leaves out `RECOVERAGE_DEV_API`, a frontend dev-server
 proxy target, and the eight `RECOVERAGE_REQUIRE_*` variables, which only the
 test suite reads. `tests/test_config.py` fails when any other variable in
 `config.KNOWN_VARS` is missing from it.
-
----
 
 ## Third-party code in the distribution
 
@@ -280,8 +273,6 @@ as excluded: they import `oxlint/plugins-dev`, a subpath no declared dependency
 provides, and nothing here runs TypeScript tests. To re-vendor, replace the
 directory from upstream, run `make vendor-manifest`, then
 `make web-lint` to confirm the rule set still passes.
-
----
 
 ## License
 

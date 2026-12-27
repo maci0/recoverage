@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The README shows the mascot at 248 px, with a version for GitHub's dark page. It was 640 px tall on a white box. The map's states are described by their colors, and sentences that repeated a heading or the picture are gone.
+
 ## [12.5.3] - 2026-12-26
 
 ### Fixed
