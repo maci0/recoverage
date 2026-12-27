@@ -391,13 +391,13 @@ def test_a_selected_block_can_be_closed(page: Any):
     corner = {"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)}
 
     def panel_is_open() -> bool:
-        return "Click a block on the map" not in page.locator("#panel").inner_text()
+        return "Select a block to see" not in page.locator("#panel").inner_text()
 
     # The same block again closes it, rather than re-selecting it.
     canvas.click(position=corner)
-    expect(page.locator("#panel")).not_to_contain_text("Click a block on the map", timeout=15000)
+    expect(page.locator("#panel")).not_to_contain_text("Select a block to see", timeout=15000)
     canvas.click(position=corner)
-    expect(page.locator("#panel")).to_contain_text("Click a block on the map", timeout=15000)
+    expect(page.locator("#panel")).to_contain_text("Select a block to see", timeout=15000)
 
     # And so does Escape from the map, the way every other panel on this page
     # leaves.
@@ -405,7 +405,7 @@ def test_a_selected_block_can_be_closed(page: Any):
     assert panel_is_open()
     page.locator(".grid[role=region]").focus()
     page.keyboard.press("Escape")
-    expect(page.locator("#panel")).to_contain_text("Click a block on the map", timeout=15000)
+    expect(page.locator("#panel")).to_contain_text("Select a block to see", timeout=15000)
 
 
 def test_a_block_panel_states_its_length_in_bytes(page: Any):
@@ -427,14 +427,246 @@ def test_a_block_panel_states_its_length_in_bytes(page: Any):
     expect(panel).not_to_contain_text("1 bytes")
 
 
-def test_typing_a_search_does_not_move_the_page(page: Any):
+def test_the_whole_download_leaves_a_blocks_bytes_alone(page: Any):
+    """The bytes of an undocumented block are read by range first. When the
+    whole file arrived behind them, the pane was sliced again at offset 0 and
+    showed the file's header under the address of the block."""
+    offset = 0x200 + 96  # .text's fileOffset, and the sample's seventh block
+    binary = b"\x7fELF".ljust(offset, b"\x00") + bytes(range(0xA0, 0xB0)) + bytes(64)
+    whole: list[Any] = []
+
+    def serve(route: Any) -> None:
+        wanted = route.request.headers.get("range")
+        if wanted is None:
+            whole.append(route)
+            return
+        start, end = (int(part) for part in wanted.removeprefix("bytes=").split("-"))
+        route.fulfill(
+            status=206,
+            body=binary[start : end + 1],
+            headers={"Content-Range": f"bytes {start}-{end}/{len(binary)}"},
+        )
+
+    page.route("**/files/*/binary", serve)
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    for _ in range(6):
+        page.keyboard.press("ArrowRight")
+    page.keyboard.press("Enter")
+    raw = page.locator("#panel .section", has=page.locator("h3", has_text="Original bytes"))
+    expect(raw).to_contain_text("a0 a1 a2 a3", timeout=15000)
+    assert len(whole) == 1, "the whole file was not asked for"
+    with page.expect_response(lambda reply: reply.url.endswith("/binary") and reply.status == 200):
+        whole[0].fulfill(body=binary)
+    page.wait_for_timeout(250)
+    expect(raw).to_contain_text("a0 a1 a2 a3")
+    expect(raw).not_to_contain_text("7f 45 4c 46")
+
+
+@pytest.mark.parametrize("width", [390, 1440])
+def test_the_data_inspector_keeps_each_reading_on_a_line(page: Any, width: int):
+    """The string row took the first column's width: `49` stood as 4 over 9 and
+    `int16uint16` was one word. 0x80 in every byte gives the longest readings."""
+
+    def longer(route: Any) -> None:
+        reply = route.fetch()
+        route.fulfill(response=reply, json={**reply.json(), "size": 64})
+
+    page.route("**/files/*/binary", lambda route: route.fulfill(body=b"\x80" * 0x1600))
+    page.route("**/api/targets/*/functions/*", longer)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(f"{BASE_URL}/?section=.data")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    pane = page.locator("#panel .section", has=page.locator("h3", has_text="Data inspector"))
+    expect(pane).to_contain_text("2,155,905,152 (0x80808080)", timeout=15000)
+    expect(pane).to_contain_text("." * 64)
+    rows = pane.locator(".meta-item").evaluate_all(
+        """(items) => items.map((item) => [...item.children].map((cell) => {
+          const range = document.createRange();
+          range.selectNodeContents(cell);
+          const boxes = [...range.getClientRects()].filter((box) => box.width > 0);
+          return { text: cell.textContent, left: Math.min(...boxes.map((box) => box.left)),
+                   right: Math.max(...boxes.map((box) => box.right)), top: boxes[0].top,
+                   lines: new Set(boxes.map((box) => Math.round(box.top))).size };
+        }))"""
+    )
+    readings = [row for row in rows if not row[0]["text"].startswith("string")]
+    assert len(readings) == 8, rows
+    assert all(cell["lines"] == 1 for row in readings for cell in row), readings
+    for left, right in zip(readings[::2], readings[1::2], strict=True):
+        assert left[0]["top"] == right[0]["top"], (left, right)
+        assert max(cell["right"] for cell in left) + 8 <= right[0]["left"], (left, right)
+
+
+def test_an_address_link_keeps_its_column(page: Any):
+    """A linked operand stood 2px left of an unlinked one and touched the
+    bracket after it."""
+    listing = (
+        "0x10001000  je       0x7c08\n"
+        "0x10001002  mov      eax, dword ptr [rsp + 0x5]\n"
+        "0x10001006  test     rax, rax\n"
+    )
+    page.route("**/api/targets/*/asm?*", lambda route: route.fulfill(json={"asm": listing}))
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    code = page.locator("#panel .section", has=page.locator("h3", has_text="Assembly"))
+    expect(code.locator(".asm-link")).to_have_count(5, timeout=15000)
+    for box in (link.bounding_box() for link in code.locator(".asm-link").all()):
+        assert box is not None and min(box["width"], box["height"]) >= 24, box
+    lines = code.locator("code").evaluate(
+        """(code) => {
+          const walk = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+          const range = document.createRange();
+          const lines = [[]];
+          while (walk.nextNode()) {
+            const { data } = walk.currentNode;
+            for (let at = 0; at < data.length; at += 1) {
+              if (data[at] === '\\n') { lines.push([]); continue; }
+              range.setStart(walk.currentNode, at);
+              range.setEnd(walk.currentNode, at + 1);
+              const box = range.getBoundingClientRect();
+              lines.at(-1).push([box.left, box.bottom]);
+            }
+          }
+          return lines;
+        }"""
+    )
+    left = lines[0][0][0]
+    step = (lines[2][-1][0] - left) / (len(lines[2]) - 1)  # the line that ends unlinked
+    for line in filter(None, lines):
+        off = [round(x - left - at * step, 1) for at, (x, _) in enumerate(line)]
+        assert max(map(abs, off)) <= 0.5, off
+        assert max(y for _, y in line) - min(y for _, y in line) <= 0.5, line
+
+
+def test_a_block_without_its_record_keeps_its_bytes_and_disassembly(page: Any):
+    """The address and size of a block are known without the function's record.
+    When that read failed, the pane of the bytes said "Loading…" for good and the
+    one of the disassembly said there is none."""
+    page.route("**/files/*/binary", lambda route: route.fulfill(body=b"\x90" * 0x1600))
+    page.route(
+        "**/api/targets/*/functions/*",
+        lambda route: route.fulfill(status=404, json={"error": "Not found", "detail": "gone"}),
+    )
+    page.route(
+        "**/api/targets/*/asm?*", lambda route: route.fulfill(json={"asm": "0x10001000  nop\n"})
+    )
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    panel = page.locator("#panel")
+    expect(panel).to_contain_text("relumea could not find", timeout=15000)
+    expect(panel).to_contain_text("90 90 90 90")
+    expect(panel).to_contain_text("nop")
+    expect(panel).not_to_contain_text("Loading")
+
+
+def test_the_panes_start_their_first_lines_on_one_height(page: Any):
+    """C source opened at its function lost the space over its first line, so it
+    stood 12px above the listing beside it."""
+    page.route("**/files/*/binary", lambda route: route.fulfill(body=b"\x90" * 0x1600))
+    page.route(
+        "**/api/targets/*/asm?*",
+        lambda route: route.fulfill(json={"asm": "0x10001000  jmp      0x7c08\n" * 40}),
+    )
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    code = page.locator("#panel .section", has=page.locator("h3", has_text="Assembly"))
+    expect(code.locator(".asm-link").first).to_be_visible(timeout=15000)
+    heights = page.locator("#panel pre").evaluate_all(
+        """(panes) => panes.filter((pane) => pane.querySelector('code')).map((pane) => {
+          const text = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT).nextNode();
+          const range = document.createRange();
+          range.setStart(text, 0);
+          range.setEnd(text, 1);
+          return [range.getBoundingClientRect().bottom + pane.scrollTop, pane.clientTop];
+        })"""
+    )
+    assert len(heights) >= 2, heights
+    assert max(y for y, _ in heights) - min(y for y, _ in heights) <= 1, heights
+    # The space is a border, which a scrolled pane keeps.
+    assert all(top in (10, 12) for _, top in heights), heights
+
+
+@pytest.mark.parametrize("bar", [0, 130])
+def test_the_docked_panel_leaves_its_block_in_view(page: Any, bar: int):
+    """The panel grows when the function's details arrive. It covered the map it
+    was opened from, and a topbar with three rows of sections covered the block
+    from the other side. The readout is 44px high."""
+
+    def slow(route: Any) -> None:
+        reply = route.fetch()
+        page.wait_for_timeout(400)
+        route.fulfill(response=reply, json={**reply.json(), "blocker": "one line " * 40})
+
+    page.route("**/api/targets/*/functions/*", slow)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".topbar").evaluate(
+        """(topbar, px) => {
+          const rows = topbar.appendChild(document.createElement('div'));
+          Object.assign(rows.style, { flex: '0 0 100%', height: `${px}px` });
+        }""",
+        bar,
+    )
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#panel")).to_contain_text("one line one line", timeout=15000)
+    page.wait_for_timeout(700)
+    places = page.evaluate(
+        """() => ['.topbar', '.grid-canvas', '#panel'].map((name) => {
+          const box = document.querySelector(name).getBoundingClientRect();
+          return [box.top, box.bottom];
+        })"""
+    )
+    (_, bar_bottom), (map_top, _), (panel_top, _) = places
+    assert bar_bottom <= map_top + 1, places
+    assert map_top + 16 <= panel_top - 44, places
+    # The map showed through the readout's round corners.
+    corner = "getComputedStyle(document.querySelector('.above-dock'), '::before').height"
+    assert page.evaluate(corner) == "12px"
+
+
+def test_a_section_the_target_lacks_opens_its_first_one(page: Any):
+    """A first visit asks for `.text`. A target without one showed "Coverage data
+    unavailable" and the server's refusal instead of the sections it has."""
+    page.goto(f"{BASE_URL}/?section=.nope")
+    page.wait_for_selector(".grid-canvas", timeout=15000)
+    expect(page.locator(".tab-btn[aria-selected=true]")).to_have_text(".text")
+
+
+def test_a_target_without_sections_says_so(page: Any):
+    def answer(route: Any) -> None:
+        if "section=" in route.request.url:
+            route.fulfill(status=404, json={"error": "Section not found", "detail": "no '.text'"})
+        else:
+            route.fulfill(json={"sections": {}, "search_index": {}, "paths": {}})
+
+    page.route("**/api/targets/*/data*", answer)
+    page.goto(f"{BASE_URL}/")
+    expect(page.locator("main")).to_contain_text("No coverage data for", timeout=15000)
+    expect(page.locator("main")).not_to_contain_text("unavailable")
+
+
+@pytest.mark.parametrize("width", [1280, 1440])
+def test_typing_a_search_does_not_move_the_page(page: Any, width: int):
     """The search status is not a row of the topbar.
 
     It sat under the field and grew the sticky topbar by a wrapped line on
     the first keystroke, pushing the map down under the reader. The topbar
     keeps its height while a term is typed and the matches are listed.
     """
-    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"{BASE_URL}/?section=.text")
     page.wait_for_selector(".grid-canvas")
     header = page.locator("header")
@@ -458,7 +690,7 @@ def test_code_modal_names_one_scroll_region(page: Any):
 
     The pane has to hold real text, because Open (like Copy) is deliberately
     off for every placeholder a pane shows. The sample document's `.text`
-    functions carry no `files`, so their C source pane holds "(no C
+    functions carry no `files`, so their C source pane holds "No C
     implementation for this function yet)" and the button is correctly
     disabled; the `.data` block's global carries a `decl`, which is the pane's
     text. A test that clicks a block and waits 15s for a source the fixture
@@ -486,8 +718,8 @@ def test_code_modal_names_one_scroll_region(page: Any):
 def test_a_pane_message_is_not_reported_as_unhighlighted_code(page: Any):
     """With the highlighter unreachable, only panes holding code say so.
 
-    Every pane, the "(no disassembly ...)" placeholders and the error lines
-    included, carried "(syntax highlighting unavailable ...)" under it, which
+    Every pane, the "No disassembly ..." placeholders and the error lines
+    included, carried that note under it, which
     turned one fact into a note per pane about text that is never coloured.
     """
     page.route("**/highlight.js", lambda route: route.abort())
@@ -499,7 +731,7 @@ def test_a_pane_message_is_not_reported_as_unhighlighted_code(page: Any):
     canvas.click(position={"x": min(12, box["width"] / 2), "y": min(12, box["height"] / 2)})
     source = page.locator("#panel .section", has_text="C source")
     expect(source.locator("button", has_text="Open")).to_be_enabled(timeout=15000)
-    note = "syntax highlighting unavailable"
+    note = "The syntax colors did not load."
     expect(source).to_contain_text(note)
     # The sample ships no original binary, so this pane holds a message.
     raw = page.locator("#panel .section", has_text="Original bytes")
@@ -564,13 +796,43 @@ def test_a_recovered_highlighter_clears_its_failure_notice(
     page.route("**/highlight.js", lambda route: route.abort())
     page.set_viewport_size({"width": width, "height": 400})
     page.goto(f"{BASE_URL}/__highlight_probe")
-    notice = page.get_by_text("syntax highlighting unavailable", exact=False)
+    notice = page.get_by_text("The syntax colors did not load.")
     expect(notice).to_be_visible()
     page.unroute("**/highlight.js")
     page.get_by_role("button", name="Next code").click()
     expect(page.locator("code .hljs-type")).to_have_text("int")
     expect(page.locator("code")).to_have_text("int value1;")
     expect(notice).to_have_count(0)
+
+
+def test_a_preprocessor_directive_has_one_color(page: Any):
+    """`#` was blue and `else` in the orange of C's own `else`."""
+    page.goto(f"{BASE_URL}/")
+    page.add_script_tag(url="/highlight.js")
+    words = ("if A", "elif B", "ifdef C", "ifndef D", "else", "endif", "define E", "undef E")
+    code = "".join(f"#{word}\n" for word in words) + "if (a) b(); else c();\n"
+    colors = page.evaluate(
+        """(code) => {
+          const box = document.createElement('code');
+          box.className = 'hljs';
+          box.innerHTML = window.__recoverageHljs.highlight(code, { language: 'c' }).value;
+          document.body.append(box);
+          const walk = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+          const lines = [new Set()];
+          while (walk.nextNode()) {
+            const color = getComputedStyle(walk.currentNode.parentElement).color;
+            walk.currentNode.data.split('\\n').forEach((part, at) => {
+              if (at > 0) lines.push(new Set());
+              if (part.trim() !== '') lines.at(-1).add(color);
+            });
+          }
+          return lines.map((line) => [...line]);
+        }""",
+        code,
+    )
+    directives = {tuple(line) for line in colors[: len(words)]}
+    assert len(directives) == 1 and len(next(iter(directives))) == 1, colors
+    assert next(iter(directives))[0] not in colors[len(words)][:1], "a directive looks like `if`"
 
 
 def test_the_code_modal_takes_focus_and_gives_it_back(page: Any):
@@ -893,7 +1155,7 @@ def test_paper_is_light_whatever_the_theme(page: Any):
     page.goto(f"{BASE_URL}/?section=.text")
     page.wait_for_selector(".grid-canvas")
     page.wait_for_load_state("load")
-    advice = page.get_by_text("Point at a block to read it.")
+    advice = page.get_by_text("No block selected.")
     assert advice.is_visible()
     page.set_viewport_size({"width": 700, "height": 990})
     page.emulate_media(media="print", color_scheme="dark")
@@ -912,6 +1174,32 @@ def test_paper_is_light_whatever_the_theme(page: Any):
     assert past <= 0
     # Paper has no pointer.
     assert not advice.is_visible()
+    # The topbar with the target's name is not printed; this line is.
+    assert page.get_by_text("recoverage: ").is_visible()
+
+
+def test_twice_the_text_on_a_phone_keeps_the_term_and_the_address_range(page: Any):
+    """The match count left a typed term no room, and the list of matches and the
+    address range over the map ran past the window, where nothing scrolls to them."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.add_style_tag(content="html { font-size: 200%; }")
+    page.fill("#search-input", "_func")
+    expect(page.locator(".search-results")).to_contain_text("matches", timeout=15000)
+    expect(page.locator(".search-count")).to_be_hidden()
+    room = page.locator("#search-input").evaluate(
+        """(field) => {
+          const style = getComputedStyle(field);
+          const outer = field.getBoundingClientRect().width;
+          return outer - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        }"""
+    )
+    assert room >= 150, room
+    results = page.locator(".search-results").bounding_box()
+    assert results is not None
+    assert results["x"] + results["width"] <= 390, results
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
 
 
 def test_a_name_in_a_title_matches_the_words_beside_it(page: Any):

@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 import re
 import threading
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, NamedTuple, cast, override
 lazy import codecs
@@ -90,7 +91,11 @@ lazy import recoverage.reporting as _reporting
 lazy from recoverage import __version__
 lazy from recoverage._paths import project_dir as _project_dir
 lazy from recoverage.config import parse_ascii_int, strip_sign
-lazy from recoverage.disasm import disassembly_available, get_disassembly
+lazy from recoverage.disasm import (
+    disassembly_available,
+    get_disassembly,
+    machine_is_decodable,
+)
 lazy from recoverage.logging_setup import log_safe as _log_safe
 lazy from recoverage.reporting import (
     copy_json_value,
@@ -305,7 +310,7 @@ MONO_FONT = "JetBrains Mono, Consolas, Liberation Mono, Courier New, monospace"
 _FALLBACK_PAGE_STYLE = (
     "<style>html,body{height:100%;margin:0}"
     "body{display:flex;align-items:center;justify-content:center;"
-    f"background:{BG_COLOR};color:{TEXT_COLOR};font:16px/1.55 {SANS_FONT};"
+    f"background:{BG_COLOR};color:{TEXT_COLOR};font:16px/calc(22 / 14) {SANS_FONT};"
     "word-spacing:.06em;text-rendering:geometricPrecision}"
     "main{max-width:27rem;padding:1.5rem}img{display:block;margin:0 0 1.5rem}"
     "h1{margin:0 0 .75rem;font-size:1.75rem;line-height:1.15}p{overflow-wrap:anywhere}"
@@ -558,24 +563,89 @@ def _progress_svg(segments: tuple[tuple[str, float], ...]) -> str:
 R_LOGO_SVG = (
     "data:image/svg+xml;base64,"
     "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVp"
-    "Z2h0PSIzMiIgdmlld0JveD0iMCAwIDI0IDI0Ij4KICA8dGl0bGU+cmVsdW1lYTwvdGl0bGU+"
-    "CiAgPCEtLSBUaGUgcmVsdW1lYSBtYXJrIChCUkFORC5tZCBzZWN0aW9uIDIpOiBhbiByIGlu"
-    "IGxhbXAgY2VsbHMsIHNldCBpbiBibGFjayBnbGFzcy4gT25lIGRyYXdpbmcgb24gZXZlcnkg"
-    "c2NoZW1lLiAtLT4KICA8cmVjdCB3aWR0aD0iMjQiIGhlaWdodD0iMjQiIHJ4PSI1LjUiIGZp"
-    "bGw9IiMwNzBkMGIiIC8+CiAgPGcgZmlsbD0iI2U2ZWZlNyI+PHJlY3QgeD0iNCIgeT0iNCIg"
-    "d2lkdGg9IjQuNiIgaGVpZ2h0PSI0LjYiIHJ4PSIxLjE1IiAvPjxyZWN0IHg9IjkuNyIgeT0i"
-    "NCIgd2lkdGg9IjQuNiIgaGVpZ2h0PSI0LjYiIHJ4PSIxLjE1IiAvPjxyZWN0IHg9IjQiIHk9"
-    "IjkuNyIgd2lkdGg9IjQuNiIgaGVpZ2h0PSI0LjYiIHJ4PSIxLjE1IiAvPjxyZWN0IHg9IjQi"
-    "IHk9IjE1LjQiIHdpZHRoPSI0LjYiIGhlaWdodD0iNC42IiByeD0iMS4xNSIgLz48L2c+CiAg"
-    "PGcgZmlsbD0iIzI0MzUyZCI+PHJlY3QgeD0iOS43IiB5PSI5LjciIHdpZHRoPSI0LjYiIGhl"
-    "aWdodD0iNC42IiByeD0iMS4xNSIgLz48cmVjdCB4PSIxNS40IiB5PSI5LjciIHdpZHRoPSI0"
-    "LjYiIGhlaWdodD0iNC42IiByeD0iMS4xNSIgLz48cmVjdCB4PSI5LjciIHk9IjE1LjQiIHdp"
-    "ZHRoPSI0LjYiIGhlaWdodD0iNC42IiByeD0iMS4xNSIgLz48cmVjdCB4PSIxNS40IiB5PSIx"
-    "NS40IiB3aWR0aD0iNC42IiBoZWlnaHQ9IjQuNiIgcng9IjEuMTUiIC8+PC9nPgogIDxyZWN0"
-    "IHg9IjE1LjQiIHk9IjQiIHdpZHRoPSI0LjYiIGhlaWdodD0iNC42IiByeD0iMS4xNSIgZmls"
-    "bD0iIzQ2ZDk4YyIgLz4KICA8cmVjdCB4PSIwLjI1IiB5PSIwLjI1IiB3aWR0aD0iMjMuNSIg"
-    "aGVpZ2h0PSIyMy41IiByeD0iNS4yNSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjMjQzNTJkIiBz"
-    "dHJva2Utd2lkdGg9IjAuNSIgLz4KPC9zdmc+Cg=="
+    "Z2h0PSIzMiIgdmlld0JveD0iMCAwIDQ4MCA0ODAiPgogIDx0aXRsZT5yZWx1bWVhPC90aXRs"
+    "ZT4KICA8IS0tIFRoZSBtYXJrIHVuZGVyIDQwcHggKEJSQU5ELm1kIHNlY3Rpb24gMiksIG9u"
+    "ZSBkcmF3aW5nIGZvciBlYWNoIHNpemUgYSB0YWIgdXNlcy4gR2VuZXJhdGVkIGJ5IGBidW4g"
+    "cnVuIG1hcmtgLiAtLT4KICA8c3R5bGU+QG1lZGlhIChtYXgtd2lkdGg6MTcuOXB4KXsjczIw"
+    "e2Rpc3BsYXk6bm9uZX0jczE2e2Rpc3BsYXk6aW5saW5lfX1AbWVkaWEgKG1pbi13aWR0aDoy"
+    "M3B4KSBhbmQgKG1heC13aWR0aDoyNy45cHgpeyNzMjB7ZGlzcGxheTpub25lfSNzMjR7ZGlz"
+    "cGxheTppbmxpbmV9fUBtZWRpYSAobWluLXdpZHRoOjI4cHgpeyNzMjB7ZGlzcGxheTpub25l"
+    "fSNzMzJ7ZGlzcGxheTppbmxpbmV9fTwvc3R5bGU+CiAgPGcgaWQ9InMxNiIgZGlzcGxheT0i"
+    "bm9uZSIgdHJhbnNmb3JtPSJzY2FsZSgzMCkiPjxyZWN0IHdpZHRoPSIxNiIgaGVpZ2h0PSIx"
+    "NiIgcng9IjMuNSIgZmlsbD0iIzA3MGQwYiIgLz48cGF0aCBmaWxsPSIjZTZlZmU3IiBkPSJN"
+    "MiwxaDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAwIDAgMSAtMSwxaC0yYTEsMSAwIDAgMSAtMSwt"
+    "MXYtMmExLDEgMCAwIDEgMSwtMXpNNywxaDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAwIDAgMSAt"
+    "MSwxaC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEgMCAwIDEgMSwtMXpNMiw2aDJhMSwxIDAg"
+    "MCAxIDEsMXYyYTEsMSAwIDAgMSAtMSwxaC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEgMCAw"
+    "IDEgMSwtMXpNMiwxMWgyYTEsMSAwIDAgMSAxLDF2MmExLDEgMCAwIDEgLTEsMWgtMmExLDEg"
+    "MCAwIDEgLTEsLTF2LTJhMSwxIDAgMCAxIDEsLTF6IiAvPjxwYXRoIGZpbGw9IiMyNDM1MmQi"
+    "IGQ9Ik03LDZoMmExLDEgMCAwIDEgMSwxdjJhMSwxIDAgMCAxIC0xLDFoLTJhMSwxIDAgMCAx"
+    "IC0xLC0xdi0yYTEsMSAwIDAgMSAxLC0xek0xMiw2aDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAw"
+    "IDAgMSAtMSwxaC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEgMCAwIDEgMSwtMXpNNywxMWgy"
+    "YTEsMSAwIDAgMSAxLDF2MmExLDEgMCAwIDEgLTEsMWgtMmExLDEgMCAwIDEgLTEsLTF2LTJh"
+    "MSwxIDAgMCAxIDEsLTF6TTEyLDExaDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAwIDAgMSAtMSwx"
+    "aC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEgMCAwIDEgMSwtMXoiIC8+PHBhdGggZmlsbD0i"
+    "IzQ2ZDk4YyIgZD0iTTEyLDFoMmExLDEgMCAwIDEgMSwxdjJhMSwxIDAgMCAxIC0xLDFoLTJh"
+    "MSwxIDAgMCAxIC0xLC0xdi0yYTEsMSAwIDAgMSAxLC0xeiIgLz48L2c+CiAgPGcgaWQ9InMy"
+    "MCIgdHJhbnNmb3JtPSJzY2FsZSgyNCkiPjxyZWN0IHdpZHRoPSIyMCIgaGVpZ2h0PSIyMCIg"
+    "cng9IjQuNSIgZmlsbD0iIzA3MGQwYiIgLz48cmVjdCB4PSIuNSIgeT0iLjUiIHdpZHRoPSIx"
+    "OSIgaGVpZ2h0PSIxOSIgcng9IjQiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzI0MzUyZCIgLz48"
+    "cGF0aCBmaWxsPSIjZTZlZmU3IiBkPSJNNCwzaDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAwIDAg"
+    "MSAtMSwxaC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEgMCAwIDEgMSwtMXpNOSwzaDJhMSwx"
+    "IDAgMCAxIDEsMXYyYTEsMSAwIDAgMSAtMSwxaC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEg"
+    "MCAwIDEgMSwtMXpNNCw4aDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAwIDAgMSAtMSwxaC0yYTEs"
+    "MSAwIDAgMSAtMSwtMXYtMmExLDEgMCAwIDEgMSwtMXpNNCwxM2gyYTEsMSAwIDAgMSAxLDF2"
+    "MmExLDEgMCAwIDEgLTEsMWgtMmExLDEgMCAwIDEgLTEsLTF2LTJhMSwxIDAgMCAxIDEsLTF6"
+    "IiAvPjxwYXRoIGZpbGw9IiMyNDM1MmQiIGQ9Ik05LDhoMmExLDEgMCAwIDEgMSwxdjJhMSwx"
+    "IDAgMCAxIC0xLDFoLTJhMSwxIDAgMCAxIC0xLC0xdi0yYTEsMSAwIDAgMSAxLC0xek0xNCw4"
+    "aDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAwIDAgMSAtMSwxaC0yYTEsMSAwIDAgMSAtMSwtMXYt"
+    "MmExLDEgMCAwIDEgMSwtMXpNOSwxM2gyYTEsMSAwIDAgMSAxLDF2MmExLDEgMCAwIDEgLTEs"
+    "MWgtMmExLDEgMCAwIDEgLTEsLTF2LTJhMSwxIDAgMCAxIDEsLTF6TTE0LDEzaDJhMSwxIDAg"
+    "MCAxIDEsMXYyYTEsMSAwIDAgMSAtMSwxaC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEgMCAw"
+    "IDEgMSwtMXoiIC8+PHBhdGggZmlsbD0iIzQ2ZDk4YyIgZD0iTTE0LDNoMmExLDEgMCAwIDEg"
+    "MSwxdjJhMSwxIDAgMCAxIC0xLDFoLTJhMSwxIDAgMCAxIC0xLC0xdi0yYTEsMSAwIDAgMSAx"
+    "LC0xeiIgLz48L2c+CiAgPGcgaWQ9InMyNCIgZGlzcGxheT0ibm9uZSIgdHJhbnNmb3JtPSJz"
+    "Y2FsZSgyMCkiPjxyZWN0IHdpZHRoPSIyNCIgaGVpZ2h0PSIyNCIgcng9IjUuNSIgZmlsbD0i"
+    "IzA3MGQwYiIgLz48cmVjdCB4PSIuNSIgeT0iLjUiIHdpZHRoPSIyMyIgaGVpZ2h0PSIyMyIg"
+    "cng9IjUiIGZpbGw9Im5vbmUiIHN0cm9rZT0iIzI0MzUyZCIgLz48cGF0aCBmaWxsPSIjZTZl"
+    "ZmU3IiBkPSJNNSw0aDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAwIDAgMSAtMSwxaC0yYTEsMSAw"
+    "IDAgMSAtMSwtMXYtMmExLDEgMCAwIDEgMSwtMXpNMTEsNGgyYTEsMSAwIDAgMSAxLDF2MmEx"
+    "LDEgMCAwIDEgLTEsMWgtMmExLDEgMCAwIDEgLTEsLTF2LTJhMSwxIDAgMCAxIDEsLTF6TTUs"
+    "MTBoMmExLDEgMCAwIDEgMSwxdjJhMSwxIDAgMCAxIC0xLDFoLTJhMSwxIDAgMCAxIC0xLC0x"
+    "di0yYTEsMSAwIDAgMSAxLC0xek01LDE2aDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAwIDAgMSAt"
+    "MSwxaC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEgMCAwIDEgMSwtMXoiIC8+PHBhdGggZmls"
+    "bD0iIzI0MzUyZCIgZD0iTTExLDEwaDJhMSwxIDAgMCAxIDEsMXYyYTEsMSAwIDAgMSAtMSwx"
+    "aC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEgMCAwIDEgMSwtMXpNMTcsMTBoMmExLDEgMCAw"
+    "IDEgMSwxdjJhMSwxIDAgMCAxIC0xLDFoLTJhMSwxIDAgMCAxIC0xLC0xdi0yYTEsMSAwIDAg"
+    "MSAxLC0xek0xMSwxNmgyYTEsMSAwIDAgMSAxLDF2MmExLDEgMCAwIDEgLTEsMWgtMmExLDEg"
+    "MCAwIDEgLTEsLTF2LTJhMSwxIDAgMCAxIDEsLTF6TTE3LDE2aDJhMSwxIDAgMCAxIDEsMXYy"
+    "YTEsMSAwIDAgMSAtMSwxaC0yYTEsMSAwIDAgMSAtMSwtMXYtMmExLDEgMCAwIDEgMSwtMXoi"
+    "IC8+PHBhdGggZmlsbD0iIzQ2ZDk4YyIgZD0iTTE3LDRoMmExLDEgMCAwIDEgMSwxdjJhMSwx"
+    "IDAgMCAxIC0xLDFoLTJhMSwxIDAgMCAxIC0xLC0xdi0yYTEsMSAwIDAgMSAxLC0xeiIgLz48"
+    "L2c+CiAgPGcgaWQ9InMzMiIgZGlzcGxheT0ibm9uZSIgdHJhbnNmb3JtPSJzY2FsZSgxNSki"
+    "PjxyZWN0IHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiIgcng9IjcuNSIgZmlsbD0iIzA3MGQwYiIg"
+    "Lz48cmVjdCB4PSIuNSIgeT0iLjUiIHdpZHRoPSIzMSIgaGVpZ2h0PSIzMSIgcng9IjciIGZp"
+    "bGw9Im5vbmUiIHN0cm9rZT0iIzI0MzUyZCIgLz48cGF0aCBmaWxsPSIjZTZlZmU3IiBkPSJN"
+    "Ni41LDVoM2ExLjUsMS41IDAgMCAxIDEuNSwxLjV2M2ExLjUsMS41IDAgMCAxIC0xLjUsMS41"
+    "aC0zYTEuNSwxLjUgMCAwIDEgLTEuNSwtMS41di0zYTEuNSwxLjUgMCAwIDEgMS41LC0xLjV6"
+    "TTE0LjUsNWgzYTEuNSwxLjUgMCAwIDEgMS41LDEuNXYzYTEuNSwxLjUgMCAwIDEgLTEuNSwx"
+    "LjVoLTNhMS41LDEuNSAwIDAgMSAtMS41LC0xLjV2LTNhMS41LDEuNSAwIDAgMSAxLjUsLTEu"
+    "NXpNNi41LDEzaDNhMS41LDEuNSAwIDAgMSAxLjUsMS41djNhMS41LDEuNSAwIDAgMSAtMS41"
+    "LDEuNWgtM2ExLjUsMS41IDAgMCAxIC0xLjUsLTEuNXYtM2ExLjUsMS41IDAgMCAxIDEuNSwt"
+    "MS41ek02LjUsMjFoM2ExLjUsMS41IDAgMCAxIDEuNSwxLjV2M2ExLjUsMS41IDAgMCAxIC0x"
+    "LjUsMS41aC0zYTEuNSwxLjUgMCAwIDEgLTEuNSwtMS41di0zYTEuNSwxLjUgMCAwIDEgMS41"
+    "LC0xLjV6IiAvPjxwYXRoIGZpbGw9IiMyNDM1MmQiIGQ9Ik0xNC41LDEzaDNhMS41LDEuNSAw"
+    "IDAgMSAxLjUsMS41djNhMS41LDEuNSAwIDAgMSAtMS41LDEuNWgtM2ExLjUsMS41IDAgMCAx"
+    "IC0xLjUsLTEuNXYtM2ExLjUsMS41IDAgMCAxIDEuNSwtMS41ek0yMi41LDEzaDNhMS41LDEu"
+    "NSAwIDAgMSAxLjUsMS41djNhMS41LDEuNSAwIDAgMSAtMS41LDEuNWgtM2ExLjUsMS41IDAg"
+    "MCAxIC0xLjUsLTEuNXYtM2ExLjUsMS41IDAgMCAxIDEuNSwtMS41ek0xNC41LDIxaDNhMS41"
+    "LDEuNSAwIDAgMSAxLjUsMS41djNhMS41LDEuNSAwIDAgMSAtMS41LDEuNWgtM2ExLjUsMS41"
+    "IDAgMCAxIC0xLjUsLTEuNXYtM2ExLjUsMS41IDAgMCAxIDEuNSwtMS41ek0yMi41LDIxaDNh"
+    "MS41LDEuNSAwIDAgMSAxLjUsMS41djNhMS41LDEuNSAwIDAgMSAtMS41LDEuNWgtM2ExLjUs"
+    "MS41IDAgMCAxIC0xLjUsLTEuNXYtM2ExLjUsMS41IDAgMCAxIDEuNSwtMS41eiIgLz48cGF0"
+    "aCBmaWxsPSIjNDZkOThjIiBkPSJNMjIuNSw1aDNhMS41LDEuNSAwIDAgMSAxLjUsMS41djNh"
+    "MS41LDEuNSAwIDAgMSAtMS41LDEuNWgtM2ExLjUsMS41IDAgMCAxIC0xLjUsLTEuNXYtM2Ex"
+    "LjUsMS41IDAgMCAxIDEuNSwtMS41eiIgLz48L2c+Cjwvc3ZnPgo="
 )
 #: The same drawing where the page itself carries it.
 MARK_ON_DARK_SVG = R_LOGO_SVG
@@ -591,7 +661,7 @@ LEGEND_ITEMS: tuple[tuple[str, str], ...] = (
     ("none", "UNDOCUMENTED"),
     ("exact", "EXACT"),
     ("reloc", "RELOC"),
-    ("near_match", "NEAR_MATCHING"),
+    ("near_match", "NEAR"),
     ("stub", "STUB"),
     ("proven", "PROVEN"),
     ("library", "LIBRARY"),
@@ -605,8 +675,9 @@ LEGEND_ITEMS: tuple[tuple[str, str], ...] = (
 #: The word the panel's State row prints for a cell state: the legend's, so
 #: the row uses the same uppercase tokens as the legend. A problem state
 #: keeps its own name, as does any state the legend does not list.
+#: ``NEAR_MATCHING`` is the document's word for NEAR.
 _STATE_WORD: Mapping[str, str] = MappingProxyType(
-    {st: w for st, w in LEGEND_ITEMS if w != "PROBLEM"}
+    {st: w for st, w in LEGEND_ITEMS if w != "PROBLEM"} | {"near_matching": "NEAR"}
 )
 
 #: The states the key names and no filter isolates, in reading order: the gap a
@@ -618,7 +689,7 @@ _GLASS_KEYS: tuple[str, ...] = ("none", "data", "thunk")
 #: only other content is one heading and one paragraph. Built
 #: here, after ``MARK_ON_DARK_SVG``, because ``_fallback_head`` sits above
 #: that constant in the module and the fallback bodies are built below it.
-_FALLBACK_MARK = f'<img src="{MARK_ON_DARK_SVG}" width="40" height="40" alt="" decoding="async">'
+_FALLBACK_MARK = f'<img src="{MARK_ON_DARK_SVG}" width="32" height="32" alt="" decoding="async">'
 
 
 #: Side of one lattice cell, in CSS pixels.  A cell IS a link, and WCAG 2.2 SC
@@ -660,6 +731,75 @@ def _code_block_raw(highlighted_html: str) -> str:
     )
 
 
+#: The row labels of the detail table, by the served field: the words the
+#: dashboard's panel prints for the same fields (``CoveragePanel.tsx``). A
+#: field without one keeps its own name.
+_ROW_LABELS: Mapping[str, str] = MappingProxyType(
+    {
+        "va": "VA",
+        "vaStart": "VA",
+        "name": "Name",
+        "size": "Size",
+        "fileOffset": "Offset",
+        "textOffset": "Offset in .text",
+        "status": "Status",
+        "module": "Module",
+        "cflags": "Compiler",
+        "symbol": "Symbol",
+        "markerType": "Kind",
+        "ghidra_name": "Ghidra",
+        "list_name": "Function list",
+        "detected_by": "Detected by",
+        "size_by_tool": "Size by tool",
+        "size_reason": "Size source",
+        "blocker": "Blocker",
+        "blockerDelta": "Delta",
+        "similarity": "Similarity",
+        "updated_by": "Updated by",
+        "updated_at": "Updated",
+        "last_verify_time": "Last check",
+        "last_verify_delta": "Byte delta",
+        "last_verify_diff_lines": "Diff lines",
+        "last_verify_similarity": "Similarity, last check",
+        "last_verify_reg_delta": "Register delta",
+        "last_verify_effective": "Effective",
+        "decl": "Declaration",
+        "backing": "Backing",
+        "type": "Type",
+        "owner": "Owner",
+        "users": "Users",
+        "declarations": "Declarations",
+    }
+)
+
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _stamp_label(value: Any) -> str | None:
+    """An ISO instant as ``Dec 20, 2026, 4:30 PM UTC``, or None to print it as stored.
+
+    The page has no script to ask for the reader's zone, so it names its own. A
+    stamp without an offset names no instant and stays as the document wrote it.
+    """
+    try:
+        instant = datetime.fromisoformat(value) if isinstance(value, str) else None
+        if instant is None or instant.tzinfo is None:
+            return None
+        instant = instant.astimezone(UTC)
+    except ValueError, OverflowError:
+        return None
+    hour = instant.hour % 12 or 12
+    return (
+        f"{_MONTHS[instant.month - 1]} {instant.day}, {instant.year}, "
+        f"{hour}:{instant.minute:02d} {'AM' if instant.hour < 12 else 'PM'} UTC"
+    )
+
+
+def _bytes_label(size: int) -> str:
+    """A byte count with its noun, as the dashboard's ``byteCount`` prints it."""
+    return f"{size:,} {'byte' if size in (1, -1) else 'bytes'}"
+
+
 def _detail_rows(
     data_dict: dict[str, Any],
     skip_fields: set[str],
@@ -689,7 +829,7 @@ def _detail_rows(
             # (WCAG 1.3.1): without it a screen reader announces a bare
             # header with no row it heads.
             f'<tr><th scope="row" width="28%">'
-            f'<font size="2" color="{MUTED_COLOR}">{_esc(k)}</font></th>'
+            f'<font size="2" color="{MUTED_COLOR}">{_esc(_ROW_LABELS.get(k, k))}</font></th>'
             # dir="auto" reads the value's own first strong character, so a
             # symbol, module name or Ghidra label written right to left fills
             # the cell the way its author wrote it, and the ASCII values (a VA,
@@ -871,6 +1011,7 @@ def _load_pygments() -> tuple[Any, dict[Any, str], Any, dict[Any, str]] | None:
     c_colors = {
         **base,
         Comment.Preproc: HLJS_ATTR,
+        Comment.PreprocFile: HLJS_STRING,
         Number: HLJS_NUMBER,
         Name.Function: HLJS_TITLE,
     }
@@ -1268,6 +1409,19 @@ def _get_raw_bytes(file_offset: int, size: int, target: str) -> bytes | None:
     return dll_data[file_offset:end]
 
 
+def _shortest_float32(raw: bytes) -> str:
+    """The shortest decimal that reads back as the float32 in *raw*.
+
+    ``repr`` of the double it widens to is 49.20000076293945 for 49.2.
+    """
+    value = struct.unpack("<f", raw)[0]
+    for digits in range(6, 9):
+        short = float(f"{value:.{digits}g}")
+        if struct.pack("<f", short) == raw:
+            return repr(short)
+    return repr(float(f"{value:.9g}"))
+
+
 def _format_data_inspector(raw_bytes: bytes | None) -> str:
     """Format raw bytes as a Data inspector table (like the main UI)."""
     if not raw_bytes:
@@ -1290,12 +1444,9 @@ def _format_data_inspector(raw_bytes: bytes | None) -> str:
     for min_len, label, fmt in _INT_FMTS:
         if len(b) >= min_len:
             _row(label, str(struct.unpack_from(fmt, b)[0]))
-    # ``repr`` round-trips the stored value; ``%.6g`` truncated it to six
-    # significant digits (``1234567.5`` as ``1.23457e+06``), so the cell
-    # beside the hex dump disagreed with the bytes.  The SPA made the
-    # same fix (``reading`` / ``maximumFractionDigits: 20``).
+    # Both spellings round-trip the stored value, as the dashboard's do.
     if len(b) >= 4:
-        _row("float32", repr(struct.unpack_from("<f", b)[0]))
+        _row("float32", _shortest_float32(b[:4]))
     if len(b) >= 8:
         _row("float64", repr(struct.unpack_from("<d", b)[0]))
 
@@ -1471,13 +1622,13 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 #logo a{display:inline-flex;align-items:center;gap:10px;padding:0;text-decoration:none}
 #section-tabs tr{display:flex;flex-wrap:wrap;gap:2px}
 #section-tabs{padding:3px;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
-.tab,.key,.step{display:inline-flex;align-items:center;gap:8px;padding:0 9px;height:28px;border:1px solid transparent;border-radius:6px;text-decoration:none}
+.tab,.key,.step{display:inline-flex;align-items:center;gap:6px;padding:0 7px;height:28px;border:1px solid transparent;border-radius:6px;text-decoration:none}
 .tab:hover,.key[href]:hover,.step:hover{border-color:var(--control)}
 .tab[aria-current],.key[aria-current]{border-color:var(--control-hover);background:var(--pressed);color:var(--ink)}
 #controls form{display:flex;align-items:center;gap:6px;margin:0}
 #controls input,#controls select{height:34px;border:1px solid var(--control);border-radius:6px;background:transparent;color:var(--ink);font:14px var(--sans);padding:0 11px}
 #controls input:hover,#controls select:hover{border-color:var(--control-hover)}
-#controls input[type=text]{flex:1 1 15rem;min-width:0;width:19rem;text-overflow:ellipsis}
+#controls input[type=text]{flex:1 1 15rem;min-width:0;width:15rem;text-overflow:ellipsis}
 #controls input[type=text]::placeholder{color:var(--muted);opacity:1}
 #controls select{appearance:none;padding-right:30px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23b1c4ba' stroke-width='1.6'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E") right 10px center no-repeat}
 #controls option{background:var(--surface);color:var(--ink)}
@@ -1512,7 +1663,7 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 .card{border:1px solid var(--line);border-collapse:separate;border-radius:8px;overflow:hidden}
 .card-head{padding:12px 16px;border-bottom:1px solid var(--line)}
 #panel-content{padding:16px}
-#block{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 12px}
+#block{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:0 0 12px}
 .facts>tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr));column-gap:28px}
 .facts tr{display:flex;align-items:baseline;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
 .facts th,.facts td{padding:0;text-align:left}
@@ -1549,6 +1700,7 @@ pre a{padding:0}
 #controls td:empty{display:none}
 #controls input[type=text],#controls select{flex:1 1 0;width:0}
 #controls label{width:3.25rem}
+.facts th{width:6rem}
 #summary>tbody>tr>td,#layout>tbody>tr>td{padding:16px 16px 0}
 #map>tbody>tr>td{padding:12px 12px 0}
 #footer tr{display:flex;flex-direction:column;gap:8px;padding:16px}
@@ -1653,7 +1805,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
     <td><a id="skip" href="#grid-container"><font size="2" color="{{MUTED_COLOR}}">[Skip to grid]</font></a></td>
   </tr>
   <tr class="bar">
-    <td valign="middle" nowrap id="logo"><h1><a href="/"><img src="{{MARK_ON_DARK_SVG}}" width="26" height="26" border="0" alt="" decoding="async"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}"><b>recoverage</b></font></a></h1></td>
+    <td valign="middle" nowrap id="logo"><h1><a href="/"><img src="{{MARK_ON_DARK_SVG}}" width="24" height="24" border="0" alt="" decoding="async"><font face="{{SANS_FONT}}" size="5" color="{{TEXT_COLOR}}"><b>recoverage</b></font></a></h1></td>
     <td valign="middle">
       <table role="presentation" id="section-tabs" border="0" cellpadding="0" cellspacing="0"><tr>
       % for s_name, s_url, s_active, s_acc in section_tab_data:
@@ -1748,10 +1900,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
   % end
   </ul>
   % if search_query:
-  <p><font size="2">{{search_match_label}} for &quot;{{search_query}}&quot;{{"." if search_match_count == 0 else ""}}</font>
-  % if search_match_count == 0:
-  <font size="2" color="{{MUTED_COLOR}}">Check the spelling, or search by address. Try another term in the search box above, or clear the search.</font>
-  % end
+  <p><font size="2">{{"No function matches" if search_match_count == 0 else search_match_label + " for"}} &quot;{{search_query}}&quot;{{"." if search_match_count == 0 else ""}}</font>
   <a href="{{clear_search_url}}"><font size="2">Clear search</font></a></p>
   % end
 </td></tr></table>
@@ -1775,7 +1924,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
         <tr><td>
           <table id="grid-container" tabindex="-1" border="0" cellpadding="0" cellspacing="0" bgcolor="{{GLASS_COLOR}}" width="100%">
           <!-- Labels the grid for the "[Skip to grid]" target, which lands here. -->
-          <caption align="bottom"><font size="2" color="{{GLASS_MUTED}}">Click a block, or move to one with Tab and press Enter, to read it. Blocks run in address order.</font></caption>
+          <caption align="bottom"><font size="2" color="{{GLASS_MUTED}}">Blocks run in address order.</font></caption>
           <tr><td>
           {{!grid_html}}
           </td></tr></table>
@@ -1836,14 +1985,15 @@ def _shortcuts_html(
         for _, _, _, _, _, title, acc in filter_btn_data
         if acc.letter
     )
-    return _esc("Key: " + " · ".join(parts))
+    # A letter and what it opens stay on one line.
+    return _esc("Key: " + " · ".join(part.replace(" ", "\N{NO-BREAK SPACE}") for part in parts))
 
 
 # ── SimpleTemplate: Detail Panel ────────────────────────────────────
 
 _PANEL_SRC = r"""
 % if not has_cell:
-<p><font size="3"><b>{{"That block is no longer here" if stale_selection else "Select a block"}}</b></font></p><p><font color="{{MUTED_COLOR}}">{{"The link named a block this section no longer holds. The coverage may have been rebuilt since it was copied. " if stale_selection else ""}}{{("This section holds no blocks to select. Another section's blocks are under its tab above." if has_sibling_sections else "This section holds no blocks to select. Check whether the build that wrote this target covered it.") if no_blocks else "Click a block in the map, or search for a function above, to read its source, assembly and bytes."}}</font></p>
+<p><font size="3"><b>{{"That block is no longer here" if stale_selection else "No block selected"}}</b></font></p><p><font color="{{MUTED_COLOR}}">{{"The coverage may have been rebuilt since the link was copied. " if stale_selection else ""}}{{("" if has_sibling_sections else "Check whether the build that wrote this target covered this section.") if no_blocks else "Select a block to see its C source, disassembly and original bytes."}}</font></p>
 % else:
 <p id="block"><font size="3"><b>Block {{idx}}</b></font>
 % if prev_url:
@@ -1871,7 +2021,7 @@ _PANEL_SRC = r"""
 % end
 </table>
   % if not funcs:
-<p><font color="{{MUTED_COLOR}}">No functions in this block. Use Prev and Next, or the map above, to reach a documented one.</font></p>
+<p><font color="{{MUTED_COLOR}}">No function in this block.</font></p>
     % if hex_dump_html:
 <div id="panes"><div class="pane bytes">{{!hex_heading}}{{!hex_dump_html}}</div>
       % if inspector_html:
@@ -1880,9 +2030,6 @@ _PANEL_SRC = r"""
 </div>
     % end
   % elif fn_data:
-    % if badge_html:
-<p>{{!badge_html}}</p>
-    % end
 <div id="panes">
     % if code_html:
 <div class="pane">{{!c_heading}}{{!code_html}}</div>
@@ -1898,7 +2045,7 @@ _PANEL_SRC = r"""
     % end
 </div>
   % elif not gl_data:
-<p><font color="{{MUTED_COLOR}}">Unknown: {{fn_name}}. This block names a function with no matching row in the coverage document, so there is no detail to show. Use Prev and Next, or the map, to reach a documented block.</font></p>
+<p><font color="{{MUTED_COLOR}}">relumea could not find {{fn_name}} in {{target}}.</font></p>
     % if bytes_html:
 <div id="panes"><div class="pane bytes">{{!bytes_heading}}{{!bytes_html}}</div>
       % if inspector_html:
@@ -2328,13 +2475,16 @@ def _load_section_data(
     # address.  Only a plain int ranks by its value: ``int()`` of a float
     # truncates (1.9 ties with 1), of inf/nan raises, and of a bool reads
     # True as 1 -- the funnel every other VA reader here takes, so a
-    # wrong-typed va ranks with the missing instead of ordering wrong.
-    sections = dict(
-        sorted(
-            sections.items(),
-            key=lambda kv: kv[1]["va"] if type(kv[1]["va"]) is int else 1 << 64,
-        )
-    )
+    # wrong-typed va ranks with the missing instead of ordering wrong. Several
+    # sections at VA 0 rank with the missing too: an ELF file writes 0 for a
+    # section it does not load.
+    unloaded = sum(type(row["va"]) is int and row["va"] == 0 for row in sections.values()) > 1
+
+    def _load_order(row: Mapping[str, Any]) -> int:
+        va = row["va"]
+        return va if type(va) is int and not (unloaded and va == 0) else 1 << 64
+
+    sections = dict(sorted(sections.items(), key=lambda kv: _load_order(kv[1])))
 
     # Publish guard: snap was taken before pinning, so a rebuild landing
     # during the build must not file this payload under the old key.
@@ -3203,7 +3353,7 @@ FILTER_OPTS: tuple[tuple[str, str, str], ...] = (
     ("exact", "E", "EXACT"),
     ("reloc", "R", "RELOC"),
     ("proven", "V", "PROVEN"),
-    ("near_match", "N", "NEAR_MATCHING"),
+    ("near_match", "N", "NEAR"),
     ("stub", "S", "STUB"),
     ("size_mismatch", "Z", "SIZE_MISMATCH"),
     ("problem", "X", "PROBLEM"),
@@ -3993,7 +4143,7 @@ def _coverage_map(
         # no call; a negative address still takes hex_addr -- the one arm the
         # f-string cannot spell.  It must NOT take width 1 there: hex_addr
         # reads a negative at the caller's width, so width 1 masked the VA
-        # to one nibble (va=-1 titled "0xf..0xf", [-16, 0) titled "0x0..0x0",
+        # to one nibble (va=-1 titled "0xf to 0xf", [-16, 0) "0x0 to 0x0",
         # two different ranges announced as one) beside the panel range,
         # which reads the same addresses at the default width 8.  Width 8 is
         # also a floor for non-negatives, so the shortest-spelling intent
@@ -4006,7 +4156,7 @@ def _coverage_map(
         _va0 = sec_va + (_start_raw if type(_start_raw) is int else 0)
         _va1 = sec_va + (_end_raw if type(_end_raw) is int else 0)
         # The pieces of the title and which one can carry a special: the
-        # addresses are hex digits and the separators are ".." / " | ", so
+        # addresses are hex digits and the separators are " to " / " | ", so
         # only the verdict word and the function name can.  Both are tested
         # once per distinct value (the word beside its memo above, the name
         # in _fn_clean) rather than the assembled title once per cell, and
@@ -4029,7 +4179,7 @@ def _coverage_map(
         # no call; a negative address still takes hex_addr at the default
         # width -- the one arm the f-string cannot spell.
         title = (
-            f"{f'0x{_va0:x}' if _va0 >= 0 else hex_addr(_va0)}.."
+            f"{f'0x{_va0:x}' if _va0 >= 0 else hex_addr(_va0)} to "
             f"{f'0x{_va1:x}' if _va1 >= 0 else hex_addr(_va1)} | {st_word}{suffix}"
         )
         escaped_title = title if word_clean else _esc(title)
@@ -4414,17 +4564,15 @@ def _render_function_list(
     if not rows:
         if search_query:
             parts.append(
-                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions match '
+                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No function matches '
                 f"&quot;{_esc(search_query)}&quot;. "
-                f"Check the spelling, or search by address. "
                 f'<a href="{without_search}">Clear search</a>'
                 "</font></td></tr>"
             )
         elif status_filter:
             parts.append(
-                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions with status '
+                f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No function has the status '
                 f"{_esc(status_filter)}. "
-                f"Check the status, or clear it to list every function. "
                 f'<a href="{without_search}">Clear filter</a>'
                 "</font></td></tr>"
             )
@@ -4436,10 +4584,7 @@ def _render_function_list(
             # (section, target) is the way onward the reader already has.
             parts.append(
                 f'<tr><td colspan="5"><font color="{MUTED_COLOR}">No functions in this section. '
-                f"The map and its blocks are on the "
-                f'<a href="{_build_url(target, section, active_filters)}">'
-                "coverage map</a>,"
-                f" and another section's functions are under its tab above."
+                f'<a href="{_build_url(target, section, active_filters)}">Coverage map</a>'
                 "</font></td></tr>"
             )
     else:
@@ -4469,7 +4614,11 @@ def _render_function_list(
             # so a spelling that fold accepts cannot miss the ink here.
             verdict = _status_ink.get(st)
             if verdict is None:
-                verdict = (STATE_INK.get(st.casefold(), TEXT_COLOR), st.upper())
+                state = st.casefold()
+                verdict = (
+                    STATE_INK.get(state, TEXT_COLOR),
+                    _STATE_WORD.get(state, st.upper()),
+                )
                 _status_ink[st] = verdict
             color, st_upper = verdict
             name_link = link_prefix + fs_url_quote(name)
@@ -4568,21 +4717,17 @@ def _render_grid_view(
     grid_columns = min(grid_columns, _MAX_RENDERED_COLUMNS)
     cells, merged_cells, grid_key = _load_grid_cells(coverage, section, grid_columns, snap=snap)
     per_section_stats = _section_stats_cached(coverage, sections, data, snap=snap)
-    block_count = len(merged_cells)
+    # The document's blocks, which the key's counts add up to. The lattice draws
+    # fewer: neighbors of one function and state are one cell on the page.
+    block_count = len(cells)
     if block_count == 0:
         # A section the document names but holds no blocks in: the lattice
         # below would render one empty sizing row and the panel would still
         # say "Select a block", a prompt with nothing to select — the same
         # dead end the SPA's MapArea and this module's own empty function
         # list already answer with the fact and the way onward. The sibling
-        # sections are the tabs above; naming them here keeps the next step
-        # beside the message instead of a hunt back to the topbar.
+        # sections are the tabs above.
         others = [s for s in sections if s != section]
-        sibling_note = (
-            " Another section's blocks are under its tab above."
-            if others
-            else " Check whether the build that wrote this target covered it."
-        )
         sec_stats = per_section_stats.get(section, {})
         panel_html = _render_panel(
             coverage,
@@ -4599,13 +4744,13 @@ def _render_grid_view(
         )
         empty_grid = (
             '<table id="grid" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation">'
-            f'<tr><td><font color="{_GLASS_MUTED}">No blocks in this section.{sibling_note}</font></td></tr></table>'
+            f'<tr><td><font color="{_GLASS_MUTED}">No blocks in this section.</font></td></tr></table>'
         )
         return empty_grid, block_count, panel_html, sec_stats
 
     # Paginate: one page is _GRID_PAGE_ROWS rows of the grid.
     page_cells = _GRID_PAGE_ROWS * grid_columns
-    page_count = max(1, -(-block_count // page_cells))
+    page_count = max(1, -(-len(merged_cells) // page_cells))
     page = _grid_page(page_str, idx_str, merged_cells, page_cells, page_count)
     page_offset = (page - 1) * page_cells
     page_slice = merged_cells[page_offset : page_offset + page_cells]
@@ -4933,7 +5078,6 @@ def _panel_base_ctx() -> dict[str, Any]:
         "fn_data": None,
         "gl_data": None,
         "fn_name": "",
-        "badge_html": "",
         "detail_rows_html": "",
         "annotations": [],
         "code_html": "",
@@ -4978,7 +5122,7 @@ def _render_original_bytes(raw_bytes: bytes, address: int) -> str:
     _highlight_hex's line-shape detection (offset/hex/ASCII colouring).
 
     Capped at _format_hex_dump's default 256 bytes: a cell or a function larger
-    than that renders 256 bytes and a ``... (N more bytes)`` line, which the
+    than that renders 256 bytes and a ``… N more bytes`` line, which the
     panel renders as it stands.  _format_hex_dump's max_bytes=None is what
     dumps a whole slice; nothing here needs one.
     """
@@ -5094,7 +5238,7 @@ def _panel_fn_attach_verify(coverage: CoverageSnapshot, fn_data: dict[str, Any])
     fields = verify_payload(record)
     fn_data["last_verify_time"] = fields["verified_at"]
     if fields["byte_delta"] is not None:
-        fn_data["last_verify_delta"] = f"{fields['byte_delta']}B"
+        fn_data["last_verify_delta"] = _bytes_label(fields["byte_delta"])
     if fields["diff_lines"] is not None:
         fn_data["last_verify_diff_lines"] = fields["diff_lines"]
     similarity = fields["similarity"]
@@ -5113,12 +5257,13 @@ def _panel_fn_attach_verify(coverage: CoverageSnapshot, fn_data: dict[str, Any])
         # non-finite fraction rather than a fabricated figure (see
         # _similarity_pct).
         rendered = _similarity_pct(similarity)
-        if rendered is not None:
+        # One measure read twice: a second row only when the two differ.
+        if rendered is not None and rendered != _similarity_pct(fn_data.get("similarity")):
             fn_data["last_verify_similarity"] = rendered
     if fields["reg_delta"] is not None:
         fn_data["last_verify_reg_delta"] = fields["reg_delta"]
     if fields["effective_match"]:
-        fn_data["last_verify_effective"] = True
+        fn_data["last_verify_effective"] = "register-only delta, a candidate for a proof"
 
 
 def _panel_fn_source_text(data: dict[str, Any], target: str, fn_data: dict[str, Any]) -> str | None:
@@ -5229,18 +5374,23 @@ def _panel_function_detail(
 
     hex_fields = {"va", "fileOffset"}
     skip_fields = {"files", "sha256", "is_thunk", "is_export", "note"}
+    if fn_data.get("vaStart"):
+        skip_fields.add("va")
     if not fn_data.get("blocker"):
         skip_fields.add("blocker")
     if fn_data.get("blockerDelta") is None:
         skip_fields.add("blockerDelta")
 
-    badges: list[str] = []
-    if fn_data.get("is_thunk"):
-        badges.append(f'<font color="{STATE_INK["near_match"]}"><b>IAT thunk</b></font>')
-    if fn_data.get("is_export"):
-        badges.append("<b>Exported</b>")
-    badge_html = " ".join(badges)
-    ctx["badge_html"] = badge_html
+    roles = " and ".join(
+        word
+        for word, held in (
+            ("exported", fn_data.get("is_export")),
+            ("import thunk", fn_data.get("is_thunk")),
+        )
+        if held
+    )
+    kind = fn_data.get("markerType") or ("Not recorded" if roles else "")
+    rows = {**fn_data, "markerType": f"{kind} ({roles})" if roles else kind}
 
     def _fn_val(k: str, v: Any, val: str) -> str:
         if k == "vaStart" and v:
@@ -5259,9 +5409,15 @@ def _panel_function_detail(
             rendered = _similarity_pct(v)
             if rendered is not None:
                 return rendered
+        if k in ("size", "blockerDelta") and type(v) is int:
+            return _bytes_label(v)
+        if k in ("updated_at", "last_verify_time"):
+            return _stamp_label(v) or val
+        if k == "status":
+            return _STATE_WORD.get(val.casefold(), val)
         return val
 
-    ctx["detail_rows_html"] = _detail_rows(fn_data, skip_fields, hex_fields, _fn_val)
+    ctx["detail_rows_html"] = _detail_rows(rows, skip_fields, hex_fields, _fn_val)
 
     # Documentation comes from metadata even when the C file is unavailable.
     # ASCII edges only, like `server._row_note_blocker`: a note made of
@@ -5275,22 +5431,14 @@ def _panel_function_detail(
         ctx["c_heading"] = _section_heading(f"C source ({files[0]})")
         ctx["code_html"] = _code_block_raw(_highlight_c(code_text))
     elif files:
-        # The SPA names this pane's absence ("(no C implementation for this
-        # function yet)"); Potato omitted the section entirely, so a panel
+        # The SPA names this pane's absence; Potato omitted the section, so a panel
         # over a function whose source file was deleted read as a panel that
         # simply had less to say. Name the file and say it could not be read.
         ctx["c_heading"] = _section_heading(f"C source ({files[0]})")
-        ctx["code_html"] = (
-            f'<font color="{MUTED_COLOR}">The source file could not be read. '
-            "The function's assembly and original bytes are below.</font>"
-        )
+        ctx["code_html"] = f'<font color="{MUTED_COLOR}">relumea could not read this file.</font>'
     else:
         ctx["c_heading"] = _section_heading("C source")
-        ctx["code_html"] = (
-            f'<font color="{MUTED_COLOR}">'
-            "No C implementation for this function yet. "
-            "Its assembly and original bytes are below.</font>"
-        )
+        ctx["code_html"] = f'<font color="{MUTED_COLOR}">No C source for this function.</font>'
 
     # Assembly (only meaningful for code cells)
     if section == ".text":
@@ -5320,22 +5468,23 @@ def _panel_function_detail(
                 # Same absence-naming as the C pane above: a .text panel
                 # with no Assembly section read as a shorter panel, not as
                 # a failed disassembly.
-                ctx["asm_heading"] = _section_heading("Assembly")
-                ctx["asm_html"] = (
-                    f'<font color="{MUTED_COLOR}">'
-                    "No disassembly available for this function.</font>"
+                binary = load_dll(target)
+                reason = (
+                    "No disassembly for this function."
+                    if binary is None or machine_is_decodable(binary)
+                    else "No disassembly: recoverage decodes x86 and x86-&#8288;64 only."
                 )
+                ctx["asm_heading"] = _section_heading("Assembly")
+                ctx["asm_html"] = f'<font color="{MUTED_COLOR}">{reason}</font>'
         else:
             # Capstone missing (or the document's va/size/fileOffset are not
-            # ints): the SPA names this "(Capstone unavailable)", so Potato
-            # names the same absence instead of dropping the section.
+            # ints): the SPA names this absence, so Potato does too instead of
+            # dropping the section.
             ctx["asm_heading"] = _section_heading("Assembly")
             ctx["asm_html"] = (
-                f'<font color="{MUTED_COLOR}">'
-                "Capstone is not installed, so disassembly is unavailable.</font>"
+                f'<font color="{MUTED_COLOR}">No disassembly: capstone is not installed.</font>'
                 if not disassembly_available()
-                else f'<font color="{MUTED_COLOR}">'
-                "No disassembly available for this function.</font>"
+                else f'<font color="{MUTED_COLOR}">No disassembly for this function.</font>'
             )
 
     # Original bytes (+ data inspector outside .text, where bytes are data)
@@ -5482,7 +5631,7 @@ def _render_panel(
         {
             "has_cell": True,
             "idx": _grouped_count(idx),
-            "cell_range": (f"{hex_addr(sec_va + _start)} .. {hex_addr(sec_va + _end)}"),
+            "cell_range": f"{hex_addr(sec_va + _start)} to {hex_addr(sec_va + _end)}",
             "state_label": _STATE_WORD.get(state.casefold(), state.upper()),
             "state_color": STATE_INK.get(state.casefold(), TEXT_COLOR),
             "funcs": funcs,
@@ -5536,12 +5685,12 @@ def _render_panel(
             elif gl_data["backing"]:
                 owner_label = f"View of {gl_data['backing']}"
             gl_data["owner"] = ", ".join(gl_data["owners"]) or owner_label
-            gl_data["users"] = ", ".join(gl_data["referenced_in"]) or "(n/a)"
+            gl_data["users"] = ", ".join(gl_data["referenced_in"]) or "Not recorded"
             # ``files`` is declaration provenance, so it backs Declarations
             # when a producer left ``declared_in`` empty -- the SPA's global
             # panel spells the same fallback (CoveragePanel.tsx).
             gl_data["declarations"] = (
-                ", ".join(gl_data["declared_in"]) or ", ".join(gl_data["files"]) or "(n/a)"
+                ", ".join(gl_data["declared_in"]) or ", ".join(gl_data["files"]) or "Not recorded"
             )
             ctx["gl_detail_rows"] = _detail_rows(
                 gl_data,

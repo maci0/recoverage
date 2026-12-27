@@ -174,7 +174,7 @@ containers for the map, the panel and the dialog. Each section below names the
 * Under it is one pill per cell state with its lamp and its count. The pills are the map's key and its filter (`STATE_FILTERS` in `web/app/states.ts`, in verdict order), each reachable by keyboard and carrying `aria-pressed`. Undocumented bytes, data and thunks follow as plain labels (`GLASS_KEYS`), because no filter isolates them. Every verdict the map paints has a pill.
 * The headline counts functions of the target by verdict and the pills count blocks of the section on screen, with a library function's blocks under `LIBRARY`, so `EXACT` plus `RELOC` in the pills differs from the matched figure. The headline therefore says which verdicts it counts, and the pill that clears the filter reads `All blocks`.
 * Every toggle writes the set to the URL as `?filter=`, the parameter Potato Mode uses, so a filtered map survives a reload and can be shared.
-* Verdict words (`EXACT`, `RELOC`, `NEAR_MATCHING`, `STUB`, `PROVEN`) are code tokens, set in the mono face in the pills and the readout (`verdictFace` in `web/app/states.ts`). `UNDOCUMENTED`, `PADDING` and `PROBLEM` use the same uppercase format and face.
+* Verdict words (`EXACT`, `RELOC`, `NEAR`, `STUB`, `PROVEN`) are code tokens, set in the mono face in the pills and the readout (`verdictFace` in `web/app/states.ts`). `UNDOCUMENTED`, `PADDING` and `PROBLEM` use the same uppercase format and face.
 * `/stats` serves every figure already computed, so the summary cannot disagree with the map and nothing here divides, measures or lays out from JavaScript.
 * A pending summary holds the map and the detail panel even if cells arrive first, so the larger headline cannot shift them after paint. A summary error releases the map and stays visible above it.
 
@@ -218,7 +218,7 @@ value for both themes:
 | `EXACT` | `lamp-exact`, green, lit | Byte-for-byte match |
 | `RELOC` | `lamp-reloc`, cyan, lit, dotted | Match after masking relocations |
 | `PROVEN` | `lamp-proven`, pale mint, lit, hatched | Semantic equivalence proven after verify (`proven`) |
-| `NEAR_MATCHING` | `lamp-near`, steel blue, dotted | Near miss with structural differences (stored as `near_match`; `near_matching` renders the same) |
+| `NEAR` | `lamp-near`, steel blue, dotted | Near miss with structural differences (stored as `near_match`; `near_matching` renders the same, and the API's status is `NEAR_MATCHING`) |
 | `STUB` | `lamp-stub`, gray | Far off, or a placeholder. Red is kept for failure |
 | `SIZE_MISMATCH` | `lamp-fail`, red, hatched | Compiled size differs from the original (`size_mismatch`) |
 | Problem | `lamp-fail`, red | Tooling failures and unclassified annotations (`compile_error`, `extract_error`, `invalid_va`, `missing_file`, `missing_size`, `skip`, `unknown`) and the data verdicts `drift`, `displaced` and `unchecked` |
@@ -291,10 +291,12 @@ the canvas and a hidden `role="status"` paragraph announces the cursor.
 
 * In a window at least 84rem wide and 54rem tall the panel is held at the foot of the window (`dock` in `web/app/index.css`), so clicking along the map keeps the code in view. Its panes have a fixed height there, so it does not grow under the pointer as they load. `--dock-h` carries its height to the map, which keeps its cursor and readout above it. In a smaller window the panel follows the map and a selection scrolls to it.
 * The header has an opaque background and sticks at `top: var(--topbar-h)`. `App.tsx` keeps that property in step with the measured topbar height through a `ResizeObserver`, because the topbar wraps. `.panel` uses `overflow: clip`, so the sticky offset resolves against the viewport; `hidden` would resolve it against a box that never scrolls.
-* The metadata grid has VA (a link that jumps to the address in the map), size, offset, symbol, status, module, compiler flags and marker type, and where they apply the Ghidra and radare2 names that differ from the primary name, the SHA256 of a matched function, the badges "IAT thunk (not reversible)" and "Exported function", and for a data or thunk block a link to the function that owns it. A value the document left empty (rebrew writes an unset text column as `""`) reads `(n/a)`. A row whose value is optional (Updated by, Blocker) is left out when empty.
+* The metadata grid has VA (a link that jumps to the address in the map), size, offset, symbol, status, module, compiler flags and kind (`FUNCTION (exported)`, `FUNCTION (exported and import thunk)`), and where they apply the Ghidra and radare2 names that differ from the primary name, the SHA-256 of a matched function, the last check, one similarity (two when the metadata and the last check disagree), and for a data or thunk block a link to the function that owns it. A block painted `LIBRARY` keeps the status of its own function: the kind says `LIBRARY`. A value the document left empty (rebrew writes an unset text column as `""`) reads `Not recorded`. A row whose value is optional (Updated by, Blocker) is left out when empty.
 * Source links open the original `.c` files.
 * "Copy VA" is in the panel header, with "Copy symbol" and "Copy SHA" when the function has a symbol and a digest. They wrap under the title when it would get narrower than 10rem. With no block open there is no header, and the panel is only its hint, named "Block detail".
 * The code panes are the C source, the assembly (or the data inspector) and the original bytes: three columns from 84rem, two over one from 64rem, and stacked below that (`panes` in `web/app/index.css`). Each has an icon from the shared relumea set (`braces`, `cpu` or `list`, `file-binary`), a Copy button and an Open button that shows the pane in a dialog. While a pane holds an empty-state message, Copy and Open are `disabled` with that message as the tooltip.
+* A pane that failed to load reads `relumea could not ...`, with the request id in small print and a Retry. A binary that is not x86 or x86-64 has no disassembly, and the pane says why.
+* Outside `.text` the bytes pane shows the first 256 bytes of the block and the number left.
 * The data inspector replaces the assembly for `.rdata`, `.data` and `.bss` and reads the raw bytes as `int8`, `uint8`, `int16`, `uint16`, `int32`, `uint32`, `float32`, `float64` and `string (ascii)`.
 * The documentation section shows the note and blocker stored on the function's `MODULE.0xVA` metadata row, even when its C source is unavailable. Source comments are source text and never supply documentation.
 
@@ -303,7 +305,7 @@ the canvas and a hidden `role="status"` paragraph announces the cursor.
 * It is a native `<dialog>` opened with `showModal()`, so the browser makes the page behind it inert and cycles Tab inside it. `createPortal` renders it into `document.body`.
 * Focus moves to the Close button on open and back to the button that opened it on close.
 * Escape fires the dialog's `cancel` event. Its handler stops the native close from racing the React state change and keeps the key from reaching the map or search behind it. One effect cleanup closes the dialog and returns the focus.
-* It is centered over a dimmed page and shows the C source, assembly or hex bytes with a Copy and a Close button (the shadcn/ui `Button` in `components/ui/button.tsx`).
+* It is centered over a dimmed page and shows the C source, assembly or hex bytes with a Copy and a Close button (the shadcn/ui `Button` in `components/ui/button.tsx`). It keeps 24px from every edge of the window and fills a phone's screen (`code-window` in `web/app/index.css`). C source opens at the function, on a whole line.
 
 ### 6. Hint
 
@@ -324,7 +326,7 @@ failure adds the red lamp and `role="alert"`.
 * Changed figures: when a live reload changes a figure in the summary (the `.text` coverage headline or a pill's block count), that figure takes one `accent-soft` tint that fades over 1.1 s (`count-changed` in `web/app/index.css`, counted by `useMoves` in `StatsStrip.tsx`). A first load, the empty gap while a reload refetches and a switch of target or section do not tint.
 * Scrollbars: every scrolling region gets the standard thin scrollbar in `--color-border-strong` (`scrollbar-width` and `scrollbar-color` in `web/app/index.css`), so both browser families follow the palette.
 * Loading: while data is on its way the map area is an unlit well with a line that says what is loading (`pending` in `components/MapArea.tsx`). It holds the room the map is fitted into, so the map appears without a shift.
-* Print: `assets/print.css`. The shell adds its link once the page is idle, or when the reader prints, so it does not delay first paint. Paper drops the controls, the advice about pointing at a block and the copy and open buttons, keeps the status colors (`print-color-adjust: exact`), unclamps the code panes, and appends link targets after source links.
+* Print: `assets/print.css`. The shell adds its link once the page is idle, or when the reader prints, so it does not delay first paint. Paper names the target above the figures, drops the controls, the advice about pointing at a block and the copy, open and close buttons, keeps the status colors (`print-color-adjust: exact`), and unclamps the code panes.
 * Favicon: `assets/favicon.svg`, the relumea mark, one drawing on every color scheme. It is a served file, which keeps it out of the shell's size.
 * Responsive layout: the topbar is a row that wraps, the map takes the width it is given, and the panel is under it at every width. The panes go from one column to two at 64rem and three at 84rem, where a window 54rem tall also docks the panel. There are no `pointer` media queries, and no width scrolls the page sideways.
 * Contrast: text tokens clear 4.5:1 on the surface they sit on, in both themes, and the focus ring is the accent. The map's lamps are graphics and have to clear 3:1 on the glass.
@@ -546,6 +548,7 @@ wait about six seconds on every load and every live reload.
 * `/api/targets` is the one request the SPA cannot avoid: the shell preloads it and `web/app/api.ts` fetches it with `cache: "no-cache"`. Its strong `ETag` covers both inputs `resolve_targets` merges, the coverage snapshot and `_paths.config_fingerprint`. The config-only fallback path reads no document, so a key over the snapshot alone would answer 304 after a target was added to `rebrew-project.toml`. `max-age` stays at zero, because the list changes under a running server.
 * The packaged assets (`app.js`, `style.css`, `print.css`, `favicon.svg`, `highlight.js` and the eight `.woff2` files) carry a strong `ETag` from the file's bytes and the negotiated encoding, and answer `If-None-Match` with a 304. On a repeat visit the static half (`style.css`, `print.css`, `favicon.svg`: about 6 KB in brotli) drops to 0 B. The encoding is part of the tag because brotli and zstd bodies are different representations. `max-age` is not raised, because the URLs carry no content hash and a package upgrade changes the bytes under the same name.
 * `/api/targets/<target>/data` takes its `ETag` from a snapshot of the coverage documents (`server._snapshot_db_mtime`: every `coverage-*.toml`'s name and content digest folded into one token, plus their total size). A rebuild writes one document per target, so a target added, removed or rewritten anywhere in the directory has to change the token. Unchanged documents answer `304 Not Modified`.
+* The release is a part of every coverage-derived tag (`server.etag_or_304`), so a browser asks again after an upgrade.
 * Every other coverage-derived read uses the same `server._etag_or_304` over its own identity: `/stats` (snapshot and target), `/asm` (snapshot, target, section, raw VA spelling, size, format) and `/sections/<s>/bytes` (snapshot, target, section, offset, size). The two places that show the freshness time (`/api/health`'s `db.mtime` and `db.mtime_utc`, and Potato Mode's footer) read the newest document mtime through `server._newest_mtime_ns`, so a rebuild of any one target moves them too.
 * Every coverage-derived memo (`/data` payloads, `/stats`, Potato's map and section stats) is keyed on the snapshot taken before the documents are read. A rebuild landing during a build could otherwise store an old payload under the new key after the `db-updated` broadcast had cleared the memo. Each publish therefore stats the documents again and drops the write when they moved. The disassembly memo's source is the original binary, so its key has a generation counter that `clear_disassembly_cache()` raises; a build already in flight writes its text under the old generation and is never served again.
 
@@ -831,7 +834,7 @@ Each filter link toggles its filter and keeps the others:
 - `EXACT` shows only exact matches
 - `RELOC` with `EXACT` on shows both
 - `EXACT` again leaves only `RELOC`
-- `All blocks` (`All functions` in the function list) removes every filter, and `[Clear search]` clears the search box
+- `All blocks` (`All functions` in the function list) removes every filter, and `Clear search` clears the search box
 
 The keys are `exact`, `reloc`, `proven`, `near_match`, `stub`, `size_mismatch`,
 `problem`, `library` and `padding`. A key stands for every cell state that shares

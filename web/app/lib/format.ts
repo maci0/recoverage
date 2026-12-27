@@ -12,8 +12,7 @@
  *
  * A `catch` binding is `unknown`, so every call site has to narrow it before
  * it can render, and the narrowings drift: one wrote the message and four
- * wrote a different form of it, and `isPaneMessage` decides whether a pane
- * holds a resting message or a failure by the `Error: ` prefix alone. ONE
+ * wrote a different form of it. ONE
  * narrowing, so a site cannot spell it a second way. A thrown non-Error (a
  * `fetch` rejection carries a `TypeError`, a `throw "..."` from a caller does
  * not) reads as its own text, which is what the previous copies rendered. */
@@ -373,67 +372,6 @@ function _cacheGet<K, V>(cache: Map<K, V>, key: K): V | undefined {
   return entry;
 }
 
-/**
- * The locale rendering of one reading, with the subnormal escape.
- *
- * `Intl` rounds to its fraction cap, so a double whose shortest spelling
- * needs more places than the cap (the smallest subnormals, 5e-324 first)
- * formats to a bare `0` — indistinguishable from a stored zero beside the
- * hex dump, which is the false zero the cap exists not to print. The
- * escape keys on the VALUE, never on the rendered text: re-parsing the
- * rendering would have to undo the locale's digits and decimal separator
- * first (a German reader's `0,000…014` reads back as 14), so a nonzero
- * finite measurement whose rendering is the text a stored `0` gives
- * takes the exact shortest spelling instead — re-digited through this
- * formatter (`_exactReading`), a real number rather than a zero the
- * bytes do not hold.
- * Comparing renderings to renderings keeps every locale's own digits:
- * the text of `0` in Arabic-Indic digits is not the text of `0` in
- * Latin ones, and a numeric comparison between them is `NaN` there.
- * Negative zero is a stored zero: `measurement !== 0` is false for it,
- * so it keeps `-0` through `Intl` as it did. Non-finite values render
- * through `Intl` unchanged (`∞`, `NaN`), as they did.
- *
- * The same escape covers the values the cap ROUNDS rather than zeroes.
- * A double's shortest spelling has at most 17 significant digits, so
- * its last digit sits at most 100 places right of the point exactly
- * when the value is at least 1e-83; below that, the cap can round in
- * the last place (9.9e-100 became 1e-99 beside the same hex dump) or
- * flush to the zero above. Those magnitudes take the exact shortest
- * spelling, re-digited through the same formatter (`_exactReading`);
- * at and above `1e-83` the decimal rendering is exact at the cap, as
- * every normal-sized reading always was.
- *
- * The two zero spellings are a pure function of the formatter (fixed
- * options, `format` mutates nothing), so they are kept beside the
- * formatter rather than re-rendered per measurement: the Data inspector
- * calls this per byte-cell, and every nonzero cell paid two extra
- * `Intl.format` calls whose results never varied. The default-locale
- * formatter's pair is spelled once at module load; a per-locale
- * formatter's pair is computed on its first escape check and kept in
- * this WeakMap, so the memo lives exactly as long as the formatter it
- * derives from and adds no unbounded map keyed on a caller spelling.
- */
-type ReadingZeros = Readonly<{ zero: string; negativeZero: string }>;
-
-const READING_ZEROS = new WeakMap<Intl.NumberFormat, ReadingZeros>();
-const READING_FORMAT_ZEROS: ReadingZeros = {
-  zero: READING_FORMAT.format(0),
-  negativeZero: READING_FORMAT.format(-0),
-};
-
-function _readingZeros(format: Intl.NumberFormat): ReadingZeros {
-  if (format === READING_FORMAT) {
-    return READING_FORMAT_ZEROS;
-  }
-  let zeros = READING_ZEROS.get(format);
-  if (zeros === undefined) {
-    zeros = { zero: format.format(0), negativeZero: format.format(-0) };
-    READING_ZEROS.set(format, zeros);
-  }
-  return zeros;
-}
-
 /** `_formatReading`'s exact escape: `String(measurement)` is the shortest
  * round-trip spelling (Latin digits, `.`/`e`/`-`), and `Intl` cannot
  * spell those magnitudes exactly. Re-digit it through `format`'s own
@@ -449,8 +387,7 @@ function _readingZeros(format: Intl.NumberFormat): ReadingZeros {
  * one glyph with no decimal-format source: it borrows a scientific
  * formatter's `exponentSeparator` part for the same resolved locale,
  * falling back to Latin `e` only when the platform has none. */
-// WeakMaps, like `_READING_ZEROS` above: the bounded `_cacheGet` LRU drops
-// a formatter from `READING_FORMATS`, but a strong Map keyed by the formatter
+// WeakMaps: the bounded `_cacheGet` LRU drops a formatter from `READING_FORMATS`, but a strong Map keyed by the formatter
 // would pin every formatter ever created (one per distinct locale spelling a
 // caller enumerated) for the life of the page. Keyed weakly, each entry
 // lives exactly as long as the formatter it derives from.
@@ -535,21 +472,28 @@ function _exactReading(format: Intl.NumberFormat, measurement: number): string {
   return minus + whole + fraction + exp;
 }
 
+/** One reading in the caller's formatter. JavaScript writes a magnitude below
+ * 1e-6 or from 1e21 up with an exponent, and so does this: as a plain decimal
+ * those are up to 309 digits, and `Intl` flushes the smallest ones to 0. */
 function _formatReading(format: Intl.NumberFormat, measurement: number): string {
-  // `0` and non-finite values still take the formatter, so `-0` keeps its
-  // sign and `NaN`/`Infinity` keep the locale's glyph.
-  const rendered = format.format(measurement);
-  if (!Number.isFinite(measurement) || measurement === 0) {
-    return rendered;
+  return Number.isFinite(measurement) && String(measurement).includes("e")
+    ? _exactReading(format, measurement)
+    : format.format(measurement);
+}
+
+/** The shortest decimal that reads back as the float32 *stored*: 49.2, where the
+ * double it widens to is 49.20000076293945. */
+export function shortestFloat32(stored: number): number {
+  if (stored === 0) {
+    return stored;
   }
-  if (Math.abs(measurement) < 1e-83) {
-    return _exactReading(format, measurement);
+  for (let digits = 6; digits < 9; digits += 1) {
+    const short = Number(stored.toPrecision(digits));
+    if (Math.fround(short) === stored) {
+      return short;
+    }
   }
-  const zeros = _readingZeros(format);
-  if (rendered === zeros.zero || rendered === zeros.negativeZero) {
-    return _exactReading(format, measurement);
-  }
-  return rendered;
+  return Number(stored.toPrecision(9));
 }
 
 export function reading(measurement: number, locale?: string | ReadonlyArray<string>): string {
@@ -833,10 +777,8 @@ type NaiveStamp = {
 
 /** `parsed.toLocaleString()` spelled through one cached formatter.
  *
- * A no-argument `toLocaleString()` is an `Intl.DateTimeFormat` with the
- * default locale and these options (`year`/`month`/`day` numeric, hour
- * numeric, minute/second two-digit), built fresh per call. The cached
- * instance renders field for field the same string while being built once.
+ * "Dec 20, 2026, 4:30 PM" in the reader's own locale, the form the web app
+ * prints. The cached instance is built once instead of per call.
  * `format()` throws on an invalid date where `toLocaleString()` spelled
  * "Invalid Date", which is why the `Number.isNaN` guard in `dateTime` stays.
  *
@@ -844,12 +786,8 @@ type NaiveStamp = {
  * `Intl` instance here. A mid-session locale switch would need a fresh
  * formatter, the same upgrade path the count caches name. */
 const LOCALE_DATE_TIME = new Intl.DateTimeFormat(undefined, {
-  year: "numeric",
-  month: "numeric",
-  day: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
-  second: "2-digit",
+  dateStyle: "medium",
+  timeStyle: "short",
 });
 
 export function dateTime(stamp: string): string {
@@ -1428,30 +1366,37 @@ export const MSG = {
   /** The pane's text is shown, but the highlighter that colours it could not
    * be loaded. A chunk fetch that fails is a visible state: plain text with no
    * word here reads as a pane that simply has no colours. */
-  HIGHLIGHT_FAILED: "(syntax highlighting unavailable: the highlighter failed to load)",
-  ERROR_PREFIX: "Error: ",
-  SELECT_FUNCTION: "(select a function)",
-  NO_C_SOURCE:
-    "(no C implementation for this function yet; its assembly and original bytes are in the panes beside this one)",
-  NO_DOCS: "No documentation recorded in metadata",
-  NO_C_FOR_BLOCK: "(no C implementation; the assembly and original bytes of this block are in the panes beside this one)",
-  UNDOCUMENTED_BLOCK: "(undocumented block)",
-  ASM_PLACEHOLDER:
-    "(no disassembly for this block; its original bytes are in the pane beside this one)",
+  HIGHLIGHT_FAILED: "The syntax colors did not load.",
+  /** How every failure a pane shows begins: the panel's Retry keys on it. */
+  FAILED_PREFIX: "relumea could not ",
+  SELECT_FUNCTION: "No block selected.",
+  NO_C_SOURCE: "No C source for this function.",
+  NO_DOCS: "No documentation in the metadata.",
+  NO_C_FOR_BLOCK: "No C source for this block.",
+  UNDOCUMENTED_BLOCK: "Undocumented block",
+  ASM_PLACEHOLDER: "No disassembly for this block.",
+  /** The server's reason for having none, after the prefix `isEmptyMessage`
+   * reads. A word joiner keeps "x86-64" whole at the end of a line. */
+  ASM_REFUSED: (reason: string) => `No disassembly: ${reason.replaceAll("x86-64", "x86-\u206064")}`,
   // The disassembly fetch itself failed (network, a refused request, an
   // invalid body), as distinct from a block that settled with none to
   // show: the resting message above claims the block HAS no disassembly,
   // so a failure spelled with it sent the reader past a retryable miss.
-  // It starts with `Error: ` so the panel's failure test puts Retry beside
-  // it, and it carries the cause the way the detail failure does.
-  ASM_FAILED: (detail: string) => `Error: could not load the disassembly: ${detail}`,
-  DATA_SECTION_NO_ASM: "(data section: no disassembly)",
-  BYTES_FAILED: "(byte range falls outside the original binary)",
-  BYTES_BSS: "(uninitialized data: no bytes in the file)",
-  BYTES_LOAD_FAILED:
-    "(original binary not found: expected it at /original/ in the project directory)",
+  // It starts with `FAILED_PREFIX` so the panel's failure test puts Retry
+  // beside it, and it carries the cause the way the detail failure does.
+  ASM_FAILED: (detail: string) => `relumea could not load the disassembly: ${detail}`,
+  DETAIL_FAILED: (detail: string) => `relumea could not load this block: ${detail}`,
+  FUNCTION_MISSING: (name: string, target: string) =>
+    `relumea could not find ${isolate(name)} in ${isolate(target)}.`,
+  DATA_SECTION_NO_ASM: "No disassembly for a data section.",
+  BYTES_FAILED: "This range lies outside the original binary.",
+  BYTES_BSS: "Uninitialized data. The file holds no bytes for it.",
+  BINARY_MISSING: (target: string) =>
+    `relumea could not find the original binary of ${isolate(target)}.`,
+  /** The last line of a dump that shows the head of a longer block. */
+  MORE_BYTES: (left: number) => `… ${count(left)} more ${plural(left, BYTE_FORMS)}`,
   GLOBAL_VAR: "Global variable",
-  NA: "(n/a)",
+  NA: "Not recorded",
   REGEN_USING_CACHE: (remaining: number) =>
     `Using cached data. Regeneration available in ${secondsLabel(remaining)}.`,
   REGEN_IN_PROGRESS: "Regenerating…",
@@ -1460,15 +1405,25 @@ export const MSG = {
   REGEN_DONE: "Coverage data regenerated.",
   REGEN_UNAVAILABLE: "Regeneration unavailable",
   LIVE_RELOAD_OFF:
-    "Live reload disconnected: the map refreshes only when you reload the page. Reconnecting…",
-  FETCH_FAILED: (url: string) => `(failed to load: ${url})`,
-  JUMP_NO_BLOCK: (address: string) =>
-    `No block covers ${address} in this target, so there is nothing to select.`,
+    "The live connection is lost and relumea is reconnecting. Reload the page to see newer results.",
+  FETCH_FAILED: (url: string) => `relumea could not load ${isolate(url)}.`,
+  JUMP_NO_BLOCK: (address: string) => `No block covers ${address} in this target.`,
   JUMP_LOADING_SECTION: (section: string) =>
     `Loading ${isolate(section)} to reach that address…`,
-  NO_DECL: "(no declaration found)",
-  DETAIL_UNAVAILABLE: "(the detail view did not load; use Retry above)",
+  NO_DECL: "No declaration found.",
 } as const;
+
+/** A failure message, and the request id set apart from it. */
+export type FailureParts = { body: string; request: string | null };
+
+const REQUEST_TAIL_RE = /^(?<body>[\s\S]*) \[request (?<request>[^\]\n]+)\]$/u;
+
+/** A failure message and the request id `api.describeRefusal` ends it with,
+ * apart, so the id can be set smaller than the sentence. */
+export function splitRequest(message: string): FailureParts {
+  const groups = REQUEST_TAIL_RE.exec(message)?.groups;
+  return { body: groups?.["body"] ?? message, request: groups?.["request"] ?? null };
+}
 
 /** `paths.sourceRoot` and `paths.originalDll` come out of the coverage
  * documents, so a document built from a hostile binary can hold any string.

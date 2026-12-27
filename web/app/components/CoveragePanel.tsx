@@ -51,7 +51,7 @@ const VA_JUMP_CLASS =
  * `hex` calls for the identical strings. Verbatim: same base arithmetic,
  * same width, same separator. */
 function cellRange(base: number, cell: Cell): string {
-  return `${hex(base + cell.start, 8)}..${hex(base + cell.end, 8)}`;
+  return `${hex(base + cell.start, 8)} to ${hex(base + cell.end, 8)}`;
 }
 
 /** The selected block's detail.
@@ -77,8 +77,7 @@ export type CoveragePanelProps = {
   onClose?: (() => void) | undefined;
   /** Refetch this selection after a pane failed to load. Shown only while a
    * pane carries a failure message; without it the reader's only way onward
-   * from "(failed to load: ...)" was re-selecting the block or reloading
-   * the page. */
+   * was re-selecting the block or reloading the page. */
   onRetry?: (() => void) | undefined;
   /** Out of the flow while the map above it is still a loading line, which
    * would push it down when the map lands. */
@@ -88,10 +87,7 @@ export type CoveragePanelProps = {
 /** The `dock` utility's gap under the panel. */
 const DOCK_MARGIN_PX = 16;
 
-/** Pane text that stands for "nothing to", which turns Copy and Open off:
- * copying "(select a function)" is never what the reader wants. One frozen
- * set, built once, answers the test in O(1) instead of up to fifteen string
- * comparisons per pane render; the two prefix arms stay verbatim. */
+/** Pane text that says the pane holds nothing, which turns Copy and Open off. */
 const EMPTY_MESSAGES: ReadonlySet<string> = new Set([
   MSG.SELECT_FUNCTION,
   MSG.ASM_PLACEHOLDER,
@@ -101,38 +97,25 @@ const EMPTY_MESSAGES: ReadonlySet<string> = new Set([
   MSG.DATA_SECTION_NO_ASM,
   MSG.BYTES_FAILED,
   MSG.BYTES_BSS,
-  MSG.BYTES_LOAD_FAILED,
   MSG.GLOBAL_VAR,
   MSG.NO_DECL,
-  MSG.NA,
   MSG.LOADING,
   MSG.ASM_LOADING,
-  MSG.DETAIL_UNAVAILABLE,
 ]);
 
-/** A reason the server gave instead of a pane's text ("(not enough bytes in
- * DLL: ...)"): one line, all of it in parentheses, which no source file,
- * disassembly or dump is. */
-const SERVER_MESSAGE_RE = /^\([^\n]*\)$/u;
+const ASM_REFUSED_PREFIX = MSG.ASM_REFUSED("");
 
 function isEmptyMessage(text: string): boolean {
-  return (
-    EMPTY_MESSAGES.has(text) || text.startsWith(MSG.ERROR_PREFIX) || text.startsWith("(failed to load:") || SERVER_MESSAGE_RE.test(text)
-  );
+  return EMPTY_MESSAGES.has(text) || isFailureMessage(text) || text.startsWith(ASM_REFUSED_PREFIX);
 }
 
 /** A pane message that names a failure rather than an absence: the fetch
  * itself failed, so a Retry can plausibly succeed where re-reading cannot.
- * Absences ("(no C implementation ...)", a byte range outside the binary)
+ * Absences (no C source, a byte range outside the binary)
  * are settled facts about this document, and offering Retry beside them
  * would send the reader after a result no reload can change. */
 function isFailureMessage(text: string | null): boolean {
-  return (
-    text !== null &&
-    (text.startsWith(MSG.ERROR_PREFIX) ||
-      text.startsWith("(failed to load:") ||
-      text === MSG.BYTES_LOAD_FAILED)
-  );
+  return text !== null && text.startsWith(MSG.FAILED_PREFIX);
 }
 
 /** The verdict word's ink (`st-*`), keyed by the status rebrew wrote. A status
@@ -174,6 +157,12 @@ function filled(column: string | null | undefined): string | null {
   return column == null || column === "" ? null : column;
 }
 
+/** The status as the map's key spells it: `NEAR_MATCHING` is the document's
+ * word for NEAR. */
+function statusWord(status: string): string {
+  return /^near_match(?:ing)?$/iu.test(status) ? "NEAR" : status;
+}
+
 function statusInk(status: string): string {
   const folded = STATUS_INK_MEMO.get(status);
   if (folded !== undefined) {
@@ -204,7 +193,7 @@ function PaneTitle({ icon, heading }: { icon: IconName; heading: string }): Comp
 /** One of the three panes under the head: a bar with its name and controls, and
  * its text filling the rest, so the three end on one line. */
 const PANE_CLASS = "section flex min-w-0 flex-col border-t border-border bg-surface";
-const PANE_HEAD_CLASS = "section-title flex min-h-10 items-center gap-2 py-1 ps-4 pe-2";
+const PANE_HEAD_CLASS = "section-title flex min-h-10 items-center gap-2 border-b border-border py-1 ps-4 pe-2";
 
 function CodeSection({
   icon,
@@ -221,7 +210,7 @@ function CodeSection({
   text: string;
   /** The line the pane opens at. */
   topLine?: number;
-  onOpen: (heading: string, text: string, language: HighlightLanguage) => void;
+  onOpen: (heading: string, text: string, language: HighlightLanguage, topLine?: number) => void;
   onAddressClick?: (address: string) => void;
 }): ComponentChildren {
   const empty = isEmptyMessage(text);
@@ -244,7 +233,7 @@ function CodeSection({
             aria-label={`Open ${heading} in a larger view`}
             title={empty ? "This pane holds no code to open" : ""}
             disabled={empty}
-            onClick={() => onOpen(heading, text, language)}
+            onClick={() => onOpen(heading, text, language, topLine)}
           >
             Open
           </Button>
@@ -253,7 +242,7 @@ function CodeSection({
       <HighlightedCode
         text={text}
         language={language}
-        className="grow border-t border-border"
+        className="grow"
         label={`${heading} pane`}
         topLine={topLine}
         plain={empty}
@@ -364,6 +353,11 @@ export function FunctionMeta({
   // scales, floors, and refuses a value the document spelled as something else.
   const fnSimilarity = similarityPct(fn.similarity);
   const lastVerifySimilarity = similarityPct(fn.last_verify?.similarity);
+  // Two readings of one measure: the function's own column and the last verify
+  // record. They are one row until they differ.
+  const oneSimilarity = fnSimilarity === null || lastVerifySimilarity === null || fnSimilarity === lastVerifySimilarity;
+  const roles = listJoin([...(fn.is_export === 1 ? ["exported"] : []), ...(fn.is_thunk === 1 ? ["import thunk"] : [])]);
+  const kind = filled(fn.markerType) ?? MSG.NA;
   const updatedBy = filled(fn.updated_by);
   const symbol = filled(fn.symbol);
   const ghidraName = filled(fn.ghidra_name);
@@ -403,12 +397,12 @@ export function FunctionMeta({
             statusInk(status),
           )}
         >
-          {status}
+          {statusWord(status)}
         </span>
       </MetaItem>
       <MetaItem label="Module">{filled(fn.module) ?? MSG.NA}</MetaItem>
       <MetaItem label="Compiler">{filled(fn.cflags) ?? MSG.NA}</MetaItem>
-      <MetaItem label="Kind">{filled(fn.markerType) ?? MSG.NA}</MetaItem>
+      <MetaItem label="Kind">{roles === "" ? kind : `${kind} (${roles})`}</MetaItem>
       {blocker === null ? null : (
         <MetaItem label="Blocker" fullWidth>
           <span className="meta-value">{blocker}</span>
@@ -427,14 +421,14 @@ export function FunctionMeta({
       ) : null}
       {sizeReason === null ? null : <MetaItem label="Size source">{sizeReason}</MetaItem>}
       {fn.last_verify == null ? null : (
-        <MetaItem label="Verified" wide>
+        <MetaItem label="Last check" wide>
           {`${fn.last_verify.verified_at == null ? "" : dateTime(fn.last_verify.verified_at)}${
             fn.last_verify.byte_delta == null ? "" : ` (${isolate(`Δ${byteCount(fn.last_verify.byte_delta)}`)})`
           }`}
         </MetaItem>
       )}
-      {lastVerifySimilarity === null ? null : (
-        <MetaItem label="Code similarity">{lastVerifySimilarity}</MetaItem>
+      {oneSimilarity ? null : (
+        <MetaItem label="Similarity, last check">{lastVerifySimilarity}</MetaItem>
       )}
       {fn.last_verify?.diff_lines == null ? null : (
         <MetaItem label="Diff lines">{count(fn.last_verify.diff_lines)}</MetaItem>
@@ -450,16 +444,16 @@ export function FunctionMeta({
           {`${updatedBy}${updatedAt === null ? "" : ` (${dateTime(updatedAt)})`}`}
         </MetaItem>
       )}
-      {fnSimilarity === null ? null : <MetaItem label="Similarity">{fnSimilarity}</MetaItem>}
-      {fn.is_thunk === 1 ? <MetaItem label="Type">IAT thunk (not reversible)</MetaItem> : null}
-      {fn.is_export === 1 ? <MetaItem label="Type">Exported function</MetaItem> : null}
+      {fnSimilarity === null && lastVerifySimilarity === null ? null : (
+        <MetaItem label={oneSimilarity ? "Similarity" : "Similarity, metadata"}>{fnSimilarity ?? lastVerifySimilarity}</MetaItem>
+      )}
       {sha256 === null ? null : (
         // The row shows enough of the digest to recognise it beside another
         // report, and the rest is one hover away: a digest truncated with no
         // way to read or take the whole of it is a value the reader cannot
         // use, and the panel head's Copy button is how the rest of this panel
         // hands over a value verbatim.
-        <MetaItem label="SHA256">
+        <MetaItem label="SHA-256">
           <span title={sha256}>{`${sha256.slice(0, 16)}…`}</span>
         </MetaItem>
       )}
@@ -586,6 +580,7 @@ export function CoveragePanel({
     title: string;
     text: string;
     language: HighlightLanguage;
+    topLine: number;
   } | null>(null);
 
   const { cells } = section ?? {};
@@ -602,9 +597,9 @@ export function CoveragePanel({
       : cells[cellIndex];
   const { fn } = panes;
   const selected = fn !== null || cellIndex !== null;
-  // Any pane naming a failed fetch puts Retry beside Close: the failure
-  // text alone ("(failed to load: /files/...)") left re-selecting the
-  // block or reloading the page as the only ways onward.
+  // Any pane naming a failed fetch puts Retry beside the copy controls: the
+  // failure text alone left re-selecting the block or reloading the page as
+  // the only ways onward.
   const paneFailed =
     onRetry !== undefined &&
     (isFailureMessage(panes.source) ||
@@ -613,8 +608,8 @@ export function CoveragePanel({
       isFailureMessage(panes.docs));
   const subject = cellIndex === null ? (section?.name ?? "") : `Block ${count(cellIndex)}`;
   const title = isolate(fn?.name ?? subject);
-  const openModal = (heading: string, text: string, language: HighlightLanguage): void => {
-    setModal({ title: `${heading}: ${title}`, text, language });
+  const openModal = (heading: string, text: string, language: HighlightLanguage, topLine = 0): void => {
+    setModal({ title: `${heading}: ${title}`, text, language, topLine });
   };
   let copyVA: string | null = null;
   let cellRangeText: string | undefined = undefined;
@@ -626,7 +621,7 @@ export function CoveragePanel({
     cellRangeText = cellRange(section?.va ?? 0, cell);
     copyVA = cellRangeText;
   }
-  // The whole digest behind the abbreviated SHA256 row, or null when the
+  // The whole digest behind the abbreviated SHA-256 row, or null when the
   // function carries none. Shown beside the other two copy controls because a
   // digest the panel abbreviates is otherwise a value no reader can take
   // anywhere: it is the one row whose full text is longer than the row.
@@ -720,9 +715,9 @@ export function CoveragePanel({
             >
               {title}
             </h2>
-            {/* Under `sm` the buttons always take a row of their own, so they
-                start at the title's edge rather than hanging off the right. */}
-            <div className="panel-actions flex shrink-0 flex-wrap gap-2 sm:ms-auto sm:justify-end">
+            {/* Under `sm` the buttons take the row under the title, and the
+                close button stays at the end of the title's own row. */}
+            <div className="panel-actions flex flex-wrap gap-2 max-sm:order-last max-sm:w-full sm:shrink-0">
               {/* Not disabled when there is no address to take: a disabled
                   button swallows the click and its title with it, so the
                   reader got no answer at all, while every other copy control
@@ -753,20 +748,9 @@ export function CoveragePanel({
                 <CopyButton
                   label="Copy SHA"
                   value={copySha}
-                  ariaLabel="Copy SHA256"
-                  title="Copy the function's full SHA256 digest"
+                  ariaLabel="Copy SHA-256"
+                  title="Copy the function's full SHA-256 digest"
                 />
-              )}
-              {onClose !== undefined && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label="Close block detail"
-                  title="Close this block's detail"
-                  onClick={onClose}
-                >
-                  <Icon name="x" />
-                </Button>
               )}
               {paneFailed && (
                 <Button
@@ -779,6 +763,18 @@ export function CoveragePanel({
                 </Button>
               )}
             </div>
+            {onClose !== undefined && (
+              <Button
+                variant="ghost"
+                size="icon"
+                className="shrink-0 print:hidden"
+                aria-label="Close block detail"
+                title="Close this block's detail"
+                onClick={onClose}
+              >
+                <Icon name="x" />
+              </Button>
+            )}
           </div>
           <div className="mt-3">
             <PanelMeta
@@ -862,8 +858,7 @@ export function CoveragePanel({
           </div>
         ) : (
           <p className="hint m-0 text-data text-text-muted">
-            Click a block on the map, move to one with the arrow keys and press Enter, or search
-            for a function in the topbar, to see its C source, disassembly and original bytes here.
+            Select a block to see its C source, disassembly and original bytes.
           </p>
         )}
       <CodeModal
@@ -871,6 +866,7 @@ export function CoveragePanel({
         title={modal?.title ?? ""}
         text={modal?.text ?? ""}
         language={modal?.language ?? "c"}
+        topLine={modal?.topLine ?? 0}
         onClose={() => setModal(null)}
       />
     </aside>

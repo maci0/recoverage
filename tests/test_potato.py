@@ -555,16 +555,16 @@ def test_null_va_section_renders_grid_and_panel(
     html = render_potato_url("/potato?target=NULLVA_POTATO&section=.bss")
     assert '<table id="grid"' in html, "grid rendered for a NULL-va section"
     # Cell titles show file-relative offsets: hex() of 0..16.
-    assert "0x0..0x10 | DATA" in html
+    assert "0x0 to 0x10 | DATA" in html
 
     panel = render_potato_url("/potato?target=NULLVA_POTATO&section=.bss&idx=0")
     assert "Block 0" in panel
-    assert "0x00000000 .. 0x00000010" in panel
+    assert "0x00000000 to 0x00000010" in panel
 
 
 @pytest.mark.parametrize(
     ("state", "word"),
-    [("none", "UNDOCUMENTED"), ("near_match", "NEAR_MATCHING"), ("compile_error", "COMPILE_ERROR")],
+    [("none", "UNDOCUMENTED"), ("near_match", "NEAR"), ("compile_error", "COMPILE_ERROR")],
 )
 def test_the_panel_names_a_state_the_way_the_legend_does(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, state: str, word: str
@@ -1264,7 +1264,8 @@ def test_spa_status_ink_memo_matches_the_direct_fold(tmp_path: Path) -> None:
         + "  const walk = (node) => {\n"
         + "    if (Array.isArray(node)) node.forEach(walk);\n"
         + "    else if (node !== null && typeof node === 'object' && 'props' in node) {\n"
-        + "      if (node.props.children === status) found.push(node.props.className);\n"
+        + "      const word = /^near_match(ing)?$/iu.test(status) ? 'NEAR' : status;\n"
+        + "      if (node.props.children === word) found.push(node.props.className);\n"
         + "      walk(node.props.children);\n"
         + "    }\n"
         + "  };\n"
@@ -1581,6 +1582,11 @@ def test_format_data_inspector():
         else:
             assert str(value) in inspector, inspector
 
+    # The shortest decimal of the stored float, not of the double it widens to.
+    for value, shown in ((49.2, "49.2"), (0.1, "0.1"), (16777217.0, "16777216.0")):
+        inspector = _format_data_inspector(struct.pack("<f", value))
+        assert f">{shown}<" in inspector, inspector
+
     inspector = _format_data_inspector(struct.pack("<b", -42))
     assert "<table" in inspector and "</table>" in inspector
     assert _format_data_inspector(b"") == ""
@@ -1660,20 +1666,19 @@ URLS = [
     ("/potato?section=.data&idx=0", "cell on .data", (), ()),
     ("/potato?section=.bss&idx=0", "cell on .bss", (), ()),
     # The synthetic DB matches no function name against "alloc", but the
-    # banner is the contract: a term that finds nothing says so, and says
-    # how to fix the spelling.
+    # banner is the contract: a term that finds nothing says so.
     (
         "/potato?search=alloc",
         "search alloc",
-        ("0 matches for &quot;alloc&quot;", "Check the spelling"),
+        ("No function matches &quot;alloc&quot;.",),
         (),
     ),
     ("/potato?search=0x1000", "search VA prefix", (" for &quot;",), ()),
-    ("/potato?search=g_ServerConfig", "global search", (" for &quot;",), ()),
+    ("/potato?search=g_ServerConfig", "global search", ("g_ServerConfig&quot;",), ()),
     (
         "/potato?search=nonexistent_xyz",
         "search no results",
-        ("0 matches for", "Check the spelling"),
+        ("No function matches &quot;nonexistent_xyz&quot;.",),
         (),
     ),
     (
@@ -1694,7 +1699,7 @@ URLS = [
     (
         "/potato?search=<script>alert(1)</script>",
         "XSS in search",
-        (" for &quot;", "&lt;script&gt;alert(1)&lt;/script&gt;"),
+        ("No function matches &quot;", "&lt;script&gt;alert(1)&lt;/script&gt;"),
         ("<script>alert(1)</script>",),
     ),
     (
@@ -1847,7 +1852,7 @@ def test_multi_function_cell(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     The panel's unknown-first-name branch used to be reached for such a cell in
     a document with no functions rows; the cell lists two names, so it is never
-    the "No functions in this block." case.
+    the "No function in this block." case.
     """
     _write_doc(
         tmp_path,
@@ -1866,30 +1871,23 @@ def test_multi_function_cell(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
     html = render_potato_url("/potato?target=MULTIFN_POTATO&section=.text&idx=0")
     # A cell carrying two function names is not an empty cell, so the panel
-    # must not take the "No functions in this block" branch.
-    assert "No functions in this block" not in html
+    # must not take the "No function in this block" branch.
+    assert "No function in this block" not in html
     # The document seeds no functions/globals rows, so the cell's primary
-    # function (_a, first of the two) lands in the Unknown branch.
-    assert "Unknown: _a" in html
-    # The Unknown arm is a dead end unless it says why there is no detail
-    # and where to go next: the reader arrived from the map mid-investigation
-    # and Prev and Next are the way onward.
-    assert "no matching row in the coverage document" in html
-    assert "Use Prev and Next, or the map, to reach a documented block" in html
+    # function (_a, first of the two) is named as missing, never as found.
+    assert "could not find _a in MULTIFN_POTATO." in html
+    # Prev and Next stand above it as the way onward, so the line does not
+    # repeat them.
+    assert "Use Prev and Next" not in html
 
 
 def test_unreadable_source_panel_points_at_the_panes_below(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """An unreadable C pane must say the code is still on this page.
+    """An unreadable C pane names the file and says it was not read.
 
-    The heading names the file and the line said it could not be read, then
-    stopped: a reader decides from that alone whether the function's code
-    exists anywhere, and on a `.text` panel the Assembly and Original bytes
-    panes below carry it. The SPA's "(failed to load: ...)" sits in a panel
-    whose other panes are visibly present; Potato's bare sentence there
-    read as the whole panel's verdict. Rendered over a real function row
-    whose named file is absent from the project tree.
+    Rendered over a real function row whose named file is absent from the
+    project tree.
     """
     _write_doc(
         tmp_path,
@@ -1917,26 +1915,14 @@ def test_unreadable_source_panel_points_at_the_panes_below(
         ],
     )
     html = render_potato_url("/potato?target=UNREADABLE_POTATO&section=.text&idx=0")
-    # The pane the failure leaves behind: the bare sentence this test
-    # replaces had no onward cue, so the rendered words are the assertion.
-    assert (
-        "The source file could not be read. The function's assembly and original bytes are below."
-        in html
-    )
+    assert "C source (definitely/absent.c)" in html
+    assert "relumea could not read this file." in html
 
 
-def test_empty_block_panel_names_the_next_step(
+def test_empty_block_panel_says_it_holds_no_function(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A block holding no functions must say where to go next.
-
-    The Unknown arm beside it ends "Use [Prev]/[Next] or the map to reach a
-    documented block"; this arm stopped at the period, so a reader who
-    clicked an undocumented block (the common case: a `none` cell) met a
-    dead end with the hex dump as the only content and no cue that stepping
-    to the next block was the way onward. Rendered, so the words the reader
-    reads are the ones asserted.
-    """
+    """A block with no function says so, beside its bytes."""
     _write_doc(
         tmp_path,
         monkeypatch,
@@ -1953,8 +1939,7 @@ def test_empty_block_panel_names_the_next_step(
         },
     )
     html = render_potato_url("/potato?target=EMPTYBLOCK_POTATO&section=.text&idx=0")
-    assert "No functions in this block" in html
-    assert "Use Prev and Next, or the map above, to reach a documented one" in html
+    assert "No function in this block." in html
 
 
 def test_target_switch_carries_the_search_and_filter(
@@ -2027,10 +2012,7 @@ def test_function_panel_names_the_sections_it_could_not_fill(
         ],
     )
     html = render_potato_url("/potato?target=MISSING_POTATO&section=.text&idx=0")
-    assert "No C implementation for this function yet." in html
-    # The C pane's absence must point at what carries the code instead, so
-    # the reader does not stop at a bare period mid-investigation.
-    assert "Its assembly and original bytes are below." in html
+    assert "No C source for this function." in html
     assert "Original bytes" in html
     assert "These bytes are missing from the binary." in html
 
@@ -2055,7 +2037,7 @@ def test_function_list_no_match_says_what_to_do():
     html = render_potato_url(
         f"/potato?target={target}&section=.text&view=functions&search=zzz_no_such_function"
     )
-    assert "No functions match" in html
+    assert "No function matches" in html
     assert "zzz_no_such_function" in html
     assert ">Clear search<" in html
     # The clear link keeps the view and the status filter, and drops the query.
@@ -2132,54 +2114,41 @@ def test_function_list_no_match_status_filter_offers_a_way_back():
     html = render_potato_url(
         f"/potato?target={target}&section=.text&view=functions&status=NO_SUCH_STATUS"
     )
-    assert "No functions with status" in html
+    assert "No function has the status NO_SUCH_STATUS." in html
     assert ">Clear filter<" in html
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
-def test_search_status_line_explains_an_empty_result():
-    """The SPA's search line spells out what to try; Potato's must match.
+def test_search_status_line_names_an_empty_result():
+    """A search that finds nothing says so in the words the SPA uses.
 
     Rendered, not read off _PAGE_SRC: the literal is behind the
     `search_match_count == 0` branch, so a template check alone stays green
-    when the count never reaches it (the hint on every search, or on none).
+    when the count never reaches it.
     """
     target = require_target()
     if not target:
         pytest.fail("no coverage target resolved: the synthetic document is missing or unreadable")
-    hint = (
-        "Check the spelling, or search by address. "
-        "Try another term in the search box above, or clear the search."
-    )
     empty = render_potato_url(f"/potato?target={target}&search=zzz_no_such_function")
-    assert hint in empty
-    assert "0 matches for &quot;zzz_no_such_function&quot;." in empty
+    assert "No function matches &quot;zzz_no_such_function&quot;." in empty
     hit = render_potato_url(f"/potato?target={target}&search=_func_a")
-    assert hint not in hit
+    assert "No function matches" not in hit
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
 def test_function_list_empty_result_names_the_next_step():
-    """A list emptied by a search or a status criterion must say what to do next.
-
-    "No functions match ..." with only a [Clear search] left a reader whose
-    query matched nothing with no cue that the criterion, not the data, was
-    the cause — and no cue to check the spelling against the address form.
-    Rendered, so the row the reader reads carries the guidance.
-    """
+    """A list emptied by a search or a status names it and offers to clear it."""
     target = require_target()
     if not target:
         pytest.fail("no coverage target resolved: the synthetic document is missing or unreadable")
     searched = render_potato_url(
         f"/potato?target={target}&view=functions&search=zzz_no_such_function"
     )
-    assert "No functions match" in searched
-    assert "Check the spelling, or search by address." in searched
+    assert "No function matches &quot;zzz_no_such_function&quot;." in searched
     assert ">Clear search<" in searched
 
     filtered = render_potato_url(f"/potato?target={target}&view=functions&status=NO_SUCH_STATUS")
-    assert "No functions with status" in filtered
-    assert "Check the status, or clear it to list every function." in filtered
+    assert "No function has the status NO_SUCH_STATUS." in filtered
     assert ">Clear filter<" in filtered
 
 
@@ -2198,7 +2167,7 @@ def test_function_list_empty_without_criteria_names_the_next_step(
     _write_doc(tmp_path, monkeypatch, "EMPTY_POTATO", {".bss": {"va": 0x2000, "size": 64}})
     html = render_potato_url("/potato?target=EMPTY_POTATO&section=.bss&view=functions")
     assert "No functions in this section." in html
-    assert ">coverage map<" in html
+    assert ">Coverage map<" in html
     assert "No functions found." not in html
 
 
@@ -2207,14 +2176,14 @@ def test_search_status_counts_the_rows_the_function_list_prints():
     """The status line sits above both views, so the list has to fill it in.
 
     Only the grid view built the match set, so a search in the function list
-    read "0 matches" and "Check the spelling" directly over a table
+    read "0 matches" directly over a table
     full of the rows it had just matched.
     """
     target = require_target()
     if not target:
         pytest.fail("no coverage target resolved: the synthetic document is missing or unreadable")
     html = render_potato_url(f"/potato?target={target}&view=functions&search=_func_a")
-    assert "Check the spelling" not in html
+    assert "No function matches" not in html
     assert re.search(r"\b[1-9]\d* match(es)? for &quot;_func_a&quot;", html)
 
 
@@ -2497,6 +2466,8 @@ def test_every_accesskey_is_listed_in_the_footer():
     html = render_potato_url(f"/potato?target={target}")
     legend = re.search(r"Key: ([^<]*)", html)
     assert legend is not None
+    # A letter and what it opens stay on one line.
+    assert all(" " not in part for part in legend.group(1).split(" · "))
     listed = {part.split()[0] for part in legend.group(1).split(" · ")}
     assert listed == {
         f"Alt+{letter.upper()}" for letter in re.findall(r'accesskey="([^"]*)"', html)
@@ -2928,7 +2899,7 @@ def test_function_detail_shows_verify_similarity():
     hits: list[int] = []
     for idx in range(32):
         html = render_potato_url(f"/potato?target={target}&section=.text&idx={idx}")
-        if "last_verify_similarity" in html:
+        if ">Similarity, last check<" in html or "87.3%" in html:
             assert "87.3%" in html, f"idx={idx}: verify similarity label without scaled 87.3%"
             assert "0.873" not in html, f"idx={idx}: bare fraction rendered instead of percent"
             assert "_func_a" in html, f"idx={idx}: verify row on a panel that is not _func_a"
@@ -2978,7 +2949,7 @@ def test_function_detail_similarity_fraction_rendered_as_percent(
     )
 
     panel = render_potato_url("/potato?target=SIMFRAC_POTATO&section=.text&idx=0")
-    assert ">similarity<" in panel
+    assert ">Similarity<" in panel
     assert "87.3%" in panel
     assert "0.8734" not in panel
 
@@ -3462,7 +3433,7 @@ class TestIdxParsing:
             assert "That block is no longer here" not in html
         else:
             assert "That block is no longer here" in html
-            assert "The coverage may have been rebuilt since it was copied" in html
+            assert "The coverage may have been rebuilt since the link was copied" in html
 
     def test_absent_idx_keeps_the_plain_prompt(self) -> None:
         target = require_target()
@@ -3489,8 +3460,7 @@ class TestIdxParsing:
         )
         html = render_potato_url("/potato?target=ZEROBLOCK_POTATO&section=.bss")
         assert "No blocks in this section." in html
-        assert "Another section's blocks are under its tab above." in html
-        assert "This section holds no blocks to select." in html
+        assert "No block selected" in html
         assert "Click any colored block in the grid" not in html
 
 
@@ -3863,7 +3833,8 @@ class TestV4StateColors:
         )
         # Anchor on this cell's own alt text: the sizing row in front of the
         # data row also carries bgcolor attributes.
-        anchor = html.index(f"0x0..0x1 | {state.upper()}")
+        word = "NEAR" if state == "near_matching" else state.upper()
+        anchor = html.index(f"0x0 to 0x1 | {word}")
         marker = html.rindex('bgcolor="', 0, anchor) + len('bgcolor="')
         return html[marker : html.index('"', marker)]
 
@@ -5468,7 +5439,7 @@ class TestDbUnavailableContract:
         fn_data: dict[str, Any] = {"va": 0x1000}
         _panel_fn_attach_verify(snap, fn_data)
         assert fn_data["last_verify_similarity"] == "50.0%"
-        assert fn_data["last_verify_delta"] == "4B"
+        assert fn_data["last_verify_delta"] == "4 bytes"
 
         absent: dict[str, Any] = {"va": 0x2000}
         _panel_fn_attach_verify(snap, absent)
@@ -5758,7 +5729,7 @@ _DARK_TOKEN_RE = re.compile(
 
 # The favicon is read by two mark tests; one cached read serves both,
 # like `_dark_tokens` below (per-test reads re-opened the same file).
-_FAVICON_CELLS_RE = re.compile(r"""x=['"]([\d.]+)['"] y=['"]([\d.]+)['"]""")
+_FAVICON_DRAWINGS_RE = re.compile(r'<g id="s(\d+)"(.*?)</g>', re.DOTALL)
 
 
 @functools.cache
@@ -6004,7 +5975,10 @@ class TestPageIdentityMatchesTheSpa:
         from recoverage import potato
 
         assert potato.MARK_ON_DARK_SVG == potato.R_LOGO_SVG
-        assert len(_FAVICON_CELLS_RE.findall(_favicon_svg())) == 10, "nine cells and the rim"
+        drawings = dict(_FAVICON_DRAWINGS_RE.findall(_favicon_svg()))
+        assert list(drawings) == ["16", "20", "24", "32"], "one drawing for each size"
+        for size, drawing in drawings.items():
+            assert len(re.findall(r"M[\d.]+,", drawing)) == 9, f"{size}px: an r in nine cells"
 
     def test_potato_tab_icon_is_the_shared_logo(self) -> None:
         from recoverage import potato
@@ -6013,11 +5987,12 @@ class TestPageIdentityMatchesTheSpa:
         assert "data:image/svg+xml,%3Csvg" not in potato._PAGE_SRC
 
     def test_the_favicon_is_one_drawing_on_every_scheme(self) -> None:
-        """Glass does not follow the theme, so the mark names no media query and
-        lights its one cell with the EXACT lamp."""
+        """Glass does not follow the theme, so the mark asks for no color scheme,
+        and each size lights its one cell with the EXACT lamp."""
         favicon = _favicon_svg()
         assert "prefers-color-scheme" not in favicon
-        assert favicon.count(_glass_token("lamp-exact")) == 1
+        for size, drawing in _FAVICON_DRAWINGS_RE.findall(favicon):
+            assert drawing.count(_glass_token("lamp-exact")) == 1, size
 
     def test_the_page_carries_the_product_identity_metadata(self) -> None:
         """The tab chrome and the share card are this page's own.
@@ -6314,13 +6289,13 @@ class TestRenderIsPinnedToOneSnapshot:
         html = render_potato_url(f"/potato?target={target}&section=.text")
         assert rewritten, "the mid-render rewrite never ran"
         assert loaded == [target], "the render loaded the documents more than once"
-        assert "0x0..0x10 | EXACT" in html, "the page paired the second build's cells"
-        assert "0x0..0x20 | STUB" not in html
+        assert "0x0 to 0x10 | EXACT" in html, "the page paired the second build's cells"
+        assert "0x0 to 0x20 | STUB" not in html
 
         # And the rewrite was a real rebuild: the next render reads it.
         monkeypatch.setattr(potato, "_search_functions", real_search)
         after = render_potato_url(f"/potato?target={target}&section=.text")
-        assert "0x0..0x20 | STUB" in after, "the mid-render rewrite was not a real rebuild"
+        assert "0x0 to 0x20 | STUB" in after, "the mid-render rewrite was not a real rebuild"
 
     @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
     def test_rebuild_after_the_token_is_taken_is_not_memoized(
@@ -6351,7 +6326,7 @@ class TestRenderIsPinnedToOneSnapshot:
             # A non-empty page is not a correct one: a grid built from the
             # pre-rebuild rows serves this request happily. The fixture's
             # first .text cell is the thing that distinguishes them.
-            assert "0x10001000.." in html, "the page came back without the section's cells"
+            assert "0x10001000 to " in html, "the page came back without the section's cells"
             assert not potato._GRID_CACHE, "cells from before the rebuild were memoized"
             assert not potato._POTATO_STATS_CACHE, "stats from before the rebuild were memoized"
         finally:
@@ -6466,14 +6441,25 @@ class TestRenderedPageNamesAndStates:
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The key names a state the way the dashboard and the CLI do: uppercase
-        tokens, with NEAR_MATCHING keeping its N access key."""
+        tokens, with NEAR keeping its N access key."""
         html = self._render(tmp_path, monkeypatch, "")
         key = html[html.index('id="filters"') : html.index('id="map"')]
-        for token in ("EXACT", "RELOC", "NEAR_MATCHING", "STUB", "PROVEN", "PADDING", "PROBLEM"):
+        for token in ("EXACT", "RELOC", "NEAR", "STUB", "PROVEN", "PADDING", "PROBLEM"):
             assert re.search(rf">{token} <b>\d+</b><", key), token
         assert "near-match" not in html
-        assert re.search(r'aria-label="NEAR_MATCHING \d+, off"', html)
+        assert re.search(r'aria-label="NEAR \d+, off"', html)
         assert 'accesskey="n"' in html
+
+    def test_the_map_header_counts_the_blocks_the_key_counts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The lattice draws the two neighbors as one cell. The header said
+        ``1 block`` over a key that said ``EXACT 2``, and the dashboard said 2."""
+        html = self._render(tmp_path, monkeypatch, "")
+        grid = html[html.index('id="grid"') : html.index('id="panel-content"')]
+        assert grid.count("aria-label=") == 1
+        assert ">2 blocks<" in html
+        assert ">EXACT <b>2</b><" in html
 
     def test_every_filter_link_names_its_filter_and_its_state(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -6507,6 +6493,39 @@ class TestRenderedPageNamesAndStates:
         # the rows (WCAG 1.3.1).
         assert html.count('aria-sort="ascending"') == 1
 
+    @pytest.mark.parametrize("view", ["&view=functions", "&idx=0"])
+    def test_a_near_status_has_one_word(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, view: str
+    ) -> None:
+        """The key says NEAR, so the list and the panel do too: the document's
+        ``NEAR_MATCHING`` beside it read as a second state."""
+        self._render(tmp_path, monkeypatch, "")
+        _write_doc(
+            tmp_path,
+            monkeypatch,
+            "T",
+            {
+                ".text": {
+                    "size": 16,
+                    "va": 0x1000,
+                    "cells": [cell(0, 16, "near_match", functions=["close"])],
+                }
+            },
+            functions=[
+                {
+                    "va": 0x1000,
+                    "name": "close",
+                    "vaStart": "0x1000",
+                    "size": 16,
+                    "status": "NEAR_MATCHING",
+                }
+            ],
+        )
+        html = render_potato_url(f"/potato?target=T&section=.text{view}")
+        assert "close" in html
+        assert "NEAR_MATCHING" not in html
+        assert re.search(r">(?:<b>)?NEAR(?:</b>)?</", html)
+
     def test_only_the_tables_that_carry_data_keep_the_table_role(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -6537,12 +6556,12 @@ class TestRenderedPageNamesAndStates:
         html = self._render(tmp_path, monkeypatch, "")
         assert '<table id="grid" role="presentation"' in html
 
-    def test_grid_caption_names_the_keyboard_path(
+    def test_grid_caption_names_the_order_of_the_blocks(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Every block is a real link, so Enter works; the caption said click."""
+        """The one thing about the map its key and its head do not say."""
         html = self._render(tmp_path, monkeypatch, "")
-        assert "press Enter" in html
+        assert ">Blocks run in address order.</font></caption>" in html
 
     def test_detail_label_tables_keep_the_table_role(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

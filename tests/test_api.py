@@ -69,6 +69,7 @@ from conftest import (
     require_target,
     security_policy,
     skip_or_fail_without_bun,
+    skip_or_fail_without_capstone,
     wsgi_get,
     wsgi_post,
     wsgi_request,
@@ -2841,7 +2842,7 @@ class TestEscFastPathMatchesHtmlEscape:
             "",
             "plain text 123",
             "UNDOCUMENTED",
-            "0x1000..0x1010 | EXACT",
+            "0x1000 to 0x1010 | EXACT",
             "café μ ß",
             "&",
             "&amp;",
@@ -6607,6 +6608,22 @@ class TestApiEtagContract:
         assert status == "304 Not Modified"
         assert body == b""
 
+    @pytest.mark.parametrize("path", ["/api/targets/FAKEDLL/stats", "/potato?target=FAKEDLL"])
+    def test_another_release_answers_in_full(
+        self, monkeypatch: pytest.MonkeyPatch, path: str
+    ) -> None:
+        """A browser kept a page of the last release until the next rebuild."""
+        import recoverage.server as srv
+
+        _, headers, _ = wsgi_get(path)
+        held = _header(headers, "ETag")
+        status, _, _ = wsgi_get(path, headers={"If-None-Match": held})
+        assert status.startswith("304")
+        monkeypatch.setattr(srv, "__version__", "0.0.0")
+        status, headers, _ = wsgi_get(path, headers={"If-None-Match": held})
+        assert status.startswith("200")
+        assert _header(headers, "ETag") != held
+
     def test_stats_etag_differs_from_data_etag(self) -> None:
         """The two same-snapshot routes must not share a validator, or a
         client that revalidated /stats could cache the /data body under it."""
@@ -8019,14 +8036,16 @@ class TestImageWidthIsReadFromTheContainerHeader:
             b"\x7fELF",  # truncated: the machine field is not here yet
             b"MZ" + bytes(0x3A),  # a DOS header naming no PE header
             b"\x7fELF" + bytes(9) + (62).to_bytes(2, "little"),  # truncated ELF
+            _elf(0),  # EM_NONE
+            _pe(0),  # IMAGE_FILE_MACHINE_UNKNOWN
         ],
     )
     def test_a_header_this_cannot_read_keeps_the_historical_width(self, data: bytes) -> None:
-        """A floor, not a guess: recoverage has no decoder for another
-        architecture, and a route contracted to answer must answer."""
+        """Such a header names no other machine, so x86 stays the best reading."""
         import recoverage.disasm as disasm
 
         assert disasm.binary_width_bits(data) == disasm._DEFAULT_WIDTH_BITS
+        assert disasm.machine_is_decodable(data)
 
     def test_a_pe_header_past_the_dos_stub_is_still_read(self) -> None:
         """``e_lfanew`` is a file offset into the DOS stub, not a fixed place:
@@ -8059,14 +8078,46 @@ class TestImageWidthIsReadFromTheContainerHeader:
         head += b"NOPE" + (0x8664).to_bytes(2, "little")
         assert disasm.binary_width_bits(bytes(head)) == disasm._DEFAULT_WIDTH_BITS
 
-    def test_a_machine_outside_the_x86_family_keeps_the_historical_width(self) -> None:
+    @pytest.mark.parametrize(
+        ("data", "decodes"),
+        [
+            pytest.param(_elf(40, ei_class=1), False, id="ELF ARM"),
+            pytest.param(_elf(40, "big", ei_class=1), False, id="ELF ARM, big-endian"),
+            pytest.param(_elf(183), False, id="ELF AArch64"),
+            pytest.param(_pe(0x01C4), False, id="PE ARM Thumb-2"),
+            pytest.param(_pe(0xAA64), False, id="PE ARM64"),
+            pytest.param(_elf(3, ei_class=1), True, id="ELF i386"),
+            pytest.param(_elf(62), True, id="ELF x86-64"),
+            pytest.param(_pe(0x014C), True, id="PE i386"),
+        ],
+    )
+    def test_only_x86_machines_are_disassembled(
+        self, monkeypatch: pytest.MonkeyPatch, data: bytes, decodes: bool
+    ) -> None:
+        """Every one of these images was decoded as x86, so the Assembly pane of
+        an ARM function listed x86 instructions that are not in the binary."""
+        import recoverage.api as api
         import recoverage.disasm as disasm
 
-        # ARM64 (0xAA64): rebrew would have decoded it with a different
-        # architecture entirely, and recoverage follows the producer rather
-        # than guessing a width for an architecture it cannot decode.
-        assert disasm.binary_width_bits(self._pe(0xAA64)) == disasm._DEFAULT_WIDTH_BITS
-        assert disasm.binary_width_bits(self._elf(183)) == disasm._DEFAULT_WIDTH_BITS
+        if (reason := disasm.capstone_unavailable_reason()) is not None:
+            skip_or_fail_without_capstone(reason)
+        image = data.ljust(0x204, b"\x90")
+        monkeypatch.setattr(api, "load_dll", lambda target: image)
+        assert disasm.machine_is_decodable(image) is decodes
+        text = disasm.get_disassembly(0x1000, 4, 0x200, "FAKEDLL", resolved_pair=(None, image))
+        assert text.count("nop") == (4 if decodes else 0)
+        assert bool(text) is decodes
+        for fmt in ("text", "json"):
+            status, headers, body = wsgi_get(
+                f"/api/targets/FAKEDLL/asm?va=0x10001000&size=4&format={fmt}"
+            )
+            if decodes:
+                assert status.startswith("200"), body
+                continue
+            assert status.startswith("422"), body
+            answer = json.loads(decode_body(body, headers))
+            assert answer["error"] == "machine not supported"
+            assert answer["detail"] == "recoverage decodes x86 and x86-64 only."
 
     def test_a_genuine_32bit_x86_image_is_confident_32_not_a_fallback(self) -> None:
         """PE I386 and ELF i386 declare 32 bits themselves.
@@ -8284,6 +8335,20 @@ class TestBrowserErrorPage:
         page = decode_body(body, headers)
         assert b'<html lang="en">' in page and b"<main>" in page
 
+    def test_a_mistyped_address_is_a_page_in_a_browser(self) -> None:
+        """The tab showed the raw JSON body."""
+        accept = {"Accept": "text/html,application/xhtml+xml,*/*;q=0.8"}
+        status, headers, body = wsgi_get("/nope", headers=accept)
+        assert status.startswith("404")
+        assert "text/html" in headers.get("Content-Type", "")
+        page = decode_body(body, headers)
+        assert b"<h1>404 Not found</h1>" in page and b"No page at /nope." in page
+        # The API, a client and the inert project-file paths keep the JSON body.
+        for path, sent in (("/api/nope", accept), ("/files/nope", accept), ("/nope", {})):
+            status, headers, body = wsgi_get(path, headers=sent)
+            assert status.startswith("404"), path
+            assert json.loads(decode_body(body, headers))["code"] == "not_found", path
+
     def test_html_error_escapes_the_path(self) -> None:
         """The path is attacker text: a ``<script>`` spelling must arrive
         as text, not markup, on the page built from it."""
@@ -8313,7 +8378,7 @@ class TestBrowserErrorPage:
             in page
         )
         assert b'<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
-        assert b'<img src="/favicon.svg" width="28" height="28" alt="">recoverage' in page
+        assert b'<img src="/favicon.svg" width="32" height="32" alt="">recoverage' in page
         assert b"background:light-dark(#f6f7f3,#10201a)" in page
         assert b"color:light-dark(#0b1511,#e9f1ea)" in page
         assert b"system-ui" not in page

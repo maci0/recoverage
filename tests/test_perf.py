@@ -696,15 +696,14 @@ def test_data_inspector_float_readings_round_trip() -> None:
 
     ``%.6g`` truncated ``1234567.5`` to ``1.23457e+06`` and pi to ``3.14159``,
     so the Potato inspector disagreed with its own hex dump (and with the
-    SPA, which fixed the same truncation in ``reading``).  ``repr`` of the
-    unpacked double/single is the exact stored value.
+    SPA, which fixed the same truncation in ``reading``).  The cell reads back
+    to the stored bits.
     """
     import struct
 
     for fmt, value in (("<d", 1234567.5), ("<d", 3.141592653589793), ("<f", 3.14)):
         inspector = _potato._format_data_inspector(struct.pack(fmt, value))
-        stored = struct.unpack(fmt, struct.pack(fmt, value))[0]
-        assert repr(stored) in inspector, inspector
+        assert f">{value!r}<" in inspector, inspector
 
 
 def test_pygments_cold_herd_loads_once_and_lexes_per_thread():
@@ -999,10 +998,10 @@ def test_potato_grid_titles_skip_hex_and_escape_calls_on_the_common_cell():
     title = built_hostile.pieces[0].escaped_title
     # Negative VAs read at hex_addr's default width (8), not width 1: the
     # width-1 mask titled [-16, 0) as "0x0..0x0", a range it is not.
-    assert title == "0xfffff000..0xfffff010 | EXACT | a&lt;b&gt;&amp;&quot;x&quot;", title
-    assert built.pieces[0].escaped_title.startswith("0x1000..0x1010 | UNDOCUMENTED"), built.pieces[
-        0
-    ].escaped_title
+    assert title == "0xfffff000 to 0xfffff010 | EXACT | a&lt;b&gt;&amp;&quot;x&quot;", title
+    assert built.pieces[0].escaped_title.startswith("0x1000 to 0x1010 | UNDOCUMENTED"), (
+        built.pieces[0].escaped_title
+    )
 
 
 def test_potato_pane_highlight_quotes_the_target_once_per_pane():

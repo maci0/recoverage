@@ -1,7 +1,7 @@
 import { createPortal, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 
-import { HighlightedCode } from "@/components/HighlightedCode";
+import { HighlightedCode, scrollToLine } from "@/components/HighlightedCode";
 import { Button } from "@/components/ui/button";
 import { CopyButton } from "@/components/ui/copy-button";
 import { Icon } from "@/system/icons/Icon";
@@ -28,6 +28,8 @@ export type CodeModalProps = {
   title: string;
   text: string;
   language: HighlightLanguage;
+  /** The line the window opens at, as the pane it came from does. */
+  topLine?: number;
   onClose: () => void;
 };
 
@@ -40,9 +42,11 @@ export function CodeModal({
   title,
   text,
   language,
+  topLine = 0,
   onClose,
 }: CodeModalProps): ComponentChildren {
   const closeRef = useRef<HTMLButtonElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [titleId] = useState(() => {
     dialogSeq += 1;
@@ -64,6 +68,10 @@ export function CodeModal({
       dialog.showModal();
     }
     closeRef.current?.focus();
+    const pane = bodyRef.current?.querySelector("pre") ?? null;
+    if (bodyRef.current !== null && pane !== null) {
+      scrollToLine(bodyRef.current, pane, text, topLine);
+    }
     const onCancel = (event: Event): void => {
       // Escape: stop the native close from racing the React state flip, and
       // keep the key from also reaching the map/search behind the modal
@@ -100,7 +108,7 @@ export function CodeModal({
   return createPortal(
     <dialog
       ref={dialogRef}
-      className="modal m-auto max-h-full w-full max-w-shell overflow-hidden rounded-panel border border-border bg-surface p-0 shadow-lift backdrop:bg-scrim"
+      className="modal code-window overflow-hidden rounded-panel border border-border bg-surface p-0 shadow-lift backdrop:bg-scrim max-sm:rounded-none max-sm:border-0"
       aria-labelledby={titleId}
       onClick={(event) => {
         if (event.target === event.currentTarget) {
@@ -108,7 +116,7 @@ export function CodeModal({
         }
       }}
     >
-      <div className="flex max-h-full flex-col">
+      <div className="code-window-body flex flex-col">
         <div className="modal-header flex items-center gap-3 border-b border-border bg-raised px-4 py-3">
           {/* An h2, not a span: the dialog is the page's top-level heading
               while open, and a span leaves heading navigation (WCAG 1.3.1)
@@ -131,7 +139,8 @@ export function CodeModal({
             hands the region over to it rather than declaring a second,
             identically named one over the same content. */}
         <div
-          className="modal-body min-h-0 overflow-auto bg-code"
+          ref={bodyRef}
+          className="modal-body min-h-0 grow overflow-auto border-t-12 border-code bg-code"
           tabIndex={0}
           role="region"
           aria-label={title === "" ? "Code viewer" : `${title} pane`}

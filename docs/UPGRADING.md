@@ -3,7 +3,7 @@
 recoverage follows [Semantic Versioning](https://semver.org/): the HTTP API,
 the CLI and the coverage document it reads are frozen from 1.0.0, so a
 breaking change takes a major version. For each one, this file gives the
-behaviour before, the behaviour after, and what you have to change. The
+behavior before, the behavior after, and what you have to change. The
 [changelog](../CHANGELOG.md) lists every change, including the fixes and
 additions that need no action. [SECURITY.md](../SECURITY.md) says which versions
 still get fixes.
@@ -445,7 +445,7 @@ JavaScript and `entry.get("symbol")` in Python. A client that assumed the key
 was present lost every search row on such a document; the shipped SPA already
 read it that way and is unchanged.
 
-This is a wire-shape change rather than a behaviour change, so it ships in a
+This is a wire-shape change rather than a behavior change, so it ships in a
 minor: the dashboard folds the name and the symbol into one haystack and
 labels a result row with the name, so a copy of the name matched nothing and
 showed nothing. A demangled symbol, the case that carries what the name does

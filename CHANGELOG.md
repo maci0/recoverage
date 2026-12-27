@@ -10,6 +10,47 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The README shows the mascot at 248 px, with a version for GitHub's dark page. It was 640 px tall on a white box. The map's states are described by their colors, and sentences that repeated a heading or the picture are gone. The settings stand in three tables, by the command that reads them. The README says that undocumented blocks never dim, that Potato Mode is the pages without JavaScript, and which command prints the size of the first page.
 - The README names every host that gets a prebuilt `python-flirt` wheel, and the way to a source build that works: `--overrides`. It named `--no-binary`, which uv refuses for a dependency given by URL.
 
+## [12.6.0] - 2026-12-27
+
+### Changed
+- The mark is drawn for each size: 26 px beside the name, 24 px in Potato Mode, 32 px on the error pages and while the dashboard loads, and a detailed one on the share card. Its cells start and end on whole pixels. The error page scaled the tab icon to 28 px.
+- Icons are redrawn on a 16-pixel grid with a tint and one solid detail (brand `69c06af`). The typefaces carry a line-height of their own, so text sits centered in its line.
+- Body text has a line height of 22 px at 14 px.
+- Texts of the dashboard, Potato Mode and the README are shorter, and both views use the same words. A failed read says "relumea could not ..." with its cause; the request id stands apart in small print. Messages name the target by its name instead of its id. Values that are not stored read "Not recorded".
+- The label of a near match is `NEAR` on the map key, in the panel and in Potato Mode, its function list included. The API keeps `NEAR_MATCHING` and `near_match`.
+- The block panel names its rows the same way in both views: "Last check" for the date of the last verification, "Kind" with "(exported)" or "(exported and import thunk)", "SHA-256". Similarity is printed once unless the metadata and the last check disagree. Dates read "Dec 20, 2026, 4:30 PM", ranges "0x1000 to 0x1040".
+- The larger view of a pane keeps 24 px from every edge of the window, fills a phone's screen, and opens C source at the function on a whole line.
+- A section or a search with nothing to show says what holds instead, for example "25 matches for "infl", none in .data. Press Enter to go to the first."
+- Sections that share the address 0 come last.
+- A block outside `.text` shows its first 256 bytes and how many are left. It showed 16 without a word about the rest.
+- The data inspector writes a float32 with the digits it stores (49.2, not 49.20000076293945) and a very small or large number with an exponent. Such numbers ran to 309 digits.
+- An address nobody serves is a page in a browser, with a link to the dashboard. It was the raw JSON body. API clients still get JSON.
+- Search results name every section the same way. The open one had an "in" before it.
+- The section row draws no empty frame while the dashboard loads.
+- The map key fits on one line at 1440 px, also with counts of five digits. Potato Mode does the same and keeps its search, target and links in one row. On a phone an address range and a date stay on one line in the block details, and a shortcut stays beside what it opens.
+- The dashboard's notices keep their close button at the right edge.
+- A preprocessor directive in C source has one color. Its `#` was blue and `else` had the color of the C keyword.
+
+### Fixed
+- The original bytes of an undocumented block are the ones at its address. Once the whole binary had loaded, the pane showed the first bytes of the file (`7f 45 4c 46` for an ELF) beside the block's address, and the data inspector read those.
+- A target without a `.text` section opens its first section. It showed "Coverage data unavailable" with the server's refusal, and so did a target without any section, which now says that it has no coverage yet.
+- The block you open stays in view when the detail panel grows, and below a topbar with several rows of sections. The panel covered it.
+- A filter for a state the section does not hold says so when every block of the section is undocumented.
+- A failed read under the map uses the width of the page for its cause, and its red mark stands at the first line of the title.
+- A printed page names its target, and leaves out the close button and the address of the source link, which has no meaning on paper.
+- With twice the text size on a phone the search field shows the typed term, its list of matches fits the window, and the address range over the map wraps. The match count left the term no room, and the list and the range were cut.
+- In forced colors `UNDOCUMENTED` and `DATA` in the key have no frame, since they are not buttons.
+- The map no longer covers the lines at the sides of its frame.
+- The readout over the docked panel has square corners, so no block shows through them.
+- Typing a search at 1280 px keeps the topbar on one row. It wrapped onto a second and pushed the page down.
+- A function whose record cannot be read still shows the bytes and the disassembly of its block. The bytes said "Loading…" for good, and the Assembly pane said there is none.
+- The first lines of C source, assembly and bytes stand on one height. C source opened at its function stood 12 px higher.
+- The C source of a function starts at a whole line. The further down the file it stood, the more of the line before it showed.
+- Potato Mode's map header counts the blocks its key counts and the dashboard shows. It counted the cells it draws, where neighbors of one function are one cell: 290 beside a key that adds up to 618.
+- An address in the disassembly keeps its column. It stood 2 px to the left and touched the bracket after it.
+- A binary that is not x86 or x86-64 gets no disassembly. ARM code was decoded as 32-bit x86, so the Assembly pane listed instructions the binary does not hold. The pane now reads "No disassembly: recoverage decodes x86 and x86-64 only." and `/api/targets/<target>/asm` answers 422 `machine not supported`.
+- After an upgrade the browser fetches the API's answers and the Potato Mode pages again. It kept the ones of the last release until the coverage changed.
+
 ## [12.5.3] - 2026-12-26
 
 ### Fixed

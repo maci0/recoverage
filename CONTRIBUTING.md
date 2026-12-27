@@ -203,7 +203,7 @@ make all
 `make all` runs the commands of `.github/workflows/ci.yml` locally. CI runs on
 every push to `main` and every pull request against it. A new push to a PR
 branch cancels the run in progress on that branch. Runs on `main` are never
-cancelled. Each target runs the command CI runs:
+canceled. Each target runs the command CI runs:
 
 | Target | CI job | Command |
 |--------|--------|---------|

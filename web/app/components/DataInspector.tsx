@@ -56,10 +56,10 @@ export function DataInspector({
   missing: string;
 }): ComponentChildren {
   if (items === null || items.length === 0) {
-    return <div className="grow border-t border-border bg-code px-4 py-3 text-micro text-text-muted">{missing}</div>;
+    return <div className="grow bg-code px-4 py-3 text-data leading-snug text-text-muted">{missing}</div>;
   }
   return (
-    <dl className={`${META_PANE} m-0 grow content-start border-t border-border bg-code px-4 py-3`}>
+    <dl className={`${META_PANE} m-0 grow content-start bg-code px-4 py-3`}>
       {items.map((item) => (
         <MetaItem key={item.label} label={item.label} fullWidth={item.fullWidth === true}>
           {item.value}

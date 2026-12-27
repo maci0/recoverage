@@ -130,8 +130,10 @@
   --color-st-live: light-dark(#0b5c8a, #6cb4e4);
   --color-st-fail: light-dark(#a32318, #f08a80);
 
-  --color-conf-high: light-dark(#0f6f68, #5ccdbd);
-  --color-conf-medium: light-dark(#2b6b66, #45b3a5);
+  /* How sure a scanner is of a finding. Ink, not green: a finding is not a
+     verification result, and the finding is often malware. */
+  --color-conf-high: light-dark(#0b1511, #e9f1ea);
+  --color-conf-medium: light-dark(#43534a, #b1c4ba);
 
   /* Verdict fills (`cell-*`): one per verdict, shared by the map and every
      legend. When a fill lived in two places, the map and its key disagreed.
@@ -196,7 +198,8 @@
   --leading-display: 0.88;
   --leading-title: 0.98;
   --leading-snug: 1.5;
-  --leading-body: 1.55;
+  /* 22px at 14px, so rows of the most used size fall on whole pixels. */
+  --leading-body: calc(22 / 14);
   --leading-prose: 1.6;
   --leading-code: 1.7;
 
@@ -249,8 +252,10 @@
   --duration-strike: 420ms;
   --duration-scan: 1500ms;
 
-  /* Icons: 24-unit grid; the stroke in px at every rendered size. */
-  --icon-stroke: 1.7;
+  /* Icons: the stroke in units of the 16-unit grid, and how much of the ink
+     fills a body. */
+  --icon-stroke: 1.5;
+  --icon-tint: 0.18;
 
   /* Measures. */
   --container-shell: 1200px;
@@ -316,38 +321,45 @@
   }
 }
 
-/* Icons (src/system/icons): every icon is one stroked path on the 24-unit
-   grid. Stroke width is in grid units, so each rendered size (Icon.tsx
-   ICON_SIZE) scales it back to --icon-stroke px: the line is 1.7px at 16, 20
-   and 24px alike. */
+/* Icons (src/system/icons): up to four layers on the 16-unit grid, drawn at
+   16px so that a unit is a pixel. The body is an outline over a tint of its
+   own ink, a line has no fill, and a solid is the detail that names the
+   thing. The current page's icon in a menu is tinted twice as deep. */
 @layer base {
   [data-icon] {
     flex: none;
-    fill: none;
+    /* In a line of text: the icon's middle on that of the capitals, 0.36em above the baseline. */
+    vertical-align: calc(0.36em - 8px);
+    fill: currentColor;
     stroke: currentColor;
     stroke-width: var(--icon-stroke);
     stroke-linecap: round;
     stroke-linejoin: round;
   }
 
-  [data-icon][width="20"] {
-    stroke-width: calc(var(--icon-stroke) * 24 / 20);
+  [data-layer="body"],
+  [data-layer="tint"] {
+    fill-opacity: var(--icon-tint);
   }
 
-  [data-icon][width="16"] {
-    stroke-width: calc(var(--icon-stroke) * 24 / 16);
+  [data-layer="line"] {
+    fill: none;
+  }
+
+  [data-layer="solid"],
+  [data-layer="tint"] {
+    stroke: none;
+  }
+
+  [aria-current="page"] > [data-icon] {
+    --icon-tint: 0.36;
   }
 
   /* Directional icons mirror with the document's inline direction, so a
      "next" chevron points to the reading direction's end in RTL as well as
-     LTR. The list is the inline-axis glyphs only; up/down chevrons, and
-     rotation or exchange glyphs whose mirror is their own meaning, stay put. */
-  [dir="rtl"] [data-icon="chevron-left"],
-  [dir="rtl"] [data-icon="chevron-right"],
-  [dir="rtl"] [data-icon="chevrons-left"],
-  [dir="rtl"] [data-icon="chevrons-right"],
-  [dir="rtl"] [data-icon="arrow-left"],
-  [dir="rtl"] [data-icon="arrow-right"] {
+     LTR. Vertical chevrons and arrows match too, and look the same mirrored.
+     Rotation and exchange glyphs keep their drawing. */
+  [dir="rtl"] :is([data-icon^="chevron-"], [data-icon^="arrow-"], [data-icon^="sidebar-"], [data-icon^="list"], [data-icon="stages"], [data-icon="log-out"]) {
     transform: scaleX(-1);
   }
 }
@@ -374,6 +386,13 @@
   font-weight: 600;
   letter-spacing: var(--tracking-legend);
   text-transform: uppercase;
+}
+
+/* Puts the first letter of large Archivo Display on the text edge below it. The
+   face leaves 0.03 to 0.06em before a stem or a round letter, 7px at 120px. A
+   heading that starts with A, J, T, V, W, X, Y or Z sits on the edge already. */
+@utility ink-start {
+  margin-inline-start: calc(1px - 0.055em);
 }
 
 @utility lamp {

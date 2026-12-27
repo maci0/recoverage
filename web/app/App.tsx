@@ -7,6 +7,7 @@ import { CoveragePanel } from "@/components/CoveragePanel";
 import { SearchResults, searchResultRows } from "@/components/SearchResults";
 import { StatsStrip } from "@/components/StatsStrip";
 import { Button, controlVariants } from "@/components/ui/button";
+import { Message } from "@/components/ui/message";
 import { useCoverage } from "@/hooks/useCoverage";
 import { useLiveReload } from "@/hooks/useLiveReload";
 import { originalDllPath, useOriginalBinary } from "@/hooks/useOriginalBinary";
@@ -64,10 +65,12 @@ const NOTICE_PAUSE_MS = 20_000;
  * pointing at nothing names nothing). */
 const searchResultOptionId = (index: number): string => `search-result-${index}`;
 
-/** Sections in PE load order (ascending VA), which puts `.text` first instead
+/** Sections in load order (ascending VA), which puts `.text` first instead
  * of leaving the section that carries the work at the end of an alphabetical
- * row. Sections without a VA sort last, keeping their relative order. */
-function computeSectionNames(
+ * row. Sections without a VA sort last, keeping their relative order, and so do
+ * several sections that share VA 0: an ELF file writes 0 for a section it does
+ * not load. */
+export function computeSectionNames(
   sections: Record<string, { va: number | null }>,
 ): Array<string> {
   // A missing VA sorts last by rank, never by a magnitude sentinel: a
@@ -80,9 +83,11 @@ function computeSectionNames(
   // Decorate once: the rank of a section is fixed for this call, so the
   // comparator reads precomputed fields instead of allocating a rank
   // object (and re-reading the row) on every comparison.
-  const ranked = Object.keys(sections).map((name): { name: string; missing: boolean; va: number } => {
+  const names = Object.keys(sections);
+  const unloaded = names.filter((name) => sections[name]?.va === 0).length > 1;
+  const ranked = names.map((name): { name: string; missing: boolean; va: number } => {
     const va = sections[name]?.va;
-    return va === undefined || va === null || !Number.isFinite(va)
+    return va === undefined || va === null || !Number.isFinite(va) || (unloaded && va === 0)
       ? { name, missing: true, va: 0 }
       : { name, missing: false, va };
   });
@@ -166,30 +171,16 @@ function potatoUrl(state: {
   return `/potato?${params.toString()}`;
 }
 
-/** The guidance the search status adds after its count: no hits at all, none of
- * them in the section on screen, or what Enter will select. The list is named
- * only while it is on screen, since the reader closes it and the line keeps
- * counting. The next step is named in the same sentence as the result it
- * answers: a bare "0 matches" with no guidance left the reader who had typed
- * a term the map did not hold with no visible reason to press Enter or clear
- * the box, and the line is the search's only summary while the dropdown is
- * closed. */
-function searchHint(
-  matches: number,
-  sectionMatches: number | null,
-  section: string | null,
-  resultsOpen: boolean,
-): string {
+/** What the search found, in one line: how many names match, whether any of
+ * them is in the section on screen, and what Enter does. */
+function searchSummary(matches: number, sectionMatches: number | null, section: string | null, query: string): string {
+  const term = `"${isolate(query)}"`;
   if (matches === 0) {
-    return ". Check the spelling, or search by address. Try a different term, or clear the search to see every function again.";
+    return `No function matches ${term}.`;
   }
-  if (sectionMatches === 0) {
-    return `, none in ${isolate(section ?? "this section")}. Press Enter to jump to the first, or clear the search.`;
-  }
-  if (!resultsOpen) {
-    return ". Press Enter to jump, click the box to list them, or clear the search to see every function again.";
-  }
-  return ". Press Enter for the first, pick one below, or clear the search to see every function again.";
+  const found = `${count(matches)} ${plural(matches, { one: "match", other: "matches" })} for ${term}`;
+  const elsewhere = sectionMatches === 0 ? `, none in ${isolate(section ?? "this section")}` : "";
+  return `${found}${elsewhere}. Press Enter to go to the first.`;
 }
 
 /** How much of the detail panel has to be on screen for a selection to show. */
@@ -417,6 +408,7 @@ export function App() {
   const [panelReload, setPanelReload] = useState(0);
   const panes = useSelection({
     target,
+    targetName: targets.find(({ id }) => id === target)?.name ?? target,
     section,
     sections: coverage.sections,
     cellIndex: selectedIndex,
@@ -962,11 +954,8 @@ export function App() {
     if (matchedNames === null) {
       return `Searching for "${isolate(query)}": loading the function index…`;
     }
-    return `${count(matchedNames.size)} ${plural(matchedNames.size, {
-      one: "match",
-      other: "matches",
-    })} for "${isolate(query)}"${searchHint(matchedNames.size, sectionMatches, active?.name ?? null, resultsOpen)}`;
-  }, [active?.name, coverage.searchIndexState, indexReady, matchedNames, query, resultsOpen, sectionMatches]);
+    return searchSummary(matchedNames.size, sectionMatches, active?.name ?? null, query);
+  }, [active?.name, coverage.searchIndexState, indexReady, matchedNames, query, sectionMatches]);
 
   /** The match count at the field's end, or null with no term or no index yet. */
   const matchCount =
@@ -1391,9 +1380,9 @@ export function App() {
             // not grow under the reader when it does (CLS).
             className={cn(
               "tabs flex min-h-8.5 flex-wrap gap-0.5 rounded-control border border-border bg-surface-2 p-0.5",
-              // Held empty while the sections load; with none coming it is an
-              // empty frame beside the wordmark.
-              blank && names.length === 0 && "hidden",
+              // Its height is held while the sections load. The empty frame is
+              // not drawn: it is a stub beside the wordmark.
+              names.length === 0 && (blank ? "hidden" : "invisible"),
             )}
             role="tablist"
             aria-label="Sections"
@@ -1443,7 +1432,9 @@ export function App() {
               (WCAG 1.4.10) would lose its last control with no scroll
               position that brings it back. */}
           <div
-            className="search relative flex min-w-0 grow flex-col gap-1 sm:max-w-80"
+            // One width with and without a term. The field's own width counted
+            // the room for the match count, and the row wrapped at 1280px.
+            className="search relative flex w-full min-w-0 grow flex-col gap-1 sm:w-56 sm:max-w-80"
             ref={searchBoxRef}
             // Nothing to search: no target was served, or the list failed.
             hidden={noTargets || loadError !== null}
@@ -1456,17 +1447,18 @@ export function App() {
               <label className="sr-only" for="search-input">
                 Search functions by name or address
               </label>
-              <div className="relative min-w-0 grow">
-                <span className="pointer-events-none absolute start-2.5 top-2 text-text-faint">
+              <div className="search-box relative min-w-0 grow">
+                <span className="pointer-events-none absolute inset-y-0 start-2.5 flex items-center text-text-faint">
                   <Icon name="search" />
                 </span>
                 <input
                   ref={searchInputRef}
                   id="search-input"
                   type="text"
-                  className="min-h-8 w-full min-w-0 rounded-control border border-control-line bg-surface ps-8 pe-2 text-data text-text hover:border-control-line-hover data-filled:pe-32"
+                  className="search-field min-h-8 w-full min-w-0 rounded-control border border-control-line bg-surface ps-8 pe-2 text-data text-text hover:border-control-line-hover"
                   // With a term typed, `data-filled` widens the end padding so
-                  // the text stays clear of the count and Clear drawn there.
+                  // the text stays clear of the count and Clear drawn there
+                  // (`search-field`).
                   data-filled={query === "" ? undefined : ""}
                   placeholder="Function name or address"
                   value={query}
@@ -1533,7 +1525,7 @@ export function App() {
                     the guidance this abbreviates. */}
                 {matchCount === null ? null : (
                   <span
-                    className="pointer-events-none absolute inset-y-0 end-9 flex items-center font-mono text-micro tabular-nums text-text-muted"
+                    className="search-count pointer-events-none absolute inset-y-0 end-9 font-mono text-micro tabular-nums text-text-muted"
                     aria-hidden="true"
                   >
                     {matchCount}
@@ -1581,7 +1573,6 @@ export function App() {
                   jumpToAddress(result.va);
                 }}
                 onRetry={coverage.searchIndexState === "failed" ? () => coverage.ensureSearchIndex() : undefined}
-                onClear={clearSearch}
               />
             )}
           </div>
@@ -1610,7 +1601,7 @@ export function App() {
                   ))
                 )}
               </select>
-              <span className="pointer-events-none absolute end-2 top-2 text-text-muted">
+              <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-text-muted">
                 <Icon name="chevron-down" />
               </span>
               </div>
@@ -1690,6 +1681,12 @@ export function App() {
           aria-labelledby={active !== null && names.includes(active.name) ? `section-tab-${active.name}` : undefined}
           aria-label={active !== null && names.includes(active.name) ? undefined : "Coverage map"}
         >
+          {/* The topbar, which names the target, is not printed. */}
+          {target !== "" && (
+            <p className="m-0 hidden font-mono text-data print:block">
+              recoverage: {targets.find(({ id }) => id === target)?.name ?? target}
+            </p>
+          )}
           {!blank && (
             <StatsStrip
               stats={coverage.stats}
@@ -1730,7 +1727,7 @@ export function App() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="shrink-0"
+                className="ms-auto shrink-0"
                 aria-label="Dismiss notice"
                 title="Dismiss"
                 onClick={dismissNotice}
@@ -1750,7 +1747,9 @@ export function App() {
               className="m-0 flex flex-wrap items-center gap-3 rounded-panel border border-border bg-fail-soft px-4 py-3 text-data text-st-fail"
               role="alert"
             >
-              <span className="min-w-0">{failure}</span>
+              <span className="min-w-0">
+                <Message text={failure} />
+              </span>
               {/* Re-runs the read that failed: the target list when that is
                   what was refused, the current section's data otherwise. */}
               <Button size="sm" onClick={retryFailedLoad}>

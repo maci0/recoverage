@@ -1071,14 +1071,7 @@ def test_inspect_bytes_matches_scalar_reference_on_every_lane() -> None:
                 )
                 continue
             parsed = float(_plain_number(got_text))
-            # ``maximumFractionDigits: 20`` floors a tiny magnitude to a
-            # signed zero; that spelling is exact only with the right sign.
-            if parsed == 0.0 and want_f != 0.0:
-                assert math.copysign(1.0, parsed) == math.copysign(1.0, want_f), (
-                    f"{name} {label}: tiny magnitude lost its sign: "
-                    f"want {want_f!r} got {got_text!r}"
-                )
-                continue
+            assert len(got_text) <= 24, f"{name} {label}: {got_text!r} needs a second line"
             assert struct.pack("<" + fmt, parsed) == struct.pack("<" + fmt, want_f), (
                 f"{name} {label}: want bits of {want_f!r} got {got_text!r} ({parsed!r})"
             )

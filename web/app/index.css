@@ -81,8 +81,8 @@
   font-family: "Archivo Fallback";
   src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans"), local("DejaVu Sans");
   size-adjust: 95.69%;
-  ascent-override: 91.75%;
-  descent-override: 21.95%;
+  ascent-override: 101.37%;
+  descent-override: 26.18%;
   line-gap-override: 0%;
 }
 
@@ -108,8 +108,8 @@
   src: local("Arial Bold"), local("Helvetica Neue Bold"), local("Liberation Sans Bold"), local("DejaVu Sans Bold");
   font-weight: 600 700;
   size-adjust: 77.18%;
-  ascent-override: 113.76%;
-  descent-override: 27.21%;
+  ascent-override: 125.68%;
+  descent-override: 32.46%;
   line-gap-override: 0%;
 }
 
@@ -212,6 +212,38 @@
   height: max(220px, 58vh);
 }
 
+/* The data inspector's two columns: the first as wide as its longest value, the
+ * rest for the second, which holds an unsigned number with its hex. */
+@utility inspector-grid {
+  grid-template-columns: fit-content(60%) minmax(0, 1fr);
+}
+
+/* The larger view of one pane. 24px of the page stay around it, except on a
+ * phone, where it is the page. */
+@utility code-window {
+  margin: auto;
+  width: calc(100% - 3rem);
+  max-width: var(--container-shell);
+  max-height: calc(100dvh - 3rem);
+
+  @media (width < 40rem) {
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    height: 100dvh;
+    max-height: none;
+  }
+}
+
+@utility code-window-body {
+  max-height: calc(100dvh - 3rem - 2px);
+
+  @media (width < 40rem) {
+    height: 100%;
+    max-height: none;
+  }
+}
+
 /* The disassembly, source and bytes of one block, side by side. The bytes keep
  * the width of one row of their dump (offset, 16 bytes, the ASCII gutter) once
  * three columns fit; below that they take a row of their own. */
@@ -257,10 +289,51 @@
   }
 }
 
+/* The search field, the match count at its end and the room the term leaves for
+ * the count. With twice the text size on a phone the count would leave the term
+ * no room, so the field drops it; the list under it opens with the same count. */
+@utility search-box {
+  container: search-box / inline-size;
+}
+
+@utility search-field {
+  &[data-filled] {
+    padding-inline-end: 8rem;
+    @container search-box (width < 14rem) {
+      padding-inline-end: 2.25rem;
+    }
+  }
+}
+
+@utility search-count {
+  display: flex;
+  align-items: center;
+  @container search-box (width < 14rem) {
+    display: none;
+  }
+}
+
+/* A mark beside a title that may wrap: centered on the title's first line. */
+@utility first-line {
+  display: flex;
+  align-items: center;
+  height: 1lh;
+}
+
 /* The map's readout, on top of whatever covers the foot of the window. */
 @utility above-dock {
   position: sticky;
   bottom: var(--dock-h, 1px);
+  /* Over the docked panel its round corners would show the map behind them. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: -1;
+    height: min(var(--radius-well), var(--dock-h, 0px));
+    background: inherit;
+  }
 }
 
 /* A served figure a live reload just changed (`useMoves` in StatsStrip.tsx): one
@@ -342,6 +415,13 @@
   .grid-canvas {
     forced-color-adjust: none;
   }
+
+  /* The space over the first line of code (`border-code`) is a border, and
+     every border takes the color of the text here. */
+  pre,
+  .modal-body {
+    border-top-color: Canvas;
+  }
 }
 
 /* The search listbox's active row. The option is named by
@@ -377,7 +457,6 @@
 
   .hljs-doctag,
   .hljs-keyword,
-  .hljs-meta .hljs-keyword,
   .hljs-template-tag,
   .hljs-template-variable,
   .hljs-variable.language_ {
@@ -388,6 +467,7 @@
   .hljs-attr,
   .hljs-attribute,
   .hljs-meta,
+  .hljs-meta .hljs-keyword, /* a whole directive in one color: `#else` is not C's `else` */
   .hljs-section,
   .hljs-selector-attr,
   .hljs-selector-class,
@@ -470,16 +550,16 @@
     text-underline-offset: 2px;
     background: none;
     border: 0;
-    padding: 0;
+    /* The target is 2px wider than its text on each side, and the text keeps
+       its column. */
+    padding: 0 2px;
     margin-inline: -2px;
     font: inherit;
     cursor: pointer;
     display: inline-flex;
     align-items: center;
     min-height: 24px;
-    min-width: 24px;
-    justify-content: center;
-    vertical-align: middle;
+    vertical-align: baseline;
   }
 
   .asm-link:hover {

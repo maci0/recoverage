@@ -21,11 +21,11 @@ of the original binary and is colored by how closely your C matches it.
 
 | What | How |
 |---|---|
-| Coverage map | One cell per block, colored by state: `EXACT` (green), `RELOC` (cyan), `PROVEN` (pale mint), `NEAR_MATCHING` (steel blue), `STUB` (gray), `SIZE_MISMATCH` and `PROBLEM` (red), `LIBRARY` (mulberry), `UNDOCUMENTED` (near black). States with similar hues also carry dots or a hatch |
+| Coverage map | One cell per block, colored by state: `EXACT` (green), `RELOC` (cyan), `PROVEN` (pale mint), `NEAR` (steel blue), `STUB` (gray), `SIZE_MISMATCH` and `PROBLEM` (red), `LIBRARY` (mulberry), `UNDOCUMENTED` (near black). States with similar hues also carry dots or a hatch |
 | Function detail panel | Click any block for its metadata, C source, disassembly and hex dump side by side |
 | Light and dark themes | Follows the OS, with a one-click override |
 | Clickable cross-references | A search result or a hex address in the disassembly jumps to the block at that address |
-| Filter by verdict | The map's key is also its filter: one pill per state with its block count. Click one to dim the other states; undocumented blocks never dim |
+| Filter by state | The map's key is also its filter: one pill per state with its block count. Click one to dim the other states; undocumented blocks never dim |
 | First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli, Zstd and gzip the client accepts. `make payload-budget` prints the current size beside its limit, the 90,000 bytes of `ui._TCP_CWND_BUDGET` |
 | Potato Mode, the pages without JavaScript | The same coverage as server-rendered HTML |
 | Live regen | Refreshes the project view from the browser without restarting the server |
@@ -33,10 +33,9 @@ of the original binary and is colored by how closely your C matches it.
 ## Screenshots
 
 > [!NOTE]
-> The four screenshots show a running `recoverage serve` on a synthetic
-> project. The `DEMO` target, its names and its figures are invented: the writer
-> in `tests/coverage_fixture.py` wrote its coverage document, and its C files
-> and x86 code bytes are generated.
+> The four screenshots show a running `recoverage serve` on zlib 1.3.1, built
+> with gcc as a shared library. The states, dates and similarity figures were
+> assigned to show every state. No function was matched for them.
 
 ### Main dashboard
 
@@ -64,14 +63,14 @@ external stylesheet and does not load the SPA.
 Install the published GitHub wheel into a virtual environment. Its dependency
 metadata fetches the exact hash-pinned Rebrew release archive, so you do not
 need a local Rebrew checkout; uv builds Rebrew from that archive during the
-install. Not every tag has a wheel. v12.5.3 has one: the wheel and its SHA-256 are
-on [its release page](https://github.com/maci0/recoverage/releases/tag/v12.5.3).
-The example installs the 12.5.3 wheel, pinned by its SHA-256 so the installer
+install. Not every tag has a wheel. v12.6.0 has one: the wheel and its SHA-256 are
+on [its release page](https://github.com/maci0/recoverage/releases/tag/v12.6.0).
+The example installs the 12.6.0 wheel, pinned by its SHA-256 so the installer
 verifies the bytes it fetches.
 
 ```bash
 uv venv --python 3.15.2
-uv pip install "https://github.com/maci0/recoverage/releases/download/v12.5.3/recoverage-12.5.3-py3-none-any.whl#sha256=25088181b093c4b413e46559f6c386aad2fe197d62ec49f17dfb7b852cb8a78b"
+uv pip install "https://github.com/maci0/recoverage/releases/download/v12.6.0/recoverage-12.6.0-py3-none-any.whl#sha256=71379d68a0af73d0d9abc2e320e2a737a4f66a75752b98c778a4565e367ca6d7"
 ```
 
 Launch the installed server from the virtual environment. Its bin

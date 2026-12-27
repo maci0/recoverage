@@ -1971,9 +1971,9 @@ class TestSpaDimmedMapSaysSo:
 
     def test_the_caption_separates_the_undocumented_ground(self, tmp_path: Path) -> None:
         """A status filter never dims the undocumented ground, so those blocks
-        are lit without matching it. Counting them as shown matches put
-        "Showing 268 of 821 blocks" under a filter whose pill said 0. The
-        caption says how many lit blocks are ground, and says outright when
+        are lit without matching it. Counting them as matches put
+        "268 of 821 blocks" under a filter whose pill said 0. The
+        caption names the ground apart, and says outright when
         nothing matched. A search dims the ground like any other block, so its
         caption is unchanged. Skipped without bun."""
         bun = shutil.which("bun")
@@ -1986,6 +1986,8 @@ class TestSpaDimmedMapSaysSo:
             (41, 821, 0, ["exact"], True),
             (0, 821, 0, ["stub"], False),
             (821, 821, 268, ["stub"], False),
+            (1, 1, 1, ["stub"], False),
+            (1, 1, 1, [], False),
         ]
         driver = (
             "import { dimSummary } from "
@@ -2007,15 +2009,21 @@ class TestSpaDimmedMapSaysSo:
             check=False,
         )
         assert proc.returncode == 0, f"dimSummary harness failed to run: {proc.stderr}"
-        nothing, some, searched, none_lit, full = json.loads(proc.stdout)
-        assert nothing.startswith("No block here matches the status filter."), nothing
-        assert "268 lit blocks are undocumented" in nothing
-        assert "Showing" not in nothing, "a lit ground was reported as shown matches"
-        assert some.startswith("Showing 309 of 821 blocks, dimmed by the status filter.")
-        assert "268 of them are undocumented" in some
-        assert searched == "Showing 41 of 821 blocks, dimmed by the status filter and the search."
-        assert "Every block here is dimmed" in none_lit
+        nothing, some, searched, none_lit, full, only_ground, no_filter = json.loads(proc.stdout)
+        assert nothing == (
+            "No block matches the filter. A filter does not dim the 268 undocumented blocks."
+        )
+        assert some == (
+            "41 of 821 blocks match. The others are dimmed, except the 268 undocumented blocks."
+        )
+        assert searched == "41 of 821 blocks match. The others are dimmed."
+        assert none_lit == "No block matches the filter."
         assert full is None
+        # Every block of `.data` can be undocumented: the filter dims none of them.
+        assert only_ground == (
+            "No block matches the filter. A filter does not dim the 1 undocumented block."
+        )
+        assert no_filter is None
 
     def test_the_caption_is_hidden_when_nothing_is_dimmed(self) -> None:
         """The ordinary read of a full map is unchanged: the caption is a
@@ -2023,34 +2031,26 @@ class TestSpaDimmedMapSaysSo:
         map_source = _web("components/CoverageMap.tsx")
         assert "{summary !== null && (" in map_source
         states = _web("states.ts")
-        assert "if (total === 0 || lit >= total) {" in states, (
+        assert "total === 0 || (lit >= total &&" in states, (
             "a full map would carry a caption saying nothing is dimmed"
         )
 
-    def test_the_caption_names_the_rule_and_the_way_back(self) -> None:
-        """Every combination names both, because the reader who has to act is
-        the one whose map went blank. The way back names the control the
-        reader presses ("All blocks" is the pill's own label), not a prose
-        description of unsetting a filter."""
+    def test_the_caption_names_the_rule_and_offers_the_way_back(self) -> None:
+        """An all-dimmed map names what dimmed it, and a button beside the
+        sentence undoes each rule that is on."""
         states = _web("states.ts")
-        for phrase in (
-            "the status filter",
-            "the search",
-            "the status filter and the search",
-            "press All blocks",
-            "clear the search",
-            "press All blocks and clear the search",
-        ):
-            assert phrase in states, f"the caption cannot say {phrase!r}"
-        # The all-dimmed arm is the one that used to be a dead end.
-        assert "Every block here is dimmed" in states
+        for phrase in ('"the filter"', '"the search"', '"the filter and the search"'):
+            assert phrase in states, f"the caption cannot say {phrase}"
+        map_source = " ".join(_web("components/CoverageMap.tsx").split())
+        assert "onClick={onClearFilters}> Clear filter </Button>" in map_source
+        assert "onClick={onClearSearch}> Clear search </Button>" in map_source
 
     def test_the_caption_counts_through_the_locale_helpers(self) -> None:
         """A figure the page prints by hand is a figure that reads in the C
         locale beside one that reads in the reader's own."""
         states = _web("states.ts")
         block = states.split("export function dimSummary(", 1)[1].split("\n}", 1)[0]
-        assert "count(lit)" in block and "count(total)" in block
+        assert "count(matching)" in block and "count(total)" in block
         assert "toLocaleString" not in block
 
     def test_the_caption_click_does_not_select_a_block(self) -> None:
@@ -2517,7 +2517,7 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         from recoverage.potato import MONO_FONT, SANS_FONT
 
         page = self._page()
-        assert f"font:1rem/1.55 {SANS_FONT.replace(', ', ',')}" in page
+        assert f"font:1rem/calc(22 / 14) {SANS_FONT.replace(', ', ',')}" in page
         assert f"font-family:{MONO_FONT.replace(', ', ',')}" in page
         assert "system-ui" not in page
 
@@ -2561,7 +2561,7 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         page = self._page()
         assert '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page
         assert "/favicon.svg" in _UNGATED_ASSETS
-        assert '<img src="/favicon.svg" width="28" height="28" alt="">recoverage' in page
+        assert '<img src="/favicon.svg" width="32" height="32" alt="">recoverage' in page
 
     def test_the_page_carries_the_large_share_card(self) -> None:
         """The lockout page previews at the size its 1200x630 card earns.
@@ -3317,14 +3317,15 @@ class TestStaticAssetRevalidation:
         assert headers["Content-Type"] == "image/svg+xml", headers
         card = body.decode("utf-8")
         pairs = _token_pairs()
-        # The ground is --color-bg in both schemes. The mark is glass, so its
-        # housing, its cells and its one lit cell are single values.
+        # The ground is --color-bg in both schemes. The mark is the brand's detailed
+        # drawing on its 20-unit grid at 240px: nine cells, one of them lit.
         assert f".b{{fill:{pairs['bg'][0]}}}" in card, card
         assert f"@media (prefers-color-scheme:dark){{.b{{fill:{pairs['bg'][1]}}}" in card, card
         assert f".w{{fill:{pairs['text'][0]}}}" in card, card
-        assert card.count(_glass("lamp-exact")) == 1, card
+        assert _glass("lamp-exact") in card, card
         assert _glass("panel") in card, card
-        cells = re.findall(r'<rect x="\d+" y="\d+" width="46" height="46" rx="11.5"', card)
+        assert '<g transform="translate(110 195) scale(12)">' in card, card
+        cells = set(re.findall(r'<rect (x="\d+" y="\d+") width="4" height="4" rx="1"', card))
         assert len(cells) == 9, card
         # The wordmark rides the card in the brand sans, not a raster.
         assert ">recoverage</text>" in card, card
@@ -5808,6 +5809,7 @@ class TestSpaFunctionTypeRows:
                     "name": "thunk_a",
                     "vaStart": "0x00001000",
                     "size": 16,
+                    "markerType": "FUNCTION",
                     "is_thunk": 1,
                     "is_export": 1,
                 }
@@ -5851,8 +5853,7 @@ class TestSpaFunctionTypeRows:
         )
         assert proc.returncode == 0, f"FunctionMeta harness failed to run: {proc.stderr}"
         texts = json.loads(proc.stdout)
-        assert "IAT thunk (not reversible)" in texts
-        assert "Exported function" in texts
+        assert "FUNCTION (exported and import thunk)" in texts
 
 
 class TestSpaDataInspectorSaysWhyItIsEmpty:
@@ -5877,7 +5878,7 @@ class TestSpaDataInspectorSaysWhyItIsEmpty:
             + "const { MSG } = await import("
             + json.dumps((WEB_APP / "lib" / "format.ts").resolve().as_uri())
             + ");\n"
-            + "const messages = [MSG.LOADING, MSG.BYTES_LOAD_FAILED,\n"
+            + "const messages = [MSG.LOADING, MSG.BINARY_MISSING('T'),\n"
             + "  MSG.BYTES_FAILED, MSG.BYTES_BSS];\n"
             + "const render = (missing) =>\n"
             + "  DataInspector({ items: null, missing }).props.children;\n"
@@ -5907,19 +5908,30 @@ class TestSpaDataInspectorSaysWhyItIsEmpty:
 class TestSpaPanelRetryAfterAFailedFetch:
     """A pane that failed to load offers Retry for the same selection.
 
-    The failure texts ("(failed to load: /files/...)", "Error: ...") used to
-    be dead ends: re-selecting the block or reloading the page were the only
-    ways onward, and the detail-unavailable message literally said so.  The
-    panel now carries a Retry beside Close while any pane names a failure,
-    and App bumps the reload token the selection hook refetches on.
-    Absence messages ("(no C implementation ...)") must NOT offer it: no
+    The failure texts used to be dead ends: re-selecting the block or
+    reloading the page were the only ways onward.  The
+    panel carries a Retry beside the copy controls while any pane names a
+    failure, and App bumps the reload token the selection hook refetches on.
+    Absence messages ("No C source for this block.") must NOT offer it: no
     reload changes a settled fact about the document.
     """
 
     def test_the_panel_retries_only_failure_messages(self) -> None:
         panel = _web("components/CoveragePanel.tsx")
         assert "function isFailureMessage(text: string | null): boolean" in panel
-        assert "text === MSG.BYTES_LOAD_FAILED" in panel
+        assert "text.startsWith(MSG.FAILED_PREFIX)" in panel
+        fmt = _web("lib/format.ts")
+        prefix = re.search(r'FAILED_PREFIX: "([^"]+)"', fmt)
+        assert prefix is not None
+        for name in (
+            "ASM_FAILED",
+            "DETAIL_FAILED",
+            "FUNCTION_MISSING",
+            "BINARY_MISSING",
+            "FETCH_FAILED",
+        ):
+            text = re.search(rf"  {name}: \([^)]*\) =>\s+`([^`]*)`", fmt)
+            assert text is not None and text.group(1).startswith(prefix.group(1)), name
         assert 'aria-label="Retry loading this block\'s detail"' in panel
         # Absence vocabulary stays out of the failure test itself.
         failure_fn = panel.split("function isFailureMessage", 1)[1].split(
@@ -5942,13 +5954,10 @@ class TestSpaPanelRetryAfterAFailedFetch:
         The resting placeholder claims a settled fact about the block, so a
         network or refusal failure spelled with it sent the reader past the
         panel's Retry with no signal the fetch had failed. Both assembly
-        arms now render the failure (its `Error: ` prefix is what puts
-        Retry beside it), while a block that settled with none keeps the
+        arms render the failure (its prefix is what puts Retry beside
+        it), while a block that settled with none keeps the
         placeholder and no Retry.
         """
-        fmt = _web("lib/format.ts")
-        assert "ASM_FAILED: (detail: string) => `Error: could not load" in fmt
-        assert "the disassembly: ${detail}`" in fmt
         hook = _web("hooks/useSelection.ts")
         # The undocumented arm awaits the fetch in a catch; the documented
         # arm's loader returns the failure instead of rejecting.
@@ -6024,7 +6033,7 @@ class TestSpaStatusChipInk:
             + "const walk = (node) => {\n"
             + "  if (Array.isArray(node)) node.forEach(walk);\n"
             + '  else if (node !== null && typeof node === "object" && "props" in node) {\n'
-            + "    if (node.props.children === fn.status) found.push(node.props.className);\n"
+            + "    if (node.props.children === 'NEAR') found.push(node.props.className);\n"
             + "    walk(node.props.children);\n"
             + "  }\n"
             + "};\n"
@@ -6050,6 +6059,118 @@ class TestSpaStatusChipInk:
         assert proc.returncode == 0, f"FunctionMeta harness failed to run: {proc.stderr}"
         (chip,) = json.loads(proc.stdout)
         assert "text-st-near" in chip.split(), chip
+
+
+class TestSpaPanelTexts:
+    """What the panel says: messages, dates, names. Skipped without bun."""
+
+    @staticmethod
+    def _module(name: str) -> str:
+        return json.dumps((WEB_APP / name).resolve().as_uri())
+
+    def _run(self, tmp_path: Path, program: str) -> Any:
+        bun = shutil.which("bun")
+        if bun is None:
+            skip_or_fail_without_bun()
+        script = tmp_path / "texts.ts"
+        script.write_text(program, encoding="utf-8")
+        tsconfig = str(REPO_ROOT / "web" / "tsconfig.json")
+        proc = subprocess.run(
+            [bun, "run", "--tsconfig-override", tsconfig, str(script)],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+            env={**os.environ, "TZ": "UTC", "LC_ALL": "en_US.UTF-8", "LANG": "en_US.UTF-8"},
+        )
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    def test_a_missing_function_names_itself_and_the_target(self, tmp_path: Path) -> None:
+        shown = self._run(
+            tmp_path,
+            f"""import {{ fetchAsm, fetchFunction }} from {self._module("api.ts")};
+import {{ splitRequest }} from {self._module("lib/format.ts")};
+const answer = (status, body) => {{
+  globalThis.fetch = async () => new Response(JSON.stringify(body), {{
+    status, headers: {{ "X-Request-ID": "000380" }},
+  }});
+}};
+const out = [];
+answer(404, {{ error: "Not found", detail: "no function or global matching 'f' for target 'T'" }});
+try {{ await fetchFunction("DEMO", "inflate_table"); }}
+catch (error) {{ out.push(splitRequest(error.message)); }}
+answer(404, {{ error: "DLL not found", detail: "original binary for target 'x' not found;" }});
+out.push(await fetchAsm("firmwareExe", 4096, 16, ".text"));
+answer(501, {{ error: "capstone not available", detail: "capstone is not installed" }});
+out.push(await fetchAsm("firmwareExe", 4096, 16, ".text"));
+console.log(JSON.stringify(out).replaceAll("\\u2068", "").replaceAll("\\u2069", ""));
+""",
+        )
+        plain = json.loads(
+            json.dumps(shown, ensure_ascii=False).replace("\u2068", "").replace("\u2069", "")
+        )
+        assert plain == [
+            {"body": "relumea could not find inflate_table in DEMO.", "request": "000380"},
+            "relumea could not find the original binary of firmwareExe.",
+            "No disassembly: capstone is not installed",
+        ]
+
+    def test_a_stamp_reads_as_the_web_app_prints_it(self, tmp_path: Path) -> None:
+        shown = self._run(
+            tmp_path,
+            f"""import {{ dateTime }} from {self._module("lib/format.ts")};
+console.log(JSON.stringify(dateTime("2026-12-20T16:30:00+00:00")));
+""",
+        )
+        assert re.sub(r"\s", " ", shown) == "Dec 20, 2026, 4:30 PM"
+
+    def test_a_pane_opens_at_a_whole_line(self, tmp_path: Path) -> None:
+        """20 lines of 10px under 12px of padding, in a pane 50px high."""
+        shown = self._run(
+            tmp_path,
+            f"""import {{ scrollToLine }} from {self._module("components/HighlightedCode.tsx")};
+const lines = Array.from({{ length: 20 }}, (_, i) => `line ${{i}}`).join("\\n");
+const at = (topLine, text = lines) => {{
+  const pane = {{
+    scrollTop: 0, scrollLeft: 7, clientTop: 0, clientHeight: 50, scrollHeight: 224,
+    getBoundingClientRect: () => ({{ top: 100 }}),
+    firstElementChild: {{ clientHeight: 200, getBoundingClientRect: () => ({{ top: 112 }}) }},
+  }};
+  scrollToLine(pane, pane, text, topLine);
+  return pane.scrollTop;
+}};
+console.log(JSON.stringify([at(0), at(3), at(19), at(3, `${{lines}}\\n`)]));
+""",
+        )
+        # The last line cannot reach the top edge: line 16 is the last that can.
+        # A file ends in a line break, which is not a 21st line.
+        assert shown == [0, 42, 172, 42]
+
+    def test_sections_an_elf_does_not_load_come_last(self, tmp_path: Path) -> None:
+        shown = self._run(
+            tmp_path,
+            f"""import {{ computeSectionNames }} from {self._module("App.tsx")};
+const at = (rows) => computeSectionNames(Object.fromEntries(rows.map(([n, va]) => [n, {{ va }}])));
+console.log(JSON.stringify([
+  at([[".comment", 0], [".strtab", 0], [".data", 8192], [".text", 4096], [".bss", null]]),
+  at([[".data", 256], [".text", 0]]),
+]));
+""",
+        )
+        assert shown == [
+            [".text", ".data", ".comment", ".strtab", ".bss"],
+            [".text", ".data"],
+        ]
+
+    def test_the_close_button_ends_the_title_row(self) -> None:
+        """Under `sm` the copy buttons go to a row of their own and the close
+        button stays, so it never wraps to the panel's edge."""
+        panel = " ".join(_web("components/CoveragePanel.tsx").split())
+        actions, rest = panel.split("panel-actions", 1)[1].split("</div>", 1)
+        assert "max-sm:order-last max-sm:w-full" in actions
+        assert "Close block detail" not in actions
+        assert "Close block detail" in rest
 
 
 class TestSpaUnreadableListNamesTheTarget:
@@ -6154,7 +6275,8 @@ class TestSpaStateVocabulary:
         labels.extend(label for _, label in LEGEND_ITEMS)
         labels.extend(label for _, _, label in FILTER_OPTS)
         assert all(re.fullmatch(r"[A-Z][A-Z0-9_]*", label) for label in labels)
-        assert "NEAR_MATCHING" in labels
+        assert labels.count("NEAR") == 3
+        assert "NEAR_MATCHING" not in labels
         assert "PADDING" in labels
 
     def test_state_slots_cover_every_known_cell_state(self) -> None:
@@ -8228,8 +8350,8 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         assert "listJoin(" in filtered, "the filter line no longer uses listJoin"
 
     def test_the_data_inspector_reads_its_floats_through_the_helper(self) -> None:
-        """`toPrecision` is the one number formatter left in the tree with no
-        locale in it, and the one that rounded a binary reading."""
+        """`toPrecision` has no locale in it and rounded a binary reading; its one
+        use, in `shortestFloat32`, is checked against the stored bits."""
         source = _web("lib/bytes.ts")
         assert "toPrecision(" not in source, "the float readings are back on toPrecision"
         assert "reading(" in source
@@ -8241,8 +8363,22 @@ class TestSpaCountsAgreeWithTheReadersLocale:
         assert "Number.isFinite(value) ? reading(value) : String(value)" not in source, (
             "a non-finite reading is back on the locale-less String spelling"
         )
-        assert "reading(view.getFloat32" in source
+        assert "reading(shortestFloat32(view.getFloat32" in source
         assert "reading(view.getFloat64" in source
+
+    def test_a_very_small_or_large_reading_has_an_exponent(self) -> None:
+        """They were plain decimals of up to 309 digits, over a dozen lines."""
+        rendered = self._render(
+            "out.far = [1.1754943508222875e-38, -2.5e228, 1e21, 0.000001, 123456789012]"
+            ".map((n) => reading(n, 'en-US'));\n"
+        )
+        assert rendered["far"] == [
+            "1.1754943508222875E-38",
+            "-2.5E228",
+            "1E21",
+            "0.000001",
+            "123456789012",
+        ]
 
     def test_a_subnormal_reading_keeps_the_locales_own_digits(self) -> None:
         """The exact escape for magnitudes `Intl` cannot spell (`5e-324`
@@ -9091,23 +9227,16 @@ class TestSpaJumpAndSearch:
         # The section name arrives from the coverage document, so it is
         # isolated before it joins the sentence (format.isolate).
         assert "none in ${isolate(section ??" in app
-        hint = "searchHint(matchedNames.size, sectionMatches, active?.name ?? null, resultsOpen)"
-        assert hint in app
+        summary = "searchSummary(matchedNames.size, sectionMatches, active?.name ?? null, query)"
+        assert summary in app
 
-    def test_every_search_hint_arm_names_the_clear_path(self) -> None:
-        """A hint that prescribes Enter strands a mouse or touch reader.
-
-        The search status is the one summary a reader sees while the match
-        list is closed, and every arm used to end at a keyboard verb ("Press
-        Enter…") or at naming the box itself ("clear the box") rather than
-        the Clear control the reader can actually press. A reader who
-        searches by tap or click, reads "0 matches", and sees no clear path
-        named has to hunt for the × inside the field. Every arm now names
-        clearing the search, and no arm names clearing the box."""
+    def test_an_empty_search_is_one_sentence(self) -> None:
+        """The field's cross clears the search, so the status says only what
+        the search found."""
         app = _web("App.tsx")
-        body = app.split("function searchHint(", 1)[1].split("\n}", 1)[0]
-        assert "clear the box" not in body
-        assert body.count("clear the search") >= 4
+        body = app.split("function searchSummary(", 1)[1].split("\n}", 1)[0]
+        assert "return `No function matches ${term}.`;" in body
+        assert "clear the" not in body
 
 
 class TestSpaBidirectionalText:
@@ -9175,7 +9304,6 @@ class TestSpaBidirectionalText:
         # without it.
         assert map_area.count("No coverage data for <TargetName>{target}</TargetName>") == 2
         assert "No blocks in <TargetName>{active.name}</TargetName>" in map_area
-        assert 'This section exists for <span dir="auto">{target}</span>' in map_area
         # The verified byte delta goes through `byteCount`, like every
         # other byte amount: a bare `Δ${count(...)} B` loses the sign's
         # grouping/plural and hardcodes the suffix beside the helper.
@@ -9285,13 +9413,15 @@ class TestSpaSearchIsACombobox:
 
     def test_asm_link_carries_a_width_floor(self) -> None:
         """WCAG 2.5.8: the inline disassembly address buttons carried only
-        `min-height: 24px`; a short address's box is its text width, so
-        the width floor was the only dimension left under 24px."""
+        `min-height: 24px`; a short address's box is its text width. The
+        padding takes the shortest one, `0x5`, past 24px, and a width floor
+        would move the text after it (`test_an_address_link_keeps_its_column`
+        measures both)."""
         css = _web("index.css")
         at = css.index(".asm-link {")
         block = css[at : css.index("}", at)]
         assert "min-height: 24px" in block, block
-        assert "min-width: 24px" in block, block
+        assert "padding: 0 2px" in block, block
 
     def test_an_option_is_not_a_tab_stop(self) -> None:
         """The list used to be buttons, so Tab walked twenty of them after the
@@ -9409,17 +9539,14 @@ class TestSpaSearchIsACombobox:
         assert 'id="main-content"' in main
         assert "tabIndex={-1}" in main
 
-    def test_the_open_results_list_offers_the_clear_it_names(self) -> None:
-        """The zero-match hint names "Clear search" where the reader reads
-        it, but the only Clear control was the field's own cross, hidden
-        behind the open list, and Escape is a keyboard habit a pointer
-        reader reaches for last in a list with no visible way out. The
-        list head carries the action, routed to the same reset the field,
-        Escape and the map caption run."""
+    def test_every_clear_of_the_search_is_the_same_reset(self) -> None:
+        """The field's cross, Escape and the map caption run one reset. The
+        open list hangs under the field, so the cross stays in view and the
+        list carries no second one."""
         app = _web("App.tsx")
         results = _web("components/SearchResults.tsx")
-        assert 'aria-label="Clear search"' in results
-        assert "onClear={clearSearch}" in app
+        assert "Clear search" not in results
+        assert 'aria-label="Clear search"' in app
         assert "onClearSearch={clearSearch}" in app
         start = app.index("const clearSearch")
         block = app[start : app.index("};", start)]
@@ -9517,7 +9644,7 @@ class TestSpaNamedControls:
         two-line accessible name at large text sizes (WCAG 1.4.4 / 1.4.10).
         `min-h-8` floors the box the way `Button`'s sizes do."""
         app = _web("App.tsx")
-        assert 'className="min-h-8 w-full min-w-0 rounded-control' in app
+        assert 'className="search-field min-h-8 w-full min-w-0 rounded-control' in app
         assert 'className="min-h-8 w-full min-w-0 max-w-full cursor-pointer appearance-none' in app
         assert 'className="h-8 w-full' not in app
 
@@ -9557,10 +9684,10 @@ class TestSpaNamedControls:
         assert 'aria-busy="true"' in code
 
     def test_the_search_head_hides_only_its_duplicate_status_text(self) -> None:
-        """The head carries focusable Clear/Retry controls beside the status
+        """The head carries a focusable Retry beside the status
         sentence the shell's live region already announces. `aria-hidden` on
-        the head `<p>` hid those buttons from assistive technology while
-        they stayed in the tab order (WCAG 4.1.2); hiding only the visible
+        the head `<p>` hid it from assistive technology while
+        it stayed in the tab order (WCAG 4.1.2); hiding only the visible
         duplicate span — the StatsStrip pattern — keeps one announcement.
         """
         results = _web("components/SearchResults.tsx")
@@ -9569,7 +9696,6 @@ class TestSpaNamedControls:
         assert 'aria-hidden="true"' not in head.split('<span className="min-w-0"')[0]
         assert '<span className="min-w-0" aria-hidden="true">' in head
         assert "</span>" in head.split('aria-hidden="true"', 1)[1].split("<Button")[0]
-        assert 'aria-label="Clear search"' in head
         assert 'aria-label="Retry loading the function index"' in head
 
 
@@ -11056,7 +11182,7 @@ class TestSpaCornerLadderIsPinned:
 
     LADDER: ClassVar[dict[str, dict[str, int]]] = {
         "App.tsx": {"rounded-control": 4, "rounded-panel": 2},
-        "components/CodeModal.tsx": {"rounded-panel": 1},
+        "components/CodeModal.tsx": {"rounded-none": 1, "rounded-panel": 1},
         "components/CoverageMap.tsx": {"rounded-well": 1, "rounded-b-well": 1},
         "components/CoveragePanel.tsx": {"rounded-panel": 1},
         "components/MapArea.tsx": {"rounded-panel": 1},
@@ -11167,12 +11293,13 @@ class TestSpaFirstPaint:
             )
 
     def test_every_empty_stack_reads_the_palette_measure(self) -> None:
-        """A sentence beside the unlit lenses stops at the prose measure; without
-        one it runs the full width of the page on a wide screen."""
+        """A sentence beside the unlit lenses stops at the wide prose measure, which
+        holds a file name and its parse error on one line; without one it runs the
+        full width of the page on a wide screen."""
         arms = _web("components/MapArea.tsx").split("export function MapArea(", 1)[1]
         arms = arms.split("\n}\n", 1)[0]
         assert arms.count("<NoMap") == 7
-        assert arms.count('<p className="m-0 max-w-prose">') == arms.count("<NoMap")
+        assert arms.count('<p className="m-0 max-w-prose-wide">') == arms.count("<NoMap")
         assert '<p className="m-0">' not in arms
 
     def test_max_w_prose_reads_the_palette_measure_not_the_framework_default(self) -> None:
@@ -11713,7 +11840,7 @@ class TestSpaPaneFetchPriority:
         hook = _web("hooks/useCoverage.ts")
         assert "!indexIsCurrent(target)" not in hook
         assert hook.count("fetchData(target, name, control.signal, false)") == 1
-        assert hook.count("fetchData(target, name, fetchSignal, false)") == 1
+        assert hook.count('fetchData(target, name, fetchSignal, false, "high", true, true)') == 1
         ensure = hook.split("const ensureSearchIndex = useCallback(", 1)[1].split(
             "\n  }, [indexIsCurrent, merge, target]);", 1
         )[0]

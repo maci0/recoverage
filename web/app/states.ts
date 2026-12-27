@@ -81,7 +81,7 @@ export const STATE_LABEL = [
   "UNDOCUMENTED",
   "EXACT",
   "RELOC",
-  "NEAR_MATCHING",
+  "NEAR",
   "STUB",
   "PADDING",
   "PROVEN",
@@ -222,21 +222,12 @@ export function isDimmed(
   return searching && !searchHit;
 }
 
-/** What `dimSummary` says about each combination of the two armed rules: the
- * clause naming what dimmed the lattice, and the clause naming what undoes it.
- * Indexed by the one key each combination has. The undo clause names the
- * control the reader presses ("All blocks" is the pill's own label, and a
- * prose "turn off the status filter" is a hunt through the pill row for the
- * one that unsets it); the caption's own "Clear filter" / "Clear search"
- * buttons beside the sentence answer the same two actions in one click. */
+/** What `dimSummary` names for each combination of the two armed rules. */
 const DIM_CAUSE = {
-  filter: ["the status filter", "press All blocks"],
-  search: ["the search", "clear the search"],
-  both: [
-    "the status filter and the search",
-    "press All blocks and clear the search",
-  ],
-} as const satisfies Record<string, readonly [string, string]>;
+  filter: "the filter",
+  search: "the search",
+  both: "the filter and the search",
+} as const satisfies Record<string, string>;
 
 /** Which of the two armed rules the caption is describing. */
 function dimCauseKey(filtering: boolean, searching: boolean): keyof typeof DIM_CAUSE {
@@ -264,8 +255,7 @@ function dimCauseKey(filtering: boolean, searching: boolean): keyof typeof DIM_C
  * status filter never dims (`survivesFilter`). Under a filter those blocks are
  * lit without matching it — under a search too, where a lit ground block
  * matched the search rather than the filter — so a section holding none of
- * the chosen states read "Showing 268 of 821 blocks" beside a pill that
- * counted 0. */
+ * the chosen states read "268 of 821 blocks" beside a pill that counted 0. */
 export function dimSummary(
   lit: number,
   total: number,
@@ -276,12 +266,12 @@ export function dimSummary(
   // A count that is not a finite, non-negative block count names no caption:
   // NaN fails both comparisons below (``NaN >= total`` is false, ``total ===
   // 0`` is false for NaN total), so without this arm `count(NaN)` rendered
-  // "Showing 0 of 821 blocks" and a negative lit rendered "-3 of 821" --
+  // "0 of 821 blocks" and a negative lit rendered "-3 of 821" --
   // numbers the walk never produced. `lit > total` / `groundLit > lit` are
   // the same class: the walk counts a subset, so a larger number is a walk
   // that disagreed with itself, and the honest caption for it is none.
   // A fractional count is the same class: the walk increments by one, so
-  // `lit = 2.5` of `total = 10` would render "Showing 2.5 of 10 blocks" --
+  // `lit = 2.5` of `total = 10` would render "2.5 of 10 blocks" --
   // a block the walk never counted -- and `plural` on it picks `other`.
   if (
     !Number.isInteger(lit) ||
@@ -295,27 +285,24 @@ export function dimSummary(
   ) {
     return null;
   }
-  if (total === 0 || lit >= total) {
+  // A filter that matches nothing leaves a section of undocumented blocks as it
+  // was: every block is lit, and none of them matches.
+  if (total === 0 || (lit >= total && (filters.size === 0 || groundLit < total))) {
     return null;
   }
   const cause = DIM_CAUSE[dimCauseKey(filters.size > 0, searching)];
-  const blocks = plural(total, { one: "block", other: "blocks" });
-  const shown = `Showing ${count(lit)} of ${count(total)} ${blocks}, dimmed by ${cause[0]}.`;
-  if (lit === 0) {
-    return `${shown} Every block here is dimmed; ${cause[1]} to see them again.`;
-  }
   const exempt = filters.size > 0 ? groundLit : 0;
-  if (exempt === 0) {
-    return shown;
+  const ground = `${count(exempt)} undocumented ${plural(exempt, { one: "block", other: "blocks" })}`;
+  if (lit === exempt) {
+    const none = `No block matches ${cause}.`;
+    return exempt === 0 ? none : `${none} A filter does not dim the ${ground}.`;
   }
-  const verb = plural(exempt, { one: "is", other: "are" });
-  if (exempt === lit) {
-    return `No block here matches the status filter. The ${count(exempt)} lit ${plural(exempt, {
-      one: "block",
-      other: "blocks",
-    })} ${verb} undocumented, which a status filter never dims; ${cause[1]} to see the rest.`;
-  }
-  return `${shown} ${count(exempt)} of them ${verb} undocumented, which a status filter never dims.`;
+  const matching = lit - exempt;
+  const shown = `${count(matching)} of ${count(total)} ${plural(total, { one: "block", other: "blocks" })} ${plural(matching, {
+    one: "matches",
+    other: "match",
+  })}.`;
+  return exempt === 0 ? `${shown} The others are dimmed.` : `${shown} The others are dimmed, except the ${ground}.`;
 }
 /** The states the map's key filters by, lit lamps first. A state the grid can
  * paint but no control can isolate is unreachable, so this list covers every
@@ -325,10 +312,10 @@ export function dimSummary(
  * `mark` are `LAMP` and `MARK_CLASS` at that slot. */
 export const STATE_FILTERS = [
   { key: "exact", label: "EXACT", title: "Recompiled bytes identical", lamp: "exact", mark: "" },
-  { key: "reloc", label: "RELOC", title: "Identical except linker-filled addresses", lamp: "reloc", mark: "mark-dots" },
-  { key: "proven", label: "PROVEN", title: "Semantic equivalence proven", lamp: "proven", mark: "mark-hatch" },
-  { key: "near_match", label: "NEAR_MATCHING", title: "Close; the diff shows what still differs", lamp: "near", mark: "mark-dots" },
-  { key: "stub", label: "STUB", title: "Control flow still diverges", lamp: "stub", mark: "" },
+  { key: "reloc", label: "RELOC", title: "Same instructions, addresses not compared", lamp: "reloc", mark: "mark-dots" },
+  { key: "proven", label: "PROVEN", title: "Equivalent within the proof's assumptions and scope", lamp: "proven", mark: "mark-hatch" },
+  { key: "near_match", label: "NEAR", title: "Close; the diff shows what still differs", lamp: "near", mark: "mark-dots" },
+  { key: "stub", label: "STUB", title: "Not implemented yet, or too few bytes match", lamp: "stub", mark: "" },
   { key: "size_mismatch", label: "SIZE_MISMATCH", title: "Compiled size differs from the original", lamp: "fail", mark: "mark-hatch" },
   { key: "problem", label: "PROBLEM", title: "Build or classification failure", lamp: "fail", mark: "" },
   { key: "library", label: "LIBRARY", title: "Library attribution; verification is separate", lamp: "library", mark: "" },

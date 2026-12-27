@@ -41,28 +41,17 @@ export type SearchResultsProps = {
    * retry, but it sits below the topbar under this list, so a reader with
    * the list open could not reach the control the head named. */
   onRetry?: (() => void) | undefined;
-  /** Clear the typed term, shown beside the head while the list is open.
-   * The head's guidance names this action ("…— press Escape or Clear
-   * search to go back" on the zero-match arm), but the only Clear in the
-   * topbar is the field's own `×`, hidden behind the open list it sits
-   * under, and Escape is a keyboard habit a pointer reader has no reason
-   * to reach for in a list with no visible way out: the guidance named an
-   * action that was not where it was read. The shell routes it to the
-   * same reset its Clear button and Escape run, so the three spellings of
-   * "clear the search" cannot drift apart. */
-  onClear?: (() => void) | undefined;
 };
 
 /** The matches a live search found, as a list the reader can pick from.
  *
- * The status line at the head of this list counts the matches and Enter jumps to
- * the first one, which left a target-wide term ("Init") matching 400 names with
+ * The head counts the matches and Enter jumps to the first one, which left a target-wide term ("Init") matching 400 names with
  * no way to reach any but the first: the reader had to narrow the term until
  * one match survived, guessing a spelling. The list is that answer, ordered by
  * address so it reads in the same order the map does, and capped by
  * `SEARCH_RESULT_LIMIT` in the shell. */
 export function SearchResults(props: SearchResultsProps): ComponentChildren {
-  const { status, results, total, section, activeIndex, listId, optionId, onPick, onRetry, onClear } = props;
+  const { status, results, total, section, activeIndex, listId, optionId, onPick, onRetry } = props;
   // A count, read as one: `total` arrives from the shell as a set size, but
   // the subtraction itself claims nothing else — a non-finite total (NaN, or
   // Infinity from a caller that summed spellings) would spell "NaN/Infinity
@@ -70,10 +59,6 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
   // match. Clamp to the whole matches the list could not show: at least
   // zero, never more than the matches there are.
   const hidden = Number.isFinite(total) ? Math.max(0, Math.trunc(total) - results.length) : 0;
-  // The current section's label is fixed for this render, and every row in
-  // it spelled ``in ${isolate(section)}`` anew: one isolation, computed
-  // once, spells the same string on every such row.
-  const currentSectionLabel = section === null ? null : `in ${isolate(section)}`;
   // The two class strings the row list alternates between, fixed for this
   // render: spelling them inside the map paid a `cn` (and its merge) per
   // row for a string that cannot change between rows. Verbatim: the same
@@ -115,34 +100,17 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
     // the map the reader is looking at every keystroke. Wider than the field
     // from `lg`, where the field is 20rem: a decompiled name and its symbol
     // were both truncated to a few letters at that width.
-    <div className="search-results absolute top-full start-0 z-30 mt-1 w-full min-w-72 max-w-form overflow-hidden rounded-panel border border-border bg-surface shadow-lift lg:w-form">
+    <div className="search-results absolute top-full start-0 z-30 mt-1 w-full max-w-form overflow-hidden rounded-panel border border-border bg-surface shadow-lift sm:min-w-72 lg:w-form">
       <p className="m-0 flex items-center gap-2 border-0 border-b border-border px-3 py-2 text-micro text-text-muted">
         {/* `aria-hidden`: the shell's persistent live region carries this
             sentence to assistive technology; the visible span is sighted
             only, so the status reads once rather than twice. It stays on
-            this span alone: the Clear/Retry controls below are focusable,
+            this span alone: the Retry control below is focusable,
             and `aria-hidden` on an ancestor hiding focusable content is a
             WCAG 4.1.2 barrier (the pattern StatsStrip already keeps). */}
         <span className="min-w-0" aria-hidden="true">
           {status}
         </span>
-        {/* The way back out of the list the head's guidance names, in the head
-            itself: beside Retry when the index failed (the status names the
-            retry there too, so the two offered actions read as one pair),
-            alone otherwise. Same focus rule as Retry: blurring the field
-            would close this list before the click could clear it. */}
-        {onClear === undefined ? null : (
-          <Button
-            size="sm"
-            className={onRetry === undefined ? "ms-auto" : undefined}
-            aria-label="Clear search"
-            title="Clear search"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={onClear}
-          >
-            Clear search
-          </Button>
-        )}
         {onRetry === undefined ? null : (
           // The visible label leads the accessible name (WCAG 2.5.3):
           // "Retry" first, the reason after it, so a voice-control user
@@ -220,16 +188,15 @@ export function SearchResults(props: SearchResultsProps): ComponentChildren {
                   target-wide term matches `.rdata` and `.text` alike, and the
                   rows that were not in the section on screen carried nothing at
                   all, so two rows in different sections read identically and the
-                  pick silently switched tabs. The current section is marked in
-                  the accent and says "in", so a row that needs a tab switch is
-                  the one that looks like it. */}
+                  pick silently switched tabs. The open section is set in the
+                  text color and another one muted. */}
               {result.section === null ? null : (
                 <span
                   className={
                     result.section === section ? currentSectionClass : otherSectionClass
                   }
                 >
-                  {result.section === section ? currentSectionLabel : isolate(result.section)}
+                  {isolate(result.section)}
                 </span>
               )}
             </div>

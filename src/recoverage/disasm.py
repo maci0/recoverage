@@ -28,6 +28,7 @@ __all__ = [
     "disassembly_available",
     "get_capstone_md",
     "get_disassembly",
+    "machine_is_decodable",
 ]
 
 _log = logging.getLogger("recoverage")
@@ -45,6 +46,10 @@ _CAPSTONE_MD_TLS = threading.local()
 #: is also what every 32-bit PE declares explicitly, so a header this reader
 #: cannot make sense of keeps today's behaviour rather than losing it.
 _DEFAULT_WIDTH_BITS = 32
+
+#: The width of a binary whose header names a machine outside the x86 family.
+#: No x86 mode decodes it, so the callers answer that there is no disassembly.
+_NO_X86_WIDTH = 0
 
 #: Memoized width per container header: one dict lookup on the request path
 #: instead of re-reading the header per slice, keyed on the header bytes the
@@ -84,10 +89,9 @@ _PE_HEADER_WINDOW_BYTES = 16
 #: one does.  Naming only the wide member filed every genuine 32-bit x86 image
 #: under the "outside the x86 family" fallback, so the width came back right
 #: (the fallback IS 32) but the log and the ``binary_width_fallback`` event
-#: claimed undecidable for a header that decided.  Another machine (ARM64 and
-#: the rest) has no x86 decoder here, and rebrew's own ``binary_loader`` picks
-#: the architecture from the same field, so recoverage follows the producer
-#: rather than guessing wider for it.
+#: claimed undecidable for a header that decided.  Another machine (ARM and
+#: the rest) has no decoder here and answers :data:`_NO_X86_WIDTH`; a machine
+#: field of 0 names none in both formats, so it reads as undecidable.
 _PE_MACHINE_AMD64 = 0x8664
 _PE_MACHINE_I386 = 0x014C
 _ELF_MACHINE_X86_64 = 62
@@ -184,12 +188,10 @@ def binary_width_bits(data: bytes) -> int:
     """The x86 instruction width *data*'s container header declares.
 
     64 for a 64-bit image, :data:`_DEFAULT_WIDTH_BITS` for a 32-bit one and for
-    anything this cannot read: a header that is not PE/ELF at all, a truncated
-    one, or a machine that is not the x86 family.  That last case is a
-    deliberate floor rather than a guess — recoverage has no decoder for another
-    architecture, and rebrew would have chosen one itself, so a 32-bit answer
-    keeps the panel rendering what it always rendered instead of raising on a
-    route that is contracted to answer.
+    a header this cannot read: one that is not PE/ELF at all, a truncated one,
+    or one that contradicts itself.  0 for a machine outside the x86 family:
+    decoded as x86, ARM code reads as plausible instructions that are not in
+    the binary, so nothing is decoded for it.
 
     PE fields are read little-endian; ELF reads ``e_machine`` in the byte
     order its own EI_DATA byte declares.  Nothing depends on the HOST's byte
@@ -224,7 +226,9 @@ def binary_width_bits(data: bytes) -> int:
             return _DEFAULT_WIDTH_BITS
         if machine == _ELF_MACHINE_I386:
             return _width_fallback(data, "ELF32 machine in a 64-bit container")
-        return _width_fallback(data, "ELF machine outside the x86 family")
+        if machine == 0:
+            return _width_fallback(data, "ELF header names no machine")
+        return _NO_X86_WIDTH
     if len(data) >= 0x40 and data[:2] == b"MZ":
         # e_lfanew is a signed 32-bit file offset; a header that points outside
         # the bytes we hold names no Machine field, so it reads as unknown.
@@ -239,7 +243,9 @@ def binary_width_bits(data: bytes) -> int:
             return 64
         if machine == _PE_MACHINE_I386:
             return _DEFAULT_WIDTH_BITS
-        return _width_fallback(data, "PE machine outside the x86 family")
+        if machine == 0:
+            return _width_fallback(data, "PE header names no machine")
+        return _NO_X86_WIDTH
     return _width_fallback(data, "not a PE or ELF container")
 
 
@@ -269,6 +275,15 @@ def _target_width_bits(data: bytes) -> int:
         metrics.evict_oldest(_WIDTH_MEMO, _WIDTH_MEMO_MAX)
         _WIDTH_MEMO[header] = width
     return width
+
+
+def machine_is_decodable(data: bytes) -> bool:
+    """Whether the container header of *data* leaves x86 or x86-64 possible.
+
+    False only for a header that names another machine; one this module cannot
+    read is decoded at the default width.
+    """
+    return _target_width_bits(data) != _NO_X86_WIDTH
 
 
 def clear_width_cache() -> None:
@@ -493,6 +508,9 @@ def get_disassembly(
     resolved_pair: tuple[tuple[int, int, int, int, int] | None, bytes] | None = None,
 ) -> str:
     """Disassemble *size* bytes of *target* at *va*, memoized per slice.
+
+    ``""`` is the refusal: the binary does not load, the slice is not in it, or
+    its header names a machine outside the x86 family.
 
     The DLL-load guard deliberately stays OUTSIDE the memo cache: ``load_dll``
     leaves transient OS failures uncached so the next request self-heals, and
@@ -740,9 +758,10 @@ def _disassemble_slice(
     # was filed (see :class:`_LoadedData`); a raw-bytes caller (the test
     # seam) resolves it here.  Same value either way: the wrapper's width is
     # that resolution, taken once.
-    md = get_capstone_md(
-        loaded.width_bits if loaded is not None else _target_width_bits(target_data)
-    )
+    width = loaded.width_bits if loaded is not None else _target_width_bits(target_data)
+    if width == _NO_X86_WIDTH:
+        return ""
+    md = get_capstone_md(width)
     # One line per instruction, spelled exactly as `hex_addr(address)` spells
     # it: capstone's `address` is an unsigned 64-bit value, and for every such
     # value `f"0x{address:08x}"` is the helper's own fast arm (``address`` is

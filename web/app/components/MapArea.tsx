@@ -3,6 +3,7 @@ import type { ComponentChildren } from "preact";
 import type { Section, UnreadableDocument } from "@/api";
 import { CoverageMap, type CoverageMapProps } from "@/components/CoverageMap";
 import { Button } from "@/components/ui/button";
+import { Message } from "@/components/ui/message";
 import type { Coverage } from "@/hooks/useCoverage";
 import { MSG, count, isolate, listJoin, plural } from "@/lib/format";
 
@@ -14,27 +15,28 @@ import { MSG, count, isolate, listJoin, plural } from "@/lib/format";
 export const BY_LABEL_COLLATOR = new Intl.Collator(undefined, { sensitivity: "base" });
 
 /** The relumea mark (brand guide, "The mark"): a lowercase r in lamp cells, one
- * of them lit, set in black housing. One drawing in both themes. */
+ * of them lit, set in black housing. The 26px drawing: every cell starts and
+ * ends on a whole pixel. One drawing in both themes. */
 const MARK_CELLS: ReadonlyArray<readonly [number, number, string]> = [
-  [4, 4, "fill-panel-ink"],
-  [9.7, 4, "fill-panel-ink"],
-  [15.4, 4, "fill-lamp-exact"],
-  [4, 9.7, "fill-panel-ink"],
-  [9.7, 9.7, "fill-panel-line"],
-  [15.4, 9.7, "fill-panel-line"],
-  [4, 15.4, "fill-panel-ink"],
-  [9.7, 15.4, "fill-panel-line"],
-  [15.4, 15.4, "fill-panel-line"],
+  [3, 3, "fill-panel-ink"],
+  [10, 3, "fill-panel-ink"],
+  [17, 3, "fill-lamp-exact"],
+  [3, 10, "fill-panel-ink"],
+  [10, 10, "fill-panel-line"],
+  [17, 10, "fill-panel-line"],
+  [3, 17, "fill-panel-ink"],
+  [10, 17, "fill-panel-line"],
+  [17, 17, "fill-panel-line"],
 ];
 
 export function Mark(): ComponentChildren {
   return (
-    <svg className="shrink-0" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">
-      <rect className="fill-panel" width="24" height="24" rx="5.5" />
+    <svg className="shrink-0" viewBox="0 0 26 26" width="26" height="26" aria-hidden="true">
+      <rect className="fill-panel" width="26" height="26" rx="6" />
       {MARK_CELLS.map(([x, y, fill]) => (
-        <rect key={`${x}-${y}`} className={fill} x={x} y={y} width="4.6" height="4.6" rx="1.15" />
+        <rect key={`${x}-${y}`} className={fill} x={x} y={y} width="6" height="6" rx="1.5" />
       ))}
-      <rect className="fill-none stroke-panel-line" x="0.25" y="0.25" width="23.5" height="23.5" rx="5.25" stroke-width="0.5" />
+      <rect className="fill-none stroke-panel-line" x="0.5" y="0.5" width="25" height="25" rx="5.5" />
     </svg>
   );
 }
@@ -70,8 +72,12 @@ function NoMap({
         <div className="lens-field h-40 sm:h-60" />
       </div>
       <div className="flex flex-col items-start gap-3 text-data text-text-muted" role={failed ? "alert" : undefined}>
-        <h2 className="m-0 flex items-center gap-2 font-display text-lede tracking-tight text-text">
-          {failed && <span className="lamp lamp-housed" data-lamp="fail" aria-hidden="true" />}
+        <h2 className="m-0 flex gap-2 font-display text-lede tracking-tight text-text">
+          {failed && (
+            <span className="first-line" aria-hidden="true">
+              <span className="lamp lamp-housed" data-lamp="fail" />
+            </span>
+          )}
           <span>{title}</span>
         </h2>
         {children}
@@ -160,9 +166,8 @@ export function MapArea({
         actions={retry}
       >
         <UnreadableList documents={unreadable} />
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           Fix the reported project inputs or selected offline snapshots.
-          The map opens when coverage can be read.
         </p>
       </NoMap>
     );
@@ -186,7 +191,7 @@ export function MapArea({
           )
         }
       >
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           {portable
             ? "Check the project configuration and target binaries, or the selected offline snapshots. Use Retry to re-read them."
             : "Check the project configuration and target binaries, or the selected offline snapshots. Project input changes refresh the view automatically. Use Regenerate to run the analysis now."}
@@ -203,7 +208,7 @@ export function MapArea({
     return (
       <NoMap failed title={<>No coverage data for <TargetName>{target}</TargetName></>} actions={retry}>
         <UnreadableList documents={[targetUnreadable]} />
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           Fix the reported project inputs or selected offline snapshot.
         </p>
       </NoMap>
@@ -215,7 +220,7 @@ export function MapArea({
     // build, or a snapshot that holds no sections.
     return (
       <NoMap title={<>No coverage data for <TargetName>{target}</TargetName></>} actions={portable ? undefined : regenerate}>
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           {portable
             ? "This snapshot holds no sections for the target. This dashboard serves read-only snapshots, so point the server at a live project to run the analysis."
             : "This target has no coverage yet. Use Regenerate to run the analysis now."}
@@ -243,11 +248,8 @@ export function MapArea({
               ))
         }
       >
-        <p className="m-0 max-w-prose">
-          This section exists for <span dir="auto">{target}</span> but holds no coverage blocks.
-          {siblings.length > 0
-            ? " Pick another section:"
-            : " Check whether the build that wrote this target covered it."}
+        <p className="m-0 max-w-prose-wide">
+          {siblings.length > 0 ? "Other sections:" : "Check whether the build that wrote this target covered this section."}
         </p>
       </NoMap>
     );
@@ -258,7 +260,9 @@ export function MapArea({
     if (loadError !== null) {
       return (
         <NoMap failed title="Coverage data unavailable" actions={retry}>
-          <p className="m-0 max-w-prose">{loadError}</p>
+          <p className="m-0 max-w-prose-wide">
+            <Message text={loadError} />
+          </p>
         </NoMap>
       );
     }
@@ -278,7 +282,9 @@ export function MapArea({
           </Button>
         }
       >
-        <p className="m-0 max-w-prose">{coverage.cellError.detail}</p>
+        <p className="m-0 max-w-prose-wide">
+          <Message text={coverage.cellError.detail} />
+        </p>
       </NoMap>
     );
   }
@@ -343,7 +349,7 @@ export function UnreadableList({
   documents: ReadonlyArray<UnreadableDocument>;
 }): ComponentChildren {
   return (
-    <ul className="m-0 flex max-w-prose list-none flex-col gap-1 p-0">
+    <ul className="m-0 flex max-w-prose-wide list-none flex-col gap-1 p-0">
       {/* Keyed and labelled by target too: in live mode every row's `file` is
           rebrew-project.toml. */}
       {documents.map((doc) => (

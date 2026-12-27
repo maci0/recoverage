@@ -1,19 +1,20 @@
 {
   "repository": "relumea/ai.relumea.brand",
-  "commit": "b1f2d669a98f12d70dd15226373291cc8bcf0878",
+  "commit": "69c06afe9d8b0243fca61a2e9e2755c9575661e8",
   "files": {
-    "web/app/system/tokens.css": "27751b8a00913c78ff9d624e7dc6a3a30d01d7a6d0fbd52daf42984823e846b8",
-    "web/app/system/icons/Icon.tsx": "f9126bf2a0ece973b5fee43e871c60d1596ae825b579a4772e2a9a906933738d",
-    "web/app/system/icons/paths.ts": "4c908e9817d04fa69fb7a7cd7edeb5dfee8f1b6db01edd7f4a004beee9ef565c",
+    "web/app/system/tokens.css": "37d3e606864008282f492947e1c15fcae7aac4fc8b832a9e814d9b3045f6e326",
+    "web/app/system/icons/Icon.tsx": "22c6f9f75fb414308f74769d9e0abf649e9110f7c51d6f104a5a04fc61513948",
+    "web/app/system/icons/drawings.ts": "d9c21a52aff69bcab9fa6f71104ae5ab22e90fbc409660917b1268efbf7b5905",
+    "web/app/system/icons/paths.ts": "4ba7161c132f74084cc837568539a4fa92a7c72feded518153e7f9b763b8f691",
     "src/recoverage/status_colors.py": "c5ef10f8c1c0f239c8caf28f68b733c543b9c3ad57c2a612bcb14a3cac77c799",
-    "src/recoverage/assets/archivo-display-ext.woff2": "24bf7b73679b2a84e267bdbdf6428ad067768c08569520ca1e5887ff65bd016a",
-    "src/recoverage/assets/archivo-display.woff2": "c6d3ea2eefd67ee29480dc10092465dde99cb796b9326f5ef569b4ad17ff75f9",
-    "src/recoverage/assets/archivo-ext.woff2": "050375b7f008df5c41b0dc948557e579d203e7afc3d82cc686e1152396389876",
-    "src/recoverage/assets/archivo.woff2": "deb509f629ce344b495bbe440538904530000d92b0d54e225b954e1970d3afc5",
-    "src/recoverage/assets/jetbrains-mono-ext.woff2": "984c8c69d42223df5c062d45664ad1aaa269dae58061f9cbb6b6fbfd1b9f7d21",
-    "src/recoverage/assets/jetbrains-mono.woff2": "8d695ce448fbb85673563df608bc58ea0e46a976f0b3b745c2569893f91b468c",
-    "src/recoverage/assets/national-park-ext.woff2": "1a856ca08a45ec3ce49b56047cc40c5dbb9e809cca90e292e6bec99ca914340b",
-    "src/recoverage/assets/national-park.woff2": "86665c99bc29cedde78421ecf134607e4431d880ea26231102903af458396653",
-    "src/recoverage/assets/favicon.svg": "5c9c7fdd41fcb66ece3124d09df57fef1417242ac8dd578b38a90d97f849b604"
+    "src/recoverage/assets/archivo-display-ext.woff2": "afe70b9a10a9738eaa5b00c11cf7999b90219356427241b840d748acc0910d1c",
+    "src/recoverage/assets/archivo-display.woff2": "ba11c3e7a25ebe429a055eaf4bb7fc8804a5097f6a44204d1a1f4160c16a6c56",
+    "src/recoverage/assets/archivo-ext.woff2": "87db36360207e861e911e0910e9c116d29f270bb8cd74d27cc852311522fa8fb",
+    "src/recoverage/assets/archivo.woff2": "8c275dec7c6ceb324449b7012b00e3d187b5a986d5622c53817a043e0d803ef7",
+    "src/recoverage/assets/jetbrains-mono-ext.woff2": "1fd7e90fdbe3080924258b7d83a5e4d09220efdf41d056e29134d685c3511232",
+    "src/recoverage/assets/jetbrains-mono.woff2": "c578ca71e8340776ee6260c7fd70ea446ce5c2b5de6b6fc6679b81f7b644de02",
+    "src/recoverage/assets/national-park-ext.woff2": "0fa7ba537a1a663539e6202ed68281710c199af508d3a53cb18a51bc7bdf6ff4",
+    "src/recoverage/assets/national-park.woff2": "140ea9f1a7b34e413a5b4b8625156a37f1170b58593dfe14d988345b2578239a",
+    "src/recoverage/assets/favicon.svg": "d8e5dad73b1c079f95ccc2148cc191680c731a705907732a1d51e6fcf134c971"
   }
 }
