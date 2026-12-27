@@ -1930,7 +1930,9 @@ def test_painted_bucket_row_memo_skips_the_library_walk():
         def __init__(self) -> None:
             self.cells = _CountingCells(
                 tuple(
-                    _Cell("exact", ("_lib_fn",)) if i < 400 else _Cell("none", ())
+                    _Cell("exact", ("_lib_fn",) if i < 400 else ())
+                    if i < 1000
+                    else _Cell("none", ())
                     for i in range(40000)
                 )
             )

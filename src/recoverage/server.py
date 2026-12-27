@@ -2349,8 +2349,8 @@ def canonical_fn_status(fn: Function) -> str:
 
 #: Cell states folded into each BYTE bucket :func:`section_summary` sums, read
 #: off rebrew's own fold rather than spelled out here.  The served cell COUNTS
-#: are rebrew's too (``Section.bucket_counts``, read by :func:`bucket_row`);
-#: the byte side needed the same states named, because ``Section.buckets`` is
+#: use the same fold (:func:`bucket_row`); the byte side needed
+#: the same states named, because ``Section.buckets`` is
 #: keyed by cell STATE and the states sharing a bucket have to be grouped before
 #: their bytes are summed.  A second hand-written copy of that grouping was a
 #: vocabulary this package silently drifted from: a state rebrew added was
@@ -2410,23 +2410,25 @@ def section_wire_row(target: str, name: str, sec: Any) -> dict[str, Any]:
 def bucket_row(section: Any) -> dict[str, Any]:
     """The short-key bucket dict served by /stats, /data and Potato Mode.
 
-    ONE definition so the response shapes cannot drift, and a copy of what
-    rebrew derived at load (``Section.bucket_counts``, the same fold under
-    rebrew's name) rather than a second walk of the cells: the counts are
-    CELL counts, byte-identical to what the materialized ``section_cell_stats``
-    table carried, and that table was dropped from the coverage format for the
-    reason this reader does not re-derive them either.  Measured on a 40k-cell
-    ``.text``: 2.3 ms to walk the cells against 1 us to copy the derived
-    counts, once per section per /stats, /data and Potato render.
+    ONE definition so the response shapes cannot drift. The counts are CELL
+    counts, so they are the cells /data lists and the map draws. rebrew derives
+    them at load (``Section.bucket_counts``), and copying them costs 1 us where
+    a walk over a 40k-cell ``.text`` costs 2.3 ms. Since 6.191.0 it counts a
+    function that the grid cuts at the end of a row once; its total is then
+    lower than the number of cells, and the cells are counted here.
 
-    ``dict()`` and not the mapping proxy itself, because the served dict is
+    A copy and not the mapping proxy itself, because the served dict is
     splatted into a response payload and a caller that mutates it must not be
     editing the snapshot.  ``other`` is the producer's catch-all
     (compile_error, extract_error, invalid_va, missing_file, missing_size,
     skip, unknown and the data drift/displaced/unchecked verdicts), so total_cells still
     reconciles with the bucket sum.
     """
-    return dict(section.bucket_counts)
+    counts = dict(section.bucket_counts)
+    if counts["total_cells"] != section.cell_count:
+        counts = _cell_counts(section, frozenset())
+        del counts["library"]
+    return counts
 
 
 def library_keys(snap: CoverageSnapshot) -> frozenset[str]:
@@ -2467,8 +2469,8 @@ def painted_state(cell: Cell, library: frozenset[str]) -> str:
 # ── Per-section cell-walk memos ────────────────────────────────────
 #
 # Two pure functions of one frozen ``Section`` walk every cell to answer:
-# the painted bucket counts (the LIBRARY arm of :func:`painted_bucket_row`)
-# and the carried function-name count behind ``totalFunctions``.  Both were
+# the bucket counts (:func:`_cell_counts`) and
+# the carried function-name count behind ``totalFunctions``.  Both were
 # re-walked on every cold ``/data`` / ``/stats`` / Potato stats build — the
 # same 40k-cell walk several times per rebuild, for numbers that cannot
 # change while the section object lives, since rebrew's ``Section`` is
@@ -2515,39 +2517,45 @@ def _section_function_name_count(section: Any) -> int:
 def painted_bucket_row(section: Any, library: frozenset[str]) -> dict[str, Any]:
     """:func:`bucket_row` as the dashboard paints it: LIBRARY cells under ``library``.
 
-    A cell naming a LIBRARY row moves from its verdict's bucket (rebrew's
-    ``BUCKET_OF_STATE`` fold) to ``library``, so a pill's count is the cells the
-    map paints under it. The ops replies keep :func:`bucket_row`.
+    A cell naming a LIBRARY row counts under ``library`` instead of its verdict's
+    bucket, so a pill's count is the cells the map paints under it. The ops
+    replies keep :func:`bucket_row`.
+    """
+    if not library:
+        return {**bucket_row(section), "library": 0}
+    return _cell_counts(section, library)
 
-    The library arm walks every cell once per (section, library set): on a
-    40k-cell ``.text`` that walk is ~1 ms, paid by every cold ``/data`` build,
+
+def _cell_counts(section: Any, library: frozenset[str]) -> dict[str, Any]:
+    """The section's cells per bucket (rebrew's ``BUCKET_OF_STATE`` fold), LIBRARY cells apart.
+
+    The walk is ~1 ms on a 40k-cell ``.text``, paid by every cold ``/data`` build,
     every ``/stats`` build and every Potato stats build, all for a pure
     function of one frozen snapshot.  Memoized per section identity like the
     snapshot indices beside it below; the section object is pinned by the
     entry, so its ``id()`` cannot be reused while the entry lives (the
     soundness argument :func:`_snapshot_index` already relies on).
     """
-    if not library:
-        counts = bucket_row(section)
-        counts["library"] = 0
-        return counts
     key = (id(section), library)
     with _PAINTED_BUCKET_LOCK:
         hit = _PAINTED_BUCKET_CACHE.get(key)
         if hit is not None and hit[0] is section:
             metrics.touch(_PAINTED_BUCKET_CACHE, key)
             return dict(hit[1])
-    counts = bucket_row(section)
-    counts["library"] = 0
+    counts = dict.fromkeys((*section.bucket_counts, "library"), 0)
     # `cell.functions` first: most cells name no function, and
     # `isdisjoint(())` answers False at the cost of the call — the
     # truthiness test is the same answer for free.  The fold's `.get`
     # is bound once for the walk, as in `_name_index`'s build.
     bucket_of = BUCKET_OF_STATE.get
     for cell in section.cells:
-        if cell.state == "library" or (cell.functions and not library.isdisjoint(cell.functions)):
-            counts[bucket_of(cell.state, "other")] -= 1
+        if library and (
+            cell.state == "library" or (cell.functions and not library.isdisjoint(cell.functions))
+        ):
             counts["library"] += 1
+        else:
+            counts[bucket_of(cell.state, "other")] += 1
+    counts["total_cells"] = sum(counts.values())
     with _PAINTED_BUCKET_LOCK:
         # A concurrent build may have filed first; keep its entry.
         filed = _PAINTED_BUCKET_CACHE.get(key)
@@ -2563,8 +2571,8 @@ def section_summary(section: Any) -> dict[str, Any]:
 
     Rebuilt rather than read, because the TOML format stores facts: every field
     here is a count or a byte sum over the section's own cells, which is
-    exactly how the producer computed it.  The counts come from rebrew's
-    ``Section.bucket_counts``; the byte sums re-bucket rebrew's ``Section
+    exactly how the producer computed it.  The counts come from
+    :func:`bucket_row`; the byte sums re-bucket rebrew's ``Section
     .buckets``, which is keyed by cell STATE, through :data:`_BUCKET_FOLD`,
     because no derived field carries a per-bucket byte total and the grouping
     itself is rebrew's.  The walk this replaces cost 5.8 ms on a 40k-cell
@@ -2576,7 +2584,7 @@ def section_summary(section: Any) -> dict[str, Any]:
     Non-``none`` cells only, which is the ``totalFunctions`` the progress bars
     divide by.
     """
-    counts_of = section.bucket_counts
+    counts_of = bucket_row(section)
     bytes_of_state = section.buckets
     # Byte sums clamp at zero, as in `section_stats`: inverted cells
     # (end < start) in a hostile document sum negative per state.

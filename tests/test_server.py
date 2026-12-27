@@ -4642,6 +4642,24 @@ class TestBucketReconciliation:
         snap = self._snap(("exact", "none"))
         assert srv._bucket_row(snap.sections[".text"])["other"] == 0
 
+    def test_a_function_in_two_rows_of_the_grid_is_two_cells(self) -> None:
+        """rebrew 6.191.0 counts it once; the map draws two cells and /data lists two.
+
+        With the function in the library, its verdict's count fell below zero.
+        """
+        import recoverage.server as srv
+
+        section = _cell_section(("exact", "exact", "stub", "none"))
+        section["cells"][0]["functions"] = section["cells"][1]["functions"] = ["0x1000"]
+        text = _snapshot_for({".text": section}).sections[".text"]
+        assert text.bucket_counts["exact"] == 1, "rebrew no longer joins the cells of a function"
+        row = srv._bucket_row(text)
+        assert (row["exact"], row["stub"], row["total_cells"]) == (2, 1, 4)
+        assert "library" not in row
+        painted = srv._painted_bucket_row(text, frozenset({"0x1000"}))
+        assert (painted["exact"], painted["library"], painted["total_cells"]) == (0, 2, 4)
+        assert srv.section_summary(text)["exactMatches"] == 2
+
     def test_section_stats_reuses_the_bucket_row(self) -> None:
         """One fold: the section entry is the bucket row plus byte sums."""
         import recoverage.server as srv

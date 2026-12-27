@@ -9,6 +9,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - The README shows the mascot at 248 px, with a version for GitHub's dark page. It was 640 px tall on a white box. The map's states are described by their colors, and sentences that repeated a heading or the picture are gone. The settings stand in three tables, by the command that reads them. The README says that undocumented blocks never dim, that Potato Mode is the pages without JavaScript, and which command prints the size of the first page.
 - The README names every host that gets a prebuilt `python-flirt` wheel, and the way to a source build that works: `--overrides`. It named `--no-binary`, which uv refuses for a dependency given by URL.
+- The bundled Rebrew is 6.191.0 (was 6.190.0). A function has the size that `rebrew test` and `rebrew verify` compare. It had the one of the function list, which can run on into a switch table or the next function.
+- The map key describes `NEAR` as "Same length, the bytes differ" and `STUB` as "Not implemented yet". Rebrew has used the two words that way since 6.186.0: a body of the original's length is `NEAR` however few of its bytes match.
 
 ### Fixed
 

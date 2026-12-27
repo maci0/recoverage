@@ -7,7 +7,7 @@ documents shipped behavior, and the [changelog](../CHANGELOG.md) records it.
 
 ### `GET /api/targets/<target>/diff/<va>`
 
-Return a structural diff between the compiled output and the original bytes for `NEAR_MATCHING` and `STUB` functions, from the existing `rebrew diff` logic. The frontend could show the diff in place, so the user would not have to run a CLI command. Tracked as "Diff View" in [DESIGN.md](DESIGN.md#future-ideas--todos), which is the canonical list (under the `## Future Ideas / TODOs` section).
+Return a structural diff between the compiled output and the original bytes for `NEAR_MATCHING` and `SIZE_MISMATCH` functions, from the existing `rebrew diff` logic. The frontend could show the diff in place, so the user would not have to run a CLI command. Tracked as "Diff View" in [DESIGN.md](DESIGN.md#future-ideas--todos), which is the canonical list (under the `## Future Ideas / TODOs` section).
 
 ### `GET /api/targets/<target>/xrefs/<va>`
 

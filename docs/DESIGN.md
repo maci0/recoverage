@@ -218,8 +218,8 @@ value for both themes:
 | `EXACT` | `lamp-exact`, green, lit | Byte-for-byte match |
 | `RELOC` | `lamp-reloc`, cyan, lit, dotted | Match after masking relocations |
 | `PROVEN` | `lamp-proven`, pale mint, lit, hatched | Semantic equivalence proven after verify (`proven`) |
-| `NEAR` | `lamp-near`, steel blue, dotted | Near miss with structural differences (stored as `near_match`; `near_matching` renders the same, and the API's status is `NEAR_MATCHING`) |
-| `STUB` | `lamp-stub`, gray | Far off, or a placeholder. Red is kept for failure |
+| `NEAR` | `lamp-near`, steel blue, dotted | The compiled body has the original's length and its bytes differ, however few match (stored as `near_match`; `near_matching` renders the same, and the API's status is `NEAR_MATCHING`) |
+| `STUB` | `lamp-stub`, gray | Not implemented yet. Red is kept for failure |
 | `SIZE_MISMATCH` | `lamp-fail`, red, hatched | Compiled size differs from the original (`size_mismatch`) |
 | Problem | `lamp-fail`, red | Tooling failures and unclassified annotations (`compile_error`, `extract_error`, `invalid_va`, `missing_file`, `missing_size`, `skip`, `unknown`) and the data verdicts `drift`, `displaced` and `unchecked` |
 | `LIBRARY` | `lamp-library`, mulberry | Library origin, which is separate from byte verification |
@@ -778,7 +778,7 @@ Planned:
 
 * Minimap: the whole PE file at the side of the page.
 * XREFs: cross-references for a VA (which functions call it, and which VAs it calls) and for data segments (which functions read or write this `.data` block).
-* Diff view: the `rebrew diff` output for near-match and stub blocks.
+* Diff view: the `rebrew diff` output for `NEAR` and `SIZE_MISMATCH` blocks.
 
 Done:
 
