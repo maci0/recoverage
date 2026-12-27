@@ -975,6 +975,8 @@ explicit upstream development only; it is never the default package source.
   or explains why its reads cannot straddle a rebuild. Pinned at
   `tests/test_api.py` (the lookup pin classes) and `tests/test_potato.py`
   (`TestRenderIsPinnedToOneSnapshot`), which run a rebuild from inside the read.
+- `server.etag_or_304` folds the release into every tag: the same documents
+  answer other bytes after an upgrade (`test_another_release_answers_in_full`).
 - Every memo and ETag keys on `server.snapshot_db_mtime`, which hashes each
   document's content digest (`documents.versions`) and not its stat. rebrew
   replaces every document on every build, and a build that wrote the same bytes
@@ -1012,9 +1014,13 @@ explicit upstream development only; it is never the default package source.
   offset `e_lfanew` names) or the ELF `e_machine` (in the byte order the file
   declares). It uses the standard library only, since LIEF is rebrew's
   dependency.
-- A header it cannot read, or a machine outside the x86 family, answers
-  `_DEFAULT_WIDTH_BITS`, because `/asm` has to answer, and logs once per
-  distinct header. `disasm._target_width_bits` memoizes the width on the header
+- A header it cannot read answers `_DEFAULT_WIDTH_BITS` and logs once per
+  distinct header. A machine outside the x86 family answers 0 and is never
+  decoded: ARM code read as x86 is a listing of instructions the binary does
+  not hold. `/asm` answers it with 422 `machine not supported`,
+  `get_disassembly` with `""`, and both panels with "No disassembly:
+  recoverage decodes x86 and x86-64 only." (`disasm.machine_is_decodable`,
+  `test_only_x86_machines_are_disassembled`). `disasm._target_width_bits` memoizes the width on the header
   bytes it was read from, and `clear_disassembly_cache` empties that memo too,
   so a rebuild that changes the architecture is decoded at the new width. Each
   thread keeps one handle per width, two at most. Pinned at `tests/test_api.py`
@@ -1454,7 +1460,7 @@ new input gets a corpus entry there.
     `e_lfanew` at a signed 32-bit offset from raw bytes. The campaign compares
     the answer with the two headers restated in the test and passes every 64-bit
     answer to `get_capstone_md`. A header with no defined width answers the
-    documented default. `TestBinaryDecodeWindow` covers the decode: it calls
+    documented default, and a machine outside the x86 family answers 0. `TestBinaryDecodeWindow` covers the decode: it calls
     `disasm.get_disassembly` with hostile `va`, `size` and `fileOffset`, which
     the Potato panel passes from the document unchecked for sign. A slice past
     the image renders nothing, and every instruction sits inside

@@ -334,7 +334,8 @@ after the `PE\0\0` signature, or the ELF `e_machine` at `0x12` in the byte order
 from a hostile file. It is checked against the length of the data, and the
 signature is checked before `Machine` is read; a failure answers
 `_DEFAULT_WIDTH_BITS` (32) and logs once per distinct header, because `/asm` has
-to answer. A sample can still plant the `Machine` field it wants. The width is
+to answer. A machine outside the x86 family is not decoded. A sample can still
+plant the `Machine` field it wants. The width is
 memoized on the header bytes it was read from (`disasm._target_width_bits`,
 `_WIDTH_MEMO_MAX` 64 entries), so a rebuild that changes the architecture is
 decoded at its own width, and `disasm.clear_disassembly_cache` empties that memo

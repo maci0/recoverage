@@ -36,7 +36,7 @@ graph TD
 > **As an RE Dev**, I want a map where each block stands for a run of bytes in the binary so that I can see which areas are matched, partially matched, or still stubs.
 
 ### Acceptance criteria
-- Blocks take the relumea lamps: `EXACT` (green, lit), `RELOC` (cyan, lit, dotted), `PROVEN` (pale mint, lit, hatched), `NEAR_MATCHING` (steel blue, dotted), `STUB` (gray), `SIZE_MISMATCH` (red, hatched), problem (red), library (mulberry), padding (unlit, with a line across it), undocumented (unlit). Data and thunk blocks are unlit glass with a rim
+- Blocks are colored by state: `EXACT` (green), `RELOC` (cyan, dotted), `PROVEN` (pale mint, hatched), `NEAR` (steel blue, dotted), `STUB` (gray), `SIZE_MISMATCH` (red, hatched), problem (red), library (mulberry), padding (dark, with a line across it), undocumented (dark). Data and thunk blocks are dark with a rim
 - A `ResizeObserver` fits the lattice to the width again when it changes: the largest pitch up to 24px that keeps the whole section inside 58% of the window's height, down to 3px. When that takes the pitch below 12px (14px under 700px), a `Whole section` / `Single blocks` switch holds the larger size and lets the map grow down the page
 - Section tabs (`.text`, `.rdata`, `.data`, `.bss`) switch without a new layout pass, because layouts are cached
 - A section's cells are fetched on first visit; the map area says the cells are loading, and a failed fetch says what went wrong and offers a Retry
@@ -67,10 +67,10 @@ graph TD
 > **As an RE Dev**, I want to click a block and see the function's metadata, C source, disassembly, and hex dump side by side so that I can judge the match without leaving the dashboard.
 
 ### Acceptance criteria
-- The panel shows VA, size, offset, symbol, status, module, cflags and marker type
+- The panel shows VA, size, offset, symbol, status, module, compiler flags and kind, and the date of the last check
 - C source is fetched from the project files and syntax-highlighted
-- Capstone disassembles the block on demand (`/api/targets/<target>/asm`)
-- Original bytes are a hex dump, 16 bytes per line
+- Capstone disassembles the block on demand (`/api/targets/<target>/asm`). For a binary that is not x86 or x86-64 the pane says so
+- Original bytes are a hex dump, 16 bytes per line. A data block shows its first 256 bytes and the number left
 - "Copy VA" and "Copy symbol" are in the panel head, and each pane has its own Copy button
 - Open shows a pane in a dialog
 
@@ -102,9 +102,9 @@ sequenceDiagram
 > **As a Project Lead**, I want to filter the map by match status so that I can find the stubs that still need work.
 
 ### Acceptance criteria
-- The row of pills above the map is the filter: `All blocks`, then `EXACT`, `RELOC`, `PROVEN`, `NEAR_MATCHING`, `STUB`, `SIZE_MISMATCH`, `PROBLEM`, `LIBRARY` and `PADDING`
+- The row of pills above the map is the filter: `All blocks`, then `EXACT`, `RELOC`, `PROVEN`, `NEAR`, `STUB`, `SIZE_MISMATCH`, `PROBLEM`, `LIBRARY` and `PADDING`
 - Several filters can be on at once
-- Blocks that do not match stay in place at 17% of their lamp, without a halo
+- Blocks that do not match stay in place at 17% of their color, without a halo
 - Filtering is a second alpha pass over the same rectangles, with no per-cell DOM and no CSS class toggling
 - Each pill is reachable by keyboard and carries `aria-pressed`. It is the only filter control for its state
 - The set is written to the URL as `?filter=`
@@ -229,7 +229,7 @@ graph LR
     subgraph "Pills above the map"
         E["EXACT 42"]
         R["RELOC 18"]
-        M["NEAR_MATCHING 15"]
+        M["NEAR 15"]
         S["STUB 25"]
     end
 
@@ -260,7 +260,7 @@ graph TD
     D -->|No| F["Apply light mode"]
 
     G["Click Dark theme /<br/>Light theme"] --> H["Set data-theme<br/>on html"]
-    H --> I["light-dark() tokens<br/>switch every colour"]
+    H --> I["light-dark() tokens<br/>switch every color"]
     I --> J["Save to localStorage"]
 
     style A fill:#dbeafe,stroke:#3b82f6,color:#1e3a5f

@@ -22,12 +22,12 @@ disassembly jumps to the block that covers it.
 
 | What | How |
 |---|---|
-| Coverage map | One lamp per block in a dark glass panel. Proven matches are lit: `EXACT` (green), `RELOC` (cyan), `PROVEN` (pale mint). The rest is tinted glass: `NEAR_MATCHING` (steel blue), `STUB` (gray), `SIZE_MISMATCH` and `PROBLEM` (red), `LIBRARY` (mulberry). `UNDOCUMENTED` bytes are unlit. States with similar hues also carry dots or a hatch |
+| Coverage map | One cell per block, colored by state: `EXACT` (green), `RELOC` (cyan), `PROVEN` (pale mint), `NEAR` (steel blue), `STUB` (gray), `SIZE_MISMATCH` and `PROBLEM` (red), `LIBRARY` (mulberry). `UNDOCUMENTED` bytes stay dark. States with similar hues also carry dots or a hatch |
 | Function detail panel | Click any block for its metadata, C source, disassembly and hex dump side by side |
-| Light and dark themes | Follows the OS, with a one-click override; both use the relumea brand tokens. The glass panel is the same in both |
+| Light and Dark | Follows the OS, with a one-click override. The map is dark in both |
 | Clickable cross-references | Hex addresses in the disassembly are links that jump to the block at that address |
-| Filter by verdict | The map's key is also its filter: one pill per state with its block count. Click one to switch every other block off |
-| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,295 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
+| Filter by state | The map's key is also its filter: one pill per state with its block count. Click one to dim every other block |
+| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 47,171 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
 | Potato Mode | The same coverage as server-rendered HTML, for a browser without JavaScript |
 | Live regen | Refreshes the project view from the browser without restarting the server |
 
@@ -47,9 +47,9 @@ disassembly jumps to the block that covers it.
 
 ![Function detail panel showing metadata, C source, and disassembly](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_detail.png)
 
-### Function detail, dark theme
+### Function detail in Dark
 
-![Dark mode with function detail panel](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_dark.png)
+![Function detail panel in the Dark theme](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_dark.png)
 
 ### Potato Mode
 
