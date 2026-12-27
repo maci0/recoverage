@@ -87,12 +87,14 @@ directory is `.venv/bin` on Linux and macOS and `.venv\Scripts` on Windows:
 
 Run the server from your Rebrew project directory to view its canonical coverage.
 
-On glibc Linux x86_64 with CPython 3.15 the dependency pins select a
-prebuilt `python-flirt` manylinux wheel. Every other host builds that package
-from its maintained sdist. PEP 508 markers cannot tell musl (Alpine) and
-free-threaded (3.15t) builds from glibc ones, so such a host can match the
-wheel marker, and the glibc extension then fails to import. Build the sdist
-there with `uv pip install --no-binary python-flirt ...`.
+With CPython 3.15 the install fetches a prebuilt `python-flirt` wheel on Linux
+(x86_64 and aarch64, glibc 2.28 or later), macOS on ARM64 and Windows on AMD64.
+Every other host builds the package from its pinned source, which needs Rust.
+PEP 508 markers cannot tell musl (Alpine) and free-threaded (3.15t) builds from
+glibc ones, so such a host can select the glibc wheel, which does not run there.
+Put the source archive of
+[its release](https://github.com/maci0/lancelot/releases/tag/python-flirt-v0.10.2-relumea.1)
+in a file, as `python-flirt @ <url>`, and pass the file with `--overrides`.
 
 To work on recoverage itself, start with
 [CONTRIBUTING.md](https://github.com/maci0/recoverage/blob/main/CONTRIBUTING.md).
