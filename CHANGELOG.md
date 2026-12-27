@@ -10,6 +10,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The README shows the mascot at 248 px, with a version for GitHub's dark page. It was 640 px tall on a white box. The map's states are described by their colors, and sentences that repeated a heading or the picture are gone. The settings stand in three tables, by the command that reads them. The README says that undocumented blocks never dim, that Potato Mode is the pages without JavaScript, and which command prints the size of the first page.
 - The README names every host that gets a prebuilt `python-flirt` wheel, and the way to a source build that works: `--overrides`. It named `--no-binary`, which uv refuses for a dependency given by URL.
 
+### Fixed
+
+- A date and its time are joined by a comma in every browser. Some, on macOS for example, wrote "Dec 20, 2026 at 4:30 PM", which Potato Mode does not.
+
 ## [12.6.0] - 2026-12-27
 
 ### Changed

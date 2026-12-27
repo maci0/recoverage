@@ -778,7 +778,9 @@ type NaiveStamp = {
 /** `parsed.toLocaleString()` spelled through one cached formatter.
  *
  * "Dec 20, 2026, 4:30 PM" in the reader's own locale, the form the web app
- * prints. The cached instance is built once instead of per call.
+ * prints. The fields are named one by one: with `dateStyle` and `timeStyle`
+ * some engines, macOS among them, join date and time with " at ".
+ * The cached instance is built once instead of per call.
  * `format()` throws on an invalid date where `toLocaleString()` spelled
  * "Invalid Date", which is why the `Number.isNaN` guard in `dateTime` stays.
  *
@@ -786,8 +788,11 @@ type NaiveStamp = {
  * `Intl` instance here. A mid-session locale switch would need a fresh
  * formatter, the same upgrade path the count caches name. */
 const LOCALE_DATE_TIME = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
+  year: "numeric",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
 });
 
 export function dateTime(stamp: string): string {
