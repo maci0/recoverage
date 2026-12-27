@@ -328,6 +328,8 @@
 @layer base {
   [data-icon] {
     flex: none;
+    /* In a line of text: the icon's middle on that of the capitals, 0.36em above the baseline. */
+    vertical-align: calc(0.36em - 8px);
     fill: currentColor;
     stroke: currentColor;
     stroke-width: var(--icon-stroke);
