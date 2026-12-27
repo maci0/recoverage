@@ -2466,6 +2466,8 @@ def test_every_accesskey_is_listed_in_the_footer():
     html = render_potato_url(f"/potato?target={target}")
     legend = re.search(r"Key: ([^<]*)", html)
     assert legend is not None
+    # A letter and what it opens stay on one line.
+    assert all(" " not in part for part in legend.group(1).split(" · "))
     listed = {part.split()[0] for part in legend.group(1).split(" · ")}
     assert listed == {
         f"Alt+{letter.upper()}" for letter in re.findall(r'accesskey="([^"]*)"', html)
@@ -3831,7 +3833,8 @@ class TestV4StateColors:
         )
         # Anchor on this cell's own alt text: the sizing row in front of the
         # data row also carries bgcolor attributes.
-        anchor = html.index(f"0x0 to 0x1 | {state.upper()}")
+        word = "NEAR" if state == "near_matching" else state.upper()
+        anchor = html.index(f"0x0 to 0x1 | {word}")
         marker = html.rindex('bgcolor="', 0, anchor) + len('bgcolor="')
         return html[marker : html.index('"', marker)]
 
@@ -6447,6 +6450,17 @@ class TestRenderedPageNamesAndStates:
         assert re.search(r'aria-label="NEAR \d+, off"', html)
         assert 'accesskey="n"' in html
 
+    def test_the_map_header_counts_the_blocks_the_key_counts(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The lattice draws the two neighbors as one cell. The header said
+        ``1 block`` over a key that said ``EXACT 2``, and the dashboard said 2."""
+        html = self._render(tmp_path, monkeypatch, "")
+        grid = html[html.index('id="grid"') : html.index('id="panel-content"')]
+        assert grid.count("aria-label=") == 1
+        assert ">2 blocks<" in html
+        assert ">EXACT <b>2</b><" in html
+
     def test_every_filter_link_names_its_filter_and_its_state(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -6478,6 +6492,39 @@ class TestRenderedPageNamesAndStates:
         # aria-sort a screen-reader user cannot tell which header ordered
         # the rows (WCAG 1.3.1).
         assert html.count('aria-sort="ascending"') == 1
+
+    @pytest.mark.parametrize("view", ["&view=functions", "&idx=0"])
+    def test_a_near_status_has_one_word(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, view: str
+    ) -> None:
+        """The key says NEAR, so the list and the panel do too: the document's
+        ``NEAR_MATCHING`` beside it read as a second state."""
+        self._render(tmp_path, monkeypatch, "")
+        _write_doc(
+            tmp_path,
+            monkeypatch,
+            "T",
+            {
+                ".text": {
+                    "size": 16,
+                    "va": 0x1000,
+                    "cells": [cell(0, 16, "near_match", functions=["close"])],
+                }
+            },
+            functions=[
+                {
+                    "va": 0x1000,
+                    "name": "close",
+                    "vaStart": "0x1000",
+                    "size": 16,
+                    "status": "NEAR_MATCHING",
+                }
+            ],
+        )
+        html = render_potato_url(f"/potato?target=T&section=.text{view}")
+        assert "close" in html
+        assert "NEAR_MATCHING" not in html
+        assert re.search(r">(?:<b>)?NEAR(?:</b>)?</", html)
 
     def test_only_the_tables_that_carry_data_keep_the_table_role(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

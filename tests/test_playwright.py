@@ -544,14 +544,129 @@ def test_an_address_link_keeps_its_column(page: Any):
         assert max(y for _, y in line) - min(y for _, y in line) <= 0.5, line
 
 
-def test_typing_a_search_does_not_move_the_page(page: Any):
+def test_a_block_without_its_record_keeps_its_bytes_and_disassembly(page: Any):
+    """The address and size of a block are known without the function's record.
+    When that read failed, the pane of the bytes said "Loading…" for good and the
+    one of the disassembly said there is none."""
+    page.route("**/files/*/binary", lambda route: route.fulfill(body=b"\x90" * 0x1600))
+    page.route(
+        "**/api/targets/*/functions/*",
+        lambda route: route.fulfill(status=404, json={"error": "Not found", "detail": "gone"}),
+    )
+    page.route(
+        "**/api/targets/*/asm?*", lambda route: route.fulfill(json={"asm": "0x10001000  nop\n"})
+    )
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    panel = page.locator("#panel")
+    expect(panel).to_contain_text("relumea could not find", timeout=15000)
+    expect(panel).to_contain_text("90 90 90 90")
+    expect(panel).to_contain_text("nop")
+    expect(panel).not_to_contain_text("Loading")
+
+
+def test_the_panes_start_their_first_lines_on_one_height(page: Any):
+    """C source opened at its function lost the space over its first line, so it
+    stood 12px above the listing beside it."""
+    page.route("**/files/*/binary", lambda route: route.fulfill(body=b"\x90" * 0x1600))
+    page.route(
+        "**/api/targets/*/asm?*",
+        lambda route: route.fulfill(json={"asm": "0x10001000  jmp      0x7c08\n" * 40}),
+    )
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    code = page.locator("#panel .section", has=page.locator("h3", has_text="Assembly"))
+    expect(code.locator(".asm-link").first).to_be_visible(timeout=15000)
+    heights = page.locator("#panel pre").evaluate_all(
+        """(panes) => panes.filter((pane) => pane.querySelector('code')).map((pane) => {
+          const text = document.createTreeWalker(pane, NodeFilter.SHOW_TEXT).nextNode();
+          const range = document.createRange();
+          range.setStart(text, 0);
+          range.setEnd(text, 1);
+          return [range.getBoundingClientRect().bottom + pane.scrollTop, pane.clientTop];
+        })"""
+    )
+    assert len(heights) >= 2, heights
+    assert max(y for y, _ in heights) - min(y for y, _ in heights) <= 1, heights
+    # The space is a border, which a scrolled pane keeps.
+    assert all(top in (10, 12) for _, top in heights), heights
+
+
+@pytest.mark.parametrize("bar", [0, 130])
+def test_the_docked_panel_leaves_its_block_in_view(page: Any, bar: int):
+    """The panel grows when the function's details arrive. It covered the map it
+    was opened from, and a topbar with three rows of sections covered the block
+    from the other side. The readout is 44px high."""
+
+    def slow(route: Any) -> None:
+        reply = route.fetch()
+        page.wait_for_timeout(400)
+        route.fulfill(response=reply, json={**reply.json(), "blocker": "one line " * 40})
+
+    page.route("**/api/targets/*/functions/*", slow)
+    page.set_viewport_size({"width": 1440, "height": 900})
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.locator(".topbar").evaluate(
+        """(topbar, px) => {
+          const rows = topbar.appendChild(document.createElement('div'));
+          Object.assign(rows.style, { flex: '0 0 100%', height: `${px}px` });
+        }""",
+        bar,
+    )
+    page.locator(".grid[role=region]").focus()
+    page.keyboard.press("Enter")
+    expect(page.locator("#panel")).to_contain_text("one line one line", timeout=15000)
+    page.wait_for_timeout(700)
+    places = page.evaluate(
+        """() => ['.topbar', '.grid-canvas', '#panel'].map((name) => {
+          const box = document.querySelector(name).getBoundingClientRect();
+          return [box.top, box.bottom];
+        })"""
+    )
+    (_, bar_bottom), (map_top, _), (panel_top, _) = places
+    assert bar_bottom <= map_top + 1, places
+    assert map_top + 16 <= panel_top - 44, places
+    # The map showed through the readout's round corners.
+    corner = "getComputedStyle(document.querySelector('.above-dock'), '::before').height"
+    assert page.evaluate(corner) == "12px"
+
+
+def test_a_section_the_target_lacks_opens_its_first_one(page: Any):
+    """A first visit asks for `.text`. A target without one showed "Coverage data
+    unavailable" and the server's refusal instead of the sections it has."""
+    page.goto(f"{BASE_URL}/?section=.nope")
+    page.wait_for_selector(".grid-canvas", timeout=15000)
+    expect(page.locator(".tab-btn[aria-selected=true]")).to_have_text(".text")
+
+
+def test_a_target_without_sections_says_so(page: Any):
+    def answer(route: Any) -> None:
+        if "section=" in route.request.url:
+            route.fulfill(status=404, json={"error": "Section not found", "detail": "no '.text'"})
+        else:
+            route.fulfill(json={"sections": {}, "search_index": {}, "paths": {}})
+
+    page.route("**/api/targets/*/data*", answer)
+    page.goto(f"{BASE_URL}/")
+    expect(page.locator("main")).to_contain_text("No coverage data for", timeout=15000)
+    expect(page.locator("main")).not_to_contain_text("unavailable")
+
+
+@pytest.mark.parametrize("width", [1280, 1440])
+def test_typing_a_search_does_not_move_the_page(page: Any, width: int):
     """The search status is not a row of the topbar.
 
     It sat under the field and grew the sticky topbar by a wrapped line on
     the first keystroke, pushing the map down under the reader. The topbar
     keeps its height while a term is typed and the matches are listed.
     """
-    page.set_viewport_size({"width": 1440, "height": 900})
+    page.set_viewport_size({"width": width, "height": 900})
     page.goto(f"{BASE_URL}/?section=.text")
     page.wait_for_selector(".grid-canvas")
     header = page.locator("header")
@@ -1059,6 +1174,32 @@ def test_paper_is_light_whatever_the_theme(page: Any):
     assert past <= 0
     # Paper has no pointer.
     assert not advice.is_visible()
+    # The topbar with the target's name is not printed; this line is.
+    assert page.get_by_text("recoverage: ").is_visible()
+
+
+def test_twice_the_text_on_a_phone_keeps_the_term_and_the_address_range(page: Any):
+    """The match count left a typed term no room, and the list of matches and the
+    address range over the map ran past the window, where nothing scrolls to them."""
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.add_style_tag(content="html { font-size: 200%; }")
+    page.fill("#search-input", "_func")
+    expect(page.locator(".search-results")).to_contain_text("matches", timeout=15000)
+    expect(page.locator(".search-count")).to_be_hidden()
+    room = page.locator("#search-input").evaluate(
+        """(field) => {
+          const style = getComputedStyle(field);
+          const outer = field.getBoundingClientRect().width;
+          return outer - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+        }"""
+    )
+    assert room >= 150, room
+    results = page.locator(".search-results").bounding_box()
+    assert results is not None
+    assert results["x"] + results["width"] <= 390, results
+    assert page.evaluate("document.documentElement.scrollWidth") <= 390
 
 
 def test_a_name_in_a_title_matches_the_words_beside_it(page: Any):

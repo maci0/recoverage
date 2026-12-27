@@ -289,10 +289,51 @@
   }
 }
 
+/* The search field, the match count at its end and the room the term leaves for
+ * the count. With twice the text size on a phone the count would leave the term
+ * no room, so the field drops it; the list under it opens with the same count. */
+@utility search-box {
+  container: search-box / inline-size;
+}
+
+@utility search-field {
+  &[data-filled] {
+    padding-inline-end: 8rem;
+    @container search-box (width < 14rem) {
+      padding-inline-end: 2.25rem;
+    }
+  }
+}
+
+@utility search-count {
+  display: flex;
+  align-items: center;
+  @container search-box (width < 14rem) {
+    display: none;
+  }
+}
+
+/* A mark beside a title that may wrap: centered on the title's first line. */
+@utility first-line {
+  display: flex;
+  align-items: center;
+  height: 1lh;
+}
+
 /* The map's readout, on top of whatever covers the foot of the window. */
 @utility above-dock {
   position: sticky;
   bottom: var(--dock-h, 1px);
+  /* Over the docked panel its round corners would show the map behind them. */
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: -1;
+    height: min(var(--radius-well), var(--dock-h, 0px));
+    background: inherit;
+  }
 }
 
 /* A served figure a live reload just changed (`useMoves` in StatsStrip.tsx): one
@@ -373,6 +414,13 @@
 
   .grid-canvas {
     forced-color-adjust: none;
+  }
+
+  /* The space over the first line of code (`border-code`) is a border, and
+     every border takes the color of the text here. */
+  pre,
+  .modal-body {
+    border-top-color: Canvas;
   }
 }
 

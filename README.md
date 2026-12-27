@@ -27,17 +27,16 @@ disassembly jumps to the block that covers it.
 | Light and Dark | Follows the OS, with a one-click override. The map is dark in both |
 | Clickable cross-references | Hex addresses in the disassembly are links that jump to the block at that address |
 | Filter by state | The map's key is also its filter: one pill per state with its block count. Click one to dim every other block |
-| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 47,171 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
+| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 47,550 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
 | Potato Mode | The same coverage as server-rendered HTML, for a browser without JavaScript |
 | Live regen | Refreshes the project view from the browser without restarting the server |
 
 ## Screenshots
 
 > [!NOTE]
-> The four screenshots show a running `recoverage serve` on a synthetic
-> project. The `DEMO` target, its names and its figures are invented: the writer
-> in `tests/coverage_fixture.py` wrote its coverage document, and its C files
-> and x86 code bytes are generated.
+> The four screenshots show a running `recoverage serve` on zlib 1.3.1, built
+> with gcc as a shared library. The states, dates and similarity figures were
+> assigned to show every state. No function was matched for them.
 
 ### Main dashboard
 

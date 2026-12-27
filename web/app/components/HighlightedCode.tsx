@@ -191,8 +191,13 @@ export function HighlightedCode({
   return (
     <pre
       ref={paneRef}
-      className={cn("m-0 bg-code px-4 py-3", className, {
-        "max-h-80 overflow-auto": region,
+      className={cn("m-0 bg-code px-4 pb-3", className, {
+        // The space over the first line is a border, so it stays when the pane
+        // is scrolled: a function opens at its first line, on one height with
+        // the panes beside it. A listing's lines are 4px taller.
+        "max-h-80 overflow-auto border-code": region,
+        "border-t-12": region && (language !== "x86asm" || plain),
+        "border-t-10": region && language === "x86asm" && !plain,
       })}
       // A scroll container that is not focusable cannot be scrolled from the
       // keyboard, which strands a long disassembly or byte dump off to the
@@ -208,7 +213,12 @@ export function HighlightedCode({
         </span>
       ) : (
         <code
-          className="hljs block font-mono text-micro leading-code whitespace-pre"
+          className={cn(
+            "hljs block font-mono text-micro whitespace-pre",
+            // An address in a listing is a link, 24px high: the lines have that
+            // height before the highlighter draws the links, and after.
+            language === "x86asm" ? "leading-6" : "leading-code",
+          )}
           // The highlighter's own output once it is loaded, escaped text before
           // that: the same pane either way, and never unescaped document text.
           dangerouslySetInnerHTML={{ __html: html }}

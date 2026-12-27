@@ -675,8 +675,9 @@ LEGEND_ITEMS: tuple[tuple[str, str], ...] = (
 #: The word the panel's State row prints for a cell state: the legend's, so
 #: the row uses the same uppercase tokens as the legend. A problem state
 #: keeps its own name, as does any state the legend does not list.
+#: ``NEAR_MATCHING`` is the document's word for NEAR.
 _STATE_WORD: Mapping[str, str] = MappingProxyType(
-    {st: w for st, w in LEGEND_ITEMS if w != "PROBLEM"}
+    {st: w for st, w in LEGEND_ITEMS if w != "PROBLEM"} | {"near_matching": "NEAR"}
 )
 
 #: The states the key names and no filter isolates, in reading order: the gap a
@@ -1621,13 +1622,13 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 #logo a{display:inline-flex;align-items:center;gap:10px;padding:0;text-decoration:none}
 #section-tabs tr{display:flex;flex-wrap:wrap;gap:2px}
 #section-tabs{padding:3px;border:1px solid var(--line);border-radius:8px;background:var(--raised)}
-.tab,.key,.step{display:inline-flex;align-items:center;gap:8px;padding:0 9px;height:28px;border:1px solid transparent;border-radius:6px;text-decoration:none}
+.tab,.key,.step{display:inline-flex;align-items:center;gap:6px;padding:0 7px;height:28px;border:1px solid transparent;border-radius:6px;text-decoration:none}
 .tab:hover,.key[href]:hover,.step:hover{border-color:var(--control)}
 .tab[aria-current],.key[aria-current]{border-color:var(--control-hover);background:var(--pressed);color:var(--ink)}
 #controls form{display:flex;align-items:center;gap:6px;margin:0}
 #controls input,#controls select{height:34px;border:1px solid var(--control);border-radius:6px;background:transparent;color:var(--ink);font:14px var(--sans);padding:0 11px}
 #controls input:hover,#controls select:hover{border-color:var(--control-hover)}
-#controls input[type=text]{flex:1 1 15rem;min-width:0;width:19rem;text-overflow:ellipsis}
+#controls input[type=text]{flex:1 1 15rem;min-width:0;width:15rem;text-overflow:ellipsis}
 #controls input[type=text]::placeholder{color:var(--muted);opacity:1}
 #controls select{appearance:none;padding-right:30px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23b1c4ba' stroke-width='1.6'%3E%3Cpath d='m2 4 4 4 4-4'/%3E%3C/svg%3E") right 10px center no-repeat}
 #controls option{background:var(--surface);color:var(--ink)}
@@ -1662,7 +1663,7 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 .card{border:1px solid var(--line);border-collapse:separate;border-radius:8px;overflow:hidden}
 .card-head{padding:12px 16px;border-bottom:1px solid var(--line)}
 #panel-content{padding:16px}
-#block{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:0 0 12px}
+#block{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;margin:0 0 12px}
 .facts>tbody{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr));column-gap:28px}
 .facts tr{display:flex;align-items:baseline;gap:12px;padding:6px 0;border-bottom:1px solid var(--line)}
 .facts th,.facts td{padding:0;text-align:left}
@@ -1699,6 +1700,7 @@ pre a{padding:0}
 #controls td:empty{display:none}
 #controls input[type=text],#controls select{flex:1 1 0;width:0}
 #controls label{width:3.25rem}
+.facts th{width:6rem}
 #summary>tbody>tr>td,#layout>tbody>tr>td{padding:16px 16px 0}
 #map>tbody>tr>td{padding:12px 12px 0}
 #footer tr{display:flex;flex-direction:column;gap:8px;padding:16px}
@@ -1983,7 +1985,8 @@ def _shortcuts_html(
         for _, _, _, _, _, title, acc in filter_btn_data
         if acc.letter
     )
-    return _esc("Key: " + " · ".join(parts))
+    # A letter and what it opens stay on one line.
+    return _esc("Key: " + " · ".join(part.replace(" ", "\N{NO-BREAK SPACE}") for part in parts))
 
 
 # ── SimpleTemplate: Detail Panel ────────────────────────────────────
@@ -4611,7 +4614,11 @@ def _render_function_list(
             # so a spelling that fold accepts cannot miss the ink here.
             verdict = _status_ink.get(st)
             if verdict is None:
-                verdict = (STATE_INK.get(st.casefold(), TEXT_COLOR), st.upper())
+                state = st.casefold()
+                verdict = (
+                    STATE_INK.get(state, TEXT_COLOR),
+                    _STATE_WORD.get(state, st.upper()),
+                )
                 _status_ink[st] = verdict
             color, st_upper = verdict
             name_link = link_prefix + fs_url_quote(name)
@@ -4710,7 +4717,9 @@ def _render_grid_view(
     grid_columns = min(grid_columns, _MAX_RENDERED_COLUMNS)
     cells, merged_cells, grid_key = _load_grid_cells(coverage, section, grid_columns, snap=snap)
     per_section_stats = _section_stats_cached(coverage, sections, data, snap=snap)
-    block_count = len(merged_cells)
+    # The document's blocks, which the key's counts add up to. The lattice draws
+    # fewer: neighbors of one function and state are one cell on the page.
+    block_count = len(cells)
     if block_count == 0:
         # A section the document names but holds no blocks in: the lattice
         # below would render one empty sizing row and the panel would still
@@ -4741,7 +4750,7 @@ def _render_grid_view(
 
     # Paginate: one page is _GRID_PAGE_ROWS rows of the grid.
     page_cells = _GRID_PAGE_ROWS * grid_columns
-    page_count = max(1, -(-block_count // page_cells))
+    page_count = max(1, -(-len(merged_cells) // page_cells))
     page = _grid_page(page_str, idx_str, merged_cells, page_cells, page_count)
     page_offset = (page - 1) * page_cells
     page_slice = merged_cells[page_offset : page_offset + page_cells]

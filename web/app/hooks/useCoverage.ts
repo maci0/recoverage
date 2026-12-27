@@ -249,7 +249,9 @@ export function useCoverage(target: string, section: string): Coverage {
         // Cells only: the search index rides its own request (see
         // `ensureSearchIndex`), never this one, so the multi-hundred-KB
         // index is off the path to the first painted frame.
-        const payload = await fetchData(target, name, fetchSignal, false);
+        // A target without this section, `.text` on a first visit, still names
+        // the sections it has: the shell opens the first, or says there is none.
+        const payload = await fetchData(target, name, fetchSignal, false, "high", true, true);
         if (!fetchSignal.aborted && token === reloadTokenRef.current) {
           merge(payload, name, token);
         }

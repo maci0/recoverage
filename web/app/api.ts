@@ -174,6 +174,9 @@ export async function fetchTargets(signal?: AbortSignal): Promise<TargetsPayload
   return payload;
 }
 
+/** The section rows of *target* with the cells of *section*. With *orRows* a
+ * target that lacks the section answers with the rows it has and no cells; one
+ * the server does not know is refused either way. */
 export async function fetchData(
   target: string,
   section: string | null,
@@ -181,6 +184,7 @@ export async function fetchData(
   withSearchIndex = true,
   priority: RequestPriority = "high",
   withCells = true,
+  orRows = false,
 ): Promise<DataPayload> {
   const query = new URLSearchParams();
   if (section !== null) {
@@ -212,6 +216,9 @@ export async function fetchData(
     ...init(signal),
     priority,
   });
+  if (res.status === 404 && section !== null && orRows) {
+    return fetchData(target, null, signal, false, priority, false);
+  }
   if (!res.ok) {
     throw new Error(await refusal(res));
   }

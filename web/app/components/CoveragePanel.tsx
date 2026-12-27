@@ -193,7 +193,7 @@ function PaneTitle({ icon, heading }: { icon: IconName; heading: string }): Comp
 /** One of the three panes under the head: a bar with its name and controls, and
  * its text filling the rest, so the three end on one line. */
 const PANE_CLASS = "section flex min-w-0 flex-col border-t border-border bg-surface";
-const PANE_HEAD_CLASS = "section-title flex min-h-10 items-center gap-2 py-1 ps-4 pe-2";
+const PANE_HEAD_CLASS = "section-title flex min-h-10 items-center gap-2 border-b border-border py-1 ps-4 pe-2";
 
 function CodeSection({
   icon,
@@ -242,7 +242,7 @@ function CodeSection({
       <HighlightedCode
         text={text}
         language={language}
-        className="grow border-t border-border"
+        className="grow"
         label={`${heading} pane`}
         topLine={topLine}
         plain={empty}
@@ -767,7 +767,7 @@ export function CoveragePanel({
               <Button
                 variant="ghost"
                 size="icon"
-                className="shrink-0"
+                className="shrink-0 print:hidden"
                 aria-label="Close block detail"
                 title="Close this block's detail"
                 onClick={onClose}

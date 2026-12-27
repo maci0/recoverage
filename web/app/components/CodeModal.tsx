@@ -140,7 +140,7 @@ export function CodeModal({
             identically named one over the same content. */}
         <div
           ref={bodyRef}
-          className="modal-body min-h-0 grow overflow-auto bg-code"
+          className="modal-body min-h-0 grow overflow-auto border-t-12 border-code bg-code"
           tabIndex={0}
           role="region"
           aria-label={title === "" ? "Code viewer" : `${title} pane`}

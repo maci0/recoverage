@@ -82,9 +82,14 @@ const MAX_CANVAS_SIDE = 16_384;
  * figures above the map and the head of the detail panel in view. */
 const WELL_SHARE = 0.58;
 const MIN_WELL_PX = 220;
-/** What the sticky topbar and the readout cover at the window's two ends. */
-const HEAD_PX = 80;
+/** The room a cell keeps under the topbar, and over what the readout covers. */
+const HEAD_PX = 22;
 const FOOT_PX = 64;
+
+/** A height the shell measures into a custom property, 0 while it is unset. */
+function measuredHeight(name: "--topbar-h" | "--dock-h"): number {
+  return Number.parseFloat(document.documentElement.style.getPropertyValue(name)) || 0;
+}
 /** Vertical room between two address marks beside the map. */
 const ADDRESS_MARK_PX = 44;
 
@@ -501,11 +506,13 @@ export function CoverageMap({
     // A block already in the clear stays where it is: on a section that fits
     // the window, a walk along the map would otherwise drag the page under it.
     // The docked detail panel covers the foot of the window.
-    const dock = Number.parseFloat(document.documentElement.style.getPropertyValue("--dock-h")) || 0;
-    const clear = window.innerHeight - dock - FOOT_PX;
-    if (y < HEAD_PX || y + geo.cell > clear) {
+    // The topbar covers the head of it from the width at which it sticks
+    // (`lg:sticky`), and it is three rows tall in a target with many sections.
+    const head = HEAD_PX + (window.matchMedia("(min-width: 64rem)").matches ? measuredHeight("--topbar-h") : 0);
+    const clear = window.innerHeight - measuredHeight("--dock-h") - FOOT_PX;
+    if (y < head || y + geo.cell > clear) {
       window.scrollTo({
-        top: Math.max(0, window.scrollY + y - (HEAD_PX + clear) / 2),
+        top: Math.max(0, window.scrollY + y - (head + clear) / 2),
         behavior: smooth ? "smooth" : "auto",
       });
     }
@@ -661,19 +668,33 @@ export function CoverageMap({
   // A chosen block the panel would cover, or one a change of lens size moved,
   // comes back into what is left of the map.
   useEffect(() => {
-    if (chosen >= 0) {
-      scrollCell(chosen);
+    if (chosen < 0) {
+      return;
     }
+    scrollCell(chosen);
+    const panel = document.querySelector("#panel");
+    if (panel === null) {
+      return;
+    }
+    // The docked panel grows over the map when the details of the function
+    // arrive. One that follows the map in a small window covers nothing.
+    const observer = new ResizeObserver(() => {
+      if (measuredHeight("--dock-h") > 0) {
+        scrollCell(chosen);
+      }
+    });
+    observer.observe(panel);
+    return () => observer.disconnect();
   }, [chosen, scrollCell, view]);
   const spoken = [hovered, focused, chosen].find((index) => index >= 0);
   const pitch = laid === null ? 0 : laid.cell + laid.gap;
   const zoomable = laid !== null && (view === "lens" ? laid.height > window.innerHeight * WELL_SHARE : pitch < lensPitch(window.innerWidth));
 
   return (
-    <div className="well mx-1.25">
+    <div className="well mx-1.25 overflow-clip">
       <Plate section={section} blocks={pack.n}>
         {zoomable && (
-          <div className="flex gap-1" role="group" aria-label="Map scale">
+          <div className="flex flex-wrap gap-1" role="group" aria-label="Map scale">
             <Button size="sm" variant="glass" active={view === "whole"} aria-pressed={view === "whole"} title="Fit the whole section in one view" onClick={() => onView("whole")}>
               Whole section
             </Button>
@@ -683,7 +704,7 @@ export function CoverageMap({
           </div>
         )}
       </Plate>
-      <div className="flex">
+      <div className="flex px-px">
         {section.va !== null && (
           <AddressMarks geo={laid} pack={pack} base={base} unitBytes={section.unitBytes} />
         )}
@@ -779,7 +800,7 @@ function Plate({ section, blocks, children }: { section: Section; blocks: number
 
 function Engraved({ label, children }: { label: string; children: ComponentChildren }): ComponentChildren {
   return (
-    <span className="flex items-baseline gap-2 whitespace-nowrap">
+    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
       <span className="legend text-panel-muted">{label}</span>
       <span className="font-mono text-micro tabular-nums text-panel-ink">{children}</span>
     </span>

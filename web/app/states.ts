@@ -285,7 +285,9 @@ export function dimSummary(
   ) {
     return null;
   }
-  if (total === 0 || lit >= total) {
+  // A filter that matches nothing leaves a section of undocumented blocks as it
+  // was: every block is lit, and none of them matches.
+  if (total === 0 || (lit >= total && (filters.size === 0 || groundLit < total))) {
     return null;
   }
   const cause = DIM_CAUSE[dimCauseKey(filters.size > 0, searching)];

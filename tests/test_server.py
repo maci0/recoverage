@@ -1986,6 +1986,8 @@ class TestSpaDimmedMapSaysSo:
             (41, 821, 0, ["exact"], True),
             (0, 821, 0, ["stub"], False),
             (821, 821, 268, ["stub"], False),
+            (1, 1, 1, ["stub"], False),
+            (1, 1, 1, [], False),
         ]
         driver = (
             "import { dimSummary } from "
@@ -2007,7 +2009,7 @@ class TestSpaDimmedMapSaysSo:
             check=False,
         )
         assert proc.returncode == 0, f"dimSummary harness failed to run: {proc.stderr}"
-        nothing, some, searched, none_lit, full = json.loads(proc.stdout)
+        nothing, some, searched, none_lit, full, only_ground, no_filter = json.loads(proc.stdout)
         assert nothing == (
             "No block matches the filter. A filter does not dim the 268 undocumented blocks."
         )
@@ -2017,6 +2019,11 @@ class TestSpaDimmedMapSaysSo:
         assert searched == "41 of 821 blocks match. The others are dimmed."
         assert none_lit == "No block matches the filter."
         assert full is None
+        # Every block of `.data` can be undocumented: the filter dims none of them.
+        assert only_ground == (
+            "No block matches the filter. A filter does not dim the 1 undocumented block."
+        )
+        assert no_filter is None
 
     def test_the_caption_is_hidden_when_nothing_is_dimmed(self) -> None:
         """The ordinary read of a full map is unchanged: the caption is a
@@ -2024,7 +2031,7 @@ class TestSpaDimmedMapSaysSo:
         map_source = _web("components/CoverageMap.tsx")
         assert "{summary !== null && (" in map_source
         states = _web("states.ts")
-        assert "if (total === 0 || lit >= total) {" in states, (
+        assert "total === 0 || (lit >= total &&" in states, (
             "a full map would carry a caption saying nothing is dimmed"
         )
 
@@ -9637,7 +9644,7 @@ class TestSpaNamedControls:
         two-line accessible name at large text sizes (WCAG 1.4.4 / 1.4.10).
         `min-h-8` floors the box the way `Button`'s sizes do."""
         app = _web("App.tsx")
-        assert 'className="min-h-8 w-full min-w-0 rounded-control' in app
+        assert 'className="search-field min-h-8 w-full min-w-0 rounded-control' in app
         assert 'className="min-h-8 w-full min-w-0 max-w-full cursor-pointer appearance-none' in app
         assert 'className="h-8 w-full' not in app
 
@@ -11286,12 +11293,13 @@ class TestSpaFirstPaint:
             )
 
     def test_every_empty_stack_reads_the_palette_measure(self) -> None:
-        """A sentence beside the unlit lenses stops at the prose measure; without
-        one it runs the full width of the page on a wide screen."""
+        """A sentence beside the unlit lenses stops at the wide prose measure, which
+        holds a file name and its parse error on one line; without one it runs the
+        full width of the page on a wide screen."""
         arms = _web("components/MapArea.tsx").split("export function MapArea(", 1)[1]
         arms = arms.split("\n}\n", 1)[0]
         assert arms.count("<NoMap") == 7
-        assert arms.count('<p className="m-0 max-w-prose">') == arms.count("<NoMap")
+        assert arms.count('<p className="m-0 max-w-prose-wide">') == arms.count("<NoMap")
         assert '<p className="m-0">' not in arms
 
     def test_max_w_prose_reads_the_palette_measure_not_the_framework_default(self) -> None:
@@ -11832,7 +11840,7 @@ class TestSpaPaneFetchPriority:
         hook = _web("hooks/useCoverage.ts")
         assert "!indexIsCurrent(target)" not in hook
         assert hook.count("fetchData(target, name, control.signal, false)") == 1
-        assert hook.count("fetchData(target, name, fetchSignal, false)") == 1
+        assert hook.count('fetchData(target, name, fetchSignal, false, "high", true, true)') == 1
         ensure = hook.split("const ensureSearchIndex = useCallback(", 1)[1].split(
             "\n  }, [indexIsCurrent, merge, target]);", 1
         )[0]

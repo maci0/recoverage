@@ -72,8 +72,12 @@ function NoMap({
         <div className="lens-field h-40 sm:h-60" />
       </div>
       <div className="flex flex-col items-start gap-3 text-data text-text-muted" role={failed ? "alert" : undefined}>
-        <h2 className="m-0 flex items-center gap-2 font-display text-lede tracking-tight text-text">
-          {failed && <span className="lamp lamp-housed" data-lamp="fail" aria-hidden="true" />}
+        <h2 className="m-0 flex gap-2 font-display text-lede tracking-tight text-text">
+          {failed && (
+            <span className="first-line" aria-hidden="true">
+              <span className="lamp lamp-housed" data-lamp="fail" />
+            </span>
+          )}
           <span>{title}</span>
         </h2>
         {children}
@@ -162,9 +166,8 @@ export function MapArea({
         actions={retry}
       >
         <UnreadableList documents={unreadable} />
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           Fix the reported project inputs or selected offline snapshots.
-          The map opens when coverage can be read.
         </p>
       </NoMap>
     );
@@ -188,7 +191,7 @@ export function MapArea({
           )
         }
       >
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           {portable
             ? "Check the project configuration and target binaries, or the selected offline snapshots. Use Retry to re-read them."
             : "Check the project configuration and target binaries, or the selected offline snapshots. Project input changes refresh the view automatically. Use Regenerate to run the analysis now."}
@@ -205,7 +208,7 @@ export function MapArea({
     return (
       <NoMap failed title={<>No coverage data for <TargetName>{target}</TargetName></>} actions={retry}>
         <UnreadableList documents={[targetUnreadable]} />
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           Fix the reported project inputs or selected offline snapshot.
         </p>
       </NoMap>
@@ -217,7 +220,7 @@ export function MapArea({
     // build, or a snapshot that holds no sections.
     return (
       <NoMap title={<>No coverage data for <TargetName>{target}</TargetName></>} actions={portable ? undefined : regenerate}>
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           {portable
             ? "This snapshot holds no sections for the target. This dashboard serves read-only snapshots, so point the server at a live project to run the analysis."
             : "This target has no coverage yet. Use Regenerate to run the analysis now."}
@@ -245,7 +248,7 @@ export function MapArea({
               ))
         }
       >
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           {siblings.length > 0 ? "Other sections:" : "Check whether the build that wrote this target covered this section."}
         </p>
       </NoMap>
@@ -257,7 +260,7 @@ export function MapArea({
     if (loadError !== null) {
       return (
         <NoMap failed title="Coverage data unavailable" actions={retry}>
-          <p className="m-0 max-w-prose">
+          <p className="m-0 max-w-prose-wide">
             <Message text={loadError} />
           </p>
         </NoMap>
@@ -279,7 +282,7 @@ export function MapArea({
           </Button>
         }
       >
-        <p className="m-0 max-w-prose">
+        <p className="m-0 max-w-prose-wide">
           <Message text={coverage.cellError.detail} />
         </p>
       </NoMap>
@@ -346,7 +349,7 @@ export function UnreadableList({
   documents: ReadonlyArray<UnreadableDocument>;
 }): ComponentChildren {
   return (
-    <ul className="m-0 flex max-w-prose list-none flex-col gap-1 p-0">
+    <ul className="m-0 flex max-w-prose-wide list-none flex-col gap-1 p-0">
       {/* Keyed and labelled by target too: in live mode every row's `file` is
           rebrew-project.toml. */}
       {documents.map((doc) => (

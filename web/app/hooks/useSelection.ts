@@ -393,88 +393,92 @@ export function useSelection({
       return bytesPane(dll.buffer, start, size, base, total);
     };
 
+    // The block without its record: its bytes and, in .text, its disassembly
+    // are worth showing whether no function is there or its record did not load.
+    const showBlock = async (source: string, docs: string): Promise<void> => {
+      const base = sectionBase + cell.start;
+      const size = cell.end - cell.start;
+      const bytes =
+        section === ".bss"
+          ? // Record the .bss decision under a null base (this effect's
+            // guard already treats null base as no bytes to re-read) so a
+            // stale slice from the previous selection cannot be re-sliced
+            // onto this .bss cell when the download lands after this arm
+            // runs (setPanes below already shows BYTES_BSS correctly).
+            ((): Pick<Panes, "bytes" | "inspector"> => {
+              if (isCurrentSelection()) {
+                setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, total: 0, epoch });
+              }
+              return { bytes: MSG.BYTES_BSS, inspector: null };
+            })()
+          : await rangedBytesPane(
+              sectionOffset === null ? null : sectionOffset + cell.start,
+              section === ".text" ? size : dataWindow(size),
+              base,
+              size,
+            );
+      if (!isCurrentSelection()) {
+        return;
+      }
+      setPanes({
+        fn: null,
+        fnKey: firstFn,
+        source,
+        docs,
+        asm: section === ".text" ? MSG.ASM_LOADING : MSG.DATA_SECTION_NO_ASM,
+        ...bytes,
+      });
+      if (section !== ".text") {
+        return;
+      }
+      // A VA-less section has no address to disassemble at: the display
+      // base filed it at 0, so fetching `0 + cell.start` asked for the
+      // disassembly of a section OFFSET as if it were a VA, and the pane
+      // showed the server's refusal for an address nobody holds. Leave
+      // the placeholder (the catch below would only have replaced the
+      // loading line with it).
+      if (row.va === null) {
+        if (isCurrentSelection()) {
+          setPanes((current) => ({ ...current, asm: MSG.ASM_PLACEHOLDER }));
+        }
+        return;
+      }
+      try {
+        // A zero-width cell (`end == start`, which the overlap check
+        // accepts) has no bytes to disassemble: fetching a non-positive
+        // or fractional `size` answered with the server's "(size must be
+        // positive: …)" refusal in the pane — `fetchAsm` resolves error
+        // payloads as text — instead of the placeholder the bytes arm
+        // gives the same size (`sliceAt`). Same guard, same verdict.
+        // `isSafeInteger`, not `isInteger`: a size past 2**53 is still a
+        // double-integer, but `end - start` on two already-rounded
+        // document numbers is a rounded difference nobody chose, and
+        // `fetchAsm` refuses it for the same reason; holding the line
+        // here keeps the placeholder a local verdict, not a trip.
+        const asm =
+          Number.isSafeInteger(size) && size > 0
+            ? await fetchAsm(target, hex(base, 8), size, section, signal, targetName)
+            : MSG.ASM_PLACEHOLDER;
+        if (isCurrentSelection()) {
+          setPanes((current) => ({ ...current, asm }));
+        }
+        // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the pane names the failure (and its cause) and says so on the console; an abort is superseded work the epoch guard declines
+      } catch (error: unknown) {
+        if (isCurrentSelection()) {
+          // oxlint-disable-next-line eslint/no-console -- a pane that never resolves is worth a console trace
+          console.warn("recoverage: assembly fetch failed", error);
+          // A failed fetch is not "no disassembly for this block": the
+          // placeholder would claim a settled fact about the block and
+          // leave the reader no Retry, so the pane states the failure
+          // (whose prefix puts Retry beside it) instead.
+          setPanes((current) => ({ ...current, asm: MSG.ASM_FAILED(errorMessage(error)) }));
+        }
+      }
+    };
+
     void (async () => {
       if (firstFn === null) {
-        // An undocumented block: nothing to fetch, but its bytes and, in .text,
-        // its disassembly are still worth showing.
-        const base = sectionBase + cell.start;
-        const size = cell.end - cell.start;
-        const bytes =
-          section === ".bss"
-            ? // Record the .bss decision under a null base (this effect's
-              // guard already treats null base as no bytes to re-read) so a
-              // stale slice from the previous selection cannot be re-sliced
-              // onto this .bss cell when the download lands after this arm
-              // runs (setPanes below already shows BYTES_BSS correctly).
-              ((): Pick<Panes, "bytes" | "inspector"> => {
-                if (isCurrentSelection()) {
-                  setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, total: 0, epoch });
-                }
-                return { bytes: MSG.BYTES_BSS, inspector: null };
-              })()
-            : await rangedBytesPane(
-                sectionOffset === null ? null : sectionOffset + cell.start,
-                section === ".text" ? size : dataWindow(size),
-                base,
-                size,
-              );
-        if (!isCurrentSelection()) {
-          return;
-        }
-        setPanes({
-          fn: null,
-          fnKey: null,
-          source: MSG.NO_C_FOR_BLOCK,
-          docs: MSG.UNDOCUMENTED_BLOCK,
-          asm: section === ".text" ? MSG.ASM_LOADING : MSG.DATA_SECTION_NO_ASM,
-          ...bytes,
-        });
-        if (section !== ".text") {
-          return;
-        }
-        // A VA-less section has no address to disassemble at: the display
-        // base filed it at 0, so fetching `0 + cell.start` asked for the
-        // disassembly of a section OFFSET as if it were a VA, and the pane
-        // showed the server's refusal for an address nobody holds. Leave
-        // the placeholder (the catch below would only have replaced the
-        // loading line with it).
-        if (row.va === null) {
-          if (isCurrentSelection()) {
-            setPanes((current) => ({ ...current, asm: MSG.ASM_PLACEHOLDER }));
-          }
-          return;
-        }
-        try {
-          // A zero-width cell (`end == start`, which the overlap check
-          // accepts) has no bytes to disassemble: fetching a non-positive
-          // or fractional `size` answered with the server's "(size must be
-          // positive: …)" refusal in the pane — `fetchAsm` resolves error
-          // payloads as text — instead of the placeholder the bytes arm
-          // gives the same size (`sliceAt`). Same guard, same verdict.
-          // `isSafeInteger`, not `isInteger`: a size past 2**53 is still a
-          // double-integer, but `end - start` on two already-rounded
-          // document numbers is a rounded difference nobody chose, and
-          // `fetchAsm` refuses it for the same reason; holding the line
-          // here keeps the placeholder a local verdict, not a trip.
-          const asm =
-            Number.isSafeInteger(size) && size > 0
-              ? await fetchAsm(target, hex(base, 8), size, section, signal, targetName)
-              : MSG.ASM_PLACEHOLDER;
-          if (isCurrentSelection()) {
-            setPanes((current) => ({ ...current, asm }));
-          }
-          // oxlint-disable-next-line @rikalabs/no-silent-catch-fallback -- the pane names the failure (and its cause) and says so on the console; an abort is superseded work the epoch guard declines
-        } catch (error: unknown) {
-          if (isCurrentSelection()) {
-            // oxlint-disable-next-line eslint/no-console -- a pane that never resolves is worth a console trace
-            console.warn("recoverage: assembly fetch failed", error);
-            // A failed fetch is not "no disassembly for this block": the
-            // placeholder would claim a settled fact about the block and
-            // leave the reader no Retry, so the pane states the failure
-            // (whose prefix puts Retry beside it) instead.
-            setPanes((current) => ({ ...current, asm: MSG.ASM_FAILED(errorMessage(error)) }));
-          }
-        }
+        await showBlock(MSG.NO_C_FOR_BLOCK, MSG.UNDOCUMENTED_BLOCK);
         return;
       }
 
@@ -589,23 +593,8 @@ export function useSelection({
         if (!isCurrentSelection()) {
           return;
         }
-        // A failed fetch decides no slice: record that under this epoch (a
-        // null-base slice, which the bytes effect never re-slices) rather
-        // than leaving the previous selection's slice standing for a late
-        // download to re-slice under this selection's address.
-        if (currentEpoch.current === epoch) {
-          setByteSlice({ buffer: dll.buffer, start: null, size: null, base: null, total: 0, epoch });
-        }
         const message = errorMessage(error);
-        setPanes({
-          fn: null,
-          fnKey: firstFn,
-          source: message.startsWith(MSG.FAILED_PREFIX) ? message : MSG.DETAIL_FAILED(message),
-          docs: MSG.NO_DOCS,
-          asm: global ? MSG.DATA_SECTION_NO_ASM : MSG.ASM_PLACEHOLDER,
-          bytes: bytesMissMessage({ buffer: dll.buffer, failed: false, loading: dll.loading, path: dll.path }, targetName),
-          inspector: null,
-        });
+        await showBlock(message.startsWith(MSG.FAILED_PREFIX) ? message : MSG.DETAIL_FAILED(message), MSG.NO_DOCS);
       }
     })();
 

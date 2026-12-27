@@ -1432,7 +1432,9 @@ export function App() {
               (WCAG 1.4.10) would lose its last control with no scroll
               position that brings it back. */}
           <div
-            className="search relative flex min-w-0 grow flex-col gap-1 sm:max-w-80"
+            // One width with and without a term. The field's own width counted
+            // the room for the match count, and the row wrapped at 1280px.
+            className="search relative flex w-full min-w-0 grow flex-col gap-1 sm:w-56 sm:max-w-80"
             ref={searchBoxRef}
             // Nothing to search: no target was served, or the list failed.
             hidden={noTargets || loadError !== null}
@@ -1445,17 +1447,18 @@ export function App() {
               <label className="sr-only" for="search-input">
                 Search functions by name or address
               </label>
-              <div className="relative min-w-0 grow">
-                <span className="pointer-events-none absolute start-2.5 top-2 text-text-faint">
+              <div className="search-box relative min-w-0 grow">
+                <span className="pointer-events-none absolute inset-y-0 start-2.5 flex items-center text-text-faint">
                   <Icon name="search" />
                 </span>
                 <input
                   ref={searchInputRef}
                   id="search-input"
                   type="text"
-                  className="min-h-8 w-full min-w-0 rounded-control border border-control-line bg-surface ps-8 pe-2 text-data text-text hover:border-control-line-hover data-filled:pe-32"
+                  className="search-field min-h-8 w-full min-w-0 rounded-control border border-control-line bg-surface ps-8 pe-2 text-data text-text hover:border-control-line-hover"
                   // With a term typed, `data-filled` widens the end padding so
-                  // the text stays clear of the count and Clear drawn there.
+                  // the text stays clear of the count and Clear drawn there
+                  // (`search-field`).
                   data-filled={query === "" ? undefined : ""}
                   placeholder="Function name or address"
                   value={query}
@@ -1522,7 +1525,7 @@ export function App() {
                     the guidance this abbreviates. */}
                 {matchCount === null ? null : (
                   <span
-                    className="pointer-events-none absolute inset-y-0 end-9 flex items-center font-mono text-micro tabular-nums text-text-muted"
+                    className="search-count pointer-events-none absolute inset-y-0 end-9 font-mono text-micro tabular-nums text-text-muted"
                     aria-hidden="true"
                   >
                     {matchCount}
@@ -1598,7 +1601,7 @@ export function App() {
                   ))
                 )}
               </select>
-              <span className="pointer-events-none absolute end-2 top-2 text-text-muted">
+              <span className="pointer-events-none absolute inset-y-0 end-2 flex items-center text-text-muted">
                 <Icon name="chevron-down" />
               </span>
               </div>
@@ -1678,6 +1681,12 @@ export function App() {
           aria-labelledby={active !== null && names.includes(active.name) ? `section-tab-${active.name}` : undefined}
           aria-label={active !== null && names.includes(active.name) ? undefined : "Coverage map"}
         >
+          {/* The topbar, which names the target, is not printed. */}
+          {target !== "" && (
+            <p className="m-0 hidden font-mono text-data print:block">
+              recoverage: {targets.find(({ id }) => id === target)?.name ?? target}
+            </p>
+          )}
           {!blank && (
             <StatsStrip
               stats={coverage.stats}
@@ -1718,7 +1727,7 @@ export function App() {
               <Button
                 variant="ghost"
                 size="icon"
-                className="shrink-0"
+                className="ms-auto shrink-0"
                 aria-label="Dismiss notice"
                 title="Dismiss"
                 onClick={dismissNotice}

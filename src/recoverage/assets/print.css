@@ -69,10 +69,3 @@ body { background: var(--color-surface) !important; }
   overflow: visible;
   white-space: pre-wrap;
 }
-
-/* A link is useless on paper without its target. */
-.source-link::after {
-  color: var(--color-text-muted);
-  content: " (" attr(href) ")";
-  font-size: 10px;
-}
