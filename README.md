@@ -172,8 +172,8 @@ top level: `ConfigError`, `CoverageDocumentError` (also rebrew's
 (with `RequestBodyTooLargeError`, `RequestBodyMalformedError`) and
 `MissingAssetError`. The subclasses that had a documented builtin base keep it,
 so existing handlers for those keep working: `ConfigError` is a `ValueError`,
-and the regen, backup, disassembly and missing-asset errors are
-`RuntimeError`s. `OpsError` and `RequestBodyError` have no builtin base. See [the reference](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md#mounting-the-app-in-your-own-wsgi-server)
+and the regen, backup, disassembly and missing-asset errors derive from
+`RuntimeError`. `OpsError` and `RequestBodyError` have no builtin base. See [the reference](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md#mounting-the-app-in-your-own-wsgi-server)
 for transport bounds and the full WSGI mounting steps.
 
 ## Documentation
@@ -213,19 +213,31 @@ with nothing in its argv, which keeps the token out of the process listing. Vali
 | `RECOVERAGE_LOG_LEVEL` | `INFO` | a `logging` level name, or its number (`0`, `10`, `20`, `30`, `40`, `50`; any other number is a startup error, because it could be a threshold above every record, which logs nothing) |
 | `RECOVERAGE_MAX_CONNECTIONS` | `128` | integer from `1` to `65536`: concurrent client connections admitted, one thread and one descriptor each |
 | `RECOVERAGE_CLIENT_TIMEOUT` | `120` | integer from `16` to `86400`: per-socket-operation deadline in seconds; a client that cannot absorb a write inside it is cut mid-body |
-| `RECOVERAGE_SNAPSHOTS` | unset (live project) | explicit portable snapshot directory; a file path is a startup error |
-| `RECOVERAGE_BACKUP_DIR` | a `backups/` in the `RECOVERAGE_SNAPSHOTS` directory's parent | directory `recoverage backup` writes its archive into; no other command reads it. Never point it inside the snapshot directory: the next backup would copy the previous archive as if it were a document. A destination anywhere else in its parent tree warns on every write, because deleting that tree removes data and backup together. Copy the archive to a separate volume or failure domain ([recovery runbook](https://github.com/maci0/recoverage/blob/main/docs/RECOVERY.md)). Use it for a scheduled job that cannot pass `--to` |
-| `RECOVERAGE_FUZZ_SEED` | unset | seed for the mutation campaigns (`make fuzz`); read by the test suite, not the server |
-| `RECOVERAGE_FUZZ_ITERATIONS` | unset | round count for those campaigns; same reader |
-| `RECOVERAGE_DEV_API` | `http://127.0.0.1:8001` | the running server the `make web-dev` Vite proxy forwards `/api`, `/files`, `/src`, `/original` and `/highlight.js` to; read by `web/vite.config.ts`, not by any subcommand. Like the two fuzz variables, the name is accepted so that exporting it does not make a command fail, and it changes nothing `serve` does |
-| `RECOVERAGE_OPS_WORKSPACE` | unset | workspace `recoverage ops serve`/`ops call` confines every request's `project_dir` to; read by `ops.py`, not by `serve` ([the ops](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md)) |
-| `RECOVERAGE_OPS_FILESTORE` | unset | retained object store `recoverage ops serve`/`ops call` stage files and binaries under; read by `ops.py`, not by `serve` |
-| `RECOVERAGE_OPS_TOKEN` | unset | bearer token `recoverage ops serve` requires on every request (at least 32 bytes, and not a repeated low-variety value); read by `ops.py`, not by `serve` |
-| `RECOVERAGE_OPS_CONCURRENCY` | `2` | calls `recoverage ops serve` answers at once; the next is refused 503 with `Retry-After`; read by `ops.py`, not by `serve` |
-| `RECOVERAGE_OPS_ALLOWED_HOSTS` | unset | comma-separated exact additional HTTP `Host` authorities `recoverage ops serve` accepts; read by `ops.py`, not by `serve` |
-| `RECOVERAGE_OPS_HOST` | `127.0.0.1` | address `recoverage ops serve` binds to; loopback by default; read by `ops.py`, not by `serve` |
-| `RECOVERAGE_OPS_PORT` | unset (required by `ops serve`) | TCP port `recoverage ops serve` binds to; integer from `0` to `65535` (`0` picks a free port); read by `ops.py`, not by `serve` |
-| `RECOVERAGE_OTLP_ENDPOINT` | unset (export off) | OTLP/HTTP collector base URL for `recoverage ops serve` trace export; `http(s)` URL without credentials (plain `http` to a host other than `localhost`/`127.0.0.1`/`::1` also needs `REBREW_OTLP_ALLOW_HTTP=1`); read by `ops.py`, not by `serve` ([reference](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md)) |
+| `RECOVERAGE_SNAPSHOTS` | unset | explicit portable snapshot directory, instead of the live project; a file path is a startup error |
+| `RECOVERAGE_BACKUP_DIR` | `backups/` | directory `recoverage backup` writes its archive into, by default in the parent of the `RECOVERAGE_SNAPSHOTS` directory; no other command reads it. Never point it inside the snapshot directory: the next backup would copy the previous archive as if it were a document. A destination anywhere else in its parent tree warns on every write, because deleting that tree removes data and backup together. Copy the archive to a separate volume or failure domain ([recovery runbook](https://github.com/maci0/recoverage/blob/main/docs/RECOVERY.md)). Use it for a scheduled job that cannot pass `--to` |
+
+`recoverage ops serve` reads these and `ops call` the first two. `serve` reads none
+([the ops](https://github.com/maci0/recoverage/blob/main/docs/REFERENCE.md)):
+
+| Variable | Default | Accepts |
+|----------|---------|---------|
+| `RECOVERAGE_OPS_WORKSPACE` | unset | workspace that every request's `project_dir` must stay inside |
+| `RECOVERAGE_OPS_FILESTORE` | unset | retained object store for staged files and binaries |
+| `RECOVERAGE_OPS_TOKEN` | unset | bearer token required on every request (at least 32 bytes, and not a repeated low-variety value) |
+| `RECOVERAGE_OPS_CONCURRENCY` | `2` | calls answered at once; the next is refused 503 with `Retry-After` |
+| `RECOVERAGE_OPS_ALLOWED_HOSTS` | unset | comma-separated exact additional HTTP `Host` authorities to accept |
+| `RECOVERAGE_OPS_HOST` | `127.0.0.1` | address to bind to |
+| `RECOVERAGE_OPS_PORT` | unset | TCP port to bind to, required by `ops serve`; integer from `0` to `65535` (`0` picks a free port) |
+| `RECOVERAGE_OTLP_ENDPOINT` | unset | OTLP/HTTP collector base URL for the trace export of `ops serve`, which is off when unset; `http(s)` URL without credentials (plain `http` to a host other than `localhost`/`127.0.0.1`/`::1` also needs `REBREW_OTLP_ALLOW_HTTP=1`) |
+
+The test suite and the frontend dev server read these. The commands accept the
+names and ignore them:
+
+| Variable | Default | Accepts |
+|----------|---------|---------|
+| `RECOVERAGE_FUZZ_SEED` | unset | seed for the mutation campaigns (`make fuzz`) |
+| `RECOVERAGE_FUZZ_ITERATIONS` | unset | round count for those campaigns |
+| `RECOVERAGE_DEV_API` | `http://127.0.0.1:8001` | the running server the `make web-dev` Vite proxy forwards `/api`, `/files`, `/src`, `/original` and `/highlight.js` to; read by `web/vite.config.ts` |
 
 `.env.example` lists the same variables, commented out, each with its default
 and a note on what it accepts. Copy it to draft a `systemd` `EnvironmentFile`
