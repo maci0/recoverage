@@ -1492,6 +1492,12 @@ def test_a_data_block_in_the_code_section_is_read_as_data(page: Any):
 def test_paper_gets_the_open_function_alone(page: Any):
     """The pane scrolls to its function; the printed one began at the file's first line."""
     file = "".join(f"int other_{n}(void)\n{{\n    return {n};\n}}\n" for n in range(90))
+
+    def with_file(route: Any) -> None:
+        response = route.fetch()
+        route.fulfill(response=response, json={**response.json(), "files": ["a.c"]})
+
+    page.route("**/api/targets/*/functions/*", with_file)
     page.route(
         "**/files/*/source/**",
         lambda route: route.fulfill(
