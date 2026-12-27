@@ -7,18 +7,17 @@
   </picture>
 </p>
 
-A coverage dashboard for binary-matching decompilation projects. It shows which
-parts of your C still compile to the original bytes and which stopped matching.
+A coverage dashboard for binary-matching decompilation projects. Its map shows the
+recorded status of every range of the binary, undocumented ranges included.
 
 [Install](#installation) · [Quick Start](#quick-start) · [Screenshots](#screenshots) ·
 [Potato Mode](#potato-mode) · [Docs](#documentation)
 
 ## Features
 
-recoverage serves a local web dashboard that shows the match status of every
-byte in `.text`, `.data`, `.bss` and the other PE sections of a decompilation
-project. Each block of the map covers a range of the original binary and is
-colored by how closely your C matches it.
+recoverage serves a local web dashboard for `.text`, `.data`, `.bss` and the
+other PE sections of a decompilation project. Each block of the map covers a range
+of the original binary and is colored by how closely your C matches it.
 
 | What | How |
 |---|---|
@@ -26,9 +25,9 @@ colored by how closely your C matches it.
 | Function detail panel | Click any block for its metadata, C source, disassembly and hex dump side by side |
 | Light and dark themes | Follows the OS, with a one-click override |
 | Clickable cross-references | A search result or a hex address in the disassembly jumps to the block at that address |
-| Filter by verdict | The map's key is also its filter: one pill per state with its block count. Click one to switch every other block off |
-| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts, 45,295 B brotli today (`make payload-budget` re-derives it against the 90,000-byte `ui._TCP_CWND_BUDGET` ceiling) |
-| Potato Mode | The same coverage as server-rendered HTML, for a browser without JavaScript |
+| Filter by verdict | The map's key is also its filter: one pill per state with its block count. Click one to dim the other states; undocumented blocks never dim |
+| First draw without a subrequest | HTML, CSS and the JS bundle are inlined and compressed to the smallest of Brotli/Zstd/gzip the client accepts. `make payload-budget` prints the current size beside its limit, the 90,000 bytes of `ui._TCP_CWND_BUDGET` |
+| Potato Mode, the pages without JavaScript | The same coverage as server-rendered HTML |
 | Live regen | Refreshes the project view from the browser without restarting the server |
 
 ## Screenshots
@@ -49,14 +48,14 @@ colored by how closely your C matches it.
 
 ### Function detail, dark theme
 
-![Dark mode with function detail panel](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_dark.png)
+![Function detail panel in the dark theme](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_dark.png)
 
 ### Potato Mode
 
 ![Potato Mode, the coverage map as a plain HTML table](https://raw.githubusercontent.com/maci0/recoverage/main/docs/recoverage_potato.png)
 
-Potato Mode is server-rendered HTML with no JavaScript, for low-spec machines
-and restricted browsers. Its views are HTML tables colored with HTML attributes
+Potato Mode, the pages without JavaScript, is for low-spec machines and
+restricted browsers. Its views are HTML tables colored with HTML attributes
 (never `style=` attributes) and one small embedded stylesheet. It requests no
 external stylesheet and does not load the SPA.
 
