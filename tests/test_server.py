@@ -2517,7 +2517,7 @@ class TestUnauthorizedPageMatchesTheTokenLayer:
         from recoverage.potato import MONO_FONT, SANS_FONT
 
         page = self._page()
-        assert f"font:1rem/1.55 {SANS_FONT.replace(', ', ',')}" in page
+        assert f"font:1rem/calc(22 / 14) {SANS_FONT.replace(', ', ',')}" in page
         assert f"font-family:{MONO_FONT.replace(', ', ',')}" in page
         assert "system-ui" not in page
 

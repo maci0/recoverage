@@ -198,7 +198,8 @@
   --leading-display: 0.88;
   --leading-title: 0.98;
   --leading-snug: 1.5;
-  --leading-body: 1.55;
+  /* 22px at 14px, so rows of the most used size fall on whole pixels. */
+  --leading-body: calc(22 / 14);
   --leading-prose: 1.6;
   --leading-code: 1.7;
 

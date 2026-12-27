@@ -305,7 +305,7 @@ MONO_FONT = "JetBrains Mono, Consolas, Liberation Mono, Courier New, monospace"
 _FALLBACK_PAGE_STYLE = (
     "<style>html,body{height:100%;margin:0}"
     "body{display:flex;align-items:center;justify-content:center;"
-    f"background:{BG_COLOR};color:{TEXT_COLOR};font:16px/1.55 {SANS_FONT};"
+    f"background:{BG_COLOR};color:{TEXT_COLOR};font:16px/calc(22 / 14) {SANS_FONT};"
     "word-spacing:.06em;text-rendering:geometricPrecision}"
     "main{max-width:27rem;padding:1.5rem}img{display:block;margin:0 0 1.5rem}"
     "h1{margin:0 0 .75rem;font-size:1.75rem;line-height:1.15}p{overflow-wrap:anywhere}"

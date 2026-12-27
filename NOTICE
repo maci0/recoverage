@@ -44,10 +44,11 @@ clsx, class-variance-authority
 
 relumea design tokens and icons
   Upstream: relumea/ai.relumea.brand, commit
-            85b2811f28d056766e0bd0ed9800830207dc39ec, as recorded with a
+            abb2e1dd191ac6cc7822931a826fc95a9438bc84, as recorded with a
             per-file sha256 in brand-source.json (shipped in the sdist).
   Copied verbatim into this tree as web/app/system/tokens.css,
   web/app/system/icons/Icon.tsx, web/app/system/icons/paths.ts,
+  web/app/system/icons/drawings.ts,
   src/recoverage/status_colors.py and src/recoverage/assets/favicon.svg;
   the tokens and icons are compiled into src/recoverage/assets/style.css
   and src/recoverage/assets/app.js. The grant for the copies is the

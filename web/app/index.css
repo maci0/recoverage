@@ -81,8 +81,8 @@
   font-family: "Archivo Fallback";
   src: local("Arial"), local("Helvetica Neue"), local("Liberation Sans"), local("DejaVu Sans");
   size-adjust: 95.69%;
-  ascent-override: 91.75%;
-  descent-override: 21.95%;
+  ascent-override: 101.37%;
+  descent-override: 26.18%;
   line-gap-override: 0%;
 }
 
@@ -108,8 +108,8 @@
   src: local("Arial Bold"), local("Helvetica Neue Bold"), local("Liberation Sans Bold"), local("DejaVu Sans Bold");
   font-weight: 600 700;
   size-adjust: 77.18%;
-  ascent-override: 113.76%;
-  descent-override: 27.21%;
+  ascent-override: 125.68%;
+  descent-override: 32.46%;
   line-gap-override: 0%;
 }
 
