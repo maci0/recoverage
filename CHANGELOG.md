@@ -7,6 +7,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- The bundled Rebrew is 6.194.0 (was 6.193.0). After the next catalog run an ELF library has the name in its file, `libc.so.6` in place of `LIBC.SO`.
 - The access keys at the foot of a Potato Mode page name the modifier of each browser: Alt, Alt+Shift in Firefox, Control+Option on a Mac. They all said Alt.
 - An undocumented block is lighter on the map, 1.7:1 on the glass in place of 1.2:1, so it reads as a block. Potato Mode has the same color.
 - A target or section without data and a map that is still loading draw no blocks. They showed a field of dark ones, and a block on the map stands for bytes that were counted.
