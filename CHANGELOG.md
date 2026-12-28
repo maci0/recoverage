@@ -5,6 +5,10 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The bundled Rebrew is 6.193.0 (was 6.192.0). After the next catalog run a section with a name longer than 8 bytes, such as `.eh_frame` of a MinGW program, has that name in place of `/4`.
+
 ## [12.6.2] - 2026-12-28
 
 ### Changed
