@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [12.6.2] - 2026-12-28
+
 ### Changed
 
 - `DATA` and `THUNK` blocks have a color of their own on the map, blue and copper, and a filter in both views. They were dark like undocumented bytes, and a filter for them did not exist.
