@@ -269,7 +269,6 @@ export function App() {
   // the close control unmounts with the panel, so without this the reader's
   // place is lost to <body> and the next Tab restarts at the topbar.
   const panelReturnFocus = useRef<number | null>(null);
-  const searchBoxRef = useRef<HTMLDivElement | null>(null);
   // The search field itself, so Clear puts focus back in it (Clear unmounts
   // with its own click) — the panel close's return, for the field.
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -1435,7 +1434,17 @@ export function App() {
             // One width with and without a term. The field's own width counted
             // the room for the match count, and the row wrapped at 1280px.
             className="search relative flex w-full min-w-0 grow flex-col gap-1 sm:w-56 xl:max-w-80"
-            ref={searchBoxRef}
+            // The list is an overlay on the map, so focus leaving the box for
+            // anything outside it puts the map back. On the box and not on the
+            // field: with a term, Tab goes from the field to Clear search first.
+            onFocusOut={(event) => {
+              const { relatedTarget: next } = event;
+              if (next instanceof Node && event.currentTarget.contains(next)) {
+                return;
+              }
+              setResultsOpen(false);
+              setActiveResult(null);
+            }}
             // Nothing to search: no target was served, or the list failed.
             hidden={noTargets || loadError !== null}
           >
@@ -1503,18 +1512,6 @@ export function App() {
                   onFocus={() => {
                     coverage.ensureSearchIndex();
                     setResultsOpen(true);
-                  }}
-                  // The list is an overlay on the map, so focus leaving the box
-                  // for anything outside it puts the map back. The rows are
-                  // not tab stops, so this fires on leaving the widget itself.
-                  onBlur={(event) => {
-                    const { relatedTarget: next } = event;
-                    const box = searchBoxRef.current;
-                    if (next instanceof Node && box !== null && box.contains(next)) {
-                      return;
-                    }
-                    setResultsOpen(false);
-                    setActiveResult(null);
                   }}
                   onKeyDown={onSearchKeyDown}
                 />

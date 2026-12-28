@@ -108,7 +108,8 @@ export function CodeModal({
   return createPortal(
     <dialog
       ref={dialogRef}
-      className="modal code-window overflow-hidden rounded-panel border border-border bg-surface p-0 shadow-lift backdrop:bg-scrim max-sm:rounded-none max-sm:border-0"
+      // `text-text`: a browser gives a dialog its own text color, black or white.
+      className="modal code-window overflow-hidden rounded-panel border border-border bg-surface p-0 text-text shadow-lift backdrop:bg-scrim max-sm:rounded-none max-sm:border-0"
       aria-labelledby={titleId}
       onClick={(event) => {
         if (event.target === event.currentTarget) {

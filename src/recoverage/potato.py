@@ -319,6 +319,8 @@ _FALLBACK_PAGE_STYLE = (
     # the reader just arrived on: it needs the served page's visible focus ring
     # (WCAG 2.4.7) and the 24px target floor (2.5.8) a bare inline link misses.
     "a{color:inherit;padding:4px 0;text-underline-offset:3px}"
+    # WebKit leaves the space word-spacing adds out of an underline.
+    "@supports (hanging-punctuation:first){a{word-spacing:0}}"
     f"a:focus,a:focus-visible{{outline:2px solid {ACCENT_COLOR};outline-offset:2px}}"
     "@media (forced-colors:active){a{forced-color-adjust:auto}}</style>"
 )
@@ -1609,6 +1611,8 @@ h1,h2,h3{margin:0;font-size:inherit}
 input,select{min-height:24px;word-spacing:inherit;text-rendering:inherit}
 pre,font[face^=JetBrains]{word-spacing:0}
 a{color:inherit;padding:4px 0;text-decoration-color:var(--edge);text-underline-offset:3px}
+/* WebKit leaves the space word-spacing adds out of an underline. */
+@supports (hanging-punctuation:first){a{word-spacing:0}}
 a:hover{text-decoration-color:currentColor}
 a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 #skip:not(:focus){position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%)}
@@ -1975,18 +1979,20 @@ def _shortcuts_html(
     front of them.  The letters listed here are exactly the ones that were
     claimed, so a pill whose letter lost a collision is absent from both the
     markup and this line rather than listed and not working (WCAG 2.1.4).
+    The browser picks the keys that go with a letter.
     """
-    parts = [f"Alt+{SEARCH_ACCESSKEY.upper()} search"]
+    parts = [f"{SEARCH_ACCESSKEY.upper()} search"]
     parts.extend(
-        f"Alt+{acc.letter.upper()} {name}" for name, _, _, acc in section_tab_data if acc.letter
+        f"{acc.letter.upper()} {name}" for name, _, _, acc in section_tab_data if acc.letter
     )
     parts.extend(
-        f"Alt+{acc.letter.upper()} {title}"
+        f"{acc.letter.upper()} {title}"
         for _, _, _, _, _, title, acc in filter_btn_data
         if acc.letter
     )
     # A letter and what it opens stay on one line.
-    return _esc("Key: " + ", ".join(part.replace(" ", "\N{NO-BREAK SPACE}") for part in parts))
+    listed = ", ".join(part.replace(" ", "\N{NO-BREAK SPACE}") for part in parts)
+    return _esc("Access keys, with Alt (Alt+Shift in Firefox, Control+Option on a Mac): " + listed)
 
 
 # ── SimpleTemplate: Detail Panel ────────────────────────────────────

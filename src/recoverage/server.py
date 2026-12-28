@@ -5504,6 +5504,8 @@ _STANDALONE_HEAD = (
     "p{margin:0 0 1rem;overflow-wrap:anywhere}"
     ".muted{color:light-dark(#43534a,#b1c4ba)}"
     "a{color:inherit;text-decoration-color:light-dark(#b9bfb4,#416055);text-underline-offset:2px}"
+    # WebKit leaves the space word-spacing adds out of an underline.
+    "@supports (hanging-punctuation:first){a{word-spacing:0}}"
     "a:hover{text-decoration-color:currentColor}"
     "a:focus-visible{outline:2px solid light-dark(#0c7040,#43c581);outline-offset:2px}"
     "code{font-family:JetBrains Mono,Consolas,Liberation Mono,Courier New,monospace;"

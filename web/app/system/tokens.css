@@ -319,6 +319,13 @@
   .font-display {
     word-spacing: var(--word-spacing-display);
   }
+  /* WebKit does not underline the space that word spacing adds, which cuts a
+     link's line at every word. Only WebKit has hanging punctuation. */
+  @supports (hanging-punctuation: first) {
+    a {
+      word-spacing: 0;
+    }
+  }
 }
 
 /* Icons (src/system/icons): up to four layers on the 16-unit grid, drawn at

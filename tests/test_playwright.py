@@ -860,6 +860,11 @@ def test_the_code_modal_takes_focus_and_gives_it_back(page: Any):
     expect(opener).to_be_enabled(timeout=15000)
     opener.click()
     expect(page.locator(".modal-close")).to_be_focused()
+    # A browser gives a dialog its own text color.
+    title, body = (
+        page.locator(at).evaluate("e => getComputedStyle(e).color") for at in (".modal h2", "body")
+    )
+    assert title == body
     page.keyboard.press("Escape")
     expect(page.locator(".modal")).to_have_count(0)
     expect(opener).to_be_focused()
@@ -1413,6 +1418,25 @@ def test_enter_on_a_search_closes_its_list(page: Any):
     page.keyboard.press("Enter")
     expect(page.locator(".search-results")).to_have_count(0)
     expect(page.locator("#panel-title")).to_be_visible(timeout=15000)
+
+
+def test_the_match_list_closes_when_the_focus_leaves_the_search(page: Any):
+    """Tab goes from the field to Clear search, which kept the list open for good:
+    it then covered the filters that took the focus after it."""
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    page.fill("#search-input", "func")
+    expect(page.locator(".search-results")).to_have_count(1, timeout=15000)
+    page.keyboard.press("Tab")
+    expect(page.locator('.search button[aria-label="Clear search"]')).to_be_focused()
+    expect(page.locator(".search-results")).to_have_count(1)
+    # A list that scrolls is a stop of its own in some browsers.
+    for _ in range(3):
+        if page.evaluate("document.activeElement.closest('.search') === null"):
+            break
+        page.keyboard.press("Tab")
+    assert page.evaluate("document.activeElement.closest('.search, body').matches('body')")
+    expect(page.locator(".search-results")).to_have_count(0)
 
 
 def test_the_panel_head_appears_with_a_selection(page: Any):

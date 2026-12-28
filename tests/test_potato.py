@@ -2464,14 +2464,13 @@ def test_every_accesskey_is_listed_in_the_footer():
     # footer names every letter the page handed out, and only those.
     target = require_target()
     html = render_potato_url(f"/potato?target={target}")
-    legend = re.search(r"Key: ([^<]*)", html)
+    # Which keys go with a letter depends on the browser, and the page cannot know it.
+    legend = re.search(r"Access keys, with Alt \([^)]*\): ([^<]*)", html)
     assert legend is not None
     # A letter and what it opens stay on one line.
     assert all(" " not in part for part in legend.group(1).split(", "))
     listed = {part.split()[0] for part in legend.group(1).split(", ")}
-    assert listed == {
-        f"Alt+{letter.upper()}" for letter in re.findall(r'accesskey="([^"]*)"', html)
-    }
+    assert listed == {letter.upper() for letter in re.findall(r'accesskey="([^"]*)"', html)}
 
 
 @pytest.mark.skipif(not HAS_DB, reason="No coverage document")
@@ -6213,6 +6212,8 @@ class TestControlsAreOneWidget:
         for style in (potato._PAGE_STYLE, potato._FALLBACK_PAGE_STYLE):
             assert re.search(rf"body\{{[^}}]*word-spacing:{re.escape(value.group(1))};", style)
             assert re.search(r"body\{[^}]*text-rendering:geometricPrecision[;}]", style)
+            # The brand's rule for WebKit, which leaves that space out of an underline.
+            assert "@supports (hanging-punctuation:first){a{word-spacing:0}}" in style
         assert "pre,font[face^=JetBrains]{word-spacing:0}" in potato._PAGE_STYLE
         assert potato.MONO_FONT.startswith("JetBrains")
         assert re.search(r"code\{[^}]*word-spacing:0\}", potato._FALLBACK_PAGE_STYLE)

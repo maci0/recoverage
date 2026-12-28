@@ -5,6 +5,16 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- The access keys at the foot of a Potato Mode page name the modifier of each browser: Alt, Alt+Shift in Firefox, Control+Option on a Mac. They all said Alt.
+
+### Fixed
+
+- In Safari the underline of a link runs through the spaces between its words. It had a 1 px gap at each. Potato Mode and the error pages have the fix too.
+- The list of matches under the search field closes when the focus leaves the search. After Tab it stayed open over the map.
+- The text of the source window has the color of the page's text. It was the browser's own black or white.
+
 ## [12.6.3] - 2026-12-28
 
 ### Changed
