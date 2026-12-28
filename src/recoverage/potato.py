@@ -1634,7 +1634,8 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 #summary>tbody>tr>td{padding:20px 24px 0}
 #stats{margin:0 0 12px;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px}
 #stats b{font-variant-numeric:tabular-nums}
-#progress-bar{height:12px;padding:3px;border-radius:6px;background:var(--glass);box-shadow:0 0 0 1px var(--bezel-edge)}
+#stats font[size="3"],#panel-content p{line-height:1.45}
+#progress-bar{height:12px;margin:0 1px;padding:3px;border-radius:6px;background:var(--glass);box-shadow:0 0 0 1px var(--bezel-edge)}
 #progress-bar img{display:block;height:6px}
 #filters{display:flex;flex-wrap:wrap;gap:4px 0;margin:12px 0 0 -7px;padding:0;list-style:none}
 #filters>:first-child{margin-left:7px}
@@ -1643,7 +1644,7 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 
 #layout,#map,#grid-container,.card{table-layout:fixed}
 #layout>tbody>tr>td{padding:20px 24px 0}
-#map{border-radius:12px;background:var(--glass);color:var(--glass-ink);box-shadow:inset 0 0 0 1px var(--glass-line),inset 0 2px 3px rgb(0 0 0/70%),0 0 0 4px var(--bezel),0 0 0 5px var(--bezel-edge)}
+#map{width:calc(100% - 10px);margin:5px;border-radius:12px;background:var(--glass);color:var(--glass-ink);box-shadow:inset 0 0 0 1px var(--glass-line),inset 0 2px 3px rgb(0 0 0/70%),0 0 0 4px var(--bezel),0 0 0 5px var(--bezel-edge)}
 #map>tbody>tr>td{padding:16px 16px 0}
 #map-header{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 22px}
 #map a:focus,#map a:focus-visible{outline-color:var(--glass-ink)}
@@ -1655,7 +1656,7 @@ a:focus,a:focus-visible,input:focus,select:focus,pre:focus-visible{outline:2px s
 #grid a{display:block;height:__CELL__px;padding:0;border-radius:5px;background-image:linear-gradient(rgb(255 255 255/10%),rgb(0 0 0/14%));box-shadow:inset 0 0 0 1px rgb(255 255 255/7%)}
 #grid a:hover{box-shadow:inset 0 0 0 1px var(--glass-ink)}
 #grid #sel{border-radius:7px;outline:2px solid var(--glass-ink);outline-offset:1px}
-#grid #sel table{border:0;border-spacing:0}
+#grid #sel table,#grid #sel td{border:0;border-spacing:0}
 #grid a:hover::after,#grid a:focus-visible::after{position:fixed;z-index:1;left:0;bottom:0;max-width:100%;padding:8px 14px;border-top-right-radius:8px;background:var(--glass);box-shadow:0 0 0 1px var(--bezel-edge);color:var(--glass-ink);content:attr(aria-label);font:13px var(--mono);word-spacing:0;overflow-wrap:anywhere}
 #pager{margin:10px auto 0}
 
@@ -1880,7 +1881,7 @@ _PAGE_SRC = r"""<!DOCTYPE html>
   % if progress:
   <!-- The bar is one image stretched to the cell, so it fits any width; its
        alt text carries the figures for a reader who cannot see it. -->
-  <p id="stats"><font size="6"><b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b></font> <font size="3" color="{{MUTED_COLOR}}">of <font face="{{MONO_FONT}}" color="{{TEXT_COLOR}}">{{section}}</font> covered,{{f" {progress['matched_fn_label']} of {progress['total_fn_label']} functions matched (EXACT or RELOC, library functions included)," if progress['total_fn'] else ''}} {{"{:,}".format(progress['sec_size'])}} bytes</font></p>
+  <p id="stats"><font size="6"><b>{{"{:.1f}".format(progress['coverage_pct_1dp'])}}%</b></font> <font size="3" color="{{MUTED_COLOR}}">of <font face="{{MONO_FONT}}" color="{{TEXT_COLOR}}">{{section}}</font> covered{{f", {progress['matched_fn_label']} of {progress['total_fn_label']} functions matched (EXACT or RELOC, library functions included)" if progress['total_fn'] else ''}}{{f", {progress['sec_size']:,}\N{NO-BREAK SPACE}bytes" if view == "functions" else ""}}</font></p>
   <div id="progress-bar"><img src="{{progress_bar_png}}" width="100%" height="6" border="0" alt="{{'{:.1f}'.format(progress['coverage_pct_1dp'])}}% covered, {{'{:,}'.format(progress['sec_size'])}} bytes{{f", {progress['matched_fn_label']}/{progress['total_fn_label']} functions matched" if progress['total_fn'] else ''}}" decoding="async"></div>
   % end
   <!-- The key to the map, and its filter: one lamp, one word and one count per
@@ -1942,9 +1943,9 @@ _PAGE_SRC = r"""<!DOCTYPE html>
     % end
 </table>
 <table role="presentation" id="footer" width="100%" border="0" cellpadding="8" cellspacing="0"><tr>
-<td><font size="2" color="{{MUTED_COLOR}}">recoverage v{{version}}
+<td><font size="2" color="{{MUTED_COLOR}}">recoverage v{{version}}\\
 % if db_mtime:
- &middot; coverage updated <time datetime="{{db_mtime_iso}}">{{db_mtime}}</time>
+, coverage updated <time datetime="{{db_mtime_iso}}">{{db_mtime}}</time>
 % end
 </font></td>
 <td align="center"><font size="2" color="{{MUTED_COLOR}}">{{!shortcuts_html}}</font></td>
@@ -1985,7 +1986,7 @@ def _shortcuts_html(
         if acc.letter
     )
     # A letter and what it opens stay on one line.
-    return _esc("Key: " + " · ".join(part.replace(" ", "\N{NO-BREAK SPACE}") for part in parts))
+    return _esc("Key: " + ", ".join(part.replace(" ", "\N{NO-BREAK SPACE}") for part in parts))
 
 
 # ── SimpleTemplate: Detail Panel ────────────────────────────────────

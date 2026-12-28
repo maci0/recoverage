@@ -22,6 +22,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A browser that asks for a missing source file, binary or target gets a page with a link to the dashboard. It was the raw JSON body, which other clients still get.
 - Paper gets the C source of the open function alone. It was the whole file, five sheets for an 11-byte function. The frame of a panel that runs over two sheets closes on each.
 - With text at 200% on a 320 px phone the filter `SIZE_MISMATCH` wraps before its count. It ran past the window.
+- Potato Mode: the frame of the map ends on the page's margins, and selecting a block no longer moves the page by 2 px. The size of the section stands on the map only, not also at the end of the sentence above it. The list of access keys has commas, so no line ends in a loose dot.
 
 ## [12.6.1] - 2026-12-28
 

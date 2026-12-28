@@ -2467,8 +2467,8 @@ def test_every_accesskey_is_listed_in_the_footer():
     legend = re.search(r"Key: ([^<]*)", html)
     assert legend is not None
     # A letter and what it opens stay on one line.
-    assert all(" " not in part for part in legend.group(1).split(" · "))
-    listed = {part.split()[0] for part in legend.group(1).split(" · ")}
+    assert all(" " not in part for part in legend.group(1).split(", "))
+    listed = {part.split()[0] for part in legend.group(1).split(", ")}
     assert listed == {
         f"Alt+{letter.upper()}" for letter in re.findall(r'accesskey="([^"]*)"', html)
     }
