@@ -116,9 +116,9 @@ _JOB_RE = re.compile(r"^  (?P<name>[a-z][a-z0-9-]*):$", re.MULTILINE)
 # A job step that reaches the pinned script: the composite action, which
 # calls it, or a direct `run:` of the script itself.
 _ACTION_USE_RE = re.compile(r"\.github/actions/sibling-rebrew|tools/ci_clone_rebrew\.sh")
-_PINS = {"REBREW_REF": "v6.191.0", "REBREW_SHA": "7d3d058ef64ad9ec7dbbdaa446f4bc4087cf3843"}
-_REBREW_ARCHIVE = "https://github.com/maci0/rebrew/archive/refs/tags/v6.191.0.tar.gz"
-_REBREW_HASH = "79f2244a51411ff69999f29f6c05800848ee8a0dcc045a477e267396b457415e"
+_PINS = {"REBREW_REF": "v6.192.0", "REBREW_SHA": "8b916c7030427494cb620846ba42b9b6083c4bbb"}
+_REBREW_ARCHIVE = "https://github.com/maci0/rebrew/archive/refs/tags/v6.192.0.tar.gz"
+_REBREW_HASH = "520dbe4b31cea2c4f161fb6808ac7953b4d56c27e39b1586f9a75a508891ba6c"
 # Qualified native wheel for normal GIL CPython 3.15 on glibc linux x86_64.
 # The marker cannot name glibc or the free-threaded ABI.
 _FLIRT_WHEEL = (

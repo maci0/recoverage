@@ -9,6 +9,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - `DATA` and `THUNK` blocks have a color of their own on the map, blue and copper, and a filter in both views. They were dark like undocumented bytes, and a filter for them did not exist.
 - The map key lists `LIBRARY`, `DATA`, `THUNK` and `PADDING` only for a section that has some. A verdict is listed with its 0.
+- The bundled Rebrew is 6.192.0 (was 6.191.0).
 
 ### Fixed
 
