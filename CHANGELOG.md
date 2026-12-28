@@ -5,6 +5,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [12.6.4] - 2026-12-29
+
 ### Changed
 
 - The bundled Rebrew is 6.194.0 (was 6.193.0). After the next catalog run an ELF library has the name in its file, `libc.so.6` in place of `LIBC.SO`.

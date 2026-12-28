@@ -8,8 +8,8 @@ versions receive no backports.
 
 | Version | Supported |
 |---------|-----------|
-| 12.x (current; `__version__` in `src/recoverage/__init__.py`, tagged `v12.6.3`) | yes |
-| < 12.6.3 | no |
+| 12.x (current; `__version__` in `src/recoverage/__init__.py`, tagged `v12.6.4`) | yes |
+| < 12.6.4 | no |
 
 `__version__` decides which line is supported. If a build disagrees with the
 tag, check the build before this table.
