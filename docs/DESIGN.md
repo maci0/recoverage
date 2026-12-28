@@ -105,8 +105,8 @@ With no coverage documents, no sections, an unreadable format version or a faile
 fetch, `useCoverage` reports `loadError` or `cellError` and the map area shows that
 message in place of the map. The search box, the filter pills, the empty tab row
 and the detail panel are left out, because they describe a map that is not there.
-The empty state (`NoMap`) is a well of unlit lenses with one heading, one line of
-guidance and one action beside it. A target list that failed to load is reported
+The empty state (`NoMap`) is one heading, one line of guidance and one action. It
+draws no lenses: a lens stands for a block. A target list that failed to load is reported
 as that failure. An empty list drops a remembered or linked target, so its 404
 does not stand in for the empty state. Every load path clears `loading`, including
 the early return when no target is selected; a path that left it set would show a
@@ -322,7 +322,7 @@ failure adds the red lamp and `role="alert"`.
 * Motion: transitions take 150ms on `ease-standard`, the token default. Besides them only the map's first strike and a changed figure animate. `prefers-reduced-motion: reduce` turns every transition and animation off.
 * Changed figures: when a live reload changes a figure in the summary (the `.text` coverage headline or a pill's block count), that figure takes one `accent-soft` tint that fades over 1.1 s (`count-changed` in `web/app/index.css`, counted by `useMoves` in `StatsStrip.tsx`). A first load, the empty gap while a reload refetches and a switch of target or section do not tint.
 * Scrollbars: every scrolling region gets the standard thin scrollbar in `--color-border-strong` (`scrollbar-width` and `scrollbar-color` in `web/app/index.css`), so both browser families follow the palette.
-* Loading: while data is on its way the map area is an unlit well with a line that says what is loading (`pending` in `components/MapArea.tsx`). It holds the room the map is fitted into, so the map appears without a shift.
+* Loading: while data is on its way the map area is an empty well with a line at its head that says what is loading (`pending` in `components/MapArea.tsx`). It holds the room the map is fitted into, so the map appears without a shift.
 * Print: `assets/print.css`. The shell adds its link once the page is idle, or when the reader prints, so it does not delay first paint. Paper names the target above the figures, drops the controls, the advice about pointing at a block and the copy, open and close buttons, keeps the status colors (`print-color-adjust: exact`), and unclamps the code panes. The C source pane prints the open function alone, through the brace at the margin that closes it, or the whole file when it finds none.
 * Favicon: `assets/favicon.svg`, the relumea mark, one drawing on every color scheme. It is a served file, which keeps it out of the shell's size.
 * Responsive layout: the topbar is a row that wraps, the map takes the width it is given, and the panel is under it at every width. The panes go from one column to two at 64rem and three at 84rem, where a window 54rem tall also docks the panel. There are no `pointer` media queries, and no width scrolls the page sideways.
@@ -857,7 +857,7 @@ Cell states are the keys of `potato.COLORS`, spelled as `cells.state` spells the
 | `data` | Data blue | `#4f86a8` | |
 | `thunk` | Thunk copper | `#a87348` | |
 | `padding` | Panel line | `#24352d` | rule |
-| `none` | Unlit glass | `#17231d` | |
+| `none` | Unlit glass | `#2b3e35` | |
 
 Potato Mode spells the `lamp-*`, `panel-*` and dark `st-*` tokens as constants.
 Cells use lamps; words use inks. Only a lit state has a gradient over its lamp. A

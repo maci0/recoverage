@@ -8,12 +8,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - The access keys at the foot of a Potato Mode page name the modifier of each browser: Alt, Alt+Shift in Firefox, Control+Option on a Mac. They all said Alt.
+- An undocumented block is lighter on the map, 1.7:1 on the glass in place of 1.2:1, so it reads as a block. Potato Mode has the same color.
+- A target or section without data and a map that is still loading draw no blocks. They showed a field of dark ones, and a block on the map stands for bytes that were counted.
+- With a high contrast theme of the system, every block and every color of the key has an outline in the color of the text, on the background of the theme.
 
 ### Fixed
 
 - In Safari the underline of a link runs through the spaces between its words. It had a 1 px gap at each. Potato Mode and the error pages have the fix too.
 - The list of matches under the search field closes when the focus leaves the search. After Tab it stayed open over the map.
 - The text of the source window has the color of the page's text. It was the browser's own black or white.
+- Potato Mode keeps the colors and marks of the map with a high contrast theme of the system, and shows the keyboard focus on it. Every block was blank there.
+- In headings letters no longer run into each other, as in "type" and "binary".
 
 ## [12.6.3] - 2026-12-28
 

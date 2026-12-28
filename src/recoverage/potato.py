@@ -189,7 +189,7 @@ COLORS: Mapping[str, str] = MappingProxyType(
         "padding": "#24352d",  # panel-line; its rule tells it from a gap
         "data": "#4f86a8",  # lamp-live
         "thunk": "#a87348",  # lamp-thunk
-        "none": "#17231d",  # lamp-unlit
+        "none": "#2b3e35",  # lamp-unlit
         # Data-metadata verdicts.  VERIFIED is a match (``rebrew.coverage.db`` counts it as
         # exact), so it takes the exact fill; DRIFT, DISPLACED and UNCHECKED are
         # the problem states here, and all three take _COLORS_PROBLEM, the fill the
@@ -256,7 +256,7 @@ STATE_INK = MappingProxyType(
 BG_COLOR = "#10201a"  # bg
 PANEL_COLOR = "#172a23"  # surface
 RAISED_COLOR = "#1b3028"  # raised, the panel heads
-TRACK_COLOR = "#17231d"  # lamp-unlit, the bar track
+TRACK_COLOR = "#2b3e35"  # lamp-unlit, the bar track
 CODE_BG_COLOR = "#0c1713"  # code
 BORDER_COLOR = "#2b443a"  # border
 TEXT_COLOR = "#e9f1ea"  # text
@@ -1710,7 +1710,7 @@ pre a{padding:0}
 #footer tr{display:flex;flex-direction:column;gap:8px;padding:16px}
 #footer td{padding:0;text-align:left}
 }
-@media (forced-colors:active){a{forced-color-adjust:auto}#grid a{outline:1px solid ButtonText;outline-offset:-1px}#grid #sel a{outline:2px solid Highlight;outline-offset:-2px}.tab[aria-current],.key[aria-current]{border-color:Highlight}input,select{min-height:24px}}
+@media (forced-colors:active){a{forced-color-adjust:auto}#grid td,#grid a{forced-color-adjust:none}#grid a,#filters img{outline:1px solid CanvasText;outline-offset:-1px}#grid #sel a{outline:2px solid Highlight;outline-offset:-2px}#grid a:focus,#grid #sel a:focus{outline:2px solid Highlight;outline-offset:1px}.tab[aria-current],.key[aria-current]{border-color:Highlight}input,select{min-height:24px}}
 @media (prefers-reduced-motion:reduce){html{scroll-behavior:auto!important}}
 """
 

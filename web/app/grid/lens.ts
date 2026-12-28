@@ -26,20 +26,28 @@ export type Glass = {
   panel: string;
   muted: string;
   lamps: Array<string>;
+  /** What the lenses lie on: the glass, or the reader's own ground under forced colors. */
+  ground: string;
+  /** The edge of every lens under forced colors, in the reader's text color. */
+  edge: string | null;
 };
 
 /** Resolve the tokens the map draws with. Set on the probe's `color`, a token
  * comes back as the `rgb()` a 2D context parses, whatever the build turned the
  * custom property into. */
 export function resolveGlass(probe: HTMLElement): Glass {
-  const read = (token: string): string => {
-    probe.style.color = `var(${token})`;
+  const resolve = (color: string): string => {
+    probe.style.color = color;
     return getComputedStyle(probe).color;
   };
+  const read = (token: string): string => resolve(`var(${token})`);
+  const forced = window.matchMedia("(forced-colors: active)").matches;
   return {
     panel: read("--color-panel"),
     muted: read("--color-panel-muted"),
     lamps: PALETTE_VARS.map((token) => read(token)),
+    ground: forced ? resolve("Canvas") : read("--color-panel"),
+    edge: forced ? resolve("CanvasText") : null,
   };
 }
 
@@ -69,7 +77,7 @@ function sheet(width: number, height: number, scale: number): Sheet {
   return { image, pen };
 }
 
-function bodySprite(color: string, cell: number, width: number, scale: number, lit: boolean): Sprite {
+function bodySprite(color: string, edge: string | null, cell: number, width: number, scale: number, lit: boolean): Sprite {
   const { image, pen } = sheet(width, cell, scale);
   if (pen !== null) {
     pen.beginPath();
@@ -95,7 +103,7 @@ function bodySprite(color: string, cell: number, width: number, scale: number, l
     pen.beginPath();
     pen.roundRect(0.5, 0.5, width - 1, cell - 1, Math.max(0, cell * CORNER - 0.5));
     pen.lineWidth = 1;
-    pen.strokeStyle = lit ? "rgb(255 255 255 / 16%)" : "rgb(255 255 255 / 6%)";
+    pen.strokeStyle = edge ?? (lit ? "rgb(255 255 255 / 16%)" : "rgb(255 255 255 / 6%)");
     pen.stroke();
   }
   return { image, margin: 0 };
@@ -175,12 +183,12 @@ export function buildLenses(ctx: CanvasRenderingContext2D, geo: Geometry, glass:
     bodies: glass.lamps.map((color, slot) => {
       const lit = LIT_SLOTS.has(slot);
       return {
-        one: bodySprite(color, cell, cell, scale, lit),
-        long: bodySprite(color, cell, long, scale, lit),
+        one: bodySprite(color, glass.edge, cell, cell, scale, lit),
+        long: bodySprite(color, glass.edge, cell, long, scale, lit),
       };
     }),
     halos: glass.lamps.map((color, slot) =>
-      LIT_SLOTS.has(slot)
+      LIT_SLOTS.has(slot) && glass.edge === null
         ? { one: haloSprite(color, cell, cell, scale), long: haloSprite(color, cell, long, scale) }
         : null,
     ),
@@ -235,7 +243,7 @@ export function paintLattice(
 ): void {
   const { pX, pY, pW, cell, gap, width, height } = geo;
   ctx.globalAlpha = 1;
-  ctx.fillStyle = glass.panel;
+  ctx.fillStyle = glass.ground;
   ctx.fillRect(0, 0, width, height);
   const each = (bucket: Array<number> | undefined, draw: (x: number, y: number, w: number) => void): void => {
     if (bucket === undefined) {

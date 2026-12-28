@@ -70,7 +70,9 @@
 
   /* Lamps: a function in a well. EXACT, RELOC and PROVEN are lit and are the
      only things on any surface that give off light. The rest are tinted glass
-     with no lamp behind it. `unlit` is a lens nobody has tried. */
+     with no lamp behind it. `unlit` is a lens nobody has tried, or a function
+     that does not match where a map has no more to say. It is light enough to
+     be seen as a cell on the glass. */
   --color-lamp-exact: #46d98c;
   --color-lamp-reloc: #4fc4c6;
   --color-lamp-proven: #c9f5cf;
@@ -80,7 +82,7 @@
   --color-lamp-stub: #6f7d75;
   --color-lamp-live: #4f86a8;
   --color-lamp-fail: #bd5a4d;
-  --color-lamp-unlit: #17231d;
+  --color-lamp-unlit: #2b3e35;
 
   /* Hairlines are decoration (about 1.2:1). A control is told apart from its
      surface by its edge alone, so control lines carry 3:1 (WCAG 1.4.11) on

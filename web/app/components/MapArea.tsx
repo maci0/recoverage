@@ -51,10 +51,9 @@ export function Mark(): ComponentChildren {
  * hand. `section` is narrowed to the row the map area resolved, and
  * `onGridReady` is required here because the shell always supplies it. */
 
-/** The map area with no map in it: the well with every lamp out, and under it
- * what is missing and what to do about it. The words stand on the enamel, since
- * a well holds data. A failure is announced as it lands and carries the fail
- * lens beside its title; an absence is neither. */
+/** The map area with no map in it: what is missing and what to do about it. No
+ * well and no lenses, since a lens stands for a block. A failure is announced as
+ * it lands and carries the fail lens beside its title; an absence is neither. */
 function NoMap({
   title,
   failed = false,
@@ -67,22 +66,17 @@ function NoMap({
   actions?: ComponentChildren;
 }): ComponentChildren {
   return (
-    <div className="flex flex-col gap-6">
-      <div className="well mx-1.25 p-2" aria-hidden="true">
-        <div className="lens-field h-40 sm:h-60" />
-      </div>
-      <div className="flex flex-col items-start gap-3 text-data text-text-muted" role={failed ? "alert" : undefined}>
-        <h2 className="m-0 flex gap-2 font-display text-lede tracking-tight text-text">
-          {failed && (
-            <span className="first-line" aria-hidden="true">
-              <span className="lamp lamp-housed" data-lamp="fail" />
-            </span>
-          )}
-          <span>{title}</span>
-        </h2>
-        {children}
-        {actions === undefined ? null : <div className="flex flex-wrap gap-2">{actions}</div>}
-      </div>
+    <div className="flex flex-col items-start gap-3 text-data text-text-muted" role={failed ? "alert" : undefined}>
+      <h2 className="m-0 flex gap-2 font-display text-lede tracking-tight text-text">
+        {failed && (
+          <span className="first-line" aria-hidden="true">
+            <span className="lamp lamp-housed" data-lamp="fail" />
+          </span>
+        )}
+        <span>{title}</span>
+      </h2>
+      {children}
+      {actions === undefined ? null : <div className="flex flex-wrap gap-2">{actions}</div>}
     </div>
   );
 }
@@ -407,14 +401,12 @@ export function pending(text: string): ComponentChildren {
   // it carries is announced by some screen readers and dropped by others, and
   // this is the one place a section change lands with nothing else to say
   // (WCAG 4.1.3). `aria-busy` marks the map as replacing itself instead.
-  // The unlit field holds the room the map is fitted into, so the lamps come on
-  // where the reader is already looking.
+  // The empty glass holds the room the map is fitted into, and the line stands
+  // where the section's name will.
   return (
     <div className="well mx-1.25" aria-busy="true">
-      <div className="p-2">
-        <div className="lens-field well-room" />
-      </div>
-      <p className="m-0 flex min-h-11 items-center border-t border-panel-line px-4 text-micro text-panel-muted">{text}</p>
+      <p className="m-0 flex min-h-11 items-center px-4 text-data text-panel-muted">{text}</p>
+      <div className="well-room" />
     </div>
   );
 }

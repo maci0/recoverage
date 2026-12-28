@@ -9121,12 +9121,13 @@ class TestSpaLayoutAndFeedback:
     def test_map_states_are_readouts_not_the_same_centered_card(self) -> None:
         """Nothing-here, something-broke and loading read differently.
 
-        A state with no map to draw is `NoMap`: a well of unlit lenses with the
-        words beside it, left aligned. A failure adds the fail lamp and the
-        alert role, so the two are told apart by more than the sentence, and a
-        read still on its way is a line of text, not a box.
+        A state with no map to draw is `NoMap`: words, left aligned. A failure adds
+        the fail lamp and the alert role, so the two are told apart by more than
+        the sentence, and a read still on its way is a line of text. None draws
+        a lens, which stands for a block.
         """
         map_area = _web("components/MapArea.tsx")
+        assert "lens-field" not in map_area + _web("index.css")
         no_map = map_area.split("function NoMap(", 1)[1].split("\n}\n", 1)[0]
         assert "text-center" not in map_area, "a map state is centered"
         assert "py-12" not in _web("App.tsx") + map_area
@@ -11350,7 +11351,7 @@ class TestSpaFirstPaint:
             )
 
     def test_every_empty_stack_reads_the_palette_measure(self) -> None:
-        """A sentence beside the unlit lenses stops at the wide prose measure, which
+        """A sentence of an empty state stops at the wide prose measure, which
         holds a file name and its parse error on one line; without one it runs the
         full width of the page on a wide screen."""
         arms = _web("components/MapArea.tsx").split("export function MapArea(", 1)[1]

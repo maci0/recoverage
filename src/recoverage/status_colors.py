@@ -1,6 +1,8 @@
 """Shared status colors, owned by relumea-brand and copied with provenance.
 
-LIGHT mirrors the web word tokens; TERMINAL balances black and white grounds.
+LIGHT mirrors the web word tokens. MARKER colors the sign before a status word in
+a terminal, whose text keeps the terminal's own ink. TERMINAL colors the words
+themselves, in tools that do not print the sign yet.
 Keep verdicts, origin, activity and warnings semantically separate.
 """
 
@@ -28,6 +30,21 @@ TERMINAL: dict[str, str] = {
     "live": "#397ba8",
     "fail": "#bf544c",
     "warn": "#9a6d20",
+}
+
+MARKER_SIGN = "\u25a0"
+MARKER_SIGN_ASCII = "*"
+MARKER: dict[str, str] = {
+    "exact": "#1c9758",
+    "reloc": "#0c929c",
+    "proven": "#628e75",
+    "library": "#c76585",
+    "thunk": "#c96b3d",
+    "near": "#6d82c3",
+    "stub": "#808491",
+    "live": "#3f8bbe",
+    "fail": "#d85e55",
+    "warn": "#ae7b20",
 }
 
 RICH_STYLES: dict[str, str] = {

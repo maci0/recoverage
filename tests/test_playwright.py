@@ -1282,6 +1282,57 @@ def test_forced_colors_leave_the_map_its_data(page: Any):
     assert lamp["g"] > lamp["r"] + 60, f"the first EXACT block is painted {lamp}"
 
 
+@pytest.mark.parametrize(("scheme", "paper", "ink"), [("light", 255, 0), ("dark", 0, 255)])
+def test_forced_colors_give_every_block_an_edge(page: Any, scheme: str, paper: int, ink: int):
+    """An unclaimed block is 1.7:1 on the glass. Under a forced palette it lies on the
+    reader's own ground with a line around it in the reader's text color."""
+    page.emulate_media(forced_colors="active", color_scheme=scheme, reduced_motion="reduce")
+    page.goto(f"{BASE_URL}/?section=.text")
+    page.wait_for_selector(".grid-canvas")
+    ground, edge = page.evaluate(
+        """(ink) => {
+          const canvas = document.querySelector('.grid-canvas');
+          const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+          let edge = 0;
+          for (let at = 0; at < data.length; at += 4)
+            if (data[at] === ink && data[at + 1] === ink && data[at + 2] === ink) edge += 1;
+          return [data[0], edge];
+        }""",
+        ink,
+    )
+    assert ground == paper
+    assert edge > 100, f"{edge} pixels in the color of the text"
+    key = page.locator(".filter-btn .lamp").first
+    assert key.evaluate("e => getComputedStyle(e).outlineStyle") == "solid"
+    page.emulate_media(forced_colors="none")
+    # The glass again, `panel` with the light of the first lamp on it.
+    page.wait_for_function(
+        """() => {
+          const at = document.querySelector('.grid-canvas').getContext('2d');
+          const [r, g, b] = at.getImageData(0, 0, 1, 1).data;
+          return Math.abs(r - 7) + Math.abs(g - 13) + Math.abs(b - 11) < 8;
+        }""",
+        timeout=5000,
+    )
+
+
+def test_forced_colors_leave_potato_mode_its_data(page: Any):
+    """A forced palette takes the color of every cell away, and the map says nothing."""
+    page.emulate_media(forced_colors="active")
+    page.goto(f"{BASE_URL}/potato?section=.text")
+    cells = page.locator("#grid td[bgcolor]")
+    assert cells.count() > 1
+    drawn = cells.evaluate_all(
+        """(all) => all.map((cell) => {
+          const probe = document.createElement('i');
+          probe.style.cssText = `forced-color-adjust:none;color:${cell.getAttribute('bgcolor')}`;
+          document.body.append(probe);
+          return getComputedStyle(cell).backgroundColor === getComputedStyle(probe).color;
+        })"""
+    )
+    assert all(drawn), "a cell lost its color"
+
+
 def test_no_two_states_in_the_key_are_drawn_alike(page: Any):
     """Every state in the key wears its own lamp or its own mark, in both views
     (WCAG 1.4.1)."""

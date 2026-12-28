@@ -438,6 +438,27 @@ export function CoverageMap({
     }
   }, [dimmed, geometry, pack]);
 
+  // A contrast theme of the system turned on or off under an open page: the
+  // lenses are drawn again in its colors.
+  useEffect(() => {
+    const control = new AbortController();
+    window.matchMedia("(forced-colors: active)").addEventListener(
+      "change",
+      () => {
+        const state = stateRef.current;
+        if (state !== null) {
+          state.glass = null;
+          state.lenses = null;
+          paint();
+        }
+      },
+      { signal: control.signal },
+    );
+    return () => {
+      control.abort();
+    };
+  }, [paint]);
+
   // A sweep still running when the map goes away would draw into a canvas
   // nobody holds.
   useEffect(
